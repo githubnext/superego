@@ -10,7 +10,7 @@
 - On Linux, Check for Updates… is in the Help menu, and an AppImage kept in a folder it can't write to (like /opt) says to move it instead of updating.
 - On Linux, updates are signed with Superego's own key, and one that isn't is refused.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
-- On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
+- On Linux, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
 - On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.
@@ -19,7 +19,6 @@
 - With reduced motion on in the system's settings, panes brought into view, Jump to latest and the other scrolls Superego makes land at once instead of easing there.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
 - Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing `tailscale serve` reachability, falling back to loopback TCP (paired devices only) when the Unix socket isn't reachable, and surfacing an error in Settings → Web access if serve can't reach the daemon.
-- On Linux and Windows, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols; on macOS, Return shows as ⏎ everywhere.
 - On Linux, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols.
 - An extension that fails to start no longer stops Superego: its row in Settings → Extensions says why, with Try again.
 - On Linux, the tray shows Superego's app icon, which reads on dark panels as well as light ones.
