@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
-  type MachineEntry, type PaneProps, type ThreadInfo,
+  type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import { ShapesIcon, Switch } from '@superego/ui'
 import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
@@ -18,8 +18,28 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.pane(PANE, { title: 'Canvas', icon: ShapesIcon, component: CanvasPane, menu: true, defaultWidth: (room: number) => Math.round(room * 0.6) })
+    superego.slot('details.section', CanvasDetails)
   },
 })
+
+/** In thread details (⌘I): a compact jump row when this thread has canvas frames or rounds. */
+function CanvasDetails({ machine, thread }: SlotProps['details.section']) {
+  const dispatch = useDispatch()
+  const kept = useValue<Canvas>(machine, CANVAS, { scope: thread.id })
+  const canvas = useMemo(() => kept && migrate(kept), [kept])
+  if (!canvas) return null
+  const frames = canvas.rounds.reduce((sum, round) => sum + round.frames.length, 0)
+  if (!frames && !canvas.rounds.length) return null
+  const open = () => void dispatch('pane.open', { thread: thread.id, kind: PANE }, { machine: machine.id, source: 'details' })
+    .catch((error) => console.error(error))
+  return (
+    <button type="button" className="threads-details__surface-row" onClick={open}>
+      <ShapesIcon size={14} className="threads-details__row-icon" aria-hidden />
+      <span className="threads-details__row-label">Canvas</span>
+      <span className="threads-details__row-meta">{frames ? plural(frames, 'frame') : plural(canvas.rounds.length, 'round')}</span>
+    </button>
+  )
+}
 
 function CanvasPane({ machine, thread }: PaneProps) {
   const kept = useValue<Canvas>(machine, CANVAS, { scope: thread.id })

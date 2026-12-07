@@ -27,6 +27,7 @@ export default defineUiExtension({
   setup(superego) {
     superego.slot('header.chips', ProcessesChip)
     superego.slot('thread.badge', ProcessesMark)
+    superego.slot('details.section', ProcessesDetails)
     superego.pane(PANE, { title: 'Processes', icon: PulseIcon, component: ProcessesPane, menu: true })
     // On the mat beside a thread with no pane open, a dev server's page (after its pull request, before its changes).
     superego.paneSuggestion(useServerSuggestion, { order: 20 })
@@ -77,6 +78,28 @@ const toolDetails = (c: ToolRowCall) => {
 }
 
 const useList = (machine: MachineEntry, thread: ThreadInfo) => useValue<ProcessInfo[]>(machine, LIST, { scope: thread.id }) ?? undefined
+
+/** In thread details (⌘I): a compact jump row when this thread has processes. */
+function ProcessesDetails({ machine, thread }: SlotProps['details.section']) {
+  const dispatch = useDispatch()
+  const list = useList(machine, thread)
+  const facts = factsOf<ProcessFacts>(thread, 'processes')
+  const count = list?.length ?? ((facts?.running ?? 0) + (facts?.failed ?? 0))
+  if (!count) return null
+  const failed = list ? list.filter((p) => p.state === 'failed' && !p.seen).length : (facts?.failed ?? 0)
+  const running = list ? list.filter((p) => live(p.state)).length : (facts?.running ?? 0)
+  const status = failed ? `${failed} failed` : running ? `${running} live` : `${count}`
+  const tone = failed ? ' is-error' : ''
+  const open = () => void dispatch('pane.open', { thread: thread.id, kind: PANE }, { machine: machine.id, source: 'details' })
+    .catch((error) => console.error(error))
+  return (
+    <button type="button" className="threads-details__surface-row" onClick={open}>
+      <PulseIcon size={14} className="threads-details__row-icon" aria-hidden />
+      <span className="threads-details__row-label">Processes</span>
+      <span className={`threads-details__row-meta${tone}`}>{status}</span>
+    </button>
+  )
+}
 
 /** The first of a thread's processes serving a page, its own before its folder's: none while none says where. */
 const serving = (list: ProcessInfo[] | undefined) => list?.find((p) => p.url && (p.state === 'running' || p.state === 'starting'))

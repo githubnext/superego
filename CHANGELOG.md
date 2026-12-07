@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Redesign Thread details (⌘I) as a compact utility rail on the window's ground with active thread surfaces (Canvas, Board, Processes, open panes), related/referenced threads, and collapsible Files touched, Tools called, and Metadata sections.
 - Add Delete project… to a project's right-click menu and Edit project, with an opt-in checkbox to also delete its folder(s) from disk.
 - Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.

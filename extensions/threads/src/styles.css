@@ -1,10 +1,369 @@
-/* Thread details (⌘I), beside the thread or a pane: what it runs with, spent and touched. */
-.threads-details { padding: var(--superego-space-4) var(--superego-space-5) var(--superego-space-5); font-size: var(--superego-text-ui); }
-.threads-details h5 { margin: 0 0 10px; font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); }
-.threads-details dl { display: grid; grid-template-columns: 70px 1fr; gap: 6px 10px; margin: 0 0 var(--superego-space-5); }
-.threads-details dt { color: var(--superego-muted); overflow-wrap: anywhere; }
-.threads-details dd { margin: 0; overflow-wrap: anywhere; }
-.threads-details__file { font: var(--superego-text-sm)/1.7 var(--superego-mono); overflow-wrap: anywhere; }
+/* Thread details (⌘I), Direction C — Compact Utility Rail: sits quietly on the window's ground beside the thread
+   sheet (or cleanly inside a regular pane). */
+.threads-details {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 18px 8px;
+  font-size: var(--superego-text-ui);
+  color: var(--superego-text);
+}
+
+/* Leave room for the view's ··· menu button when placed in .app__beside (top-right). */
+.app__beside .threads-details__head { padding-right: 22px; }
+
+/* Top summary block: model + cost pill, machine dot + cwd, context meter. */
+.threads-details__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 12px;
+}
+
+.threads-details__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.threads-details__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--superego-muted);
+}
+
+.threads-details__model {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--superego-text-ui);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads-details__cost {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--superego-fill);
+  color: var(--superego-muted);
+  font-size: var(--superego-text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.threads-details__sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--superego-text-sm);
+  color: var(--superego-muted);
+}
+
+.threads-details__machine {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.threads-details__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--superego-faint);
+}
+
+.threads-details__sep {
+  flex: none;
+  color: var(--superego-faint);
+}
+
+.threads-details__cwd {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--superego-text-xs) var(--superego-mono);
+  color: var(--superego-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads-details__context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.threads-details__meter {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--superego-fill);
+  overflow: hidden;
+}
+
+.threads-details__meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--superego-accent);
+  transition: width 0.2s ease;
+}
+
+.threads-details__context-text {
+  flex: none;
+  font-size: var(--superego-text-xs);
+  color: var(--superego-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Sections & headings (also styles extension details.section slots cohesively). */
+.threads-details__section {
+  padding: 11px 0 8px;
+  border-top: 1px solid var(--superego-line);
+}
+
+/* Hide "In this thread" when there are no open panes and no rendered details.section slots. */
+.threads-details__surfaces:not(:has(.threads-details__rows)):not(:has(.threads-details__slots > :not(template))) {
+  display: none;
+}
+
+.threads-details__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.threads-details h5 {
+  margin: 0 0 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--superego-faint);
+}
+
+.threads-details__section-head h5 {
+  margin-bottom: 0;
+}
+
+.threads-details__count {
+  font-size: var(--superego-text-xs);
+  color: var(--superego-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact single-line clickable rows (surfaces, open panes, related threads, details.section rows). */
+.threads-details__rows,
+.threads-details__slots {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.threads-details__slots > h5 {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--superego-line);
+}
+
+.threads-details__slots > h5:first-child {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* A clickable single-line surface or thread row — shared class so details.section extensions match natively. */
+.threads-details__row,
+.threads-details__surface-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--superego-text);
+  font: inherit;
+  font-size: var(--superego-text-ui);
+  text-align: left;
+  text-decoration: none;
+  cursor: default;
+}
+
+.threads-details__row:hover,
+.threads-details__row:focus-visible,
+.threads-details__surface-row:hover,
+.threads-details__surface-row:focus-visible {
+  background: var(--superego-hover);
+  outline: none;
+}
+
+.threads-details__row-icon {
+  flex: none;
+  width: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--superego-muted);
+}
+
+.threads-details__row-icon .superego-status {
+  font-size: 13px;
+}
+
+.threads-details__row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads-details__row-meta {
+  flex: none;
+  font-size: var(--superego-text-xs);
+  color: var(--superego-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.threads-details__row-meta.is-ok { color: var(--superego-status-success); }
+.threads-details__row-meta.is-warn { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.threads-details__row-meta.is-error { color: var(--superego-status-error); }
+
+.threads-details__row-meta--mono {
+  font-family: var(--superego-mono);
+}
+
+/* Collapsible disclosures: Files touched, Tools called, Metadata. */
+.threads-details__disclosures {
+  display: flex;
+  flex-direction: column;
+}
+
+.threads-details__disclosure {
+  border-top: 1px solid var(--superego-line);
+}
+
+.threads-details__disclosure-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0;
+  color: var(--superego-muted);
+  font-size: var(--superego-text-sm);
+  font-weight: 500;
+  cursor: default;
+  list-style: none;
+}
+
+.threads-details__disclosure-head::-webkit-details-marker {
+  display: none;
+}
+
+.threads-details__disclosure-head:hover {
+  color: var(--superego-text);
+}
+
+.threads-details__caret {
+  flex: none;
+  color: var(--superego-faint);
+  transition: transform 0.12s ease;
+}
+
+.threads-details__disclosure[open] > .threads-details__disclosure-head .threads-details__caret {
+  transform: rotate(90deg);
+}
+
+.threads-details__disclosure-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.threads-details__disclosure-meta {
+  flex: none;
+  font-size: var(--superego-text-xs);
+  font-weight: 400;
+  color: var(--superego-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Files touched list. */
+.threads-details__files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 0 10px 14px;
+}
+
+.threads-details__file {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--superego-muted);
+  font: var(--superego-text-xs)/1.55 var(--superego-mono);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+
+.threads-details__file--link:hover {
+  background: var(--superego-hover);
+  color: var(--superego-text);
+}
+
+/* Key-value lists inside Tools called & Metadata disclosures (and any extension details.section <dl>). */
+.threads-details dl,
+.threads-details__dl {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) 1fr;
+  gap: 4px 10px;
+  margin: 0 0 10px;
+  padding-left: 16px;
+  font-size: var(--superego-text-sm);
+}
+
+.threads-details dt {
+  color: var(--superego-faint);
+  overflow-wrap: anywhere;
+}
+
+.threads-details dd {
+  margin: 0;
+  color: var(--superego-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.threads-details__mono {
+  font-family: var(--superego-mono);
+  font-size: var(--superego-text-xs);
+}
+
+/* Inside a regular pane (.panes__body), give slightly more breathing room on top. */
+.panes__body .threads-details {
+  padding: 14px 16px 20px;
+}
 
 /* The thread's model in the title bar: a quiet button that shows its details. */
 .threads-model { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--superego-radius); background: none; color: var(--superego-muted); cursor: default; }
@@ -20,4 +379,3 @@
 .threads-model-card__keys kbd { margin-left: 4px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); }
 /* A thread a tool row names (the one started, read or messaged): it gives way when the row is tight, centred in it. */
 a.threads-row-ref { flex: 0 1 auto; align-items: center; }
-

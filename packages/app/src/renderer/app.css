@@ -35,10 +35,10 @@
    the surface they're on (`--on`), in OKLCH: a step toward the middle grey, its hue and chroma kept, so a row lit on a
    tinted theme's side is the side's tint, not a grey wash over it. The same step either way, darker on a light ground
    and lighter on a dark one. */
-:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) { --on: var(--superego-ground); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
+:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar, .app:not(.is-narrow) .app__beside) { --on: var(--superego-ground); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
 .app:not(.is-narrow) :is(.app__titlebar, .app__history) { --on: var(--behind); }
 .app.has-sidebar:not(.is-narrow):has(.app__sidebar > :not(template)) .app__history { --on: var(--superego-ground); }
-:is(.app:not(.is-narrow) :is(.app__sidebar, .app__titlebar, .app__history), .app__drawer > .app__sidebar) {
+:is(.app:not(.is-narrow) :is(.app__sidebar, .app__beside, .app__titlebar, .app__history), .app__drawer > .app__sidebar) {
   --superego-hover: oklch(from var(--on) calc(l + clamp(-.028, (.5 - l) * .2, .028)) c h);
   --superego-fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
   --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
@@ -176,7 +176,7 @@
 .profile-card dd { margin: 0; overflow-wrap: anywhere; }
 .profile-card__path { font-family: var(--superego-mono); font-size: var(--superego-text-xs); line-height: inherit; }
 .profile-card__problems { color: var(--superego-status-blocked-text); }
-.app__beside { width: 280px; flex: none; min-height: 0; overflow: auto; background: var(--superego-bg); box-shadow: inset 1px 0 0 var(--superego-line); }
+.app__beside { width: 272px; flex: none; min-height: 0; overflow: auto; background: transparent; }
 /* Hidden while every view in it draws nothing: then each holds only its ···. */
 .app__beside:empty, .app__beside:not(:has(> .placed-view > :not(.view-menu__button, .profile-scope:empty))) { display: none; }
 .app__empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); }

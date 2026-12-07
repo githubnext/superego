@@ -1,17 +1,21 @@
 // threads: a thread's details and model, and the thread tools' rows. (Its list of threads is gone: the sidebar is the
 // core's, and every thread is in ⌘L.) Its views:
-// - details (`threads.details`): what the thread runs with, spent and touched, then what other extensions say of it (the
-//   `details.section` slot: its MCP servers, say); beside it or not, ⌘I
+// - details (`threads.details`): a compact utility rail — model, machine/folder, context meter, active surfaces and
+//   open panes, related & referenced threads, and collapsible Files touched / Tools called / Metadata disclosures;
+//   beside the thread or in a pane, ⌘I
 // - the model (`threads.model`), in the title bar: its provider's mark, a button that shows or hides the details, and
 //   pointed at, a card of the model (whose it is, its thinking, whose choice, what the thread has spent)
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
-import { Fragment, useMemo } from 'react'
-import { defineAction, defineUiExtension, Slot, usePlacement, useShortcut, useThreadView, type MachineEntry, type WindowContext } from '@superego/app/ui'
-import { type ThreadInfo } from '@superego/protocol'
-import { HoverCard, ProviderMark, providerOf, SparkleIcon } from '@superego/ui'
+import { Fragment, useMemo, type MouseEvent } from 'react'
+import {
+  defineAction, defineUiExtension, fileKind, paneKind, paneTitle, shownPanes, Slot, useAllThreads, useDispatch,
+  useMachines, usePlacement, useRegistry, useShortcut, useThreadView, type MachineEntry, type WindowContext,
+} from '@superego/app/ui'
+import { threadPaneParams, type ThreadInfo } from '@superego/protocol'
+import { CaretRightIcon, HoverCard, machineColour, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
-import { registerLinks, registerRows } from './rows.tsx'
+import { linkedThread, registerLinks, registerRows } from './rows.tsx'
 import { about } from './shared.ts'
 
 /** The details view, and the action that puts it beside the thread or takes it away. */
@@ -72,10 +76,16 @@ export function modelCard(thread: ThreadInfo): { title: string; line?: string; r
   }
 }
 
+const shortCount = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
+
 /** How full a context is: "12% · 120k of 1M". */
 export function contextSaid({ tokens, max }: { tokens: number; max: number }) {
-  const short = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
-  return `${max ? Math.round((tokens / max) * 100) : 0}% · ${short(tokens)} of ${short(max)}`
+  return `${max ? Math.round((tokens / max) * 100) : 0}% · ${shortCount(tokens)} of ${shortCount(max)}`
+}
+
+/** Compact context summary for the details rail: "25% · 267k". */
+export function contextCompact({ tokens, max }: { tokens: number; max: number }) {
+  return `${max ? Math.round((tokens / max) * 100) : 0}% · ${shortCount(tokens)}`
 }
 
 /** The model's row in the title bar's ··· menu, when there's no room for its button. */
@@ -109,59 +119,295 @@ export function ModelButton({ thread }: { thread: ThreadInfo }) {
 }
 
 type ToolCall = { name: string; arguments?: Record<string, unknown> }
+type RelatedThread = { machine: string; id: string; info?: ThreadInfo; hint?: string }
 
-/** The details: facts about the thread, and what its tools did. */
-function DetailsPane({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
-  const view = useThreadView(machine.id, machine.state === 'connected', thread.id)
-  const { tools, files } = useMemo(() => {
-    const tools = new Map<string, { count: number; failed: number }>()
-    const files = new Set<string>()
-    const failed = new Set<string>()
-    for (const entry of view?.entries ?? []) {
-      const message = entry.model?.[0] as { role?: string; isError?: boolean; toolCallId?: string; content?: unknown } | undefined
-      if (message?.role === 'toolResult' && message.isError && message.toolCallId) failed.add(message.toolCallId)
+/** Match markdown `thread:<id>` or `thread:<machine>/<id>` references in text. */
+const THREAD_REF_RE = /\]\((thread:[^)\s]+)\)/g
+
+/** Scan transcript entries for tool counts, touched files, and referenced thread links/calls. */
+function scanEntries(
+  entries: readonly { model?: readonly unknown[] }[] | undefined,
+  here: string,
+  machines: readonly MachineEntry[],
+) {
+  const tools = new Map<string, { count: number; failed: number }>()
+  const files = new Set<string>()
+  const failed = new Set<string>()
+  const refs: { machine: string; id: string }[] = []
+  let totalCalls = 0
+  let failedCalls = 0
+
+  for (const entry of entries ?? []) {
+    const message = entry.model?.[0] as { role?: string; isError?: boolean; toolCallId?: string; details?: { id?: string }; content?: unknown } | undefined
+    if (message?.role === 'toolResult') {
+      if (message.isError && message.toolCallId) failed.add(message.toolCallId)
+      if (typeof message.details?.id === 'string' && message.details.id) {
+        refs.push({ machine: here, id: message.details.id })
+      }
     }
-    for (const entry of view?.entries ?? []) {
-      const message = entry.model?.[0] as { role?: string; content?: ({ type: string; id?: string } & ToolCall)[] } | undefined
-      if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
-      for (const block of message.content) {
-        if (block.type !== 'toolCall') continue
+  }
+
+  for (const entry of entries ?? []) {
+    const message = entry.model?.[0] as { role?: string; content?: unknown } | undefined
+    if (!message) continue
+    const scanText = (text: string) => {
+      THREAD_REF_RE.lastIndex = 0
+      for (let m = THREAD_REF_RE.exec(text); m; m = THREAD_REF_RE.exec(text)) {
+        const to = linkedThread(m[1]!, here, machines)
+        if (to) refs.push(to)
+      }
+    }
+    if (typeof message.content === 'string') {
+      scanText(message.content)
+      continue
+    }
+    if (!Array.isArray(message.content)) continue
+    for (const block of message.content as ({ type?: string; id?: string; text?: string } & Partial<ToolCall>)[]) {
+      if (block.type === 'text' && typeof block.text === 'string') {
+        scanText(block.text)
+      } else if (message.role === 'assistant' && block.type === 'toolCall' && block.name) {
         const t = tools.get(block.name) ?? { count: 0, failed: 0 }
         t.count++
-        if (block.id && failed.has(block.id)) t.failed++
+        totalCalls++
+        if (block.id && failed.has(block.id)) { t.failed++; failedCalls++ }
         tools.set(block.name, t)
         const path = block.arguments?.path
         if (typeof path === 'string' && ['read', 'write', 'edit'].includes(block.name)) files.add(path)
+        const argThread = block.arguments?.thread
+        if (typeof argThread === 'string' && argThread) refs.push({ machine: here, id: argThread })
       }
     }
-    return { tools, files: [...files] }
-  }, [view?.entries])
+  }
+  return { tools, totalCalls, failedCalls, files: [...files], refs }
+}
+
+/** Collect related threads (parent, children on this machine, and referenced threads from the transcript), deduplicated. */
+function useRelatedThreads(
+  machine: MachineEntry,
+  thread: ThreadInfo,
+  refs: readonly { machine: string; id: string }[],
+): RelatedThread[] {
+  const allThreads = useAllThreads()
+  const machines = useMachines()
+
+  return useMemo(() => {
+    const byKey = new Map<string, RelatedThread>()
+    const lookup = (m: string, id: string) => allThreads[m]?.find((t) => t.id === id)
+    const machineLabel = (m: string) => machines.find((x) => x.id === m)?.label ?? m
+    const add = (m: string, id: string) => {
+      if (!id || (m === machine.id && id === thread.id)) return
+      const key = `${m}/${id}`
+      if (byKey.has(key)) return
+      const info = lookup(m, id)
+      const hint = m !== machine.id ? machineLabel(m) : id.slice(0, 7)
+      byKey.set(key, { machine: m, id, ...(info ? { info } : {}), hint })
+    }
+
+    // 1. Child threads on this machine (e.g. lanes started by this thread).
+    for (const t of allThreads[machine.id] ?? []) {
+      if (t.parent === thread.id) add(machine.id, t.id)
+    }
+    // 2. Parent thread (here or on another machine).
+    if (thread.parent) add(machine.id, thread.parent)
+    if (thread.parentAt) {
+      const parentMachine = machines.find((m) => m.machine?.id === thread.parentAt!.machine)
+      if (parentMachine) add(parentMachine.id, thread.parentAt.thread)
+    }
+    // 3. Threads referenced in transcript links or thread tool calls (only include known threads or explicit links).
+    for (const ref of refs) {
+      const info = lookup(ref.machine, ref.id)
+      // Tool results can carry unrelated `details.id` (e.g. schedule id `s_1`); keep only real threads.
+      if (info) add(ref.machine, ref.id)
+    }
+
+    return [...byKey.values()]
+  }, [allThreads, machines, machine.id, thread.id, thread.parent, thread.parentAt, refs])
+}
+
+/** Short date for the Metadata disclosure summary: "Dec 5". */
+const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+/** The details: a compact utility rail with summary, active surfaces, related threads, and collapsible disclosures. */
+export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+  const registry = useRegistry()
+  const dispatch = useDispatch()
+  const machines = useMachines()
+  const view = useThreadView(machine.id, machine.state === 'connected', thread.id)
+  const { tools, totalCalls, failedCalls, files, refs } = useMemo(
+    () => scanEntries(view?.entries, machine.id, machines),
+    [view?.entries, machine.id, machines],
+  )
+  const related = useRelatedThreads(machine, thread, refs)
+  const where = useMemo(() => ({ machine: machine.id, thread }), [machine.id, thread])
+  const panes = useMemo(() => shownPanes(registry, where), [registry, where])
+
   const time = (at: number) => new Date(at).toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
+  const shortCwd = thread.cwd.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~')
+  const modelTitle = thread.model ?? thread.agent?.title ?? 'No model yet'
+  const showCost = thread.cost !== undefined && !thread.agent
+  const contextPct = thread.context?.max ? Math.min(100, Math.max(0, Math.round((thread.context.tokens / thread.context.max) * 100))) : 0
+  const metaSummary = [shortDate(thread.createdAt), thread.profile?.name].filter(Boolean).join(' · ')
+  const toolsSummary = totalCalls > 0 ? `${totalCalls}${failedCalls ? ` · ${failedCalls} failed` : ''}` : undefined
+
+  const openThread = (ref: RelatedThread, event: MouseEvent) => {
+    event.preventDefault()
+    const beside = (event.metaKey || event.ctrlKey)
+      ? threadPaneParams(machines, machine.id, ref.machine, ref.id) : undefined
+    const done = beside
+      ? dispatch('pane.open', { thread: thread.id, kind: 'thread', params: beside }, { machine: machine.id, source: 'details' })
+      : dispatch('thread.select', { machine: ref.machine, thread: ref.id }, { source: 'details' })
+    void done.catch((error) => console.error(error))
+  }
+
+  const openFile = (path: string) => {
+    const kind = fileKind(registry, where, path)
+    if (!kind) return
+    void dispatch('pane.open', { thread: thread.id, kind, params: { path } }, { machine: machine.id, source: 'details' })
+      .catch((error) => console.error(error))
+  }
+
+  const focusPane = (paneId: string) => {
+    void dispatch('pane.focus', { thread: thread.id, pane: paneId }, { machine: machine.id, source: 'details' })
+      .catch((error) => console.error(error))
+  }
+
   return (
-    <div className="threads-details superego-selectable">
-      <h5>Thread</h5>
-      <dl>
-        <dt>Machine</dt><dd>{machine.label}</dd>
-        <dt>Folder</dt><dd>{thread.cwd.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~')}</dd>
-        {thread.model && <><dt>Model</dt><dd>{thread.model}</dd></>}
-        {thread.context && <><dt>Context</dt><dd>{contextSaid(thread.context)}</dd></>}
-        <dt>Started</dt><dd>{time(thread.createdAt)}</dd>
-        <dt>Active</dt><dd>{ago(thread.activeAt)}</dd>
-        {thread.cost !== undefined && <><dt>Cost</dt><dd>${thread.cost.toFixed(2)}</dd></>}
-      </dl>
-      {tools.size > 0 && (
-        <>
-          <h5>Tools</h5>
-          <dl>{[...tools].map(([name, t]) => <Fragment key={name}><dt>{name}</dt><dd>{t.count}{t.failed ? ` · ${t.failed} failed` : ''}</dd></Fragment>)}</dl>
-        </>
+    <div className="threads-details">
+      {/* Top summary: model + cost pill, machine dot + folder, context bar */}
+      <header className="threads-details__summary">
+        <div className="threads-details__head">
+          <span className="threads-details__mark" aria-hidden>
+            {thread.provider ? <ProviderMark provider={thread.provider} size={14} /> : <SparkleIcon size={14} />}
+          </span>
+          <span className="threads-details__model superego-selectable" title={modelTitle}>{modelTitle}</span>
+          {showCost && <span className="threads-details__cost">${thread.cost!.toFixed(2)}</span>}
+        </div>
+        <div className="threads-details__sub">
+          <span className="threads-details__machine">
+            <span className="threads-details__dot" style={{ background: machineColour(machine.colour) ?? 'var(--superego-faint)' }} aria-hidden />
+            <span>{machine.label}</span>
+          </span>
+          <span className="threads-details__sep" aria-hidden>·</span>
+          <span className="threads-details__cwd superego-selectable" title={shortCwd}>{shortCwd}</span>
+        </div>
+        {thread.context && (
+          <div className="threads-details__context" title={contextSaid(thread.context)}>
+            <div className="threads-details__meter" role="progressbar" aria-valuenow={contextPct} aria-valuemin={0} aria-valuemax={100} aria-label="Context window">
+              <div className="threads-details__meter-fill" style={{ width: `${contextPct}%` }} />
+            </div>
+            <span className="threads-details__context-text">{contextCompact(thread.context)}</span>
+          </div>
+        )}
+      </header>
+
+      {/* Active surfaces: open panes + extension details.section slots */}
+      <section className="threads-details__section threads-details__surfaces">
+        <h5>In this thread</h5>
+        {panes.length > 0 && (
+          <div className="threads-details__rows">
+            {panes.map((pane) => {
+              const kind = paneKind(registry, pane.kind, where)
+              const Icon = kind?.icon ?? SquareSplitHorizontalIcon
+              const title = paneTitle(registry, pane, where)
+              return (
+                <button key={pane.id} type="button" className="threads-details__row" onClick={() => focusPane(pane.id)} title={`Focus ${title}`}>
+                  <Icon size={14} className="threads-details__row-icon" aria-hidden />
+                  <span className="threads-details__row-label">{title}</span>
+                  <span className="threads-details__row-meta">open</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <div className="threads-details__slots">
+          <Slot name="details.section" props={{ machine, thread }} />
+        </div>
+      </section>
+
+      {/* Related & referenced threads */}
+      {related.length > 0 && (
+        <section className="threads-details__section">
+          <div className="threads-details__section-head">
+            <h5>Threads</h5>
+            <span className="threads-details__count">{related.length}</span>
+          </div>
+          <div className="threads-details__rows">
+            {related.map((ref) => {
+              const title = ref.info?.title ?? `Thread ${ref.id}`
+              return (
+                <a key={`${ref.machine}/${ref.id}`} href={`thread:${ref.id}`} className="threads-details__row"
+                  title={`${title} (⌘-click: open in pane)`} onClick={(e) => openThread(ref, e)}>
+                  <span className="threads-details__row-icon">
+                    {ref.info ? <StatusGlyph status={ref.info.status} quiet={ref.info.quiet} /> : <span className="threads-details__dot" />}
+                  </span>
+                  <span className="threads-details__row-label">{title}</span>
+                  {ref.hint && <span className="threads-details__row-meta threads-details__row-meta--mono">{ref.hint}</span>}
+                </a>
+              )
+            })}
+          </div>
+        </section>
       )}
-      {files.length > 0 && (
-        <>
-          <h5>Files touched</h5>
-          {files.map((file) => <div key={file} className="threads-details__file">{file}</div>)}
-        </>
-      )}
-      <Slot name="details.section" props={{ machine, thread }} />
+
+      {/* Collapsible disclosures */}
+      <div className="threads-details__disclosures">
+        {files.length > 0 && (
+          <details className="threads-details__disclosure" open={files.length <= 5}>
+            <summary className="threads-details__disclosure-head">
+              <CaretRightIcon size={10} weight="fill" className="threads-details__caret" aria-hidden />
+              <span className="threads-details__disclosure-label">Files touched</span>
+              <span className="threads-details__disclosure-meta">{files.length}</span>
+            </summary>
+            <div className="threads-details__files">
+              {files.map((file) => {
+                const canOpen = Boolean(fileKind(registry, where, file))
+                return canOpen ? (
+                  <button key={file} type="button" className="threads-details__file threads-details__file--link" onClick={() => openFile(file)} title={`Open ${file}`}>
+                    <span className="superego-selectable">{file}</span>
+                  </button>
+                ) : (
+                  <div key={file} className="threads-details__file superego-selectable">{file}</div>
+                )
+              })}
+            </div>
+          </details>
+        )}
+
+        {tools.size > 0 && (
+          <details className="threads-details__disclosure">
+            <summary className="threads-details__disclosure-head">
+              <CaretRightIcon size={10} weight="fill" className="threads-details__caret" aria-hidden />
+              <span className="threads-details__disclosure-label">Tools called</span>
+              {toolsSummary && <span className="threads-details__disclosure-meta">{toolsSummary}</span>}
+            </summary>
+            <dl className="threads-details__dl superego-selectable">
+              {[...tools].map(([name, t]) => (
+                <Fragment key={name}>
+                  <dt>{name}</dt>
+                  <dd>{t.count}{t.failed ? ` · ${t.failed} failed` : ''}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </details>
+        )}
+
+        <details className="threads-details__disclosure">
+          <summary className="threads-details__disclosure-head">
+            <CaretRightIcon size={10} weight="fill" className="threads-details__caret" aria-hidden />
+            <span className="threads-details__disclosure-label">Metadata</span>
+            <span className="threads-details__disclosure-meta">{metaSummary}</span>
+          </summary>
+          <dl className="threads-details__dl superego-selectable">
+            <dt>Started</dt><dd>{time(thread.createdAt)}</dd>
+            <dt>Active</dt><dd>{ago(thread.activeAt)}</dd>
+            {thread.profile && <><dt>Profile</dt><dd>{thread.profile.name}</dd></>}
+            {thread.thinking && <><dt>Thinking</dt><dd>{thread.thinking}</dd></>}
+            {thread.modelFrom && <><dt>Chosen by</dt><dd>{MODEL_FROM[thread.modelFrom](thread)}</dd></>}
+            {thread.provider && <><dt>Provider</dt><dd>{providerOf(thread.provider)}</dd></>}
+            <dt>ID</dt><dd className="threads-details__mono">{thread.id}</dd>
+          </dl>
+        </details>
+      </div>
     </div>
   )
 }

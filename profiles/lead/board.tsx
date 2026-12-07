@@ -26,7 +26,7 @@ import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
+  type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
@@ -1377,12 +1377,45 @@ const askedOf = (args: Record<string, unknown>): { question: string; options: Op
     : []) : [],
 })
 
+/** In thread details (⌘I): a compact jump row when the lead thread has board state. */
+function BoardDetails({ machine, thread }: SlotProps['details.section']) {
+  const dispatch = useDispatch()
+  const board = useValue<Board>(machine, BOARD, { scope: thread.id })
+  const threads = useThreads(machine.id)
+  if (!board) return null
+  const lanes = (threads ?? []).filter((t) => t.parent === thread.id)
+  const needs = board.decisions.filter((d) => !d.answer).length + lanes.filter((t) => t.status.state === 'blocked').length
+  const runningIds = new Set([...lanes.filter((t) => t.status.state === 'working').map((t) => t.id), ...Object.keys(board.activity)])
+  const running = runningIds.size
+  const queued = board.queued.length
+  const landed = board.reports.filter((r) => r.merged).length + (board.plan?.waves.flatMap((w) => w.lanes).filter((l) => Boolean(l.landed)).length ?? 0)
+  const hasState = Boolean(board.plan || lanes.length || queued || board.decisions.length || board.reports.length || Object.keys(board.activity).length)
+  if (!hasState) return null
+  const summary = needs ? `${needs} needs you`
+    : running ? `${running} running`
+    : queued ? `${queued} queued`
+    : landed ? `${landed} landed`
+    : board.reports.length ? `${board.reports.length} ${board.reports.length === 1 ? 'report' : 'reports'}`
+    : 'active'
+  const tone = needs ? ' is-warn' : ''
+  const open = () => void dispatch('pane.open', { thread: thread.id, kind: PANE }, { machine: machine.id, source: 'details' })
+    .catch((error) => console.error(error))
+  return (
+    <button type="button" className="threads-details__surface-row" onClick={open}>
+      <TreeStructureIcon size={14} className="threads-details__row-icon" aria-hidden />
+      <span className="threads-details__row-label">Board</span>
+      <span className={`threads-details__row-meta${tone}`}>{summary}</span>
+    </button>
+  )
+}
+
 export function leadBoard(options: BoardOptions = {}) {
   const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} />
   return defineUiExtension({
     ...about,
     setup(superego) {
       superego.pane(PANE, { title: 'Board', icon: TreeStructureIcon, component: pane, menu: true })
+      superego.slot('details.section', BoardDetails)
       // Its open decisions, a card each at the end of its thread: the same ones the board draws.
       superego.asks(useDecisionAsks)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.
