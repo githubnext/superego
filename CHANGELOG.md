@@ -2,30 +2,37 @@
 
 ## Unreleased
 
-- Settings → Remote & Access: short-lived connections (such as periodic CLI commands) no longer flash in and out of Connected and bounce the Storage section below it.
-- Settings → Remote & Access: idle connected clients no longer stay stuck on "active just now" or repaint the list every 5 seconds from heartbeat pings.
-- Clone a project onto another of your machines: Clone to ▸ in its right-click, Clone… in Edit project, or + beside the machine in New thread. It suggests a folder (and remembers that machine's projects folder), and attaches a checkout that's there already instead of cloning it again.
-- Lead's board: the Now mark only spins while the project's conversation is actually working, and rests as a still dot when idle.
-- New thread (⌘N) starts with your projects: pick one, and the machine where it's on several; Any folder… for anywhere else.
-- Projects sidebar: a thread on the project's conversation profile that isn't its conversation (one from ⌘N, say) stays under Threads when you open it, instead of jumping up to stand in for the conversation.
-- Menus and popovers (including Canvas's right-click menu) now have a crisp border and concentric corner radii with their highlighted rows.
-- Canvas: right-click a frame to send it to the thread, open it in a Browser pane, capture it again, zoom to it, copy its reference, prompt, URL or image, save its image or remove it (all the selected frames, when it's one of them); a note to read it or copy its Markdown; the brief to copy it.
-- Canvas: Send works with frames selected and no notes too, and its Include selection switch sends the selected frames along, each frame's picture attached and its id named for the agent.
-- Press ↑ in an empty message box to go up through your queued and sent messages (↓ or esc back): e takes a queued one back into the box to edit it; on a sent one, e forks the thread just before it with its words ready to change, f forks from it, r reuses its words and c copies them. Right-click either for the same.
-- Fork a thread at one of its messages (`thread.fork`): a new thread with the conversation up to it, or up to just before it to write it again, in the same folder with the same profile, model and settings; the original stays as it is, archived or working.
-- Start a fresh thread from one in a worktree on its project's profile: it no longer fails to find the profile.
-- Projects sidebar: projects with no threads sit under an Inactive heading at the end, which folds them out of the way (remembered for the window).
-- A skill's badge or a file sent with a message sits on its own row above the message's images, no longer stretched as tall as an image beside it.
-- Lead's board: a lane's proof shots open in the image viewer, to zoom and go through with ←/→, for lanes on other machines too.
-- Settings shows what a choice's options do instead of hiding them in a menu: Panes and Group changes by intent as small pictures of each layout, Serve the app and Claude Agent's Permission mode as options with a line on each.
-- Settings looks sharper: an icon by each page, its machine picked from a card with its colour, and every section (Providers, Extensions, Shortcuts and the rest) on cards on a ground of their own, under quiet titles.
-- Settings → a machine → Remote & Access → Storage: see what its database, worktrees, attachments and canvas images take, and free space: archived threads' files, worktrees they left behind, and compacting the database.
-- Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
-- Canvas: drop or paste images (PNG, JPEG, WebP, GIF) onto the board to add them as frames you can mark up, prompt from and send.
-- Settings stays put: tabs open on their settings at once, a machine that drops keeps its page (greyed) until it's back, switches and choices change as you click, and Text size applies where you let go of the slider.
-- Settings is laid out anew: this app's settings on Appearance, Workspace, Notifications, Shortcuts and App & CLI, and a machine's (picked at the side, or All machines) on Models & Providers, Agents & Profiles, Extensions & MCP and Remote & Access. Search them all from the top of the side (⌘F).
-- Canvas: the lines between frames and what was made from them no longer cut through frames or loop over a junction: they run the way the results lie (beside, below, left or above), with a bracket over a group of several.
-- The composer's scrollbar runs down the box's right edge, stopping above Send or Steer, instead of beside them; a new thread's message also wraps at the box's full width.
+## 0.10.0
+
+### Projects
+
+- **Clone projects across machines.** Clone a project onto another machine from Clone to ▸ in its right-click menu, Clone… in Edit project, or + beside a machine in New thread; it suggests a folder, remembers that machine's projects folder, and attaches an existing checkout instead of cloning again.
+- **New thread (⌘N) starts with your projects.** Pick a project (and machine when it's on several), or Any folder… for anywhere else.
+- Projects with no threads sit under an Inactive divider at the bottom of the sidebar, which folds them out of the way (remembered per window).
+- Non-conversation threads on a project's conversation profile stay under Threads when opened instead of replacing the project's conversation row.
+- Fix starting a fresh thread from a worktree failing to find its project's profile.
+
+### Threads
+
+- **Fork a thread** at any message: start a new thread with the conversation up to it, or just before it to rewrite, keeping the folder, profile, model and settings while leaving the original untouched.
+- **Message history from the composer.** Press ↑ in an empty box to step through queued and sent messages (↓ or Esc back): e edits a queued message or forks just before a sent one, f forks from it, r reuses it, and c copies it (also on right-click).
+- **Pane links.** Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
+- Skill badges and attached files sit on their own row above images instead of stretching beside them; the composer scrollbar stops above Send/Steer and new-thread text wraps at full width.
+
+### Settings
+
+- **Reorganized and searchable Settings (⌘F).** Split into This app (Appearance, Workspace, Notifications, Shortcuts, App & CLI) and per-machine or All machines (Models & Providers, Agents & Profiles, Extensions & MCP, Remote & Access), with icons, cards and machine colour badges.
+- **Storage management.** In Settings → a machine → Remote & Access → Storage, see what the database, worktrees, attachments and canvas images take, and clean up archived files, leftover worktrees or compact the database.
+- Visual choice pickers: Panes and Group changes by intent show mini layout previews; Serve the app and Claude Agent's Permission mode describe each option inline.
+- Settings opens tabs immediately, keeps disconnected machines visible (greyed) until they return, applies switches and choices right away, and applies Text size on slider release.
+- Connected clients on Remote & Access no longer stay stuck on "active just now" from heartbeat pings, and short-lived CLI connections no longer flash in and bounce Storage below it.
+
+### Extensions
+
+- **Canvas.** Right-click frames, notes and the brief for quick actions (send to thread, open in Browser, recapture, zoom to fit, copy ref/prompt/URL/image, save image, remove); drop or paste images directly onto the board; Send works with selected frames alone via Include selection; connector lines route cleanly around frames with brackets over groups.
+- **Lead's board.** Proof shots open in the image viewer with zoom and ←/→ (including for remote lanes), and the Now dot only spins while the project's conversation is working.
+- Menus and popovers (including Canvas's right-click menu) now have a crisp border and concentric corner radii with highlighted rows.
+- **API note:** extension API 5.76–5.78: pane links (`LinkWhere.openPane`), `workspace` and `notifications` tabs for `appSettings`, and `Lightbox` / `useImageSource` on `'superego/ui'`. See the skill's docs.
 
 ## 0.9.0
 
