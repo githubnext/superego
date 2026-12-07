@@ -174,7 +174,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     infoCache.delete(id)
     readAt.delete(id)
     needing.delete(id)
-    if (m) await m.stop().catch(() => {})
+    // Stopping a watch that already ended (e.g. during teardown) is a no-op; surface real errors.
+    if (m) await m.stop().catch((error) => { console.error(`Stopping watch for unmounted thread ${id}:`, error) })
   }
 
   /**

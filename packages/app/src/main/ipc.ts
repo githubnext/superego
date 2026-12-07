@@ -32,6 +32,7 @@ export function createSubRouter(linkOf: (machine: string) => Link | undefined) {
     for (const key of window.machineSubs) {
       if (owners.get(key) === window) owners.delete(key)
       const [machine, sub] = key.split('\n') as [string, string]
+      // The window is closing or reloading: best-effort unwatch if the daemon link is still up.
       void linkOf(machine)?.call('unwatch', { sub }).catch(() => {})
     }
     window.machineSubs.clear()
