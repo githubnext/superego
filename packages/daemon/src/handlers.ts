@@ -237,7 +237,6 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     /** The window's extensions, as each declares itself: those without a daemon half become known here (see declare). */
     'extension.declare': async ({ extensions: abouts }: { extensions: ExtensionAbout[] }) => { extensions.declare(abouts); return null },
     'extension.inspect': ({ thread }: Methods['extension.inspect']['params']) => extensions.inspect(thread),
-    ...connection.handlers,
   }
   const ctx = (caller: Caller): DaemonContext => ({ notify: (event, params) => notify(event as keyof Notifications, params as never), source: caller.extension ?? client, ...(caller.extension ? { by: caller.extension } : {}), ...(caller.from ? { from: caller.from } : {}) })
   const open = (method: string, handler: (params: any, caller: Caller) => unknown) => {

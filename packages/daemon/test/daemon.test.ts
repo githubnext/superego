@@ -7,7 +7,7 @@ import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyImmutable, type Op } from '@earendil-works/chord/delta'
 import type { ConversationView } from '@earendil-works/pi-durable'
-import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, versionOf, type ActionInfo, type ActionLogEntry, type AuthEvent, type Hello, type ModelCatalog, type Notifications, type ProviderAuthInfo, type RpcPeer, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
+import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, versionOf, type ActionInfo, type ActionLogEntry, type AuthEvent, type ClientInfo, type Hello, type ModelCatalog, type Notifications, type ProviderAuthInfo, type RpcPeer, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
 import { MemorySettingsStore } from '@superego/settings'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { dropStale, type ThreadMeta } from '../src/host.ts'
@@ -733,6 +733,36 @@ describe('record and replay', () => {
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(last?.[0]?.title).toBe('t11')
     await close()
+  })
+
+  it('does not advance activeAt or emit clients.changed on ping, while real RPC calls do', async () => {
+    const { peer, close } = await open()
+    const { peer: idle, socket: idleSocket } = await connectSocket(join(dir, 'superego.sock'))
+    try {
+      const idleHello = await idle.call<Hello>('hello', { client: 'idle-client', version: PROTOCOL_VERSION })
+      const { sub, value } = await peer.call<{ sub: string; value: ClientInfo[] }>('clients.watch', {})
+      const initial = value.find((c) => c.id === idleHello.client)!
+      expect(initial).toBeDefined()
+
+      // Let the 1s debounce from our own `clients.watch` touch drain before observing `idle`'s calls.
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+      const changes: ClientInfo[][] = []
+      peer.on('clients.changed', ({ sub: from, value: list }: Notifications['clients.changed']) => { if (from === sub) changes.push(list) })
+
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      await idle.call('ping', {})
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+      expect(changes).toEqual([])
+      const afterPing = (await peer.call<{ value: ClientInfo[] }>('clients.watch', {})).value.find((c) => c.id === idleHello.client)!
+      expect(afterPing.activeAt).toBe(initial.activeAt)
+
+      // A real RPC call from `idle` advances its activeAt and emits clients.changed.
+      await idle.call('thread.list', {})
+      await until(() => changes.some((list) => (list.find((c) => c.id === idleHello.client)?.activeAt ?? 0) > initial.activeAt))
+    } finally {
+      idleSocket.destroy()
+      await close()
+    }
   })
 })
 

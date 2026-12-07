@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings → Remote & Access: idle connected clients no longer stay stuck on "active just now" or repaint the list every 5 seconds from heartbeat pings.
 - Clone a project onto another of your machines: Clone to ▸ in its right-click, Clone… in Edit project, or + beside the machine in New thread. It suggests a folder (and remembers that machine's projects folder), and attaches a checkout that's there already instead of cloning it again.
 - Lead's board: the Now mark only spins while the project's conversation is actually working, and rests as a still dot when idle.
 - New thread (⌘N) starts with your projects: pick one, and the machine where it's on several; Any folder… for anywhere else.

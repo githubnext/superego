@@ -79,19 +79,16 @@ export function serveConnection(peer: RpcPeer, { hangUp, silence = 30_000 }: Con
 
   let pinged = false
   let watchdog: ReturnType<typeof setInterval> | undefined
-  const handlers = {
-    ping: () => {
-      if (!pinged && hangUp) {
-        pinged = true
-        watchdog = setInterval(() => { if (Date.now() - peer.lastReceived > silence) hangUp() }, Math.min(silence / 3, 10_000))
-        watchdog.unref?.()
-      }
-      return null
-    },
-  }
+  peer.handle('ping', () => {
+    if (!pinged && hangUp) {
+      pinged = true
+      watchdog = setInterval(() => { if (Date.now() - peer.lastReceived > silence) hangUp() }, Math.min(silence / 3, 10_000))
+      watchdog.unref?.()
+    }
+    return null
+  })
 
   return {
-    handlers,
     /** A call's params with the uploads its attachments name put back as inline data; each upload is used up. */
     resolve(method: string, params: unknown): unknown {
       const attachments = attachmentsIn(method, params)

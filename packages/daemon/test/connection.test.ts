@@ -18,7 +18,6 @@ async function connect(silence: number) {
     socket.setEncoding('utf8')
     const peer = new RpcPeer((line) => socket.destroyed || socket.write(line))
     const connection = serveConnection(peer, { hangUp: () => socket.destroy(), silence })
-    for (const [method, handler] of Object.entries(connection.handlers)) peer.handle(method, handler)
     socket.on('data', lineSplitter((line) => peer.receive(line)))
     socket.on('drain', () => peer.drain())
     socket.on('close', () => { peer.close(); connection.close() })
