@@ -16,6 +16,7 @@ import { useComposer, useComposerClaim } from './composer-view.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { Markdown } from './Markdown.tsx'
 import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry } from './registry.tsx'
+import { scrollBehavior } from './scroll.ts'
 
 // ── Keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 type Key = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
@@ -271,7 +272,7 @@ function Options({ options, keys, active, picked, busy, pick }: {
 /** Scroll the card of an ask (`id`) into view, in the thread `from` is in. */
 function revealAsk(from: Element | null, id: string) {
   const card = (from?.closest('.thread') ?? document).querySelector(`[data-ask="${CSS.escape(id)}"]`)
-  card?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  card?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 
 // ── Above the composer ────────────────────────────────────────────────────────────────────────────────────────────

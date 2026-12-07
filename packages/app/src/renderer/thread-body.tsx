@@ -13,6 +13,7 @@ import { ComposerView } from './composer-view.tsx'
 import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
+import { scrollBehavior } from './scroll.ts'
 
 /** How far from its end a transcript still counts as at its end, and follows what comes in. */
 const PINNED = 80
@@ -41,7 +42,7 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
     const el = scroller.current
     if (!el) return
     pinned.current = true
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    el.scrollTo({ top: el.scrollHeight, behavior: scrollBehavior() })
   }, [])
 
   // Scrolling back: the watch holds the newest entries; older ones come a page at a time as the top comes near. Every

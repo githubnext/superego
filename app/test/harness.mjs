@@ -276,6 +276,9 @@ export async function openApp(options, body) {
   // left as the scene emulates it; nothing reaches a real screen. Not smoke's: it checks where the focus goes, which
   // a window on X without a window manager has otherwise.
   if (process.env.SUPEREGO_XVFB_SHOW) app.on('browser-window-created', (_e, window) => window.once('ready-to-show', () => window.showInactive()))
+  // Smoke's window under xvfb, never shown, draws no frames to ease a scroll by: the app's scrolls land at once, as for
+  // a user who prefers reduced motion, instead of stopping part way (a pane brought into view, left out of it).
+  else if (process.env.SUPEREGO_XVFB) app.commandLine.appendSwitch('force-prefers-reduced-motion')
   const deadline = setTimeout(() => void fail(`timed out after ${timeout / 1000}s`), timeout)
 
   Object.assign(t, {

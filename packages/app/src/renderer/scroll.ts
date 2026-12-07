@@ -18,6 +18,9 @@ function scrollerOf(focus: Element | null): HTMLElement | null {
   return inColumn || document.querySelector<HTMLElement>('.app__main [data-column="thread"] .thread__scroll, .app__main .thread__scroll')
 }
 
+/** How a scroll the app makes moves: eased, unless the user prefers reduced motion (then it's there at once). */
+export const scrollBehavior = (): ScrollBehavior => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+
 let running: { el: HTMLElement; frame: number; to: number } | undefined
 const stop = () => { if (running) cancelAnimationFrame(running.frame); running = undefined }
 let listening = false
@@ -33,7 +36,7 @@ export function scrollHalfPage(direction: -1 | 1) {
   const from = running?.el === el ? running.to : el.scrollTop
   stop()
   const to = Math.max(0, Math.min(from + direction * el.clientHeight / 2, el.scrollHeight - el.clientHeight))
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.scrollTop = to; return }
+  if (scrollBehavior() === 'auto') { el.scrollTop = to; return }
   const start = el.scrollTop
   const began = performance.now()
   const tick = (now: number) => {

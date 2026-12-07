@@ -3,6 +3,7 @@
 // down to the composer, as esc goes at once. What's reached is marked (`NAV`), in the thread's own order: the
 // transcript's, then the queue's. A message reached this way takes its own keys (Edit, Fork, Copy…) until it's left.
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react'
+import { scrollBehavior } from './scroll.ts'
 
 /** The attribute marking what ↑ and ↓ reach: a message you sent, one waiting its turn. */
 const NAV = 'data-message-nav'
@@ -41,7 +42,7 @@ export function reach(element: HTMLElement) {
   for (const other of reachable(element)) unreach(other)
   element.setAttribute(REACHED, '')
   element.focus({ preventScroll: true, focusVisible: true } as FocusOptions)
-  element.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  element.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() })
 }
 
 /** Back to the composer, its caret where it was. */

@@ -40,6 +40,7 @@ import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pan
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
+import { scrollBehavior } from './scroll.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, MAP_SCRUB, rowMap, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -211,7 +212,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // in view, see column-view.ts; the thread itself is in view already, and the panes stay as they are).
   const bringIntoView = (id: string | undefined) => {
     const column = columnOf(id)
-    if (column) bringColumnIntoView(column, 'smooth')
+    if (column) bringColumnIntoView(column, scrollBehavior())
   }
   // Shown again, the row scrolled as it was left, as soon as its columns are laid out (the row measured): showing what
   // was in view then, the focused column as it was (even partly scrolled away). Shown for the first time in this
@@ -629,7 +630,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       el.addEventListener('scrollend', done, { once: true })
       // Should the easing not end (taken over, or never begun), the room goes anyway.
       setTimeout(done, 1000)
-      el.scrollTo({ left: to, behavior: 'smooth' })
+      el.scrollTo({ left: to, behavior: scrollBehavior() })
     }
     // Pressed again as the row eases back from the last: it stops where it is, holding the room it has still.
     if (holding === scope) el.scrollTo({ left: el.scrollLeft, behavior: 'instant' })
