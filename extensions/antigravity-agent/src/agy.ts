@@ -6,17 +6,11 @@ import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { LoginEnv } from '@superego/daemon'
+import { withoutOwnVariables } from '@superego/daemon/own-env'
 import { EFFORTS, FALLBACK_MODELS, type AgyInstalled, type AgyModel, type Effort } from './shared.ts'
 
-/** The daemon's own: it runs as Electron's Node, which nothing it starts should be. */
-const OURS = /^ELECTRON_(RUN_AS_NODE|RENDERER_URL|NO_ATTACH_CONSOLE)$/
-
-/** The environment `agy` runs with: the daemon's, without the daemon's own variables. */
-export function agyEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(env)) if (value !== undefined && !OURS.test(key)) out[key] = value
-  return out
-}
+/** The environment `agy` runs with: the daemon's, without the daemon's own variables (own-env.ts). */
+export const agyEnv = (env: NodeJS.ProcessEnv = process.env): Record<string, string> => withoutOwnVariables(env)
 
 const executable = (file: string) => access(file, constants.X_OK).then(() => true, () => false)
 

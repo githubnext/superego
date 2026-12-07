@@ -5,9 +5,10 @@
 Download `Superego.zip` from [the releases](https://github.com/githubnext/superego/releases), unzip it and move
 Superego to Applications. It updates itself after that.
 
-On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE 2: on
-Ubuntu, `sudo apt install libfuse2t64`). Keep it in a folder you can write to, like your home folder: it updates itself in place. Or
-unpack the `.tar.gz` and run `superego` in it, which doesn't update itself: download the next release when it's out.
+On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE, which
+most desktops have: on Ubuntu, `sudo apt install fuse3`). Keep it in a folder you can write to, like your home folder:
+it updates itself in place. Or, without FUSE, unpack the `.tar.gz` and run `superego` in it, which doesn't update
+itself: download the next release when it's out.
 
 An AppImage doesn't add itself to your desktop's app launcher. To launch it from there (and have the dock group its
 windows under its icon), add it with [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) or

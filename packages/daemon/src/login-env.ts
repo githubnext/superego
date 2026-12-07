@@ -5,15 +5,13 @@
 // Agent finds the user's `claude` on its PATH).
 import { execFile } from 'node:child_process'
 import { userInfo } from 'node:os'
+import { withoutOwnVariables } from './own-env.ts'
 
 /**
  * What reading the login shell's environment found: its variables (none, when there's no shell to ask), or why it
  * couldn't be read.
  */
 export type LoginEnv = { env: Record<string, string> } | { error: string }
-
-/** The daemon's own variables: it runs as Electron's Node, which the shell it starts shouldn't. */
-const OURS = /^ELECTRON_(RUN_AS_NODE|RENDERER_URL|NO_ATTACH_CONSOLE)$/
 
 /**
  * What `env` says in the user's login, interactive shell (`shell`, else `$SHELL`, else their passwd entry's): nothing
@@ -23,7 +21,8 @@ export function readLoginEnv({ shell, timeout = 5000 }: { shell?: string; timeou
   let program = shell ?? process.env.SHELL
   if (!program) try { program = userInfo().shell ?? undefined } catch { /* no passwd entry: no shell to ask */ }
   if (!program) return Promise.resolve({ env: {} })
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !OURS.test(key)))
+  // Not as Electron's Node, as the daemon runs (own-env.ts).
+  const env = withoutOwnVariables(process.env)
   // Between markers: an interactive shell's startup files may print what they like. NUL-separated: values span lines.
   // By its path: what the shell's PATH has is what's being read, so it can't be how `env` is found.
   const mark = '__superego_env__'

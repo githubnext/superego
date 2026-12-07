@@ -52,7 +52,11 @@ export type PackageOptions = {
   updateFeed?: string
 }
 
-const BUILDER = 'electron-builder@26'
+/**
+ * Exactly this electron-builder: the Linux package relies on what its AppRun does (appimage.ts in @superego/daemon: the
+ * lists it adds to, the `--no-sandbox` it adds), which a newer release may change. Check those again to move it on.
+ */
+const BUILDER = 'electron-builder@26.18.0'
 
 /**
  * Electron's V8 writes executable memory, in the app and in the daemon it runs as Node; and a page in a Browser pane may use
@@ -125,6 +129,9 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
     npmRebuild: false,
     ...(platform === 'darwin' ? { mac: macConfig(root, stage, app, options) } : {
       linux: linuxConfig(root, stage, app, process.arch),
+      // The AppImage's static runtime (type2-runtime): it mounts with any setuid fusermount, FUSE 3's or 2's, where the
+      // default one needs FUSE 2's libfuse.so.2, which most distributions no longer install.
+      toolsets: { appimage: '1.0.3' },
       appImage: { artifactName: linuxArtifactName(app, '${version}', process.arch, 'AppImage') },
     }),
   }

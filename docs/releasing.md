@@ -141,10 +141,16 @@ one source of every URL the feeds name; this checkout's GitHub repository must b
 - **The AppImage's environment** (`APPIMAGE`, `APPDIR`, `ARGV0`, `OWD`, and the mount in `PATH`, `LD_LIBRARY_PATH`,
   `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`) is the app's own: the app, the daemon and the command line leave it as they
   start ([appimage.ts](../packages/daemon/src/appimage.ts)), so agents and terminals get the user's.
-- **Running the AppImage** needs FUSE 2's `libfuse.so.2` (Ubuntu 22.04 and later: `sudo apt install libfuse2t64`, or
-  `libfuse2`). Without it, `./Superego-linux-x64.AppImage --appimage-extract-and-run` runs it from a temporary copy,
-  and what it starts from the AppImage (the daemon, the command line) is extracted again for each
-  (`APPIMAGE_EXTRACT_AND_RUN=1`): slow, but working.
+- **Running the AppImage** needs FUSE: `/dev/fuse` and a setuid `fusermount` (FUSE 3's `fuse3` package, which most
+  desktops have, or FUSE 2's). Its runtime is the static one (electron-builder's `toolsets.appimage`), so no
+  `libfuse.so.2`. The daemon and the command line run from the AppImage file, each mounting it again
+  ([appimage.ts](../packages/daemon/src/appimage.ts)), never extracted: the runtime's `--appimage-extract-and-run` (or
+  `APPIMAGE_EXTRACT_AND_RUN`) shares one folder between every process run that way and deletes it as any of them exits.
+  Run extracted with no FUSE, the app says it needs FUSE and quits. Without FUSE, the tar.gz is the package to use.
+- **electron-builder is pinned** (`BUILDER` in package.ts): what the app and daemon take out of their environment is
+  what this version's AppRun adds. Moving it on, check AppRun again
+  (`./Superego-linux-x64.AppImage --appimage-extract AppRun`), and run `packages/app/test/appimage-runtime.test.ts`
+  after `pnpm package`.
 - **No deb (yet).** electron-builder makes one in seconds, but it links `/usr/bin/superego` to the app's binary, where
   the `superego` command line belongs.
 

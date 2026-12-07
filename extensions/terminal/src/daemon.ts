@@ -15,6 +15,7 @@ import { basename, join } from 'node:path'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'
+import { withoutOwnVariables } from '@superego/daemon/own-env'
 import { RpcError, type Pane } from '@superego/protocol'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
@@ -24,12 +25,11 @@ import { about, IO, MENTION, READ_TOOL, RESIZE, RUN, STATUS, TERMINAL, titleOf, 
 import { ResumeStore } from './store.ts'
 
 /**
- * What a shell inherits from the daemon, less what is only the daemon's own: Electron run as Node, the dev server, and
- * an OSC 7577 token from a terminal the daemon runs in (each terminal hands out its own).
+ * What a shell inherits from the daemon, less what is only the daemon's own (@superego/daemon's own-env.ts), and an
+ * OSC 7577 token from a terminal the daemon runs in (each terminal hands out its own).
  */
 export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(env)) if (value !== undefined && key !== TOKEN && !/^ELECTRON_(RUN_AS_NODE|RENDERER_URL|NO_ATTACH_CONSOLE)$/.test(key)) out[key] = value
+  const { [TOKEN]: _token, ...out } = withoutOwnVariables(env)
   return { ...out, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'superego', LANG: out.LANG || 'en_US.UTF-8' }
 }
 

@@ -5,6 +5,7 @@ import { openSync, closeSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
+import { withoutOwnVariables } from '@superego/daemon/own-env'
 import { spawnGroup, type SpawnedGroup } from '@superego/daemon/sdk'
 
 /** The user's shell. */
@@ -64,14 +65,11 @@ export function shellArgs(shell: string, command: string, startup: string): { ar
 }
 
 /**
- * What a process inherits from the daemon, less what is only the daemon's own (Electron run as Node, the dev server),
- * with colour asked for (it has no terminal, so tools would otherwise leave it out), then its own.
+ * What a process inherits from the daemon, less what is only the daemon's own (@superego/daemon's own-env.ts) and a
+ * terminal's OSC 7577 token, with colour asked for (it has no terminal, so tools would otherwise leave it out), then its own.
  */
 export function processEnv(own: Record<string, string>, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && !/^ELECTRON_(RUN_AS_NODE|RENDERER_URL|NO_ATTACH_CONSOLE)$|^OSC7577_TOKEN$/.test(key)) out[key] = value
-  }
+  const { OSC7577_TOKEN: _token, ...out } = withoutOwnVariables(env)
   return { ...out, FORCE_COLOR: '1', CLICOLOR_FORCE: '1', TERM: out.TERM || 'xterm-256color', LANG: out.LANG || 'en_US.UTF-8', ...own }
 }
 

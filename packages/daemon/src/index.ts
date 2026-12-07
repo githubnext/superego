@@ -9,6 +9,7 @@ export { defineDaemonExtension, type DaemonApi, type DaemonExtension, type Exten
 export { defineAction, type AgentChoice, type AgentKind, type AgentKindDescription, type AgentKindOffer, type AgentKindThread, type AgentPart, type AgentPartsAnswer, type AgentPartsThread, type AuthFlow, type AuthFlowEvent, type ArchiveNote, type ArchiveNotes, type ThreadStarting, type ThreadDraft, type RunRecord, type ThreadHooks, type ThreadState, type ThreadStop, type ToolCallRecord, type ThreadActivity, type Completion, type CompletionRequest, type CompletionTier } from './extension.ts'
 export type { PageSession } from './pages.ts'
 export { readLoginEnv, type LoginEnv } from './login-env.ts'
+export { isOwnVariable, OWN_VARIABLES, withoutOwnVariables } from './own-env.ts'
 export { slugOf, titleOf } from './names.ts'
 export { describeReport, reportExcerpt, type ReportHow } from './reports.ts'
 export { SECRET_FILES } from './secrets.ts'

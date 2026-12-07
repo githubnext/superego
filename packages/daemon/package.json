@@ -9,6 +9,7 @@
     "./client": "./src/client.ts",
     "./image-fixtures": "./test/image-fixtures.ts",
     "./module-graph": "./src/module-graph.ts",
+    "./own-env": "./src/own-env.ts",
     "./sdk": "./src/sdk.ts",
     "./snapshot": "./src/snapshot.ts"
   },

@@ -85,14 +85,17 @@ describe('from an AppImage', () => {
     writeFileSync(join(appPath, 'out/main/cli.js'), '')
     // The AppImage, standing in: prints what it was run with.
     const appImage = join(root, 'Test App.AppImage')
-    writeFileSync(appImage, '#!/bin/bash\necho "$ELECTRON_RUN_AS_NODE" "$@"\n')
+    writeFileSync(appImage, '#!/bin/bash\necho "$ELECTRON_RUN_AS_NODE" "${APPIMAGE_EXTRACT_AND_RUN-mounted}" "$@"\n')
     chmodSync(appImage, 0o755)
     const mount = '/tmp/.mount_TestApXyZ/test-app'
     const cli = commandLine({ app, appPath, packaged: true, executable: mount, appImage, home })
     cli.install()
     expect(readFileSync(cli.path, 'utf8')).not.toContain('.mount_')
-    const [, ...args] = appImageCommand(appImage, 'cli.js')
-    expect(execFileSync(cli.path, ['threads'], { encoding: 'utf8' }).trim()).toBe(`1 ${[...args, 'threads'].join(' ')}`)
+    const command = appImageCommand(appImage, 'cli.js')
+    const args = command.slice(command.indexOf(appImage) + 1)
+    // Mounted, never extracted, whatever the user's shell says (see @superego/daemon's appimage.ts).
+    const env = { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1' }
+    expect(execFileSync(cli.path, ['threads'], { encoding: 'utf8', env }).trim()).toBe(`1 mounted ${[...args, 'threads'].join(' ')}`)
     // Another app's mount (the next launch's, or the updated AppImage's) installs the same script.
     expect((await commandLine({ app, appPath, packaged: true, executable: '/tmp/.mount_TestApAbC/test-app', appImage, home }).info()).state).toBe('installed')
   })

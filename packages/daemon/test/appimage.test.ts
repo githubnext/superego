@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { appImageCommand, leaveAppImage, withoutAppImage } from '../src/appimage.ts'
+import { appImageCommand, appImageExtracted, fuseMissing, leaveAppImage, withoutAppImage } from '../src/appimage.ts'
 
 const MOUNT = '/tmp/.mount_SupereXyZ'
 
@@ -22,14 +22,24 @@ function asAppImage(before: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 describe('withoutAppImage', () => {
   it('takes out what the AppImage added, and keeps the rest', () => {
-    const before = { HOME: '/home/me', PATH: '/home/me/.local/share/mise/shims:/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib', SHELL: '/bin/zsh' }
-    const clean = withoutAppImage(asAppImage(before))
-    expect(clean).toEqual({ ...before, XDG_DATA_DIRS: '/usr/share/gnome:/usr/local/share/:/usr/share/' })
+    const before = { HOME: '/home/me', PATH: '/home/me/.local/share/mise/shims:/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib', SHELL: '/bin/zsh', XDG_DATA_DIRS: '/home/me/.local/share/flatpak/exports/share:/usr/share' }
+    expect(withoutAppImage(asAppImage(before))).toEqual(before)
+  })
+
+  it('gives each list back as the user had it, however many starts added to it', () => {
+    const before = { PATH: '/usr/bin::/bin', XDG_DATA_DIRS: '/usr/share/ubuntu:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop' }
+    // The app, then the daemon it started from the AppImage, then that daemon's successor: an older build cleaned
+    // only the mount's entries, so AppRun's system folders piled up at the end.
+    let env = asAppImage(before)
+    for (let i = 0; i < 2; i++) env = asAppImage({ ...env, XDG_DATA_DIRS: env.XDG_DATA_DIRS!.replace(`${MOUNT}/usr/share/:`, '') })
+    expect(env.XDG_DATA_DIRS!.split('/usr/share/gnome').length).toBe(4)
+    expect(withoutAppImage(env)).toMatchObject(before)
   })
 
   it('drops a list the AppImage made from nothing', () => {
     const clean = withoutAppImage(asAppImage({ PATH: '/usr/bin' }))
     expect(clean.LD_LIBRARY_PATH).toBeUndefined()
+    expect(clean.XDG_DATA_DIRS).toBeUndefined()
     expect(clean.GSETTINGS_SCHEMA_DIR).toBeUndefined()
     expect('LD_LIBRARY_PATH' in clean).toBe(false)
     expect(clean.PATH).toBe('/usr/bin')
@@ -50,17 +60,18 @@ describe('leaveAppImage', () => {
   it('cleans the environment in place and says where the AppImage is', () => {
     const env = asAppImage({ PATH: '/usr/bin', TERM: 'xterm' })
     expect(leaveAppImage(env)).toBe('/home/me/Apps/Superego-0.12.0-linux-x64.AppImage')
-    expect(env).toEqual({ PATH: '/usr/bin', TERM: 'xterm', XDG_DATA_DIRS: '/usr/share/gnome:/usr/local/share/:/usr/share/' })
+    expect(env).toEqual({ PATH: '/usr/bin', TERM: 'xterm' })
   })
 
-  it('has what it starts from the AppImage extracted too, when it runs extracted (no FUSE)', () => {
+  it('adds nothing of its own, run extracted or not: what the user set is theirs', () => {
     const env: NodeJS.ProcessEnv = { ...asAppImage({ PATH: '/usr/bin' }), APPDIR: '/tmp/appimage_extracted_019bf41159c0ee06b267e3fe4543917f' }
+    expect(appImageExtracted(env)).toBe(true)
     expect(leaveAppImage(env)).toBe('/home/me/Apps/Superego-0.12.0-linux-x64.AppImage')
-    expect(env.APPIMAGE_EXTRACT_AND_RUN).toBe('1')
-    expect(leaveAppImage(asAppImage({ PATH: '/usr/bin' }))).toBeDefined()
-    const mounted = asAppImage({ PATH: '/usr/bin' })
-    leaveAppImage(mounted)
-    expect(mounted.APPIMAGE_EXTRACT_AND_RUN).toBeUndefined()
+    expect(env.APPIMAGE_EXTRACT_AND_RUN).toBeUndefined()
+    const theirs = { ...asAppImage({ PATH: '/usr/bin' }), APPIMAGE_EXTRACT_AND_RUN: '1' }
+    expect(appImageExtracted(theirs)).toBe(false)
+    leaveAppImage(theirs)
+    expect(theirs.APPIMAGE_EXTRACT_AND_RUN).toBe('1')
   })
 
   it('does nothing outside an AppImage', () => {
@@ -79,14 +90,31 @@ describe('appImageCommand', () => {
     writeFileSync(join(main, 'cli.js'), 'console.log(JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv, url: import.meta.url }))')
     writeFileSync(join(main, 'package.json'), '{"type":"module"}')
     try {
-      const [file, ...args] = appImageCommand('/home/me/Apps/Superego.AppImage', 'cli.js')
-      expect(file).toBe('/home/me/Apps/Superego.AppImage')
+      const command = appImageCommand('/home/me/Apps/Superego.AppImage', 'cli.js')
+      // Mounted, whatever the environment says (APPIMAGE_EXTRACT_AND_RUN out).
+      expect(command.slice(0, 4)).toEqual(['/usr/bin/env', '-u', 'APPIMAGE_EXTRACT_AND_RUN', '/home/me/Apps/Superego.AppImage'])
+      const args = command.slice(4)
       // AppRun adds no --no-sandbox of its own when the arguments have one.
       expect(args).toContain('--no-sandbox')
       const out = execFileSync(process.execPath, [...args, 'thread', 'list', '--json'], { env: { ...process.env, APPDIR: mount }, encoding: 'utf8' })
       expect(JSON.parse(out)).toEqual({ argv: [join(main, 'cli.js'), 'thread', 'list', '--json'], execArgv: [], url: pathToFileURL(join(main, 'cli.js')).href })
     } finally {
       rmSync(mount, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('fuseMissing', () => {
+  it('finds a setuid-root fusermount on the PATH, as the AppImage runtime does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fuse-'))
+    try {
+      // Setuid, but not root's: the runtime wouldn't take it.
+      writeFileSync(join(dir, 'fusermount3'), '#!/bin/sh\n', { mode: 0o4755 })
+      expect(fuseMissing({ PATH: dir }, '/')).toBe("There's no fusermount on the PATH")
+      expect(fuseMissing({ PATH: dir, FUSERMOUNT_PROG: join(dir, 'fusermount3') }, '/')).toBeUndefined()
+      expect(fuseMissing({ PATH: '/usr/bin:/bin' }, join(dir, 'no-fuse'))).toBe(`There's no ${join(dir, 'no-fuse')}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
-import { appEnv, appSocketPath, defaultDataDir, leaveAppImage } from '@superego/daemon/client'
+import { app, dialog } from 'electron'
+import { appEnv, appImageExtracted, appSocketPath, defaultDataDir, fuseMissing, leaveAppImage } from '@superego/daemon/client'
 import { installTypes } from '@superego/client/author-types'
 import { createRouter, envName, type AppConfig } from '@superego/protocol'
 import { SettingsRegistry } from '@superego/settings'
@@ -38,8 +38,11 @@ import { themeFiles } from './theme-files.ts'
 export function startApp(appConfig: AppConfig) {
   // Run as an AppImage: its environment is the app's own, not passed on to the daemon, its agents and terminals, nor
   // anything else the app starts (@superego/daemon's appimage.ts). The file is what the daemon and the command line run
-  // from, and what an update replaces.
+  // from, and what an update replaces. Run extracted (`--appimage-extract-and-run`) where there's no FUSE to mount it,
+  // they couldn't: it says so as it starts, and quits.
+  const extracted = appImageExtracted()
   const appImage = leaveAppImage()
+  const noFuse = extracted ? fuseMissing() : undefined
   /** Headless (tests): no window, Dock icon, notification or focus; nothing that reaches the screen. */
   const headless = Boolean(appEnv(appConfig)('HEADLESS'))
   // Before it finishes launching, so the Dock never shows it.
@@ -214,6 +217,13 @@ export function startApp(appConfig: AppConfig) {
       message: `Move ${appConfig.name} to Applications?`,
       detail: `${appConfig.name} is running from a temporary folder, like Downloads. From there it can't update, and moving or deleting the download can freeze it.`,
     })) return app.exit(0)
+    if (noFuse) {
+      const message = `${appConfig.name}'s AppImage needs FUSE`
+      const detail = `${noFuse}. Install FUSE (on Ubuntu: sudo apt install fuse3) and open it again, or use ${appConfig.name}'s tar.gz instead.`
+      console.error(`${message}: ${detail}`)
+      if (!headless) dialog.showMessageBoxSync({ type: 'error', message, detail })
+      return app.exit(1)
+    }
     serveAppSocket(appSocketPath(appConfig, dataDir), router).then((socket) => { appSocket = socket }, (error) => console.error('app socket:', error))
     serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, pages, back: (machine, url) => forwards.back(machine, url) })
     desktop.start()

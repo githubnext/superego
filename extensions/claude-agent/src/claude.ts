@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import type { LoginEnv } from '@superego/daemon'
+import { isOwnVariable } from '@superego/daemon/own-env'
 import type { ClaudeInstalled } from './shared.ts'
 
 /**
@@ -14,14 +15,12 @@ const CREDENTIALS = new Set([
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
   'AWS_BEARER_TOKEN_BEDROCK',
 ])
-/** The daemon's own: it runs as Electron's Node, which nothing it starts should be. */
-const OURS = /^ELECTRON_(RUN_AS_NODE|RENDERER_URL|NO_ATTACH_CONSOLE)$/
 
-/** The environment `claude` runs with: the daemon's, without Anthropic credentials or the daemon's own variables. */
+/** The environment `claude` runs with: the daemon's, without Anthropic credentials or the daemon's own variables (own-env.ts). */
 export function claudeEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || key.startsWith('ANTHROPIC_') || CREDENTIALS.has(key) || OURS.test(key)) continue
+    if (value === undefined || key.startsWith('ANTHROPIC_') || CREDENTIALS.has(key) || isOwnVariable(key)) continue
     out[key] = value
   }
   return out

@@ -6,7 +6,7 @@
 - Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
 - Superego for Linux: an AppImage and a tar.gz, for x64 and arm64, beside the Mac app in each release.
-- On Linux, the AppImage updates itself as the Mac app does, and the `superego` command it installs keeps working after the app quits or updates.
+- On Linux, the AppImage updates itself.
 - On Linux, Check for Updates… is in the Help menu, and an AppImage kept in a folder it can't write to (like /opt) says to move it instead of updating.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
