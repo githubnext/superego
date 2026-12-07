@@ -3,7 +3,8 @@
 // the page is the navigator; the address bar, clicked, takes a bare host typed there, an HTML file's path shows the file
 // (with its own cookies), and the web page again is still signed in; a page that refuses frames loads; a link to a new
 // window goes to the browser. The view follows its pane: hidden (a still in its place) under a dialog, hidden at the back of a stack, a still under the thread kept in view as the panes scroll under it. It's kept for its pane: drawn again, it's as it was.
-import { writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { session, shell, webContents } from 'electron'
@@ -160,14 +161,23 @@ export default async function browser(t) {
   await t.until(`document.activeElement?.matches('.web-view')`, 'a click into the page focuses its pane')
   await t.until(`document.querySelector('.panes__tab.is-active')?.textContent.startsWith('Browser')`, 'and brings it forward')
 
-  // A link to a new window opens in the browser.
+  // A link to a new window opens in the browser: through Electron on macOS and Windows, through xdg-open on Linux, which
+  // the app runs itself to hear how it ends (open-outside.ts): here one first on the PATH that notes what it was given.
   const opened = []
   const openExternal = shell.openExternal
   shell.openExternal = async (url) => { opened.push(url) }
+  const bin = mkdtempSync(join(tmpdir(), 'smoke-xdg-open-'))
+  const noted = join(bin, 'opened')
+  writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${noted}'\n`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
   await page().loadURL(`${appUrl}/popup`)
   await page().executeJavaScript(`document.getElementById('out').click()`, true)
-  await t.until(() => opened.includes('https://example.com/elsewhere'), 'a new window opened in the browser')
+  const xdgOpened = () => { try { return readFileSync(noted, 'utf8').split('\n') } catch { return [] /* nothing run yet */ } }
+  await t.until(() => [...opened, ...xdgOpened()].includes('https://example.com/elsewhere'), 'a new window opened in the browser')
   shell.openExternal = openExternal
+  process.env.PATH = path
+  rmSync(bin, { recursive: true, force: true })
 
   // Behind another pane in a stack, the page isn't shown at all.
   writeFileSync(join(home, 'notes.md'), 'editing beside browser\n')

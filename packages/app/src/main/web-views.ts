@@ -24,6 +24,7 @@
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { app, BaseWindow, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
+import { openOutside } from './outside.ts'
 import { CHANNEL, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import { PAGE_DIALOG } from '../shared/page-dialog.ts'
 import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
@@ -418,7 +419,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     // Not while the agent has the page: it's the agent's click, and the user's browser has their sign-ins (it's told).
     contents.setWindowOpenHandler(({ url: to }) => {
       if (partition === 'artifact' && to.startsWith(`${ARTIFACT_SCHEME}:`)) void contents.loadURL(to)
-      else if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) void shell.openExternal(to)
+      else if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) openOutside(to)
       return { action: 'deny' }
     })
     // Where the page goes itself (a link, a script, a redirect): the web; while the agent has it, only local pages.
@@ -428,7 +429,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
         return
       }
       event.preventDefault()
-      if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) void shell.openExternal(to)
+      if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) openOutside(to)
     })
     contents.on('will-redirect', (event) => {
       if (!event.isMainFrame) return

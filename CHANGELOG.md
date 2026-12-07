@@ -18,6 +18,9 @@
 - On Linux, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
 - Under WSLg on Windows, the app is drawn at Windows' display scale (150% on a 4K screen, say) instead of at 100%.
+- Under WSLg on Windows, the app is light or dark as Windows' apps are, and follows a switch there.
+- Under WSLg on Windows, links open in Windows' browser.
+- A link that can't be opened in the browser says so instead of doing nothing; on Linux too, where it used to fail silently.
 - On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.
 - Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.

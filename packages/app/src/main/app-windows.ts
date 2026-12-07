@@ -3,7 +3,8 @@
 // place as its page loads again or it closes. Kept between launches by WindowList (windows.ts), and reopened as they were left.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme, screen, session, shell, type BrowserWindowConstructorOptions, type Input, type WebContents } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen, session, type BrowserWindowConstructorOptions, type Input, type WebContents } from 'electron'
+import { openOutside } from './outside.ts'
 import type { AppConfig, Channel } from '@superego/protocol'
 import { CHANNEL, type AppHandlers, type SuperegoEvent, type ThreadRef } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -228,7 +229,7 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     attachContextMenu(contents, { dev: !app.isPackaged })
     // Links (sign-in pages, docs) open in the browser, never in the app.
     contents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/.test(url)) void shell.openExternal(url)
+      if (/^https?:/.test(url)) openOutside(url)
       return { action: 'deny' }
     })
     // App-wide shortcuts work wherever the keyboard is. A frame in the page (an agent's HTML block) is a page of its

@@ -2,7 +2,8 @@
 // (rail, sidebar, title bar, buttons) has none: the preload cancels a right-click there (see preload.ts), as the app's
 // own menus cancel theirs, and then Chromium never asks for one. What's shown follows from what Chromium says is under
 // the pointer.
-import { BrowserWindow, clipboard, Menu, shell, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { openOutside } from './outside.ts'
 
 export type MenuParams = Pick<ContextMenuParams, 'x' | 'y' | 'pageURL' | 'linkURL' | 'srcURL' | 'mediaType' | 'isEditable' | 'selectionText' | 'misspelledWord' | 'dictionarySuggestions'>
   & { editFlags: Pick<ContextMenuParams['editFlags'], 'canUndo' | 'canRedo' | 'canCut' | 'canCopy' | 'canPaste' | 'canSelectAll'> }
@@ -67,7 +68,7 @@ export function contextMenuItems(params: MenuParams, { dev, mac, actions }: { de
 /** Gives `contents` the menu; once, where each window (or web view, in `window`) is made. */
 export function attachContextMenu(contents: WebContents, { dev, window }: { dev: boolean; window?: () => BrowserWindow | undefined }) {
   const actions: MenuActions = {
-    open: (url) => void shell.openExternal(url),
+    open: (url) => openOutside(url),
     copyText: (text) => clipboard.writeText(text),
     copyImageAt: (x, y) => contents.copyImageAt(x, y),
     save: (url) => contents.downloadURL(url),
