@@ -93,7 +93,7 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
   rmSync(stage, { recursive: true, force: true })
   mkdirSync(stage, { recursive: true })
   cpSync(join(root, 'out'), join(stage, 'out'), { recursive: true })
-  if (existsSync(join(root, 'resources'))) cpSync(join(root, 'resources'), join(stage, 'resources'), { recursive: true, filter: (path) => !/\.icon(\/|$)|\/linux-icons(\/|$)/.test(path) })
+  if (existsSync(join(root, 'resources'))) cpSync(join(root, 'resources'), join(stage, 'resources'), { recursive: true, filter: (path) => !/\.icon(\/|$)|\/linux-icons\/(?!256x256\.png$)/.test(path) })
   writeFileSync(join(stage, 'package.json'), JSON.stringify(stagedPackageJson(platform, app, {
     version, description: pkg.description ?? app.name, appId, ...(options.updateFeed ? { updateFeed: options.updateFeed } : {}),
   }), null, 2))

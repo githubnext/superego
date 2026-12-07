@@ -11,6 +11,7 @@
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
+- On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.

@@ -1,6 +1,7 @@
 // The app's windows on the desktop: each an AppWindow, the one record of everything the main process keeps for it
 // (its subscriptions, shortcuts, the thread it shows, what waits to be shown in it, its channels), torn down in one
 // place as its page loads again or it closes. Kept between launches by WindowList (windows.ts), and reopened as they were left.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, shell, type BrowserWindowConstructorOptions, type Input, type WebContents } from 'electron'
 import type { AppConfig, Channel } from '@superego/protocol'
@@ -164,6 +165,10 @@ export type Windows = ReturnType<typeof createWindows>
 
 /** The app's windows: opened, reopened, brought forward, and asked to show a thread or Settings. */
 export function createWindows({ app: appConfig, dataDir, headless, methods, changed, lookedAtChanged, closed }: WindowsOptions) {
+  // On Linux, the window's own icon, for the taskbar and the window switcher: a desktop names it from the app's .desktop
+  // entry only where one is installed, which nothing does for an AppImage. The packaged app carries this one size.
+  const linuxIcon = join(import.meta.dirname, '../../resources/linux-icons/256x256.png')
+  const windowIcon = process.platform === 'linux' && existsSync(linuxIcon) ? linuxIcon : undefined
   /** Every window, open or put away, kept between launches (see windows.ts). */
   const list = new WindowList(join(dataDir, 'windows.json'))
   /** The open ones, by their id. */
@@ -206,6 +211,7 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
       ...(at.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : {}),
       title: appConfig.name,
       ...frameOptions(chrome, nativeTheme.shouldUseDarkColors),
+      ...(windowIcon ? { icon: windowIcon } : {}),
       backgroundColor: '#09090b',
       show: !headless,
       webPreferences: { preload: join(import.meta.dirname, '../preload/preload.cjs'), sandbox: true, contextIsolation: true },

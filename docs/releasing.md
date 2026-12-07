@@ -131,9 +131,10 @@ one source of every URL the feeds name; this checkout's GitHub repository must b
   into the package as they were installed, for this machine: an x64 box makes the x64 package, an arm64 box the arm64
   one. Nothing is cross-built (`--arm64` on an x64 box would package x64 node-pty and fail at the first terminal).
 - **The desktop entry** is `com.githubnext.superego.desktop` (the bundle id), and the app's `desktopName` says the
-  same, so the windows' class (`WM_CLASS`, Wayland's app id) is `com.githubnext.superego` and desktops tie them to the
-  entry's name and icon. The icon is `resources/linux-icons`, a PNG per size, installed into the hicolor theme as
-  `superego`.
+  same, so the windows' class (`WM_CLASS`, Wayland's app id) is `com.githubnext.superego`: where the entry is installed
+  (a launcher integration such as AppImageLauncher or Gear Lever does it for an AppImage), desktops tie the windows to
+  its name and icon. The icon is `resources/linux-icons`, a PNG per size, installed into the hicolor theme as
+  `superego`; the windows carry the 256px one themselves too, for desktops without the entry (on X11).
 - **Updates:** a release's AppImage updates itself (see [On Linux](#on-linux)); `pnpm package` builds never do, but
   `SUPEREGO_UPDATE_FEED` gives any AppImage a feed. Every Linux package carries electron-updater's `app-update.yml`
   (where it keeps a download: `~/.cache/superego-updater`).

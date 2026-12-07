@@ -9,6 +9,10 @@ On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executab
 Ubuntu, `sudo apt install libfuse2t64`). Keep it in a folder you can write to, like your home folder: it updates itself in place. Or
 unpack the `.tar.gz` and run `superego` in it, which doesn't update itself: download the next release when it's out.
 
+An AppImage doesn't add itself to your desktop's app launcher. To launch it from there (and have the dock group its
+windows under its icon), add it with [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) or
+[Gear Lever](https://flathub.org/apps/it.mijorus.gearlever).
+
 ## Set up a model
 
 The first window opens on model setup. If the computer already has a working model (a key in your environment, say),
