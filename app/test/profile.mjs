@@ -17,7 +17,7 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { PLAN } from './profile/turns.mjs'
 import { brief, growth, summarize } from './profile/heap.mjs'
 
@@ -198,14 +198,20 @@ await openApp({ name: 'profile', timeout: (MINUTES + 45) * 60_000, shots: OUT, m
     await until(async () => await stateOf(id) === 'working', label)
     await tick(2000)
   }
-  const row = (title) => `[...document.querySelectorAll('.threads-project:not(.threads-pinned) .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   const select = async (title) => {
-    await until(`Boolean(${row(title)})`, `${title} listed`)
-    await run(`${row(title)}.click()`)
+    const row = threadRow(title)
+    await until(`Boolean(${row})`, `${title} listed`)
+    await run(`${row}.click()`)
     await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`, `${title} shown`)
   }
   const elsewhere = [join(process.env.SUPEREGO_HOME, 'dinky'), join(process.env.SUPEREGO_HOME, 'notes-app')]
   for (const dir of elsewhere) mkdirSync(dir, { recursive: true })
+  // Register the three folders as Projects so their ~30 threads render under Projects in the sidebar (otherwise
+  // threads outside projects fold under Superego's footer behind a height cap).
+  for (const [path, name] of [[PROJECT, 'Hamster Farm'], [elsewhere[0], 'dinky'], [elsewhere[1], 'notes-app']]) {
+    await t.call('action.run', { id: 'project.create', params: { path, name } })
+  }
+  await until(`document.querySelectorAll('.app__sidebar .psb-project').length === 3`, 'three projects listed', 30_000)
 
   // Their turns in the order they're scripted (test/profile/turns.mjs).
   const titles = { long: 'Audit every save the sync reads', done: [], sleepers: [], printers: [], stream: ['Design the save sync retries', 'Sketch the retry queue'], memory: 'Look around the modules' }
@@ -232,8 +238,8 @@ await openApp({ name: 'profile', timeout: (MINUTES + 45) * 60_000, shots: OUT, m
   const quiet = ['Rename settings tabs', 'Onboarding copy pass', 'Fix flaky sync test', 'Smoke split by area', 'Mentions in the composer', 'Pinned threads', 'Release notes', 'Lint pass', 'Picker keys', 'Staff board', 'Sentry overview', 'Threads list: collapse projects', 'Dark mode contrast', 'Keyboard map', 'Changelog pass', 'Settings search', 'Window restore', 'Rail tooltips']
   for (const [i, title] of quiet.entries()) await start(title, i % 3 === 0 ? PROJECT : elsewhere[i % 2])
   const memory = await start(titles.memory)
-  await until(`document.querySelectorAll('.app__sidebar .superego-list-item').length >= 30`, 'about 30 threads listed', 30_000)
-  report.threads = await run(`document.querySelectorAll('.app__sidebar .superego-list-item').length`)
+  await until(`document.querySelectorAll('.app__sidebar .psb-other').length >= 30`, 'about 30 threads listed', 30_000)
+  report.threads = await run(`document.querySelectorAll('.app__sidebar .psb-other').length`)
   await select(titles.done[0])
 
   // ── 1. Idle ──
