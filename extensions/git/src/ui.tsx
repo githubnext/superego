@@ -14,7 +14,7 @@ import {
   call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
   useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
-import { ArrowClockwiseIcon, ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, Menu } from '@superego/ui'
+import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superego/ui'
 import './styles.css'
 import {
   about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, INTENTS, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,
@@ -25,7 +25,7 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.pane(CHANGES, {
-      title: 'Changes', icon: ArrowsLeftRightIcon, component: ChangesPane, menu: true,
+      title: 'Changes', icon: GitDiffIcon, component: ChangesPane, menu: true,
       // Opened from the menu, it measures from the folder's default base: the params it asks with then.
       preload: ({ machine, thread }) => void preloadMethod(machine.id, DIFF, { thread: thread.id }),
     })
@@ -38,7 +38,7 @@ export default defineUiExtension({
     }))
     // `@changes:` offers the bases the thread's folder has; a sent one opens Changes from it.
     superego.composer.mention({
-      kind: MENTION, title: 'Changes', icon: ArrowsLeftRightIcon,
+      kind: MENTION, title: 'Changes', icon: GitDiffIcon,
       async list({ machine, thread }) {
         if (!thread || !has(machine, `ext:${about.name}`)) return []
         const bases = await call<BaseChoice[]>(machine.id, BASES_OF, { thread: thread.id })
@@ -65,11 +65,11 @@ export default defineUiExtension({
 function useChangesSuggestion({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
   const { data, error } = useMethod<Changes>(machine.id, DIFF, { thread: thread.id }, { enabled: has(machine, `ext:${about.name}`), refresh: `${thread.activeAt}/${thread.status.state}` })
   useEffect(() => { if (error) console.error(`git: counting ${thread.id}'s changes:`, error) }, [error])
-  if (error) return { kind: CHANGES, title: 'Changes', detail: `Couldn't count them: ${error.message}`, icon: ArrowsLeftRightIcon }
+  if (error) return { kind: CHANGES, title: 'Changes', detail: `Couldn't count them: ${error.message}`, icon: GitDiffIcon }
   if (!data?.repo || !data.files.length) return undefined
   const files = `${data.files.length.toLocaleString()} file${data.files.length === 1 ? '' : 's'}`
   return {
-    kind: CHANGES, title: 'Changes', icon: ArrowsLeftRightIcon,
+    kind: CHANGES, title: 'Changes', icon: GitDiffIcon,
     detail: data.additions || data.deletions ? <>{files} <DiffSizeStat size={diffSize(data.files)} /></> : files,
   }
 }

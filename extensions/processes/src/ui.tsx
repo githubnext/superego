@@ -13,7 +13,7 @@ import {
   type EntryProps, type MachineEntry, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superego/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
@@ -27,13 +27,13 @@ export default defineUiExtension({
   setup(superego) {
     superego.slot('header.chips', ProcessesChip)
     superego.slot('thread.badge', ProcessesMark)
-    superego.pane(PANE, { title: 'Processes', icon: TerminalIcon, component: ProcessesPane, menu: true })
+    superego.pane(PANE, { title: 'Processes', icon: PulseIcon, component: ProcessesPane, menu: true })
     // On the mat beside a thread with no pane open, a dev server's page (after its pull request, before its changes).
     superego.paneSuggestion(useServerSuggestion, { order: 20 })
     superego.entry(REPORT, Report)
     // `@process:` offers the thread's processes (and its folder's), the live ones first.
     superego.composer.mention({
-      kind: MENTION, title: 'Processes', icon: TerminalIcon,
+      kind: MENTION, title: 'Processes', icon: PulseIcon,
       async list({ machine, thread }) {
         if (!thread || !has(machine, `ext:${about.name}`)) return []
         const list = await call<ProcessInfo[]>(machine.id, 'processes.list', { thread: thread.id })

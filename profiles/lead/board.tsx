@@ -24,7 +24,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has,
-  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
+  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
@@ -1382,7 +1382,7 @@ export function leadBoard(options: BoardOptions = {}) {
   return defineUiExtension({
     ...about,
     setup(superego) {
-      superego.pane(PANE, { title: 'Board', component: pane, menu: true, conversation: true })
+      superego.pane(PANE, { title: 'Board', icon: TreeStructureIcon, component: pane, menu: true, conversation: true })
       // Its open decisions, a card each at the end of its thread: the same ones the board draws.
       superego.asks(useDecisionAsks)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.

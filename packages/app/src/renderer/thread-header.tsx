@@ -4,7 +4,7 @@
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
+import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
@@ -192,11 +192,16 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
       <Menu.Trigger render={<IconButton label="Open in pane" keys={keys} className="thread__panes" />}>
         <PanePlusIcon size={18} aria-hidden />
       </Menu.Trigger>
-      <Menu.Popup align="end">
-        {kinds.map(({ kind, title }) => (
-          <Menu.Item key={kind} data-view={kind} onClick={() => open(kind)}
-            contextPopup={<ViewContextPopup view={kind} place="pane" machine={machine.id} thread={thread} />}>{title}</Menu.Item>
-        ))}
+      <Menu.Popup align="end" className="pane-open-menu">
+        {kinds.map(({ kind, title, icon }) => {
+          const Icon = icon ?? SquareSplitHorizontalIcon
+          return (
+            <Menu.Item key={kind} data-view={kind} onClick={() => open(kind)}
+              contextPopup={<ViewContextPopup view={kind} place="pane" machine={machine.id} thread={thread} />}>
+              <Icon size={15} aria-hidden />{title}
+            </Menu.Item>
+          )
+        })}
       </Menu.Popup>
     </Menu.Root>
     </OverflowBox>

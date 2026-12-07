@@ -139,6 +139,9 @@
 .overflow-row > svg { flex: none; color: var(--superego-muted); }
 .overflow-row__blank { flex: none; width: 14px; }
 .overflow-row__label { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-open-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 8px; }
+.pane-open-menu .superego-menu__text > svg { flex: none; color: var(--superego-muted); }
+.pane-open-menu .superego-menu__item[data-highlighted] .superego-menu__text > svg { color: inherit; }
 .header__chip { white-space: nowrap; }
 /* A chip with a menu: pressed like a button, looking like the chip it is. */
 .header__chip--menu { padding: 2px 6px; margin: -2px -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: default; }

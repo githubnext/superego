@@ -4,7 +4,7 @@
 // thread, which are panels, not rows.
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon } from '@superego/ui'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry } from './registry.tsx'
@@ -111,7 +111,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                 <>
                   <div className="thread-sheet__header" id="thread-sheet-panes">Open in pane</div>
                   <div className="thread-sheet__group" role="group" aria-labelledby="thread-sheet-panes">
-                    {kinds.map(({ kind, title, icon }) => <SheetItem key={kind} id={`pane:${kind}`} icon={icon} onClick={() => openPane(kind)}>{title}</SheetItem>)}
+                    {kinds.map(({ kind, title, icon }) => <SheetItem key={kind} id={`pane:${kind}`} icon={icon ?? SquareSplitHorizontalIcon} onClick={() => openPane(kind)}>{title}</SheetItem>)}
                   </div>
                 </>
               )}

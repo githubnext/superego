@@ -62,6 +62,13 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   await t.both('pane-picker')
   await close()
 
+  // The header's Open in pane menu.
+  await t.click('.thread__panes')
+  await until(`Boolean(document.querySelector('.pane-open-menu .superego-menu__item'))`, 'the pane menu')
+  await t.both('pane-menu')
+  await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await until(`!document.querySelector('.pane-open-menu')`, 'the pane menu closed')
+
   // ⌘N: a dialog of fields, the prompt's focused.
   t.key('n')
   await until(`Boolean(document.querySelector('.new-thread .composer textarea'))`, 'the new thread dialog')

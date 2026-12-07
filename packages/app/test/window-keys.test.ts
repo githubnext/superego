@@ -104,6 +104,8 @@ it('picks a pane to open with ⌘⇧P, from those the pane menu has, and only wi
   await ui.until(() => Boolean($('.pane-picker .palette__input')), 'the pane picker')
   const listed = () => $$('.pane-picker .palette__list li').map((li) => li.textContent)
   expect(listed()).toEqual(expect.arrayContaining(['Notes', 'Todos', 'Timeline']))
+  // Every row in the picker has an icon (its own, or the fallback when a kind declares none).
+  expect($$('.pane-picker .palette__list li .palette__glyph svg').length).toBe(listed().length)
   await ui.type('.pane-picker .palette__input', 'tim')
   await ui.until(() => listed().join() === 'Timeline', 'narrowed to Timeline')
   await ui.key('enter')
@@ -115,6 +117,11 @@ it('picks a pane to open with ⌘⇧P, from those the pane menu has, and only wi
   await ui.until(() => Boolean($('.pane-picker')), 'the pane picker on its new key')
   await ui.key('escape')
   await ui.until(() => !$('.pane-picker'), 'the pane picker closed')
+
+  // The header's Open in pane menu shows an icon on every item too.
+  $('.thread__panes')!.click()
+  await ui.until(() => $$('.pane-open-menu .superego-menu__item').length >= 3, 'the pane menu')
+  expect($$('.pane-open-menu .superego-menu__item .superego-menu__text > svg').length).toBe($$('.pane-open-menu .superego-menu__item').length)
 })
 
 it('logs what ran through the router, with where it came from', async () => {

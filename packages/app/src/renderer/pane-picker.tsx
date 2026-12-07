@@ -3,6 +3,7 @@
 // it opens with it.
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
+import { SquareSplitHorizontalIcon } from '@superego/ui'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, useLayout } from './placement.tsx'
 import { paneKind } from './lookups.ts'
@@ -10,7 +11,7 @@ import { useMachines } from './state.tsx'
 import { Picker } from './picker.tsx'
 import { score } from './score.ts'
 
-type Kind = { kind: string; title: string }
+type Kind = ReturnType<typeof paneMenu>[number]
 
 /** How long the pointer rests on a pane's row before what it shows is fetched. */
 const DWELL = 100
@@ -46,7 +47,10 @@ export function PanePicker({ machine, thread, onClose }: { machine: string; thre
     <div style={{ display: 'contents' }} onPointerOver={pointed}>
       <Picker<Kind> label="Open a pane" className="pane-picker" placeholder={`Open a pane for ${thread.title}`} items={kinds} onClose={onClose}
         filter={(all, query) => all.map((item) => ({ item, rank: score(item.title, query) })).filter((m) => m.rank > 0).sort((a, b) => b.rank - a.rank).map((m) => m.item)}
-        row={({ kind, title }) => ({ key: kind, title: <span data-pane-kind={kind}>{title}</span> })}
+        row={({ kind, title, icon }) => {
+          const Icon = icon ?? SquareSplitHorizontalIcon
+          return { key: kind, glyph: <Icon size={15} aria-hidden />, title: <span data-pane-kind={kind}>{title}</span> }
+        }}
         empty={kinds.length ? 'No pane by that name' : 'No panes to open here'}
         onPick={open} />
     </div>
