@@ -5,7 +5,7 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
-import { daemonStarting, socketPath, spawnDaemon } from '@superego/daemon/client'
+import { appImageCommand, daemonStarting, socketPath, spawnDaemon } from '@superego/daemon/client'
 import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superego/client'
 import {
   arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, obj, opt, RpcError, str, union, bool,
@@ -23,6 +23,8 @@ export type MachinesOptions = {
   app: AppConfig
   dataDir: string
   headless: boolean
+  /** Run from this AppImage: the daemon starts from the file, mounted for as long as it runs (see @superego/daemon's appimage.ts). */
+  appImage?: string
   /** Tell every window. */
   broadcast(event: SuperegoEvent): void
   /** A machine's notification for the windows (the ones followed here are handled here first). */
@@ -44,13 +46,14 @@ export type MachinesOptions = {
 
 export type Machines = ReturnType<typeof createMachines>
 
-export function createMachines({ app: appConfig, dataDir, headless, broadcast, onEvent, changed, connection, threads: tracked, rejected, servePages }: MachinesOptions) {
+export function createMachines({ app: appConfig, dataDir, headless, appImage, broadcast, onEvent, changed, connection, threads: tracked, rejected, servePages }: MachinesOptions) {
   const socket = socketPath(appConfig, dataDir)
   /** Start the local daemon, detached (quitting the app leaves agents running), unless one is on its way. */
   function startDaemon(): () => boolean {
     const starting = () => daemonStarting(dataDir)
     if (starting()) return starting
-    return spawnDaemon(dataDir, [process.execPath, join(import.meta.dirname, 'daemon.js')], { ...process.env, ELECTRON_RUN_AS_NODE: '1' })
+    const command = appImage ? appImageCommand(appImage, 'daemon.js') : [process.execPath, join(import.meta.dirname, 'daemon.js')]
+    return spawnDaemon(dataDir, command, { ...process.env, ELECTRON_RUN_AS_NODE: '1' })
   }
 
   /** This computer's daemon, and a link to every enabled machine in `machines.json`. */

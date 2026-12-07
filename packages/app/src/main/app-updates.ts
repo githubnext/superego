@@ -1,10 +1,11 @@
-// The released app updating itself with Electron's autoUpdater (Squirrel.Mac), from its feed: a JSON file that names
-// the newest release and where its zip is (written by `pnpm release`, see docs/releasing.md). It checks a little after
-// launch and every few hours, downloads in the background, and the windows offer a restart once one is ready
-// (updates.ts has the logic). Only a released app has a feed: run from source, or packaged here, it never updates itself.
-// Nor does one macOS runs translocated (translocation.ts): Squirrel can't replace that copy, so it waits to be moved.
-// Squirrel.Mac is macOS's: elsewhere there's no feed (a Linux package carries none), so the app never updates itself
-// there. An updater for Linux (an AppImage's) would be another `UpdaterIO` for `Updates`, with a feed of its own.
+// The released app updating itself, from its feed (written by `pnpm release`, see docs/releasing.md): on macOS with
+// Electron's autoUpdater (Squirrel.Mac), whose feed is a JSON file that names the newest release and where its zip is;
+// on Linux, run as an AppImage, with electron-updater's AppImage updater (appimage-updates.ts), whose feed is the folder
+// of the release's files, where `latest-linux.yml` names the newest AppImage. Either way it checks a little after launch
+// and every few hours, downloads in the background, and the windows offer a restart once one is ready (updates.ts has
+// the logic, the same for both). Only a released app has a feed: run from source, or packaged here, it never updates
+// itself. Nor does one macOS runs translocated (translocation.ts): Squirrel can't replace that copy, so it waits to be
+// moved. Nor, on Linux, one unpacked from the tar.gz: there's no AppImage to replace.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, autoUpdater, dialog, net } from 'electron'
@@ -13,21 +14,29 @@ import { envName, type AppConfig } from '@superego/protocol'
 import type { UpdateState } from '../shared/updates.ts'
 import type { Service } from './service.ts'
 import type { MoveWording } from './translocation.ts'
-import { Updates } from './updates.ts'
+import { Updates, type UpdaterIO } from './updates.ts'
+import { AppImageFileUpdater, appImageIO, listen, startWhenGone } from './appimage-updates.ts'
 
 const FIRST_CHECK = 10_000
 const EVERY = 4 * 60 * 60_000
 
+/** Which updater updates the app: Squirrel.Mac's on macOS, the AppImage's on Linux, none elsewhere (nor for Linux's tar.gz). */
+export function updaterFor(platform: NodeJS.Platform, appImage: string | undefined): 'squirrel' | 'appimage' | undefined {
+  if (platform === 'darwin') return 'squirrel'
+  if (platform === 'linux' && appImage) return 'appimage'
+  return undefined
+}
+
 /**
- * Where this app's updates come from: `updateFeed` in its package.json, which a release's build writes there (from the
- * app config's `updateFeed`), or `<ID>_UPDATE_FEED` (a feed of test builds, say). None but in a packaged app (`dir`, its
- * out/main, in an app.asar): `app.isPackaged` is true of `pnpm dev`'s Electron too. None but on macOS: it's Squirrel.Mac's.
+ * Where this app's updates come from: `updateFeed` in its package.json, which a release's build writes there (on macOS
+ * the app config's `updateFeed`, on Linux the folder it's in), or `<ID>_UPDATE_FEED` (a feed of test builds, say). None
+ * but in a packaged app (`dir`, its out/main, in an app.asar): `app.isPackaged` is true of `pnpm dev`'s Electron too.
  */
 export function updateFeed(appConfig: AppConfig, dir: string): string | undefined {
   const override = appEnv(appConfig)('UPDATE_FEED')
   // Not passed on to the daemon this starts, nor its agents.
   delete process.env[envName(appConfig, 'UPDATE_FEED')]
-  if (process.platform !== 'darwin' || !/\.asar([/\\]|$)/.test(dir)) return undefined
+  if (!/\.asar([/\\]|$)/.test(dir)) return undefined
   if (override) return override
   try {
     const { updateFeed: feed } = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { updateFeed?: unknown }
@@ -40,11 +49,13 @@ export function updateFeed(appConfig: AppConfig, dir: string): string | undefine
 
 export type AppUpdates = ReturnType<typeof createAppUpdates>
 
-export function createAppUpdates({ app: appConfig, headless, translocated, offerMove, service, quitting, changed }: {
+export function createAppUpdates({ app: appConfig, headless, translocated, appImage, offerMove, service, quitting, changed }: {
   app: AppConfig
   headless: boolean
   /** Run by macOS from a temporary copy: it can't update until it's moved to Applications. */
   translocated: boolean
+  /** The AppImage the app runs from, on Linux: what an update replaces. */
+  appImage: string | undefined
   /** Offer, in `wording`, to move the app to Applications, as the menu's Check for Updates… does when it's translocated. */
   offerMove(wording: MoveWording): Promise<void>
   service: Pick<Service, 'stopForUpdate' | 'relink'>
@@ -52,37 +63,56 @@ export function createAppUpdates({ app: appConfig, headless, translocated, offer
   quitting(): void
   changed(state: UpdateState): void
 }) {
-  const released = headless ? undefined : updateFeed(appConfig, import.meta.dirname)
+  const updater = updaterFor(process.platform, appImage)
+  const packaged = headless ? undefined : updateFeed(appConfig, import.meta.dirname)
+  if (packaged && !updater && process.platform === 'linux') console.error(`Updates are off: only ${appConfig.name}'s AppImage updates itself, not the tar.gz's (${process.execPath})`)
+  const released = updater && packaged
   // A released app run from a temporary copy: no feed until it's moved.
   const stuck = Boolean(released && translocated)
   if (stuck) console.error(`Updates are off: ${appConfig.name} runs from a temporary folder (App Translocation), not Applications`)
   const feed = stuck ? undefined : released
-  const updates = new Updates(app.getVersion(), feed ? {
-    check: () => autoUpdater.checkForUpdates(),
+  const common = {
     online: () => net.isOnline(),
     prepare: () => service.stopForUpdate(),
+    recover: () => service.relink(),
+    changed,
+  } satisfies Partial<UpdaterIO>
+  const appImageUpdater = feed && updater === 'appimage' ? new AppImageFileUpdater(appImage!, (file) => {
+    // Installed, and the app quits next: its windows come back in the new one, started from the file.
+    quitting()
+    startWhenGone(file)
+  }) : undefined
+  const io: UpdaterIO | undefined = !feed ? undefined : appImageUpdater ? appImageIO(appImageUpdater, common) : {
+    ...common,
+    check: () => autoUpdater.checkForUpdates(),
     install() {
       // quitAndInstall closes the windows before the app's before-quit: they'd be forgotten as closed.
       quitting()
       autoUpdater.quitAndInstall()
     },
-    recover: () => service.relink(),
-    changed,
-  } : undefined, stuck)
+  }
+  const updates = new Updates(app.getVersion(), io, stuck)
 
   function start() {
     if (!feed) return
-    autoUpdater.on('checking-for-update', () => updates.checking())
-    autoUpdater.on('update-available', () => updates.available())
-    autoUpdater.on('update-not-available', () => updates.notAvailable())
-    autoUpdater.on('update-downloaded', (_event, _notes, name) => updates.downloaded(name))
-    autoUpdater.on('error', (error) => updates.failed(error))
-    try {
-      autoUpdater.setFeedURL({ url: feed, serverType: 'json' })
-    } catch (error) {
-      // Unsigned, say: Squirrel can't tell an update is this app's. Settings says so.
-      updates.failed(error)
-      return
+    if (appImageUpdater) {
+      listen(appImageUpdater, updates)
+      // What it says beyond the events (a download falling back from the difference to the whole file, say).
+      appImageUpdater.logger = { info() {}, warn: (message) => console.warn(`Updating the app: ${message}`), error: (message) => console.error(`Updating the app: ${message}`) }
+      appImageUpdater.setFeedURL({ provider: 'generic', url: feed })
+    } else {
+      autoUpdater.on('checking-for-update', () => updates.checking())
+      autoUpdater.on('update-available', () => updates.available())
+      autoUpdater.on('update-not-available', () => updates.notAvailable())
+      autoUpdater.on('update-downloaded', (_event, _notes, name) => updates.downloaded(name))
+      autoUpdater.on('error', (error) => updates.failed(error))
+      try {
+        autoUpdater.setFeedURL({ url: feed, serverType: 'json' })
+      } catch (error) {
+        // Unsigned, say: Squirrel can't tell an update is this app's. Settings says so.
+        updates.failed(error)
+        return
+      }
     }
     setTimeout(() => void updates.check(), FIRST_CHECK).unref()
     setInterval(() => void updates.check(), EVERY).unref()

@@ -1,14 +1,13 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { appEnv, appSocketPath, defaultDataDir } from '@superego/daemon/client'
+import { appEnv, appSocketPath, defaultDataDir, leaveAppImage } from '@superego/daemon/client'
 import { installTypes } from '@superego/client/author-types'
 import { createRouter, envName, type AppConfig } from '@superego/protocol'
 import { SettingsRegistry } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
 import type { AgentSites, ThreadRef } from '../shared/bridge.ts'
-import { leaveAppImage } from './appimage-env.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
 import { createWindows, setUpSession } from './app-windows.ts'
 import { readMainBuild } from './build.ts'
@@ -38,8 +37,9 @@ import { themeFiles } from './theme-files.ts'
  */
 export function startApp(appConfig: AppConfig) {
   // Run as an AppImage: its environment is the app's own, not passed on to the daemon, its agents and terminals, nor
-  // anything else the app starts (appimage-env.ts). Its path is an updater's to replace; none uses it yet.
-  leaveAppImage()
+  // anything else the app starts (@superego/daemon's appimage.ts). The file is what the daemon and the command line run
+  // from, and what an update replaces.
+  const appImage = leaveAppImage()
   /** Headless (tests): no window, Dock icon, notification or focus; nothing that reaches the screen. */
   const headless = Boolean(appEnv(appConfig)('HEADLESS'))
   // Before it finishes launching, so the Dock never shows it.
@@ -74,7 +74,7 @@ export function startApp(appConfig: AppConfig) {
   // `<id>` on the PATH, from the app this build is in (out/main → the app, or its app.asar). Headless (tests), no login
   // shell is asked where it finds it.
   const cli = commandLine({
-    app: appConfig, appPath: join(import.meta.dirname, '..', '..'), packaged: app.isPackaged, executable: process.execPath, translocated,
+    app: appConfig, appPath: join(import.meta.dirname, '..', '..'), packaged: app.isPackaged, executable: process.execPath, appImage, translocated,
     ...(headless ? {} : { shell: process.env.SHELL || '/bin/zsh' }),
   })
   settings.register({
@@ -118,7 +118,7 @@ export function startApp(appConfig: AppConfig) {
     },
   })
   const machines = createMachines({
-    app: appConfig, dataDir, headless,
+    app: appConfig, dataDir, headless, appImage,
     servePages: (machine, peer) => pages.serve(machine, peer),
     broadcast: (event) => windows.broadcast(event),
     onEvent(machine, method, params) {
@@ -149,7 +149,7 @@ export function startApp(appConfig: AppConfig) {
   })
   // The released app updating itself; Settings → About shows where that stands.
   const updates = createAppUpdates({
-    app: appConfig, headless, translocated, offerMove: offerMoveApp, service,
+    app: appConfig, headless, translocated, appImage, offerMove: offerMoveApp, service,
     // quitAndInstall closes the windows before `before-quit`: quitting from here, so their closing isn't the user's.
     quitting() {
       lifecycle.quitting()

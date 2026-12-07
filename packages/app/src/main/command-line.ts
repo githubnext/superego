@@ -1,11 +1,13 @@
 // The app's command line on the PATH, from Settings → Command line: `~/.local/bin/<id>`. A packaged app writes a script
 // that runs the CLI built into it (out/main/cli.js) on its own Electron as Node; run from a checkout, it links the app's
 // bin, as `pnpm link:cli` does. Not from an app macOS runs translocated (translocation.ts): the script would run it from
-// a temporary copy, gone after the next restart.
+// a temporary copy, gone after the next restart. From an AppImage, the script runs the CLI from the AppImage file, not
+// the app's mount (a /tmp/.mount_* folder, gone once the app quits): the file an update replaces in place.
 import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { appImageCommand } from '@superego/daemon/client'
 import type { AppConfig } from '@superego/protocol'
 import type { CommandLineInfo } from '../shared/bridge.ts'
 
@@ -16,6 +18,8 @@ export type CommandLineOptions = {
   packaged: boolean
   /** The executable a script runs the CLI on: the packaged app's own. */
   executable: string
+  /** The AppImage the app runs from (its `executable` is in the AppImage's mount): the script runs the CLI from it. */
+  appImage?: string
   /** Run by macOS from a temporary copy: nothing to install until it's moved to Applications. */
   translocated?: boolean
   home?: string
@@ -23,14 +27,14 @@ export type CommandLineOptions = {
   shell?: string
 }
 
-export function commandLine({ app, appPath, packaged, executable, translocated = false, home = homedir(), shell }: CommandLineOptions) {
+export function commandLine({ app, appPath, packaged, executable, appImage, translocated = false, home = homedir(), shell }: CommandLineOptions) {
   const path = join(home, '.local', 'bin', app.id)
 
   /** What belongs at `path`: a script's text, or a link's target. */
   function wanted(): { kind: 'script'; script: string } | { kind: 'link'; target: string } | null {
     if (packaged) {
       const cli = join(appPath, 'out', 'main', 'cli.js')
-      return existsSync(cli) ? { kind: 'script', script: script(app, executable, cli) } : null
+      return existsSync(cli) ? { kind: 'script', script: script(app, appImage ? appImageCommand(appImage, 'cli.js') : [executable, cli]) } : null
     }
     let pkg: { bin?: string | Record<string, string> }
     try { pkg = JSON.parse(readFileSync(join(appPath, 'package.json'), 'utf8')) as typeof pkg } catch { return null }
@@ -79,11 +83,11 @@ export function commandLine({ app, appPath, packaged, executable, translocated =
   }
 }
 
-/** The script a packaged app installs: its CLI on its own Electron as Node. */
-export function script(app: AppConfig, executable: string, cli: string): string {
+/** The script a packaged app installs: its CLI on its own Electron as Node, by `command` (the executable, the CLI's file). */
+export function script(app: AppConfig, command: string[]): string {
   return `#!/bin/sh
 # ${app.name}'s command line, installed from its Settings: the copy inside the app, so it updates with it.
-ELECTRON_RUN_AS_NODE=1 exec ${quote(executable)} ${quote(cli)} "$@"
+ELECTRON_RUN_AS_NODE=1 exec ${command.map(quote).join(' ')} "$@"
 `
 }
 

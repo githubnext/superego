@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { appImageCommand } from '@superego/daemon/client'
 import { defineApp } from '@superego/protocol'
 import { commandLine, script } from '../src/main/command-line.ts'
 
@@ -75,7 +76,25 @@ describe('packaged', () => {
     commandLine({ app, appPath, packaged: true, executable: '/Applications/Old.app/Contents/MacOS/Test App', home }).install()
     const moved = commandLine({ app, appPath, packaged: true, executable: '/Applications/Test App.app/Contents/MacOS/Test App', home })
     expect((await moved.info()).state).toBe('other')
-    expect(script(app, '/x', '/y')).toContain(`ELECTRON_RUN_AS_NODE=1 exec '/x' '/y' "$@"`)
+    expect(script(app, ['/x', '/y'])).toContain(`ELECTRON_RUN_AS_NODE=1 exec '/x' '/y' "$@"`)
+  })
+})
+
+describe('from an AppImage', () => {
+  it('runs the CLI from the AppImage file, which an update replaces, not the mount the app runs from', async () => {
+    writeFileSync(join(appPath, 'out/main/cli.js'), '')
+    // The AppImage, standing in: prints what it was run with.
+    const appImage = join(root, 'Test App.AppImage')
+    writeFileSync(appImage, '#!/bin/bash\necho "$ELECTRON_RUN_AS_NODE" "$@"\n')
+    chmodSync(appImage, 0o755)
+    const mount = '/tmp/.mount_TestApXyZ/test-app'
+    const cli = commandLine({ app, appPath, packaged: true, executable: mount, appImage, home })
+    cli.install()
+    expect(readFileSync(cli.path, 'utf8')).not.toContain('.mount_')
+    const [, ...args] = appImageCommand(appImage, 'cli.js')
+    expect(execFileSync(cli.path, ['threads'], { encoding: 'utf8' }).trim()).toBe(`1 ${[...args, 'threads'].join(' ')}`)
+    // Another app's mount (the next launch's, or the updated AppImage's) installs the same script.
+    expect((await commandLine({ app, appPath, packaged: true, executable: '/tmp/.mount_TestApAbC/test-app', appImage, home }).info()).state).toBe('installed')
   })
 })
 

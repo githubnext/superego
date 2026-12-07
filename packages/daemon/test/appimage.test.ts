@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { leaveAppImage, withoutAppImage } from '../src/main/appimage-env.ts'
+import { appImageCommand, leaveAppImage, withoutAppImage } from '../src/appimage.ts'
 
 const MOUNT = '/tmp/.mount_SupereXyZ'
 
@@ -48,9 +53,40 @@ describe('leaveAppImage', () => {
     expect(env).toEqual({ PATH: '/usr/bin', TERM: 'xterm', XDG_DATA_DIRS: '/usr/share/gnome:/usr/local/share/:/usr/share/' })
   })
 
+  it('has what it starts from the AppImage extracted too, when it runs extracted (no FUSE)', () => {
+    const env: NodeJS.ProcessEnv = { ...asAppImage({ PATH: '/usr/bin' }), APPDIR: '/tmp/appimage_extracted_019bf41159c0ee06b267e3fe4543917f' }
+    expect(leaveAppImage(env)).toBe('/home/me/Apps/Superego-0.12.0-linux-x64.AppImage')
+    expect(env.APPIMAGE_EXTRACT_AND_RUN).toBe('1')
+    expect(leaveAppImage(asAppImage({ PATH: '/usr/bin' }))).toBeDefined()
+    const mounted = asAppImage({ PATH: '/usr/bin' })
+    leaveAppImage(mounted)
+    expect(mounted.APPIMAGE_EXTRACT_AND_RUN).toBeUndefined()
+  })
+
   it('does nothing outside an AppImage', () => {
     const env = { PATH: '/usr/bin' }
     expect(leaveAppImage(env)).toBeUndefined()
     expect(env).toEqual({ PATH: '/usr/bin' })
+  })
+})
+
+describe('appImageCommand', () => {
+  it('runs the entry in the mount with the arguments, as if run by its path', () => {
+    // A mount as the runtime makes it, and Node standing in for the Electron that AppRun runs with the arguments.
+    const mount = mkdtempSync(join(tmpdir(), 'appimage-'))
+    const main = join(mount, 'resources/app.asar/out/main')
+    mkdirSync(main, { recursive: true })
+    writeFileSync(join(main, 'cli.js'), 'console.log(JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv, url: import.meta.url }))')
+    writeFileSync(join(main, 'package.json'), '{"type":"module"}')
+    try {
+      const [file, ...args] = appImageCommand('/home/me/Apps/Superego.AppImage', 'cli.js')
+      expect(file).toBe('/home/me/Apps/Superego.AppImage')
+      // AppRun adds no --no-sandbox of its own when the arguments have one.
+      expect(args).toContain('--no-sandbox')
+      const out = execFileSync(process.execPath, [...args, 'thread', 'list', '--json'], { env: { ...process.env, APPDIR: mount }, encoding: 'utf8' })
+      expect(JSON.parse(out)).toEqual({ argv: [join(main, 'cli.js'), 'thread', 'list', '--json'], execArgv: [], url: pathToFileURL(join(main, 'cli.js')).href })
+    } finally {
+      rmSync(mount, { recursive: true, force: true })
+    }
   })
 })

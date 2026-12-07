@@ -25,7 +25,7 @@ import {
   type MachineConfig, type Transport,
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
+import { appEnv, appImageCommand, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
@@ -46,6 +46,11 @@ export type CliOptions = {
    * and opens the app. Without it, the checkout's development bundle (see dev-app.ts).
    */
   executable?: string
+  /**
+   * The AppImage this CLI came in (`executable` is in its mount, gone once this CLI exits): what opens the app and runs
+   * the daemon, each mounting it again for as long as they run (see @superego/daemon's appimage.ts).
+   */
+  appImage?: string
   /** The types for profile authors this build carries (a packaged app's out/types); without, built from the checkout. */
   types?: string
   /** What `<id> extension test` checks and tests with (a packaged app's out/main/author-test.js); without, the checkout's. */
@@ -93,8 +98,10 @@ function sayRejected(rejections: ProviderRejection[], machine: Machine) {
 const appDir = () => appEnv(app)('APP') ?? options.appDir
 /** The packaged app's executable this CLI came in, unless `<ID>_APP` points elsewhere. */
 const packaged = () => appEnv(app)('APP') ? undefined : options.executable
-/** What runs the app at `appDir()`: the packaged app itself, or the checkout's development bundle. */
-const appExecutable = () => packaged() ?? devApp(appDir(), app)
+/** The packaged app's AppImage this CLI came in, unless `<ID>_APP` points elsewhere. */
+const appImage = () => appEnv(app)('APP') ? undefined : options.appImage
+/** What runs the app at `appDir()`: the packaged app itself (its AppImage), or the checkout's development bundle. */
+const appExecutable = () => appImage() ?? packaged() ?? devApp(appDir(), app)
 
 /**
  * The daemon code this computer would run: the app's build when there is one (so the app and `superego` agree on what is
@@ -104,7 +111,8 @@ function installedDaemon(): { dir: string; command: string[]; env: NodeJS.Proces
   const bundled = resolve(appDir(), 'out/main/daemon.js')
   if (existsSync(bundled)) {
     // The app's own (development) bundle, so the daemon is "Superego" in Activity Monitor, not "Electron".
-    return { dir: resolve(appDir(), 'out/main'), command: [appExecutable(), bundled], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }
+    const from = appImage()
+    return { dir: resolve(appDir(), 'out/main'), command: from ? appImageCommand(from, 'daemon.js') : [appExecutable(), bundled], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }
   }
   const command = options.daemon ? [process.execPath, options.daemon] : [process.execPath, options.bin, 'daemon']
   return { dir: fileURLToPath(new URL('../../daemon/src/', import.meta.url)), command, env: process.env }
@@ -1363,7 +1371,9 @@ async function main() {
     wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
     'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
   } as const
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.assign({}, ...added().map((command) => command.options ?? {}), core) as typeof core })
+  // The arguments after the script's path, by name: run from an AppImage, Node runs the CLI from `-e` (appimage.ts),
+  // where parseArgs would take them from one place earlier.
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: Object.assign({}, ...added().map((command) => command.options ?? {}), core) as typeof core })
   json = Boolean(values.json)
   const [first, ...rest] = positionals
   // `<command> --help` and `help <command>`: that command's usage; else all of it.

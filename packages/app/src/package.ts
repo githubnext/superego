@@ -21,9 +21,12 @@
 // `magick icon.png -filter Lanczos -resize <n>x<n> -depth 8 -strip linux-icons/<n>x<n>.png`), installed into the
 // hicolor theme. The desktop entry is named by the bundle id (`<bundleId>.desktop`), and the app's package.json says the
 // same as `desktopName`: Electron takes its window class (X11) and app id (Wayland) from it, so the desktop ties the
-// windows to the launcher, its name and icon. A Linux package has no `updateFeed`: the app's updates are Squirrel.Mac's,
-// which Linux hasn't; an updater of its own would come with its own feed.
+// windows to the launcher, its name and icon. A release's Linux package has an `updateFeed` too: the folder of the
+// release's files, where `latest-linux.yml` (`linuxUpdateFeed`) names its AppImage; the AppImage updates itself from it
+// with electron-updater, which keeps what it downloads under the name app-update.yml gives it. The AppImage's name has
+// no version in it: the update replaces the file in place.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -42,7 +45,10 @@ export type PackageOptions = {
   notarize?: NotaryAuth | null
   /** The version the app says it is (and its zip is named by); defaults to the package.json's. */
   version?: string
-  /** Where the app looks for updates (a release's macOS build: the app config's `updateFeed`); unset, it never updates itself. */
+  /**
+   * Where the app looks for updates (a release's build: on macOS the app config's `updateFeed`, on Linux the folder it's
+   * in); unset, it never updates itself.
+   */
   updateFeed?: string
 }
 
@@ -78,7 +84,6 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
   if (!existsSync(join(root, 'out/main/main.js'))) throw new Error('Nothing built: run electron-vite build first')
   if (options.notarize && !options.identity) throw new Error('Notarizing needs a signing identity')
   if (platform === 'linux' && (options.identity || options.notarize)) throw new Error('Signing and notarizing are for macOS: a Linux package is neither')
-  if (platform === 'linux' && options.updateFeed) throw new Error('A Linux package has no update feed: the app updates itself on macOS only')
   const version = options.version ?? pkg.version ?? '0.0.0'
   const appId = options.bundleId ?? app.bundleId ?? `dev.superego.${app.id}`
 
@@ -118,7 +123,10 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
     // loaded by the daemon's Node loader, and read by agents too.
     asarUnpack: ['out/node_modules/**', 'out/skill/**', 'out/profiles/**'],
     npmRebuild: false,
-    ...(platform === 'darwin' ? { mac: macConfig(root, stage, app, options) } : { linux: linuxConfig(root, app, process.arch) }),
+    ...(platform === 'darwin' ? { mac: macConfig(root, stage, app, options) } : {
+      linux: linuxConfig(root, stage, app, process.arch),
+      appImage: { artifactName: linuxArtifactName(app, '${version}', process.arch, 'AppImage') },
+    }),
   }
   writeFileSync(join(stage, 'electron-builder.json'), JSON.stringify(config, null, 2))
   execFileSync('npx', ['--yes', BUILDER, ...builderTarget(platform), '--projectDir', stage, '--config', join(stage, 'electron-builder.json')], {
@@ -137,8 +145,8 @@ export function stagedPackageJson(platform: PackagePlatform, app: AppConfig, { v
     name: app.id, productName: app.name, version, description, main: 'out/main/main.js', type: 'module',
     // Electron names its windows (X11's WM_CLASS, Wayland's app id) by it: the desktop entry's name, linuxConfig's.
     ...(platform === 'linux' ? { desktopName: `${appId}.desktop` } : {}),
-    // Squirrel.Mac's feed (app-updates.ts): there's no updater on Linux to read one.
-    ...(platform === 'darwin' && updateFeed ? { updateFeed } : {}),
+    // Where the updater looks (app-updates.ts).
+    ...(updateFeed ? { updateFeed } : {}),
   }
 }
 
@@ -149,8 +157,13 @@ export function builderTarget(platform: PackagePlatform, arch: string = process.
   return ['--linux', `--${arch}`]
 }
 
-/** What a Linux package's files are called: the version and architecture in each (`Superego-0.12.0-linux-x64.AppImage`). */
-export const linuxArtifactName = (app: AppConfig, version: string, arch: string, ext: string) => `${app.name}-${version}-linux-${arch}.${ext}`
+/**
+ * What a Linux package's files are called: the architecture in each, and the version in the tar.gz's
+ * (`Superego-0.12.0-linux-x64.tar.gz`). Not in the AppImage's (`Superego-linux-x64.AppImage`): an update replaces it
+ * under the name it has.
+ */
+export const linuxArtifactName = (app: AppConfig, version: string, arch: string, ext: string) =>
+  ext === 'AppImage' ? `${app.name}-linux-${arch}.${ext}` : `${app.name}-${version}-linux-${arch}.${ext}`
 
 function macConfig(root: string, stage: string, app: AppConfig, options: PackageOptions) {
   const entitlements = join(stage, 'entitlements.plist')
@@ -174,8 +187,11 @@ function macConfig(root: string, stage: string, app: AppConfig, options: Package
   }
 }
 
-function linuxConfig(root: string, app: AppConfig, arch: string) {
+function linuxConfig(root: string, stage: string, app: AppConfig, arch: string) {
   const icons = join(root, 'resources/linux-icons')
+  // electron-updater's file beside the app's resources: the folder it keeps a downloaded update in, under ~/.cache.
+  const updaterConfig = join(stage, 'app-update.yml')
+  writeFileSync(updaterConfig, `updaterCacheDirName: ${app.id}-updater\n`)
   return {
     target: ['AppImage', 'tar.gz'],
     // The command, and the name of the icon in the theme: `superego`.
@@ -186,6 +202,7 @@ function linuxConfig(root: string, app: AppConfig, arch: string) {
     syncDesktopName: true,
     // The architecture as Node says it, for every file (electron-builder's ${arch} is x86_64 in an AppImage's name).
     artifactName: linuxArtifactName(app, '${version}', arch, '${ext}'),
+    extraResources: [{ from: updaterConfig, to: 'app-update.yml' }],
   }
 }
 
@@ -213,6 +230,36 @@ function linuxArtifacts(output: string, app: AppConfig, version: string): string
   const missing = files.filter((file) => !existsSync(file))
   if (missing.length) throw new Error(`electron-builder didn't make ${missing.join(', ')}`)
   return files
+}
+
+/** The Linux feed's file for `arch`, as electron-updater looks for it in the feed's folder. */
+export const linuxUpdateFeedName = (arch: string) => arch === 'x64' ? 'latest-linux.yml' : `latest-linux-${arch}.yml`
+
+/**
+ * The Linux feed for an AppImage (`linuxUpdateFeedName`), as electron-updater reads it: the newest version, and where its
+ * AppImage is (`url`: absolute, or relative to the feed's folder), with its SHA-512 and size, which the download is
+ * checked against, and the size of the blockmap electron-builder appended to it (its last 4 bytes say so), which the
+ * download of only what changed reads.
+ */
+export function linuxUpdateFeed({ version, appImage, url, date = new Date() }: { version: string; appImage: string; url: string; date?: Date }): string {
+  const data = readFileSync(appImage)
+  const sha512 = createHash('sha512').update(data).digest('base64')
+  const blockMapSize = data.readUInt32BE(data.length - 4)
+  if (!blockMapSize || blockMapSize > data.length - 4) throw new Error(`${appImage} has no blockmap at its end`)
+  // YAML, as JSON is: quoted, so a name or hash is never read as anything else.
+  const q = JSON.stringify
+  return [
+    `version: ${q(version)}`,
+    'files:',
+    `  - url: ${q(url)}`,
+    `    sha512: ${q(sha512)}`,
+    `    size: ${data.length}`,
+    `    blockMapSize: ${blockMapSize}`,
+    `path: ${q(url)}`,
+    `sha512: ${q(sha512)}`,
+    `releaseDate: ${q(date.toISOString())}`,
+    '',
+  ].join('\n')
 }
 
 /**

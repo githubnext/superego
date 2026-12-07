@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
 import { rm, writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
+import { appImageCommand, leaveAppImage } from './appimage.ts'
 import { readBuild } from './build.ts'
 import { openDaemon } from './daemon.ts'
 import { RESTART_EXIT, restartVia, saveRestartEnv, takeRestartEnv, takeService } from './service.ts'
@@ -27,6 +29,8 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   process.on('unhandledRejection', (reason) => console.error('Unhandled failure (the daemon carries on):', reason))
   // Before anything it starts could inherit it.
   const service = takeService(app)
+  // Started from an AppImage (appimage.ts): its environment isn't the agents', and its mount goes when this daemon does.
+  const appImage = leaveAppImage()
   const build = readBuild(import.meta.dirname)
   // What the restart that started this daemon brought, when a service started it (see restart below).
   const carried = takeRestartEnv(dataDir)
@@ -59,6 +63,11 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // to a daemon started without them, and a restart from a plain shell takes none away. The code it runs is whatever
   // is installed now. Clients wait meanwhile (see daemonStarting). A service starts its successor with the unit's
   // environment, so what this one had beyond it (what earlier restarts carried, and this one's) is left for it to take.
+  // Started from an AppImage, the successor is this entry of the AppImage file, whatever version an update made it:
+  // the mount this one runs from goes with it.
+  const command = appImage
+    ? [...appImageCommand(appImage, basename(process.argv[1]!)), ...process.argv.slice(2)]
+    : [process.execPath, ...process.execArgv, ...process.argv.slice(1)]
   restart = async (env) => {
     await writeFile(pidFile, String(process.pid))
     await close()
@@ -68,7 +77,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
     if (via === 'manager') { await rm(pidFile, { force: true }); process.exit(RESTART_EXIT) }
     if (via === 'service') { await rm(pidFile, { force: true }); process.exit(0) }
     takeRestartEnv(dataDir)
-    const successor = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...env } })
+    const successor = spawn(command[0]!, command.slice(1), { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...env } })
     successor.unref()
     await writeFile(pidFile, String(successor.pid))
     process.exit(0)

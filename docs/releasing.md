@@ -3,7 +3,8 @@
 A release is a signed, notarized `Superego.app` for Apple Silicon, zipped and attached to a GitHub release on
 `githubnext/superego`, with `update.json` beside it: the feed the released app updates itself from (see
 [Automatic updates](#automatic-updates)). The first install is by hand: download the zip and open the app. Beside them
-go the [Linux packages](#linux-packages), an AppImage and a tar.gz for x64 and for arm64, which don't update themselves.
+go the [Linux packages](#linux-packages), an AppImage and a tar.gz for x64 and for arm64, and the AppImage's feed for
+each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself too.
 
 **Versions:** each release raises the minor version by one (0.2.0, 0.3.0, 0.4.0…; no patch releases, and no holding back).
 Early days: a release is whatever is on `main` and green, not a milestone.
@@ -20,16 +21,17 @@ pnpm bundle                      # this checkout as it is, notarized into app/di
 Then, on Linux, once on an x64 machine and once on an arm64 one ([Linux packages](#linux-packages)):
 
 ```sh
-pnpm release 0.3.0               # v0.3.0 built for this machine, its AppImage and tar.gz added to the release
+pnpm release 0.3.0               # v0.3.0 built for this machine, its AppImage, tar.gz and feed added to the release
 pnpm release 0.3.0 --no-publish  # the same, uploading nothing (main, before the tag is made)
 pnpm --filter superego package   # this checkout as it is, into app/dist
 ```
 
 ## Automatic updates
 
-The released app updates itself with Electron's `autoUpdater` (Squirrel.Mac), in
-[packages/app/src/main/app-updates.ts](../packages/app/src/main/app-updates.ts) and
-[updates.ts](../packages/app/src/main/updates.ts):
+The released app updates itself: on macOS with Electron's `autoUpdater` (Squirrel.Mac), on Linux, as an AppImage,
+with electron-updater's AppImage updater ([below](#on-linux)). Both in
+[packages/app/src/main/app-updates.ts](../packages/app/src/main/app-updates.ts), with what the windows show and do in
+[updates.ts](../packages/app/src/main/updates.ts), the same for both:
 
 - **The feed** is `updateFeed` in [app/superego.config.ts](../app/superego.config.ts), one URL:
   `https://github.com/githubnext/superego/releases/latest/download/update.json`, the newest release's `update.json`. It's
@@ -49,6 +51,34 @@ The released app updates itself with Electron's `autoUpdater` (Squirrel.Mac), in
   restarts it onto its own as soon as no agent is working ("Restart when idle", which can be cancelled).
 - **Squirrel checks the update's code signature** against the running app's designated requirement: both signed with
   the same Developer ID (team `DDB8SQMXS9`) and bundle id. An ad hoc signed app can't update.
+
+### On Linux
+
+The AppImage updates itself with electron-updater's `AppImageUpdater`
+([appimage-updates.ts](../packages/app/src/main/appimage-updates.ts)), with the same checks, notice, Restart and
+"Restart when idle" as the Mac. The tar.gz doesn't update itself.
+
+- **The feed** is a folder: the Linux package's `updateFeed` is the folder of the app config's `updateFeed`
+  (`https://github.com/githubnext/superego/releases/latest/download/`), where electron-updater's generic provider reads
+  `latest-linux.yml` (x64) or `latest-linux-arm64.yml`. Each names the version, the AppImage (by the release's tag),
+  its SHA-512 and size, and the size of the blockmap electron-builder appends to every AppImage: the download fetches
+  only the blocks that changed (about 10 of 150 MB between two builds of the same Electron), and the whole file when it
+  can't. `pnpm release` on Linux writes and uploads the feed (`linuxUpdateFeed` in
+  [packages/app/src/package.ts](../packages/app/src/package.ts)). Until the Linux packages are uploaded, the newest
+  release has no Linux feed and a check fails (Settings → About says so). `SUPEREGO_UPDATE_FEED=<folder>` sets another
+  feed for any AppImage, for a test.
+- **In place:** the update replaces the AppImage under its name, wherever the user keeps it (the library's own way
+  would put a renamed file beside it): the `superego` command line, the daemon and any launcher run that file. The
+  AppImage's name has no version in it (`Superego-linux-x64.AppImage`) for that reason. Its folder must be writable.
+- **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again once the app has
+  exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's mount, gone by then). Quitting with
+  an update downloaded replaces the file too, without starting it.
+- **The daemon and the command line run from the AppImage file, not from the app's mount** (`appImageCommand` in
+  [@superego/daemon's appimage.ts](../packages/daemon/src/appimage.ts)): the mount (`/tmp/.mount_*`) goes once the
+  process that made it exits, and an update replaces the file it came from. Each of them mounts the AppImage again for
+  as long as it runs, so a daemon restarting (after an update, "Restart when idle") starts its successor from the file,
+  on the new code, and the installed `superego` script (`ELECTRON_RUN_AS_NODE=1 exec <AppImage> -e <loader> -- …`)
+  runs whatever version the file is. Mounting costs the command line about a second per run.
 
 ### Trying an update locally
 
@@ -79,7 +109,7 @@ the new app restarts it. Afterwards: `superego daemon stop` with `SUPEREGO_HOME=
 
 ## Linux packages
 
-`pnpm package` on Linux makes `app/dist/Superego-<version>-linux-<arch>.AppImage` and `.tar.gz` (the same
+`pnpm package` on Linux makes `app/dist/Superego-linux-<arch>.AppImage` and `Superego-<version>-linux-<arch>.tar.gz` (the same
 `packageApp`, [packages/app/src/package.ts](../packages/app/src/package.ts), with electron-builder's Linux targets):
 about 150 MB each, a few minutes. `pnpm release <version>` on Linux builds the tag's commit in a worktree, as on the
 Mac, and uploads both to the existing GitHub release with `gh release upload`; it stops if the tag or the release
@@ -92,19 +122,46 @@ isn't there yet.
   same, so the windows' class (`WM_CLASS`, Wayland's app id) is `com.githubnext.superego` and desktops tie them to the
   entry's name and icon. The icon is `resources/linux-icons`, a PNG per size, installed into the hicolor theme as
   `superego`.
-- **No updates.** A Linux package carries no `updateFeed` (`packageApp` refuses one), and the app reads a feed only on
-  macOS: Squirrel.Mac is the only updater. A Linux updater would be another `UpdaterIO` for `Updates`
-  ([updates.ts](../packages/app/src/main/updates.ts)), with a feed of its own on the release.
+- **Updates:** a release's AppImage updates itself (see [On Linux](#on-linux)); `pnpm package` builds never do, but
+  `SUPEREGO_UPDATE_FEED` gives any AppImage a feed. Every Linux package carries electron-updater's `app-update.yml`
+  (where it keeps a download: `~/.cache/superego-updater`).
 - **The AppImage's environment** (`APPIMAGE`, `APPDIR`, `ARGV0`, `OWD`, and the mount in `PATH`, `LD_LIBRARY_PATH`,
-  `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`) is the app's own: it leaves it as it starts
-  ([appimage-env.ts](../packages/app/src/main/appimage-env.ts)), so the daemon, agents and terminals get the user's.
+  `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`) is the app's own: the app, the daemon and the command line leave it as they
+  start ([appimage.ts](../packages/daemon/src/appimage.ts)), so agents and terminals get the user's.
 - **Running the AppImage** needs FUSE 2's `libfuse.so.2` (Ubuntu 22.04 and later: `sudo apt install libfuse2t64`, or
-  `libfuse2`). Without it, `./Superego-….AppImage --appimage-extract-and-run` runs it from a temporary copy. The daemon
-  it starts runs from the AppImage's mount, which stays while it runs, after the app quits.
+  `libfuse2`). Without it, `./Superego-linux-x64.AppImage --appimage-extract-and-run` runs it from a temporary copy,
+  and what it starts from the AppImage (the daemon, the command line) is extracted again for each
+  (`APPIMAGE_EXTRACT_AND_RUN=1`): slow, but working.
 - **No deb (yet).** electron-builder makes one in seconds, but it links `/usr/bin/superego` to the app's binary, where
   the `superego` command line belongs.
 
-To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d) ./Superego-<version>-linux-x64.AppImage`.
+To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d) ./Superego-linux-x64.AppImage`.
+
+### Trying a Linux update locally
+
+Two AppImages, the update's daemon code changed (a changed log line will do) so the daemon's restart shows, a feed on
+a local HTTP server, and a data dir and a `HOME` of their own, so neither touches your daemon or your `superego`.
+Python's server doesn't serve byte ranges, so the download falls back to the whole file (its log says so); a server
+that serves several at once (multipart/byteranges) shows the download of only what changed.
+
+```sh
+T=/tmp/sg-update-test && mkdir -p $T/feed $T/apps $T/home $T/userhome
+cd app && pnpm exec electron-vite build && node scripts/package.ts --version 0.0.2
+cp dist/Superego-linux-x64.AppImage $T/feed/
+node --input-type=module -e "import { linuxUpdateFeed } from '@superego/app/package'; process.stdout.write(linuxUpdateFeed({
+  version: '0.0.2', appImage: '$T/feed/Superego-linux-x64.AppImage', url: 'Superego-linux-x64.AppImage' }))" > $T/feed/latest-linux.yml
+# Undo the daemon change, then the app to update.
+pnpm exec electron-vite build && node scripts/package.ts --version 0.0.1 && cp dist/Superego-linux-x64.AppImage $T/apps/
+(cd $T/feed && python3 -m http.server 8765 --bind 127.0.0.1 &)
+HOME=$T/userhome SUPEREGO_HOME=$T/home SUPEREGO_UPDATE_FEED=http://127.0.0.1:8765/ $T/apps/Superego-linux-x64.AppImage
+```
+
+About 10 seconds in, the sidebar's foot shows "Superego 0.0.2 is ready". Install the command line (Settings → App &
+CLI) first, to see it survive. Restart: the file in `$T/apps` is replaced, the app starts again on 0.0.2, its daemon on
+the new build (`superego daemon status`, with the same `HOME` and `SUPEREGO_HOME`). To try the quit path, quit instead
+(SIGTERM, or the menu bar's Quit): the file is replaced, the old daemon keeps running, `superego` still works, and
+starting the app again restarts the daemon onto the new build. Afterwards: `superego daemon stop`, and stop the
+server.
 
 ## Machines on releases
 

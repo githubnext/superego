@@ -5,9 +5,9 @@
 Download `Superego.zip` from [the releases](https://github.com/githubnext/superego/releases), unzip it and move
 Superego to Applications. It updates itself after that.
 
-On Linux, download `Superego-<version>-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs
-FUSE 2: on Ubuntu, `sudo apt install libfuse2t64`). Or unpack the `.tar.gz` and run `superego` in it. Neither updates
-itself: download the next release when it's out.
+On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE 2: on
+Ubuntu, `sudo apt install libfuse2t64`). Keep it where it is: it updates itself in place, as the Mac app does. Or
+unpack the `.tar.gz` and run `superego` in it, which doesn't update itself: download the next release when it's out.
 
 ## Set up a model
 
