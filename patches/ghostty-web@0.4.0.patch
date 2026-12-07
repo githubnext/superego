@@ -1,7 +1,16 @@
 diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
-index a4ca427b95288e70c782ce303013cd644893dcec..7f62ca2990263c4328bae8435d2771d18f46fe3d 100644
+index a4ca427b..ca92de05 100644
 --- a/dist/ghostty-web.js
 +++ b/dist/ghostty-web.js
+@@ -148,7 +148,7 @@ const z = class K {
+     A === this._cols && B === this._rows || (this._cols = A, this._rows = B, this.exports.ghostty_terminal_resize(this.handle, A, B), this.invalidateBuffers(), this.initCellPool());
+   }
+   free() {
+-    this.viewportBufferPtr && (this.exports.ghostty_wasm_free_u8_array(this.viewportBufferPtr, this.viewportBufferSize), this.viewportBufferPtr = 0), this.exports.ghostty_terminal_free(this.handle);
++    this.viewportBufferPtr && (this.exports.ghostty_wasm_free_u8_array(this.viewportBufferPtr, this.viewportBufferSize), this.viewportBufferPtr = 0, this.viewportBufferSize = 0), this.graphemeBufferPtr && (this.exports.ghostty_wasm_free_u8_array(this.graphemeBufferPtr, 16 * 4), this.graphemeBufferPtr = 0, this.graphemeBuffer = null), this.exports.ghostty_terminal_free(this.handle);
+   }
+   // ==========================================================================
+   // RenderState API - The key performance optimization
 @@ -1400,6 +1400,16 @@ class $ {
      const I = A.getCursor(), D = A.getDimensions(), i = E ? E.getScrollbackLength() : 0;
      (U = A.needsFullRedraw) != null && U.call(A) && (B = !0), (this.canvas.width !== D.cols * this.metrics.width * this.devicePixelRatio || this.canvas.height !== D.rows * this.metrics.height * this.devicePixelRatio) && (this.resize(D.cols, D.rows), B = !0), g !== this.lastViewportY && (B = !0, this.lastViewportY = g);
@@ -19,6 +28,32 @@ index a4ca427b95288e70c782ce303013cd644893dcec..7f62ca2990263c4328bae8435d2771d1
      if (s || this.cursorBlink) {
        if (!B && !A.isRowDirty(I.y)) {
          const t = A.getLine(I.y);
+@@ -1584,7 +1594,7 @@ class $ {
+   // ==========================================================================
+   startCursorBlink() {
+     this.cursorBlinkInterval = window.setInterval(() => {
+-      this.cursorVisible = !this.cursorVisible;
++      this.cursorVisible = !this.cursorVisible, this.onDirty && this.onDirty();
+     }, 530);
+   }
+   stopCursorBlink() {
+@@ -1687,14 +1697,14 @@ class $ {
+    * Set the currently hovered hyperlink ID for rendering underlines
+    */
+   setHoveredHyperlinkId(A) {
+-    this.hoveredHyperlinkId = A;
++    this.hoveredHyperlinkId !== A && (this.hoveredHyperlinkId = A, this.onDirty && this.onDirty());
+   }
+   /**
+    * Set the currently hovered link range for rendering underlines (for regex-detected URLs)
+    * Pass null to clear the hover state
+    */
+   setHoveredLinkRange(A) {
+-    this.hoveredLinkRange = A;
++    this.hoveredLinkRange = A, this.onDirty && this.onDirty();
+   }
+   /**
+    * Get character cell width (for coordinate conversion)
 @@ -1900,7 +1910,7 @@ const L = class Y {
     * Cleanup resources
     */
@@ -40,7 +75,49 @@ index a4ca427b95288e70c782ce303013cd644893dcec..7f62ca2990263c4328bae8435d2771d1
        if (this.isSelecting) {
          this.isSelecting = !1, this.stopAutoScroll();
          const g = this.getSelection();
-@@ -2370,7 +2380,16 @@ class IA {
+@@ -2090,6 +2100,7 @@ const L = class Y {
+    * Request a render update (triggers selection overlay redraw)
+    */
+   requestRender() {
++    this.terminal && typeof this.terminal.scheduleRender == "function" && this.terminal.scheduleRender();
+   }
+ };
+ L.AUTO_SCROLL_EDGE_SIZE = 30;
+@@ -2108,13 +2119,13 @@ class IA {
+         return;
+       const g = this.options.smoothScrollDuration ?? 100, E = this.targetViewportY - this.viewportY;
+       if (Math.abs(E) < 0.01) {
+-        this.viewportY = this.targetViewportY, this.scrollEmitter.fire(Math.floor(this.viewportY)), this.getScrollbackLength() > 0 && this.showScrollbar(), this.scrollAnimationFrame = void 0, this.scrollAnimationStartTime = void 0, this.scrollAnimationStartY = void 0;
++        this.viewportY = this.targetViewportY, this.scrollEmitter.fire(Math.floor(this.viewportY)), this.getScrollbackLength() > 0 && this.showScrollbar(), this.scheduleRender(), this.scrollAnimationFrame = void 0, this.scrollAnimationStartTime = void 0, this.scrollAnimationStartY = void 0;
+         return;
+       }
+       const D = 1 - (1 / (g / 1e3 * 60)) ** 2;
+       this.viewportY += E * D;
+       const i = Math.floor(this.viewportY);
+-      this.scrollEmitter.fire(i), this.getScrollbackLength() > 0 && this.showScrollbar(), this.scrollAnimationFrame = requestAnimationFrame(this.animateScroll);
++      this.scrollEmitter.fire(i), this.getScrollbackLength() > 0 && this.showScrollbar(), this.scheduleRender(), this.scrollAnimationFrame = requestAnimationFrame(this.animateScroll);
+     }, this.handleMouseMove = (g) => {
+       if (!(!this.canvas || !this.renderer || !this.wasmTerm)) {
+         if (this.isDraggingScrollbar) {
+@@ -2230,7 +2241,7 @@ class IA {
+           break;
+         case "cursorBlink":
+         case "cursorStyle":
+-          this.renderer && (this.renderer.setCursorStyle(this.options.cursorStyle), this.renderer.setCursorBlink(this.options.cursorBlink));
++          this.renderer && (this.renderer.setCursorStyle(this.options.cursorStyle), this.renderer.setCursorBlink(this.options.cursorBlink), this.scheduleRender());
+           break;
+         case "theme":
+           this.renderer && console.warn("ghostty-web: theme changes after open() are not yet fully supported");
+@@ -2341,7 +2352,7 @@ class IA {
+         cursorStyle: this.options.cursorStyle,
+         cursorBlink: this.options.cursorBlink,
+         theme: this.options.theme
+-      }), this.renderer.resize(this.cols, this.rows), this.inputHandler = new P(
++      }), this.renderer.onDirty = () => this.scheduleRender(), this.renderer.resize(this.cols, this.rows), this.inputHandler = new P(
+         this.ghostty,
+         A,
+         (E) => {
+@@ -2370,7 +2381,16 @@ class IA {
          E.preventDefault(), E.stopPropagation();
          const C = (I = E.clipboardData) == null ? void 0 : I.getData("text");
          C && this.paste(C);
@@ -58,7 +135,32 @@ index a4ca427b95288e70c782ce303013cd644893dcec..7f62ca2990263c4328bae8435d2771d1
      } catch (B) {
        throw this.isOpen = !1, this.cleanupComponents(), new Error(`Failed to open terminal: ${B}`);
      }
-@@ -2444,9 +2463,10 @@ class IA {
+@@ -2387,7 +2407,7 @@ class IA {
+    */
+   writeInternal(A, B) {
+     var g;
+-    this.wasmTerm.write(A), this.processTerminalResponses(), typeof A == "string" && A.includes("\x07") ? this.bellEmitter.fire() : A instanceof Uint8Array && A.includes(7) && this.bellEmitter.fire(), (g = this.linkDetector) == null || g.invalidateCache(), this.viewportY !== 0 && this.scrollToBottom(), typeof A == "string" && A.includes("\x1B]") && this.checkForTitleChange(A), B && requestAnimationFrame(B);
++    this.wasmTerm.write(A), this.processTerminalResponses(), typeof A == "string" && A.includes("\x07") ? this.bellEmitter.fire() : A instanceof Uint8Array && A.includes(7) && this.bellEmitter.fire(), (g = this.linkDetector) == null || g.invalidateCache(), this.viewportY !== 0 && this.scrollToBottom(), typeof A == "string" && A.includes("\x1B]") && this.checkForTitleChange(A), this.scheduleRender(), B && requestAnimationFrame(B);
+   }
+   /**
+    * Write data with newline
+@@ -2430,7 +2450,7 @@ class IA {
+    * Clear terminal screen
+    */
+   clear() {
+-    this.assertOpen(), this.wasmTerm.write("\x1B[2J\x1B[H");
++    this.assertOpen(), this.wasmTerm.write("\x1B[2J\x1B[H"), this.scheduleRender();
+   }
+   /**
+    * Reset terminal state
+@@ -2438,15 +2458,16 @@ class IA {
+   reset() {
+     this.assertOpen(), this.wasmTerm && this.wasmTerm.free();
+     const A = this.buildWasmConfig();
+-    this.wasmTerm = this.ghostty.createTerminal(this.cols, this.rows, A), this.renderer.clear(), this.currentTitle = "";
++    this.wasmTerm = this.ghostty.createTerminal(this.cols, this.rows, A), this.renderer.clear(), this.currentTitle = "", this.scheduleRender();
+   }
+   /**
     * Focus terminal input
     */
    focus() {
@@ -71,12 +173,87 @@ index a4ca427b95288e70c782ce303013cd644893dcec..7f62ca2990263c4328bae8435d2771d1
      }, 0));
    }
    /**
-@@ -2664,7 +2684,7 @@ class IA {
+@@ -2572,7 +2593,7 @@ class IA {
+     if (!this.wasmTerm)
+       throw new Error("Terminal not open");
+     const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, this.viewportY - A));
+-    E !== this.viewportY && (this.viewportY = E, this.scrollEmitter.fire(this.viewportY), B > 0 && this.showScrollbar());
++    E !== this.viewportY && (this.viewportY = E, this.scrollEmitter.fire(this.viewportY), B > 0 && this.showScrollbar(), this.scheduleRender());
+   }
+   /**
+    * Scroll viewport by a number of pages
+@@ -2586,13 +2607,13 @@ class IA {
+    */
+   scrollToTop() {
+     const A = this.getScrollbackLength();
+-    A > 0 && this.viewportY !== A && (this.viewportY = A, this.scrollEmitter.fire(this.viewportY), this.showScrollbar());
++    A > 0 && this.viewportY !== A && (this.viewportY = A, this.scrollEmitter.fire(this.viewportY), this.showScrollbar(), this.scheduleRender());
+   }
+   /**
+    * Scroll viewport to the bottom (current output)
+    */
+   scrollToBottom() {
+-    this.viewportY !== 0 && (this.viewportY = 0, this.scrollEmitter.fire(this.viewportY), this.getScrollbackLength() > 0 && this.showScrollbar());
++    this.viewportY !== 0 && (this.viewportY = 0, this.scrollEmitter.fire(this.viewportY), this.getScrollbackLength() > 0 && this.showScrollbar(), this.scheduleRender());
+   }
+   /**
+    * Scroll viewport to a specific line in the buffer
+@@ -2600,7 +2621,7 @@ class IA {
+    */
+   scrollToLine(A) {
+     const B = this.getScrollbackLength(), g = Math.max(0, Math.min(B, A));
+-    g !== this.viewportY && (this.viewportY = g, this.scrollEmitter.fire(this.viewportY), B > 0 && this.showScrollbar());
++    g !== this.viewportY && (this.viewportY = g, this.scrollEmitter.fire(this.viewportY), B > 0 && this.showScrollbar(), this.scheduleRender());
+   }
+   /**
+    * Smoothly scroll to a target viewport position
+@@ -2611,7 +2632,7 @@ class IA {
+       return;
+     const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, A));
+     if ((this.options.smoothScrollDuration ?? 100) === 0) {
+-      this.viewportY = E, this.targetViewportY = E, this.scrollEmitter.fire(Math.floor(this.viewportY)), B > 0 && this.showScrollbar();
++      this.viewportY = E, this.targetViewportY = E, this.scrollEmitter.fire(Math.floor(this.viewportY)), B > 0 && this.showScrollbar(), this.scheduleRender();
+       return;
+     }
+     this.targetViewportY = E, !this.scrollAnimationFrame && (this.scrollAnimationStartTime = Date.now(), this.scrollAnimationStartY = this.viewportY, this.animateScroll());
+@@ -2634,17 +2655,24 @@ class IA {
+   // Private Methods
+   // ==========================================================================
+   /**
+-   * Start the render loop
++   * Demand-driven render: schedule a single animation frame when something changed instead of polling at 120Hz while idle.
+    */
+-  startRenderLoop() {
+-    const A = () => {
+-      if (!this.isDisposed && this.isOpen) {
++  scheduleRender() {
++    if (this.isDisposed || !this.isOpen || this.animationFrameId !== void 0)
++      return;
++    this.animationFrameId = requestAnimationFrame(() => {
++      if (this.animationFrameId = void 0, !this.isDisposed && this.isOpen && this.renderer && this.wasmTerm) {
+         this.renderer.render(this.wasmTerm, !1, this.viewportY, this, this.scrollbarOpacity);
+         const B = this.wasmTerm.getCursor();
+-        B.y !== this.lastCursorY && (this.lastCursorY = B.y, this.cursorMoveEmitter.fire()), this.animationFrameId = requestAnimationFrame(A);
++        B.y !== this.lastCursorY && (this.lastCursorY = B.y, this.cursorMoveEmitter.fire());
+       }
+-    };
+-    A();
++    });
++  }
++  /**
++   * Start the render loop (demand-driven: schedules a single frame; future frames are scheduled on write, scroll, blink, selection, hover, resize).
++   */
++  startRenderLoop() {
++    this.scheduleRender();
+   }
+   /**
+    * Get a line from native WASM scrollback buffer
+@@ -2664,7 +2692,7 @@ class IA {
     * Clean up components (called on dispose or error)
     */
    cleanupComponents() {
 -    this.selectionManager && (this.selectionManager.dispose(), this.selectionManager = void 0), this.inputHandler && (this.inputHandler.dispose(), this.inputHandler = void 0), this.renderer && (this.renderer.dispose(), this.renderer = void 0), this.canvas && this.canvas.parentNode && (this.canvas.parentNode.removeChild(this.canvas), this.canvas = void 0), this.textarea && this.textarea.parentNode && (this.textarea.parentNode.removeChild(this.textarea), this.textarea = void 0), this.element && (this.element.removeEventListener("wheel", this.handleWheel), this.element.removeEventListener("mousedown", this.handleMouseDown, { capture: !0 }), this.element.removeEventListener("mousemove", this.handleMouseMove), this.element.removeEventListener("mouseleave", this.handleMouseLeave), this.element.removeEventListener("click", this.handleClick), this.element.removeAttribute("contenteditable"), this.element.removeAttribute("role"), this.element.removeAttribute("aria-label"), this.element.removeAttribute("aria-multiline")), this.isOpen && typeof document < "u" && document.removeEventListener("mouseup", this.handleMouseUp), this.scrollbarHideTimeout && (window.clearTimeout(this.scrollbarHideTimeout), this.scrollbarHideTimeout = void 0), this.linkDetector && (this.linkDetector.dispose(), this.linkDetector = void 0), this.wasmTerm && (this.wasmTerm.free(), this.wasmTerm = void 0), this.ghostty = void 0, this.element = void 0, this.textarea = void 0;
-+    this.selectionManager && (this.selectionManager.dispose(), this.selectionManager = void 0), this.inputHandler && (this.inputHandler.dispose(), this.inputHandler = void 0), this.renderer && (this.renderer.dispose(), this.renderer = void 0), this.canvas && this.canvas.parentNode && (this.canvas.parentNode.removeChild(this.canvas), this.canvas = void 0), this.textarea && this.textarea.parentNode && (this.textarea.parentNode.removeChild(this.textarea), this.textarea = void 0), this.element && (this.element.removeEventListener("wheel", this.handleWheel), this.element.removeEventListener("mousedown", this.handleMouseDown, { capture: !0 }), this.element.removeEventListener("mousemove", this.handleMouseMove), this.element.removeEventListener("mouseleave", this.handleMouseLeave), this.element.removeEventListener("click", this.handleClick), this.element.removeAttribute("contenteditable"), this.element.removeAttribute("role"), this.element.removeAttribute("aria-label"), this.element.removeAttribute("aria-multiline")), typeof document < "u" && document.removeEventListener("mouseup", this.handleMouseUp), this.scrollbarHideTimeout && (window.clearTimeout(this.scrollbarHideTimeout), this.scrollbarHideTimeout = void 0), this.linkDetector && (this.linkDetector.dispose(), this.linkDetector = void 0), this.wasmTerm && (this.wasmTerm.free(), this.wasmTerm = void 0), this.ghostty = void 0, this.element = void 0, this.textarea = void 0;
++    this.selectionManager && (this.selectionManager.dispose(), this.selectionManager = void 0), this.inputHandler && (this.inputHandler.dispose(), this.inputHandler = void 0), this.renderer && (this.renderer.onDirty = void 0, this.renderer.dispose(), this.renderer = void 0), this.canvas && (this.canvas.width = 0, this.canvas.height = 0, this.canvas.parentNode && this.canvas.parentNode.removeChild(this.canvas), this.canvas = void 0), this.textarea && (this.textarea.parentNode && this.textarea.parentNode.removeChild(this.textarea), this.textarea = void 0), this.element && (this.element.removeEventListener("wheel", this.handleWheel, { capture: !0 }), this.element.removeEventListener("mousedown", this.handleMouseDown, { capture: !0 }), this.element.removeEventListener("mousemove", this.handleMouseMove), this.element.removeEventListener("mouseleave", this.handleMouseLeave), this.element.removeEventListener("click", this.handleClick), this.element.removeAttribute("contenteditable"), this.element.removeAttribute("role"), this.element.removeAttribute("aria-label"), this.element.removeAttribute("aria-multiline")), typeof document < "u" && document.removeEventListener("mouseup", this.handleMouseUp), this.scrollbarHideTimeout && (window.clearTimeout(this.scrollbarHideTimeout), this.scrollbarHideTimeout = void 0), this.linkDetector && (this.linkDetector.dispose(), this.linkDetector = void 0), this.wasmTerm && (this.wasmTerm.free(), this.wasmTerm = void 0), this.ghostty = void 0, this.element = void 0, this.textarea = void 0;
    }
    /**
     * Assert terminal is open (throw if not)

@@ -5,7 +5,7 @@
 // and much taller than wide (a whole page's screenshot) shows its top at the column's width, fading out.
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { defineUiExtension, describeImage, ImageFrame, Lightbox, loadWebImages, TALL, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
-import { CaretLeftIcon, CaretRightIcon, ImageBrokenIcon } from '@superego/ui'
+import { CaretLeftIcon, CaretRightIcon, ImageBrokenIcon, matchesMedia } from '@superego/ui'
 import { about, TOOL, type ShowDetails, type Shown } from './shared.ts'
 import './styles.css'
 
@@ -86,7 +86,7 @@ function Carousel(props: Props) {
     const element = track.current
     if (!element) return
     const next = Math.max(0, Math.min(images.length - 1, index))
-    const smooth = document.visibilityState === 'visible' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const smooth = document.visibilityState === 'visible' && !matchesMedia('(prefers-reduced-motion: reduce)')
     element.scrollTo({ left: next * element.clientWidth, behavior: smooth ? 'smooth' : 'auto' })
     setAt(next)
   }

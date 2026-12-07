@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type RefObject } from 'react'
+import { matchesMedia } from './media.ts'
 
 /*
  * Touch, hover and the phone: three questions, each asked one way everywhere.
@@ -25,7 +26,7 @@ const HARDWARE_KEYS = /^(Tab|Escape|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home
 /** What the last press or key said: a finger, or not; unknown until the first. */
 let finger: boolean | undefined
 const following = new Set<() => void>()
-const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+const coarse = () => matchesMedia('(pointer: coarse)')
 
 function setFinger(next: boolean) {
   const was = underFinger()

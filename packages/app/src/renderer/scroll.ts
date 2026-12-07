@@ -1,5 +1,6 @@
 // ⌃D / ⌃U, after Tremolo: what has the focus scrolls half a page down or up, animated (150ms, easing out). Presses in
 // a row add up from where the last is headed; the wheel or a touch takes over at once.
+import { matchesMedia } from '@superego/ui'
 
 /** What a press scrolls: the nearest scrollable thing around the focus, else the thread's transcript. */
 function scrollerOf(focus: Element | null): HTMLElement | null {
@@ -19,7 +20,7 @@ function scrollerOf(focus: Element | null): HTMLElement | null {
 }
 
 /** How a scroll the app makes moves: eased, unless the user prefers reduced motion (then it's there at once). */
-export const scrollBehavior = (): ScrollBehavior => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+export const scrollBehavior = (): ScrollBehavior => matchesMedia('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth'
 
 let running: { el: HTMLElement; frame: number; to: number } | undefined
 const stop = () => { if (running) cancelAnimationFrame(running.frame); running = undefined }

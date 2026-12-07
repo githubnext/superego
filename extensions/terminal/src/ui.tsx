@@ -5,7 +5,7 @@
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { call, channel as openChannel, defineAction, defineUiExtension, has, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
-import { autoFocusOnOpen, TerminalIcon } from '@superego/ui'
+import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superego/ui'
 import './styles.css'
 import { createDoubleEsc, isReenterKey } from './keys.ts'
 import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
@@ -65,7 +65,7 @@ function useLook(host: RefObject<HTMLElement | null>): { look?: Look; problem?: 
   useLayoutEffect(() => {
     const element = host.current
     if (!element) return
-    const scheme = matchMedia('(prefers-color-scheme: dark)')
+    const scheme = mediaQuery('(prefers-color-scheme: dark)')
     const read = () => {
       try {
         const look = lookOf(element)
@@ -76,10 +76,10 @@ function useLook(host: RefObject<HTMLElement | null>): { look?: Look; problem?: 
       }
     }
     read()
-    scheme.addEventListener('change', read)
+    scheme?.addEventListener('change', read)
     const observer = new MutationObserver(read)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
-    return () => { scheme.removeEventListener('change', read); observer.disconnect() }
+    return () => { scheme?.removeEventListener('change', read); observer.disconnect() }
   }, [host])
   return state
 }
@@ -129,6 +129,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
         const buffer = term.buffer.active
         return Array.from({ length: buffer.length }, (_, y) => buffer.getLine(y)?.translateToString(true) ?? '').join('\n').trimEnd()
       } })
+      cleanups.push(() => { delete (element as HTMLElement & { text?: unknown }).text })
       const column = element.closest<HTMLElement>('[data-column]')
       const doubleEsc = createDoubleEsc()
       let releasedEvent: KeyboardEvent | undefined

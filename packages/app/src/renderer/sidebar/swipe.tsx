@@ -4,7 +4,8 @@
 // One row is open at a time; a tap anywhere else, or a scroll, closes it. The drawer's own swipe (left, to close it)
 // and the list's scrolling keep the rest: a row takes the touch only once it's gone a few points sideways, more than
 // down (`touch-action: pan-y` leaves the vertical to the page, `data-base-ui-swipe-ignore` the horizontal to the row).
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
+import { useMedia } from '@superego/ui'
 import './swipe.css'
 
 export type SwipeAction = {
@@ -222,8 +223,4 @@ function swallowClick(within?: Element | null) {
 
 const COARSE = '(pointer: coarse)'
 /** Whether the device's main pointer is a finger (@superego/ui's touch.ts): swipes are for one. */
-export const useCoarse = () => useSyncExternalStore((change) => {
-  const list = matchMedia(COARSE)
-  list.addEventListener('change', change)
-  return () => list.removeEventListener('change', change)
-}, () => matchMedia(COARSE).matches)
+export const useCoarse = () => useMedia(COARSE)

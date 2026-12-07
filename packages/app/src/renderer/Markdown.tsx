@@ -18,6 +18,7 @@ import { CheckIcon, CopyIcon, WrapLinesIcon } from '@superego/ui'
 import { APP, CODE_WRAP, TEXT_WRAP } from '../shared/app-settings.ts'
 import { useSettings } from './client.ts'
 import { copyText } from './copy-text.ts'
+import { matchesMedia } from '@superego/ui'
 import { useAppDark } from './appearance.ts'
 import { useOptionalRegistry, useRegistryVersion } from './registry.tsx'
 import { codeBlockOwner, codeBlockView, linkHandler, linkSchemes } from './lookups.ts'
@@ -290,7 +291,7 @@ function Picture({ node, children }: ExtraProps & { children?: ReactNode }) {
   const elements = ((node as HastNode | undefined)?.children ?? []).filter((child) => child.type === 'element')
   const img = elements.find((child) => child.tagName === 'img')?.properties ?? {}
   const source = elements.filter((child) => child.tagName === 'source').map((child) => child.properties ?? {})
-    .find((props) => text(props.srcSet) && mediaMatches(text(props.media), dark, (query) => matchMedia(query).matches)
+    .find((props) => text(props.srcSet) && mediaMatches(text(props.media), dark, matchesMedia)
       && (!text(props.type) || /^image\/(svg\+xml|png|jpe?g|gif|webp|avif)$/i.test(text(props.type)!)))
   const srcSet = text(source?.srcSet)
   return (
