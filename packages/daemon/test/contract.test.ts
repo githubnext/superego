@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { contractProblem, defineApp, EXTENSION_API, FEATURES, PROTOCOL_VERSION, RELEASED, type ExtensionAbout, type ExtensionManifest, type Hello, type RpcPeer } from '@superego/protocol'
+import { contractProblem, defineApp, EXTENSION_API, FEATURES, PROTOCOL_VERSION, RELEASED, type ExtensionAbout, type ExtensionManifest, type ExtensionsReport, type Hello, type RpcPeer } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 
@@ -29,14 +29,24 @@ async function open(extensions: DaemonExtension[] = [], dataDir = dir) {
   return { ...first, connect, close: async () => { first.socket.destroy(); server.close(); await daemon.close() } }
 }
 
-it("refuses an extension that needs an extension API this host isn't, saying which", async () => {
-  await expect(open([defineDaemonExtension({ name: 'future', version: '1.0.0', api: '^6', setup() {} })]))
-    .rejects.toThrow(`Extension future needs extension API ^6, and this Superego has ${EXTENSION_API}: update Superego`)
-  await expect(open([defineDaemonExtension({ name: 'sloppy', version: 'one', setup() {} })])).rejects.toThrow(/isn't major.minor.patch/)
-  // Never set up: nothing of it ran.
+it("refuses an extension that needs an extension API this host isn't, saying which, and carries on without it", async () => {
   let ran = false
-  await expect(open([defineDaemonExtension({ name: 'future', api: '>=6', setup() { ran = true } })])).rejects.toThrow(/needs extension API >=6/)
+  const { peer, hello, close } = await open([
+    defineDaemonExtension({ name: 'future', version: '1.0.0', api: '^6', setup() {} }),
+    defineDaemonExtension({ name: 'sloppy', version: 'one', setup() {} }),
+    defineDaemonExtension({ name: 'later', api: '>=6', setup() { ran = true } }),
+    defineDaemonExtension({ name: 'fine', version: '1.0.0', api: '^5', setup() {} }),
+  ])
+  const { extensions } = await peer.call<ExtensionsReport>('extension.inspect', {})
+  const of = (name: string) => extensions.find((e) => e.name === name)
+  expect(of('future')).toMatchObject({ state: 'refused', error: `Extension future needs extension API ^6, and this Superego has ${EXTENSION_API}: update Superego` })
+  expect(of('sloppy')).toMatchObject({ state: 'refused', error: expect.stringMatching(/isn't major.minor.patch/) })
+  expect(of('later')).toMatchObject({ state: 'refused', error: expect.stringMatching(/needs extension API >=6/) })
+  // Never set up: nothing of it ran, and it isn't offered; the one that fits is.
   expect(ran).toBe(false)
+  expect(hello.extensions?.map((e) => e.name)).not.toContain('future')
+  expect(hello.extensions?.map((e) => e.name)).toContain('fine')
+  await close()
 })
 
 it("refuses a profile's extension that needs a newer extension API, when the profile loads", async () => {

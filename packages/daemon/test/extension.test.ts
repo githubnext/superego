@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { AUTH_REJECTED, DATA_VIEWS, defineAction, defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, str, type ActionInfo, type MessageOrigin, type SettingsSnapshot, type DataViewInfo, type Hello, type Notifications, type ThreadInfo, type Block } from '@superego/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, defineAction, defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, str, type ActionInfo, type ExtensionsReport, type MessageOrigin, type SettingsSnapshot, type DataViewInfo, type Hello, type Notifications, type ThreadInfo, type Block } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension, type LiveValue, type ScopedValue, type ThreadState } from '../src/index.ts'
 import { answeredBy } from '../src/threads.ts'
 import { until } from './until.ts'
@@ -86,7 +86,11 @@ it("tells the agent the pane kinds extensions describe, beside the core's: a dae
 it('refuses an extension describing a pane kind another already does', async () => {
   const one = defineDaemonExtension({ name: 'one', panes: { board: 'a board' } })
   const two = defineDaemonExtension({ name: 'two', panes: { board: 'another board' } })
-  await expect(open([one, two])).rejects.toThrow('Pane kind board is already described')
+  const { peer, close } = await open([one, two])
+  const { extensions } = await peer.call<ExtensionsReport>('extension.inspect', {})
+  expect(extensions.find((e) => e.name === 'one')?.state).toBe('set up')
+  expect(extensions.find((e) => e.name === 'two')).toMatchObject({ state: 'refused', error: 'Pane kind board is already described' })
+  await close()
 })
 
 it("leaves out of a window's declaration the pane kinds another extension describes", async () => {
@@ -195,7 +199,10 @@ it("reserves the core's namespaces: every core method, action, setting and value
   }
   for (const key of [AUTH_REJECTED, DATA_VIEWS]) expect(RESERVED, key).toContain(key.split('.')[0])
   await close()
-  await expect(open([defineDaemonExtension({ name: 'thread', setup() {} })])).rejects.toThrow(/core's own/)
+  const again = await open([defineDaemonExtension({ name: 'thread', setup() {} })])
+  const report = await again.peer.call<ExtensionsReport>('extension.inspect', {})
+  expect(report.extensions.find((e) => e.name === 'thread' && e.state === 'refused')?.error).toMatch(/core's own/)
+  await again.close()
 })
 
 it("knows the extensions a window declares that have no daemon half: a switch for each optional one, and threads go without one off", async () => {

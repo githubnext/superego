@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, RpcError, str, type Json, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, RpcError, str, type ExtensionsReport, type Json, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 
@@ -125,10 +125,13 @@ it("sums what extensions count waiting on the user in a thread into its facts.wa
     api.invalidate()
     await until(async () => (await find(peer, thread.id))?.facts?.waiting === undefined)
     await close()
-    // An extension named for the core's fact can't say facts of its own.
+    // An extension named for the core's fact can't say facts of its own: it fails to start, the daemon carries on.
     const other = join(dir, 'other')
     await mkdir(other)
-    await expect(open([named], other)).rejects.toThrow("facts.waiting is the core's")
+    const again = await open([named], other)
+    const report = await again.peer.call<ExtensionsReport>('extension.inspect', {})
+    expect(report.extensions.find((e) => e.name === 'waiting')).toMatchObject({ state: 'failed', error: expect.stringContaining("facts.waiting is the core's") })
+    await again.close()
   } finally {
     console.error = error
   }

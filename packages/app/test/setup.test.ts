@@ -475,3 +475,43 @@ it('has Settings → Extensions start from a preset: Custom lit only while a swi
   expect(container.querySelector('.is-changed')).toBeNull()
   expect(segment('Custom').hasAttribute('data-disabled')).toBe(true)
 })
+
+it("says on its row in Settings → Extensions why an extension didn't start, and starts it again once it's fixed", async () => {
+  let broken = true
+  const flaky = defineDaemonExtension({ name: 'flaky', title: 'Flaky', setup() { if (broken) throw new Error('EPERM: operation not permitted, symlink') } })
+  const needed = defineDaemonExtension({ name: 'needed', title: 'Needed', required: true, async setup() { await Promise.resolve(); if (broken) throw new Error('its folder is read-only') } })
+  const error = console.error
+  console.error = () => {}
+  try {
+    await start({ extensions: [flaky, needed] })
+    await daemon.settings.set(ONBOARDED, true)
+    const registry = windowRegistry(app, [])
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    const section = (await daemon.settings.snapshot()).sections.find((s) => s.id === 'extensions')!
+    await act(async () => { root!.render(h(RegistryProvider, { registry, children: h(ShellStateProvider, { children: h(ExtensionsSettings, { target: 'local', section }) }) })) })
+    const row = (name: string) => container.querySelector<HTMLElement>(`[data-extension="${name}"]`)
+    const failed = (name: string) => row(name)?.querySelector('.extensions__failed')?.textContent ?? ''
+    await until(() => failed('flaky').includes("Didn't start: EPERM: operation not permitted, symlink"), "Flaky's error on its row")
+    // A required one has a row only to say so: no switch, and in no preset's count.
+    expect(failed('needed')).toContain("Didn't start: its folder is read-only")
+    expect(row('needed')!.querySelector('[role="switch"]')).toBeNull()
+    expect(row('flaky')!.querySelector('[role="switch"]')).not.toBeNull()
+    const tryAgain = (name: string) => [...row(name)!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Try again')!
+
+    // Still broken: said again, as the window's error too.
+    await click(tryAgain('needed'))
+    await until(() => text().includes("Needed didn't start: its folder is read-only"), 'the retry failing')
+
+    // Fixed: started, its row clean (a required one's gone), the other once tried too.
+    broken = false
+    await click(tryAgain('needed'))
+    await until(() => !row('needed'), "Needed's row gone")
+    await click(tryAgain('flaky'))
+    await until(() => Boolean(row('flaky')) && !failed('flaky'), "Flaky's row clean")
+    expect(row('flaky')!.querySelector('[role="switch"]')).not.toBeNull()
+  } finally {
+    console.error = error
+  }
+})

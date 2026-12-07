@@ -3,7 +3,7 @@
 // switches both share, grouped by what each extension is for.
 import { useState, type ReactNode } from 'react'
 import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@superego/protocol'
-import { CheckIcon, SegmentedControl, Switch } from '@superego/ui'
+import { Button, CheckIcon, SegmentedControl, Switch } from '@superego/ui'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
 import { useUnloadedUis } from './profile-ui.ts'
@@ -23,6 +23,7 @@ function useChange(machine: string, source: string) {
   return {
     pick: (preset: ExtensionPreset) => dispatch('extensions.preset', { preset }, { machine, source }),
     turn: (row: ExtensionRow, on: boolean) => dispatch('settings.set', { key: `extensions.${row.name}`, value: on as Json }, { machine, source }),
+    retry: (row: ExtensionRow) => dispatch('extensions.retry', { name: row.name }, { machine, source }),
   }
 }
 
@@ -40,9 +41,10 @@ function useFailure(): [string | undefined, (what: string, change: () => Promise
 
 /**
  * The switches, under their groups' headings (`headings`): each with its name (and its id, `ids`, for profile authors),
- * a line on what it does, and an experimental one tagged. `mark`: a switch that differs from the preset is filled.
+ * a line on what it does, and an experimental one tagged. `mark`: a switch that differs from the preset is filled. One
+ * that failed to start says why, with Try again (`onRetry`); a required one has no switch.
  */
-export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, headings = true, machine }: { rows: ExtensionRow[]; onTurn(row: ExtensionRow, on: boolean): void; ids?: boolean; mark?: boolean; headings?: boolean; machine?: string }) {
+export function ExtensionSwitches({ rows, onTurn, onRetry, ids = false, mark = false, headings = true, machine }: { rows: ExtensionRow[]; onTurn(row: ExtensionRow, on: boolean): void; onRetry?(row: ExtensionRow): void; ids?: boolean; mark?: boolean; headings?: boolean; machine?: string }) {
   const changed = new Set(mark ? changes(rows).map((row) => row.name) : [])
   return (
     <div className="extensions">
@@ -59,10 +61,16 @@ export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, hea
                     {ids && <code>{row.name}</code>}
                   </div>
                   {row.description && <div className="extensions__detail" title={row.description}>{row.description}</div>}
+                  {row.failed !== undefined && (
+                    <div className="extensions__failed">
+                      <div className="setting__error superego-selectable">Didn't start: {row.failed}</div>
+                      {onRetry && <Button onClick={() => onRetry(row)}>Try again</Button>}
+                    </div>
+                  )}
                   {row.problems?.map((problem) => <div key={problem} className="setting__error superego-selectable">{problem}</div>)}
                   {machine && row.keys && <KeyGrants machine={machine} of="extension" grants={row.keys.map((key) => ({ ...key, extension: row.name, title: row.title }))} />}
                 </div>
-                <Switch label={row.title} checked={row.on} onChange={(on) => onTurn(row, on)} />
+                {!row.required && <Switch label={row.title} checked={row.on} onChange={(on) => onTurn(row, on)} />}
               </li>
             ))}
           </ul>
@@ -74,7 +82,7 @@ export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, hea
 
 /** A row of dots, one for each non-experimental extension, Core's first: filled for those `on` turns on. */
 function Dots({ rows, on }: { rows: ExtensionRow[]; on(row: ExtensionRow): boolean }) {
-  const ordered = rows.filter((row) => !row.experimental).sort((a, b) => Number(Boolean(b.core)) - Number(Boolean(a.core)))
+  const ordered = rows.filter((row) => !row.experimental && !row.required).sort((a, b) => Number(Boolean(b.core)) - Number(Boolean(a.core)))
   return <span className="presets__dots" aria-hidden>{ordered.map((row) => <i key={row.name} className={on(row) ? 'is-on' : ''} />)}</span>
 }
 
@@ -105,6 +113,7 @@ export function SetupExtensions({ machine, extensions, open, onOpen }: { machine
   const rows = extensions.rows.filter((row) => !row.experimental)
   const experimental = extensions.rows.filter((row) => row.experimental)
   const turn = (row: ExtensionRow, on: boolean) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))
+  const retry = (row: ExtensionRow) => run(`Starting ${row.title} again`, () => change.retry(row))
   const pick = (preset: ExtensionPreset) => { if (now !== preset) run('Picking extensions', () => change.pick(preset)) }
   const by = (
     <span className="presets__by">
@@ -121,8 +130,8 @@ export function SetupExtensions({ machine, extensions, open, onOpen }: { machine
         {now === 'custom' && <PresetCard title="Custom" line={customLine(extensions)} checked onPick={() => {}} dots={<Dots rows={rows} on={(row) => row.on} />} />}
       </div>
       <p><button type="button" className="setup__link" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide the list' : `Show all ${rows.length}`}</button></p>
-      {open && <ExtensionSwitches rows={rows} onTurn={turn} />}
-      {experimental.length > 0 && <div className="setup__experimental"><ExtensionSwitches rows={experimental} headings={false} onTurn={turn} /></div>}
+      {open && <ExtensionSwitches rows={rows} onTurn={turn} onRetry={retry} />}
+      {experimental.length > 0 && <div className="setup__experimental"><ExtensionSwitches rows={experimental} headings={false} onTurn={turn} onRetry={retry} /></div>}
       {error && <p className="setup__error" role="alert">{error}</p>}
       <p className="setup__note">Change them any time in Settings.</p>
     </section>
@@ -168,7 +177,8 @@ export function ExtensionsSettings({ target }: { target: string; section: Sectio
           </div>
         </div>
       </div>
-      <ExtensionSwitches rows={extensions.rows} ids mark machine={target} onTurn={(row, on) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))} />
+      <ExtensionSwitches rows={extensions.rows} ids mark machine={target} onTurn={(row, on) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))}
+        onRetry={(row) => run(`Starting ${row.title} again`, () => change.retry(row))} />
     </>
   )
 }

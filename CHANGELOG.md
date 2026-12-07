@@ -15,6 +15,7 @@
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
 - Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing `tailscale serve` reachability, falling back to loopback TCP (paired devices only) when the Unix socket isn't reachable, and surfacing an error in Settings → Web access if serve can't reach the daemon.
 - On Linux and Windows, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols; on macOS, Return shows as ⏎ everywhere.
+- An extension that fails to start no longer stops Superego: its row in Settings → Extensions says why, with Try again.
 
 ## 0.11.0
 

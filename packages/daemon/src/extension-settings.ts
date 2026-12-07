@@ -18,16 +18,18 @@ export type ExtensionKey = { provider: string; name: string; granted?: boolean; 
  * experimental one, in no preset, says its own (on unless `'off'`). Both drawn by the section's own component
  * (`extensions`), from the rows it's given. A switch applies from a thread's next message.
  */
-export function registerExtensionSettings(settings: SettingsRegistry, extensions: ExtensionAbout[], problemsOf: (name: string) => string[] = () => [], keysOf: (name: string) => ExtensionKey[] = () => []) {
+export function registerExtensionSettings(settings: SettingsRegistry, extensions: (ExtensionAbout & { failed?: string })[], problemsOf: (name: string) => string[] = () => [], keysOf: (name: string) => ExtensionKey[] = () => []) {
   const optional = extensions.filter((e) => !e.required)
   const preset = () => settings.get<ExtensionPreset>(EXTENSIONS_PRESET)
   return settings.register({
     id: 'extensions', title: 'Extensions', order: 70, ui: 'extensions',
     description: 'What threads here are given. A profile can do without more.',
     // Each with what went wrong in it since it was set up (`problems`), drawn under its switch, and the other providers'
-    // keys it reads (`keys`), each allowed or not.
-    data: () => optional.map(({ name, title, description, group, core, experimental }): Json => ({
+    // keys it reads (`keys`), each allowed or not. One that failed to set up says why (`failed`), a required one too
+    // (with no switch), so it can be tried again.
+    data: () => extensions.filter((e) => !e.required || e.failed !== undefined).map(({ name, title, description, group, core, experimental, required, failed }): Json => ({
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(group ? { group } : {}), ...(core ? { core } : {}), ...(experimental ? { experimental } : {}),
+      ...(required ? { required } : {}), ...(failed !== undefined ? { failed } : {}),
       ...(problemsOf(name).length ? { problems: problemsOf(name) } : {}),
       ...(keysOf(name).length ? { keys: keysOf(name) } : {}),
     })),

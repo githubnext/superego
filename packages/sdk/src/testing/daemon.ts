@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { machineHub, MachineStore } from '@superego/client'
 import { connectSocket, listen, openDaemon, type DaemonExtension, type LoginEnv, type MachineReach } from '@superego/daemon'
-import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type MachineEntry, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type ExtensionsReport, type Hello, type Json, type MachineEntry, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { APP_PROFILES_DIR } from '@superego/profiles'
 import type { Turn } from './model.ts'
 
@@ -317,6 +317,15 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       if (ready) ready.hello = { ...ready.hello, ...offered }
     })
     const hello = await peer.call<Hello>('hello', { client: 'superego/testing', version: PROTOCOL_VERSION })
+    // The app's daemon carries on without an extension that fails to set up; a test of one wants to hear it at once.
+    const { extensions: reports } = await peer.call<ExtensionsReport>('extension.inspect', {})
+    const failed = reports.find((e) => e.source === 'bundled' && e.state !== 'set up' && e.state !== 'off')
+    if (failed) {
+      connection.destroy()
+      server.close()
+      await daemon.close()
+      throw new Error(`Extension ${failed.name} failed to start: ${failed.error ?? failed.state}`)
+    }
     // The machines it reaches, linked before anything is asked of them.
     if (options.reaches?.length) await linked(peer, options.reaches.length)
     const others = new Set<{ destroy(): void }>()

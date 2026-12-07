@@ -4,7 +4,7 @@
 import { EXTENSIONS_PRESET, extensionSwitch, type ExtensionAbout, type ExtensionGroup, type ExtensionPreset, type SettingsSnapshot } from '@superego/protocol'
 
 /** An optional extension on a machine: what it is (its `about`), whether it's on, and whether its preset turns it on. */
-export type ExtensionRow = Pick<ExtensionAbout, 'name' | 'group' | 'core' | 'experimental'> & { title: string; description?: string; on: boolean; preset: boolean; problems?: string[]; keys?: RowKey[] }
+export type ExtensionRow = Pick<ExtensionAbout, 'name' | 'group' | 'core' | 'experimental' | 'required'> & { title: string; description?: string; on: boolean; preset: boolean; problems?: string[]; keys?: RowKey[]; failed?: string }
 /** A provider's key an extension reads (its `providerKeys`): `granted` the user's say (unset, not asked yet), `always` a bundled one's. */
 export type RowKey = { provider: string; name: string; granted?: boolean; always?: boolean }
 /** What a machine starts from, and its optional extensions. */
@@ -16,8 +16,10 @@ export type Picked = ExtensionPreset | 'custom'
 export function extensionsOf(snapshot: SettingsSnapshot | undefined): Extensions | undefined {
   const section = snapshot?.sections.find((s) => s.id === 'extensions')
   if (!section || !Array.isArray(section.data)) return undefined
-  const rows = (section.data as (Pick<ExtensionAbout, 'name' | 'title' | 'description' | 'group' | 'core' | 'experimental'> & { problems?: string[]; keys?: RowKey[] })[]).flatMap((about): ExtensionRow[] => {
+  const rows = (section.data as (Pick<ExtensionAbout, 'name' | 'title' | 'description' | 'group' | 'core' | 'experimental' | 'required'> & { problems?: string[]; keys?: RowKey[]; failed?: string })[]).flatMap((about): ExtensionRow[] => {
     const setting = section.settings.find((s) => s.key === extensionSwitch(about.name))
+    // A required one has no switch: listed only when it failed to set up, to say so.
+    if (about.required) return about.failed !== undefined ? [{ ...about, title: about.title ?? about.name, on: true, preset: true }] : []
     if (!setting) return []
     return [{ ...about, title: about.title ?? about.name, on: snapshot!.values[setting.key] === true, preset: setting.default === true }]
   })
@@ -53,7 +55,7 @@ const NAMED: Record<ExtensionPreset, string[]> = {
 
 /** What a preset turns on, in a line: Core's own, "Coding tools, Git, Panes, Superego agent and 3 more"; Full's past Core's, "Adds …". */
 export function presetLine(preset: ExtensionPreset, rows: ExtensionRow[]): string {
-  const listed = rows.filter((row) => !row.experimental && (preset === 'core' ? row.core : !row.core))
+  const listed = rows.filter((row) => !row.experimental && !row.required && (preset === 'core' ? row.core : !row.core))
   const named = NAMED[preset].flatMap((name) => listed.find((row) => row.name === name)?.title ?? [])
   if (!listed.length) return preset === 'full' ? 'The same as Core' : 'None'
   const rest = listed.length - named.length
