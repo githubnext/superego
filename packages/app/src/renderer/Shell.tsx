@@ -239,7 +239,8 @@ export function Shell() {
                 <ThreadView key={`${selection.machine}/${selection.thread}`} machine={machine} thread={thread} />
               </SwipeEdgeRef.Provider></StripSlot.Provider>
             )
-            : setup ? <SetupPage key={setup} machine={setup} /> : <div className="app__empty">Select or start a thread.</div>}
+            : setup ? <div className="sheet sheet--page"><SetupPage key={setup} machine={setup} /></div>
+            : <div className="sheet sheet--page"><div className="app__empty">Select or start a thread.</div></div>}
         </main>}
         {tab !== 'settings' && !narrow && where && viewsIn(registry, threadPlaced, 'beside', where).length > 0 && (
           <aside className="app__beside"><PlacedViews place="beside" machine={machine} thread={thread} frame={withMenuButton('beside', where)} /></aside>

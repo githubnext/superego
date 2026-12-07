@@ -120,7 +120,7 @@ export const draftTitle = (draft: ThreadDraft) => draft.title?.trim() || 'New th
  * and the side are one chrome around it and the thread that takes its place is drawn where it was.
  */
 function DraftSheet({ children }: { children: ReactNode }) {
-  return <div className="sheet thread-draft__sheet">{children}</div>
+  return <div className="sheet sheet--page thread-draft__sheet">{children}</div>
 }
 
 /** The draft in the main area: what it is and where, and the composer whose first message starts it. */
