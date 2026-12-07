@@ -25,6 +25,17 @@ it('keeps the Dock icon until the menu bar has Superego', async () => {
   await expect(desktop.set(HIDE_DOCK, true)).rejects.toThrow(/Needs “Show in menu bar”/)
 })
 
+it('has no tray to choose under WSLg: off, and it says why', async () => {
+  const wslg = new SettingsRegistry()
+  registerAppSettings(wslg, { desktop: { app: { id: 'superego', name: 'Superego' }, platform: 'linux', wslg: true } })
+  expect(wslg.get(MENU_BAR)).toBe(false)
+  await expect(wslg.set(MENU_BAR, true)).rejects.toThrow(/Windows doesn’t show the tray icons of Linux apps/)
+  const linux = new SettingsRegistry()
+  registerAppSettings(linux, { desktop: { app: { id: 'superego', name: 'Superego' }, platform: 'linux' } })
+  await linux.set(MENU_BAR, true)
+  expect(linux.get(MENU_BAR)).toBe(true)
+})
+
 it("takes the retired settings out once, the Projects sidebar's pins copied to the core's", async () => {
   expect(retiredAppSettings({ 'app.font.size': 'lg' })).toBeUndefined()
   expect(retiredAppSettings({ 'app.rail': ['ego'], 'app.sort': 'name', 'app.sort.group': true, 'app.font.size': 'lg' })).toEqual({ 'app.font.size': 'lg' })

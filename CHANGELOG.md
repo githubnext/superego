@@ -22,6 +22,10 @@
 - Under WSLg on Windows, the app is drawn at Windows' display scale (150% on a 4K screen, say) instead of at 100%.
 - Under WSLg on Windows, the app is light or dark as Windows' apps are, and follows a switch there.
 - Under WSLg on Windows, links open in Windows' browser.
+- Under WSLg on Windows, notifications show as Windows notifications, from Superego with its icon; clicking one opens the thread.
+- Under WSLg on Windows, the app uses Windows' fonts (Segoe UI, and Cascadia Mono or Consolas for code), and the file dialog is drawn at Windows' display scale.
+- Under WSLg on Windows, closing the last window quits, as Windows shows no tray icon for Linux apps.
+- Under WSLg on Windows, New project says when a folder is on a Windows drive (`/mnt/c`), slow from WSL, and suggests the Linux home folder.
 - A link that can't be opened in the browser says so instead of doing nothing; on Linux too, where it used to fail silently.
 - On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.

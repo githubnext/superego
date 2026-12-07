@@ -20,17 +20,39 @@ export type NotifierOptions = {
   lookedAt(): ThreadRef | undefined
   /** Show a thread, as clicking its notification asks. */
   open(thread: ThreadRef): void
+  /** How a notification is shown, `click` run when it's clicked: Electron's (`electronNotification`) unless said. */
+  show?: ShowNotification
 }
 
-export type Notifier = ReturnType<typeof createNotifier>
+/** A notification as the desktop shows it. */
+export type DesktopNotification = ReturnType<typeof desktopNotification>
+/** Show `notification`; run `click` when it's clicked. */
+export type ShowNotification = (notification: DesktopNotification, click: () => void) => void
 
-export function createNotifier({ headless, settings, machines, windowFocused, lookedAt, open }: NotifierOptions) {
-  const notices = createNotices()
+/** Electron's notifications (the desktop's own: Notification Center, Windows' toasts, a Linux notification service). */
+function electronNotifications(): ShowNotification {
   /**
    * The notifications shown, kept until clicked or closed: one Electron lets go of (garbage collected) is taken out of
    * Notification Center, its click with it.
    */
   const shown = new Set<Notification>()
+  return (content, click) => {
+    if (!Notification.isSupported()) return
+    const notification = new Notification(content)
+    notification.on('click', () => {
+      shown.delete(notification)
+      click()
+    })
+    notification.on('close', () => shown.delete(notification))
+    shown.add(notification)
+    notification.show()
+  }
+}
+
+export type Notifier = ReturnType<typeof createNotifier>
+
+export function createNotifier({ headless, settings, machines, windowFocused, lookedAt, open, show = electronNotifications() }: NotifierOptions) {
+  const notices = createNotices()
 
   /** A machine's threads as now heard. */
   function track(machine: string, threads: ThreadInfo[]) {
@@ -63,16 +85,8 @@ export function createNotifier({ headless, settings, machines, windowFocused, lo
   function notify(notice: ThreadNotification) {
     if (settings.get(NOTIFY) !== true || windowFocused()) return
     if (headless) return void (globalThis as { superegoNotifications?: ThreadNotification[] }).superegoNotifications?.push(notice)
-    if (!Notification.isSupported()) return
     const several = machines.allLinks().filter((link) => link.state === 'connected').length > 1
-    const notification = new Notification(desktopNotification(notice, { label: machines.linkOf(notice.machine)?.label ?? notice.machine, several }))
-    notification.on('click', () => {
-      shown.delete(notification)
-      open({ machine: notice.machine, thread: notice.thread })
-    })
-    notification.on('close', () => shown.delete(notification))
-    shown.add(notification)
-    notification.show()
+    show(desktopNotification(notice, { label: machines.linkOf(notice.machine)?.label ?? notice.machine, several }), () => open({ machine: notice.machine, thread: notice.thread }))
   }
 
   /** The pages the agent used where no window shows them, as last heard (`machine thread pane`). */

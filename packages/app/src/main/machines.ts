@@ -6,6 +6,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { appImageCommand, daemonStarting, socketPath, spawnDaemon, withoutOwnVariables } from '@superego/daemon/client'
+import { forUser } from './outside.ts'
 import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superego/client'
 import {
   arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, obj, opt, RpcError, str, union, bool,
@@ -76,8 +77,9 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     const starting = () => daemonStarting(dataDir)
     if (starting()) return starting
     const command = appImage ? appImageCommand(appImage, 'daemon.js') : [process.execPath, join(import.meta.dirname, 'daemon.js')]
-    // Not what Chromium set for the app's own process (own-env.ts): the daemon passes its environment on to agents.
-    return spawnDaemon(dataDir, command, { ...withoutOwnVariables(process.env), ELECTRON_RUN_AS_NODE: '1' })
+    // Not what Chromium set for the app's own process (own-env.ts), nor what the app set for itself under WSLg (fonts,
+    // GTK's scale: outside.ts): the daemon passes its environment on to agents and terminals.
+    return spawnDaemon(dataDir, command, { ...withoutOwnVariables(forUser(appConfig, process.env)), ELECTRON_RUN_AS_NODE: '1' })
   }
 
   /** This computer's daemon, and a link to every enabled machine in `machines.json`. */

@@ -110,6 +110,26 @@ describe('notifications', () => {
   })
 })
 
+describe('showing them', () => {
+  it("shows them as told (under WSLg, Windows' toasts), and a click shows the thread", () => {
+    all = [{ machine: 'local', thread: thread('t1', { state: 'working' }, { title: 'Fix the login' }) }]
+    const settings = new SettingsRegistry(new MemorySettingsStore({}))
+    registerAppSettings(settings)
+    const shown: { title: string; body: string; click(): void }[] = []
+    const open = vi.fn()
+    const { track } = createNotifier({
+      headless: false, settings, machines: { allThreads: () => all, allLinks: () => [], linkOf: () => undefined },
+      windowFocused: () => focused, lookedAt: () => undefined, open,
+      show: (notification, click) => shown.push({ ...notification, click }),
+    })
+    track('local', [thread('t1', { state: 'working' }, { title: 'Fix the login' })])
+    track('local', [thread('t1', { state: 'done', msg: 'All done.' }, { title: 'Fix the login' })])
+    expect(shown.map((n) => n.title)).toEqual(['Fix the login — Done'])
+    shown[0]!.click()
+    expect(open).toHaveBeenCalledWith({ machine: 'local', thread: 't1' })
+  })
+})
+
 describe('the app icon\'s count', () => {
   it("counts every machine's unread threads, but the one shown in the window in front, while the setting is on", async () => {
     all = [

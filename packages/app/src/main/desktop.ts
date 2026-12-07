@@ -9,6 +9,7 @@ import type { Windows } from './app-windows.ts'
 import type { Machines } from './machines.ts'
 import { MenuBar } from './menu-bar.ts'
 import { trayShows } from './tray-host.ts'
+import { wslg } from './outside.ts'
 import type { Pages } from './pages.ts'
 import type { Service } from './service.ts'
 import type { AppUpdates } from './app-updates.ts'
@@ -32,7 +33,8 @@ export type Desktop = ReturnType<typeof createDesktop>
 
 export function createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge, pages }: DesktopOptions) {
   const mac = process.platform === 'darwin'
-  const menuBarOn = () => settings.get<boolean>(MENU_BAR)
+  // Under WSLg there's no tray, ever (Windows shows no Linux app's tray icon): none made, and closing the windows quits.
+  const menuBarOn = () => !wslg && settings.get<boolean>(MENU_BAR)
   const dockHidden = () => menuBarOn() && settings.get<boolean>(HIDE_DOCK)
 
   // The app's own files: `resources/` next to its package.json (the build puts main.js in out/main).

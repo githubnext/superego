@@ -46,18 +46,24 @@ each release's x64 AppImage; see [Superego on Windows](getting-started.md#supere
 menu shortcut of its own, on `wslg.exe` (no console), rather than a desktop entry for WSLg to list: WSLg's would be named
 "Superego (superego)", in a folder of the distribution's name, and show up only once WSLg has started.
 
+**Done** (the small gaps): notifications are Windows toasts (one Windows PowerShell kept while the app runs, its WinRT
+toasts under an AppUserModelID of the app's own registered in HKCU, so they show "Superego" and its icon; a click
+shows the thread and lets the window come to the front); Windows' fonts (Segoe UI, Cascadia Mono or Consolas, Segoe UI
+Emoji) through a fontconfig file and font folder of the app's own, and GTK's file dialog at Windows' scale
+(`GDK_SCALE`, `GDK_DPI_SCALE`). Both are read by GTK and fontconfig as the process starts, before the app's code runs,
+so the app starts itself again in place (`execve`, ~50 ms) with them set, and its daemon (so agents and terminals) gets
+the user's own values back. The tray can't be chosen (closing the last window quits); New project says a folder on
+`/mnt/<drive>` is slow. Checked by tests on Linux, not yet on Windows: the toast's identity and click, and the fonts.
+Clipboard: the app uses Electron's and Chromium's clipboard (X11 under WSLg), and WSLg syncs it with Windows' (text both
+ways; not yet tried from the app, nor images and files). Updates: nothing WSL-specific when the AppImage is in the distribution (the install script's
+place); on `/mnt/c` it's slow to start, and replacing it while it runs may fail as Windows holds the file.
+
 **Left**, in order:
 
 | What | Why | Size |
 |---|---|---|
-| Notifications | No D-Bus notification service under WSLg: Electron's notifications go nowhere. Hand them to Windows (a toast through PowerShell's WinRT, or a small helper exe), clicks back via a protocol link | 2 |
-| Tray | No StatusNotifier host: the tray host already says none, so closing the last window quits. A Windows-side tray would come with notifications' helper; or leave it | 0–2 |
-| Fonts | Only DejaVu: the UI reads unlike Windows. Map the system font to Segoe UI from `/mnt/c/Windows/Fonts` (a fontconfig dir), emoji from Noto | 1 |
+| Check on Windows | The toast (its name and icon, a click bringing the window forward), the fonts, the dialog's scale: tested on Linux only | 0.5 |
 | Mixed DPI | X11 has one scale: the app keeps the main screen's on a screen at another scale (1.5× on the 100% screen). Per-screen needs Wayland with real output scales, which WSLg doesn't give (its HiDPI setting only magnifies). Document it; revisit if WSLg grows fractional scale | 0.5 |
-| GTK dialogs' scale | The scale flag is Chromium's: GTK's file dialog stays at 1×. Set `GDK_SCALE` (integers only) or `GDK_DPI_SCALE` for GTK under WSLg | 0.5 |
-| Clipboard | WSLg syncs text both ways; untested from the app (not read while the user was at the PC). Check text, images, files | 0.5 |
-| Updates | The AppImage updates itself (Linux lane). Check it does under WSL, and in the install script's place | 0.5 |
-| Data on `/mnt/c` | Folders on Windows' drives are slow and lose Linux permissions over 9P: projects belong in the distro. Say so in New project when a path is under `/mnt/` | 1 |
 
 Risks: virtualization off on many PCs, and turning it on is a BIOS trip; WSL's own updates (WSLg has changed its
 scaling and clipboard before); the app's windows are remoted (RDP), so latency and focus quirks are WSLg's.

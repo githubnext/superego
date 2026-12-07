@@ -29,7 +29,8 @@ import { createAppUpdates } from './app-updates.ts'
 import { appMoveIO } from './app-move.ts'
 import { isTranslocated, moveToApplications, offerMove, type MoveWording } from './translocation.ts'
 import { themeFiles } from './theme-files.ts'
-import { followWindowsScale, followWindowsTheme } from './outside.ts'
+import { followWindowsTheme, onWslgProblem, startUnderWslg, wslg, wslgInfo, wslgNotifications } from './outside.ts'
+import { WSLG } from '../shared/wslg.ts'
 
 /**
  * Run an app's main process: its windows, the links to every machine (starting this computer's daemon, which outlives
@@ -37,6 +38,10 @@ import { followWindowsScale, followWindowsTheme } from './outside.ts'
  * The app's `src/main.ts` calls this with its config; the build puts `daemon.js`, the preload and the renderer next to it.
  */
 export function startApp(appConfig: AppConfig) {
+  // Under WSLg, drawn at Windows' display scale, which WSLg doesn't pass on, with Windows' fonts and GTK's file dialog at
+  // that scale too: for those the app starts again in place, so first, before anything takes the environment apart
+  // (outside.ts).
+  startUnderWslg(appConfig, defaultDataDir(appConfig))
   // Run as an AppImage: its environment is the app's own, not passed on to the daemon, its agents and terminals, nor
   // anything else the app starts (@superego/daemon's appimage.ts). The file is what the daemon and the command line run
   // from, and what an update replaces. Run extracted (`--appimage-extract-and-run`) where there's no FUSE to mount it,
@@ -44,8 +49,6 @@ export function startApp(appConfig: AppConfig) {
   const extracted = appImageExtracted()
   const appImage = leaveAppImage()
   const noFuse = extracted ? fuseMissing() : undefined
-  // Under WSLg, drawn at Windows' display scale, which WSLg doesn't pass on (outside.ts).
-  followWindowsScale()
   /** Headless (tests): no window, Dock icon, notification or focus; nothing that reaches the screen. */
   const headless = Boolean(appEnv(appConfig)('HEADLESS'))
   // Before it finishes launching, so the Dock never shows it.
@@ -69,7 +72,12 @@ export function startApp(appConfig: AppConfig) {
   // are files beside them (<dataDir>/themes), listed with Appearance.
   const themes = themeFiles(dataDir, () => settings.invalidate())
   const settings = new SettingsRegistry(new FileSettingsStore(join(dataDir, 'app-settings.json')))
-  registerAppSettings(settings, { desktop: { app: appConfig, platform: process.platform }, themes })
+  registerAppSettings(settings, { desktop: { app: appConfig, platform: process.platform, wslg }, themes })
+  // Under WSLg, what failed of fitting the app to Windows (fonts, notifications), for the windows to say.
+  if (wslg) {
+    settings.register({ id: WSLG, title: 'WSLg', settings: [], data: () => wslgInfo() })
+    onWslgProblem(() => settings.invalidate())
+  }
   // The layout as text: layout.json, read in as it's saved, and what's wrong with it told to the windows.
   const layoutFile = new LayoutFile(dataDir, settings, () => settings.invalidate())
   settings.register({
@@ -181,6 +189,8 @@ export function startApp(appConfig: AppConfig) {
     windowFocused: () => Boolean(windows.focused()),
     lookedAt: () => windows.focused()?.shown,
     open: (open) => windows.show({ open }),
+    // Under WSLg, shown by Windows: WSLg has no notification service.
+    show: wslgNotifications(appConfig, join(import.meta.dirname, '../../resources/linux-icons/256x256.png')),
   })
 
   const router = createRouter<AppActionContext>()

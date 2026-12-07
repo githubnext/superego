@@ -91,7 +91,7 @@ export function retiredAppSettings(values: Readonly<Record<string, Json>>): Reco
  * Register the app's own sections in `settings`: Appearance, Workspace, Shortcuts and Notifications (each on a page of
  * Settings of its own) everywhere; on the desktop (`desktop`, with its platform), Menu bar (Tray off macOS) too, by Notifications. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
  */
-export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; platform: string }; themes?: ThemeStore } = {}) {
+export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; platform: string; wslg?: boolean }; themes?: ThemeStore } = {}) {
   // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app
   // next starts, and said in the windows meanwhile (its section's data, RETIRED_SETTINGS).
   let retiring: string | undefined
@@ -142,10 +142,10 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
   })
   settings.register(NOTIFICATION_SETTINGS)
   if (!desktop) return
-  const { app, platform } = desktop
+  const { app, platform, wslg } = desktop
   const mac = platform === 'darwin'
   // Linux's desktops may have no tray at all (GNOME without an extension): there it's off until chosen, and closing the
-  // windows quits where no tray shows (main/desktop.ts).
+  // windows quits where no tray shows (main/desktop.ts). Under WSLg there's never one: it can't be chosen.
   settings.register({
     id: 'menu-bar', title: mac ? 'Menu bar' : 'Tray', order: 70, tab: 'notifications',
     description: 'Agents run in the background either way; quitting the app never stops them.',
@@ -156,6 +156,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
           ? `${app.glyph ?? app.name} in the menu bar while ${app.name} runs, with the threads that need you. Closing the windows (or ${keyLabel('mod+q')}) leaves it there.`
           : `${app.name} in the tray while it runs, with the threads that need you. Where your desktop has a tray, closing the windows (or ${keyLabel('mod+q')}) leaves it running there.`,
         type: { type: 'boolean' },
+        ...(wslg ? { disabled: () => 'Windows doesn’t show the tray icons of Linux apps.' } : {}),
       },
       {
         key: HIDE_DOCK, title: 'Hide Dock icon', default: false,

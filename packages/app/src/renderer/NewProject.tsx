@@ -6,15 +6,18 @@
 // project instead (Add to …: the folder joins it on this machine; one picked, where the remote is several projects), or
 // made a project apart from every one of them. Either way the window hears it (`project.made`).
 // A folder that isn't there yet, on a machine that can make one (`project-folder-create`), is made first (Create it).
+// Under WSLg, a folder of this computer's on a Windows drive (`/mnt/c/…`) is said to be slow there (shared/wslg.ts).
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superego/protocol'
 import { Button, Dialog, Select } from '@superego/ui'
 import { APP } from '../shared/app-settings.ts'
+import { onWindowsDrive } from '../shared/wslg.ts'
 import { has, useValue } from './client.ts'
 import { FolderField, recentFolders } from './folder-field.tsx'
 import { iconProblem, ProjectFields, type PickedImage } from './project-fields.tsx'
 import { useRegistry } from './registry.tsx'
 import { useAllProjects, useAllThreads, useMachines, useSelection, type NewProjectStart } from './state.tsx'
+import { useWslg } from './wslg.tsx'
 
 /** A project another machine (or this one) has with the folder's remote: one to add the folder to, and where it is. */
 export type SameRepo = { project: Project; machines: { id: string; label: string }[] }
@@ -160,6 +163,9 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
     }
   }
   const unsaved = Boolean(name.trim() || icon.trim() || image)
+  // Under WSLg, this computer's folders on a Windows drive: slow there, Git most of all.
+  const wslg = useWslg()
+  const windowsDrive = Boolean(wslg) && machine?.id === 'local' && onWindowsDrive(path)
 
   return (
     <Dialog onClose={onClose} title="New project" size="small" className="new-project" unsaved={unsaved}
@@ -187,6 +193,7 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
               {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
             </div>
             {folderProblem && <span className="new-project__problem superego-selectable" role="alert">{folderProblem}</span>}
+            {windowsDrive && <span className="new-project__note" role="status">Folders on Windows drives are slow in WSL, Git most of all. Keep projects in your Linux home folder (~).</span>}
           </label>
           {missing !== undefined && missing === path.trim() && (
             <div className="new-project__missing">

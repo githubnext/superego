@@ -30,6 +30,7 @@ import { PINS, SHOW_PINNED } from './pins.ts'
 import { PROJECT_PINS } from './sidebar/state.ts'
 import { registerSidebar } from './sidebar/Sidebar.tsx'
 import { registerRetiredSettings } from './retired-settings.tsx'
+import { registerWslg } from './wslg.tsx'
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SIDEBAR_WIDTH } from './sidebar-width.ts'
 import { ShellStateProvider } from './state.tsx'
 import { coreActions, defineWindowAction } from './actions.tsx'
@@ -168,6 +169,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     registerLayoutText(core)
     registerSidebar(core)
     registerRetiredSettings(core)
+    registerWslg(core)
   })
   return registry
 }
