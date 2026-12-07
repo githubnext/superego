@@ -136,6 +136,8 @@ type Held = AskingView & {
    * instead of pulling the pane's focus away from what the user is typing in.
    */
   restoreFocus?: WebContents
+  /** The page has the keyboard, as its window's page last had it: given it (Return, a click into it), until the pane's focus moves on. */
+  inPage?: boolean
 }
 
 /** A window's handle on a pane's page that another window has: where its pane would draw it, to take it there. */
@@ -471,10 +473,13 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       // Remember who holds focus in the window before this unfocused view commits and Electron steals native focus.
       // Keep the first holder across redirects until the navigation ends or the user explicitly focuses this view.
       if (entry.window && !contents.isFocused() && !entry.restoreFocus) {
+        const others = [...held.values()].filter((v) => v !== entry && v.window === entry.window && !v.view.webContents.isDestroyed())
         const holder = entry.window.contents.isFocused()
           ? entry.window.contents
-          : [...held.values()].find((v) => v !== entry && v.window === entry.window && !v.view.webContents.isDestroyed() && v.view.webContents.isFocused())?.view.webContents
-        if (holder && !holder.isDestroyed()) entry.restoreFocus = holder
+          : others.find((v) => v.view.webContents.isFocused())?.view.webContents
+            // None of the window's contents focused (it's hidden or minimised): whoever its page last gave the keyboard.
+            ?? (entry.inPage ? undefined : others.find((v) => v.inPage)?.view.webContents ?? entry.window.contents)
+        if (holder) entry.restoreFocus = holder
       }
       // The page goes: what it asked goes unanswered (no).
       entry.dialogs.clear()
@@ -536,6 +541,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
         if (!entry.restoreFocus.isDestroyed() && entry.window && !entry.window.browser.isDestroyed()) entry.restoreFocus.focus()
         return
       }
+      entry.inPage = true
       tell(entry, { type: 'focus' })
     })
     // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
@@ -579,6 +585,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
   function give(entry: Held, window: AppWindow, id: string) {
     const from = entry.window, fromId = entry.id
     entry.restoreFocus = undefined
+    entry.inPage = false
     clearTimeout(entry.closing)
     entry.closing = undefined
     stubs.delete(stubKey(window, id))
@@ -858,6 +865,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
           break
         case 'stop': view.page?.input('toolbar'); contents.stop(); break
         case 'focus':
+          view.inPage = Boolean(args[0])
           if (args[0]) {
             view.restoreFocus = undefined
             contents.focus()

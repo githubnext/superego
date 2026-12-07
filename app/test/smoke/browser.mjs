@@ -174,6 +174,9 @@ export default async function browser(t) {
   await t.call('pane.open', { thread, kind: 'editor', params: { path: 'notes.md' } })
   // Live-reloading an unfocused Browser pane (e.g. dev server calling location.reload()) must not steal focus from an Editor pane beside it.
   await t.until(`Boolean(document.querySelector('.cm-content'))`, 'editor mounted')
+  // The window is hidden, so none of its contents has native focus: the page's focus as a shown window's has it, for
+  // the click into the editor to move the pane's focus as a user's would.
+  await t.emulateFocus()
   await t.click('.cm-content')
   await t.until(`Boolean(document.activeElement?.closest('.cm-editor'))`, 'editor focused')
   const reloadsBefore = await page().executeJavaScript(`window.__reloadMark = (window.__reloadMark || 0) + 1`, true)

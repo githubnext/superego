@@ -307,6 +307,58 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(focusEventsFor('v1')).toHaveLength(2)
   })
 
+  it('with nothing in a hidden window focused, gives the focus back to the window page when the pane had moved on', () => {
+    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const view = openView('v1')
+    // Clicked into, then the editor beside it focused: the pane's focus moved on. Then the window hidden: no one focused.
+    view.emit('focus')
+    sendOp('v1', 'focus', false)
+    focusedContents = undefined
+    windowContents.focusCalls = 0
+
+    view.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'http://localhost:4321/' })
+    stealFocusTwice(view)
+    view.emit('did-navigate')
+
+    expect(focusedContents).toBe(windowContents)
+    expect(windowContents.focusCalls).toBe(2)
+    expect(focusEventsFor('v1')).toHaveLength(1)
+  })
+
+  it('with nothing in a hidden window focused, gives the focus back to the page that last had the keyboard', () => {
+    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const sibling = openView('sibling', 'http://localhost:3000/')
+    const reloading = openView('reloading', 'http://localhost:4321/')
+    sendOp('sibling', 'focus', true)
+    focusedContents = undefined
+    sibling.focusCalls = 0
+    windowContents.focusCalls = 0
+
+    reloading.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'http://localhost:4321/' })
+    stealFocusTwice(reloading)
+    reloading.emit('did-navigate')
+
+    expect(focusedContents).toBe(sibling)
+    expect(sibling.focusCalls).toBe(2)
+    expect(windowContents.focusCalls).toBe(0)
+    expect(focusEventsFor('reloading')).toHaveLength(0)
+  })
+
+  it('with nothing in a hidden window focused, leaves the focus with the page when it had the keyboard', () => {
+    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const view = openView('v1')
+    sendOp('v1', 'focus', true)
+    focusedContents = undefined
+    windowContents.focusCalls = 0
+
+    view.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'http://localhost:4321/' })
+    stealFocusTwice(view)
+    view.emit('did-navigate')
+
+    expect(focusedContents).toBe(view)
+    expect(windowContents.focusCalls).toBe(0)
+  })
+
   it('does not interfere when the navigating view already holds focus', () => {
     const { windowContents, openView, focusEventsFor } = setup()
     const view = openView('v1')
