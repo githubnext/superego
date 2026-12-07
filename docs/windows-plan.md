@@ -41,11 +41,15 @@ What it gives: the Linux app on the Windows desktop, agents in Linux with Linux 
 (`AppsUseLightTheme`, asked every 10 s); opens links with Windows' URL handler (`rundll32 url.dll,FileProtocolHandler`).
 A link that can't be opened says so on every platform.
 
+**Install story** (done): [app/scripts/windows/install-wsl.ps1](../app/scripts/windows/install-wsl.ps1), published with
+each release's x64 AppImage; see [Superego on Windows](getting-started.md#superego-on-windows-wsl). It makes a Start
+menu shortcut of its own, on `wslg.exe` (no console), rather than a desktop entry for WSLg to list: WSLg's would be named
+"Superego (superego)", in a folder of the distribution's name, and show up only once WSLg has started.
+
 **Left**, in order:
 
 | What | Why | Size |
 |---|---|---|
-| Install story | A Windows user has never opened WSL: check virtualization, `wsl --install`, a distro, the AppImage and `libfuse2t64` in it, a desktop entry so WSLg lists Superego in the Start menu. A PowerShell script (`install-wsl.ps1`) that does all of it and says what it can't (firmware, a reboot) | 2–3 |
 | Notifications | No D-Bus notification service under WSLg: Electron's notifications go nowhere. Hand them to Windows (a toast through PowerShell's WinRT, or a small helper exe), clicks back via a protocol link | 2 |
 | Tray | No StatusNotifier host: the tray host already says none, so closing the last window quits. A Windows-side tray would come with notifications' helper; or leave it | 0–2 |
 | Fonts | Only DejaVu: the UI reads unlike Windows. Map the system font to Segoe UI from `/mnt/c/Windows/Fonts` (a fontconfig dir), emoji from Noto | 1 |

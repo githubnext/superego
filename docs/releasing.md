@@ -140,6 +140,13 @@ it's never live before the AppImage it names (`linuxUploads` in
 stops if the tag or the release isn't there yet. The repository is the app config's `updateFeed`'s (`releaseRepo`), the
 one source of every URL the feeds name; this checkout's GitHub repository must be it.
 
+The x64 upload carries Windows' installer too, [app/scripts/windows/install-wsl.ps1](../app/scripts/windows/install-wsl.ps1)
+as of the tag: the AppImage in a WSL distribution of its own ([Superego on Windows](getting-started.md#superego-on-windows-wsl)),
+run as `irm https://github.com/githubnext/superego/releases/latest/download/install-wsl.ps1 | iex`. It goes up with the
+x64 AppImage, so the newest release never has the installer without the AppImage it installs. Its tests are
+`install-wsl.Tests.ps1` beside it (Pester: `Invoke-Pester app/scripts/windows`, where `pwsh` is) and
+`packages/app/test/install-wsl.test.ts`, which runs them too where it finds `pwsh` with Pester.
+
 - **One per architecture, each built on its own kind of machine.** The build copies its native modules (node-pty)
   into the package as they were installed, for this machine: an x64 box makes the x64 package, an arm64 box the arm64
   one. Nothing is cross-built (`--arm64` on an x64 box would package x64 node-pty and fail at the first terminal).

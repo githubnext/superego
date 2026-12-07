@@ -14,6 +14,44 @@ An AppImage doesn't add itself to your desktop's app launcher. To launch it from
 windows under its icon), add it with [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) or
 [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever).
 
+### Superego on Windows (WSL)
+
+On Windows, Superego runs as the Linux app inside WSL, its windows on your desktop. One command sets it all up: open
+PowerShell (Start → type PowerShell) and run
+
+```powershell
+irm https://github.com/githubnext/superego/releases/latest/download/install-wsl.ps1 | iex
+```
+
+It needs Windows 11, or Windows 10 21H2 or later, and:
+
+- **Virtualization on** in the PC's firmware (BIOS/UEFI), which WSL needs. If it's off, the script says so and how to
+  turn it on (a restart into the firmware settings, "SVM Mode" on AMD, "Intel Virtualization Technology" on Intel),
+  and stops. Some games' anti-cheat and some drivers behave differently with it on.
+- **WSL**: if it isn't there, the script installs it (Windows may ask for permission) and asks you to restart. After
+  you sign in again it carries on by itself; if it doesn't, run the command again.
+
+Then it makes a WSL distribution of Superego's own, `superego` (Ubuntu 24.04, with a Linux user named after yours,
+which uses `sudo` without a password), installs what the app needs in it and the newest release's AppImage (checked
+against the release's signature), puts the `superego` command in `~/.local/bin`, and adds Superego to the Start menu.
+Then it opens Superego. Next time, open it from the Start menu; it updates itself like any AppImage.
+
+- **Run the command again** to repair or update everything it set up; it skips what's done.
+- **A terminal in it:** `wsl -d superego`. Keep your projects there (`\\wsl.localhost\superego\home\<you>` in
+  Explorer): folders on `C:` are slow from Linux.
+- **To uninstall**, which removes the distribution and everything in it (your threads and settings, and any projects
+  you keep there) after asking:
+
+  ```powershell
+  & ([scriptblock]::Create((irm https://github.com/githubnext/superego/releases/latest/download/install-wsl.ps1))) -Uninstall
+  ```
+
+Saved as a file, the script takes `-Uninstall`, `-NoLaunch`, `-Distro <name>` and `-AppImage <file or URL>` (a build to
+try, installed without checking its signature): `powershell -ExecutionPolicy Bypass -File install-wsl.ps1 -NoLaunch`.
+
+Under WSL, notifications, the tray icon and Windows' fonts aren't there yet, and on two screens at different scales the
+app keeps the main screen's.
+
 ## Set up a model
 
 The first window opens on model setup. If the computer already has a working model (a key in your environment, say),

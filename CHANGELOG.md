@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Install Superego on Windows with one PowerShell command: it sets up WSL and a distribution of its own, installs the Linux app there and adds it to the Start menu.
 - Fix pasting into a terminal pane doing nothing after switching back to its thread.
 - On Linux and Windows, the app menu's button sits over the collapsed sidebar's column, and the sidebar's button no longer hangs over the thread's edge or moves as the sidebar collapses.
 - Fix a terminal pane showing the previous terminal's screen under its own after switching threads, and terminals breaking after one that showed an emoji like 👋🏽 was closed.

@@ -21,7 +21,7 @@
 // update (a missing feed is no update), so the Mac's release needn't wait for it. The AppImage is signed with
 // Superego's update key (update-signature.ts), its signature uploaded beside it (`<AppImage>.sig`): the secret key from
 // `--signing-key <file>`, or SUPEREGO_UPDATE_SIGNING_KEY; it must be the key the commit's app trusts (update-key.ts),
-// and without it nothing is uploaded.
+// and without it nothing is uploaded. On x64, Windows' installer (scripts/windows/install-wsl.ps1) goes up with them.
 //
 // Where it all goes is the app config's `updateFeed`'s repository (`releaseRepo`): origin must be it.
 //
@@ -138,6 +138,9 @@ if (process.platform === 'linux') {
       verifyFile(appImage, readFileSync(`${appImage}.sig`, 'utf8'), parseSecretKey(signingKey).publicKey)
       files.push(`${appImage}.sig`)
     }
+    // Windows' installer (WSL), with the x64 AppImage it installs: `irm <release>/latest/download/install-wsl.ps1 | iex`.
+    const windowsInstaller = join(dist, '..', 'scripts', 'windows', 'install-wsl.ps1')
+    if (process.arch === 'x64' && existsSync(windowsInstaller)) files.push(windowsInstaller)
     const feed = join(dist, linuxUpdateFeedName(process.arch))
     writeFileSync(feed, linuxUpdateFeed({ version, appImage, url: urls.file(basename(appImage)) }))
     return [...files, feed]
