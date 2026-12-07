@@ -697,3 +697,54 @@ it('works out where projects are kept, and what a clone is called', () => {
   expect(cloneFolderName(undefined, 'Acme Inc!')).toBe('acme-inc')
   expect(cloneFolderName('..', '')).toBe('project')
 })
+
+describe('removing a project with optional folder deletion', () => {
+  it('keeps the folder on disk by default, and deletes it only when deleteFolders is true', async () => {
+    const first = join(dir, 'keep-me')
+    const second = join(dir, 'delete-me')
+    mkdirSync(first)
+    mkdirSync(second)
+    writeFileSync(join(first, 'note.txt'), 'stays')
+    writeFileSync(join(second, 'note.txt'), 'goes')
+    const { peer, close } = await open()
+
+    const kept = await run<Project>(peer, 'project.create', { path: first, name: 'Keep' })
+    await run(peer, 'project.remove', { id: kept.id })
+    expect(existsSync(first)).toBe(true)
+    expect(readFileSync(join(first, 'note.txt'), 'utf8')).toBe('stays')
+
+    const doomed = await run<Project>(peer, 'project.create', { path: second, name: 'Doomed' })
+    await run(peer, 'project.remove', { id: doomed.id, deleteFolders: true })
+    expect(existsSync(second)).toBe(false)
+    expect(await run(peer, 'project.list')).toEqual([])
+    await close()
+  })
+
+  it('refuses to delete /, home, or a folder containing Superego dataDir, leaving the project intact', async () => {
+    const { peer, close } = await open()
+
+    // `dir` contains `home` (the daemon's dataDir).
+    const parentOfData = await run<Project>(peer, 'project.create', { path: dir, name: 'DataParent' })
+    await expect(run(peer, 'project.remove', { id: parentOfData.id, deleteFolders: true }))
+      .rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining("Superego's data folder") })
+    expect(existsSync(dir)).toBe(true)
+    expect(await run<Project>(peer, 'project.get', { id: parentOfData.id })).toMatchObject({ id: parentOfData.id })
+    // Removing without deleteFolders still works.
+    await run(peer, 'project.remove', { id: parentOfData.id })
+
+    // Home directory.
+    const userHome = await run<Project>(peer, 'project.create', { path: homedir(), name: 'Home' })
+    await expect(run(peer, 'project.remove', { id: userHome.id, deleteFolders: true }))
+      .rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('home folder') })
+    expect(existsSync(homedir())).toBe(true)
+    await run(peer, 'project.remove', { id: userHome.id })
+
+    // Root `/`.
+    const rootProj = await run<Project>(peer, 'project.create', { path: '/', name: 'Root' })
+    await expect(run(peer, 'project.remove', { id: rootProj.id, deleteFolders: true }))
+      .rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('Refusing to delete') })
+    await run(peer, 'project.remove', { id: rootProj.id })
+
+    await close()
+  })
+})

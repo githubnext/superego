@@ -47,6 +47,7 @@ import { isPinned, SHOW_PINNED } from '../pins.ts'
 import { ProjectIcon } from '../project-icon.tsx'
 import { ProjectSettingsDialog } from '../project-settings.tsx'
 import { CloneProjectDialog } from '../CloneProject.tsx'
+import { DeleteProjectDialog } from '../DeleteProject.tsx'
 import { Slot } from '../placement.tsx'
 import { useRegistry } from '../registry.tsx'
 import { conversationPanes } from '../lookups.ts'
@@ -252,13 +253,15 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
   const top = sectioned ? rows.filter((row) => !inactive(row)) : rows
   const focusing = focusStore.use()
   // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
+  // So does focus on a project that's gone.
   const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
   useEffect(() => {
     if (!heard) return
     const listed = new Set([PINNED, INACTIVE, ...all.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
     const gone = [...folded].filter((id) => !listed.has(id))
     if (gone.length) setFold(gone, false)
-  }, [heard, all, folded])
+    if (focusing && !all.some((row) => row.id === focusing)) setFocus(null)
+  }, [heard, all, folded, focusing])
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
@@ -634,6 +637,7 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   const machine = machines.find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   const [settings, setSettings] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   // The machines it could be cloned onto (from `home`), and the one picked, its dialog open.
   const targets = home ? machines.filter((m) => m.state === 'connected' && has(m, 'project-clone') && !row.machines.some((s) => s.id === m.id)) : []
   const [cloneTo, setCloneTo] = useState<string>()
@@ -671,10 +675,13 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
               </Menu.SubmenuPopup>
             </Menu.SubmenuRoot>
           )}
+          {home && <Menu.Separator />}
+          {home && <Menu.Item className="psb-menu-danger" onClick={() => setDeleting(true)}>Delete project…</Menu.Item>}
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
       {cloneTo && home && <CloneProjectDialog projectId={row.id} sourceMachine={home.id} targetMachine={cloneTo} onClose={() => setCloneTo(undefined)} />}
+      {deleting && home && <DeleteProjectDialog projectId={row.id} name={row.name} iconMachine={home.id} onClose={() => setDeleting(false)} />}
     </>
   )
 }

@@ -48,11 +48,12 @@ function CheckboxItem({ children, hint, ...props }: ComponentProps<typeof Base.C
  * root goes inside the item, around the element it draws: a `ContextMenu.Root` is a menu root, so an item inside one
  * would belong to it, not to the menu it's shown in, and never be highlighted there.
  */
-function Item({ children, hint, contextPopup, ...props }: ComponentProps<typeof Base.Item> & { hint?: ReactNode; contextPopup?: ReactNode }) {
+function Item({ children, hint, contextPopup, className, ...props }: ComponentProps<typeof Base.Item> & { hint?: ReactNode; contextPopup?: ReactNode }) {
+  const cls = className ? (typeof className === 'function' ? (state: Parameters<typeof className>[0]) => `superego-menu__item ${className(state) ?? ''}` : `superego-menu__item ${className}`) : 'superego-menu__item'
   const content = <><span className="superego-menu__text">{children as ReactNode}</span>{hint && <span className="superego-menu__hint">{hint}</span>}</>
-  if (!contextPopup) return <Base.Item className="superego-menu__item" {...props}>{content}</Base.Item>
+  if (!contextPopup) return <Base.Item className={cls} {...props}>{content}</Base.Item>
   return (
-    <Base.Item className="superego-menu__item" {...props}
+    <Base.Item className={cls} {...props}
       render={(item) => <BaseContext.Root><BaseContext.Trigger render={<div {...item} />} />{contextPopup}</BaseContext.Root>}>
       {content}
     </Base.Item>

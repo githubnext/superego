@@ -8,6 +8,7 @@ import type { MachineEntry, Project } from '@superego/protocol'
 import { Button, Dialog, machineStyle } from '@superego/ui'
 import { has } from './client.ts'
 import { CloneProjectDialog } from './CloneProject.tsx'
+import { DeleteProjectDialog } from './DeleteProject.tsx'
 import { iconProblem, ProjectFields, type PickedImage } from './project-fields.tsx'
 import { useRegistry } from './registry.tsx'
 import { useAllProjects, useMachines, type ProjectAt } from './state.tsx'
@@ -38,6 +39,7 @@ function EditProjectForm({ machine, project, onClose }: { machine: MachineEntry;
   const [busy, setBusy] = useState(false)
   // The machine Clone… was pressed for, its dialog open.
   const [cloning, setCloning] = useState<string>()
+  const [deleting, setDeleting] = useState(false)
   const typed = iconProblem(icon)
   // Only what changed: an icon left as it was isn't sent again (an image's would be copied onto itself).
   const patch = {
@@ -64,6 +66,7 @@ function EditProjectForm({ machine, project, onClose }: { machine: MachineEntry;
   return (
     <Dialog onClose={onClose} title="Edit project" size="small" className="edit-project" unsaved={changed}
       footer={<>
+        <Button variant="ghost" className="edit-project__delete" disabled={busy} onClick={() => setDeleting(true)}>Delete project…</Button>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" disabled={!can} onClick={() => void save()}>Save</Button>
       </>}>
@@ -76,6 +79,7 @@ function EditProjectForm({ machine, project, onClose }: { machine: MachineEntry;
       </form>
       {/* Outside the form: its own submit doesn't bubble (through the portal) into this one's. */}
       {cloning && <CloneProjectDialog projectId={project.id} sourceMachine={machine.id} targetMachine={cloning} onClose={() => setCloning(undefined)} />}
+      {deleting && <DeleteProjectDialog projectId={project.id} name={project.name} iconMachine={machine.id} onDeleted={onClose} onClose={() => setDeleting(false)} />}
     </Dialog>
   )
 }

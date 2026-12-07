@@ -179,6 +179,7 @@
 .psb-lead-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 7px; }
 .psb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
 .psb-lead-menu [data-disabled] .psb-dot { opacity: .5; }
+.psb-menu-danger { color: var(--superego-status-error); }
 
 /* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 32
    high, a project's row and the gaps between them roomier, the head's buttons and Settings' row taller; its foot over

@@ -3,7 +3,8 @@
 // a thread works, or a path is added, and kept from then on. The user's own record (rename, icon, settings) wins over
 // that file, which only seeds it. A thread belongs to the project with its root among its paths (see threads.ts).
 import { randomBytes } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
   CONVERSATION_PROFILE_SETTING, normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
@@ -88,6 +89,22 @@ function imageType(name: string): string {
 }
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/
 const newId = () => randomBytes(6).toString('hex')
+
+/**
+ * The file system as plain Node has it: in Electron `fs` takes an `.asar` file for a folder, and reads into it rather
+ * than deleting it (a folder with Electron in its node_modules). `original-fs` is `fs` without that.
+ */
+const plainFs = ((process.getBuiltinModule('original-fs') ?? process.getBuiltinModule('node:fs')) as typeof import('node:fs')).promises
+
+/** Whether `ancestor` is `target` or an ancestor folder of it (both resolved). */
+function isSameOrAncestor(ancestor: string, target: string): boolean {
+  const a = resolve(ancestor)
+  const t = resolve(target)
+  return a === t || t.startsWith(a === sep ? sep : a + sep)
+}
+
+/** Resolve symlinks when the path exists; fall back to `resolve(path)` when it doesn't. */
+const real = (path: string) => realpath(path).catch(() => resolve(path))
 
 /**
  * Each machine's own settings, `from`'s taken where they're newer than `into`'s, or as new and naming a conversation
@@ -646,10 +663,38 @@ export class Projects {
     })
   }
 
-  /** Remove a project from this machine: its record, its icon; its threads stay, outside any project. */
-  remove(id: string): Promise<void> {
+  /**
+   * Remove a project from this machine: its record, its icon; its threads stay, outside any project. With
+   * `deleteFolders`, permanently delete its folder(s) on disk first (after checking none is `/`, home, an ancestor of
+   * home or `dataDir`, owned by another project, or has a working thread); a failure leaves the project in place.
+   */
+  remove(id: string, options?: { deleteFolders?: boolean; workingRoots?: () => Iterable<string> }): Promise<void> {
     return this.#change(async () => {
       const record = this.#record(id)
+      if (options?.deleteFolders) {
+        const home = await real(homedir())
+        const data = await real(this.#dataDir)
+        const working = new Set<string>()
+        for (const root of options.workingRoots?.() ?? []) working.add(await real(root))
+        const targets: string[] = []
+        for (const root of record.paths) {
+          const resolved = await real(root)
+          if (resolved === sep) throw new RpcError('invalid', `Refusing to delete ${root}`)
+          if (isSameOrAncestor(resolved, home)) throw new RpcError('invalid', `Refusing to delete ${root} (it's your home folder or above it)`)
+          if (isSameOrAncestor(resolved, data)) throw new RpcError('invalid', `Refusing to delete ${root} (it contains Superego's data folder)`)
+          const other = this.#records.find((r) => r !== record && r.paths.includes(root))
+          if (other) throw new RpcError('invalid', `Refusing to delete ${root}: project ${this.#project(other).name} also uses it`)
+          if ([...working].some((w) => isSameOrAncestor(resolved, w))) throw new RpcError('busy', `Can't delete ${root}: a thread is working in it`, { hint: 'Stop the thread first, then try again.' })
+          targets.push(root)
+        }
+        for (const root of targets) {
+          try {
+            await plainFs.rm(root, { recursive: true, force: true })
+          } catch (error) {
+            throw new RpcError('invalid', `Couldn't delete ${root}: ${(error as Error).message}`)
+          }
+        }
+      }
       for (const root of record.paths) this.#decline(root)
       this.#records = this.#records.filter((r) => r !== record)
       await rm(join(this.#dataDir, 'projects', id), { recursive: true, force: true })

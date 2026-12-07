@@ -86,9 +86,17 @@ export function registerProjects(host: Host) {
   }))
   router.register(defineAction({
     id: 'project.remove', title: 'Remove a project', expose: ['ui', 'cli'],
-    description: "Remove a project from this machine. Its threads stay, outside any project; a repository's .superego/project.json doesn't make it one again here until it's added back.",
-    params: obj(id),
-    async run({ id }) { await projects.remove(id); return null },
+    description: "Remove a project from this machine. Its threads stay, outside any project; a repository's .superego/project.json doesn't make it one again here until it's added back. `deleteFolders`: also permanently delete the project's folder(s) on disk (default false).",
+    params: obj({ ...id, deleteFolders: opt(bool()) }),
+    async run({ id, deleteFolders }) {
+      await projects.remove(id, deleteFolders ? {
+        deleteFolders: true,
+        workingRoots: () => [...host.mounted.values()]
+          .filter((m) => m.live?.run)
+          .flatMap((m) => [m.meta.root, m.meta.cwd].filter((p): p is string => Boolean(p))),
+      } : undefined)
+      return null
+    },
   }))
   router.register(defineAction({
     id: 'project.records', title: "Projects as machines share them", expose: ['ui'],
