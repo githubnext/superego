@@ -143,7 +143,7 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
           <span className="queued-row__text" title={text}>{words}</span>
           <span className="queued-row__when">{when}</span>
           {/* In its place while it's reached (app.css). */}
-          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && 'e Edit', item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, 'esc'].filter(Boolean).join(' · ')}</span>
+          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && 'e Edit', item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, keyLabel('escape')].filter(Boolean).join(' · ')}</span>
           {item.mode === 'followUp' && (
             <IconButton label="Send now" className="queued-row__action queued-row__now" onClick={() => act('thread.steer')}>
               <ArrowElbowRightIcon size={12} aria-hidden />

@@ -10,12 +10,13 @@
 - On Linux, Check for Updates… is in the Help menu, and an AppImage kept in a folder it can't write to (like /opt) says to move it instead of updating.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
-- On Linux and Windows, the window has one slim title bar: the system's minimise, maximise and close buttons sit at its end in the theme's colours, and the app menu opens from a button at its start.
+- On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
 - Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
 - Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing `tailscale serve` reachability, falling back to loopback TCP (paired devices only) when the Unix socket isn't reachable, and surfacing an error in Settings → Web access if serve can't reach the daemon.
 - On Linux and Windows, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols; on macOS, Return shows as ⏎ everywhere.
+- On Linux, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols.
 - An extension that fails to start no longer stops Superego: its row in Settings → Extensions says why, with Try again.
 
 ## 0.11.0

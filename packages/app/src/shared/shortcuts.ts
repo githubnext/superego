@@ -57,10 +57,10 @@ export function safe(keys: string): boolean {
   return parts.some((p) => p !== 'shift') || key.length > 1 && key !== 'space'
 }
 
-// macOS's glyphs, as its menus draw them; elsewhere keys are spelled out as GNOME and Windows do (Ctrl+Shift+Enter,
+// macOS's glyphs, as its menus draw them (Return is ↩); elsewhere keys are spelled out as GNOME and Windows do (Ctrl+Shift+Enter,
 // Backspace, Esc), the arrows kept as arrows, as GTK's shortcut labels draw them (and shorter than Windows' Left Arrow).
 const MAC_KEYS: Record<string, string> = {
-  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '⏎', escape: 'Esc', backspace: '⌫', delete: '⌦', tab: '⇥', space: 'Space',
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', escape: 'Esc', backspace: '⌫', delete: '⌦', tab: '⇥', space: 'Space',
 }
 const KEYS: Record<string, string> = {
   arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: 'Enter', escape: 'Esc', backspace: 'Backspace', delete: 'Delete',
@@ -76,12 +76,13 @@ export function modifierLabel(modifier: string): string {
 }
 
 /**
- * How a shortcut looks: `⌘⇧⏎` on macOS, `Ctrl+Shift+Enter` elsewhere. Any word for the key (`alt+click`) is spelled
- * capitalized: `⌥Click`, `Alt+Click`.
+ * How a shortcut looks: `⌘⇧↩` on macOS, `Ctrl+Shift+Enter` elsewhere. A click with keys held (`alt+click`) reads as
+ * macOS writes it, `⌥-click`, and elsewhere as a key: `Alt+Click`.
  */
 export function keyLabel(keys: string): string {
   const parts = normalize(keys).split('+')
   const key = parts.pop()!
+  if (key === 'click' && mac()) return `${parts.map(modifierLabel).join('')}-click`
   const name = (mac() ? MAC_KEYS : KEYS)[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1))
   if (mac()) return parts.map(modifierLabel).join('') + name
   return [...parts.map(modifierLabel), name].join('+')

@@ -1381,6 +1381,6 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
   { id: 'pen', label: 'Pen', key: 'P', icon: svg(<path d="M3 13c2-1 2.5-4 4.5-6s4-2.5 5.5-4M3 13l1-3" />) },
 ]
 
-export const helpText = `V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ${keyLabel('shift+1')} fit · ${keyLabel('shift+2')} zoom to selection · Enter or double-click to focus · / prompt · Delete removes · drop or paste images to add them`
+export const helpText = `V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ${keyLabel('shift+1')} fit · ${keyLabel('shift+2')} zoom to selection · ${keyLabel('enter')} or double-click to focus · / prompt · ${keyLabel('backspace')} removes · drop or paste images to add them`
 
 export type { Arranged }

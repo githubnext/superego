@@ -67,13 +67,13 @@ export function Keymap({ setting, value, apply }: { setting: SettingInfo; value:
   )
 }
 
-/** A shortcut you click and then press. */
 /** The modifiers that keep a shortcut off plain typing (`safe`), as named here: ⌘, ⌃ or ⌥ on macOS, Ctrl or Alt elsewhere. */
 function guards(): string {
   const names = [...new Set(['mod', 'ctrl', 'alt'].map(modifierLabel))]
   return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
 }
 
+/** A shortcut you click and then press. */
 function Recorder({ keys, clash, onChange }: { keys: string | undefined; clash: boolean; onChange(keys: string | null): void }) {
   const [recording, setRecording] = useState(false)
   const [hint, setHint] = useState<string>()
