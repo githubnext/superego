@@ -5,6 +5,7 @@
 - Add Delete project… to a project's right-click menu and Edit project, with an opt-in checkbox to also delete its folder(s) from disk.
 - Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
+- Superego for Linux: an AppImage and a tar.gz, for x64 and arm64, beside the Mac app in each release.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux and Windows, the window has one slim title bar: the system's minimise, maximise and close buttons sit at its end in the theme's colours, and the app menu opens from a button at its start.

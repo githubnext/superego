@@ -8,6 +8,7 @@ import { SettingsRegistry } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
 import type { AgentSites, ThreadRef } from '../shared/bridge.ts'
+import { leaveAppImage } from './appimage-env.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
 import { createWindows, setUpSession } from './app-windows.ts'
 import { readMainBuild } from './build.ts'
@@ -36,6 +37,9 @@ import { themeFiles } from './theme-files.ts'
  * The app's `src/main.ts` calls this with its config; the build puts `daemon.js`, the preload and the renderer next to it.
  */
 export function startApp(appConfig: AppConfig) {
+  // Run as an AppImage: its environment is the app's own, not passed on to the daemon, its agents and terminals, nor
+  // anything else the app starts (appimage-env.ts). Its path is an updater's to replace; none uses it yet.
+  leaveAppImage()
   /** Headless (tests): no window, Dock icon, notification or focus; nothing that reaches the screen. */
   const headless = Boolean(appEnv(appConfig)('HEADLESS'))
   // Before it finishes launching, so the Dock never shows it.

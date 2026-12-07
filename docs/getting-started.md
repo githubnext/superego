@@ -5,6 +5,10 @@
 Download `Superego.zip` from [the releases](https://github.com/githubnext/superego/releases), unzip it and move
 Superego to Applications. It updates itself after that.
 
+On Linux, download `Superego-<version>-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs
+FUSE 2: on Ubuntu, `sudo apt install libfuse2t64`). Or unpack the `.tar.gz` and run `superego` in it. Neither updates
+itself: download the next release when it's out.
+
 ## Set up a model
 
 The first window opens on model setup. If the computer already has a working model (a key in your environment, say),

@@ -1,11 +1,14 @@
-// Packaging the app: `<name>.app` and a zip in the app's dist/. Run after `electron-vite build`.
+// Packaging the app, for the platform it's run on: on macOS `<name>.app` and a zip, on Linux an AppImage and a tar.gz,
+// all in the app's dist/. Run after `electron-vite build`. Nothing is cross-built: the native modules the build copies
+// into out/node_modules (node-pty) are this machine's, so each package is made on its own kind of machine (a Linux
+// arm64 one on an arm64 box, the x64 one on an x64 box).
 //
 // The build bundles everything into out/ (native modules beside it, in out/node_modules, unpacked from the archive),
 // so the app ships only out/, resources/ and a package.json with no dependencies: it's staged in dist/app and electron-builder packs that (never the workspace's node_modules), on the
 // Electron already installed (nothing is downloaded). electron-builder runs through npx, outside the workspace, so its
 // own dependencies stay out of the lockfile. The daemon runs from inside the bundle, on the app's own Electron as Node.
 //
-// The icon: an Icon Composer document, resources/<id>.icon, is compiled with actool into an Assets.car that
+// The macOS icon: an Icon Composer document, resources/<id>.icon, is compiled with actool into an Assets.car that
 // electron-builder copies into the bundle, named by CFBundleIconName, so macOS draws its light, dark, tinted and clear
 // variants itself. resources/icon.icns is the fallback older macOS shows.
 //
@@ -13,6 +16,13 @@
 // out, with the hardened runtime and the entitlements Electron needs (its JIT, and the daemon on it as Node). Without
 // one, the bundle is signed ad hoc, for this computer. Notarizing (which needs an identity) submits the signed app to
 // Apple, waits for it, and staples the ticket into the bundle before it's zipped, so it opens offline too.
+//
+// Linux: the icon is resources/linux-icons, a PNG per size (<n>x<n>.png, made from resources/icon.png, as
+// `magick icon.png -filter Lanczos -resize <n>x<n> -depth 8 -strip linux-icons/<n>x<n>.png`), installed into the
+// hicolor theme. The desktop entry is named by the bundle id (`<bundleId>.desktop`), and the app's package.json says the
+// same as `desktopName`: Electron takes its window class (X11) and app id (Wayland) from it, so the desktop ties the
+// windows to the launcher, its name and icon. A Linux package has no `updateFeed`: the app's updates are Squirrel.Mac's,
+// which Linux hasn't; an updater of its own would come with its own feed.
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -32,7 +42,7 @@ export type PackageOptions = {
   notarize?: NotaryAuth | null
   /** The version the app says it is (and its zip is named by); defaults to the package.json's. */
   version?: string
-  /** Where the app looks for updates (a release's build: the app config's `updateFeed`); unset, it never updates itself. */
+  /** Where the app looks for updates (a release's macOS build: the app config's `updateFeed`); unset, it never updates itself. */
   updateFeed?: string
 }
 
@@ -58,33 +68,30 @@ const USAGE = {
   NSMicrophoneUsageDescription: 'So a site you allow in a Browser pane can use the microphone.',
 }
 
+/** The platforms there's a package for: the one it runs on makes its own. */
+export type PackagePlatform = 'darwin' | 'linux'
+
 export async function packageApp(root: string, app: AppConfig, options: PackageOptions = {}): Promise<string[]> {
+  const platform = process.platform
+  if (platform !== 'darwin' && platform !== 'linux') throw new Error(`No package for ${platform}: build it on macOS or Linux`)
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: string; description?: string }
   if (!existsSync(join(root, 'out/main/main.js'))) throw new Error('Nothing built: run electron-vite build first')
   if (options.notarize && !options.identity) throw new Error('Notarizing needs a signing identity')
+  if (platform === 'linux' && (options.identity || options.notarize)) throw new Error('Signing and notarizing are for macOS: a Linux package is neither')
+  if (platform === 'linux' && options.updateFeed) throw new Error('A Linux package has no update feed: the app updates itself on macOS only')
   const version = options.version ?? pkg.version ?? '0.0.0'
+  const appId = options.bundleId ?? app.bundleId ?? `dev.superego.${app.id}`
 
-  // Stage: what the app is, and nothing else.
+  // Stage: what the app is, and nothing else (the icon sources are made into the package's own icons).
   const stage = join(root, 'dist/app')
   const output = join(root, 'dist')
   rmSync(stage, { recursive: true, force: true })
   mkdirSync(stage, { recursive: true })
   cpSync(join(root, 'out'), join(stage, 'out'), { recursive: true })
-  if (existsSync(join(root, 'resources'))) cpSync(join(root, 'resources'), join(stage, 'resources'), { recursive: true, filter: (path) => !path.endsWith('.icon') && !path.includes('.icon/') })
-  writeFileSync(join(stage, 'package.json'), JSON.stringify({
-    name: app.id, productName: app.name, version, description: pkg.description ?? app.name, main: 'out/main/main.js', type: 'module',
-    ...(options.updateFeed ? { updateFeed: options.updateFeed } : {}),
-  }, null, 2))
-  const entitlements = join(stage, 'entitlements.plist')
-  writeFileSync(entitlements, ENTITLEMENTS)
-
-  // The .icon, compiled for electron-builder to copy in, so it's inside what gets signed.
-  const iconDoc = join(root, 'resources', `${app.id}.icon`)
-  const icons = join(stage, 'icon')
-  if (existsSync(iconDoc)) {
-    mkdirSync(icons)
-    compileIcon(iconDoc, icons, app.id)
-  }
+  if (existsSync(join(root, 'resources'))) cpSync(join(root, 'resources'), join(stage, 'resources'), { recursive: true, filter: (path) => !/\.icon(\/|$)|\/linux-icons(\/|$)/.test(path) })
+  writeFileSync(join(stage, 'package.json'), JSON.stringify(stagedPackageJson(platform, app, {
+    version, description: pkg.description ?? app.name, appId, ...(options.updateFeed ? { updateFeed: options.updateFeed } : {}),
+  }), null, 2))
 
   // The Electron this app runs on, as installed: its version and its unpacked dist.
   const electron = dirname(createRequire(join(root, 'package.json')).resolve('electron/package.json'))
@@ -92,7 +99,7 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
   // Electron fetches its binary when first run, which a fresh install (a release's own worktree) hasn't been yet.
   if (!existsSync(join(electron, 'dist'))) execFileSync('node', ['install.js'], { cwd: electron, stdio: 'inherit' })
   const config = {
-    appId: options.bundleId ?? app.bundleId ?? `dev.superego.${app.id}`,
+    appId,
     productName: app.name,
     electronVersion,
     electronDist: join(electron, 'dist'),
@@ -111,24 +118,79 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
     // loaded by the daemon's Node loader, and read by agents too.
     asarUnpack: ['out/node_modules/**', 'out/skill/**', 'out/profiles/**'],
     npmRebuild: false,
-    mac: {
-      target: ['dir'],
-      category: 'public.app-category.developer-tools',
-      ...(existsSync(join(root, 'resources/icon.icns')) ? { icon: join(root, 'resources/icon.icns') } : {}),
-      extendInfo: { ...USAGE, ...(existsSync(icons) ? { CFBundleIconName: app.id } : {}) },
-      ...(existsSync(icons) ? { extraResources: [{ from: icons, to: '.' }] } : {}),
-      ...(options.identity
-        ? { identity: builderIdentity(options.identity), hardenedRuntime: true, gatekeeperAssess: false, entitlements, entitlementsInherit: entitlements, notarize: false }
-        : { identity: null }),
-    },
+    ...(platform === 'darwin' ? { mac: macConfig(root, stage, app, options) } : { linux: linuxConfig(root, app, process.arch) }),
   }
   writeFileSync(join(stage, 'electron-builder.json'), JSON.stringify(config, null, 2))
-  execFileSync('npx', ['--yes', BUILDER, '--mac', '--projectDir', stage, '--config', join(stage, 'electron-builder.json')], {
+  execFileSync('npx', ['--yes', BUILDER, ...builderTarget(platform), '--projectDir', stage, '--config', join(stage, 'electron-builder.json')], {
     stdio: 'inherit',
     // Only the identity given: no certificate electron-builder might otherwise find in the environment.
     env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
   })
+  return platform === 'darwin' ? finishMac(output, app, version, options) : linuxArtifacts(output, app, version)
+}
 
+/** The app's package.json in the package: no dependencies, its version, and what the platform's build reads from it. */
+export function stagedPackageJson(platform: PackagePlatform, app: AppConfig, { version, description, appId, updateFeed }: {
+  version: string; description: string; appId: string; updateFeed?: string
+}): Record<string, unknown> {
+  return {
+    name: app.id, productName: app.name, version, description, main: 'out/main/main.js', type: 'module',
+    // Electron names its windows (X11's WM_CLASS, Wayland's app id) by it: the desktop entry's name, linuxConfig's.
+    ...(platform === 'linux' ? { desktopName: `${appId}.desktop` } : {}),
+    // Squirrel.Mac's feed (app-updates.ts): there's no updater on Linux to read one.
+    ...(platform === 'darwin' && updateFeed ? { updateFeed } : {}),
+  }
+}
+
+/** electron-builder's platform and architecture: this machine's (see the top: nothing is cross-built). */
+export function builderTarget(platform: PackagePlatform, arch: string = process.arch): string[] {
+  if (platform === 'darwin') return ['--mac']
+  if (arch !== 'x64' && arch !== 'arm64') throw new Error(`No Linux package for ${arch}: x64 or arm64`)
+  return ['--linux', `--${arch}`]
+}
+
+/** What a Linux package's files are called: the version and architecture in each (`Superego-0.12.0-linux-x64.AppImage`). */
+export const linuxArtifactName = (app: AppConfig, version: string, arch: string, ext: string) => `${app.name}-${version}-linux-${arch}.${ext}`
+
+function macConfig(root: string, stage: string, app: AppConfig, options: PackageOptions) {
+  const entitlements = join(stage, 'entitlements.plist')
+  writeFileSync(entitlements, ENTITLEMENTS)
+  // The .icon, compiled for electron-builder to copy in, so it's inside what gets signed.
+  const iconDoc = join(root, 'resources', `${app.id}.icon`)
+  const icons = join(stage, 'icon')
+  if (existsSync(iconDoc)) {
+    mkdirSync(icons)
+    compileIcon(iconDoc, icons, app.id)
+  }
+  return {
+    target: ['dir'],
+    category: 'public.app-category.developer-tools',
+    ...(existsSync(join(root, 'resources/icon.icns')) ? { icon: join(root, 'resources/icon.icns') } : {}),
+    extendInfo: { ...USAGE, ...(existsSync(icons) ? { CFBundleIconName: app.id } : {}) },
+    ...(existsSync(icons) ? { extraResources: [{ from: icons, to: '.' }] } : {}),
+    ...(options.identity
+      ? { identity: builderIdentity(options.identity), hardenedRuntime: true, gatekeeperAssess: false, entitlements, entitlementsInherit: entitlements, notarize: false }
+      : { identity: null }),
+  }
+}
+
+function linuxConfig(root: string, app: AppConfig, arch: string) {
+  const icons = join(root, 'resources/linux-icons')
+  return {
+    target: ['AppImage', 'tar.gz'],
+    // The command, and the name of the icon in the theme: `superego`.
+    executableName: app.id,
+    category: 'Development',
+    ...(existsSync(icons) ? { icon: icons } : {}),
+    // The desktop entry named by the package.json's desktopName, as Electron names the windows.
+    syncDesktopName: true,
+    // The architecture as Node says it, for every file (electron-builder's ${arch} is x86_64 in an AppImage's name).
+    artifactName: linuxArtifactName(app, '${version}', arch, '${ext}'),
+  }
+}
+
+/** Sign the bundle again (ad hoc) or notarize it, and zip it. */
+function finishMac(output: string, app: AppConfig, version: string, options: PackageOptions): string[] {
   // electron-builder names the folder by architecture (mac-arm64, mac): find the bundle it made.
   const folder = readdirSync(output).map((name) => join(output, name)).find((path) => existsSync(join(path, `${app.name}.app`)))
   if (!folder) throw new Error(`No ${app.name}.app in ${output}`)
@@ -143,6 +205,14 @@ export async function packageApp(root: string, app: AppConfig, options: PackageO
   rmSync(zip, { force: true })
   execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, zip])
   return [bundle, zip]
+}
+
+/** The AppImage and tar.gz electron-builder made, for this machine's architecture. */
+function linuxArtifacts(output: string, app: AppConfig, version: string): string[] {
+  const files = ['AppImage', 'tar.gz'].map((ext) => join(output, linuxArtifactName(app, version, process.arch, ext)))
+  const missing = files.filter((file) => !existsSync(file))
+  if (missing.length) throw new Error(`electron-builder didn't make ${missing.join(', ')}`)
+  return files
 }
 
 /**

@@ -3,6 +3,8 @@
 // launch and every few hours, downloads in the background, and the windows offer a restart once one is ready
 // (updates.ts has the logic). Only a released app has a feed: run from source, or packaged here, it never updates itself.
 // Nor does one macOS runs translocated (translocation.ts): Squirrel can't replace that copy, so it waits to be moved.
+// Squirrel.Mac is macOS's: elsewhere there's no feed (a Linux package carries none), so the app never updates itself
+// there. An updater for Linux (an AppImage's) would be another `UpdaterIO` for `Updates`, with a feed of its own.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, autoUpdater, dialog, net } from 'electron'
@@ -19,13 +21,13 @@ const EVERY = 4 * 60 * 60_000
 /**
  * Where this app's updates come from: `updateFeed` in its package.json, which a release's build writes there (from the
  * app config's `updateFeed`), or `<ID>_UPDATE_FEED` (a feed of test builds, say). None but in a packaged app (`dir`, its
- * out/main, in an app.asar): `app.isPackaged` is true of `pnpm dev`'s Electron too.
+ * out/main, in an app.asar): `app.isPackaged` is true of `pnpm dev`'s Electron too. None but on macOS: it's Squirrel.Mac's.
  */
 export function updateFeed(appConfig: AppConfig, dir: string): string | undefined {
-  if (!/\.asar([/\\]|$)/.test(dir)) return undefined
   const override = appEnv(appConfig)('UPDATE_FEED')
   // Not passed on to the daemon this starts, nor its agents.
   delete process.env[envName(appConfig, 'UPDATE_FEED')]
+  if (process.platform !== 'darwin' || !/\.asar([/\\]|$)/.test(dir)) return undefined
   if (override) return override
   try {
     const { updateFeed: feed } = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { updateFeed?: unknown }

@@ -2,7 +2,8 @@
 
 A release is a signed, notarized `Superego.app` for Apple Silicon, zipped and attached to a GitHub release on
 `githubnext/superego`, with `update.json` beside it: the feed the released app updates itself from (see
-[Automatic updates](#automatic-updates)). The first install is by hand: download the zip and open the app.
+[Automatic updates](#automatic-updates)). The first install is by hand: download the zip and open the app. Beside them
+go the [Linux packages](#linux-packages), an AppImage and a tar.gz for x64 and for arm64, which don't update themselves.
 
 **Versions:** each release raises the minor version by one (0.2.0, 0.3.0, 0.4.0…; no patch releases, and no holding back).
 Early days: a release is whatever is on `main` and green, not a milestone.
@@ -14,6 +15,14 @@ Releasing is by hand, on a Mac that can sign and notarize (for now, the one that
 pnpm release 0.3.0               # main, built, notarized, tagged v0.3.0 and published
 pnpm release 0.3.0 --no-publish  # the same up to the notarized zip; nothing is tagged or leaves this Mac
 pnpm bundle                      # this checkout as it is, notarized into app/dist (the version in app/package.json)
+```
+
+Then, on Linux, once on an x64 machine and once on an arm64 one ([Linux packages](#linux-packages)):
+
+```sh
+pnpm release 0.3.0               # v0.3.0 built for this machine, its AppImage and tar.gz added to the release
+pnpm release 0.3.0 --no-publish  # the same, uploading nothing (main, before the tag is made)
+pnpm --filter superego package   # this checkout as it is, into app/dist
 ```
 
 ## Automatic updates
@@ -67,6 +76,35 @@ opens the new app. It opens without `SUPEREGO_HOME`, so on your own data dir, wh
 start it again as above, and `superego daemon status` (the app's CLI, with `SUPEREGO_HOME`) shows a new daemon on the
 new build. To try the quit path, quit instead of Restart: ShipIt installs, the old daemon keeps running, and starting
 the new app restarts it. Afterwards: `superego daemon stop` with `SUPEREGO_HOME=$T/home`, and stop the server.
+
+## Linux packages
+
+`pnpm package` on Linux makes `app/dist/Superego-<version>-linux-<arch>.AppImage` and `.tar.gz` (the same
+`packageApp`, [packages/app/src/package.ts](../packages/app/src/package.ts), with electron-builder's Linux targets):
+about 150 MB each, a few minutes. `pnpm release <version>` on Linux builds the tag's commit in a worktree, as on the
+Mac, and uploads both to the existing GitHub release with `gh release upload`; it stops if the tag or the release
+isn't there yet.
+
+- **One per architecture, each built on its own kind of machine.** The build copies its native modules (node-pty)
+  into the package as they were installed, for this machine: an x64 box makes the x64 package, an arm64 box the arm64
+  one. Nothing is cross-built (`--arm64` on an x64 box would package x64 node-pty and fail at the first terminal).
+- **The desktop entry** is `com.githubnext.superego.desktop` (the bundle id), and the app's `desktopName` says the
+  same, so the windows' class (`WM_CLASS`, Wayland's app id) is `com.githubnext.superego` and desktops tie them to the
+  entry's name and icon. The icon is `resources/linux-icons`, a PNG per size, installed into the hicolor theme as
+  `superego`.
+- **No updates.** A Linux package carries no `updateFeed` (`packageApp` refuses one), and the app reads a feed only on
+  macOS: Squirrel.Mac is the only updater. A Linux updater would be another `UpdaterIO` for `Updates`
+  ([updates.ts](../packages/app/src/main/updates.ts)), with a feed of its own on the release.
+- **The AppImage's environment** (`APPIMAGE`, `APPDIR`, `ARGV0`, `OWD`, and the mount in `PATH`, `LD_LIBRARY_PATH`,
+  `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`) is the app's own: it leaves it as it starts
+  ([appimage-env.ts](../packages/app/src/main/appimage-env.ts)), so the daemon, agents and terminals get the user's.
+- **Running the AppImage** needs FUSE 2's `libfuse.so.2` (Ubuntu 22.04 and later: `sudo apt install libfuse2t64`, or
+  `libfuse2`). Without it, `./Superego-….AppImage --appimage-extract-and-run` runs it from a temporary copy. The daemon
+  it starts runs from the AppImage's mount, which stays while it runs, after the app quits.
+- **No deb (yet).** electron-builder makes one in seconds, but it links `/usr/bin/superego` to the app's binary, where
+  the `superego` command line belongs.
+
+To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d) ./Superego-<version>-linux-x64.AppImage`.
 
 ## Machines on releases
 
