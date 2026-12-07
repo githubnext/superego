@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { session, shell, webContents } from 'electron'
-import { MOD } from '../harness.mjs'
+import { Failure, MOD } from '../harness.mjs'
 import { clickInto, home, openRow, pageAt, sidebarCollapsed, sidebarOpen } from './common.mjs'
 
 const listen = (handler) => new Promise((resolve) => { const server = createServer(handler).listen(0, '127.0.0.1', () => resolve(server)) })
@@ -199,7 +199,14 @@ export default async function browser(t) {
   // The last pane focused, and the row come to rest there: scrolled by hand from there on.
   await t.call('pane.focus', { thread, pane: (await t.call('thread.list')).find((x) => x.id === thread).panes.at(-1).id })
   const scrollLeft = () => t.run(`document.querySelector('.panes').scrollLeft`)
+  // Should it not come to rest there, where the row and its columns were instead (seen once, not reproduced since).
+  const rowAt = () => t.run(`(() => {
+    const row = document.querySelector('.panes'), at = (el) => { const r = el.getBoundingClientRect(); return Math.round(r.left) + '–' + Math.round(r.right) }
+    const columns = [...row.querySelectorAll(':scope > .panes__column')].map((c) => c.dataset.column + (c.classList.contains('is-last') ? ' (last) ' : ' ') + at(c))
+    return 'row ' + at(row) + ' scrolled ' + row.scrollLeft + ' of ' + (row.scrollWidth - row.clientWidth) + '; ' + columns.join(', ') + '; focus on ' + document.activeElement?.className
+  })()`)
   await t.until(async () => { const was = await scrollLeft(); await t.settled(); await t.settled(); return was === await scrollLeft() && await t.run(`document.querySelector('.panes__column.is-last').getBoundingClientRect().right <= document.querySelector('.panes').getBoundingClientRect().right + 1`) }, 'the row at rest at the last pane')
+    .catch(async (e) => { throw new Failure(`${e.message}: ${await rowAt().catch((why) => `(not read: ${why.message})`)}`) })
   const placedView = () => t.win().contentView.children.find((v) => v.webContents === page())
   const scrollUnder = (by) => t.run(`(() => {
     const row = document.querySelector('.panes'), edge = document.querySelector('.panes__gap--thread').getBoundingClientRect().right
