@@ -125,10 +125,13 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     keep.current = undefined
   }, [older])
   // Too short to scroll yet, with more before it: keep fetching until it fills the view or starts.
+  // Keyed on `entries.length` (not `view`, which changes on every streaming token and would force a synchronous
+  // `scrollHeight` layout on every chunk).
+  const entryCount = entries.length
   useEffect(() => {
     const el = scroller.current
-    if (el && view && !atStart && !older.loading && el.scrollHeight <= el.clientHeight + 200) loadOlder()
-  }, [view, atStart, older.loading])
+    if (el && entryCount > 0 && !atStart && !older.loading && el.scrollHeight <= el.clientHeight + 200) loadOlder()
+  }, [entryCount, atStart, older.loading])
 
   // Its images, in messages: files of its folder on its machine.
   const images = useMemo(() => imagesIn(machine, thread.id), [machine, thread.id])
