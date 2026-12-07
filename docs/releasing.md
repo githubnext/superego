@@ -144,8 +144,10 @@ one source of every URL the feeds name; this checkout's GitHub repository must b
 - **Running the AppImage** needs FUSE: `/dev/fuse` and a setuid `fusermount` (FUSE 3's `fuse3` package, which most
   desktops have, or FUSE 2's). Its runtime is the static one (electron-builder's `toolsets.appimage`), so no
   `libfuse.so.2`. The daemon and the command line run from the AppImage file, each mounting it again
-  ([appimage.ts](../packages/daemon/src/appimage.ts)), never extracted: the runtime's `--appimage-extract-and-run` (or
-  `APPIMAGE_EXTRACT_AND_RUN`) shares one folder between every process run that way and deletes it as any of them exits.
+  ([appimage.ts](../packages/daemon/src/appimage.ts)) after closing what it inherited (so a daemon holds nothing of
+  the app's mount, which would keep it and a replaced AppImage alive), never extracted: the runtime's
+  `--appimage-extract-and-run` (or `APPIMAGE_EXTRACT_AND_RUN`) shares one folder between every process run that way
+  and deletes it as any of them exits.
   Run extracted with no FUSE, the app says it needs FUSE and quits. Without FUSE, the tar.gz is the package to use.
 - **electron-builder is pinned** (`BUILDER` in package.ts): what the app and daemon take out of their environment is
   what this version's AppRun adds. Moving it on, check AppRun again

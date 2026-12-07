@@ -91,9 +91,10 @@ describe('appImageCommand', () => {
     writeFileSync(join(main, 'package.json'), '{"type":"module"}')
     try {
       const command = appImageCommand('/home/me/Apps/Superego.AppImage', 'cli.js')
-      // Mounted, whatever the environment says (APPIMAGE_EXTRACT_AND_RUN out).
-      expect(command.slice(0, 4)).toEqual(['/usr/bin/env', '-u', 'APPIMAGE_EXTRACT_AND_RUN', '/home/me/Apps/Superego.AppImage'])
-      const args = command.slice(4)
+      // Mounted, whatever the environment says, and with nothing of what started it (withoutInherited).
+      expect(command.slice(0, 2)).toEqual(['/bin/bash', '-c'])
+      expect(command.slice(3, 5)).toEqual(['bash', '/home/me/Apps/Superego.AppImage'])
+      const args = command.slice(5)
       // AppRun adds no --no-sandbox of its own when the arguments have one.
       expect(args).toContain('--no-sandbox')
       const out = execFileSync(process.execPath, [...args, 'thread', 'list', '--json'], { env: { ...process.env, APPDIR: mount }, encoding: 'utf8' })

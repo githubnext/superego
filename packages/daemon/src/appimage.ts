@@ -17,8 +17,13 @@
 // AppImage (`--appimage-extract-and-run`, or APPIMAGE_EXTRACT_AND_RUN set): into one folder per AppImage, shared by
 // every process run that way, and deleted as any of them exits, so the command line exiting would take the daemon's
 // and the app's files away. Nothing here runs the AppImage extracted: `appImageCommand` mounts it whatever the user's
-// environment says, and the app run extracted with no FUSE to mount it says so and quits (start.ts). The tar.gz is the
+// environment says (`withoutInherited`), and the app run extracted with no FUSE to mount it says so and quits (start.ts). The tar.gz is the
 // package for a computer without FUSE.
+//
+// Nor does anything started from the AppImage keep another's mount: a process run from one holds files of its mount
+// open that it doesn't close as it starts another (the mount's folder, Electron's V8 snapshot), and the mount is only
+// unmounted lazily, so the app's would live, and the AppImage file it came from with it (one an update replaced), for
+// as long as the daemon it started did. What starts from the AppImage closes what it inherited first (`withoutInherited`).
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -102,10 +107,23 @@ export function fuseMissing(env: NodeJS.ProcessEnv = process.env, devFuse = '/de
  * with the arguments: Node's `-e` finds the entry in the mount (APPDIR, so it's whichever version the file is now) and
  * runs it with the arguments after `--` (`process.argv` as if Node ran the entry by its path). AppRun adds
  * `--no-sandbox` (which Node refuses as an option) before them all where the system has no user namespaces, unless
- * it's among them already: it is, and the entry never sees it.
+ * it's among them already: it is, and the entry never sees it. It holds nothing of the mount it was started from
+ * (`withoutInherited`).
  */
 export function appImageCommand(appImage: string, entry: string): string[] {
-  return ['/usr/bin/env', '-u', 'APPIMAGE_EXTRACT_AND_RUN', appImage, '-e', appImageLoader(entry), '--', NO_SANDBOX]
+  return withoutInherited([appImage, '-e', appImageLoader(entry), '--', NO_SANDBOX])
+}
+
+/** Bash: close every descriptor this shell has past stdio. */
+export const CLOSE_INHERITED = 'for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|0|1|2) ;; *) eval "exec $fd>&-" ;; esac; done 2>/dev/null'
+
+/**
+ * `command` (an AppImage's), run by bash once it has closed every descriptor it inherited past stdio, and with no
+ * APPIMAGE_EXTRACT_AND_RUN: mounted, holding nothing of the mount of what started it. Bash, which the AppImage's AppRun
+ * needs anyway: sh (dash) can't close a descriptor past 9.
+ */
+export function withoutInherited(command: readonly string[]): string[] {
+  return ['/bin/bash', '-c', `${CLOSE_INHERITED}; unset APPIMAGE_EXTRACT_AND_RUN; exec "$@"`, 'bash', ...command]
 }
 
 const NO_SANDBOX = '--no-sandbox'

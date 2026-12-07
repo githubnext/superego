@@ -25,7 +25,7 @@ import {
   type MachineConfig, type Transport,
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import { appEnv, appImageCommand, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
+import { appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
@@ -211,7 +211,10 @@ function openInApp(machine: string, thread: string) {
   // A packaged app is its own app; a development bundle is Electron, told which app to run. Not as Node, as this may be.
   const args = packaged() ? [] : [dir]
   const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env
-  spawn(appExecutable(), [...args, `--superego-open=${machine}/${thread}`], { detached: true, stdio: 'ignore', env }).unref()
+  // From the AppImage, holding nothing of this command's mount, which would otherwise live as long as the app.
+  const from = appImage()
+  const [file, ...rest] = from ? withoutInherited([from, ...args]) : [appExecutable(), ...args]
+  spawn(file!, [...rest, `--superego-open=${machine}/${thread}`], { detached: true, stdio: 'ignore', env }).unref()
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────

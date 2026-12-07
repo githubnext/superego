@@ -3,7 +3,7 @@
 // (never the shared, self-deleting extraction), and the installed `superego` script with FUSE and without. Skipped
 // where there's no AppImage built (anywhere but Linux, and until `pnpm package`), or no FUSE to mount it.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -68,6 +68,39 @@ describe.skipIf(!runs)('the AppImage, as built', () => {
       expect(existsSync(join(appDir, 'resources/app.asar'))).toBe(true)
     } finally {
       daemon.kill()
+    }
+  })
+
+  it("lets the mount of the one that started it go: a daemon doesn't keep the app's", async () => {
+    // The app (or an old daemon, or the command line), starting a daemon from the AppImage and then quitting.
+    const daemon = inAppImage('setInterval(() => {}, 1000)', USER)
+    const app = inAppImage([
+      `const [file, args, env] = JSON.parse(process.argv.at(-1))`,
+      `const child = require('node:child_process').spawn(file, args, { env, detached: true, stdio: 'ignore' })`,
+      `child.unref()`,
+      `process.stdout.write(JSON.stringify({ mount: process.env.APPDIR, pid: child.pid }))`,
+    ].join('; '), USER, [JSON.stringify([daemon.file, daemon.args, daemon.env])])
+    const { mount, pid } = JSON.parse(execFileSync(app.file, app.args, { env: app.env, encoding: 'utf8' })) as { mount: string; pid: number }
+    try {
+      const mounted = (dir: string) => readFileSync('/proc/mounts', 'utf8').includes(` ${dir} `)
+      const theirs = async () => {
+        for (let i = 0; i < 50; i++) {
+          const found = /(?:^|\0)APPDIR=([^\0]*)/.exec(readFileSync(`/proc/${pid}/environ`, 'utf8'))?.[1]
+          if (found && mounted(found)) return found
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        throw new Error("The daemon's mount never came")
+      }
+      const own = await theirs()
+      expect(own).not.toBe(mount)
+      // Nothing of the app's mount open in the daemon: unmounting is lazy, so a file of it open would keep it (and the
+      // AppImage file it's from, replaced by an update) alive however the mount table looks.
+      const opened = () => readdirSync(`/proc/${pid}/fd`).map((fd) => { try { return readlinkSync(`/proc/${pid}/fd/${fd}`) } catch { return '' } })
+      expect(opened().filter((target) => target === mount || target.startsWith(`${mount}/`))).toEqual([])
+      expect(opened()).toContain(own)
+      expect(mounted(own)).toBe(true)
+    } finally {
+      process.kill(pid)
     }
   })
 

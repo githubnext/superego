@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
-import { AppImageFileUpdater, appImageIO, cantReplace, CLOSE_INHERITED, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
+import { CLOSE_INHERITED } from '@superego/daemon/client'
+import { AppImageFileUpdater, appImageIO, cantReplace, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
 import { Updates } from '../src/main/updates.ts'
 
 let root: string

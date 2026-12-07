@@ -21,6 +21,7 @@ import { dirname } from 'node:path'
 import { AppImageUpdater, type AppUpdater } from 'electron-updater'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { InstallOptions } from 'electron-updater/out/BaseUpdater'
+import { CLOSE_INHERITED } from '@superego/daemon/client'
 import type { UpdaterIO } from './updates.ts'
 
 type DownloadTask = Parameters<AppImageUpdater['executeDownload']>[0]
@@ -133,9 +134,6 @@ export function startWhenGone(file: string, args: readonly string[] = process.ar
   ].join('\n')
   spawn('/bin/bash', ['-c', script, 'bash', String(pid), file, ...args], { detached: true, stdio: 'ignore' }).unref()
 }
-
-/** Bash: close every descriptor this shell has past stdio. */
-export const CLOSE_INHERITED = 'for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|0|1|2) ;; *) eval "exec $fd>&-" ;; esac; done 2>/dev/null'
 
 /** `run`, with APPIMAGE set to `file` while it runs synchronously (an async one: until its first await). */
 export function withAppImage<T>(file: string, run: () => T): T {
