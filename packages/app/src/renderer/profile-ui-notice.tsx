@@ -113,7 +113,10 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
   if (!pending.length || window.superego.web) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
   const allow = (p: PendingUi) => {
     setError(undefined)
-    void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => setError(e.message))
+    void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => {
+      console.error(`profile.allowUi ${p.profile.name}:`, e)
+      setError(e.message)
+    })
   }
   return (
     <div className="pane-empty missing-pane">

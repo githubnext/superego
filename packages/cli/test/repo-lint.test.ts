@@ -62,7 +62,6 @@ const SILENT_CATCHES: Record<string, number> = {
   'packages/app/src/renderer/layout-text.tsx': 1,
   'packages/app/src/renderer/markdown-html.ts': 1,
   'packages/app/src/renderer/notifications.tsx': 1,
-  'packages/app/src/renderer/profile-ui-notice.tsx': 1,
   'packages/app/src/renderer/seen.ts': 1,
   'packages/app/src/renderer/settings/machines.tsx': 12,
   'packages/app/src/renderer/web-bridge.ts': 4,
