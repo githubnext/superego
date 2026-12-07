@@ -8,7 +8,7 @@ export default async function settings(t, s) {
   // Two groups down the side: This app's pages, then the Machine group's.
   await t.until(`[...document.querySelectorAll('.settings__nav [role="tab"]')].map((b) => b.textContent.trim()).join('|') === 'Appearance|Workspace|Notifications|Shortcuts|App & CLI|Models & Providers|Agents & Profiles|Extensions & MCP|Remote & Access|Manage machines…'`, "Settings' pages")
   await t.click('.settings__nav button', 'Notifications')
-  await t.until(`Boolean(document.querySelector('[data-key="notifications.enabled"]')) && document.querySelector('.settings__content').textContent.includes('Menu bar')`, 'Notifications')
+  await t.until(`Boolean(document.querySelector('[data-key="notifications.enabled"]')) && document.querySelector('.settings__content').textContent.includes(${JSON.stringify(process.platform === 'darwin' ? 'Menu bar' : 'Tray')})`, 'Notifications')
   await t.click('.settings__nav button', 'Appearance')
   await t.until(`Boolean(document.querySelector('[data-key="app.font.interface"]'))`, 'Appearance')
   // Fonts: the picker lists installed families (the harness's, here; it needs a user gesture), and a choice sets the
