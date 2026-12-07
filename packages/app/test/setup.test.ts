@@ -98,6 +98,8 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
+/** How many times a sign-in mounted on its own (`mount`'s `flow`) was closed. */
+let flowClosed = 0
 let select: ReturnType<typeof useSelection>['select']
 let selection: ReturnType<typeof useSelection>['selection']
 /**
@@ -112,7 +114,7 @@ function Main({ card, flow }: { card?: string; flow?: () => Promise<{ flow: stri
   useWindowContext(NO_SHELL)
   const setup = useSetup()
   const local = machines.find((m) => m.id === 'local')
-  if (flow) return h(SignInFlow, { machine: 'local', title: 'Signing in…', start: flow, onClose() {} })
+  if (flow) return h(SignInFlow, { machine: 'local', title: 'Signing in to Mock', signedIn: 'Signed in to Mock', start: flow, onClose() { flowClosed++ } })
   return h('div', null,
     card && local && selected.selection ? h(NoModel, { machine: local, back: { machine: 'local', thread: card } }) : null,
     setup ? h(SetupPage, { key: setup, machine: setup }) : h('p', { className: 'empty' }, 'Select or start a thread.'))
@@ -317,6 +319,31 @@ it('stops a sign-in taken away before it ended, so nothing is left waiting on th
   root = undefined
   await until(() => events.get(started)?.at(-1)?.type === 'failed', 'the flow stopped')
   expect(events.get(started)!.at(-1)).toEqual({ type: 'failed', message: 'Cancelled' })
+})
+
+it('says a sign-in that worked in one line, its steps put away, closed by Done; one that failed keeps its steps and why', async () => {
+  await start()
+  await daemon.settings.set(ONBOARDED, true)
+  flowClosed = 0
+  await mount(undefined, () => peer.call<{ flow: string }>('auth.signIn', { provider: 'openai', type: 'api_key', key: 'sk-test-0123456789abcdefghij' }))
+  await until(() => Boolean(container.querySelector('.auth-flow--done')), 'it signed in')
+  const done = container.querySelector<HTMLElement>('.auth-flow--done')!
+  expect(done.getAttribute('role')).toBe('status')
+  expect(done.querySelector('.auth-flow__signed-in')?.textContent).toBe('Signed in to Mock')
+  expect(done.querySelector('.auth-flow__signed-in svg')).not.toBeNull()
+  expect(container.querySelector('.auth-flow__events')).toBeNull()
+  expect(text()).not.toContain('Signing in to Mock')
+  await click(button('Done'))
+  expect(flowClosed).toBe(1)
+  await act(async () => root!.unmount())
+  root = undefined
+
+  await mount(undefined, () => Promise.reject(new Error('Mock turned the key down')))
+  await until(() => text().includes('Mock turned the key down'), 'it failed')
+  expect(container.querySelector('.auth-flow--done')).toBeNull()
+  expect(text()).toContain('Signing in to Mock')
+  expect(container.querySelector('.auth-flow__events .setting__error')?.textContent).toBe('Mock turned the key down')
+  expect(button('Close')).toBeTruthy()
 })
 
 it('takes what an extension found as what it is, a line on it, and the model it runs: nothing else', () => {

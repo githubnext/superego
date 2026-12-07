@@ -799,7 +799,9 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .auth-flow__head { display: flex; justify-content: space-between; align-items: center; }
 .auth-flow__events p { margin: 6px 0; }
 .auth-flow__events a { color: var(--superego-link); }
-.auth-flow__done { color: var(--superego-text); }
+/* Signed in: one line, its steps put away. */
+.auth-flow__signed-in { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.auth-flow__signed-in svg { color: var(--superego-status-success); }
 .auth-flow__prompt { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .auth-flow__fallback > summary { cursor: pointer; color: var(--superego-muted); width: fit-content; }
 .auth-flow__row { display: flex; gap: 6px; }

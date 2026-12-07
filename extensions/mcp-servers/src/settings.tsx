@@ -139,7 +139,7 @@ export function SignIn({ machine, server, secrets, onClose }: { machine: string;
   const act = useAct(machine)
   const name = server.config.title ?? server.name
   if (server.config.auth?.type === 'oauth' && !secrets) {
-    return <SignInFlow machine={machine} title={`Signing in to ${name}`} start={() => act(ACTIONS.signIn, { server: server.id }) as Promise<{ flow: string }>} onClose={onClose} />
+    return <SignInFlow machine={machine} title={`Signing in to ${name}`} signedIn={`Signed in to ${name}`} start={() => act(ACTIONS.signIn, { server: server.id }) as Promise<{ flow: string }>} onClose={onClose} />
   }
   return <Secrets machine={machine} server={server} onClose={onClose} />
 }

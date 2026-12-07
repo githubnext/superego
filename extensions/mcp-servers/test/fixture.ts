@@ -71,14 +71,22 @@ export function fixtureServer(note: (line: string) => void = () => {}) {
   return server
 }
 
-/** Serve fresh fixtures over Streamable HTTP on a loopback port; `seen` gets each request's Authorization header. */
-export async function serveHttp(seen: (authorization: string | undefined) => void = () => {}, note?: (line: string) => void) {
+/**
+ * Serve fresh fixtures over Streamable HTTP on a loopback port; `seen` gets each request's Authorization header.
+ * `stateless`: no sessions (no `Mcp-Session-Id`), a fresh fixture for each request, as many hosted servers are.
+ */
+export async function serveHttp(seen: (authorization: string | undefined) => void = () => {}, note?: (line: string) => void, { stateless = false } = {}) {
   const sessions = new Map<string, StreamableHTTPServerTransport>()
   const http: HttpServer = createServer(async (req, res) => {
     seen(req.headers.authorization)
     if (req.headers.authorization !== undefined && req.headers.authorization !== 'Bearer good-key') {
       res.writeHead(401).end('no')
       return
+    }
+    if (stateless) {
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+      await fixtureServer(note).connect(transport)
+      return void await transport.handleRequest(req, res)
     }
     const id = req.headers['mcp-session-id'] as string | undefined
     let transport = id ? sessions.get(id) : undefined

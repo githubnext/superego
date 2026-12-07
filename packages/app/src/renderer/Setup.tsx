@@ -464,7 +464,7 @@ function KeyForm({ machine, providers, all, of, onDone, onEscape }: {
       )}
       {(wrong ?? problem) && <p className="setup__error" role="alert">{wrong ?? problem}</p>}
       {signing && (
-        <SignInFlow key={signing.n} machine={machine} title="Checking the key…"
+        <SignInFlow key={signing.n} machine={machine} title="Checking the key…" signedIn="Key added"
           start={() => dispatch('auth.signIn', { provider: signing.provider, type: 'api_key', key: signing.key, check: true }, { machine, source: 'setup' }) as Promise<{ flow: string }>}
           onClose={() => setSigning(undefined)} onDone={() => onDone(signing.provider)} />
       )}

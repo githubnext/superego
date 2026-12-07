@@ -605,8 +605,9 @@ export class Runtime {
   #crashed(server: Server, slot: Slot, connection: Connection, exit: Exit | undefined) {
     if (slot.connection === connection) slot.connection = undefined
     if (!slot.connection && !slot.starting && server.slots.get(slot.key) === slot) server.slots.delete(slot.key)
-    const how = exit ? (exit.error ?? (exit.signal ? `killed by ${exit.signal}` : `exited with code ${exit.code}`)) : 'its session ended'
-    server.error = this.#hide(`${server.name} ${how}${exit?.stderr.length ? `: ${exit.stderr.at(-1)}` : ''}`)
+    const how = !exit ? `${server.name}'s session ended`
+      : `${server.name} ${exit.error ?? (exit.signal ? `was killed by ${exit.signal}` : `exited with code ${exit.code}`)}${exit.stderr.length ? `: ${exit.stderr.at(-1)}` : ''}`
+    server.error = this.#hide(how)
     if (server.config.command) this.#count(server, server.error)
     this.#changed()
   }

@@ -1,10 +1,11 @@
 // A sign-in flow as the window draws it: a provider's (Settings → Providers), or an extension's own (`superego.auth.flow`
 // in its daemon half, an MCP server's, say). The flow runs on its machine; this follows what it says (`auth.event`),
 // opens the page it gives in the browser, asks what it asks (answered with `auth.respond`), and stops it on Cancel, or
-// once it's taken away unfinished (its row closed): nothing is left waiting on the browser, holding a port.
+// once it's taken away unfinished (its row closed): nothing is left waiting on the browser, holding a port. Signed in,
+// its steps give way to one line saying so; failed, they stay, with why under them.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AuthEvent, AuthPrompt, Notifications } from '@superego/protocol'
-import { autoFocusOnOpen, Button, TextField } from '@superego/ui'
+import { autoFocusOnOpen, Button, CheckIcon, TextField } from '@superego/ui'
 import { copyText } from './copy-text.ts'
 import { machine as client } from './client.ts'
 import { useRegistry } from './registry.tsx'
@@ -15,19 +16,21 @@ export type SignInFlowProps = {
   machine: string
   /** What it's signing in to, as its heading: "Signing in to Linear". */
   title: ReactNode
+  /** What it says once it's done: "Signed in to Linear" ("Signed in" unless given). */
+  signedIn?: ReactNode
   /**
    * Start it: dispatch the action that does (`auth.signIn`, or an extension's, answering with `auth.flow`'s `{ flow }`).
    * Called once, as the component mounts; a throw ends it, failed, with its message.
    */
   start(): Promise<{ flow: string }>
-  /** Close was pressed, once it ended. */
+  /** Done or Close was pressed, once it ended. */
   onClose(): void
   /** It ended signed in. */
   onDone?(): void
 }
 
 /** A sign-in flow, from start to its end: mount it to start one, and take it away on `onClose`. */
-export function SignInFlow({ machine, title, start, onClose, onDone }: SignInFlowProps) {
+export function SignInFlow({ machine, title, signedIn = 'Signed in', start, onClose, onDone }: SignInFlowProps) {
   const dispatch = useRegistry().router.dispatch
   const [flow, setFlow] = useState<string>()
   const [events, setEvents] = useState<AuthEvent[]>([])
@@ -74,6 +77,16 @@ export function SignInFlow({ machine, title, start, onClose, onDone }: SignInFlo
   const finished = last?.type === 'done' || last?.type === 'failed'
   ended.current = events.some((e) => e.type === 'done' || e.type === 'failed')
   useEffect(() => { if (last?.type === 'done') onDone?.() }, [last?.type])
+  if (last?.type === 'done') {
+    return (
+      <div className="auth-flow auth-flow--done" role="status">
+        <div className="auth-flow__head">
+          <span className="auth-flow__signed-in"><CheckIcon size={16} weight="bold" aria-hidden />{signedIn}</span>
+          <Button onClick={onClose}>Done</Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="auth-flow">
       <div className="auth-flow__head">
@@ -102,7 +115,6 @@ function FlowEvents({ flow, events, machine }: { flow?: string; events: AuthEven
           case 'device_code': return <DeviceCode key={index} code={event.userCode} page={event.verificationUri} />
           case 'info': return <p key={index}>{event.message}</p>
           case 'progress': return <p key={index} className="settings__note">{event.message}</p>
-          case 'done': return <p key={index} className="auth-flow__done">Signed in.</p>
           case 'failed': return <p key={index} className="setting__error">{event.message}</p>
           case 'prompt':
             if (closed.has(event.id) || answered.has(event.id) || !flow) return null

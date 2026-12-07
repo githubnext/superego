@@ -62,6 +62,18 @@ it('reaches a URL with its API key, and closing it is no crash', async () => {
   await log.close()
 })
 
+it("closing a URL that keeps no sessions is no crash either", async () => {
+  const http = await serveHttp(undefined, undefined, { stateless: true })
+  const closes: unknown[] = []
+  const log = new ServerLog(join(dir, 'stateless.log'), () => [])
+  const connection = await Connection.open({ name: 'web', config: { url: http.url }, cwd: dir, secrets: {}, log, onClose: (exit) => closes.push(exit) })
+  expect((await connection.list()).tools).toHaveLength(6)
+  await connection.close()
+  expect(closes).toEqual([])
+  await http.close()
+  await log.close()
+})
+
 it('sends a key in the header its auth names, and secret env only by name', () => {
   expect(headersOf({ url: 'https://x', auth: { type: 'api-key' } }, { key: 'k' })).toEqual({ Authorization: 'Bearer k' })
   expect(headersOf({ url: 'https://x', headers: { A: 'b' }, auth: { type: 'api-key', header: 'X-Api-Key' } }, { key: 'k' })).toEqual({ A: 'b', 'X-Api-Key': 'k' })

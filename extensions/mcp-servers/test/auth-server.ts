@@ -18,6 +18,8 @@ export type AuthServerOptions = {
   expiresIn?: number
   /** A client registered by hand; with it, no dynamic registration. */
   client?: { client_id: string; client_secret?: string; redirect_uris: string[] }
+  /** Its MCP server keeps no sessions (no `Mcp-Session-Id`): a fresh fixture for each request. */
+  stateless?: boolean
 }
 
 export async function serveOAuth(options: AuthServerOptions = {}) {
@@ -110,6 +112,11 @@ export async function serveOAuth(options: AuthServerOptions = {}) {
   app.all('/mcp', (req: any, _res: any, next: any) => { seen.bearer.push(req.headers.authorization); next() },
     requireBearerAuth({ verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL(url)) }),
     async (req: any, res: any) => {
+      if (options.stateless) {
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+        await fixtureServer().connect(transport)
+        return void await transport.handleRequest(req, res, req.body)
+      }
       const id = req.headers['mcp-session-id'] as string | undefined
       let transport = id ? sessions.get(id) : undefined
       if (id && !transport) return void res.status(404).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Session not found' }, id: null })

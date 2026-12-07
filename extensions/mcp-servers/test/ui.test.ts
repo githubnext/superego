@@ -58,7 +58,10 @@ describe('words', () => {
     expect(stateText(info())).toBe('Running · 23 tools')
     expect(stateText(info({ deferred: true, tools: 1 }))).toBe('Running · 1 tool, found by search')
     expect(stateText(info({ config: { command: 'x', lifetime: 'thread' }, running: 2 }))).toBe('Running in 2 threads · 23 tools')
-    expect(stateText(info({ state: 'stopped', tools: undefined }))).toBe('Stopped')
+    // Idle, as one is after it's checked or signed in to: it starts when a thread needs it.
+    expect(stateText(info({ state: 'stopped', tools: undefined }))).toBe('Ready')
+    expect(stateText(info({ state: 'stopped', deferred: true, tools: 27 }))).toBe('Ready · 27 tools, found by search')
+    expect(stateText(info({ state: 'stopped', profileAllowed: false }))).toBe('Stopped · 23 tools')
     expect(stateText(info({ state: 'waiting' }))).toBe('Waiting for Allow')
     expect(checkText(info({ state: 'stopped', listedAt: 1 }))).toEqual({ ok: true, text: 'Connected · 23 tools' })
     expect(checkText(info({ state: 'needs-sign-in' }))).toEqual({ ok: true, text: 'Saved; sign in to connect' })
@@ -264,6 +267,11 @@ describe('what it draws', () => {
     expect(signedIn).toContain('Running · 23 tools · <span title="Signed in ')
     expect(signedIn).toContain('Scope: read">Signed in 3 days ago</span>')
     expect(rowOf(info({ state: 'needs-sign-in' }))).toContain('>Sign in<')
+    // Just signed in: ready, and nothing in red.
+    const justSignedIn = rowOf(info({ state: 'stopped', oauth: { signedIn: true, since: Date.now(), refreshes: true } }))
+    expect(justSignedIn).toContain('Ready · 23 tools · <span title="Signed in ')
+    expect(justSignedIn).toContain('>Signed in just now</span>')
+    expect(justSignedIn).not.toContain('setting__error')
     expect(rowOf(info({ state: 'needs-sign-in', config: { command: 'npx', auth: { type: 'env', names: ['T'] } }, secrets: [{ name: 'T', set: false }] }))).toContain('>Set key<')
     const failed = rowOf(info({ state: 'failed', error: 'exited with code 1: boom' }))
     expect(failed).toContain('exited with code 1: boom')

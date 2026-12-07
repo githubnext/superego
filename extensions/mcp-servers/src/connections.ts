@@ -326,13 +326,20 @@ export class Connection {
     if (why) this.stoppedBecause = why
     this.#unhook?.()
     this.launch.log.write('stopping')
-    return this.#closing = (async () => {
-      const http = this.#transport instanceof StreamableHTTPClientTransport ? this.#transport : undefined
-      if (http?.sessionId) await http.terminateSession().catch(() => {})
-      await this.client.close().catch(() => {})
-      await this.#transport.close().catch(() => {})
-      this.closed = true
-    })()
+    // Said to be stopping before any of it runs: an HTTP transport without a session to end says it closed at once,
+    // within `client.close()`, and that's this stop, not the server ending it.
+    let stopped!: () => void
+    this.#closing = new Promise<void>((resolve) => { stopped = resolve })
+    void this.#stop().finally(() => stopped())
+    return this.#closing
+  }
+
+  async #stop() {
+    const http = this.#transport instanceof StreamableHTTPClientTransport ? this.#transport : undefined
+    if (http?.sessionId) await http.terminateSession().catch(() => {})
+    await this.client.close().catch(() => {})
+    await this.#transport.close().catch(() => {})
+    this.closed = true
   }
 
   #closed(exit: Exit | undefined) {

@@ -313,6 +313,38 @@ it('signs in through mcp-servers.signIn, uses the token for its tools, and signs
   expect(Object.keys(after)).toEqual([expect.stringMatching(/^client:/)])
 })
 
+it('leaves a server that keeps no sessions signed in and ready, with no error: once signed in, and again after its sign-in was refused', async () => {
+  const as = await authServer({ stateless: true })
+  const port = await freePort()
+  const { peer, events } = await open(port, [callTool('mcp__fx__echo', { text: 'hi' }), say('Done.')])
+  await act(peer, 'add', { name: 'fx', server: { url: as.url, auth: { type: 'oauth' }, unprofiled: true } })
+  const signIn = async () => {
+    const { flow } = await act<{ flow: string }>(peer, 'signIn', { server: 'fx' })
+    await until(() => Boolean(events.get(flow)?.some((e) => e.type === 'auth_url')), 'the sign-in page')
+    const url = events.get(flow)!.find((e) => e.type === 'auth_url') as Extract<AuthEvent, { type: 'auth_url' }>
+    await fetch(await as.approve(url.url))
+    await until(() => Boolean(events.get(flow)?.some((e) => e.type === 'done' || e.type === 'failed')), 'the flow to end')
+    expect(events.get(flow)!.at(-1)).toEqual({ type: 'done' })
+  }
+  await signIn()
+  // The check's session stopped by Superego once it had listed the tools: idle, not ended by the server.
+  const signed = await info(peer, 'fx')
+  expect(signed).toMatchObject({ state: 'stopped', tools: 6, oauth: { signedIn: true } })
+  expect(signed.error).toBeUndefined()
+
+  // Refused: it needs sign-in again, and says why.
+  as.revokeAll()
+  const thread = await peer.call<ThreadInfo>('thread.start', { prompt: 'go' })
+  await until(async () => (await info(peer, 'fx')).state === 'needs-sign-in', 'needs-sign-in')
+  await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)?.status.state === 'done', 'the thread')
+  expect((await info(peer, 'fx')).error).toMatch(/fx needs you to sign in/)
+  // Signed in again: none of that is left.
+  await signIn()
+  const again = await info(peer, 'fx')
+  expect(again).toMatchObject({ state: 'stopped', tools: 6, oauth: { signedIn: true } })
+  expect(again.error).toBeUndefined()
+})
+
 it("doesn't hold up other servers or Settings while one server's token endpoint stalls", async () => {
   const as = await authServer()
   const web = await serveHttp()

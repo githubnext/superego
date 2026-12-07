@@ -84,7 +84,7 @@ export function Providers({ target, section }: { target: string; section: Sectio
         {signing?.provider === provider.id && (
           <SignInFlow
             key={signing.n} machine={target}
-            title={`Signing in to ${provider.name}`}
+            title={`Signing in to ${provider.name}`} signedIn={`Signed in to ${provider.name}`}
             start={() => dispatch('auth.signIn', { provider: signing.provider, type: signing.type, ...(signing.key ? { key: signing.key } : {}), ...(check && signing.type === 'api_key' ? { check } : {}) }, { machine: target, source: 'settings' }) as Promise<{ flow: string }>}
             onClose={() => setSigning(undefined)}
           />

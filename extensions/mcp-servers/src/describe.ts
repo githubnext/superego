@@ -71,8 +71,11 @@ export function nameFrom({ command, args = [], url }: { command?: string; args?:
   return fitName(kept || scope || '')
 }
 
-/** Its state, in words: "Running · 23 tools". */
-export function stateText(server: Pick<ServerInfo, 'state' | 'tools' | 'deferred' | 'running' | 'config'>): string {
+/**
+ * Its state, in words: "Running · 23 tools". One that's stopped starts when a thread needs it, so it's Ready; a profile's
+ * from the cache isn't, until its profile loads.
+ */
+export function stateText(server: Pick<ServerInfo, 'state' | 'tools' | 'deferred' | 'running' | 'config'> & Partial<Pick<ServerInfo, 'profileAllowed'>>): string {
   const tools = server.tools !== undefined ? `${server.tools} ${server.tools === 1 ? 'tool' : 'tools'}${server.deferred ? ', found by search' : ''}` : undefined
   switch (server.state) {
     case 'off': return 'Off'
@@ -80,7 +83,7 @@ export function stateText(server: Pick<ServerInfo, 'state' | 'tools' | 'deferred
     case 'starting': return 'Starting…'
     case 'needs-sign-in': return 'Needs sign-in'
     case 'failed': return 'Failed'
-    case 'stopped': return ['Stopped', tools].filter(Boolean).join(' · ')
+    case 'stopped': return [server.profileAllowed === false ? 'Stopped' : 'Ready', tools].filter(Boolean).join(' · ')
     case 'running': {
       const where = server.config.lifetime === 'thread' ? server.running ? `Running in ${server.running} ${server.running === 1 ? 'thread' : 'threads'}` : 'Per thread' : 'Running'
       return [where, tools].filter(Boolean).join(' · ')
