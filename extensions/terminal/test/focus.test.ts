@@ -50,8 +50,11 @@ it('gives the textarea the keyboard as the focused terminal is drawn, a paste th
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, bubbles: true, cancelable: true, ...extra }))
   const lines = () => screen()!.text!().split('\n')
   const note = `${keyLabel('enter')} to type`
-  for (const key of 'cat -v') press(key)
+  // Typed once the shell has given the terminal back to what it runs (it has, by the time `echo` writes): sooner, the
+  // shell's line editor still has it raw, and what's typed ahead reaches cat unechoed, Return as ^M, no line ended.
+  for (const key of 'echo ready; cat -v') press(key)
   press('Enter')
+  await ui.until(() => lines().includes('ready'), 'the shell running the line')
   press('Escape')
   for (const key of 'one') press(key)
   press('Enter')
