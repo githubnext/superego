@@ -56,7 +56,10 @@ export type AgentSettingsOptions = {
 // statically, for it to use instead (pi's hook for bundles; "Bun" only by name). app/test/oauth.sh checks the build.
 registerBunOAuthFlows()
 
-/** Providers with a fast mode: OpenAI's priority service tier. */
+/**
+ * Providers with a fast mode: OpenAI's priority service tier. Anthropic's isn't here: pi-ai's Anthropic requests have no
+ * way to ask for it, and Claude Code's (Claude Agent's models) bills extra usage it would have to say it can't serve.
+ */
 const FAST = new Set(['openai'])
 
 export const KEYS = { model: 'agent.model', thinking: 'agent.thinking', fast: 'agent.fast', quick: 'agent.quick', favourites: 'agent.favourites' } as const
@@ -328,7 +331,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
   }
   for (const provider of builtins()) {
     if (provider.id === 'anthropic') await register(withoutSubscriptionAuth(provider))
-    else if (provider.id === 'openai') await register(withServiceTier(provider, () => settings.get<boolean>(KEYS.fast) && FAST.has(chosen()?.provider ?? '')))
+    else if (FAST.has(provider.id)) await register(withServiceTier(provider, () => settings.get<boolean>(KEYS.fast) && fastProvider() === provider.id))
     else await register(provider)
   }
   const model = env('MODEL')
@@ -419,6 +422,14 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     }
     return undefined
   }
+  /**
+   * The provider whose fast mode Fast mode is: the default model's, when it has one. None when the default is another
+   * kind of agent's (Claude Agent's), whose turns aren't Superego's to speed up: then no request asks for it.
+   */
+  const fastProvider = () => {
+    const provider = kindSet() ? undefined : chosen()?.provider
+    return provider && FAST.has(provider) ? provider : undefined
+  }
   const chosenModel = () => { const ref = chosen(); return ref && models.getModel(ref.provider, ref.modelId) }
   const levels = () => { const model = chosenModel(); return model?.reasoning ? getSupportedThinkingLevels(model) : [] }
 
@@ -506,9 +517,9 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       },
       {
         key: KEYS.fast, title: 'Fast mode', default: false,
-        description: "OpenAI's priority processing: faster replies at a higher price.",
+        description: 'Faster replies from OpenAI, at a higher price.',
         type: { type: 'boolean' },
-        hidden: () => !FAST.has(chosen()?.provider ?? ''),
+        hidden: () => !fastProvider(),
       },
     ],
   })
