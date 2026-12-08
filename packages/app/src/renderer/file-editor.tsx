@@ -128,6 +128,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   }
   const storeRef = useRef(store)
   storeRef.current = store
+  // Already shown: a failed write in the pane's note, a change on disk in its bar.
   const save = () => store().catch(() => {})
   const saveRef = useRef(save)
   saveRef.current = save
