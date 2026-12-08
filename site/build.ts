@@ -189,7 +189,7 @@ ${DEV ? `<script>new EventSource('/__reload').onmessage = () => location.reload(
 }
 
 const DESCRIPTION =
-  "A macOS app for working with coding agents: tell a project what you want, and it splits the work across agents in their own git worktrees, asks when it needs you, and merges what's done."
+  "A desktop app for working with coding agents on macOS, Linux and Windows: tell a project what you want, and it splits the work across agents in their own git worktrees, asks when it needs you, and merges what's done."
 
 function home() {
   return layout({ title: 'Superego', body: homeBody({ base: BASE, download: DOWNLOAD, repo: REPO }) })

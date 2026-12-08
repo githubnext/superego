@@ -48,6 +48,7 @@ a:hover { text-decoration: underline; }
 .letter .links { display: flex; align-items: center; gap: 22px; margin-top: 28px; font-size: 15px; }
 .letter .byline { margin-top: 22px; color: var(--superego-faint); font-size: 14px; }
 .byline a { color: var(--superego-text); white-space: nowrap; }
+.byline span { white-space: nowrap; }
 .byline img { width: 20px; height: 20px; margin: 0 5px 0 3px; border-radius: 50%; vertical-align: -5px; }
 
 .shot { margin: 0; }
@@ -56,6 +57,16 @@ a:hover { text-decoration: underline; }
 
 .home h2 { margin: 0; color: var(--superego-text); font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .home h2.day { margin: 104px 0 0; color: var(--superego-faint); font-size: 15px; font-weight: 500; letter-spacing: 0; }
+
+.install { margin-top: 72px; scroll-margin-top: 24px; }
+.platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.platform { min-width: 0; padding: 18px 20px; border: 1px solid var(--superego-line); border-radius: 10px; background: var(--superego-surface); }
+.platform.wide { grid-column: 1 / -1; }
+.platform h3 { margin: 0; color: var(--superego-text); font-size: 16px; font-weight: 600; }
+.platform p { margin: 6px 0 0; font-size: 15px; }
+.platform .actions { margin-top: 12px; color: var(--superego-faint); font-size: 14px; }
+.platform pre { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--superego-line); border-radius: 7px; background: var(--superego-bg); overflow-x: auto; }
+.platform pre code { padding: 0; background: none; color: var(--superego-text); font-size: 13px; line-height: 1.5; white-space: pre; overflow-wrap: normal; }
 
 .step { margin-top: 40px; }
 .step + .step { margin-top: 88px; }
@@ -78,6 +89,7 @@ a:hover { text-decoration: underline; }
 
 @media (max-width: 760px) {
   .home { padding-top: 32px; }
+  .platforms { grid-template-columns: minmax(0, 1fr); }
   .step.side { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .step.side .shot { max-width: 360px; margin-top: 28px; }
   .pair { grid-template-columns: minmax(0, 1fr) 110px; gap: 14px; }

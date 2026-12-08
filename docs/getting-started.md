@@ -49,8 +49,8 @@ Then it opens Superego. Next time, open it from the Start menu; it updates itsel
 Saved as a file, the script takes `-Uninstall`, `-NoLaunch`, `-Distro <name>` and `-AppImage <file or URL>` (a build to
 try, installed without checking its signature): `powershell -ExecutionPolicy Bypass -File install-wsl.ps1 -NoLaunch`.
 
-Under WSL, notifications, the tray icon and Windows' fonts aren't there yet, and on two screens at different scales the
-app keeps the main screen's.
+Under WSL, Windows shows no tray icon for Linux apps (closing the last window quits), and on two screens at different
+scales the app keeps the main screen's.
 
 ## Set up a model
 

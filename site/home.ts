@@ -21,7 +21,7 @@ type Step = { title: string; body: string; shot?: Shot; side?: boolean; extra?: 
 const steps: Step[] = [
   {
     title: 'Open a project',
-    body: `<p>A project is a repository, on this Mac or on any machine you reach over ssh. Click it to open its <b>conversation</b>, where you talk to one agent about the whole project. That agent doesn't write the code itself. It plans, starts other agents to do the work, and keeps track of them.</p>
+    body: `<p>A project is a repository, on this computer or on any machine you reach over ssh. Click it to open its <b>conversation</b>, where you talk to one agent about the whole project. That agent doesn't write the code itself. It plans, starts other agents to do the work, and keeps track of them.</p>
 <p>Before your first message, it suggests where to start, from what's unfinished in the repository.</p>`,
     shot: shots.draft,
   },
@@ -82,17 +82,40 @@ ${s.body}
 </div>
 ${!s.shot ? '' : s.extra ? `<div class="pair">${picture(o, s.shot)}${picture(o, s.extra, 'shot phone')}</div>` : picture(o, s.shot, s.side ? 'shot tall' : 'shot')}
 </section>`
+  const latest = `${o.download}/download`
   return `<main class="home">
 <div class="letter">
 <h1>Superego</h1>
-<p class="deck">A macOS app for working with coding agents, so you don’t have to invent how to work with coding agents.</p>
+<p class="deck">A desktop app for working with coding agents, so you don’t have to invent how to work with coding agents.</p>
 <p>Instead of juggling a dozen terminals, stray git worktrees, a browser and whatever shell scripts you wrote last Tuesday: open a project, say what you want, and let it split the work across agents running side by side.</p>
 <p>Stay zoomed out on the overview (or your phone) while it’s going well. Drop into the diff, the built-in browser or a screenshot you can draw on when the details matter. Merge when it’s good.</p>
-<p class="links"><a class="button" href="${o.download}">Download for macOS</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
-<p class="byline">Claude, GPT, any model · Your other machines over ssh · By <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></p>
+<p class="links"><a class="button" href="#install">Download</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
+<p class="byline">macOS, Linux &amp; Windows (WSL) · Claude, GPT, any model · Your other machines over ssh · <span>By <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></span></p>
 </div>
 
 ${picture(o, shots.projects, 'shot hero')}
+
+<section class="install" id="install">
+<h2>Install</h2>
+<div class="platforms">
+<div class="platform">
+<h3>macOS</h3>
+<p>Apple Silicon. Unzip and move to Applications; updates itself after that.</p>
+<p class="actions"><a href="${o.download}">Latest release</a> · <a href="${o.base}docs/#install">Install notes</a></p>
+</div>
+<div class="platform">
+<h3>Linux</h3>
+<p>Self-updating AppImage (needs FUSE) or <code>.tar.gz</code>, for x64 and arm64.</p>
+<p class="actions"><a href="${latest}/Superego-linux-x64.AppImage">AppImage (x64)</a> · <a href="${latest}/Superego-linux-arm64.AppImage">arm64</a> · <a href="${o.download}">tar.gz &amp; releases</a> · <a href="${o.base}docs/#install">Install notes</a></p>
+</div>
+<div class="platform wide">
+<h3>Windows (WSL)</h3>
+<p>Open PowerShell and run one command. It sets up WSL, installs the Linux app inside it and adds Superego to the Start menu.</p>
+<pre><code>irm ${latest}/install-wsl.ps1 | iex</code></pre>
+<p class="actions"><a href="${o.base}docs/#superego-on-windows-wsl">Requirements, projects &amp; uninstall</a></p>
+</div>
+</div>
+</section>
 
 <h2 class="day">A piece of work, from asking to merging</h2>
 ${steps.map(step).join('\n')}
