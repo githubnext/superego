@@ -2,44 +2,30 @@
 
 ## Unreleased
 
-- Install Superego on Windows with one PowerShell command: it sets up WSL and a distribution of its own, installs the Linux app there and adds it to the Start menu.
-- Fix pasting into a terminal pane doing nothing after switching back to its thread.
-- On Linux and Windows, the app menu's button sits over the collapsed sidebar's column, and the sidebar's button no longer hangs over the thread's edge or moves as the sidebar collapses.
-- Fix a terminal pane showing the previous terminal's screen under its own after switching threads, and terminals breaking after one that showed an emoji like 👋🏽 was closed.
-- Improve transcript and streaming responsiveness by isolating committed history, completed Markdown blocks, syntax highlighting, and file-path link lookups from streaming and background thread updates.
+## 0.12.0
 
-- Redesign Thread details (⌘I) as a compact utility rail on the window's ground with active thread surfaces (Canvas, Board, Processes, open panes), related/referenced threads, and collapsible Files touched, Tools called, and Metadata sections.
-- Add Delete project… to a project's right-click menu and Edit project, with an opt-in checkbox to also delete its folder(s) from disk.
-- Terminal panes: press Shift+Esc to leave the terminal for Superego's shortcuts (Return goes back in); Esc alone always goes straight to the shell.
-- Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
-- Superego for Linux: an AppImage and a tar.gz, for x64 and arm64, beside the Mac app in each release.
-- On Linux, the AppImage updates itself.
-- On Linux, Check for Updates… is in the Help menu, and an AppImage kept in a folder it can't write to (like /opt) says to move it instead of updating.
-- On Linux, updates are signed with Superego's own key, and one that isn't is refused.
-- Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
-- On Linux, the Window menu no longer offers macOS's Zoom, which did nothing there.
-- On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
-- Under WSLg on Windows, the app is drawn at Windows' display scale (150% on a 4K screen, say) instead of at 100%.
-- Under WSLg on Windows, the app is light or dark as Windows' apps are, and follows a switch there.
-- Under WSLg on Windows, links open in Windows' browser.
-- Under WSLg on Windows, notifications show as Windows notifications, from Superego with its icon; clicking one opens the thread.
-- Under WSLg on Windows, the app uses Windows' fonts (Segoe UI, and Cascadia Mono or Consolas for code), and the file dialog is drawn at Windows' display scale.
-- Under WSLg on Windows, closing the last window quits, as Windows shows no tray icon for Linux apps.
-- Under WSLg on Windows, New project says when a folder is on a Windows drive (`/mnt/c`), slow from WSL, and suggests the Linux home folder.
-- A link that can't be opened in the browser says so instead of doing nothing; on Linux too, where it used to fail silently.
-- On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
-- On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.
-- Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.
-- Fix the app freezing when started from a terminal, while it asks your login shell for its PATH and environment; a shell that doesn't answer now times out, and Settings → Command line says so.
+### Linux & Windows
+
+- **Superego for Linux.** Ships as an AppImage and tar.gz for x64 and arm64 alongside the Mac app. The AppImage updates itself with ed25519-signed updates (Check for Updates… in Help, and warns if kept in a read-only folder).
+- **One-command Windows install (WSLg).** Install Superego on Windows with a single PowerShell command that sets up WSL, installs the Linux app and adds it to the Start menu. Under WSLg, Superego matches Windows' display scale, light/dark mode and fonts (Segoe UI, Cascadia Mono/Consolas), opens links in Windows' browser, shows Windows toast notifications that open the thread on click, and warns when creating a project on a slow `/mnt/<drive>` path.
+- **Native Linux chrome & tray.** Window controls and the app menu sit cleanly in the title bar, taskbar/tray use Superego's icon, Show in tray is off by default (quitting when the last window closes if no tray is present), macOS-only Zoom is hidden, and shortcuts spell keys out (Ctrl+Enter, Alt+Click, Backspace).
+
+### Core & Performance
+
+- **Delete project…** in a project's right-click menu and Edit project, with an opt-in checkbox to also permanently delete its folder(s) from disk.
+- **Faster streaming and transcripts.** Isolated committed history, completed Markdown blocks, syntax highlighting and file-path link lookups from streaming and background thread updates; reduced daemon idle memory and IPC churn.
+- **Remote extension UI approvals.** Ask to allow another machine's installed extension UI in its threads, in the pane it adds, and in Settings → Machines (`superego profile allow-ui` accepts its name too).
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
-- With reduced motion on in the system's settings, panes brought into view, Jump to latest and the other scrolls Superego makes land at once instead of easing there.
-- A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
-- Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing `tailscale serve` reachability, falling back to loopback TCP (paired devices only) when the Unix socket isn't reachable, and surfacing an error in Settings → Web access if serve can't reach the daemon.
-- On Linux, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols.
-- An extension that fails to start no longer stops Superego: its row in Settings → Extensions says why, with Try again.
-- On Linux, the tray shows Superego's app icon, which reads on dark panels as well as light ones.
-- On macOS, a window narrow enough for the phone layout keeps its traffic lights clear of the Projects button, centred on the bar.
-- A sent or queued message's key hints are capitalised like the rest (E Fork & edit, C Copy, Esc).
+- Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing reachability and falling back to loopback TCP (paired devices only).
+- Fix the app freezing on launch when probing a slow login shell for PATH/env (now times out and reports in Settings → Command line); extensions that fail to start no longer block launch and show why in Settings → Extensions with Try again.
+- Links that fail to open in the browser now say so instead of failing silently; scrolls honour reduced motion; new-thread empty pages sit on a rounded sheet; narrow macOS windows keep traffic lights clear of the Projects button; message key hints are capitalised consistently.
+
+### Extensions
+
+- **Thread details (⌘I)** redesigned as a compact utility rail on the window's ground with active thread surfaces (Board, Canvas, Processes, open panes), related/referenced threads, and collapsible Files touched, Tools called and Metadata sections.
+- **Terminal panes.** Press Shift+Esc to leave the terminal for Superego's shortcuts (Return goes back in), keeping Esc for the shell. Each pane gets its own emulator, fixing stale screen bleed when switching threads, paste after switching back, and emoji teardown crashes.
+- **Lead's board** now opens automatically only when lanes, a plan or a decision appear instead of opening empty on every project click.
+- **MCP & provider sign-in** now finishes on a clear "Signed in to …" state with Done, and idle MCP servers read Ready without a stale "session ended" error.
 
 ## 0.11.0
 
