@@ -293,6 +293,11 @@ export type MountOptions = {
    * beside it, the palette (⌘K), Settings. Keys pressed on it (`ui.key`) go where the app's would.
    */
   window?: boolean
+  /**
+   * Stand-ins for the desktop's own methods on the app's endpoint (`app.saveFile`, its save dialog's answer), by name:
+   * what each returns or throws is the call's. The window's calls of them are in `calls` too.
+   */
+  desktop?: Record<string, (params: any) => unknown>
 }
 
 /**
@@ -481,6 +486,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       // The window and the app it's in are one build here.
       if (method === 'app.build') return { differs: false }
       calls.push({ machine, method, params })
+      const standIn = options.desktop?.[method]
+      if (standIn) return standIn(params)
       return null
     }
     const m = machines.find((x) => x.id === machine)

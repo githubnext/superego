@@ -269,6 +269,11 @@ export type AppHandlers = {
   /** A folder on this computer, chosen in the system's dialog; null when cancelled. */
   'app.pickFolder'(params: { defaultPath?: string }): Promise<string | null>
   /**
+   * A file saved on this computer where the user picks in the system's dialog (`name` suggested): `data`, base64, as
+   * its bytes. Its path; null when cancelled.
+   */
+  'app.saveFile'(params: { name: string; data: string }): Promise<string | null>
+  /**
    * Another window, beside the one asking, starting as a copy of it: `state` is its own state, as its storage keeps it
    * (see local-state.ts), which the new one takes as its own.
    */

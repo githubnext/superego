@@ -1,6 +1,8 @@
 // The app's own endpoint, answered for each window as the machine `APP`: its settings (and those the windows'
 // extensions declare), the desktop's methods (shared/bridge.ts's AppHandlers), and the app's actions, served under
 // their ids like a daemon's.
+import { writeFile } from 'node:fs/promises'
+import { extname } from 'node:path'
 import { dialog, Menu, shell } from 'electron'
 import { arr, bool, defineAction, grantableSite, lit, nullable, num, obj, opt, RpcError, str, union, unknown, type AppConfig, type Json, type Router } from '@superego/protocol'
 import { declaredSpec, serveSettings, type SettingsRegistry } from '@superego/settings'
@@ -64,6 +66,7 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
       const { canceled, filePaths } = window.browser.isDestroyed() ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window.browser, options)
       return canceled ? null : filePaths[0] ?? null
     },
+    'app.saveFile': (params) => saveFile(window, params),
     async 'app.newWindow'({ state }) {
       const seed = windowState(state)
       windows.create({ near: window, ...(seed ? { seed } : {}) })
@@ -99,6 +102,21 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
       return null
     },
   }
+}
+
+/**
+ * `data` (base64) saved where the user picks in the system's save dialog, over `window`: its path, null if they cancel.
+ * Asked here, not with the page's showSaveFilePicker, whose handles the window's session may not write (app-windows.ts
+ * grants pages no file system permission), and whose bytes from another machine arrive after the click has gone.
+ */
+export async function saveFile(window: AppWindow, { name, data }: { name: string; data: string }): Promise<string | null> {
+  if (typeof name !== 'string' || !name || typeof data !== 'string') throw new RpcError('invalid', 'A file to save needs a name and its data')
+  const ext = extname(name).slice(1)
+  const options = { defaultPath: name, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) }
+  const { canceled, filePath } = window.browser.isDestroyed() ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(window.browser, options)
+  if (canceled || !filePath) return null
+  await writeFile(filePath, Buffer.from(data, 'base64'))
+  return filePath
 }
 
 /** A call on the app's endpoint from `window`: one of its methods, else one of the app's actions. */

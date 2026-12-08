@@ -3,7 +3,7 @@
 // needed; Send previews what the agent reads, draws the picture of the marks (compose.ts) and sends it all as one message.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
+  call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import { ShapesIcon, Switch } from '@superego/ui'
@@ -132,7 +132,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     const ext = /\.([a-z0-9]+)$/i.exec(frame.snapshot ?? '')?.[1]?.toLowerCase() ?? 'png'
     const name = `${frame.id}-${slug(frameTitle(frame)) || 'image'}.${ext}`
     try {
-      if (await saveAs(name, ext, () => pictureOf(frame))) setToast(`Saved ${name}`)
+      if (await saveFile(name, () => pictureOf(frame))) setToast(`Saved ${name}`)
     } catch (error) { fail(new Error(`Couldn't save ${frame.id}'s image: ${(error as Error).message}`)) }
   }, [pictureOf, fail])
 
@@ -205,38 +205,6 @@ async function asPng(blob: Blob): Promise<Blob> {
 
 /** A frame's title as a file name's part: `Dense rows` → `dense-rows`. */
 const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '')
-
-type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) =>
-  Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }>
-
-/**
- * A picture saved to a file the user picks (asked first, while the click still counts, then read): false if they
- * cancel. Without a save picker, downloaded as `name`.
- */
-async function saveAs(name: string, ext: string, read: () => Promise<Blob>): Promise<boolean> {
-  const picker = (window as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
-  if (!picker) {
-    const url = URL.createObjectURL(await read())
-    const a = Object.assign(document.createElement('a'), { href: url, download: name })
-    document.body.append(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    return true
-  }
-  let file
-  try {
-    const type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`
-    file = await picker.call(window, { suggestedName: name, types: [{ description: 'Image', accept: { [type]: [`.${ext}`] } }] })
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') return false
-    throw error
-  }
-  const out = await file.createWritable()
-  await out.write(await read())
-  await out.close()
-  return true
-}
 
 /** The prompt's choices as Superego's menus: a quiet pill, a menu above it with a check on the current. */
 function MenuChoice<T extends string | number>({ label, value, options, onChange }: ChoiceProps<T>) {

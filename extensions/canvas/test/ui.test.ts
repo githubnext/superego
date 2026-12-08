@@ -3,7 +3,7 @@
 // Send taking a note to go with them and sending it all, and a prompt from the bar making an image from the selection.
 import { afterEach, expect, it, vi } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
-import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { CANVAS, KEY_SETTING, type Canvas } from '../src/shared.ts'
 import ui from '../src/ui.tsx'
@@ -196,3 +196,49 @@ it('right-clicking a frame copies its reference and image, captures it again, se
   await menu('r1b', 'Remove')
   await canvas.until((c) => c.rounds[0]!.frames.map((f) => f.id).join() === 'r1a')
 })
+
+// The desktop's save dialog (`app.saveFile`) is the app's, in its main process: the page's showSaveFilePicker hands back
+// a file the window may not write, and another machine's picture arrives after the click has gone.
+for (const machine of ['local', 'workbox']) {
+  it(`saves a frame's image through the app's save dialog, for a thread on ${machine === 'local' ? 'this computer' : 'another machine'}`, async () => {
+    daemon = await testDaemon({
+      extensions: [canvasExtension()],
+      pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
+      model: [callTool('canvas_add', { title: 'saves', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'Dense rows' }] }), say('One.')],
+    })
+    const thread = await daemon.thread('Saves')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+    // The dialog's answers, in turn: a place, cancelled, a disk that won't take it.
+    const answers: (() => string | null)[] = [() => '/Users/me/r1a-dense-rows.png', () => null, () => { throw new Error('the disk is full') }]
+    const saved: { name: string; data: string }[] = []
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    window = await mountUi({
+      window: true, extensions: [ui], machines: [daemonMachine(daemon, machine)], select: { machine, thread: thread.id },
+      desktop: { 'app.saveFile': (params: { name: string; data: string }) => { saved.push(params); return answers.shift()!() } },
+    })
+    const page = window.window!
+    await window.until(() => document.querySelectorAll('.sc-frame img').length === 1, 'the canvas')
+    const save = async () => {
+      const el = document.querySelector('[data-sc-item="f:r1a"]')!
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 }))
+      await window!.until(() => Boolean(document.querySelector('.sc-context-menu')), 'the menu')
+      ;[...document.querySelectorAll<HTMLElement>('.sc-context-menu .superego-menu__item')].find((e) => e.textContent?.startsWith('Save image'))!.click()
+    }
+
+    await save()
+    await window.until(() => page.text().includes('Saved r1a-dense-rows.png'), 'saved')
+    expect(saved).toEqual([{ name: 'r1a-dense-rows.png', data: PNG }])
+    // Its bytes read from the thread's machine (the pane's pictures too), then saved on this computer's app.
+    expect(new Set(window.calls.filter((c) => c.method === 'canvas.snapshot').map((c) => c.machine))).toEqual(new Set([machine]))
+    expect(window.calls.find((c) => c.method === 'app.saveFile')!.machine).toBe('app')
+
+    await save()
+    await window.until(() => saved.length === 2, 'asked again')
+    expect(page.text()).not.toContain("Couldn't save")
+
+    await save()
+    await window.until(() => page.text().includes("Couldn't save r1a's image: the disk is full"), 'the failure')
+    expect(errors).toHaveBeenCalled()
+  })
+}

@@ -22,6 +22,7 @@ export { MachineDrift } from './machine-drift.tsx'
 export { SpelledBadges } from './marks.tsx'
 export { Output } from './tool-rows.tsx'
 export { copyText } from './copy-text.ts'
+export { saveFile } from './save-file.ts'
 export { useAppDark } from './appearance.ts'
 // Changed files and their diffs, fetched as they're scrolled to and drawn by @pierre/diffs (loaded only when shown).
 export { coreFirst, DiffFiles, folded, foldedApart, LARGE_DIFF, splitDiff, type DiffChange, type DiffEntry, type DiffPatch, type FileChange, type FileState, type FoldReason, type PatchFetcher } from './diffs/files.ts'
