@@ -5,7 +5,7 @@
 // is the model's. The picks are the caller's to keep. `StartChips`: the three as the composer's quiet controls, under a
 // draft's composer.
 import { useEffect, useRef, useState } from 'react'
-import { PROJECTS, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo } from '@superego/protocol'
+import { nearestThinking, PROJECTS, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo } from '@superego/protocol'
 import { CaretDownIcon, Menu } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useValue } from './client.ts'
@@ -120,8 +120,8 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
   /** The model it starts on unless another's picked, where that's one of those offered. */
   const defaultName = defaultModel && (pickedKind ? defaultKind?.kind === pickedKind : !defaultKind) ? defaultModel.label : undefined
   const defaultLabel = defaultName ? `Default · ${defaultName}` : 'Default'
-  /** The thinking it starts with unless another's picked, where it's the machine's default. */
-  const defaultThinking = models?.default.thinking && !agentModel ? models.default.thinking : undefined
+  /** The thinking it starts with unless another's picked: the machine's, at the nearest level the model has. */
+  const defaultThinking = models?.default.thinking ? nearestThinking(models.default.thinking, levels) : undefined
   const thinkingLabel = !models ? (catalog ? 'Unavailable' : 'Loading…') : !levels.length ? 'Not offered' : defaultThinking ? `Default · ${defaultThinking}` : 'Default'
 
   return {

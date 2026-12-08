@@ -244,6 +244,22 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
     expect(api.requests.slice(before).at(-1)!.model).toMatch(/sonnet/)
   }, 60_000)
 
+  it("runs a thread on Claude Agent's model at this machine's Thinking, at the nearest effort the model has", async () => {
+    const d = await start({ profile: { 'profile.ts': 'export default {}\n' } })
+    await (await d.watch(CLAUDE)).until((check) => check !== null, 'Claude Code looked at')
+    // Its models listed, as Settings lists them.
+    await d.call('agent.models', {})
+    // Set with Opus, which has xhigh; Sonnet doesn't, so it runs at max.
+    await d.call('settings.set', { key: 'agent.model', value: 'claude-agent/opus' })
+    await d.call('settings.set', { key: 'agent.thinking', value: 'xhigh' })
+    await d.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+    const before = api.requests.length
+    const thread = await d.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'Say hi' })
+    expect(thread).toMatchObject({ model: 'Claude Sonnet', thinking: 'max' })
+    expect((await d.idle(thread)).status.state).toBe('done')
+    expect(api.requests.slice(before).at(-1)).toMatchObject({ model: expect.stringMatching(/sonnet/), effort: 'max' })
+  }, 60_000)
+
   it('runs as many turns at once as Settings say, the rest waiting their turn and saying so', async () => {
     const d = await start()
     await d.call('settings.set', { key: SETTINGS.parallel, value: 1 })

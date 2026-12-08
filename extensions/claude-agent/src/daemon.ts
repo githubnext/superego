@@ -324,7 +324,8 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // ── A profile's choices ───────────────────────────────────────────────────────────────────────────────────────
       superego.profileKey(PROFILE_KEY, { title: 'Claude Agent', check: optionsProblem })
       // Read from each thread's profile as it sends (a profile edited applies from the next turn), with the thread's own
-      // model and effort (Claude Agent's, `claude-agent/<model>`) over the profile's, for its turn.
+      // model (Claude Agent's, `claude-agent/<model>`) and its effort (its own, else this machine's Thinking, at the
+      // nearest level the model has) over the profile's, for its turn.
       const chosen = new Map<string, ClaudeAgentOptions>()
       superego.agentParts((thread) => {
         const options = { ...thread.profile?.spec[PROFILE_KEY] as ClaudeAgentOptions | undefined }
@@ -367,7 +368,8 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         profile: { name: PROFILE_NAME, make: makeProfile },
         // Claude Code compacts as asked with its own command; its turn says it did (turn.ts).
         compact: (instructions) => instructions ? `/compact ${instructions}` : '/compact',
-        // Where its model shows: the model and effort it runs with, as picked, else its profile's, else Claude Code's own.
+        // Where its model shows: the model and effort it runs with, as picked (else the machine's Thinking), else its
+        // profile's, else Claude Code's own.
         describe(thread) {
           const own = thread.model?.startsWith(`${about.name}/`) ? thread.model.slice(about.name.length + 1) : undefined
           const profile = thread.profile?.[PROFILE_KEY] as ClaudeAgentOptions | undefined

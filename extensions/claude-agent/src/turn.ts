@@ -273,7 +273,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     ...(resume ? { resume } : {}),
     includePartialMessages: true,
     permissionMode: mode,
-    // The thread's model and effort (picked in the model menu), else its profile's, else Claude Code's own.
+    // The thread's model and effort (picked in the model menu; on its model, else the machine's Thinking), else its
+    // profile's, else Claude Code's own.
     ...(choices.model ? { model: choices.model } : {}),
     ...(choices.effort ? { effort: choices.effort } : {}),
     // Bypassing every check only when the profile or Settings says so; never from Claude Code's own settings.

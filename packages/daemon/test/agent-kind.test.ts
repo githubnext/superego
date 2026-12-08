@@ -282,3 +282,69 @@ it("checks another kind's default each time: refused while that kind can't run, 
     socket.destroy(); server.close(); await daemon.close(); await rm(dir, { recursive: true, force: true })
   }
 })
+
+it("runs another kind's model at this machine's Thinking, moved to the nearest level it has, unless the thread picked its own", async () => {
+  // As Claude Agent offers itself: models with effort levels of their own (one with none), told the thread's thinking.
+  let dir = ''
+  const told: (string | undefined)[] = []
+  const offered = defineDaemonExtension({
+    name: 'echo-agent', version: '1.0.0', api: '^5.3',
+    setup(s) {
+      s.agentKind({
+        name: 'echo-agent', runner: Echo,
+        menu: () => ({ title: 'Echo', models: [{ value: 'big', label: 'Big', thinking: ['low', 'medium', 'high', 'max'] }, { value: 'small', label: 'Small', thinking: [] }, { value: 'wide', label: 'Wide', thinking: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] }] }),
+        profile: {
+          name: 'echo',
+          async make() { mkdirSync(join(dir, 'profiles', 'echo'), { recursive: true }); writeFileSync(join(dir, 'profiles', 'echo', 'profile.ts'), "export default { agent: 'echo-agent' }\n") },
+        },
+        describe: (thread) => ({ model: thread.model ?? 'Echo', ...(thread.thinking ? { thinking: thread.thinking } : {}) }),
+      })
+      s.agentParts((thread) => { if (thread.model?.startsWith('echo-agent/')) told.push(thread.thinking); return [] })
+    },
+  })
+  dir = await mkdtemp(join(tmpdir(), 'superego-agent-kind-'))
+  delete process.env.SUPEREGO_MODEL
+  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
+  const daemon = await openDaemon({ app: defineApp({ name: 'superego', id: 'superego' }), dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), extensions: [offered], localServers: [] })
+  const server = await listen(daemon, join(dir, 'superego.sock'))
+  const { peer, socket } = await connectSocket(join(dir, 'superego.sock'))
+  const thinkingRow = async () => (await peer.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.sections.find((s) => s.id === 'model')!.settings.find((s) => s.key === 'agent.thinking')!
+  const run = async (params: Record<string, unknown>) => {
+    const thread = await peer.call<ThreadInfo>('thread.start', { prompt: 'Hi', ...params })
+    let info = thread
+    await until(async () => { info = (await peer.call<{ thread: ThreadInfo }>('thread.read', { thread: thread.id })).thread; return info.status.state === 'done' })
+    return { info, told: told.at(-1) }
+  }
+  try {
+    await peer.call<Hello>('hello', { client: 'test', version: PROTOCOL_VERSION })
+    await peer.call('settings.set', { key: 'agent.model', value: 'echo-agent/big' })
+    // The Thinking row offers its levels, not another provider's.
+    expect(await thinkingRow()).toMatchObject({ options: ['low', 'medium', 'high', 'max'].map((l) => ({ value: l, label: l })) })
+    expect((await thinkingRow()).hidden).toBeUndefined()
+
+    // A new thread runs at the machine's Thinking (medium, the default), told it, and shows it.
+    expect(await run({})).toMatchObject({ told: 'medium', info: { thinking: 'medium' } })
+    // A level it lacks (picked with another model) moves to the nearest it has, as the row says.
+    const pick = async (level: string) => {
+      await peer.call('settings.set', { key: 'agent.model', value: 'echo-agent/wide' })
+      await peer.call('settings.set', { key: 'agent.thinking', value: level })
+      await peer.call('settings.set', { key: 'agent.model', value: 'echo-agent/big' })
+    }
+    await pick('xhigh')
+    expect(await thinkingRow()).toMatchObject({ options: [{ value: 'xhigh', label: 'xhigh (max on this model)' }, ...['low', 'medium', 'high', 'max'].map((l) => ({ value: l, label: l }))] })
+    expect(await run({})).toMatchObject({ told: 'max', info: { thinking: 'max' } })
+    await pick('off')
+    expect(await run({})).toMatchObject({ told: 'low', info: { thinking: 'low' } })
+    // The thread's own pick wins.
+    expect(await run({ model: 'echo-agent/big', thinking: 'high' })).toMatchObject({ told: 'high', info: { thinking: 'high' } })
+
+    // A model with no levels: no Thinking row, and none told.
+    await peer.call('settings.set', { key: 'agent.model', value: 'echo-agent/small' })
+    expect((await thinkingRow()).hidden).toBe(true)
+    const small = await run({})
+    expect(small.told).toBeUndefined()
+    expect(small.info.thinking).toBeUndefined()
+  } finally {
+    socket.destroy(); server.close(); await daemon.close(); await rm(dir, { recursive: true, force: true })
+  }
+})

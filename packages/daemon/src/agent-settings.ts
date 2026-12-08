@@ -11,7 +11,7 @@ import { createModels, getSupportedThinkingLevels, clampThinkingLevel, type Mode
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth'
 import type { ModelRef } from '@earendil-works/pi-durable'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
-import { RpcError, type AgentKindMenu, type AppConfig, type AuthEvent, type CustomProviderInput, type ModelCatalog, type ModelTest, type AuthPrompt, type KeyReader, type ProviderAuthInfo, type SettingOption, type SetupProbe } from '@superego/protocol'
+import { nearestThinking, RpcError, type AgentKindMenu, type AppConfig, type AuthEvent, type CustomProviderInput, type ModelCatalog, type ModelTest, type AuthPrompt, type KeyReader, type ProviderAuthInfo, type SettingOption, type SetupProbe } from '@superego/protocol'
 import type { SettingsRegistry } from '@superego/settings'
 import type { LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
@@ -217,6 +217,12 @@ export type AgentSettings = {
   resolve(override?: { model?: string; thinking?: string }): { model?: ModelRef; thinkingLevel?: ModelThinkingLevel }
   /** The models a thread can choose from here, with their thinking levels, and what a thread gets by default. */
   catalog(): ModelCatalog
+  /**
+   * The thinking another kind of agent's model (`<kind>/<model>`) runs with: the thread's own (`own`), else this
+   * machine's Thinking, moved to the nearest level the model has. `null` for a model with none; undefined for one that
+   * isn't another kind's (as its menu last listed them).
+   */
+  kindThinking(model: string, own?: string): string | null | undefined
   /** The Quick model set (`agent.quick`), for quick side calls (complete.ts); none set: undefined. */
   quick(): ModelRef | undefined
   /** The models a provider offers with its sign-in now: none while it isn't signed in. */
@@ -431,7 +437,15 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     return provider && FAST.has(provider) ? provider : undefined
   }
   const chosenModel = () => { const ref = chosen(); return ref && models.getModel(ref.provider, ref.modelId) }
-  const levels = () => { const model = chosenModel(); return model?.reasoning ? getSupportedThinkingLevels(model) : [] }
+  /** Another kind of agent's model's thinking levels, as its menu last listed them; undefined for a model it doesn't list. */
+  const kindLevels = (model: string) => kinds.menus().flatMap((menu) => menu.models).find((m) => m.value === model)?.thinking
+  /** The chosen model's thinking levels: another kind's (Claude Agent's) as its menu lists them. */
+  const levels = (): readonly string[] => {
+    const kind = kindSet()
+    if (kind) return kindLevels(kind) ?? []
+    const model = chosenModel()
+    return model?.reasoning ? getSupportedThinkingLevels(model) : []
+  }
 
   /**
    * The favourites as set; until they are, what's in use: the default model, and each signed-in provider's preferred
@@ -505,12 +519,11 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         key: KEYS.thinking, title: 'Thinking', default: 'medium',
         description: 'How much the model reasons before answering. A level the model lacks moves to the nearest it has.',
         type: () => {
-          const options: SettingOption[] = levels().map((level) => ({ value: level, label: level }))
+          const has = levels()
+          const options: SettingOption[] = has.map((level) => ({ value: level, label: level }))
           // A level this model lacks still shows, as what it runs with here.
-          const current = settings.get<string>(KEYS.thinking), model = chosenModel()
-          if (model && options.length && !options.some((o) => o.value === current)) {
-            options.unshift({ value: current, label: `${current} (${clampThinkingLevel(model, current as ModelThinkingLevel)} on this model)` })
-          }
+          const current = settings.get<string>(KEYS.thinking)
+          if (has.length && !has.includes(current)) options.unshift({ value: current, label: `${current} (${nearestThinking(current, has)} on this model)` })
           return { type: 'choice', options }
         },
         hidden: () => levels().length === 0,
@@ -699,6 +712,11 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         models: list, favourites: favourites(),
         default: { ...(own ? { model: own } : {}), thinking: settings.get<string | null>(KEYS.thinking) },
       }
+    },
+    kindThinking(model, own) {
+      const has = kindLevels(model)
+      if (!has) return undefined
+      return nearestThinking(own ?? settings.get<string>(KEYS.thinking), has) ?? null
     },
     quick: () => parse(settings.get<string | null>(KEYS.quick)),
     offered: usable,

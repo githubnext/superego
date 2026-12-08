@@ -293,3 +293,27 @@ it('offers every machine a thread can start on for a draft outside any project',
   await ui.until(() => chip('Machine') === 'box', 'on box')
   expect($('.thread-draft__where')).toBeNull()
 })
+
+it("shows the machine's Thinking on Claude Agent's model at the nearest effort that model has", async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'mock/deep', label: 'Deep', group: 'Mock', thinking: ['off', 'low', 'medium', 'high', 'xhigh'] }],
+    agents: [{ kind: 'claude-agent', title: 'Claude Agent', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'medium', 'high', 'max'] }] }],
+    default: { model: 'claude-agent/sonnet', thinking: 'xhigh' },
+  }
+  const machine = fakeMachine({
+    id: 'local', features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [],
+      'profile.default': ({ cwd }: { cwd?: string }) => ({ root: cwd ?? '', from: 'none', fallback: { from: 'none' } }),
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine] })
+  // On the default, Claude Agent's Sonnet: xhigh, which it lacks, runs at max.
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/site' })
+  await ui.until(() => chip('Thinking') === 'max thinking', "Sonnet's nearest")
+  // A model of Superego's that has it: as set.
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/other', model: 'mock/deep' })
+  await ui.until(() => chip('Thinking') === 'xhigh thinking', "Deep's own")
+})

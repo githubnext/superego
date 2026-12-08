@@ -361,8 +361,12 @@ export type AgentPartsThread = {
   profile?: { ref: ProfileRef; spec: LoadedSpec }
   /** Its agent sets this machine up: an `agentFor` chose it with `setup` (the Superego agent's). */
   setup: boolean
-  /** Its own model and thinking, as it was started with them (`NewThread.model`: another kind's `<kind>/<model>` too). */
+  /** Its own model, as it was started with it (`NewThread.model`: another kind's `<kind>/<model>` too). */
   model?: string
+  /**
+   * Its own thinking, as it was started with it. On another kind's model, what it runs with: its own, else this
+   * machine's (Settings → Thinking), moved to the nearest level the model has; none for a model with none.
+   */
   thinking?: string
 }
 
@@ -405,8 +409,9 @@ export type AgentKindOffer = Omit<AgentKindMenu, 'kind' | 'profile'> | { unavail
 /** A thread of an agent kind, as its `describe` sees it. */
 export type AgentKindThread = {
   id: string
-  /** Its own model and thinking, as picked (`<kind>/<model>`). */
+  /** Its own model, as picked (`<kind>/<model>`). */
   model?: string
+  /** On its own model, the thinking it runs with: its own, else this machine's, moved to the nearest the model has. */
   thinking?: string
   /** Its profile's spec, once loaded. */
   profile?: Record<string, unknown>

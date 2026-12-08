@@ -326,6 +326,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
+   * The thinking a thread's agent is told of: on another kind's model (Claude Agent's), its own else this machine's,
+   * moved to the nearest level that model has (none: it has none); else its own choice, if it made one.
+   */
+  function thinkingOf(meta: ThreadMeta) {
+    const kind = meta.agent && meta.model ? host.agent.kindThinking(meta.model, meta.thinking) : undefined
+    return kind === undefined ? meta.thinking : kind ?? undefined
+  }
+
+  /**
    * What a thread of another kind of agent runs on, as its kind says (`describe`): its model, provider and thinking, the
    * kind, and how full its context is. Nothing for Superego's own threads, or a kind that isn't here for it.
    */
@@ -336,7 +345,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     let said: AgentKindDescription | undefined
     try {
       said = found.describe?.({
-        id, ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}),
+        id, ...(meta.model ? { model: meta.model } : {}), ...(thinkingOf(meta) ? { thinking: thinkingOf(meta) } : {}),
         ...(later.profiles().loaded(meta) ? { profile: later.profiles().loaded(meta)!.spec as Record<string, unknown> } : {}),
         ...(stateOf(meta, found.owner) !== undefined ? { state: stateOf(meta, found.owner) as Json } : {}),
       })
@@ -431,9 +440,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   async function partsAdded(id: string, meta: ThreadMeta, without: Set<string>, profile: LoadedProfile | undefined, choice: AgentChoice | undefined): Promise<Extension[]> {
     const applying = adders.filter((adder) => appliesTo(adder, without, meta))
     if (!applying.length) return []
+    // Another kind's thread: its model's levels as its menu lists them, listed first if no one has yet (just started).
+    if (meta.agent && !menusSeen.length) await offers()
+    const thinking = thinkingOf(meta)
     const thread: AgentPartsThread = {
       id, hidden: Boolean(meta.hidden), ...(meta.owner ? { owner: meta.owner } : {}), setup: choice?.setup === true,
-      ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}),
+      ...(meta.model ? { model: meta.model } : {}), ...(thinking ? { thinking } : {}),
       ...(meta.profile && profile ? { profile: { ref: meta.profile, spec: clone(profile.spec) } } : {}),
     }
     const answers = await Promise.all(applying.map(async (adder) => {

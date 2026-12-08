@@ -22,7 +22,7 @@ import type { AddressInfo } from 'node:net'
 type Block = { type: string; text?: string; content?: unknown; name?: string; tool_use_id?: string }
 type Message = { role: string; content: string | Block[] }
 /** A request the model was asked: its messages, the tools it was offered, its system prompt and the model asked for. */
-export type MockRequest = { messages: Message[]; tools: string[]; stream: boolean; system: string; model?: string }
+export type MockRequest = { messages: Message[]; tools: string[]; stream: boolean; system: string; model?: string; effort?: string }
 
 const textOf = (message: Message | undefined) => !message ? '' : typeof message.content === 'string' ? message.content
   // What Claude Code adds to a prompt (its reminders) isn't what was said.
@@ -102,11 +102,11 @@ export async function mockAnthropic(): Promise<MockAnthropic> {
         .end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'Rate limited' } }))
       return
     }
-    const request = JSON.parse(body) as { messages?: Message[]; tools?: { name: string }[]; stream?: boolean; model?: string; system?: string | { text?: string }[] }
+    const request = JSON.parse(body) as { messages?: Message[]; tools?: { name: string }[]; stream?: boolean; model?: string; system?: string | { text?: string }[]; output_config?: { effort?: string } }
     const messages = request.messages ?? []
     const tools = (request.tools ?? []).map((t) => t.name)
     const system = typeof request.system === 'string' ? request.system : (request.system ?? []).map((b) => b.text ?? '').join('\n')
-    requests.push({ messages, tools, stream: Boolean(request.stream), system, ...(request.model ? { model: request.model } : {}) })
+    requests.push({ messages, tools, stream: Boolean(request.stream), system, ...(request.model ? { model: request.model } : {}), ...(request.output_config?.effort ? { effort: request.output_config.effort } : {}) })
     if (system.includes(CLASSIFIER)) {
       const verdict = { id: `msg_mock_${++n}`, type: 'message', role: 'assistant', model: request.model, content: [{ type: 'text', text: '<severity>0</severity>' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }
       res.writeHead(200, { 'content-type': 'application/json', ...mock.headers }).end(JSON.stringify(verdict))
