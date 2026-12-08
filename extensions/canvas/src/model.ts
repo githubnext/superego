@@ -395,6 +395,17 @@ export function placeItems(canvas: Canvas, want: Map<string, Pos>): Canvas {
   }
 }
 
+/** Where each item on the canvas was put by hand (by key): undefined for one the round's row places. */
+export function placedAt(canvas: Canvas): Map<string, Pos | undefined> {
+  const at = new Map<string, Pos | undefined>()
+  for (const r of canvas.rounds) {
+    at.set(keyOf.ask(r.id), r.askPos)
+    for (const c of r.cards) at.set(keyOf.card(c.id), c.pos)
+    for (const f of r.frames) at.set(keyOf.frame(f.id), f.pos)
+  }
+  return at
+}
+
 /** Fix every item where it is now, so a later change to the rows can't move it. */
 export function pinAll(canvas: Canvas, a: Arranged): Canvas {
   return placeItems(canvas, new Map(a.items.map((i) => [i.key, { x: Math.round(i.rect.x), y: Math.round(i.rect.y), w: Math.round(i.rect.w) }])))

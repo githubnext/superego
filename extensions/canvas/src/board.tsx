@@ -7,7 +7,7 @@ import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, type Arranged, type Heights, type Item, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type Rect,
 } from './model.ts'
 
 export type View = { x: number; y: number; z: number }
@@ -25,8 +25,11 @@ export type BoardProps = {
   srcOf(frame: Frame): string | undefined
   /** Why a frame's picture couldn't be had, when it couldn't. */
   problemOf?(frame: Frame): string | undefined
-  /** Items put by hand (by item key). */
-  onPlace(positions: Map<string, Pos>): void
+  /**
+   * Items put by hand (by item key): false if they couldn't be. Drawn there at once, while the canvas has them where they
+   * were, until it has them there too (or it's false).
+   */
+  onPlace(positions: Map<string, Pos>): Promise<boolean> | void
   /** Mark a frame, or pin one of the agent's notes (`on`: its id; `quote`: the words of it picked in the drawer). */
   onMark(on: string, shape: Shape, text?: string, quote?: string): Promise<string | undefined> | void
   onEditMark(mark: string, change: { text?: string; shape?: Shape }): void
@@ -171,8 +174,42 @@ function useHeights(): [Heights, (key: string) => (el: HTMLElement | null) => vo
   return [heights, measure]
 }
 
+/**
+ * The canvas with what's been put by hand drawn where it was put, and `place` to put things. The canvas given has them
+ * where they were until the daemon's change comes back: drawn from it alone, a frame let go jumps back for a frame or
+ * more, then on. One is kept here until the canvas has it there, or the place has settled and the canvas changed since
+ * (someone else moved it after); one that couldn't be placed goes back at once.
+ */
+function usePlacing(given: Canvas, onPlace: BoardProps['onPlace']) {
+  const [placing, setPlacing] = useState<ReadonlyMap<string, { pos: Pos; settled: boolean }>>(new Map())
+  const canvas = useMemo(() => placing.size ? placeItems(given, new Map([...placing].map(([k, p]) => [k, p.pos]))) : given, [given, placing])
+  useEffect(() => {
+    setPlacing((all) => {
+      if (!all.size) return all
+      const at = placedAt(given)
+      const same = (a: Pos | undefined, b: Pos) => a?.x === b.x && a.y === b.y && a.w === b.w
+      const left = new Map([...all].filter(([k, p]) => at.has(k) && !p.settled && !same(at.get(k), p.pos)))
+      return left.size === all.size ? all : left
+    })
+  }, [given])
+  const place = useCallback((want: Map<string, Pos>) => {
+    setPlacing((all) => new Map([...all, ...[...want].map(([k, pos]) => [k, { pos, settled: false }] as const)]))
+    // Settled: those this place still holds are the canvas's again at its next change; refused, at once.
+    const done = (ok: boolean) => setPlacing((all) => {
+      const mine = [...want].filter(([k, pos]) => all.get(k)?.pos === pos).map(([k]) => k)
+      if (!mine.length) return all
+      const next = new Map(all)
+      for (const k of mine) { if (ok) next.set(k, { ...next.get(k)!, settled: true }); else next.delete(k) }
+      return next
+    })
+    void Promise.resolve(onPlace(want)).then((ok) => done(ok !== false), () => done(false))
+  }, [onPlace])
+  return { canvas, place }
+}
+
 export function Board(props: BoardProps) {
-  const { canvas, srcOf } = props
+  const { srcOf } = props
+  const { canvas, place } = usePlacing(props.canvas, props.onPlace)
   const [heights, measure] = useHeights()
   const a = useMemo(() => arrange(canvas, heights), [canvas, heights])
 
@@ -526,7 +563,7 @@ export function Board(props: BoardProps) {
         const r = a.byKey.get(key)?.rect
         if (r) want.set(key, { x: Math.round(r.x + g.dx), y: Math.round(r.y + g.dy), w: Math.round(r.w) })
       }
-      props.onPlace(want)
+      place(want)
     }
     // A note pressed and let go where it was: read it.
     if (g.kind === 'move' && !g.moved && g.tap.startsWith('c:')) openNote(g.tap.slice(2))
@@ -539,7 +576,7 @@ export function Board(props: BoardProps) {
       if (twice) setFocus(g.tap.slice(2))
     }
     if (g.kind === 'resize') {
-      props.onPlace(new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]]))
+      place(new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]]))
     }
     if (g.kind === 'ellipse') {
       const r = norm(g)
@@ -646,7 +683,7 @@ export function Board(props: BoardProps) {
         const r = a.byKey.get(k)?.rect
         if (r) want.set(k, { x: Math.round(r.x + n[0] * step), y: Math.round(r.y + n[1] * step), w: Math.round(r.w) })
       }
-      props.onPlace(want)
+      place(want)
       e.preventDefault()
     }
   }

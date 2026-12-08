@@ -7,6 +7,7 @@
 - Turn off Auto-save files (Settings → Workspace) to save file panes with Save or ⌘S; unsaved panes show a dot, and closing or quitting asks first.
 - The @ mention list tells threads apart: each shows its project's icon and name, whether it's a lane, its machine and how long ago; a project's conversation shows as the project with its own title, and threads are found by project, machine or title, the best match and what needs you first.
 - Fix saving an image from the Canvas in the app: it now uses the system's save dialog, for threads on other machines too.
+- Fix things moved or resized on the Canvas flashing back to where they were for a frame when let go.
 
 ## 0.12.0
 

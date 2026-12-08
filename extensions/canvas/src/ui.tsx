@@ -151,7 +151,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         canvas={canvas}
         srcOf={(f) => f.snapshot ? pictures.urls[f.snapshot] : undefined}
         problemOf={(f) => f.snapshot ? pictures.failed[f.snapshot] : undefined}
-        onPlace={(want) => void act('canvas.place', { items: [...want].map(([key, p]) => ({ key, ...p })) })}
+        onPlace={(want) => act('canvas.place', { items: [...want].map(([key, p]) => ({ key, ...p })) }).then((done) => done !== undefined)}
         onMark={async (on, shape, text, quote) => (await act<{ id: string }>('canvas.mark', { on, shape, ...(text ? { text } : {}), ...(quote ? { quote } : {}) }))?.id}
         onEditMark={(mark, change) => void act('canvas.editMark', { mark, ...change })}
         onUnmark={(mark) => void act('canvas.unmark', { mark })}
