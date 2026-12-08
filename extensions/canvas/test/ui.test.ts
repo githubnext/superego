@@ -200,10 +200,12 @@ it('right-clicking a frame copies its reference and image, captures it again, se
 // The desktop's save dialog (`app.saveFile`) is the app's, in its main process: the page's showSaveFilePicker hands back
 // a file the window may not write, and another machine's picture arrives after the click has gone.
 for (const machine of ['local', 'workbox']) {
-  it(`saves a frame's image through the app's save dialog, for a thread on ${machine === 'local' ? 'this computer' : 'another machine'}`, async () => {
+  it(`saves a frame's image through the app's save dialog, whole, for a thread on ${machine === 'local' ? 'this computer' : 'another machine'}`, async () => {
+    // A large picture: drawn from a small size of it, saved whole.
+    const BIG = Buffer.from(png(3000, 2000)).toString('base64')
     daemon = await testDaemon({
       extensions: [canvasExtension()],
-      pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
+      pages: { capture: (_thread, { url, width, height }) => ({ data: BIG, mimeType: 'image/png', width, height, url }) },
       model: [callTool('canvas_add', { title: 'saves', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'Dense rows' }] }), say('One.')],
     })
     const thread = await daemon.thread('Saves')
@@ -228,9 +230,13 @@ for (const machine of ['local', 'workbox']) {
 
     await save()
     await window.until(() => page.text().includes('Saved r1a-dense-rows.png'), 'saved')
-    expect(saved).toEqual([{ name: 'r1a-dense-rows.png', data: PNG }])
-    // Its bytes read from the thread's machine (the pane's pictures too), then saved on this computer's app.
-    expect(new Set(window.calls.filter((c) => c.method === 'canvas.snapshot').map((c) => c.machine))).toEqual(new Set([machine]))
+    expect(saved).toEqual([{ name: 'r1a-dense-rows.png', data: BIG }])
+    // Its bytes read from the thread's machine (the pane's pictures too, at a size), then saved on this computer's app.
+    const reads = window.calls.filter((c) => c.method === 'canvas.snapshot')
+    expect(new Set(reads.map((c) => c.machine))).toEqual(new Set([machine]))
+    expect(reads.map((c) => c.params.size)).toContain(256)
+    expect(reads.at(-1)!.params.size).toBeUndefined()
+    expect(document.querySelector<HTMLImageElement>('.sc-frame img')!.src).toMatch(/^blob:/)
     expect(window.calls.find((c) => c.method === 'app.saveFile')!.machine).toBe('app')
 
     await save()

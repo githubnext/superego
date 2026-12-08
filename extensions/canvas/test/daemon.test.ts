@@ -2,7 +2,7 @@
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
@@ -766,8 +766,8 @@ describe('images the user drops or pastes', () => {
     expect(round.frames[0]!.pos).toEqual({ x: 68, y: 180, w: 64 })
     expect(round.frames[0]!.snapshot).toMatch(/^r1a-\d+\.png$/)
     const served = async (frame: string) => daemon!.call<{ data: string; mimeType: string }>('canvas.snapshot', { thread: thread.id, frame })
-    expect(await served('r1a')).toEqual({ data: b64(png(64, 40)), mimeType: 'image/png' })
-    expect(await served('r1b')).toEqual({ data: b64(jpeg(300, 200)), mimeType: 'image/jpeg' })
+    expect(await served('r1a')).toEqual({ data: b64(png(64, 40)), mimeType: 'image/png', whole: true })
+    expect(await served('r1b')).toEqual({ data: b64(jpeg(300, 200)), mimeType: 'image/jpeg', whole: true })
     expect((await served('r1c')).mimeType).toBe('image/webp')
 
     // Pasted, with no name: a GIF, in the middle of the view; then more after the first drop's.
@@ -803,6 +803,31 @@ describe('images the user drops or pastes', () => {
     // Taken off, its file goes too.
     await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1b'] })
     await expect(served('r1b')).rejects.toThrow(/No picture of r1b/)
+  })
+
+  it('serves a large one at about the size the pane draws it, made where it is kept, and whole to save, copy or send', async () => {
+    daemon = await testDaemon({ extensions: [canvasExtension()] })
+    const thread = await daemon.thread('A big one')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    const big = png(3000, 2000)
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(big), name: 'big.png' }] })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+    type Shot = { data: string; mimeType: string; width?: number; height?: number; whole: boolean }
+    const served = (size?: number) => daemon!.call<Shot>('canvas.snapshot', { thread: thread.id, frame: 'r1a', ...(size ? { size } : {}) })
+
+    // Drawn 200 pixels wide, it's read 256 wide; 1500, 2048; past that, and saved, copied or sent (no size), whole.
+    const small = await served(200)
+    expect({ ...small, data: undefined }).toEqual({ data: undefined, mimeType: 'image/png', width: 256, height: 171, whole: false })
+    expect(Buffer.from(small.data, 'base64').length).toBeLessThan(big.length)
+    expect(await served(1500)).toMatchObject({ width: 2048, height: 1365, whole: false })
+    expect(await served(3000)).toEqual({ data: b64(big), mimeType: 'image/png', width: 3000, height: 2000, whole: true })
+    expect(await served()).toEqual({ data: b64(big), mimeType: 'image/png', whole: true })
+
+    // Kept in the extension's folder by its content and size; taken off, they go with it.
+    const dir = join(daemon.dataDir, 'extensions', 'canvas', 'sizes')
+    expect((await readdir(dir)).map((n) => n.replace(/^[0-9a-f]+-/, '')).sort()).toEqual(['2048.png', '256.png'])
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1a'] })
+    expect(await readdir(dir)).toEqual([])
   })
 
   it("says which won't do, and adds none of them then", async () => {

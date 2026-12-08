@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|work-folds|storage|settings-choices|unsaved|mentions|fast-mode]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' Appearance, Workspace, Notifications, a machine's Models & Providers, a search and Shortcuts (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -126,6 +126,8 @@
 # - `canvas-lines`: the lines between what was made from what: two pages, two made from both and one from the second,
 #   in rows, moved beside what they're made from, dragged up, and dragged left of and above them; checked that no line
 #   passes through a frame (canvas-lines.mjs).
+# - `canvas-big`: what fifty 6000×4000 photos on a canvas cost: time to draw, frame times zooming and panning,
+#   pixels decoded and memory (canvas-big.json), as canvas-big.mjs says.
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a
 #   normal width and a narrow one, closed and opened; folded by a click and by Enter and Space (work-folds.mjs).
 # - `storage`: Settings → Remote & Access → Storage: what the data folder holds, a worktree with uncommitted changes'
@@ -148,7 +150,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|work-folds|storage|settings-choices|unsaved|mentions|fast-mode]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen

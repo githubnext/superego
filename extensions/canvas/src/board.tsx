@@ -9,6 +9,7 @@ import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Po
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type Rect,
 } from './model.ts'
+import { drawnPx, nearView, WHOLE } from './sizes.ts'
 
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
@@ -23,6 +24,11 @@ export type BoardProps = {
   canvas: Canvas
   /** A frame's picture, once it has one. */
   srcOf(frame: Frame): string | undefined
+  /**
+   * How big each frame's picture is drawn now (by frame id): device pixels along its longest edge, 0 where it's away from
+   * the view (sizes.ts), WHOLE where it's focused; told as the view moves (a few times a second at most) and when it rests.
+   */
+  onSizes?(sizes: Map<string, number>): void
   /** Why a frame's picture couldn't be had, when it couldn't. */
   problemOf?(frame: Frame): string | undefined
   /**
@@ -99,6 +105,8 @@ const MIN_Z = 0.02
 const MAX_Z = 4
 /** The board's own things (heads, stickies, notes): drawn BOARD_SCALE times their CSS size, from their top left. */
 const boardScaled = { transform: `scale(${BOARD_SCALE})`, transformOrigin: '0 0' } as const
+/** How often (ms) at most the sizes pictures are drawn at are told, while the view moves. */
+const SIZES_EVERY = 150
 const clampZ = (z: number) => Math.min(MAX_Z, Math.max(MIN_Z, z))
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 
@@ -774,6 +782,36 @@ export function Board(props: BoardProps) {
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
+  // How big each picture is drawn, for the host to read it about that big: as the view moves, every so often.
+  const onSizes = props.onSizes
+  const told = useRef(0)
+  const resizing = gesture?.kind === 'resize' ? gesture : undefined
+  useEffect(() => {
+    if (!onSizes) return
+    const tell = () => {
+      told.current = performance.now()
+      const dpr = window.devicePixelRatio || 1
+      // Not laid out (no room yet): what's in view isn't known, and each is read small.
+      const laidOut = size.w > 0 && size.h > 0
+      const sizes = new Map<string, number>()
+      for (const i of a.items) {
+        if (i.kind !== 'frame') continue
+        const r = resizing?.key === i.key ? { ...i.rect, w: resizing.w, h: frameHeight(i.frame.viewport, resizing.w) } : i.rect
+        sizes.set(i.frame.id, !laidOut ? 1 : nearView(r, view, size) ? drawnPx(r, i.frame.viewport, view.z, dpr) : 0)
+      }
+      // Shown small beside the board too (the prompt's inputs, the note's round): at least the smallest.
+      const small = [...selected].flatMap((k) => k.startsWith('f:') ? [k.slice(2)] : [])
+      const read = reading ? a.items.find((i) => i.kind === 'card' && i.id === reading)?.round.frames.map((f) => f.id) ?? [] : []
+      for (const id of [...small, ...read]) if (sizes.has(id)) sizes.set(id, Math.max(sizes.get(id)!, 1))
+      if (focus && sizes.has(focus)) sizes.set(focus, WHOLE)
+      onSizes(sizes)
+    }
+    const wait = SIZES_EVERY - (performance.now() - told.current)
+    if (wait <= 0) { tell(); return }
+    const t = setTimeout(tell, wait)
+    return () => clearTimeout(t)
+  }, [onSizes, a, view, size, focus, reading, selected, resizing])
+
   return (
     <div ref={box} tabIndex={0}
       className={`sc is-${panning ? 'hand' : tool}${gesture?.kind === 'pan' || gesture?.kind === 'pinch' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
@@ -1168,13 +1206,15 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
 function FrameView({ item, style, src, problem }: { item: Extract<Item, { kind: 'frame' }>; style: React.CSSProperties; src?: string; problem?: string }) {
   const f = item.frame
   const making = f.added ? 'Adding…' : f.kind === 'image' ? 'Generating…' : 'Capturing…'
+  // A picture being read (it's read as it nears the view) is a blank page meanwhile.
   const none = f.capturing ? making
     : f.error ? <>Couldn't {f.added ? 'add' : f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</>
     : problem ? <>Couldn't load its picture: {problem}</>
+    : f.snapshot ? null
     : 'No picture yet'
   return (
     <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${f.capturing ? ' is-making' : ''}`} style={style} data-sc-item={item.key}>
-      {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} />
+      {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} decoding="async" />
         : <div className={`sc-frame__none${f.error || problem ? ' is-error superego-selectable' : ''}`} role={f.error || problem ? 'alert' : undefined}>{none}</div>}
     </figure>
   )

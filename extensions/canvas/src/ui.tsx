@@ -1,7 +1,7 @@
 // canvas, UI half: the Canvas pane, a thread's canvas (board.tsx) over its daemon half. Every change is an action of
 // the daemon's (moving things, marks, removing frames, a prompt's images); the pictures are read from it as they're
 // needed; Send previews what the agent reads, draws the picture of the marks (compose.ts) and sends it all as one message.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
@@ -11,6 +11,8 @@ import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type PagesA
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
 import { frameTitle, migrate } from './model.ts'
+import { Pictures } from './pictures.ts'
+import { sizeFor, WHOLE } from './sizes.ts'
 import { about, CANVAS, frameOf, PANE, pending, plural, type Canvas, type Frame } from './shared.ts'
 import './styles.css'
 
@@ -54,36 +56,46 @@ function CanvasPane({ machine, thread }: PaneProps) {
 }
 
 /**
- * The frames' pictures, read from the daemon once each and kept as object URLs while the pane is open; and why one
- * couldn't be read, shown on its frame until a later try (the next change to the canvas) reads it.
+ * The frames' pictures, each read from the daemon about as big as it's drawn and only near the view (pictures.ts), as
+ * the board says how big it draws them; and why one couldn't be read, shown on its frame until a later try (the next
+ * change to the canvas) reads it.
  */
 function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
-  const [urls, setUrls] = useState<Record<string, string>>({})
-  const [failed, setFailed] = useState<Record<string, string>>({})
-  const asked = useRef(new Set<string>())
-  const made = useRef<string[]>([])
-  useEffect(() => () => { for (const url of made.current) URL.revokeObjectURL(url) }, [])
-  useEffect(() => {
-    for (const round of canvas.rounds) {
-      for (const frame of round.frames) {
-        const name = frame.snapshot
-        if (!name || asked.current.has(name)) continue
-        asked.current.add(name)
-        void call<{ data: string; mimeType: string }>(machine.id, 'canvas.snapshot', { thread, frame: frame.id }).then((shot) => {
-          const bytes = Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))
-          const url = URL.createObjectURL(new Blob([bytes], { type: shot.mimeType }))
-          made.current.push(url)
-          setUrls((all) => ({ ...all, [name]: url }))
-          setFailed((all) => { if (!(name in all)) return all; const { [name]: _, ...rest } = all; return rest })
-        }, (error: Error) => {
-          console.error(`canvas: ${frame.id}'s picture: ${error.message}`)
-          setFailed((all) => ({ ...all, [name]: error.message }))
-          asked.current.delete(name)
-        })
-      }
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  // A machine on a Canvas from before sizes (1.1) reads each whole.
+  const sized = has(machine, 'ext:canvas@^1.1')
+  const pictures = useMemo(() => new Pictures({
+    async load(frame, size) {
+      const shot = await call<{ data: string; mimeType: string; width?: number; height?: number; whole?: boolean }>(machine.id, 'canvas.snapshot', {
+        thread, frame, ...(size === WHOLE || !sized ? {} : { size }),
+      })
+      const blob = new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.mimeType })
+      return { blob, whole: shot.whole ?? true, ...(shot.width && shot.height ? { edge: Math.max(shot.width, shot.height) } : {}) }
+    },
+    decode,
+    changed: () => changed(),
+  }), [machine.id, thread, sized])
+  useEffect(() => () => pictures.close(), [pictures])
+  // Each change to the canvas tries again those that couldn't be read.
+  useEffect(() => pictures.retry(), [pictures, canvas])
+  const onSizes = useCallback((drawn: Map<string, number>) => {
+    const wanted = new Map<string, { frame: string; size: number }>()
+    for (const round of canvas.rounds) for (const frame of round.frames) {
+      if (frame.snapshot) wanted.set(frame.snapshot, { frame: frame.id, size: sizeFor(drawn.get(frame.id) ?? 0) })
     }
-  }, [canvas, machine.id, thread])
-  return { urls, failed }
+    pictures.want(wanted)
+  }, [pictures, canvas])
+  return { pictures, onSizes }
+}
+
+/** Once `url` is decoded, so it's swapped in with no gap: its size. */
+async function decode(url: string): Promise<{ width: number; height: number } | undefined> {
+  const image = new Image()
+  image.decoding = 'async'
+  image.src = url
+  // One that won't decode here is drawn (or said broken) by the frame all the same.
+  await image.decode().catch(() => {})
+  return image.naturalWidth && image.naturalHeight ? { width: image.naturalWidth, height: image.naturalHeight } : undefined
 }
 
 function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread: ThreadInfo; canvas: Canvas }) {
@@ -136,7 +148,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     } catch (error) { fail(new Error(`Couldn't save ${frame.id}'s image: ${(error as Error).message}`)) }
   }, [pictureOf, fail])
 
-  const pictures = usePictures(machine, thread.id, canvas)
+  const { pictures, onSizes } = usePictures(machine, thread.id, canvas)
   const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
   // Open: the frames selected as Send was pressed.
   const [sending, setSending] = useState<string[] | null>(null)
@@ -149,8 +161,9 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     <div className="canvas-pane">
       <Board
         canvas={canvas}
-        srcOf={(f) => f.snapshot ? pictures.urls[f.snapshot] : undefined}
-        problemOf={(f) => f.snapshot ? pictures.failed[f.snapshot] : undefined}
+        srcOf={(f) => f.snapshot ? pictures.src(f.snapshot) : undefined}
+        problemOf={(f) => f.snapshot ? pictures.failed(f.snapshot) : undefined}
+        onSizes={onSizes}
         onPlace={(want) => act('canvas.place', { items: [...want].map(([key, p]) => ({ key, ...p })) }).then((done) => done !== undefined)}
         onMark={async (on, shape, text, quote) => (await act<{ id: string }>('canvas.mark', { on, shape, ...(text ? { text } : {}), ...(quote ? { quote } : {}) }))?.id}
         onEditMark={(mark, change) => void act('canvas.editMark', { mark, ...change })}

@@ -16,6 +16,7 @@ import {
   about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
   payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
+import { createThumbnails } from './thumbnails.ts'
 import { diversifyPrompt, fetchWith429Retry, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -156,12 +157,18 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
 
   const snapshots = join(superego.dir, 'snapshots')
   const fileOf = (thread: string, name: string) => join(snapshots, thread, name)
+  // Each picture at the sizes the pane draws it (thumbnails.ts), the larger ones made ahead as they're kept.
+  const sizes = createThumbnails({ dir: join(superego.dir, 'sizes') })
   const save = async (thread: string, name: string, data: Buffer) => {
     await mkdir(join(snapshots, thread), { recursive: true })
     await writeFile(fileOf(thread, name), data)
+    sizes.ahead(fileOf(thread, name))
   }
   // A file that's gone already is what removing it wanted.
-  const drop = (thread: string, name: string) => rm(fileOf(thread, name), { force: true })
+  const drop = async (thread: string, name: string) => {
+    await sizes.forget(fileOf(thread, name))
+    await rm(fileOf(thread, name), { force: true })
+  }
 
   /** Change the frames `change` answers for; undefined leaves one as it is. */
   const editFrames = (thread: string, change: (frame: Frame) => Frame | undefined) => edit(thread, (canvas) => ({
@@ -480,12 +487,22 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
   ])
   const quality = oneOf(['low', 'medium', 'high'] as const)
 
-  superego.method('canvas.snapshot', async ({ thread, frame }: { thread: string; frame: string }) => {
+  // A frame's picture: whole (to save, copy or send it), or at about `size` px along its longest edge (sizes.ts), as the
+  // pane draws it; `whole` says when that's the picture as it's kept all the same.
+  superego.method('canvas.snapshot', async ({ thread, frame, size }: { thread: string; frame: string; size?: number }) => {
     const found = frameOf(await read(thread), frame)
     if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
-    const { data, mimeType } = await pictureOf(thread, frame, found.frame.snapshot)
-    return { data: data.toString('base64'), mimeType }
-  }, { params: obj({ thread, frame: str() }) })
+    if (!size) {
+      const { data, mimeType } = await pictureOf(thread, frame, found.frame.snapshot)
+      return { data: data.toString('base64'), mimeType, whole: true }
+    }
+    const sized = await sizes.read(fileOf(thread, found.frame.snapshot), size).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') throw new RpcError('not_found', `${frame}'s picture is gone: capture, make or add it again.`)
+      throw new RpcError('failed', `${frame}'s picture at ${size}px: ${error.message}`)
+    })
+    const { data, ...rest } = sized
+    return { data: data.toString('base64'), ...rest }
+  }, { params: obj({ thread, frame: str(), size: opt(int({ minimum: 1 })) }) })
 
   // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
   superego.method('canvas.images', async (): Promise<{ ready: boolean; why?: string }> => {
