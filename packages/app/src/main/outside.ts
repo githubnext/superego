@@ -110,7 +110,8 @@ export function wslgNotifications(appConfig: AppConfig, icon: string) {
     data = ''
   }
   const toasts = windowsToasts({
-    setup: { id: `${appConfig.bundleId ?? appConfig.id}.wslg`, name: appConfig.name, folder: appConfig.name, icon: data },
+    // Its own folder under %LOCALAPPDATA%, apart from where a Windows install of the app would be (its name's).
+    setup: { id: `${appConfig.bundleId ?? appConfig.id}.wslg`, name: appConfig.name, folder: `${appConfig.id}-wslg`, icon: data },
     spawn, said: (problem) => wslgProblem(problem),
   })
   app.on('will-quit', toasts.stop)

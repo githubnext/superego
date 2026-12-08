@@ -3,7 +3,7 @@
 // What fails is said once a reason (`said`: the console and the windows); one that ended is started again by the next.
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { powershell, TOAST_SCRIPT, toastEvent, toastXml, type ToastSetup } from './wslg.ts'
+import { powershell, powershellError, TOAST_SCRIPT, toastEvent, toastXml, type ToastSetup } from './wslg.ts'
 
 export type ToastsIO = {
   setup: ToastSetup
@@ -23,11 +23,12 @@ export function windowsToasts({ setup, spawn, said }: ToastsIO) {
   function start(): ChildProcess {
     const { program, args } = powershell(TOAST_SCRIPT)
     const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    // What it last printed on its standard error, as much as says why it ended.
     let stderr = ''
     // It said why it couldn't start: its exit says nothing more.
     let told = false
     child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-2000) })
+    child.stderr?.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-8000) })
     // Written as it can be: a toast asked for before PowerShell has started waits in the pipe.
     child.stdin?.on('error', () => { /* the exit below says it */ })
     child.stdin?.write(`${JSON.stringify(setup)}\n`)
@@ -48,8 +49,7 @@ export function windowsToasts({ setup, spawn, said }: ToastsIO) {
     }
     child.once('error', (error) => ended(`couldn't run ${program} (${error.message})`))
     child.once('exit', (code, signal) => {
-      const last = stderr.trim().split('\n').filter(Boolean).at(-1)
-      ended(last ?? `${program} ${signal ? `was stopped (${signal})` : `exited with ${code}`}`)
+      ended(powershellError(stderr) ?? `${program} ${signal ? `was stopped (${signal})` : `exited with ${code}`}`)
     })
     return child
   }

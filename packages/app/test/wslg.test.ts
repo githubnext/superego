@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  fontconfigXml, gdkScale, linkWindowsFonts, powershell, readWslgStart, SCALE_QUERY, SYSTEM_FONTCONFIG, THEME_QUERY, TOAST_SCRIPT, toastEvent, toastXml,
+  fontconfigXml, gdkScale, linkWindowsFonts, powershell, powershellError, readWslgStart, SCALE_QUERY, SYSTEM_FONTCONFIG, THEME_QUERY, TOAST_SCRIPT, toastEvent, toastXml,
   underWslg, userEnv, wantedFonts, windowsOpen, windowsScale, windowsTheme, wslgEnv, type WslgStart,
 } from '../src/main/wslg.ts'
 import { onWindowsDrive } from '../src/shared/wslg.ts'
@@ -220,7 +220,7 @@ describe('toasts', () => {
   it("registers the app's identity, and says what becomes of each toast", () => {
     expect(TOAST_SCRIPT).toContain('HKCU:\\Software\\Classes\\AppUserModelId\\')
     expect(TOAST_SCRIPT).toContain('CreateToastNotifier($setup.id)')
-    for (const said of ["Say 'ready'", 'Say "clicked $id"', 'Say "closed $id"', "Say ('failed '", "Say ('error '"]) expect(TOAST_SCRIPT).toContain(said)
+    for (const said of ["Say 'ready'", '"clicked " + id', '"closed " + id', '"failed " + id', "Say ('failed '", "Say ('error '"]) expect(TOAST_SCRIPT).toContain(said)
   })
 })
 
@@ -231,5 +231,19 @@ describe('onWindowsDrive', () => {
 
   it("is no Linux folder, nor WSLg's own mounts", () => {
     for (const path of ['/home/me/code', '~/code', '/mnt/wslg', '/mnt/wsl/x', '/mnt', '/mnt/cd', 'mnt/c/x']) expect(onWindowsDrive(path)).toBe(false)
+  })
+})
+
+describe('powershellError', () => {
+  it('is the last line PowerShell printed', () => {
+    expect(powershellError('something\r\nThe term is not recognized\r\n')).toBe('The term is not recognized')
+    expect(powershellError('')).toBeUndefined()
+  })
+
+  it("is the errors in the CLIXML it prints instead, and none from progress records", () => {
+    const progress = '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T></TN><MS><PR N="Record"><AV>Preparing modules for first use.</AV></PR></MS></Obj></Objs>'
+    expect(powershellError(progress)).toBeUndefined()
+    const error = '#< CLIXML\r\n<Objs Version="1.1.0.1"><S S="Error">Cannot find type &quot;Windows.UI&quot;._x000D__x000A_</S><S S="Error">At line:1 char:1_x000D__x000A_</S></Objs>'
+    expect(powershellError(error)).toBe('Cannot find type "Windows.UI". At line:1 char:1')
   })
 })

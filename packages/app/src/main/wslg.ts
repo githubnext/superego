@@ -234,11 +234,14 @@ const splitFirst = (text: string): [string, string?] => {
  * The toast script (Windows PowerShell 5.1: its WinRT). It registers the app's identity and icon, says `ready`, then
  * shows a toast for every line `{"id","xml"}` read, and says `clicked <id>`, `closed <id>` (dismissed, not timed out into
  * the notification centre) or `failed <id> <why>`; `error <why>` when it can't start. It ends when its input does.
- * Input is read as UTF-8 off the main thread, so events (which PowerShell only takes between statements) come meanwhile.
- * WinRT's event arguments aren't .NET's EventArgs: PowerShell has them in `SourceArgs`, not `SourceEventArgs`.
+ * Windows PowerShell can't subscribe to WinRT events itself (Register-ObjectEvent refuses them), so a little C# does,
+ * calling each event's add method (.NET refuses WinRT events to EventInfo.AddEventHandler, not to their add method),
+ * and queues what it heard; it also lets the app's window come to the front on a click (AllowSetForegroundWindow).
+ * Input is read as UTF-8 off the main thread, so the queue is read meanwhile.
  */
 export const TOAST_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 # What it says in UTF-8; without a console to set it on, in the code page (ids are ASCII either way).
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
 function Say($line) { [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
@@ -246,6 +249,43 @@ $in = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Tex
 try {
   $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
   $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+  Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.InteropServices;
+namespace SuperegoToasts {
+  public class Sink {
+    public static readonly ConcurrentQueue<string> Heard = new ConcurrentQueue<string>();
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    readonly string id, kind;
+    Sink(string id, string kind) { this.id = id; this.kind = kind; }
+    static object Get(object o, string name) {
+      if (o == null) return null;
+      PropertyInfo p = o.GetType().GetProperty(name);
+      return p == null ? null : p.GetValue(o, null);
+    }
+    public void On(object sender, object args) {
+      if (kind == "Activated") {
+        try { AllowSetForegroundWindow(-1); } catch {}
+        Heard.Enqueue("clicked " + id);
+      } else if (kind == "Dismissed") {
+        if (Convert.ToString(Get(args, "Reason")) != "TimedOut") Heard.Enqueue("closed " + id);
+      } else {
+        Exception error = Get(args, "ErrorCode") as Exception;
+        Heard.Enqueue("failed " + id + " " + (error == null ? "" : error.Message));
+      }
+    }
+    public static void Watch(object toast, string id) {
+      foreach (string kind in new[] { "Activated", "Dismissed", "Failed" }) {
+        EventInfo ev = toast.GetType().GetEvent(kind);
+        Delegate handler = Delegate.CreateDelegate(ev.EventHandlerType, new Sink(id, kind), typeof(Sink).GetMethod("On"));
+        ev.GetAddMethod().Invoke(toast, new object[] { handler });
+      }
+    }
+  }
+}
+'@
   $setup = $in.ReadLine() | ConvertFrom-Json
   $dir = Join-Path $env:LOCALAPPDATA $setup.folder
   $null = New-Item -ItemType Directory -Force -Path $dir
@@ -260,11 +300,8 @@ try {
   $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($setup.id)
 } catch { Say ('error ' + $_.Exception.Message); exit 1 }
 Say 'ready'
+# The toasts shown, kept (their events with them) until they're clicked, closed or fail.
 $toasts = @{}
-function Forget($id) {
-  foreach ($kind in 'a', 'd', 'f') { Unregister-Event -SourceIdentifier "$kind $id" -ErrorAction SilentlyContinue }
-  $toasts.Remove($id)
-}
 $reading = $in.ReadLineAsync()
 while ($true) {
   if ($reading.IsCompleted) {
@@ -276,36 +313,35 @@ while ($true) {
       $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
       $xml.LoadXml($ask.xml)
       $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-      $null = Register-ObjectEvent -InputObject $toast -EventName Activated -SourceIdentifier "a $($ask.id)"
-      $null = Register-ObjectEvent -InputObject $toast -EventName Dismissed -SourceIdentifier "d $($ask.id)"
-      $null = Register-ObjectEvent -InputObject $toast -EventName Failed -SourceIdentifier "f $($ask.id)"
-      $toasts[$ask.id] = $toast
+      [SuperegoToasts.Sink]::Watch($toast, [string]$ask.id)
+      $toasts[[string]$ask.id] = $toast
       $notifier.Show($toast)
     } catch {
-      if ($ask) { Forget $ask.id; Say ('failed ' + $ask.id + ' ' + $_.Exception.Message) } else { Say ('error ' + $_.Exception.Message) }
+      if ($ask) { $toasts.Remove([string]$ask.id); Say ('failed ' + $ask.id + ' ' + $_.Exception.Message) } else { Say ('error ' + $_.Exception.Message) }
     }
     $reading = $in.ReadLineAsync()
   }
-  foreach ($event in @(Get-Event -ErrorAction SilentlyContinue)) {
-    Remove-Event -EventIdentifier $event.EventIdentifier
-    $kind, $id = $event.SourceIdentifier -split ' ', 2
-    if ($kind -eq 'a') {
-      try {
-        if (-not ('Superego.Foreground' -as [type])) {
-          Add-Type -Namespace Superego -Name Foreground -MemberDefinition '[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);'
-        }
-        $null = [Superego.Foreground]::AllowSetForegroundWindow(-1)
-      } catch {}
-      Forget $id; Say "clicked $id"
-    } elseif ($kind -eq 'f') {
-      Forget $id; Say ('failed ' + $id + ' ' + $event.SourceArgs[1].ErrorCode.Message)
-    } elseif ($kind -eq 'd' -and "$($event.SourceArgs[1].Reason)" -ne 'TimedOut') {
-      Forget $id; Say "closed $id"
-    }
+  $heard = $null
+  while ([SuperegoToasts.Sink]::Heard.TryDequeue([ref]$heard)) {
+    $toasts.Remove(($heard -split ' ', 3)[1])
+    Say $heard
   }
   Start-Sleep -Milliseconds 100
 }
 `
+
+/**
+ * Why Windows PowerShell ended, from what it printed on its standard error: its last line, or with -EncodedCommand and
+ * the error redirected, the last error in the CLIXML it prints instead (progress records in it are no reason).
+ */
+export function powershellError(stderr: string): string | undefined {
+  if (stderr.includes('#< CLIXML')) {
+    const errors = [...stderr.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) => m[1]!
+      .replace(/_x000D_|_x000A_/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim()).filter(Boolean)
+    return errors.length ? errors.join(' ').replace(/\s+/g, ' ') : undefined
+  }
+  return stderr.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1)
+}
 
 /** How Windows PowerShell runs `script`: given whole as UTF-16 base64, so no shell or quoting reads it; no profile. */
 export const powershell = (script: string) => ({

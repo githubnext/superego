@@ -53,7 +53,11 @@ Emoji) through a fontconfig file and font folder of the app's own, and GTK's fil
 (`GDK_SCALE`, `GDK_DPI_SCALE`). Both are read by GTK and fontconfig as the process starts, before the app's code runs,
 so the app starts itself again in place (`execve`, ~50 ms) with them set, and its daemon (so agents and terminals) gets
 the user's own values back. The tray can't be chosen (closing the last window quits); New project says a folder on
-`/mnt/<drive>` is slow. Checked by tests on Linux, not yet on Windows: the toast's identity and click, and the fonts.
+`/mnt/<drive>` is slow. On the trial PC: the toast shows as Superego with its icon, and its click comes back to the
+app (Windows PowerShell can't subscribe to WinRT events itself, so a little C# does); in the distribution, the app's
+fontconfig picks Segoe UI, Consolas (that Windows 11 has no Cascadia in its fonts folder) and Segoe UI Emoji. Not yet
+seen: the app's window coming forward on a click, and its text and dialog on screen (WSLg showed no window for an app
+started from a scheduled task, with or without these changes).
 Clipboard: the app uses Electron's and Chromium's clipboard (X11 under WSLg), and WSLg syncs it with Windows' (text both
 ways; not yet tried from the app, nor images and files). Updates: nothing WSL-specific when the AppImage is in the distribution (the install script's
 place); on `/mnt/c` it's slow to start, and replacing it while it runs may fail as Windows holds the file.
@@ -62,7 +66,7 @@ place); on `/mnt/c` it's slow to start, and replacing it while it runs may fail 
 
 | What | Why | Size |
 |---|---|---|
-| Check on Windows | The toast (its name and icon, a click bringing the window forward), the fonts, the dialog's scale: tested on Linux only | 0.5 |
+| Check on Windows | Started by hand at the PC: a toast's click bringing the window forward, the fonts and the dialog's scale on screen | 0.5 |
 | Mixed DPI | X11 has one scale: the app keeps the main screen's on a screen at another scale (1.5× on the 100% screen). Per-screen needs Wayland with real output scales, which WSLg doesn't give (its HiDPI setting only magnifies). Document it; revisit if WSLg grows fractional scale | 0.5 |
 
 Risks: virtualization off on many PCs, and turning it on is a BIOS trip; WSL's own updates (WSLg has changed its
