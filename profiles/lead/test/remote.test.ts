@@ -537,7 +537,7 @@ it("refuses to land a lane there with uncommitted work, or onto a main checkout 
   expect(git(here, 'rev-parse', 'main').trim()).toBe(before)
 }, 30_000)
 
-it('draws a stalled lane there as stalled on the board, told once', async () => {
+it('draws a stalled lane there as stalled on the board, told once, and lets it be from there', async () => {
   const build = t.hold('build')
   await t.upWithBox({ tickMs: 100, stallMs: 300 }, [
     callTool('lane_start', { prompt: 'Build', title: 'Build', machine: 'box' }), say('Started.'),
@@ -549,11 +549,18 @@ it('draws a stalled lane there as stalled on the board, told once', async () => 
   const key = `${await daemonId(t.box!)}/${lane!.id}`
   const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await board.until((b) => Boolean(b.stalled[key]), 'stalled on the board')
-  await t.daemon!.until(async () => (await told(lead.id, 'has made no progress')) > 0, 'told')
+  await t.daemon!.until(async () => (await told(lead.id, 'with no other progress')) > 0, 'told')
+  expect(board.value.stalled[key]!.activity).toMatchObject({ tool: 'bash', subject: build.command })
   await t.daemon!.idle(lead.id)
   await ticks(4)
   expect(board.value.stalled[key]).toBeTruthy()
-  expect(await told(lead.id, 'has made no progress')).toBe(1)
+  expect(await told(lead.id, 'with no other progress')).toBe(1)
+  // Ignored from the board: off it, and stays off while it makes no progress.
+  await t.daemon!.dispatch('lead.quietStall', { id: lead.id, lane: key })
+  await board.until((b) => !b.stalled[key], 'its stall let be')
+  await ticks(4)
+  expect(board.value.stalled[key]).toBeUndefined()
+  expect(await told(lead.id, 'with no other progress')).toBe(1)
   build.release()
   await board.until((b) => !b.stalled[key], 'no longer stalled')
   await board.stop()

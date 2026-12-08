@@ -25,7 +25,7 @@ it('shows what a working lane is doing, and tells the lead once when it stalls',
   expect(watched.value.activity[smoke.id]).toMatchObject({ tool: 'bash' })
   await watched.until((b) => Boolean(b.stalled[smoke.id]), 'the stall on the board')
   expect(watched.value.stalled[smoke.id]).toMatchObject({ activity: { tool: 'bash', subject: smokeRun.command } })
-  const told = `[Smoke](thread:${smoke.id}) has made no progress for 1 min, in bash (\`${smokeRun.command}\`).`
+  const told = `[Smoke](thread:${smoke.id}) has been in bash (\`${smokeRun.command}\`) for 1 min, with no other progress.`
   await t.daemon!.until(async () => (await said(lead.id, told)) > 0, 'the lead told')
   // Told as a notice that woke it: it answered.
   await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')

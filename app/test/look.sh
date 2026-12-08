@@ -44,7 +44,8 @@
 #   a gate asked at length (a long Markdown question, three long options with long descriptions), at 420px, 520px and
 #   maximized, folded and opened, each at 4× too, checked that nothing spills or is clipped (`lead-gate-*`), and its
 #   card at the end of the lead's thread, the message box left the lead's, answered there (`lead-gate-card`); then
-#   lanes on other machines (made up): their machines' chips, one at its tests, one to land, one away (`lead-board-remote`).
+#   lanes on other machines (made up): their machines' chips, one at its tests, one to land, one away (`lead-board-remote`);
+#   then the one at its tests stalled: its chip, its menu, and ignored (`lead-stalled`, `lead-stalled-menu`, `lead-stalled-ignored`).
 # - `picker`: Select element in the Browser pane: the page in pick mode, the element picked in its card, its chip in the composer.
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),
 #   beside it (the page itself, with the focus), maximized, and in front of a stack: the page an inset, rounded sheet in

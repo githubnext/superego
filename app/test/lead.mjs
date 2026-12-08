@@ -8,13 +8,15 @@
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
 // machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
+// Then workbox's lane at its tests stalled, made up the same way: its chip and its menu (`lead-stalled`,
+// `lead-stalled-menu`), and the board once it's ignored (`lead-stalled-ignored`).
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
 import { openApp, threadRow as row } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
-const remote = { on: false, lead: '', self: '', away: 0 }
+const remote = { on: false, lead: '', self: '', away: 0, stall: 0, ignored: false }
 const WORKBOX = { id: 'workbox', label: 'workbox', state: 'connected', features: [], extensions: [], machine: { id: 'workbox-id', hostname: 'mikker-workbox' }, colour: 4 }
 const MBP = { id: 'mbp', label: 'mbp', state: 'offline', features: [], extensions: [], machine: { id: 'mbp-id', hostname: 'Mikkels-MBP.localdomain' }, colour: 2 }
 const farm = { root: '/home/me/hamster-farm', name: 'hamster-farm' }
@@ -40,8 +42,12 @@ const lanesThere = () => [
   { id: 'mbp-id/41', answer: null, work: null, merged: null, remote: { machine: 'mbp-id', label: 'mbp', thread: '41', title: 'Save sync', unread: true } },
 ]
 const withMachines = (list) => remote.on ? [...list.filter((m) => m.id !== 'workbox' && m.id !== 'mbp'), WORKBOX, MBP] : list
-/** The board's value with mbp unreachable since `remote.away`. */
-const boardOf = (value) => remote.on && value && typeof value === 'object' ? { ...value, unreachable: { 'mbp-id': remote.away } } : value
+const WHEEL_TESTS = { tool: 'bash', subject: 'npm test -- test/wheel.test.mjs', intent: 'test' }
+/** The board's value with mbp unreachable since `remote.away`, and workbox's lane at its tests stalled since `remote.stall`. */
+const boardOf = (value) => remote.on && value && typeof value === 'object' ? {
+  ...value, unreachable: { 'mbp-id': remote.away },
+  ...(remote.stall ? { stalled: { ...value.stalled, 'workbox-id/wb7': { since: remote.stall, activity: { ...WHEEL_TESTS, since: remote.stall } } } } : {}),
+} : value
 /** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
 const boards = new Map()
 
@@ -53,6 +59,11 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
       if (machine === 'workbox' || machine === 'mbp') {
         const value = method === 'threads.watch' && machine === 'workbox' && !params?.hidden ? there() : method === 'threads.watch' ? [] : null
         return { ok: true, result: method.endsWith('.watch') ? { sub: `${machine}-${method}`, value } : null }
+      }
+      // Its stall ignored on the board: the lead's machine has none to let be (it's made up), so it goes here.
+      if (remote.stall && machine === 'local' && method === 'action.run' && params?.id === 'lead.quietStall' && params.params?.lane === 'workbox-id/wb7') {
+        remote.stall = 0
+        remote.ignored = true
       }
       const answer = await run(event, machine, method, params)
       if (answer.ok && machine === 'local' && method === 'value.watch' && params?.key === 'lead.board') boards.set(params.scope, { ...answer.result })
@@ -331,5 +342,36 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)
+  }
+
+  // workbox's lane at its tests stalled 17 minutes: its chip says it's been running that long, Stop beside it, and the
+  // line of what needs the user names it. The chip's menu: Ignore, or Remind me in 15 min or 1 hour. Ignored, it's off
+  // the board.
+  const resend = () => t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watched.sub, key: 'lead.board', value: watched.value } })
+  remote.stall = Date.now() - 17 * 60_000
+  resend()
+  const stalled = `${board}.querySelector('.lead-board__stall')`
+  await until(`${stalled}?.textContent === 'running 17m' && ${board}.querySelector('.lead-board__needs').textContent.includes('Wheel physics running long')`, 'the lane at its tests stalled')
+  await run(`document.activeElement?.blur(); ${stalled}.closest('.lead-board__row').scrollIntoView({ block: 'center' })`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-stalled-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await t.mouse('.lead-board__stall')
+  await until(`[...document.querySelectorAll('.superego-menu .superego-menu__item')].map((i) => i.textContent).join() === 'Ignore,Remind me in 15 min,Remind me in 1 hour'`, "the stall's menu")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-stalled-menu-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await t.click('.superego-menu .superego-menu__item', 'Ignore')
+  for (const end = Date.now() + 10_000; !remote.ignored;) {
+    if (Date.now() > end) t.fail('Ignore never asked the lead to let the stall be')
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  resend()
+  await until(`!${stalled} && !${board}.querySelector('.lead-board__needs')?.textContent.includes('Wheel physics')`, 'the stall off the board')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-stalled-ignored-${theme}`, `${board}.closest('[data-column]')`)
   }
 })

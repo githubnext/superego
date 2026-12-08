@@ -1,10 +1,11 @@
 // Lead's daemon half, for the threads of its profile (and of profiles extending it): the leads.
 // - Lanes: lane_start (a child thread, without the thread tools, in a worktree if asked; beyond the cap, queued),
-//   lane_send (one held note per working lane, delivered when it's free), lane_drop_note, lane_read, lane_list,
-//   lane_archive, lane_land. A lane may run on another machine this one reaches (`machine`): started there for the lead
+//   lane_send (one held note per working lane, delivered when it's free), lane_drop_note, lane_read, lane_dismiss_stall,
+//   lane_list, lane_archive, lane_land. A lane may run on another machine this one reaches (`machine`): started there for the lead
 //   (`parentAt`), in a worktree from this machine's main mirrored there, read and reported by the tick, landed here by
 //   lane_land (land.ts; remote.ts has what those share).
-// - The board (`lead.board`, scoped by lead): what each lane is doing, the watchdog's stalls, held notes, the queue,
+// - The board (`lead.board`, scoped by lead): what each lane is doing, the watchdog's stalls (a working lane whose last
+//   step is older than the setting; let be from the board or by lane_dismiss_stall), held notes, the queue,
 //   each lane's changes (worktrees.status), its reports kept until dismissed, the plan and the decisions (board_*).
 // - A tick (every 30s, and as a turn ends, a thread is archived or asks) keeps it current: it tells the lead of a stall
 //   once and of a queued lane started, delivers held notes, records reports and starts queued lanes as slots free up.
@@ -12,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, posix, relative } from 'node:path'
 import {
-  arr, bool, defineAction, defineDaemonExtension, defineExtension, defineTool, describeReport, lit, obj, opt, RpcError, str, union,
+  arr, bool, defineAction, defineDaemonExtension, defineExtension, defineTool, describeReport, int, lit, obj, opt, RpcError, str, union,
   type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
@@ -49,7 +50,9 @@ type Queued = { args: Start; at: number; id: string }
 type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean }
 /**
  * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
- * `warned`: by lane, the activity (activeAt) its last stall was told of, so each stall is told once, restarts too.
+ * `warned`: by lane, the last step (`lastStep`) its stall was told of, so each stall is told once, restarts too.
+ * `quiet`: by lane, a stall the user or the lead let be (its last step, `at`): off the board and out of what waits on
+ * the user until the lane makes progress, or (`until`) until then, if it's still stalled.
  * `remote`: its lanes on other machines (`remoteKey`), each with what's been told of it. `unreachable`: by machine (its
  * daemon id), since when it couldn't be read; `awayTold`, those it's been told of, once each outage has lasted. Held
  * notes for a remote lane are by its key. `outbox`: what the tick recorded for the lead and hasn't told it yet: written
@@ -62,6 +65,7 @@ export type State = {
   reports?: Report[]
   reported?: Record<string, number>
   warned?: Record<string, number>
+  quiet?: Record<string, Quiet>
   plan?: Plan
   decisions?: Decision[]
   remote?: Record<string, Remote>
@@ -69,6 +73,22 @@ export type State = {
   awayTold?: string[]
   outbox?: Outgoing[]
 }
+
+/** A stall let be: the lane's last step it was of, and until when, if not until the lane moves on. */
+type Quiet = { at: number; until?: number }
+/** Whether a stall since `since` is let be at `at`. */
+const quieted = (q: Quiet | undefined, since: number, at: number) => Boolean(q && q.at === since && (q.until === undefined || at < q.until))
+
+/**
+ * A working lane's last step: the latest of its run's start (`activeAt`, which a run's steps don't move), its newest
+ * messages' times and the tool call it's in now.
+ */
+export function lastStep(activeAt: number, entries: readonly EntryLike[], call: { since: number } | undefined) {
+  const times = entries.flatMap((e) => (e.model ?? []).map((m) => (m as { timestamp?: unknown } | null)?.timestamp))
+  return Math.max(activeAt, call?.since ?? 0, ...times.filter((t): t is number => typeof t === 'number'))
+}
+/** How many of a working lane's newest entries its last step is read from. */
+const STEP_ENTRIES = 5
 
 export type LeadOptions = {
   /** How often it looks: the watchdog, live activity, held notes, reports and the queue. */
@@ -81,6 +101,8 @@ export type LeadOptions = {
   awayMs?: number
   /** For tests: the first `n` times the tick tells a lead fail, as a tick stopped after recording what it tells would. */
   failTells?: number
+  /** For tests: how long a minute of a stall put off lasts (Remind me, lane_dismiss_stall's `minutes`). */
+  minuteMs?: number
 }
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
@@ -92,6 +114,10 @@ const onBoard = ({ command, ...call }: ThreadActivity): LaneActivity => {
   return intent ? { ...call, intent } : call
 }
 const doing = (activity: LaneActivity | undefined) => activity ? `, in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}` : ''
+/** A stall, as the lead is told it: one tool call running all along, or no progress at all. */
+const stalledWords = (name: string, ms: number, activity: LaneActivity | undefined) => activity
+  ? `${name} has been in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''} for ${minutes(ms)}, with no other progress.`
+  : `${name} has made no progress for ${minutes(ms)}.`
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** Names in words: "a, b and c". */
 const listedNames = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
@@ -130,7 +156,7 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
   return rest
 }
 
-export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0 }: LeadOptions = {}) {
+export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
     // Declared, so Settings → Projects is there before any project's conversation has run.
@@ -721,7 +747,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * of sight. Readable again after that, it's said back, without waking the lead for that alone. A lane that can't be
        * read is said on its row (`problems`).
        */
-      async function tickRemote(leadThread: ThreadInfo, at: number, stalled: Board['stalled'], problems: Record<string, string>, failed: string[]) {
+      async function tickRemote(leadThread: ThreadInfo, at: number, stalled: Board['stalled'], problems: Record<string, string>, failed: string[], judged: Set<string>) {
         const leadId = leadThread.id
         const before = await state.get(leadId)
         const remote = Object.entries(before?.remote ?? {})
@@ -757,6 +783,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             if (told) await post(leadId, `${label} is back (unreachable since ${clock(since)}): ${theirs} ${lanes.length === 1 ? 'is' : 'are'} read again.`, { wake: false, quiet: true, mark: back })
             else await state.update(leadId, (s) => back(s ?? {}))
           }
+          for (const [key] of lanes) judged.add(key)
           await remirror(leadThread, link as MachineEntry & { machine: { id: string } }, lanes.map(([, r]) => r.project))
           const taken = await claimThere(link, lanes.map(([, r]) => r.thread))
           let archived: Promise<ThreadInfo[]> | undefined
@@ -792,16 +819,26 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               }
               if (now === 'working') {
                 if (at - lane.activeAt < stall) continue
-                stalled[key] = { since: lane.activeAt }
-                if (r.warned === lane.activeAt) continue
-                const call = await remoteCall<{ activity: ThreadActivity | null }>(link.id, 'thread.activity', { thread: r.thread }).catch((error: unknown) => {
-                  console.error(`lead: reading what ${name} is doing failed:`, error)
-                  return { activity: null }
-                })
-                // Drawn with what it's at from the board's own read of it (`lead.lanes`), every tick alike.
+                const [call, history] = await Promise.all([
+                  remoteCall<{ activity: ThreadActivity | null }>(link.id, 'thread.activity', { thread: r.thread }).catch((error: unknown) => {
+                    console.error(`lead: reading what ${name} is doing failed:`, error)
+                    return { activity: null }
+                  }),
+                  remoteCall<{ entries: EntryLike[] }>(link.id, 'thread.history', { thread: r.thread, before: Number.MAX_SAFE_INTEGER, limit: STEP_ENTRIES }).catch((error: unknown) => {
+                    console.error(`lead: reading ${name}'s last step failed:`, error)
+                    return { entries: [] }
+                  }),
+                ])
+                const since = lastStep(lane.activeAt, history.entries, call.activity ?? undefined)
+                if (at - since < stall) continue
                 const activity = call.activity ? onBoard(call.activity) : undefined
-                await post(leadId, `${name} has made no progress for ${minutes(at - lane.activeAt)}${doing(activity)}.`,
-                  { mark: (s) => withRemote(s, key, (x) => ({ ...x, warned: lane.activeAt })) })
+                stalled[key] = { since, ...(activity ? { activity } : {}) }
+                if (r.warned === since) continue
+                if (quieted(before?.quiet?.[key], since, at)) {
+                  await state.update(leadId, (s) => withRemote(s ?? {}, key, (x) => ({ ...x, warned: since })))
+                  continue
+                }
+                await post(leadId, stalledWords(name, at - since, activity), { mark: (s) => withRemote(s, key, (x) => ({ ...x, warned: since })) })
                 continue
               }
               const outcome = outcomeOf(lane, at)
@@ -957,7 +994,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const activity: Board['activity'] = {}
         const stalled: Board['stalled'] = {}
         const stall = stallOf()
-        const told = (await state.get(leadThread.id))?.warned ?? {}
+        const before = await state.get(leadThread.id)
+        const told = before?.warned ?? {}
         const warned: Record<string, number> = {}
         for (const lane of lanes) {
           if (lane.status.state !== 'working') continue
@@ -965,10 +1003,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const now = call && onBoard(call)
           if (now) activity[lane.id] = now
           if (at - lane.activeAt < stall) continue
-          stalled[lane.id] = { since: lane.activeAt, ...(now ? { activity: now } : {}) }
-          warned[lane.id] = lane.activeAt
-          if (told[lane.id] === lane.activeAt) continue
-          notes.push(`${linkTo(lane)} has made no progress for ${minutes(at - lane.activeAt)}${doing(now)}.`)
+          const entries = await superego.threads.entries(lane.id, STEP_ENTRIES).catch((error: unknown) => {
+            console.error(`lead: reading ${lane.id}'s last step failed:`, error)
+            return []
+          })
+          const since = lastStep(lane.activeAt, entries, call)
+          if (at - since < stall) continue
+          stalled[lane.id] = { since, ...(now ? { activity: now } : {}) }
+          warned[lane.id] = since
+          if (told[lane.id] === since || quieted(before?.quiet?.[lane.id], since, at)) continue
+          notes.push(stalledWords(linkTo(lane), at - since, now))
         }
         // Kept with the lead, with what it's told of them: a stall told before a restart isn't told again.
         if (JSON.stringify(told) !== JSON.stringify(warned) || notes.length) {
@@ -1016,7 +1060,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
         // Lanes on other machines: the watchdog, held notes and reports, each machine read once.
         const failed = lanes.filter((l) => l.status.state === 'error').map((l) => l.id)
-        await tickRemote(leadThread, at, stalled, problems, failed)
+        // Its lanes judged this tick: every one here, and those there whose machine was read.
+        const judged = new Set(lanes.map((l) => l.id))
+        await tickRemote(leadThread, at, stalled, problems, failed, judged)
         failedLanes.set(leadThread.id, failed.length)
 
         // Queued starts, as slots free up: each machine's own (the cap is each machine's).
@@ -1073,6 +1119,23 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (superego.signal.aborted) return
         // Read again: a decision, plan or held note may have come since, and the board shouldn't lose it until the next tick.
         const now = await state.get(leadThread.id)
+        // Stalls let be stay off the board; one lets go as its lane moves on, its time is up, or the lane is gone. A lane
+        // there whose machine wasn't read keeps its.
+        const quiet: Record<string, Quiet> = {}
+        for (const [key, q] of Object.entries(now?.quiet ?? {})) {
+          if (judged.has(key) ? !quieted(q, stalled[key]?.since ?? -1, at) : !now?.remote?.[key]) continue
+          quiet[key] = q
+          delete stalled[key]
+        }
+        if (JSON.stringify(quiet) !== JSON.stringify(now?.quiet ?? {})) {
+          await state.update(leadThread.id, (s) => {
+            // One let be meanwhile (the board's Ignore, lane_dismiss_stall) stays.
+            const meanwhile = Object.fromEntries(Object.entries(s?.quiet ?? {}).filter(([key, q]) => q !== now?.quiet?.[key]))
+            const next = { ...quiet, ...meanwhile }
+            const { quiet: _, ...rest } = s ?? {}
+            return Object.keys(next).length ? { ...rest, quiet: next } : rest
+          })
+        }
         const known = await knownOf(leadThread, now?.plan, all, merged, problems)
         board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(own?.intent ? { own } : {}), ...kept(now) })
       }
@@ -1294,6 +1357,21 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             },
           }),
           defineTool({
+            name: 'lane_dismiss_stall',
+            description: "Clear a stalled lane's flag (off the board, and the project no longer needs the user for it) once you've " +
+              'found it fine: a long test or build, say. Until it stalls anew; with `minutes`, flagged again then if it has ' +
+              "made no progress meanwhile (you aren't told again).",
+            parameters: obj({ thread: str({ minLength: 1 }), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })), machine: machineParam() }),
+            async execute({ thread: laneId, minutes: snooze, machine }, api) {
+              const id = leadOf(api.conversationId)
+              const found = await laneOf(id, laneId, machine)
+              const key = found.local ? found.local.id : found.key
+              const name = found.local ? linkTo(found.local) : named(found.remote, found.label)
+              if (!await quietStall(id, key, snooze)) return text(`${name} isn't stalled.`)
+              return text(snooze ? `Cleared ${name}'s stall for ${minutes(snooze * MINUTE)}.` : `Cleared ${name}'s stall until it stalls again.`)
+            },
+          }),
+          defineTool({
             name: 'lane_list',
             description: "List this lead's lanes, running and queued, here and on other machines: status, folder and any held note.",
             parameters: obj({}),
@@ -1361,6 +1439,26 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           }),
           landTool({ leadOf, land }),
         ]
+      }
+
+      /**
+       * Let a lane's stall be (by its key), as the board has it now: off the board and out of what waits on the user until
+       * the lane makes progress, or for `snooze` minutes. False when it isn't stalled.
+       */
+      async function quietStall(leadId: string, key: string, snooze?: number) {
+        const stall = boards.get(leadId).stalled[key]
+        if (!stall) return false
+        const q: Quiet = { at: stall.since, ...(snooze ? { until: Date.now() + snooze * minuteMs } : {}) }
+        await state.update(leadId, (s) => ({ ...s, quiet: { ...s?.quiet, [key]: q } }))
+        board.update(leadId, (b) => ({ ...b, stalled: withoutKey(b.stalled, key) }))
+        return true
+      }
+      /** A lane of a lead's by its key, as the lead is told of it: a link to one here, named for one there. */
+      async function laneName(leadId: string, key: string) {
+        const r = (await state.get(leadId))?.remote?.[key]
+        if (r) return named(r, linkOf(r.machine)?.label ?? r.machine)
+        const lane = await live(key, true).catch(() => undefined)
+        return lane ? linkTo(lane) : `lane ${key}`
       }
 
       /** `id`, if it's one of this half's leads: the board's reads and buttons reach no other thread. */
@@ -1516,6 +1614,23 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           byUser(context, "drop a lane's note from the board")
           await ownLead(id)
           await keep(id, (s) => s.held?.[lane] ? { ...s, held: withoutKey(s.held, lane) } : s)
+          return null
+        },
+      }))
+
+      // A stall let be from the board: Ignore (until the lane stalls anew), or Remind me in… (`minutes`). The lead is told,
+      // without being woken, so it doesn't bring it up.
+      superego.action(defineAction({
+        id: 'lead.quietStall', title: "Let a lane's stall be", expose: ['ui'],
+        params: obj({ id: str(), lane: str(), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })) }),
+        async run({ id, lane, minutes: snooze }, context) {
+          byUser(context, "let a lane's stall be for the user")
+          await ownLead(id)
+          if (!await quietStall(id, lane, snooze)) return null
+          const name = await laneName(id, lane)
+          await post(id, snooze ? `On the board, the user put off ${name}'s stall for ${minutes(snooze * MINUTE)}: it's flagged again then if it's still stalled.`
+            : `On the board, the user ignored ${name}'s stall.`, { wake: false, quiet: true })
+          void poke()
           return null
         },
       }))

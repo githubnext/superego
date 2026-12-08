@@ -24,7 +24,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
-  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
+  call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
@@ -50,6 +50,8 @@ const later: Later = (send, ms) => {
 /** The board's own: when a picked answer goes (`later`: a test's, to say when its time is up). */
 export type BoardOptions = { later?: Later }
 
+/** A stall in a word and how long: one tool call running all along (a long test or build, or one hung), or no progress at all. */
+const stalledWords = (stall: Board['stalled'][string], now: number) => `${stall.activity ? 'running' : 'stalled'} ${ago(now - stall.since)}`
 const ago = (ms: number) => ms < 60_000 ? 'now' : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}m`
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const firstLine = (text: string) => text.split('\n').find((l) => l.trim())?.trim() ?? ''
@@ -392,6 +394,7 @@ const KEYS: [string, string][] = [
   ['c', 'Drop the held follow-up note on the selected lane'],
   ['l', 'Land a lane on another machine that’s done: its branch onto main here'],
   ['s', 'Stop a working or stalled lane'],
+  ['i', 'Ignore a lane’s stall, until it stalls again'],
   ['a', 'Archive a finished lane'],
   ['d', 'Dismiss an answered decision or a landed report'],
   ['x', 'Clear landed: what landed, is done or was dropped, off the plan with its reports'],
@@ -768,6 +771,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     })
   }
 
+  /** Let a lane's stall be: until it stalls anew, or for `minutes`. */
+  const quietStall = (key: string, minutes?: number) => {
+    if (mine?.stalled[key]) act('lead.quietStall', { id: thread.id, lane: key, ...(minutes ? { minutes } : {}) })
+  }
+
   const archive = (child: Child | undefined) => {
     if (child?.info && !child.remote?.away && settled(child.info)) act('thread.archive', { thread: child.id }, onIts(child))
   }
@@ -842,6 +850,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     else if (k === 'c') { if (child) dropNote(child.key) }
     else if (k === 'l') land(at)
     else if (k === 's') stopLane(child)
+    else if (k === 'i' && child) quietStall(child.key)
     else if (k === 'X' || (k === 'x' && e.shiftKey)) clear()
     else if (k === 'x') clearLanded()
     else if (k === 'd') dismiss(at)
@@ -1005,7 +1014,18 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
           {titleOf(node)}
-          {stall && <span className="lead-board__chip is-ask">stalled {ago(now - stall.since)}</span>}
+          {stall && (
+            <Menu.Root>
+              <Menu.Trigger render={<button type="button" className="lead-board__chip is-ask lead-board__stall" onClick={(e) => e.stopPropagation()} />}>
+                {stalledWords(stall, now)}<CaretDownIcon size={9} weight="bold" aria-hidden />
+              </Menu.Trigger>
+              <Menu.Popup>
+                <Menu.Item onClick={() => quietStall(node.ref)}>Ignore</Menu.Item>
+                <Menu.Item onClick={() => quietStall(node.ref, 15)}>Remind me in 15 min</Menu.Item>
+                <Menu.Item onClick={() => quietStall(node.ref, 60)}>Remind me in 1 hour</Menu.Item>
+              </Menu.Popup>
+            </Menu.Root>
+          )}
           {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
           {changes?.files.length ? <Changed changes={changes} /> : null}
           
@@ -1014,7 +1034,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
             otherwise={factsOf<Worktree>(child.info, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
             {heldBadge(child.key, note)}
-            <span className="lead-board__ago" title="Since its last step">{ago(now - child.info.activeAt)}</span>
+            <span className="lead-board__ago" title="Since its last step">{ago(now - (stall?.since ?? callOf(child)?.since ?? child.info.activeAt))}</span>
           </Doing>
         )}
         {decided(node)}{extra}
@@ -1201,7 +1221,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const needsLine = [...needs, ...stalls].map(({ key, node }) => {
     const words = !node ? `${project} asks`
       : node.mark === 'asks' ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
-      : `${node.title} ${node.state === 'failed' ? 'failed' : 'stalled'}`
+      : node.state === 'failed' ? `${node.title} failed`
+      : `${node.title} ${mine?.stalled[node.ref]?.activity ? 'running long' : 'stalled'}`
     const jump = () => {
       if (!items.some((i) => i.key === key)) setFolded((f) => ({ ...f, more: false }))
       setCursor(key)
@@ -1574,6 +1595,8 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
         .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
         .lead-board__chip.is-error { color: var(--superego-status-error-text); }
+        .lead-board__stall { display: inline-flex; align-items: center; gap: 3px; border: 0; font: inherit; font-size: 11px; line-height: 17px; cursor: pointer; }
+        .lead-board__stall:hover, .lead-board__stall[data-popup-open] { background: color-mix(in srgb, var(--ask-wash), currentColor 10%); }
         .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
         .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }

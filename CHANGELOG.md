@@ -14,6 +14,7 @@
 - Fix things moved or resized on the Canvas flashing back to where they were for a frame when let go.
 - Fix Claude Agent sometimes starting a thread on a Claude Code that had just signed out, when its last check ran long.
 - Fix Lead's board sometimes missing the proof (checks and shots) of a lane on another machine once it reported, until something else changed.
+- A stalled lane on Lead's board can be ignored or put off (Remind me in 15 min or 1 hour) from its chip, which also clears the project's "needs you"; a lane is only called stalled once its last step, not its run, is older than the setting, and one in a long call says it's been running that long.
 
 ## 0.12.0
 
