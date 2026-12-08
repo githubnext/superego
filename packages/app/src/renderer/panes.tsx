@@ -46,6 +46,7 @@ import { maximizedColumn, maximizedStore, restored as withoutMaximized, restores
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
+import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 import { MissingPane } from './profile-ui-notice.tsx'
 
@@ -264,7 +265,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     const at = document.activeElement
     if (!event.currentTarget.contains(at) || at?.matches('.panes__label')) focusRegion(event.currentTarget, { visible: event.detail === 0 })
   }
-  const close = (pane: Pane) => void dispatch('pane.close', { thread: thread.id, pane: pane.id }, { machine: machine.id, source: 'panes' })
+  // Its edits not yet saved asked about first (unsaved-files.tsx).
+  const close = async (pane: Pane) => {
+    if (!await leaveUnsaved(unsavedInPane(machine.id, thread.id, pane.id))) return
+    await dispatch('pane.close', { thread: thread.id, pane: pane.id }, { machine: machine.id, source: 'panes' })
+  }
   // A pane moved to `to` among those shown, from the strip: shown there at once, while the thread is told. Its place
   // among all the thread's panes is before the one shown there now (one of a kind not drawn here keeps its own).
   const move = (id: string, to: number) => {
@@ -361,7 +366,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     { id: undefined, label: 'Thread', kind: { icon: ChatTextIcon }, pane: undefined, width: widths[0]!, shown: shown[0]!, away: side(0),
       ...(failed?.column === THREAD_COLUMN ? { failed: failed.message } : {}) },
     ...panes.map((pane, i) => ({
-      id: pane.id, label: title(pane), kind: paneKind(registry, pane.kind, where), pane, note: marks[pane.id]?.note, glyph: marks[pane.id]?.glyph, width: widths[i + 1]!, shown: shown[i + 1]!, away: side(i + 1),
+      id: pane.id, label: title(pane), kind: paneKind(registry, pane.kind, where), pane, note: marks[pane.id]?.note, glyph: marks[pane.id]?.glyph, unsaved: marks[pane.id]?.unsaved, width: widths[i + 1]!, shown: shown[i + 1]!, away: side(i + 1),
       ...(failed?.column === pane.id ? { failed: failed.message } : problems[i] ? { failed: problems[i] } : {}),
     })),
   ]
@@ -413,7 +418,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           <Inspected info={() => paneInfo(registry, pane, title(pane), where)}>
           <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && index === panes.length - 1}
             behind={stacked && pane.id !== front && pane.id !== maximized} maximized={maximized === undefined ? undefined : pane.id === maximized}
-            onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })} mention={mentionOf(pane)}
+            unsaved={Boolean(marks[pane.id]?.unsaved)} onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => void close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })} mention={mentionOf(pane)}
             view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined}>
             <TabMark.Provider value={setMarkFor(pane.id)}><PaneBody machine={machine} thread={thread} pane={pane} /></TabMark.Provider>
           </PaneColumn>
@@ -678,6 +683,8 @@ type StripTab = {
   note?: ReactNode
   /** What it shows in place of its kind's glyph (see useTabGlyph). */
   glyph?: ReactNode
+  /** Whether it has edits not yet saved (see useTabUnsaved). */
+  unsaved?: boolean | undefined
   /** Its column's width, and how much of it is in view (0–1). */
   width: number; shown: number
   /** Where its column is, when it's mostly out of view. */
@@ -833,6 +840,7 @@ function StripTabButton({ tab, focused, inBar, onShow, onClose, onDrag }: {
       onAuxClick={(event) => { if (event.button === 1 && tab.pane) onClose(tab.pane) }}>
       {tab.glyph ?? (Icon && <Icon size={14} aria-hidden />)}
       <span className={`strip__label overflow-part ${isFile(tab.kind, tab.pane) ? 'strip__label--file' : ''}`}>{tab.label}</span>
+      {tab.unsaved && <UnsavedDot />}
       {tab.id && tab.note && <span className="strip__note overflow-part">{tab.note}</span>}
       {tab.away === 'right' && <ArrowRightIcon className="strip__away" size={11} aria-hidden />}
     </button>
@@ -935,7 +943,7 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
  * What a pane shows on its tab in the strip: a note after its title (Changes: +3 −1), a glyph in place of its kind's (a
  * spinner); and what it stands for as a mention, for its header's Add to message.
  */
-type TabMarks = { note?: ReactNode; glyph?: ReactNode; mention?: PaneMention }
+type TabMarks = { note?: ReactNode; glyph?: ReactNode; mention?: PaneMention; unsaved?: boolean }
 type SetTabMark = <K extends keyof TabMarks>(mark: K, value: TabMarks[K]) => void
 const TabMark = createContext<SetTabMark | null>(null)
 
@@ -952,6 +960,12 @@ export function useTabNote(note: ReactNode, key: string) {
 export function useTabGlyph(glyph: ReactNode, key: string) {
   const set = useContext(TabMark)
   useEffect(() => { set?.('glyph', glyph ?? undefined); return () => set?.('glyph', undefined) }, [key])
+}
+
+/** The pane's tab says it has edits not yet saved (a dot by its title), while `unsaved` holds and the pane is there. */
+export function useTabUnsaved(unsaved: boolean) {
+  const set = useContext(TabMark)
+  useEffect(() => { set?.('unsaved', unsaved || undefined); return () => set?.('unsaved', undefined) }, [unsaved])
 }
 
 /**
@@ -1022,8 +1036,10 @@ function useScrolledUnder(column: RefObject<HTMLElement | null>) {
   }, [column])
 }
 
-function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, onFocus, onClick, onClose, onMaximize, mention, view, children }: {
+function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, unsaved, onFocus, onClick, onClose, onMaximize, mention, view, children }: {
   pane: Pane; title: string; focused: boolean; width: number; behind: boolean
+  /** Whether it has edits not yet saved: a dot by its title. */
+  unsaved: boolean
   /** Its place in the row (CSS `order`), and whether it's the last one scrolled. */
   order: number; last: boolean
   /** Whether it's the one maximized, while one is (undefined: none is). */
@@ -1059,7 +1075,7 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
       inert={behind || covered} style={maximized ? { order } : { width, order }} onPointerDownCapture={onFocus} onFocusCapture={onFocus} onClick={onClick}>
       <div ref={overflow.setBar} className={`panes__tab overflow-bar ${focused ? 'is-active' : ''}`}>
         {/* Its words in a box of their own: a button doesn't say how far they're cut short (its scrollWidth), a box does. */}
-        <button className="panes__label" title={title} onDoubleClick={onMaximize}><span className="panes__label-text" data-keep={PANE_TITLE_KEPT}>{title}</span></button>
+        <button className="panes__label" title={title} onDoubleClick={onMaximize}><span className="panes__label-text" data-keep={PANE_TITLE_KEPT}>{title}</span>{unsaved && <UnsavedDot />}</button>
         <span className="panes__tools" ref={setSlot} />
         <span className="panes__fill" data-keep="0" />
         {view
@@ -1085,6 +1101,9 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
     </OverflowProvider>
   )
 }
+
+/** By a tab's title: edits there not yet saved. */
+const UnsavedDot = () => <span className="tab-unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
 
 /** A pane's maximize (or restore): one of its header's items, the last to go but its close. */
 function MaximizeButton({ label, title, keys, maximized, inMenu, onMaximize }: {
@@ -1168,13 +1187,15 @@ function EditorPane({ machine, thread, pane }: PaneProps) {
   if (!path) return <div className="pane-empty">No file given.</div>
   // Another file from beside it (the file tree): shown here instead, or in a pane of its own beside (always, when another
   // kind takes that file).
-  const open = (file: string, { beside }: { beside: boolean }) => {
+  // Shown here, what's not yet saved of the one it shows now is asked about first (unsaved-files.tsx).
+  const open = async (file: string, { beside }: { beside: boolean }) => {
     const kind = fileKind(registry, { machine: machine.id, thread }, file)
     if (!kind) return
-    if (beside || kind !== pane.kind) void dispatch('pane.open', { thread: thread.id, kind, params: { path: file } }, { machine: machine.id, source: 'editor' })
-    else void dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { path: file } }, { machine: machine.id, source: 'editor' })
+    if (beside || kind !== pane.kind) return void dispatch('pane.open', { thread: thread.id, kind, params: { path: file } }, { machine: machine.id, source: 'editor' })
+    if (file !== path && !await leaveUnsaved(unsavedInPane(machine.id, thread.id, pane.id))) return
+    void dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { path: file } }, { machine: machine.id, source: 'editor' })
   }
-  return <FileEditor key={path} machine={machine} thread={thread} path={path} {...(line ? { line } : {})} onOpenFile={open} />
+  return <FileEditor key={path} machine={machine} thread={thread} path={path} {...(line ? { line } : {})} onOpenFile={(file, options) => void open(file, options)} />
 }
 
 /**

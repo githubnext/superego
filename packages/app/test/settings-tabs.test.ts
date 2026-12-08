@@ -22,7 +22,7 @@ it('puts the app’s sections on their pages: Appearance, Workspace, Notificatio
   // The theme and the fonts on Appearance; the panes and wrapping on Workspace.
   const keys = (id: string) => (async () => (await settings.snapshot()).sections.find((s) => s.id === id)!.settings.map((s) => s.key))()
   expect(await keys('appearance')).toEqual(['app.theme', 'app.theme.contrast', 'app.font.interface', 'app.font.size', 'app.font.mono'])
-  expect(await keys('workspace')).toEqual(['app.panes.layout', 'app.panes.keepThread', 'app.panes.mat', 'app.diffs.wrap', 'app.code.wrap', 'app.code.wrapText', 'app.layout'])
+  expect(await keys('workspace')).toEqual(['app.panes.layout', 'app.panes.keepThread', 'app.panes.mat', 'app.diffs.wrap', 'app.code.wrap', 'app.code.wrapText', 'app.files.autoSave', 'app.layout'])
 })
 
 it('puts a machine’s sections on its four pages, any it doesn’t know on Extensions & MCP', () => {

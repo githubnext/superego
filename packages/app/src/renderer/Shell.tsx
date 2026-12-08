@@ -3,6 +3,7 @@
 // its projects, Superego and Settings; collapsed to a column of them; on a phone, a drawer), the selected thread and its panes, the views the layout
 // puts in the title bar and beside the thread, Settings, and the app-wide reactions (fonts, ⌘, , threads shown from
 // the command line or a notification). It knows no extension: what's where is the layout's (see shared/layout.ts).
+import { UnsavedFiles } from './unsaved-files.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { SettingsSnapshot } from '@superego/protocol'
@@ -260,6 +261,7 @@ export function Shell() {
       <Slot name="overlay" props={{}} />
       {/* Other threads' asks, for whatever shows them (useThreadAsks). */}
       <WatchedAsks />
+      <UnsavedFiles />
       <LayoutViews />
       <LayoutEditor />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}

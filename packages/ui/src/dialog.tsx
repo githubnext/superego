@@ -208,6 +208,11 @@ export type ConfirmDialogProps = {
   cancelLabel?: string
   /** `danger`: it destroys something. Its button is red, and the focus starts on Cancel, so Enter doesn't do it. */
   tone?: 'default' | 'danger'
+  /**
+   * A third way out, besides doing it and Cancel ("Don't save" beside Save): apart from the other two, at the leading
+   * edge (in a phone's sheet, under the confirming button, red). Pressed, the dialog closes as `onConfirm` does.
+   */
+  alternative?: { label: string; onSelect(): void | Promise<void> }
   /** Busy, its buttons are off; as well as while `onConfirm`'s promise runs. */
   busy?: boolean
   /** Why it couldn't, shown above the buttons; as well as what `onConfirm` threw. */
@@ -227,7 +232,7 @@ export type ConfirmDialogProps = {
  *     <ConfirmDialog title="Delete “Shoes”?" description="Its file goes; this can't be undone." confirmLabel="Delete"
  *       tone="danger" onConfirm={() => remove(file)} onClose={close} />
  */
-export function ConfirmDialog({ open = true, title, description, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'default', busy, error, onConfirm, onClose, className = '' }: ConfirmDialogProps) {
+export function ConfirmDialog({ open = true, title, description, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'default', alternative, busy, error, onConfirm, onClose, className = '' }: ConfirmDialogProps) {
   const marked = usePortalAttributes()
   const narrow = useNarrow()
   const popup = useRef<HTMLDivElement>(null)
@@ -238,6 +243,7 @@ export function ConfirmDialog({ open = true, title, description, children, confi
   // From the keyboard, Enter does what has the focus: Cancel when what it does destroys something.
   const initialFocus = popupFocus(popup, () => danger ? cancel.current : confirm.current)
   const press = () => { if (!state.busy) void state.run(onConfirm) }
+  const pressAlternative = () => { if (alternative && !state.busy) void state.run(alternative.onSelect) }
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next) state.close() }}>
       <AlertDialog.Portal>
@@ -255,6 +261,8 @@ export function ConfirmDialog({ open = true, title, description, children, confi
                 </div>
                 <button ref={confirm} type="button" disabled={state.busy} onClick={press}
                   className={`superego-action-sheet__button ${danger ? 'superego-action-sheet__button--danger' : ''}`}>{confirmLabel}</button>
+                {alternative && <button type="button" disabled={state.busy} onClick={pressAlternative}
+                  className="superego-action-sheet__button superego-action-sheet__button--danger">{alternative.label}</button>}
               </div>
               <button ref={cancel} type="button" className="superego-action-sheet__button superego-action-sheet__cancel" disabled={state.busy} onClick={state.close}>{cancelLabel}</button>
             </AlertDialog.Popup>
@@ -269,6 +277,7 @@ export function ConfirmDialog({ open = true, title, description, children, confi
               {children && <div className="superego-alert__detail">{children}</div>}
               {state.error && <p className="superego-alert__error" role="alert">{state.error}</p>}
               <div className="superego-alert__actions">
+                {alternative && <Button className="superego-alert__alternative" disabled={state.busy} onClick={pressAlternative}>{alternative.label}</Button>}
                 <Button ref={cancel} disabled={state.busy} onClick={state.close}>{cancelLabel}</Button>
                 <Button ref={confirm} variant={danger ? 'danger' : 'primary'} disabled={state.busy} onClick={press}>{confirmLabel}</Button>
               </div>

@@ -53,6 +53,12 @@ export class AppWindow {
   readonly methods: AppHandlers
   /** How its frame is drawn (windowChrome). */
   chrome: WindowChrome = 'mac'
+  /** Its files with edits not yet saved, as its page last said (`app.unsaved`): asked about before it goes (unsaved.ts). */
+  unsaved: string[] = []
+  /** The user said it may go with them as they are. */
+  leaving = false
+  /** Waiting for its page to say what's unsaved after saving it all (`saveUnsaved`). */
+  #reported: (() => void)[] = []
 
   constructor(id: string, browser: BrowserWindow, methods: (window: AppWindow) => AppHandlers) {
     this.id = id
@@ -79,8 +85,27 @@ export class AppWindow {
     this.ready = false
     this.boundKeys = new Set()
     this.shown = undefined
+    this.setUnsaved([])
     for (const held of this.channels.values()) held.channel.abort(reason)
     for (const view of [...this.views.values()]) view.close()
+  }
+
+  /** Its page says what's unsaved in it now. */
+  setUnsaved(files: string[]) {
+    this.unsaved = files
+    const waiting = this.#reported
+    this.#reported = []
+    for (const done of waiting) done()
+  }
+
+  /** Have its page save every file it holds unsaved: whether it did (by what it says next, within 30s). */
+  saveUnsaved(): Promise<boolean> {
+    if (this.contents.isDestroyed()) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { console.error('A window didn\'t say whether it saved its files in 30s'); resolve(false) }, 30_000)
+      this.#reported.push(() => { clearTimeout(timer); resolve(this.unsaved.length === 0) })
+      this.sendApp('app.saveUnsaved', null)
+    })
   }
 
   /**
@@ -166,12 +191,14 @@ export type WindowsOptions = {
   lookedAtChanged(): void
   /** One closed: what's kept for it elsewhere goes. */
   closed(window: AppWindow): void
+  /** Whether these windows may close: what they hold unsaved asked about first (unsaved.ts). */
+  leave(windows: AppWindow[]): Promise<boolean>
 }
 
 export type Windows = ReturnType<typeof createWindows>
 
 /** The app's windows: opened, reopened, brought forward, and asked to show a thread or Settings. */
-export function createWindows({ app: appConfig, dataDir, headless, methods, changed, lookedAtChanged, closed }: WindowsOptions) {
+export function createWindows({ app: appConfig, dataDir, headless, methods, changed, lookedAtChanged, closed, leave }: WindowsOptions) {
   // On Linux, the window's own icon, for the taskbar and the window switcher: a desktop names it from the app's .desktop
   // entry only where one is installed, which nothing does for an AppImage. The packaged app carries this one size.
   const linuxIcon = join(import.meta.dirname, '../../resources/linux-icons/256x256.png')
@@ -180,6 +207,8 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
   const list = new WindowList(join(dataDir, 'windows.json'))
   /** The open ones, by their id. */
   const byId = new Map<string, AppWindow>()
+  /** The app is quitting: what its windows hold unsaved was asked about as it began to. */
+  let quitting = false
 
   const all = () => [...byId.values()]
   /** The open window whose page this is. */
@@ -266,6 +295,12 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
       window.pageLoaded()
       lookedAtChanged()
     })
+    // Closed with files edited in it and not yet saved, it asks first (the app quitting asked already).
+    browser.on('close', (event) => {
+      if (quitting || window.leaving || !window.unsaved.length) return
+      event.preventDefault()
+      void leave([window]).then((go) => { if (go && !browser.isDestroyed()) browser.close() })
+    })
     browser.on('closed', () => {
       byId.delete(opened.id)
       window.pageLoaded('The window closed')
@@ -305,13 +340,16 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     ids: () => list.ids(),
     /** Tell every window's page of `event`. */
     broadcast(event: SuperegoEvent) { for (const window of all()) window.send(event) },
-    /** Put every window away, to come back as they were. */
+    /** Put every window away, to come back as they were: what they hold unsaved asked about first. */
     putAway() {
-      list.keep(list.recent())
-      for (const window of all()) window.browser.close()
+      void leave(all()).then((go) => {
+        if (!go) return
+        list.keep(list.recent())
+        for (const window of all()) window.browser.close()
+      })
     },
     /** The app is quitting: every window open comes back at the next launch. */
-    quitting: () => list.quitting(),
+    quitting: () => { quitting = true; list.quitting() },
   }
 }
 

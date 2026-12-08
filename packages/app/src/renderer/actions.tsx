@@ -23,6 +23,7 @@ import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { matchesMedia, NARROW } from './media.ts'
 import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
+import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -348,6 +349,8 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       const panes = thread?.panes ?? []
       const index = panes.findIndex((p) => p.id === focusedColumn(thread))
       if (!c.selection || index < 0) return
+      // Its edits not yet saved asked about first (unsaved-files.tsx).
+      if (!await leaveUnsaved(unsavedInPane(c.selection.machine, c.selection.thread, panes[index]!.id))) return
       await c.dispatch('pane.close', { thread: c.selection.thread, pane: panes[index]!.id }, { machine: c.selection.machine, source: 'panes' })
       focusColumn(panes[index - 1]?.id)
     },

@@ -1,14 +1,17 @@
 // A file in a thread's folder, open to edit; an image shows as itself (image-file.tsx). The text is a TextEditor
 // (text-editor.tsx: Markdown rendered, in live preview or as source; anything else as source). It saves as you type,
-// and follows the file when the agent changes it: your view updates, or, with edits of yours not yet saved, it asks
-// which to keep.
+// or with auto-save off (FILE_AUTOSAVE), as you press Save (⌘S): its edits meanwhile kept for the window
+// (unsaved-files.tsx), which asks before they're left. It follows the file when the agent changes it: your view
+// updates, or, with edits of yours not yet saved, it asks which to keep.
 // The editor pane is this; a profile's own panes use it too (the obsidian profile's notes). Its links, rendered or in
 // live preview, are followed by the link handlers, as a message's are: a thread's profile can claim them its own way.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
 import { Button, Menu } from '@superego/ui'
+import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
+import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { machine as client } from './client.ts'
+import { machine as client, useAppSetting } from './client.ts'
 import type { EditorSlotProps } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
 import { fileKind } from './lookups.ts'
@@ -19,7 +22,10 @@ import { useLocalState } from './local-state.ts'
 import { folderOf } from './markdown-html.ts'
 import { filePath } from './short-path.ts'
 import { ImageFile, isImageFile } from './image-file.tsx'
-import { headerPath, PaneHeader, PaneItem, PaneNote, usePaneTitle } from './pane-header.tsx'
+import { headerPath, PaneAction, PaneHeader, PaneItem, PaneNote, usePaneTitle } from './pane-header.tsx'
+import { useTabUnsaved } from './panes.tsx'
+import { dropUnsaved, keepUnsaved, releaseUnsaved, unsavedKey, unsavedOf, type UnsavedOwner } from './unsaved-files.tsx'
+import { WebViewPane } from './web-view.tsx'
 import { isMarkdownPath, TEXT_MODES, TextEditor, type TextMode } from './text-editor.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
@@ -52,6 +58,12 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   // As last chosen, in any window; live preview if never (or something this doesn't know).
   const [stored, setMode] = useLocalState<TextMode>('editor.mode', 'live', { shared: true })
   const mode = TEXT_MODES.some((m) => m.mode === stored) ? stored : 'live'
+  const [autoSaveSetting] = useAppSetting<boolean>(FILE_AUTOSAVE)
+  const autoSave = autoSaveSetting !== false
+  const autoSaveRef = useRef(autoSave)
+  autoSaveRef.current = autoSave
+  /** The pane it's in, if it's in one: its edits not yet saved are asked about as that pane closes. */
+  const pane = useContext(WebViewPane)?.pane
   /** What the editor shows from disk: taken in again as `rev` moves on. */
   const [shown, setShown] = useState<{ text: string; rev: number }>()
   /** What's typed, as it is now. */
@@ -62,6 +74,8 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   const saving = useRef<string>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [note, setNote] = useState<{ text: string; error?: boolean }>()
+  /** Whether what's typed isn't what's on disk. */
+  const [dirty, setDirty] = useState(false)
   /** The file changed on disk while there were edits here not yet saved: its new text. */
   const [conflict, setConflictState] = useState<string>()
   const conflictRef = useRef<string>(undefined)
@@ -70,26 +84,59 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   const dispatch = registry.router.dispatch
   const paneTitle = usePaneTitle()
   const take = (text: string) => { mine.current = text; setShown((was) => ({ text, rev: (was?.rev ?? 0) + 1 })) }
+  const key = unsavedKey(machine.id, thread.id, path)
+  /** Whether it's shown still: once it isn't, its edits wait in the window's store, shown by none. */
+  const alive = useRef(true)
 
-  const save = async () => {
+  // The window keeps what's typed and not yet saved (unsaved-files.tsx): this editor gone, it's shown again as the file
+  // opens again, and leaving it asks.
+  const write = (content: string) => dispatch('file.write', { thread: thread.id, path, content }, { machine: machine.id, source: 'editor' }).then(() => {})
+  const read = () => client(machine.id).call('file.read', { thread: thread.id, path }).then(({ content }) => content)
+  const owner = useRef<UnsavedOwner>(undefined)
+  const sync = () => {
+    const changed = mine.current !== undefined && disk.current !== undefined && mine.current !== disk.current
+    if (alive.current) setDirty(changed)
+    if (!changed) return dropUnsaved(key)
+    keepUnsaved({
+      machine: machine.id, thread: thread.id, path, ...(pane ? { pane } : {}), text: mine.current!, disk: disk.current!, write, read,
+      ...(alive.current && owner.current ? { owner: owner.current } : {}),
+    })
+  }
+
+  /** Write what's typed. `over`: over a change on disk not chosen about yet, too. Throws why it couldn't. */
+  const store = async ({ over = false } = {}) => {
     clearTimeout(timer.current)
     const content = mine.current
-    // Not over a change on disk the person hasn't chosen about yet.
-    if (content === undefined || conflictRef.current !== undefined || content === disk.current) return
+    if (content === undefined || content === disk.current) return
+    // Not over a change on disk the person hasn't chosen about yet, unless they said so.
+    if (conflictRef.current !== undefined) {
+      if (!over) throw new Error(`${path} changed on disk`)
+      disk.current = conflictRef.current
+      setConflict(undefined)
+    }
     setNote({ text: 'Saving…' })
     saving.current = content
     try {
-      await dispatch('file.write', { thread: thread.id, path, content }, { machine: machine.id, source: 'editor' })
-      disk.current = content
-      setNote({ text: 'Saved' })
-    } catch (error) { setNote({ text: (error as Error).message, error: true }) }
+      await write(content)
+    } catch (error) {
+      setNote({ text: (error as Error).message, error: true })
+      throw error
+    }
+    disk.current = content
+    setNote({ text: 'Saved' })
+    sync()
   }
+  const storeRef = useRef(store)
+  storeRef.current = store
+  const save = () => store().catch(() => {})
   const saveRef = useRef(save)
   saveRef.current = save
   const typed = (text: string) => {
     mine.current = text
-    setNote({ text: 'Edited' })
+    sync()
     clearTimeout(timer.current)
+    if (!autoSaveRef.current) return setNote(undefined)
+    setNote({ text: 'Edited' })
     timer.current = setTimeout(() => void saveRef.current(), 600)
   }
 
@@ -97,54 +144,89 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   // would be (by its name, anywhere in the folder).
   const links = useLinkPlace(machine, thread, { near: folderOf(path), source: 'editor' })
 
-  // The file, read once per file; what's typed and not yet saved is saved on leaving it.
+  // The file on disk now (`content`, null: gone), as read or watched: shown here at once when nothing typed here is
+  // waiting to be saved, else asked about. Its own saves are recognised.
+  const apply = (content: string | null) => {
+    if (mine.current === undefined || disk.current === undefined) return
+    if (content === null) return setNote({ text: 'Not on disk any more', error: true })
+    if (content === disk.current) return
+    if (content === saving.current) { disk.current = content; return sync() }
+    if (mine.current === disk.current) {
+      take(content)
+      disk.current = content
+      setConflict(undefined)
+    } else if (mine.current !== content) { clearTimeout(timer.current); setConflict(content) }
+    else { disk.current = content; sync() }
+  }
+  const applyRef = useRef(apply)
+  applyRef.current = apply
+
+  // The file, read once per file (with what's typed and not yet saved, if the window kept some); what's typed and not
+  // yet saved is saved on leaving it with auto-save on, else kept for the window.
   useEffect(() => {
-    let alive = true
+    let running = true
+    alive.current = true
     disk.current = undefined
     mine.current = undefined
     setShown(undefined)
     setNote(undefined)
+    setDirty(false)
     setConflict(undefined)
+    const mineNow: UnsavedOwner = {
+      save: (options) => storeRef.current(options),
+      discard: () => {
+        clearTimeout(timer.current)
+        const back = conflictRef.current ?? disk.current
+        if (back === undefined) return
+        take(back)
+        disk.current = back
+        setConflict(undefined)
+        setNote(undefined)
+        sync()
+      },
+    }
+    owner.current = mineNow
     client(machine.id).call('file.read', { thread: thread.id, path }).then(({ content }) => {
-      if (!alive) return
-      disk.current = content
-      take(content)
-    }, (error: Error) => alive && setNote({ text: error.message, error: true }))
+      if (!running) return
+      const kept = unsavedOf(key)
+      if (!kept) {
+        disk.current = content
+        return take(content)
+      }
+      // Edits kept from before: shown again over what they were made on, then what's on disk now compared.
+      disk.current = kept.disk
+      take(kept.text)
+      sync()
+      applyRef.current(content)
+    }, (error: Error) => running && setNote({ text: error.message, error: true }))
     return () => {
-      alive = false
-      if (mine.current !== undefined && mine.current !== disk.current) void saveRef.current()
+      running = false
       clearTimeout(timer.current)
+      const unsaved = mine.current !== undefined && disk.current !== undefined && mine.current !== disk.current
+      if (unsaved && autoSaveRef.current && conflictRef.current === undefined) void saveRef.current()
+      alive.current = false
+      releaseUnsaved(key, mineNow)
     }
   }, [machine.id, thread.id, path])
 
-  // The file on disk as it changes, whoever changes it (the agent, another editor, git), watched on its machine: shown
-  // here at once when nothing typed here is waiting to be saved, else asked about. Its own saves are recognised.
+  // The file on disk as it changes, whoever changes it (the agent, another editor, git), watched on its machine.
   const connected = machine.state === 'connected'
   useEffect(() => {
     if (!connected) return
     const peer = client(machine.id)
     let sub: string | undefined
     let stopped = false
-    const apply = (content: string | null) => {
-      if (mine.current === undefined || disk.current === undefined) return
-      if (content === null) return setNote({ text: 'Not on disk any more', error: true })
-      if (content === disk.current) return
-      if (content === saving.current) { disk.current = content; return }
-      if (mine.current === disk.current) {
-        take(content)
-        disk.current = content
-        setConflict(undefined)
-      } else if (mine.current !== content) { clearTimeout(timer.current); setConflict(content) }
-      else disk.current = content
-    }
-    const off = peer.on('file.changed', (params) => { if (params.sub === sub) apply(params.content) })
+    const off = peer.on('file.changed', (params) => { if (params.sub === sub) applyRef.current(params.content) })
     peer.call('file.watch', { thread: thread.id, path }).then((result) => {
       if (stopped) return void peer.call('unwatch', { sub: result.sub }).catch(() => {})
       sub = result.sub
-      apply(result.content)
+      applyRef.current(result.content)
     }, (error: Error) => setNote({ text: `Not following the file: ${error.message}`, error: true }))
     return () => { stopped = true; off(); if (sub) void peer.call('unwatch', { sub }).catch(() => {}) }
   }, [machine.id, connected, thread.id, path])
+
+  // With auto-save off, its pane's tab says it has edits to save. (Turned on, the window's UnsavedFiles saves them.)
+  useTabUnsaved(!autoSave && dirty)
 
   const takeTheirs = () => {
     if (conflict === undefined) return
@@ -153,9 +235,15 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
     disk.current = conflict
     setConflict(undefined)
     setNote(undefined)
+    sync()
   }
-  const keepMine = () => { disk.current = conflict; setConflict(undefined); void save() }
-
+  // Theirs is what's on disk now; with auto-save off, what's typed stays to be saved.
+  const keepMine = () => {
+    disk.current = conflict
+    setConflict(undefined)
+    sync()
+    if (autoSave) void save()
+  }
 
   const openIn = (kind: string | undefined, file: string) => kind && dispatch('pane.open', { thread: thread.id, kind, params: { path: file } }, { machine: machine.id, source: 'editor' })
   // Its images, read from beside it on the thread's machine.
@@ -167,10 +255,19 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
       : void openIn(fileKind(registry, { machine: machine.id, thread }, file), file),
   }
   return (
-    <div className="file-editor">
+    // ⌘S wherever in it the keyboard is: the text's own (CodeMirror's) first, else here (rendered Markdown, its bar).
+    <div className="file-editor" onKeyDown={(event) => {
+      if (event.defaultPrevented || shortcutOf(event) !== 'mod+s') return
+      event.preventDefault()
+      void save()
+    }}>
       <PaneHeader>
         <PaneNote code title={path}>{headerPath(filePath(thread.cwd, path), paneTitle)}</PaneNote>
         {note && <span className={`pane-bar__note ${note.error ? 'is-error' : ''}`}>{note.text}</span>}
+        {!autoSave && (
+          <PaneAction label="Save" keys={keyLabel('mod+s')} priority={70}
+            disabled={!dirty || conflict !== undefined} onClick={() => void save()} className="file-editor__save" />
+        )}
         {actions}
         <Slot name="editor.bar" props={slot} />
         {/* Short of room, the last to go of its header's own: then its choices are the ···'s. */}

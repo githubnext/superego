@@ -72,6 +72,8 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
     async 'app.windows'() { return windows.ids() },
     // Taken first while a page in a pane has the keyboard (see app-windows.ts).
     async 'app.boundKeys'({ keys }) { window.boundKeys = new Set(keys); return null },
+    // Asked about as it closes or the app quits (unsaved.ts).
+    async 'app.unsaved'({ files }) { window.setUnsaved(Array.isArray(files) ? files.filter((f) => typeof f === 'string') : []); return null },
     async 'app.shown'({ selection }) {
       window.shown = selection ?? undefined
       notifier.refreshBadge()
@@ -107,7 +109,7 @@ export function callApp(router: Router<AppActionContext>, window: AppWindow, met
 }
 
 /** The app's own actions, besides the machines' (machines.ts). */
-export function registerAppActions(router: Router<AppActionContext>, { app: appConfig, dataDir, packaged, windows, settings, cli, service, updates, move, layoutFile, sites, themes, quit, restart }: {
+export function registerAppActions(router: Router<AppActionContext>, { app: appConfig, dataDir, packaged, windows, settings, cli, service, updates, move, layoutFile, sites, themes, quit, restart, leave }: {
   app: AppConfig
   dataDir: string
   /** A packaged app: the developers' actions (profiling) are only for the command line there, not ⌘K. */
@@ -131,6 +133,8 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
   quit(): void
   /** Quit and start again, onto the build on disk now. */
   restart(): void
+  /** Whether the windows may go: what they hold unsaved asked about first (unsaved.ts). */
+  leave(): Promise<boolean>
 }) {
   router.register(defineAction({
     id: 'app.settings.set', title: 'Change an app setting', runs: 'app', expose: ['ui', 'cli'],
@@ -192,7 +196,10 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
   router.register(defineAction({
     id: 'app.update.install', title: `Restart to update ${appConfig.name}`, runs: 'app', expose: ['ui'],
     params: obj({}),
-    async run() { await updates.install(); return updates.state },
+    async run() {
+      if (await leave()) await updates.install()
+      return updates.state
+    },
   }))
   if (move) router.register(defineAction({
     id: 'app.move', title: `Move ${appConfig.name} to Applications`, runs: 'app', expose: ['ui'],
@@ -232,5 +239,5 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
     },
   }))
   router.register(defineAction({ id: 'app.quit', title: `Quit ${appConfig.name}`, runs: 'app', run: quit }))
-  router.register(defineAction({ id: 'app.restart', title: `Restart ${appConfig.name}`, runs: 'app', expose: ['ui'], run: restart }))
+  router.register(defineAction({ id: 'app.restart', title: `Restart ${appConfig.name}`, runs: 'app', expose: ['ui'], async run() { if (await leave()) restart() } }))
 }

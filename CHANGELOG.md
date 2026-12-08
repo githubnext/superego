@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Turn off Auto-save files (Settings → Workspace) to save file panes with Save or ⌘S; unsaved panes show a dot, and closing or quitting asks first.
+
 ## 0.12.0
 
 ### Linux & Windows

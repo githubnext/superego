@@ -1715,6 +1715,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .file-editor__mode button.is-on { background: color-mix(in srgb, var(--superego-text) 9%, transparent); color: var(--superego-text); }
 .file-editor__conflict { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); background: color-mix(in srgb, var(--superego-accent) 10%, transparent); border-bottom: 1px solid var(--superego-border); }
 .file-editor__conflict span { flex: 1; }
+.unsaved-files__list { margin: 0; padding-left: 1.2em; font: var(--superego-text-xs) var(--superego-mono); overflow-wrap: anywhere; }
 .pane-bar__note.is-error { color: var(--superego-status-error-text); }
 
 .cm-editor.is-live { font-size: calc(15px * var(--superego-text-scale)); }
@@ -1929,6 +1930,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .strip__note { display: inline-flex; align-items: center; font: var(--superego-text-xs) var(--superego-mono); white-space: nowrap; }
 .strip__tab.is-away .strip__note { opacity: .6; }
 .strip__label--file { font: var(--superego-text-xs) var(--superego-mono); }
+/* By a tab's title: its pane has edits not yet saved. */
+.tab-unsaved { flex: none; align-self: center; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: currentColor; opacity: .7; }
 /* The row in small (RowMap in panes.tsx): a bar for each column, the thread's darker while it's kept in view, the
    focused one's a step darker; over them a lens on what's in view, quiet at rest and plain while pointed at or
    scrubbed. Its own, not the window's to drag by. */

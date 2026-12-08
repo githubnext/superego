@@ -281,6 +281,11 @@ export type AppHandlers = {
    */
   'app.boundKeys'(params: { keys: string[] }): Promise<null>
   /**
+   * The files edited in this window and not yet saved (auto-save off), by path: asked about before the window closes or
+   * the app quits. Asking for them saved, the app sends `app.saveUnsaved`; the window says what's left after.
+   */
+  'app.unsaved'(params: { files: string[] }): Promise<null>
+  /**
    * The thread the window shows now (none: null): while the window has the focus, the app icon's count leaves it out.
    * A browser's page counts for itself (renderer/notifications.tsx).
    */

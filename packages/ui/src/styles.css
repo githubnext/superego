@@ -375,6 +375,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-alert__error { margin: 8px 0 0; font-size: var(--superego-text-sm); line-height: 1.4; color: var(--superego-status-error-text); }
 .superego-alert__actions { display: flex; justify-content: flex-end; gap: var(--superego-space-2); margin-top: 18px; }
 .superego-alert__actions .superego-button { min-width: 76px; min-height: 28px; padding: 4px 14px; }
+.superego-alert__alternative { margin-right: auto; }
 /* On a phone, in the middle of what's above the keyboard, and as a finger needs it: the buttons side by side, as tall
    as a finger, the field big enough that iOS doesn't zoom into it. */
 @media (max-width: 599px) {
@@ -383,6 +384,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
   .superego-alert__message, .superego-alert__detail { font-size: calc(15px * var(--superego-text-size)); }
   .superego-alert__field { min-height: 44px; padding: 8px 12px; border-radius: 12px; font-size: var(--superego-text-field); }
   .superego-alert__actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .superego-alert__alternative { grid-column: 1 / -1; margin-right: 0; }
   .superego-alert__actions .superego-button { min-height: 44px; font-size: calc(17px * var(--superego-text-size)); }
 }
 

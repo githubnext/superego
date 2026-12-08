@@ -89,8 +89,10 @@ export function PaneItem({ label, icon, shortcut, priority = PANE_PRIORITY.item,
  * buttons can shrink before any goes); `iconOnly`: it's always its icon (its label its tooltip). Gone, it's a row of
  * the ···: its icon, label and shortcut.
  */
-export function PaneAction({ label, icon: Glyph, shortcut, priority = PANE_PRIORITY.item, shrink = false, iconOnly = false, onClick, disabled, pressed, className = '' }: PaneItemProps & {
+export function PaneAction({ label, icon: Glyph, shortcut, keys: own, priority = PANE_PRIORITY.item, shrink = false, iconOnly = false, onClick, disabled, pressed, className = '' }: PaneItemProps & {
   onClick(): void
+  /** Its keys as shown (`keyLabel('mod+s')`), when they're not an action's (`shortcut`): a key the pane takes itself. */
+  keys?: string
   /** Short of room, shrink to its icon before it goes (needs `icon`): just before (`true`), or at this priority. */
   shrink?: boolean | number
   /** Its icon alone, always (needs `icon`). */
@@ -100,7 +102,7 @@ export function PaneAction({ label, icon: Glyph, shortcut, priority = PANE_PRIOR
   pressed?: boolean
   className?: string
 }) {
-  const keys = useShortcut(shortcut ?? '')
+  const keys = useShortcut(shortcut ?? '') ?? own
   const glyph = Glyph && (shrink !== false || iconOnly)
   const ref = useOverflowItem(useId(), {
     priority, row: <OverflowRow icon={Glyph}>{label}</OverflowRow>, hint: keys,

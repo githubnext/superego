@@ -9,7 +9,8 @@ import { FileSettingsStore } from '@superego/settings/file'
 import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
 import type { AgentSites, ThreadRef } from '../shared/bridge.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
-import { createWindows, setUpSession } from './app-windows.ts'
+import { createWindows, setUpSession, type AppWindow } from './app-windows.ts'
+import { askUnsaved, createUnsavedGuard } from './unsaved.ts'
 import { readMainBuild } from './build.ts'
 import { registerArtifactScheme } from './artifacts.ts'
 import { commandLine } from './command-line.ts'
@@ -195,12 +196,15 @@ export function startApp(appConfig: AppConfig) {
 
   const router = createRouter<AppActionContext>()
   machines.registerActions(router)
-  registerAppActions(router, { app: appConfig, dataDir, packaged: app.isPackaged, windows: () => windows, settings, cli, service, updates, ...(translocated ? { move: moveApp } : {}), layoutFile, sites, themes, quit: () => app.quit(), restart: () => restartApp(devRestart) })
+  registerAppActions(router, { app: appConfig, dataDir, packaged: app.isPackaged, windows: () => windows, settings, cli, service, updates, ...(translocated ? { move: moveApp } : {}), layoutFile, sites, themes, quit: () => app.quit(), restart: () => restartApp(devRestart), leave: () => unsaved.leave(windows.all()) })
+  // What the windows hold edited and not yet saved, asked about before they go (unsaved.ts).
+  const unsaved = createUnsavedGuard<AppWindow>((files, of) => askUnsaved(files, { parent: of.length === 1 ? of[0]!.browser : windows.focused()?.browser, headless }))
   const windows = createWindows({
     app: appConfig, dataDir, headless,
     methods: (window) => appMethods(window, { settings, router, service, updates, notifier, machines, windows, desktop, build }),
     changed: () => desktop.refresh(),
     lookedAtChanged: () => notifier.refreshBadge(),
+    leave: (of) => unsaved.leave(of),
     closed(window) {
       if (window.declaredViews) void layoutFile.setViews(window.id, undefined).catch((error) => console.error('layout.json:', error))
       lifecycle.closed()
@@ -260,7 +264,13 @@ export function startApp(appConfig: AppConfig) {
   // Heard instead as the user's last window closes (lifecycle.ts); listened to so Electron doesn't quit by itself.
   app.on('window-all-closed', () => {})
   // Every window open as it quits comes back at the next launch.
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    // With files edited in a window and not yet saved, it asks first; Cancel, or a save that fails, and it doesn't quit.
+    if (unsaved.holds(windows.all())) {
+      event.preventDefault()
+      void unsaved.leave(windows.all()).then((go) => { if (go) app.quit() })
+      return
+    }
     lifecycle.quitting()
     pages.quitting()
     appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop()

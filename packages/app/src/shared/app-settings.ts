@@ -36,6 +36,11 @@ export const DIFF_WRAP = 'app.diffs.wrap'
  */
 export const CODE_WRAP = 'app.code.wrap'
 export const TEXT_WRAP = 'app.code.wrapText'
+/**
+ * Whether a file open to edit (renderer/file-editor.tsx) saves as you type; on unless turned off. Off, its edits wait in
+ * the pane (and the window, renderer/unsaved-files.tsx) until saved, and leaving them asks.
+ */
+export const FILE_AUTOSAVE = 'app.files.autoSave'
 /** The desktop's: Superego in the menu bar, and the Dock icon hidden. */
 export const MENU_BAR = 'app.menuBar'
 export const HIDE_DOCK = 'app.hideDock'
@@ -129,6 +134,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
       { key: DIFF_WRAP, title: 'Wrap lines in diffs', default: false, type: { type: 'boolean' } },
       { key: CODE_WRAP, title: 'Wrap lines in code blocks', default: false, type: { type: 'boolean' } },
       { key: TEXT_WRAP, title: 'Wrap lines in text blocks', default: true, description: 'Blocks of plain text or Markdown, or with no language.', type: { type: 'boolean' } },
+      { key: FILE_AUTOSAVE, title: 'Auto-save files', default: true, type: { type: 'boolean' } },
       LAYOUT_SETTING,
     ],
   })
