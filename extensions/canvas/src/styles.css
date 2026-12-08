@@ -22,8 +22,10 @@
 .sc.is-comment .sc__world, .sc.is-ellipse .sc__world, .sc.is-pen .sc__world { cursor: crosshair; }
 .sc.is-dragging .sc-frame { cursor: grabbing; }
 
-.sc__world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.sc__world.is-moving { will-change: transform; }
+/* The world is its own layer for good: panning moves its tiles as they are, and zooming in draws them again, sharp, in
+   place. Made a layer only while it moved, every pan built it (and every frame on it) anew and dropped it at rest, each
+   time drawn from nothing, so the frames blinked out as it went. */
+.sc__world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .sc__edges, .sc__ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 /* Lines keep their width on the screen at any zoom: the world is scaled by CSS, which non-scaling-stroke doesn't undo,
    so widths and dashes are divided by the zoom (--sc-z, set on the world). */

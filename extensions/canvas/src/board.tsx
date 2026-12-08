@@ -240,13 +240,6 @@ export function Board(props: BoardProps) {
     const n = typeof next === 'function' ? next(v) : next
     return { ...n, z: clampZ(n.z) }
   }), [])
-  // While the view moves, the world is one layer (smooth); once it rests, it's drawn again at the zoom (sharp).
-  const [moving, setMoving] = useState(false)
-  useEffect(() => {
-    setMoving(true)
-    const rest = setTimeout(() => setMoving(false), 160)
-    return () => clearTimeout(rest)
-  }, [view])
   // Kept once it's been moved (by the user, or fitted): the view it starts at is no one's choice.
   const onView = props.onView
   const start = useRef(view)
@@ -830,7 +823,7 @@ export function Board(props: BoardProps) {
 
       <ContextMenu.Root onOpenChange={opening}>
         <ContextMenu.Trigger>
-          <div className={`sc__world${moving ? ' is-moving' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
+          <div className="sc__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
             <svg className="sc__edges" aria-hidden>
               {edges.map((e, i) => {
                 const cls = e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''
