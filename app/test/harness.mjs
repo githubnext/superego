@@ -66,6 +66,28 @@ globalThis.superegoWindowChrome ??= 'mac'
 const SLOW = Number(process.env.SUPEREGO_SLOW_WAITS) || 0
 
 /**
+ * What the run is waiting on now (a condition, the page at rest, a call into a page or to a machine), and the step it's
+ * in (`t.step`): a run that times out says where it was stuck, not only that it was.
+ */
+const pending = new Set()
+let step
+async function waitingOn(what, promise) {
+  const wait = { what, since: Date.now() }
+  pending.add(wait)
+  try {
+    const value = await promise
+    if (SLOW && Date.now() - wait.since > SLOW) console.log(`${what} took ${((Date.now() - wait.since) / 1000).toFixed(1)}s`)
+    return value
+  } finally { pending.delete(wait) }
+}
+const stuck = () => {
+  const at = step ? ` in ${step}` : ''
+  if (!pending.size) return `${at}, between waits`
+  return `${at}, waiting on ${[...pending].map(({ what, since }) => `${what} (${((Date.now() - since) / 1000).toFixed(1)}s)`).join(' ⟶ ')}`
+}
+const short = (js) => { const line = js.replace(/\s+/g, ' ').trim(); return line.length > 100 ? `${line.slice(0, 100)}…` : line }
+
+/**
  * In a page: once what's moving has finished (the page's animations and transitions, its fonts, its images) and two
  * frames have been drawn, so a screenshot shows it at rest.
  */
@@ -91,7 +113,21 @@ function driver(contentsOf, name, shotsDir) {
     if (!found || found.isDestroyed()) throw new Failure(`${name}: no page`)
     return found
   }
-  const run = (js, gesture = false) => contents().executeJavaScript(js, gesture)
+  const run = (js, gesture = false) => waitingOn(`${name}: running ${short(js)}`, contents().executeJavaScript(js, gesture))
+  /** `d.until`, below. */
+  async function until(check, label, ms) {
+    const end = Date.now() + ms
+    let error
+    for (;;) {
+      try {
+        const page = typeof check === 'string' ? contentsOf() : undefined
+        const value = typeof check === 'function' ? await check() : page && !page.isDestroyed() && !page.isLoading() ? await page.executeJavaScript(check) : undefined
+        if (value) return value
+      } catch (e) { error = e }
+      if (Date.now() > end) throw new Failure(`${name}: waiting for ${label}${error ? ` (last: ${error.message ?? error})` : ''}`)
+      await tick(50)
+    }
+  }
   const d = {
     contents,
     run,
@@ -100,23 +136,7 @@ function driver(contentsOf, name, shotsDir) {
      * gives is awaited, so `x.then((v) => v === 1)` waits for the answer), or a function run here (awaited too). An
      * error while trying counts as not yet; the last one is in the failure.
      */
-    async until(check, label, ms = 15_000) {
-      const started = Date.now()
-      const end = started + ms
-      let error
-      for (;;) {
-        try {
-          const page = typeof check === 'string' ? contentsOf() : undefined
-          const value = typeof check === 'function' ? await check() : page && !page.isDestroyed() && !page.isLoading() ? await page.executeJavaScript(check) : undefined
-          if (value) {
-            if (SLOW && Date.now() - started > SLOW) console.log(`${name}: ${label} took ${((Date.now() - started) / 1000).toFixed(1)}s`)
-            return value
-          }
-        } catch (e) { error = e }
-        if (Date.now() > end) throw new Failure(`${name}: waiting for ${label}${error ? ` (last: ${error.message ?? error})` : ''}`)
-        await tick(50)
-      }
-    },
+    until: (check, label, ms = 15_000) => waitingOn(`${name}: ${label}`, until(check, label, ms)),
     /** Fail unless the expression (in the page) or the function (here) gives something truthy now. */
     async check(check, label) {
       const value = typeof check === 'function' ? await check() : await run(check)
@@ -190,7 +210,7 @@ function driver(contentsOf, name, shotsDir) {
       })()`)
     },
     /** The page at rest: its animations, fonts and images done, and two frames drawn. */
-    settled: () => run(AT_REST),
+    settled: () => waitingOn(`${name}: the page at rest`, contents().executeJavaScript(AT_REST)),
     /** A screenshot of the page at rest (or of an element's box, an expression) as `<shots>/<file>.png`; nothing without a shots folder. */
     async shot(file, element) {
       if (!shotsDir) return undefined
@@ -201,7 +221,7 @@ function driver(contentsOf, name, shotsDir) {
       return path
     },
     /** A call to a machine (`local` unless given) from the page, as the window makes it. */
-    call: (method, params = {}, machine = 'local') => run(`window.superego.call(${JSON.stringify(machine)}, ${JSON.stringify(method)}, ${JSON.stringify(params)})`),
+    call: (method, params = {}, machine = 'local') => waitingOn(`${name}: ${machine} ${method}`, contents().executeJavaScript(`window.superego.call(${JSON.stringify(machine)}, ${JSON.stringify(method)}, ${JSON.stringify(params)})`)),
     /** Focus as a window in front has it: a hidden window's page never has focus, so `:focus` styles and moves wouldn't hold. Nothing reaches the screen. */
     async emulateFocus() {
       const debug = contents().debugger
@@ -279,12 +299,14 @@ export async function openApp(options, body) {
   // Smoke's window under xvfb, never shown, draws no frames to ease a scroll by: the app's scrolls land at once, as for
   // a user who prefers reduced motion, instead of stopping part way (a pane brought into view, left out of it).
   else if (process.env.SUPEREGO_XVFB) app.commandLine.appendSwitch('force-prefers-reduced-motion')
-  const deadline = setTimeout(() => void fail(`timed out after ${timeout / 1000}s`), timeout)
+  const deadline = setTimeout(() => void fail(`timed out after ${timeout / 1000}s${stuck()}`), timeout)
 
   Object.assign(t, {
     win,
     /** The same helpers for another page (a second window, a browser's): `t.on(() => other.webContents, 'browser')`. */
     on: (contentsOf, label = 'page') => driver(contentsOf, `${name} (${label})`, shots),
+    /** The step the run is in now, named in a failure: a timeout says where it was stuck. */
+    step: (name) => { step = name },
     /** End the run here, failed. */
     fail: (message) => { throw new Failure(message) },
     /**

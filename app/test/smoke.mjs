@@ -34,6 +34,7 @@ await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], sh
   const shared = {}
   for (const [name, area] of Object.entries(areas)) {
     const started = Date.now()
+    t.step(name)
     await area(t, shared)
     console.log(`smoke(${phase}): ${name} ok (${((Date.now() - started) / 1000).toFixed(1)}s)`)
   }
