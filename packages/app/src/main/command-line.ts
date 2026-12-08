@@ -3,11 +3,10 @@
 // bin, as `pnpm link:cli` does. Not from an app macOS runs translocated (translocation.ts): the script would run it from
 // a temporary copy, gone after the next restart. From an AppImage, the script runs the CLI from the AppImage file, not
 // the app's mount (a /tmp/.mount_* folder, gone once the app quits): the file an update replaces in place.
-import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { appImageCommand } from '@superego/daemon/client'
+import { appImageCommand, askLoginShell, withoutOwnVariables } from '@superego/daemon/client'
 import type { AppConfig } from '@superego/protocol'
 import type { CommandLineInfo } from '../shared/bridge.ts'
 
@@ -51,9 +50,12 @@ export function commandLine({ app, appPath, packaged, executable, appImage, tran
     return stat.isFile() && readFileSync(path, 'utf8') === want.script ? 'installed' : 'other'
   }
 
-  // A login shell is slow to start: asked once, and again after a change.
-  let found: Promise<string | null | undefined> | undefined
-  const lookup = () => found ??= shell ? which(shell, app.id) : Promise.resolve(path)
+  // A login shell is slow to start: asked once, and again after a change, or after it didn't answer.
+  let found: Promise<Which> | undefined
+  const lookup = () => found ??= (shell ? which(shell, app.id) : Promise.resolve({ found: path })).then((answer) => {
+    if ('error' in answer) found = undefined
+    return answer
+  })
 
   return {
     path,
@@ -61,8 +63,9 @@ export function commandLine({ app, appPath, packaged, executable, appImage, tran
       const now = state()
       const info: CommandLineInfo = { path, kind: wanted()?.kind ?? null, state: now, ...(translocated ? { translocated } : {}) }
       if (now !== 'installed') return info
-      const resolved = await lookup()
-      return resolved === undefined || resolved === path ? info : { ...info, shadowed: resolved }
+      const answer = await lookup()
+      if ('error' in answer) return { ...info, lookupError: answer.error }
+      return answer.found === path ? info : { ...info, shadowed: answer.found }
     },
     /** Put this app's command at `path`, over whatever is there. */
     install() {
@@ -93,16 +96,17 @@ ELECTRON_RUN_AS_NODE=1 exec ${command.map(quote).join(' ')} "$@"
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
-/** What `name` is to a login, interactive shell (where PATH is set up): null if nothing, undefined if it didn't say. */
-function which(shell: string, name: string): Promise<string | null | undefined> {
+/** What a login shell runs for a name: its path, null for nothing; or why the shell didn't say. */
+type Which = { found: string | null } | { error: string }
+
+/** What `name` is to a login, interactive shell (where PATH is set up). */
+async function which(shell: string, name: string): Promise<Which> {
   // Between markers: an interactive shell's startup files may print what they like.
   const mark = '__superego_which__'
-  return new Promise((done) => {
-    execFile(shell, ['-ilc', `printf '${mark}%s${mark}' "$(command -v ${name})"`], { timeout: 5000, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } }, (error, stdout) => {
-      const match = String(stdout ?? '').match(new RegExp(`${mark}(.*?)${mark}`))
-      // No answer at all (it timed out, say): unknown, so taken as found.
-      if (!match) console.error(`Asking the login shell (${shell}) where ${name} is: ${error?.message ?? 'it printed nothing'}`)
-      done(match ? match[1] || null : undefined)
-    })
-  })
+  const { stdout, error } = await askLoginShell(shell, `printf '${mark}%s${mark}' "$(command -v ${name})"`, { env: withoutOwnVariables(process.env) })
+  const match = stdout.match(new RegExp(`${mark}(.*?)${mark}`))
+  if (match) return { found: match[1] || null }
+  const why = `Couldn't ask your login shell (${shell}) where ${name} is: ${error ?? 'it printed nothing'}`
+  console.error(why)
+  return { error: why }
 }

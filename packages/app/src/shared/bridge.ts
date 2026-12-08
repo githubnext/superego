@@ -27,6 +27,8 @@ export type CommandLineInfo = {
   state: 'installed' | 'other' | 'missing'
   /** What a login shell runs for `<id>`, when it's installed but the shell finds something else, or nothing. */
   shadowed?: string | null
+  /** Why the login shell couldn't be asked what it runs for `<id>` (it timed out, say): whether it's found is unknown. */
+  lookupError?: string
   /** The app runs from a temporary copy (macOS App Translocation): it can't install until it's moved to Applications. */
   translocated?: boolean
 }

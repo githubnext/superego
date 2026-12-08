@@ -30,6 +30,7 @@
 - On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.
 - Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.
+- Fix the app freezing when started from a terminal, while it asks your login shell for its PATH and environment; a shell that doesn't answer now times out, and Settings → Command line says so.
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
 - With reduced motion on in the system's settings, panes brought into view, Jump to latest and the other scrolls Superego makes land at once instead of easing there.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.

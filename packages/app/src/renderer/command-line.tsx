@@ -33,6 +33,7 @@ export function CommandLine({ section }: { target: string; section: SectionInfo 
           {info.translocated && info.state !== 'installed' && <div className="setting__error">Move {name} to Applications to install it: from a temporary folder, the command would stop working.</div>}
           {info.shadowed === null && <div className="setting__error">Your shell doesn't find it: add <code>{shortPath(info.path.replace(/\/[^/]+$/, ''))}</code> to your PATH.</div>}
           {info.shadowed && <div className="setting__error">Your shell runs <code>{shortPath(info.shadowed)}</code> instead.</div>}
+          {info.lookupError && <div className="setting__error">{info.lookupError}</div>}
           {error && <div className="setting__error">{error}</div>}
         </div>
         <div className="setting__control">

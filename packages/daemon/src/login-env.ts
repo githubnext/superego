@@ -3,8 +3,8 @@
 // ssh, doesn't have it. The daemon reads it once (`loginEnvReader`): keys a provider looks for are taken from it where
 // the daemon's own environment has none (agent-settings.ts), and extensions have it (`superego.loginEnv()`: Claude
 // Agent finds the user's `claude` on its PATH).
-import { execFile } from 'node:child_process'
 import { userInfo } from 'node:os'
+import { askLoginShell } from './login-shell.ts'
 import { withoutOwnVariables } from './own-env.ts'
 
 /**
@@ -15,7 +15,8 @@ export type LoginEnv = { env: Record<string, string> } | { error: string }
 
 /**
  * What `env` says in the user's login, interactive shell (`shell`, else `$SHELL`, else their passwd entry's): nothing
- * when there's no shell to ask, why not when it fails or doesn't answer within `timeout` ms.
+ * when there's no shell to ask, why not when it fails or doesn't answer within `timeout` ms (askLoginShell: detached
+ * from any terminal, and stopped for good at the timeout).
  */
 export function readLoginEnv({ shell, timeout = 5000 }: { shell?: string; timeout?: number } = {}): Promise<LoginEnv> {
   let program = shell ?? process.env.SHELL
@@ -26,20 +27,15 @@ export function readLoginEnv({ shell, timeout = 5000 }: { shell?: string; timeou
   // Between markers: an interactive shell's startup files may print what they like. NUL-separated: values span lines.
   // By its path: what the shell's PATH has is what's being read, so it can't be how `env` is found.
   const mark = '__superego_env__'
-  return new Promise((done) => {
-    execFile(program!, ['-ilc', `printf '${mark}'; /usr/bin/env -0; printf '${mark}'`], { timeout, env, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
-      const between = String(stdout ?? '').split(mark)[1]
-      if (between === undefined) {
-        const why = error ? (error.killed ? `it didn't answer within ${Math.round(timeout / 1000)}s` : error.message) : 'it printed nothing'
-        return done({ error: `Couldn't read your login shell's environment (${program}): ${why}` })
-      }
-      const out: Record<string, string> = {}
-      for (const line of between.split('\0')) {
-        const at = line.indexOf('=')
-        if (at > 0) out[line.slice(0, at)] = line.slice(at + 1)
-      }
-      done({ env: out })
-    })
+  return askLoginShell(program, `printf '${mark}'; /usr/bin/env -0; printf '${mark}'`, { timeout, env }).then(({ stdout, error }) => {
+    const between = stdout.split(mark)[1]
+    if (between === undefined) return { error: `Couldn't read your login shell's environment (${program}): ${error ?? 'it printed nothing'}` }
+    const out: Record<string, string> = {}
+    for (const line of between.split('\0')) {
+      const at = line.indexOf('=')
+      if (at > 0) out[line.slice(0, at)] = line.slice(at + 1)
+    }
+    return { env: out }
   })
 }
 

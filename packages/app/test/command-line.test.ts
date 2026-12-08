@@ -132,4 +132,16 @@ describe('the shell', () => {
       process.env.PATH = path
     }
   })
+
+  it("says when the login shell couldn't be asked, and asks it again next time", async () => {
+    const shell = join(root, 'broken-shell')
+    writeFileSync(shell, '#!/bin/bash\necho "broken profile" >&2\nexit 2\n', { mode: 0o755 })
+    const cli = commandLine({ app, appPath, packaged: false, executable: '/unused', home, shell })
+    cli.install()
+    const info = await cli.info()
+    expect(info.lookupError).toBe(`Couldn't ask your login shell (${shell}) where testapp is: it exited with code 2: broken profile`)
+    expect(info.shadowed).toBeUndefined()
+    writeFileSync(shell, `#!/bin/bash\nprintf '__superego_which__/elsewhere/testapp__superego_which__'\n`)
+    expect(await cli.info()).toMatchObject({ shadowed: '/elsewhere/testapp' })
+  })
 })
