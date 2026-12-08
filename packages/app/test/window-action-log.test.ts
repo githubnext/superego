@@ -38,7 +38,8 @@ function machine(id: string, secrets: boolean): TestMachine {
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
 
-const logged = () => ui!.registry.router.router.log().map((e) => [e.id, e.params])
+/** What the test dispatched, as logged: not what the window does on its own meanwhile (telling the layout its views, a moment after they settle). */
+const logged = () => ui!.registry.router.router.log().filter((e) => e.source.startsWith('test')).map((e) => [e.id, e.params])
 
 it.each([['from before secrets', false], ['of this generation', true]] as const)('keeps sign-in keys out of the log on a machine %s', async (_, secrets) => {
   ui = await mountUi({ window: true, machines: [machine('box', secrets)] })
