@@ -174,3 +174,22 @@ it('tells the agent where it is, what it is and how it looks, and is found again
   expect(readElement(text)).toBeUndefined()
   expect(whereOf('out/report.html')).toBe('report.html')
 })
+
+it('builds its overlay with CSSOM and DOM APIs only (no style attribute, <style> element, or innerHTML) so strict CSP does not block it', async () => {
+  document.body.innerHTML = '<button class="primary">Save</button>'
+  const { host, root } = layer()
+  const picking = pick(window, options)
+  const el = host()!
+  const source = String(pick).replace(/\/\/[^\n]*/g, '')
+  expect(source).not.toMatch(/setAttribute\(\s*['"]style['"]|innerHTML|<style/)
+  expect(root().querySelector('style')).toBeNull()
+  expect(el.style.getPropertyValue('position')).toBe('fixed')
+  expect(el.style.getPropertyPriority('position')).toBe('important')
+  expect(el.style.getPropertyValue('z-index')).toBe('2147483647')
+  expect(el.style.getPropertyPriority('z-index')).toBe('important')
+  expect(root().querySelector<HTMLElement>('.box')!.style.position).toBe('fixed')
+  expect(root().querySelector<HTMLElement>('.label')!.style.position).toBe('fixed')
+  expect(root().querySelector<HTMLElement>('.size')!.style.marginLeft).toBe('6px')
+  key('Escape')
+  expect(await picking).toBeNull()
+})

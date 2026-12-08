@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix Browser's Select element not working on pages with a strict Content-Security-Policy (such as `default-src 'self'`).
 - Fix resizing scroll panes (including Browser panes) past the window edge and with Keep thread in view enabled, with smoother edge-scrolling.
 - Turn off Auto-save files (Settings → Workspace) to save file panes with Save or ⌘S; unsaved panes show a dot, and closing or quitting asks first.
 - The @ mention list tells threads apart: each shows its project's icon and name, whether it's a lane, its machine and how long ago; a project's conversation shows as the project with its own title, and threads are found by project, machine or title, the best match and what needs you first.

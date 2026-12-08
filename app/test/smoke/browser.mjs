@@ -293,12 +293,32 @@ export default async function browser(t) {
   // A page that refuses frames loads: it isn't framed.
   await t.call('pane.update', { thread, pane: await browserPane(), params: { url: refusingUrl } })
   await t.until(async () => pageAt(refusingUrl)?.isLoading() === false && pageAt(refusingUrl).getTitle() === 'no frames', 'a page that refuses frames, loaded')
+
+  // Select element works on a page with a strict CSP (`default-src 'self'`, no `'unsafe-inline'`): the picker's overlay
+  // covers the viewport and picks the element under a real click.
+  const strict = await listen((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self'" })
+    res.end('<title>strict csp</title><button id="pick-me">Pick me</button>')
+  })
+  const strictUrl = `http://127.0.0.1:${strict.address().port}/`
+  await t.call('pane.update', { thread, pane: await browserPane(), params: { url: strictUrl } })
+  await t.until(async () => pageAt(strictUrl)?.isLoading() === false && pageAt(strictUrl).getTitle() === 'strict csp', 'a page with strict CSP loaded')
+  const strictPage = t.on(() => pageAt(strictUrl), 'strict-csp')
+  await t.click('.panes__column:has(.web-view) button[aria-label="Select element"]')
+  await t.until(async () => await pageAt(strictUrl)?.executeJavaScript(`(() => { const h = document.querySelector('superego-picker'); if (!h) return false; const r = h.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(h).position === 'fixed' })()`), 'picker overlay covers the viewport under strict CSP')
+  await t.until(() => t.win().contentView.children.some((v) => v.webContents === pageAt(strictUrl) && v.getVisible() && v.getBounds().x >= 0 && v.getBounds().y >= 0), 'strict CSP view shown')
+  await strictPage.hover('#pick-me')
+  await strictPage.settled()
+  await strictPage.mouse('#pick-me')
+  await t.until(`document.querySelector('.panes__column:has(.web-view) .browser-picked__selector')?.textContent === '#pick-me'`, 'picked element under strict CSP')
+  await t.click('.panes__column:has(.web-view) .browser-picked button[aria-label="Dismiss"]')
+
   // The window's shortcuts work from inside the page: ⌘W closes its pane, and the page with it.
-  const key = (keyCode) => { for (const type of ['keyDown', 'keyUp']) pageAt(refusingUrl).sendInputEvent({ type, keyCode, modifiers: [MOD] }) }
+  const key = (keyCode) => { for (const type of ['keyDown', 'keyUp']) pageAt(strictUrl).sendInputEvent({ type, keyCode, modifiers: [MOD] }) }
   key('w')
   await t.until(`!document.querySelector('.web-view')`, 'cmd+w from inside the page closed its pane')
-  await t.until(() => !pageAt(refusingUrl), 'its page closed with its pane')
-  for (const server of [app, signIn, refusing]) server.close()
+  await t.until(() => !pageAt(strictUrl), 'its page closed with its pane')
+  for (const server of [app, signIn, refusing, strict]) server.close()
   if (before) {
     await openRow(t, before)
     await t.until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(before)}`, `back to ${before}`)

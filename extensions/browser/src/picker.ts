@@ -129,18 +129,55 @@ export function pick(win: Window, options: PickOptions): Promise<Picked | null> 
   }
 
   // The layer: over the whole page, taking the pointer, so nothing under it hears it; drawn in a closed shadow root.
+  // Built via DOM APIs and CSSOM (no `style` attribute, `<style>` element, or `innerHTML`) so strict CSP (`default-src 'self'`) and Trusted Types don't block it.
   const host = doc.createElement('superego-picker')
-  host.setAttribute('style', 'all: initial !important; display: block !important; position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; cursor: crosshair !important; pointer-events: auto !important')
+  const hostStyles: [string, string][] = [
+    ['all', 'initial'],
+    ['display', 'block'],
+    ['position', 'fixed'],
+    ['inset', '0'],
+    ['z-index', '2147483647'],
+    ['cursor', 'crosshair'],
+    ['pointer-events', 'auto'],
+  ]
+  for (const [prop, value] of hostStyles) host.style.setProperty(prop, value, 'important')
   const root = host.attachShadow({ mode: 'closed' })
   const accent = /^[#\w(),.%\s/-]+$/.test(options.accent) ? options.accent : '#6e56cf'
-  root.innerHTML = `<style>
-    .box { position: fixed; display: none; box-sizing: border-box; border: 2px solid ${accent}; border-radius: 2px; background: color-mix(in srgb, ${accent} 14%, transparent); pointer-events: none; }
-    .label { position: fixed; display: none; max-width: calc(100vw - 8px); box-sizing: border-box; padding: 2px 6px; border-radius: 4px; background: #1d1d21; color: #f4f4f5;
-      font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-    .size { color: #a1a1aa; margin-left: 6px; }
-  </style><div class="box"></div><div class="label"><span class="name"></span><span class="size"></span></div>`
-  const box = root.querySelector<HTMLElement>('.box')!
-  const label = root.querySelector<HTMLElement>('.label')!
+  const box = doc.createElement('div')
+  box.className = 'box'
+  Object.assign(box.style, {
+    position: 'fixed',
+    display: 'none',
+    boxSizing: 'border-box',
+    border: `2px solid ${accent}`,
+    borderRadius: '2px',
+    background: `color-mix(in srgb, ${accent} 14%, transparent)`,
+    pointerEvents: 'none',
+  })
+  const label = doc.createElement('div')
+  label.className = 'label'
+  Object.assign(label.style, {
+    position: 'fixed',
+    display: 'none',
+    maxWidth: 'calc(100vw - 8px)',
+    boxSizing: 'border-box',
+    padding: '2px 6px',
+    borderRadius: '4px',
+    background: '#1d1d21',
+    color: '#f4f4f5',
+    font: '11px/16px ui-monospace, SFMono-Regular, Menlo, monospace',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    pointerEvents: 'none',
+  })
+  const name = doc.createElement('span')
+  name.className = 'name'
+  const size = doc.createElement('span')
+  size.className = 'size'
+  Object.assign(size.style, { color: '#a1a1aa', marginLeft: '6px' })
+  label.append(name, size)
+  root.append(box, label)
   doc.documentElement.append(host)
 
   let current: Element | null = null
@@ -155,8 +192,8 @@ export function pick(win: Window, options: PickOptions): Promise<Picked | null> 
     const r = el.getBoundingClientRect()
     Object.assign(box.style, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
     const classes = [...el.classList].slice(0, 3).map((c) => `.${c}`).join('')
-    label.querySelector('.name')!.textContent = `${el.localName}${el.id ? `#${el.id}` : ''}${classes}`
-    label.querySelector('.size')!.textContent = `${Math.round(r.width)} × ${Math.round(r.height)}`
+    name.textContent = `${el.localName}${el.id ? `#${el.id}` : ''}${classes}`
+    size.textContent = `${Math.round(r.width)} × ${Math.round(r.height)}`
     label.style.display = 'block'
     const height = 20
     const top = r.top >= height + 4 ? r.top - height - 4 : r.bottom + 4 + height <= win.innerHeight ? r.bottom + 4 : Math.max(r.top, 0) + 4
