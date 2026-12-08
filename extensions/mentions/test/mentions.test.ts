@@ -3,16 +3,17 @@
 import { describe, expect, it } from 'vitest'
 import type { MachineEntry, MentionItem, ThreadInfo } from '@superego/app/ui'
 import { mentionHref, mentionRef } from '@superego/protocol'
-import { MAX_MENTIONS, mentionAt, offers, scopeOf, threadDetail, type Offer } from '../src/complete.ts'
+import { MAX_MENTIONS, mentionAt, offers, placeThreads, rankThreads, scopeOf, threadMatch, threadWords, type Offer, type ThreadPlace } from '../src/complete.ts'
 import { fileRef, mentionLinks, mentionsBlock, mentionsIn, otherLine, sentMentions } from '../src/shared.ts'
 
 /** An offer as a line: what it is, and what taking it writes. */
-const describe_ = (o: Offer) => o.kind === 'thread' ? `thread ${o.thread.title} → ${o.insert}` : o.kind === 'file' ? `file ${o.path} → ${o.insert}` : `${o.type} ${o.item.label} → ${o.insert}`
+const describe_ = (o: Offer) => o.kind === 'thread' ? `thread ${o.place.thread.title} → ${o.insert}` : o.kind === 'file' ? `file ${o.path} → ${o.insert}`
+  : o.kind === 'more' ? `${o.count} more → ${o.insert}` : `${o.type} ${o.item.label} → ${o.insert}`
 
 const thread = (id: string, title: string, activeAt: number, state: ThreadInfo['status']['state'] = 'idle'): ThreadInfo =>
   ({ id, title, cwd: '/work', createdAt: 0, activeAt, project: { root: '/work', name: 'work' }, status: { state } })
-const local: MachineEntry = { id: 'local', label: 'This Mac', state: 'connected' }
-const box: MachineEntry = { id: 'm-9', label: 'workbox', state: 'connected' }
+const local: MachineEntry = { id: 'local', label: 'This Mac', state: 'connected', machine: { id: 'd-local', hostname: 'mac' } }
+const box: MachineEntry = { id: 'm-9', label: 'workbox', state: 'connected', machine: { id: 'd-box', hostname: 'workbox' } }
 const away: MachineEntry = { id: 'm-1', label: 'laptop', state: 'disconnected' }
 
 describe('the word being mentioned', () => {
@@ -72,19 +73,66 @@ describe('what a mention offers', () => {
   })
 })
 
-describe("what a thread's row says beside its title", () => {
-  const lead = { ...thread('1', 'Site', 0), profile: { name: 'lead', scope: 'user', dir: '/p/lead' } } satisfies ThreadInfo
-  const plain = { ...thread('2', 'Site', 0), profile: { name: 'default', scope: 'user', dir: '/p/default' } } satisfies ThreadInfo
-  const here = { machine: 'local', root: '/work' }
-  it('its profile, unless it is the default, so threads of one title are told apart', () => {
-    expect(threadDetail({ machine: local, thread: lead }, here)).toBe('lead')
-    expect(threadDetail({ machine: local, thread: plain }, here)).toBeUndefined()
-    expect(threadDetail({ machine: local, thread: thread('3', 'Site', 0) }, here)).toBeUndefined()
+describe('threads, as @ finds and orders them', () => {
+  const at = (t: ThreadInfo, extra: Partial<ThreadInfo> = {}): ThreadInfo => ({ ...t, ...extra })
+  const site = { root: '/site', name: 'Site', id: 'p-site', icon: '🦊' }
+  const lead = at(thread('L', 'Linux & Windows support', 10), { project: site })
+  const laneA = at(thread('A', 'Port the shell', 20), { project: site, parent: 'L' })
+  const laneB = at(thread('B', 'Fix the installer', 5), { project: { root: '/elsewhere', name: 'elsewhere' }, parent: 'L' })
+  // A lane the lead started on another machine.
+  const far = at(thread('F', 'Wayland clipboard', 15), { project: site, parentAt: { machine: 'd-local', thread: 'L' } })
+  const plain = at(thread('P', 'Site copy review', 30), { project: site })
+  const other = at(thread('O', 'Dashboard numbers', 40, 'working'))
+  const waiting = at(thread('W', 'Dashboard colours', 1, 'blocked'))
+  const threads = { local: [lead, laneA, laneB, plain, other, waiting], 'm-9': [far] }
+  const projects = {
+    local: [{ id: 'p-site', name: 'Site', settings: {}, createdAt: 0, updatedAt: 0, paths: ['/site'], conversations: { 'd-local': 'L' } }],
+  }
+  const places = (here?: string) => placeThreads({ machine: 'local', ...(here ? { here } : {}), machines: [local, box], threads, projects })
+  const find = (id: string, here?: string) => places(here).find((p) => p.thread.id === id)!
+  const order = (query: string, here?: string) => rankThreads(places(here), query).map(({ place }) => place.thread.id).join(' ')
+
+  it("knows a project's conversation, its lanes on any machine, and lists a lane in its lead's project", () => {
+    expect(find('L').role).toBe('lead')
+    expect(find('A').role).toBe('lane')
+    expect(find('F').role).toBe('lane')
+    expect(find('P').role).toBeUndefined()
+    expect(find('B').project.name).toBe('Site')
   })
-  it('then its project, where that is not here, and its machine, where that is another', () => {
-    expect(threadDetail({ machine: local, thread: lead }, { machine: 'local', root: '/elsewhere' })).toBe('lead · work')
-    expect(threadDetail({ machine: box, thread: lead }, here)).toBe('lead · work on workbox')
-    expect(threadDetail({ machine: box, thread: plain }, here)).toBe('work on workbox')
+  it('says a lead as its project, its own title after, and a lane and another machine as such', () => {
+    expect(threadWords(find('L'), 'local')).toEqual({ label: 'Site', detail: 'conversation · Linux & Windows support' })
+    expect(threadWords({ ...find('L'), thread: at(lead, { title: 'Site' }) }, 'local')).toEqual({ label: 'Site', detail: 'conversation' })
+    expect(threadWords(find('L'), 'm-9')).toEqual({ label: 'Site', detail: 'conversation on This Mac · Linux & Windows support' })
+    expect(threadWords(find('A'), 'local')).toEqual({ label: 'Port the shell', detail: 'Site · lane' })
+    expect(threadWords(find('F'), 'local')).toEqual({ label: 'Wayland clipboard', detail: 'Site · lane on workbox' })
+    expect(threadWords(find('O'), 'local')).toEqual({ label: 'Dashboard numbers', detail: 'work' })
+  })
+  it('matches by title, a lead by its project too, and any by project, machine or id, names first', () => {
+    const match = (id: string, query: string) => threadMatch(find(id), query)
+    expect(match('L', 'linux')).toBe(6)
+    expect(match('L', 'site')).toBe(6)
+    expect(match('L', 'windows')).toBe(5)
+    expect(match('P', 'site')).toBe(6)
+    expect(match('A', 'site')).toBe(4)
+    expect(match('F', 'workbox')).toBe(4)
+    expect(match('F', 'wor')).toBe(4)
+    expect(match('A', 'a')).toBe(4)
+    expect(match('A', 'shel')).toBe(5)
+    expect(match('A', 'hell')).toBe(3)
+    expect(match('A', 'pts')).toBe(2)
+    expect(match('F', 'kbox')).toBe(1)
+    expect(match('A', 'zebra')).toBe(0)
+  })
+  it('orders by match, then what is near the thread here, then what is going on, then the most recent', () => {
+    // Site: the threads named so first (the most recent first), then those in it.
+    expect(order('site')).toBe('P L A F B')
+    // Nothing typed: waiting and working first, then the most recent.
+    expect(order('')).toBe('O W P A F L B')
+    // In the lead: its lanes first.
+    expect(order('', 'L')).toBe('A F B O W P')
+    // In a lane: its lead and the lanes beside it.
+    expect(order('', 'A')).toBe('F L B O W P')
+    expect(order('dash')).toBe('O W')
   })
 })
 
@@ -186,12 +234,13 @@ describe("what @ offers of extensions' things", () => {
   const offer = (query: string, sources: { kind: string; items: MentionItem[]; searched?: boolean }[], kinds = sources.map((s) => s.kind)) =>
     offers({ query, machine: 'local', machines: [local], threads, files, sources, kinds })
 
-  it('offers at most 5 threads and 3 of each source beside each other, 10 in all, files filling what\'s left', () => {
+  it('offers at most 5 threads (a row for the rest) and 3 of each source beside each other, 10 in all, files filling what\'s left', () => {
     const all = offer('', [many('canvas', 20), many('note', 20)])
     expect(all).toHaveLength(MAX_MENTIONS)
-    expect(all.map((o) => o.kind === 'other' ? o.type : o.kind)).toEqual(['thread', 'thread', 'thread', 'thread', 'thread', 'canvas', 'canvas', 'canvas', 'note', 'note'])
+    expect(all.map((o) => o.kind === 'other' ? o.type : o.kind)).toEqual(['thread', 'thread', 'thread', 'thread', 'thread', 'more', 'canvas', 'canvas', 'canvas', 'note'])
+    expect(all[5]).toEqual({ kind: 'more', count: 3, insert: '@thread:' })
     const one = offer('', [many('canvas', 20)])
-    expect(one.map((o) => o.kind === 'other' ? o.type : o.kind)).toEqual([...Array(5).fill('thread'), ...Array(3).fill('canvas'), 'file', 'file'])
+    expect(one.map((o) => o.kind === 'other' ? o.type : o.kind)).toEqual([...Array(5).fill('thread'), 'more', ...Array(3).fill('canvas'), 'file'])
   })
   it('interleaves what matches by how well, the higher order first among equals, still 3 of each', () => {
     const canvases = { kind: 'canvas', items: [item('fox-and-rhino', 'Fox & Rhino'), item('old-fox', 'Old fox', { order: 1 }), item('the-fox', 'The fox', { order: 5 }), item('foxglove', 'Foxglove'), item('box', 'Box', { keywords: 'fox' })] }
@@ -222,7 +271,7 @@ describe("what @ offers of extensions' things", () => {
     expect(scoped.every((o) => o.kind === 'other' && o.type === 'canvas')).toBe(true)
     expect(offer('canvas:13', [many('canvas', 20)]).map(describe_)).toEqual(['canvas canvas 13 → @canvas:canvas-13 '])
     expect(offer('file:f1', [many('canvas', 20)]).map(describe_)).toEqual(['file f1.md → @f1.md '])
-    expect(offer('thread:', [many('canvas', 20)]).every((o) => o.kind === 'thread')).toBe(true)
+    expect(offer('thread:', [many('canvas', 20)]).map((o) => o.kind)).toEqual(Array(8).fill('thread'))
   })
   it('writes a taken one, quoted where it must be', () => {
     expect(offer('canvas:fox', [{ kind: 'canvas', items: [item('Fox & Rhino')] }]).map((o) => o.insert)).toEqual(['@canvas:"Fox & Rhino" '])

@@ -12,11 +12,13 @@ import type { MachineEntry } from '../shared/bridge.ts'
 export type CompletionWord = { start: number; query: string }
 
 /**
- * One thing offered: `label` in the menu, `detail` beside it, `icon` before it (to tell kinds apart in one menu); taken,
- * `insert` replaces the word (end it with a space to go on typing). `submit`: a command, run as it's chosen. ⏎ (or a
- * click) takes it and sends the message as it then is; ⇥ only puts it in, to type more after it.
+ * One thing offered: `label` in the menu, `detail` beside it (words, or (API ^5.79) drawn: an icon with them), `icon`
+ * before it (to tell kinds apart in one menu), `end` (API ^5.79) at the row's end, quieter (how long ago); taken,
+ * `insert` replaces the word (end it with a space to go on typing; without one, the menu goes on for what it is now).
+ * `submit`: a command, run as it's chosen. ⏎ (or a click) takes it and sends the message as it then is; ⇥ only puts it
+ * in, to type more after it.
  */
-export type Completion = { label: string; detail?: string; icon?: ReactNode; insert: string; submit?: boolean }
+export type Completion = { label: string; detail?: ReactNode; icon?: ReactNode; end?: string; insert: string; submit?: boolean }
 
 /**
  * Where the composer is: on a machine, writing for work in `cwd` (as typed: may start with `~`, or be empty for the

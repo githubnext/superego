@@ -512,6 +512,11 @@ export type WindowState = {
   machines: readonly MachineEntry[]
   /** Each machine's threads in use (by machine id), as the sidebar lists them. */
   threads: Readonly<Record<string, readonly ThreadInfo[] | undefined>>
+  /**
+   * (API ^5.79) Each connected machine's projects (by machine id; undefined: not heard yet), each naming its
+   * conversation there (`Project.conversations`, by daemon id: `MachineEntry.machine.id`).
+   */
+  projects: Readonly<Record<string, readonly ProjectInfo[] | undefined>>
 }
 
 /** What a UI half's `setup` gets (`superego`): ways to add to the window, for as long as the extension is set up. */

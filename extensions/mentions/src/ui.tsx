@@ -1,13 +1,16 @@
-// mentions, UI half: `@` in the composer offers other threads, things extensions name (`superego.composer.mention`) and
-// the thread's files (complete.ts, sources.ts); taken, one goes in the text as `@thread:<id>` (`@thread:<machine>/<id>`
-// on another machine), `@<kind>:<id>` or `@path`. In a sent message, each mention the daemon half said what it was (its
-// block, which the text leaves out) is drawn as a link: a thread by its title and status, opening it; a file opening
-// beside the thread; an extension's thing as its source says (`<kind>:<id>` by default, for its space or link to open).
-import { call, defineUiExtension, has, mentionHref, type Completion, type ComposerWhere, type MentionSource } from '@superego/app/ui'
-import { FileIcon, StatusGlyph } from '@superego/ui'
-import { mentionAt, offers, scopeOf, threadDetail, type Offer, type SourceItems } from './complete.ts'
+// mentions, UI half: `@` in the composer offers other threads (each by its status, its title, its project's icon and
+// name, what it is there, its machine and how long ago; a project's conversation by its project's name), things
+// extensions name (`superego.composer.mention`) and the thread's files (complete.ts, sources.ts); taken, one goes in the
+// text as `@thread:<id>` (`@thread:<machine>/<id>` on another machine), `@<kind>:<id>` or `@path`. In a sent message,
+// each mention the daemon half said what it was (its block, which the text leaves out) is drawn as a link: a thread by
+// its title and status, opening it; a file opening beside the thread; an extension's thing as its source says
+// (`<kind>:<id>` by default, for its space or link to open).
+import { ago, call, defineUiExtension, has, mentionHref, ProjectIcon, type Completion, type ComposerWhere, type MentionSource } from '@superego/app/ui'
+import { DotsThreeIcon, FileIcon, StatusGlyph } from '@superego/ui'
+import { mentionAt, offers, scopeOf, threadWords, type Offer, type SourceItems } from './complete.ts'
 import { createLookup } from './sources.ts'
 import { about, mentionLinks, sentMentions, type SentMention } from './shared.ts'
+import './styles.css'
 
 /**
  * How long the menu waits for what's still being asked (the files, a source's list or search) before it shows what it
@@ -74,11 +77,14 @@ export default defineUiExtension({
         const detail = offer.item.detail ?? source?.title
         return { label: offer.item.label, ...(detail ? { detail } : {}), ...(icon ? { icon } : {}), insert: offer.insert }
       }
-      const detail = threadDetail(offer, { machine: where.machine.id, root: where.thread?.project.root ?? where.cwd })
+      if (offer.kind === 'more') return { label: `${offer.count} more ${offer.count === 1 ? 'thread' : 'threads'}`, icon: <DotsThreeIcon size={14} />, insert: offer.insert }
+      const { machine, thread, project } = offer.place
+      const { label, detail } = threadWords(offer.place, where.machine.id)
       return {
-        label: offer.thread.title,
-        ...(detail ? { detail } : {}),
-        icon: <StatusGlyph status={offer.thread.status} quiet={offer.thread.quiet} />,
+        label,
+        detail: <><ProjectIcon machine={machine.id} project={project} size={12} className="mention-row__project" />{detail}</>,
+        icon: <StatusGlyph status={thread.status} quiet={thread.quiet} />,
+        end: ago(thread.activeAt),
         insert: offer.insert,
       }
     }
@@ -101,9 +107,9 @@ export default defineUiExtension({
         const files = !scope || scope === 'file' ? filesFor(where, word.start) : undefined
         if (files && !files.done) pending.push(files.files)
         const build = () => {
-          const { machines, threads } = superego.window
+          const { machines, threads, projects } = superego.window
           return offers({
-            query: word.query, machine: where.machine.id, here: where.thread?.id, machines, threads, files: files?.done ?? [],
+            query: word.query, machine: where.machine.id, here: where.thread?.id, machines, threads, projects, files: files?.done ?? [],
             sources: sources.flatMap((s) => answers.get(s) ?? []), kinds,
           }).map((offer) => row(offer, where, sources))
         }

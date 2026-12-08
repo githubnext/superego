@@ -4,7 +4,7 @@
 // the transcript leaves out, drawing the mentions as links instead.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { MESSAGE_ENTRY } from '@superego/protocol'
@@ -76,7 +76,7 @@ it('completes a thread and a file, tells the agent what they are, and draws them
 
   await ui.type('.composer textarea', 'Compare @dat')
   await ui.until(() => offered().length === 2, 'the thread and the file offered')
-  expect(offered()).toEqual(['Dates land a day early', 'dates.tssrc'])
+  expect(offered()).toEqual([`Dates land a day early${basename(dir)}now`, 'dates.tssrc'])
   expect($('.completions')?.getAttribute('aria-label')).toBe('Mentions')
   await ui.key('enter')
   await ui.until(() => ($('.composer textarea') as HTMLTextAreaElement).value === `Compare @thread:${other.id} `, 'the thread taken')
@@ -142,7 +142,7 @@ it("completes in the New thread dialog too, before there's a thread: the folder'
   await ui.type('.new-thread [aria-label="Folder"]', dir)
   await ui.type('.new-thread [aria-label="Prompt"]', 'Look at @dat')
   await ui.until(() => offered().length === 2, 'the thread and the file in that folder offered')
-  expect(offered()).toEqual(['Dates land a day early', 'dates.tssrc'])
+  expect(offered()).toEqual([`Dates land a day early${basename(dir)}now`, 'dates.tssrc'])
   await ui.key('down')
   await ui.key('enter')
   await ui.until(() => ($('.new-thread [aria-label="Prompt"]') as HTMLTextAreaElement).value === 'Look at @src/dates.ts ', 'the file taken')

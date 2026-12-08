@@ -1878,6 +1878,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A long label gives way only once its detail has. */
 .completions__label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .completions__detail { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); }
+/* How long ago, say: kept whole at the row's end. */
+.completions__end { flex: none; margin-left: auto; padding-left: var(--superego-space-2); color: var(--superego-faint); font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; }
 /* Over the box: Jump to bottom, floating on its own. */
 .dock__bar { position: absolute; left: 0; right: 0; bottom: calc(100% + 14px); display: flex; justify-content: center; pointer-events: none; }
 .dock__bar > * { pointer-events: auto; }

@@ -33,7 +33,7 @@ export function useWindowEvents(registry: Registry, { machines, threads, rejecti
 }) {
   // The thread shown first, so a listener hearing of its status sees it as shown, with its new status: set as a render
   // commits (layout effects run before the effects below), not during one that may never commit.
-  useLayoutEffect(() => { registry.window.thread = shown; registry.window.machines = machines; registry.window.threads = threads })
+  useLayoutEffect(() => { registry.window.thread = shown; registry.window.machines = machines; registry.window.threads = threads; registry.window.projects = projects ?? {} })
   const statuses = useRef<Statuses>(new Map())
   const selected = useRef<Selection | undefined>(undefined)
   useEffect(() => {

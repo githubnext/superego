@@ -59,7 +59,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `entry(kind, Component)` | transcript entries of a kind it writes; also draws the daemon half's notices of that `kind` (API ^5.17) |
 | `codeBlock(languages, Component)` | fenced code blocks of a language, drawn yourself: `{ language, code, compact, streaming }` |
 | `link({ match, open, render, target, scheme })` | claim links ([Links](window.md#links)) |
-| `composer.complete({ title, word(text, caret), items(word, { machine, cwd, thread? }) })` | complete the word being typed: `{ label, detail, icon, insert }` |
+| `composer.complete({ title, word(text, caret), items(word, { machine, cwd, thread? }) })` | complete the word being typed: `{ label, detail, icon, end, insert }` |
 | `composer.mention({ kind, title, icon, list \| search, href })` | (API ^5.16) things `@` offers, written `@<kind>:<id>`; sent, drawn as links (`<kind>:<id>`) ([Mentions](ui.md#mentions)) |
 | `composer.command({ name, detail, takes?, run(rest, { machine, thread }) })` | (API ^5.19) `/<name>` opening a message runs it instead of sending; `{ send }` back sends that after all ([Commands](ui.md#commands)) |
 | `composer.sentWith({ read(blocks, origin), component, words })` | draw what `beforeSend` added, under sent messages; `origin` (API ^5.43): `by` an extension, `from` a thread, whose messages show folded unless `read` takes every text block |

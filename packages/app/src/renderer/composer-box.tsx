@@ -115,6 +115,9 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
     const at = moved.current === undefined ? 0 : menu.findIndex((item) => item.insert === moved.current)
     setPick((was) => at >= 0 ? at : Math.min(was, menu.length - 1))
   }, [offered])
+  // The picked item in sight, in a menu longer than it shows.
+  const menuBox = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { menuBox.current?.querySelector('.completions__item.is-active')?.scrollIntoView?.({ block: 'nearest' }) }, [pick, menu])
   const choose = (index: number) => { setPick(index); moved.current = menu?.[index]?.insert }
   useEffect(() => { if (!word) setDismissed(undefined) }, [word === undefined])
   /** Put `item` in place of the word; `run`, a command (`submit`) is sent as it's taken. */
@@ -177,13 +180,14 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
       )}
       {error && <div className="composer__error">{error}</div>}
       {menu && (
-        <div className="completions" role="listbox" aria-label={offered!.title}>
+        <div className="completions" role="listbox" aria-label={offered!.title} ref={menuBox}>
           {menu.map((item, index) => (
             <div key={`${item.label}-${index}`} role="option" aria-selected={index === pick} className={`completions__item ${index === pick ? 'is-active' : ''}`}
               onMouseEnter={() => choose(index)} onMouseDown={(e) => { e.preventDefault(); take(item, true) }}>
               {item.icon && <span className="completions__icon" aria-hidden>{item.icon}</span>}
               <span className="completions__label">{item.label}</span>
               {item.detail && <span className="completions__detail">{item.detail}</span>}
+              {item.end && <span className="completions__end">{item.end}</span>}
             </div>
           ))}
         </div>
