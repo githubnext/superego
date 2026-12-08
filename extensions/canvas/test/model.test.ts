@@ -2,8 +2,17 @@
 // what they're made from and past anything in their way, and the lines between: one curve, or a trunk into a junction
 // with an elbow down into each.
 import { expect, it } from 'vitest'
-import { addImages, addPrompt, arrange, edgesOf, intersects, keyOf, migrate, placeItems, removeFrames, spotFor } from '../src/model.ts'
+import {
+  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, placeItems, PROMPT_W, removeItems, spotFor,
+} from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame } from '../src/shared.ts'
+
+const square = { width: 1024, height: 1024 }
+/** A prompt put on a canvas and run once, its images as yet unmade. */
+const prompted = (on: Canvas, inputs: string[], n: number, text = 'Sketch') => {
+  const node = addPromptNode(on, { text, inputs, n, size: square, quality: 'low', centre: { x: 400, y: 300 } })
+  return addRun(node.canvas, node.round.prompt!.id, 'm')
+}
 
 const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
 const canvas: Canvas = {
@@ -28,14 +37,14 @@ it('lays out a round in a row, and keeps what was put by hand', () => {
 
 it("puts a row below the rounds before it that were all put by hand, not on top of them", () => {
   // A prompt's images (all placed), then a round of pages from canvas_add (in a row).
-  const prompt = addPrompt(EMPTY, { prompt: 'Icons', inputs: [], n: 2, size: { width: 1024, height: 1024 }, model: 'm', at: { x: 400, y: 300 } }).canvas
+  const prompt = prompted(EMPTY, [], 2, 'Icons').canvas
   const next: Canvas = { ...prompt, rounds: [...prompt.rounds, { id: 'r2', n: 2, kind: 'Directions', at: 0, cards: [{ id: 'r2-1', text: 'Read' }], frames: [page('r2a')] }] }
   const a = arrange(next)
   const images = a.items.filter((i) => i.round.id === 'r1').map((i) => i.rect)
   const row = a.items.filter((i) => i.round.id === 'r2')
   for (const item of row) for (const r of images) expect(intersects(item.rect, r)).toBe(false)
   const head = a.heads.find((h) => h.round.id === 'r2')!
-  expect(head.y).toBeGreaterThanOrEqual(300 + 1024)
+  expect(head.y).toBeGreaterThanOrEqual(Math.max(...images.map((r) => r.y + r.h)))
   // A row before the prompt keeps its place.
   const first: Canvas = { ...next, rounds: [next.rounds[1]!, next.rounds[0]!] }
   expect(arrange(first).heads[0]!.y).toBe(0)
@@ -52,22 +61,117 @@ it('brings a canvas kept in world units of old (a 1280 page drawn 400 wide) to a
   expect(migrate(now)).toBe(now)
 })
 
-it("puts a prompt's images right of what they're made from, past what's in the way, and joins them with a junction", () => {
+it("puts a prompt right of its references, past what's in the way, its images right of it, joined references → prompt → images", () => {
   const a = arrange(canvas)
-  const at = spotFor(a, ['r1a'], 2, { width: 1024, height: 1024 }, { x: 0, y: 0 })
+  const at = spotFor(a, ['r1a'], 2, square, { x: 0, y: 0 })
   // Right of r1a would land on r1b: past it.
   expect(at.x).toBe(a.byKey.get('f:r1b')!.rect.x + 1280 + 160)
-  const { canvas: next, round } = addPrompt(canvas, { prompt: 'Sketch', inputs: ['r1a'], n: 2, size: { width: 1024, height: 1024 }, model: 'm', at })
-  expect(round).toMatchObject({ id: 'r2', kind: 'Prompt', from: ['r1a'], frames: [{ id: 'r2a', capturing: true, pos: { w: 1024 } }, { id: 'r2b' }] })
+  const { canvas: next, round, frames } = prompted(canvas, ['r1a'], 2)
+  expect(round.prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, quality: 'low', model: 'm', made: 2, running: true, pos: { x: at.x, w: PROMPT_W } })
+  expect(frames).toMatchObject([{ id: 'r2a', prompt: 'Sketch', inputs: ['r1a'], capturing: true, pos: { w: 1024 } }, { id: 'r2b' }])
   const b = arrange(next)
-  const edges = edgesOf(next, (id) => b.byKey.get(keyOf.frame(id))?.rect)
-  // A trunk from r1a, the junction's dot, and an elbow into each image.
-  expect(edges).toHaveLength(4)
-  expect(edges.filter((e) => e.dot)).toHaveLength(1)
-  expect(edges.every((e) => e.ids.join() === 'r1a,r2a,r2b')).toBe(true)
+  const node = b.byKey.get('p:r2-p')!
+  expect(node).toMatchObject({ kind: 'prompt', rect: { x: at.x, w: PROMPT_W } })
+  // Nothing it's put on.
+  for (const i of b.items) if (i !== node) expect(intersects(i.rect, node.rect)).toBe(false)
+  expect(b.byKey.get('f:r2a')!.rect.x).toBeGreaterThan(node.rect.x + node.rect.w)
+  // A line from r1a into the prompt; a trunk from the prompt, the junction's dot, and an elbow into each image.
+  expect(b.edges.filter((e) => e.ids.join() === 'r1a,r2-p')).toHaveLength(1)
+  const out = b.edges.filter((e) => e.ids.join() === 'r2-p,r2a,r2b')
+  expect(out).toHaveLength(4)
+  expect(out.filter((e) => e.dot)).toHaveLength(1)
+})
 
-  const gone = removeFrames(next, ['r2a', 'r2b'])
-  expect(gone.rounds.map((r) => r.id)).toEqual(['r1'])
+it('runs a prompt again after what it made, from its settings as they are then; drops variants as its words or count change', () => {
+  const first = prompted(canvas, ['r1a'], 2)
+  const ran = { ...first.canvas, rounds: first.canvas.rounds.map((r) => r.prompt ? { ...r, prompt: { ...r.prompt, running: false } } : r) }
+  // New references and words: for the next run; what was made keeps what it was made from.
+  const changed = editPrompt(ran, 'r2-p', { text: 'Ink', inputs: ['r1b'], n: 1, quality: 'high' })
+  const again = addRun(changed, 'r2-p', 'm2')
+  expect(again.frames).toMatchObject([{ id: 'r2c', letter: 'C', prompt: 'Ink', inputs: ['r1b'], model: 'm2' }])
+  const round = again.round
+  expect(round.frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([['r2a', 'Sketch', ['r1a']], ['r2b', 'Sketch', ['r1a']], ['r2c', 'Ink', ['r1b']]])
+  expect(round.prompt).toMatchObject({ text: 'Ink', inputs: ['r1b'], n: 1, quality: 'high', model: 'm2', made: 3 })
+  // Below the run before, nothing on it.
+  const a = arrange(again.canvas)
+  const earlier = ['r2a', 'r2b'].map((id) => a.byKey.get(keyOf.frame(id))!.rect)
+  const later = a.byKey.get('f:r2c')!.rect
+  expect(later.y).toBeGreaterThan(Math.max(...earlier.map((r) => r.y + r.h)))
+  for (const i of a.items) if (i.key !== 'f:r2c') expect(intersects(i.rect, later)).toBe(false)
+  // The lines now: r1b into the prompt, the prompt into all three.
+  expect(a.edges.some((e) => e.ids.join() === 'r1b,r2-p')).toBe(true)
+  expect(a.edges.some((e) => e.ids.join() === 'r1a,r2-p')).toBe(false)
+  expect(a.edges.some((e) => e.ids.join() === 'r2-p,r2a,r2b,r2c')).toBe(true)
+
+  // Exact variants run as they are; a new count or new words drop them, and the same words keep them.
+  const variants = addPromptNode(canvas, { text: 'Icons', variants: [{ label: 'Flat', prompt: 'Flat icon' }, { prompt: 'Glass icon' }], inputs: [], n: 1, size: square, quality: 'low', centre: { x: 0, y: 0 } })
+  const id = variants.round.prompt!.id
+  expect(addRun(variants.canvas, id, 'm').frames.map((f) => [f.label, f.prompt])).toEqual([['Flat', 'Flat icon'], ['', 'Glass icon']])
+  expect(editPrompt(variants.canvas, id, { text: 'Icons ' }).rounds.at(-1)!.prompt!.variants).toHaveLength(2)
+  expect(editPrompt(variants.canvas, id, { text: 'Logos' }).rounds.at(-1)!.prompt!.variants).toBeUndefined()
+  const counted = editPrompt(variants.canvas, id, { n: 3 }).rounds.at(-1)!.prompt!
+  expect([counted.n, counted.variants]).toEqual([3, undefined])
+  expect(() => addRun(editPrompt(variants.canvas, id, { text: '', n: 3 }), id, 'm')).toThrow(/says nothing to make/)
+
+  // Past Z, two letters.
+  expect([0, 25, 26, 27, 52].map(letterAt)).toEqual(['A', 'Z', 'AA', 'AB', 'BA'])
+})
+
+it("keeps a prompt whose images are all gone, and its images when it's gone; prunes references taken off; copies it without images", () => {
+  const { canvas: next } = prompted(canvas, ['r1a', 'r1b'], 2)
+  // Its images gone: the prompt stays, to run again; a reference gone: out of its references, still in what was made from it.
+  const bare = removeItems(next, ['r2a', 'r2b', 'r1b'])
+  expect(bare.rounds.map((r) => r.id)).toEqual(['r1', 'r2'])
+  expect(bare.rounds[1]!.prompt).toMatchObject({ id: 'r2-p', inputs: ['r1a'], made: 2 })
+  expect(addRun(bare, 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2c', 'r2d'])
+  expect(removeItems(next, ['r1b']).rounds[1]!.frames[0]!.inputs).toEqual(['r1a', 'r1b'])
+  // The prompt gone: its images stay, and say what they were made from; no line into them now.
+  const orphans = removeItems(next, ['r2-p'])
+  expect(orphans.rounds[1]!.prompt).toBeUndefined()
+  expect(orphans.rounds[1]!.frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([['r2a', 'Sketch', ['r1a', 'r1b']], ['r2b', 'Sketch', ['r1a', 'r1b']]])
+  // Both: the round goes.
+  expect(removeItems(next, ['r2-p', 'r2a', 'r2b']).rounds.map((r) => r.id)).toEqual(['r1'])
+
+  const copy = duplicatePrompt(next, 'r2-p')
+  expect(copy.round).toMatchObject({ id: 'r3', kind: 'Prompt', frames: [], prompt: { id: 'r3-p', text: 'Sketch', inputs: ['r1a', 'r1b'], n: 2 } })
+  expect(copy.round.prompt!.running).toBeUndefined()
+  expect(copy.round.prompt!.made).toBeUndefined()
+  const a = arrange(copy.canvas)
+  const r = a.byKey.get('p:r3-p')!.rect
+  for (const i of a.items) if (i.key !== 'p:r3-p') expect(intersects(i.rect, r)).toBe(false)
+})
+
+it("gives a prompt's images kept before prompts were things their prompt, nothing moved", () => {
+  const img = (id: string, x: number, more: Partial<Frame> = {}): Frame => ({
+    id, letter: id.at(-1)!.toUpperCase(), label: '', url: '', kind: 'image', viewport: { width: 1536, height: 1024 }, scheme: 'light',
+    prompt: 'Sketch', inputs: ['r1a', 'r9z'], model: 'gpt-image-1', pos: { x, y: 2000, w: 1536 }, snapshot: `${id}.png`, ...more,
+  })
+  const old: Canvas = {
+    ...canvas, v: 3,
+    rounds: [
+      ...canvas.rounds,
+      { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], from: ['r1a'], frames: [img('r2a', 4000), img('r2c', 5700)] },
+      // Fanned out: each its own prompt, the words they came from not kept.
+      { id: 'r3', n: 3, kind: 'Prompt', at: 0, cards: [], frames: [img('r3a', 4000, { label: 'Warm', prompt: 'Warm ink', inputs: [], pos: { x: 4000, y: 5000, w: 1536 } }), img('r3b', 5700, { label: 'Cold', prompt: 'Cold ink', inputs: [], pos: { x: 5700, y: 5000, w: 1536 } })] },
+      { id: 'r4', n: 4, kind: 'Added images', at: 0, cards: [], frames: [img('r4a', 9000, { added: true })] },
+    ],
+  }
+  const now = migrate(old)
+  expect(now.v).toBe(CANVAS_V)
+  const [, sketch, fanned, added] = now.rounds
+  expect(sketch!.prompt).toEqual({
+    id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, size: { width: 1536, height: 1024 }, quality: 'low', model: 'gpt-image-1', made: 3,
+    pos: { x: 4000 - 320 - PROMPT_W, y: 2000, w: PROMPT_W },
+  })
+  expect(fanned!.prompt).toMatchObject({ id: 'r3-p', text: '', inputs: [], n: 2, variants: [{ label: 'Warm', prompt: 'Warm ink' }, { label: 'Cold', prompt: 'Cold ink' }] })
+  expect(added!.prompt).toBeUndefined()
+  // Every frame where it was.
+  expect(now.rounds.flatMap((r) => r.frames)).toEqual(old.rounds.flatMap((r) => r.frames))
+  expect(arrange(now).edges.some((e) => e.ids.join() === 'r2-p,r2a,r2c')).toBe(true)
+  // A run of the old one goes on after its letters; the fanned-out one runs its variants.
+  expect(addRun(now, 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2d', 'r2e'])
+  expect(addRun(now, 'r3-p', 'm').frames.map((f) => f.prompt)).toEqual(['Warm ink', 'Cold ink'])
+  expect(migrate(now)).toBe(now)
 })
 
 it("puts added images where they were dropped, in the view's middle past what's there, or after the ones added before", () => {

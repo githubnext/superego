@@ -348,7 +348,7 @@ describe('the canvas, in a daemon', () => {
 
     // The pane's prompt: one image from nothing, where the view's centre is.
     const made = await daemon.dispatch<{ round: string; frames: string[] }>('canvas.generate', { thread: thread.id, prompt: 'A cat', n: 1, quality: 'low', centre: { x: 5000, y: 5000 } })
-    expect(made).toEqual({ round: 'r2', frames: ['r2a'] })
+    expect(made).toEqual({ round: 'r2', prompt: 'r2-p', frames: ['r2a'] })
     await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r2')?.frames[0]?.snapshot))
     const cat = canvas.value!.rounds.find((r) => r.id === 'r2')!
     expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'gpt-image-2' }] })
@@ -369,14 +369,18 @@ describe('the canvas, in a daemon', () => {
     ])
     expect(gen.inputs.slice(1)).toEqual([1, 1])
     const calls = await daemon.toolCalls(thread)
-    expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made round 3: r3a, r3b.')
+    expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made r3a, r3b in round 3, from prompt r3-p.')
     expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('- r3a A image "Make it a pencil sketch" from r1a 30x20, picture')
 
     // Moved by hand, and taken off.
     await daemon.dispatch('canvas.place', { thread: thread.id, items: [{ key: 'f:r1a', x: 10, y: 20, w: 500 }] })
     await canvas.until((c) => c.rounds[1]!.frames[0]!.pos?.w === 500)
     expect(canvas.value!.rounds[1]!.frames[0]!.pos).toEqual({ x: 10, y: 20, w: 500 })
+    // Its image taken off, the prompt stays, to run again; taken off too, its round goes.
     await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r2a'] })
+    await canvas.until((c) => c.rounds.find((r) => r.id === 'r2')?.frames.length === 0)
+    expect(canvas.value!.rounds.find((r) => r.id === 'r2')!.prompt).toMatchObject({ id: 'r2-p', text: 'A cat' })
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r2-p'] })
     await canvas.until((c) => !c.rounds.some((r) => r.id === 'r2'))
     await expect(daemon.call('canvas.snapshot', { thread: thread.id, frame: 'r2a' })).rejects.toThrow(/No picture of r2a/)
   })
@@ -481,7 +485,7 @@ describe('the canvas, in a daemon', () => {
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
 
     const made = await daemon.dispatch<{ round: string; frames: string[] }>('canvas.generate', { thread: thread.id, prompt: 'A lighthouse', n: 3 })
-    expect(made).toEqual({ round: 'r1', frames: ['r1a', 'r1b', 'r1c'] })
+    expect(made).toEqual({ round: 'r1', prompt: 'r1-p', frames: ['r1a', 'r1b', 'r1c'] })
     await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
 
     expect(diversifyCalls).toEqual([{ prompt: 'A lighthouse', n: 3, hasInputs: false }])
@@ -732,6 +736,117 @@ describe('the canvas, in a daemon', () => {
   })
 })
 
+describe('prompts on the canvas', () => {
+  it('runs a prompt again after what it made, changed for later runs only; one run at a time; edits while it runs kept', async () => {
+    const asked: { prompt: string; inputs: number }[] = []
+    let hold: (() => void) | undefined
+    daemon = await testDaemon({
+      extensions: [canvasExtension({
+        diversify: async (req) => Array.from({ length: req.n }, (_, i) => ({ label: `V${i + 1}`, prompt: `${req.prompt} ${i + 1}` })),
+        generate: async (req) => {
+          asked.push({ prompt: req.prompt, inputs: req.inputs.length })
+          if (req.prompt.startsWith('Slow')) await new Promise<void>((done) => { hold = done })
+          return [Buffer.from(png(30, 20))]
+        },
+      })],
+      pages: stills().pages,
+      model: [
+        callTool('canvas_add', { round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }, { url: `${base}/b`, label: 'B' }] }),
+        say('Two.'),
+        callTool('canvas_generate', { rerun: 'r2-p', prompt: 'Agent ink', n: 1 }),
+        callTool('canvas_read', {}),
+        say('Again.'),
+      ],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Prompts')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
+    const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')!
+
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'], n: 2 })
+    await canvas.until(() => round().frames.length === 2 && round().frames.every((f) => f.snapshot) && !round().prompt!.running)
+    expect(round().prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, made: 2, model: 'gpt-image-2' })
+
+    // References and words changed: the next run's; what was made keeps what it was made from. Run, it goes on after them.
+    await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', inputs: ['r1b', 'r1a'], n: 1 })
+    const again = await daemon.dispatch<{ frames: string[] }>('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p', text: 'Slow ink' })
+    expect(again).toEqual({ frames: ['r2c'] })
+    await canvas.until(() => Boolean(round().prompt!.running) && Boolean(hold))
+    // Running: a second run is refused; an edit meanwhile is kept through the run's end.
+    await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p' })).rejects.toThrow('r2-p is making images already')
+    await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', text: 'Next time: watercolour', quality: 'high' })
+    hold!()
+    await canvas.until(() => !round().prompt!.running && Boolean(round().frames[2]?.snapshot))
+    expect(round().frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([
+      ['r2a', 'Sketch 1', ['r1a']], ['r2b', 'Sketch 2', ['r1a']], ['r2c', 'Slow ink', ['r1b', 'r1a']],
+    ])
+    expect(round().prompt).toMatchObject({ text: 'Next time: watercolour', quality: 'high', inputs: ['r1b', 'r1a'], n: 1, made: 3 })
+    expect(round().prompt!.error).toBeUndefined()
+    expect(asked.map((a) => [a.prompt, a.inputs])).toEqual([['Sketch 1', 1], ['Sketch 2', 1], ['Slow ink', 2]])
+
+    // The agent runs it again, changed first; and reads it.
+    await daemon.send(thread, 'Once more')
+    await daemon.idle(thread)
+    expect(round().frames.map((f) => f.id)).toEqual(['r2a', 'r2b', 'r2c', 'r2d'])
+    expect(round().frames[3]).toMatchObject({ prompt: 'Agent ink', inputs: ['r1b', 'r1a'] })
+    const calls = await daemon.toolCalls(thread)
+    expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made r2d in round 2, from prompt r2-p.')
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('Prompt r2-p: "Agent ink" from r1b, r1a, 1 image, 1024x1024, high')
+  })
+
+  it('keeps a prompt that could not run, saying why, to run again once it can; says when a run made nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail = true
+    vi.stubEnv('OPENAI_API_KEY', '')
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: async () => { if (fail) throw new Error('Rejected.'); return [Buffer.from(png(30, 20))] } })],
+      loginEnv: async () => ({ env: {} }),
+    })
+    const thread = await daemon.thread('Retry')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Images need an OpenAI API key/)
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
+    expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', error: expect.stringContaining('Images need an OpenAI API key') } })
+
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
+    await canvas.until((c) => c.rounds[0]!.prompt!.error === 'None of its images could be made: Rejected.')
+    expect(canvas.value!.rounds[0]!.frames).toMatchObject([{ id: 'r1a', error: 'Rejected.' }])
+    fail = false
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !c.rounds[0]!.prompt!.running)
+    expect(canvas.value!.rounds[0]!.prompt!.error).toBeUndefined()
+    expect(canvas.value!.rounds[0]!.frames.map((f) => [f.id, Boolean(f.snapshot)])).toEqual([['r1a', false], ['r1b', true]])
+    await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r9-p' })).rejects.toThrow('No prompt r9-p on the canvas.')
+    await expect(daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r1-p', inputs: ['r9z'] })).rejects.toThrow('No frame r9z on the canvas.')
+    expect(errors).toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it('duplicates a prompt without its images; takes a prompt off leaving its images, and a reference off its prompts', async () => {
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: async () => [Buffer.from(png(30, 20))] })], pages: stills().pages,
+      model: [callTool('canvas_add', { round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }] }), say('One.')] })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Copies')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'], quality: 'medium' })
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot) && !c.rounds[1]!.prompt!.running)
+
+    expect(await daemon.dispatch('canvas.duplicatePrompt', { thread: thread.id, prompt: 'r2-p' })).toEqual({ round: 'r3', prompt: 'r3-p' })
+    await canvas.until((c) => c.rounds.length === 3)
+    expect(canvas.value!.rounds[2]).toMatchObject({ kind: 'Prompt', frames: [], prompt: { id: 'r3-p', text: 'Sketch', inputs: ['r1a'], quality: 'medium' } })
+
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r2-p', 'r1a'] })
+    await canvas.until((c) => c.rounds.length === 2)
+    expect(canvas.value!.rounds.map((r) => r.id)).toEqual(['r2', 'r3'])
+    expect(canvas.value!.rounds[0]!.prompt).toBeUndefined()
+    expect(canvas.value!.rounds[0]!.frames).toMatchObject([{ id: 'r2a', prompt: 'Sketch', inputs: ['r1a'] }])
+    expect(canvas.value!.rounds[1]!.prompt!.inputs).toEqual([])
+  })
+})
+
 describe('images the user drops or pastes', () => {
 
   it('puts them where they were dropped or pasted, kept as they came, served as their type, read and prompted from', async () => {
@@ -786,12 +901,17 @@ describe('images the user drops or pastes', () => {
     expect(read).toContain('Round 1: Added images')
     expect(read).toContain('- r1b B image the user added "photo" 300x200, picture')
     expect(read).toContain('- r2a A image the user added "Pasted image" 50x50, picture')
-    expect(calls.find((c) => c.name === 'canvas_generate')!.result).toMatchObject({ isError: false, text: expect.stringContaining('Made round 3') })
+    expect(calls.find((c) => c.name === 'canvas_generate')!.result).toMatchObject({ isError: false, text: expect.stringContaining('in round 3, from prompt r3-p') })
     expect(gen.types).toEqual([['image/jpeg']])
 
-    // A GIF isn't something OpenAI makes images from: said, and no round made for it.
+    // A GIF isn't something OpenAI makes images from: said, on its prompt too (kept, to change and run again), and no image begun.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Like this', from: ['r2a'] })).rejects.toThrow('r2a is a GIF: images are made from PNG, JPEG or WebP pictures.')
-    expect(canvas.value!.rounds.map((r) => r.id)).toEqual(['r1', 'r2', 'r3'])
+    await canvas.until((c) => Boolean(c.rounds[3]?.prompt?.error))
+    expect(canvas.value!.rounds[3]).toMatchObject({ id: 'r4', frames: [], prompt: { inputs: ['r2a'], error: 'r2a is a GIF: images are made from PNG, JPEG or WebP pictures.' } })
+    expect(canvas.value!.rounds[3]!.prompt!.running).toBeUndefined()
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('r2a is a GIF'))
+    errors.mockRestore()
 
     // Marked and sent: where it came from is its name.
     const marked = { ...canvas.value!, marks: [mark('m1', { kind: 'note', x: 0.5, y: 0.5 }, 'This palette', 'pending', 'r1a')] }

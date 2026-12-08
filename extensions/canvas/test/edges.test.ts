@@ -3,7 +3,7 @@
 // through a frame or its label, a bracket joins a group of several at a dot, and the trunk crosses the gap between the
 // groups once, without doubling back.
 import { expect, it } from 'vitest'
-import { addPrompt, arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Rect } from '../src/model.ts'
+import { arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Rect } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 
 type Pt = [number, number]
@@ -15,10 +15,15 @@ const page = (id: string, pick?: 'chosen'): Frame => ({
 const two: Canvas = { ...EMPTY, title: 't', rounds: [{ id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [page('r1a'), page('r1b')] }] }
 const square = { width: 1024, height: 1024 }
 
-/** A prompt's images made from `inputs`, put where the canvas puts them. */
-function prompt(canvas: Canvas, inputs: string[], n: number) {
+/** Images made from `inputs` (frame to frame, no prompt between), put where the canvas puts a prompt's images. */
+function prompt(canvas: Canvas, inputs: string[], n: number): Canvas {
   const at = spotFor(arrange(canvas), inputs, n, square, { x: 0, y: 0 })
-  return addPrompt(canvas, { prompt: 'Generate a simple drawing', inputs, n, size: square, model: 'm', at }).canvas
+  const id = `r${canvas.rounds.length + 1}`
+  const frames = Array.from({ length: n }, (_, k): Frame => ({
+    id: `${id}${'abcd'[k]}`, letter: 'ABCD'[k]!, label: '', url: '', kind: 'image', viewport: square, scheme: 'light',
+    prompt: 'Generate a simple drawing', inputs, pos: { x: at.x + k * (square.width + 80), y: at.y, w: square.width },
+  }))
+  return { ...canvas, rounds: [...canvas.rounds, { id, n: canvas.rounds.length + 1, kind: 'Images', at: 0, cards: [], frames, from: inputs }] }
 }
 
 /** Frames moved by hand. */

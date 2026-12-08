@@ -1,7 +1,9 @@
 // The free canvas's model: where every frame, card and brief note is (put by hand, else in its round's row), the curves
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
-import { ADDED_KIND, CANVAS_V, PASTED_LABEL, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Viewport } from './shared.ts'
+import {
+  ADDED_KIND, CANVAS_V, IMAGE_SIZES, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Viewport,
+} from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 
@@ -9,6 +11,7 @@ export type Item =
   | { key: string; kind: 'frame'; id: string; round: Round; rect: Rect; frame: Frame }
   | { key: string; kind: 'card'; id: string; round: Round; rect: Rect; card: Card }
   | { key: string; kind: 'ask'; id: string; round: Round; rect: Rect; ask: string }
+  | { key: string; kind: 'prompt'; id: string; round: Round; rect: Rect; prompt: PromptNode }
 
 export type Head = { round: Round; x: number; y: number }
 /** A line of what was made from what: the frames its group joins, its path, and a junction's dot. */
@@ -32,6 +35,10 @@ export const NOTE_H = 400
 export const CARD_W = NOTE_W * BOARD_SCALE
 export const STICKY_W = 230 * BOARD_SCALE
 export const CARD_H = 140 * BOARD_SCALE
+/** A prompt on the board: this wide (CSS px), as tall as it's drawn (about PROMPT_H before it's measured). */
+export const PROMPT_CSS_W = 300
+export const PROMPT_W = PROMPT_CSS_W * BOARD_SCALE
+export const PROMPT_H = 210 * BOARD_SCALE
 const GAP = 160
 const HEAD_H = 44 * BOARD_SCALE
 const ROW_GAP = 320
@@ -49,6 +56,7 @@ export const keyOf = {
   frame: (id: string) => `f:${id}`,
   card: (id: string) => `c:${id}`,
   ask: (round: string) => `a:${round}`,
+  prompt: (id: string) => `p:${id}`,
 }
 
 export const frameHeight = (vp: Viewport, w: number) => Math.round(w * vp.height / Math.max(vp.width, 1))
@@ -82,7 +90,57 @@ export function migrate(canvas: Canvas): Canvas {
       return frame === undefined ? m : { ...rest, on: frame }
     }) }
   }
+  if (v < 4) next = { ...withPrompts(next), v: CANVAS_V }
   return next
+}
+
+/** A legacy round of a prompt's images: made from a prompt, before a prompt was a thing on the canvas of its own. */
+const legacyPrompt = (r: Round) => r.kind === 'Prompt' && !r.prompt && r.frames.length > 0 && r.frames.every((f) => f.kind === 'image' && !f.added)
+
+/**
+ * Before CANVAS_V 4, a prompt was only its images. Each such round gets its prompt, as near as its images tell it: their
+ * prompt if they share one (else each image's own, as variants: the words they were fanned out from weren't kept), what
+ * they were made from (those still on the canvas), how many, the shape nearest theirs, the model; the quality wasn't
+ * kept, so the cheapest. Nothing moves: the prompt goes left of its images where that's clear, else above them.
+ */
+function withPrompts(canvas: Canvas): Canvas {
+  if (!canvas.rounds.some(legacyPrompt)) return canvas
+  const a = arrange(canvas)
+  const taken = a.items.map((i) => i.rect)
+  const ids = new Set(canvas.rounds.flatMap((r) => r.frames.map((f) => f.id)))
+  return {
+    ...canvas,
+    rounds: canvas.rounds.map((r) => {
+      if (!legacyPrompt(r)) return r
+      const frames = r.frames
+      const said = [...new Set(frames.map((f) => f.prompt ?? ''))]
+      const vp = frames[0]!.viewport
+      const size = IMAGE_SIZES.reduce((best, s) => Math.abs(Math.log(s.width / s.height) - Math.log(vp.width / vp.height)) < Math.abs(Math.log(best.width / best.height) - Math.log(vp.width / vp.height)) ? s : best, IMAGE_SIZES[0])
+      const prompt: PromptNode = {
+        id: promptId(r.id),
+        text: said.length === 1 ? said[0]! : '',
+        inputs: (frames[0]!.inputs ?? r.from ?? []).filter((id) => ids.has(id)),
+        n: Math.min(4, frames.length),
+        size: { width: size.width, height: size.height },
+        quality: 'low',
+        ...(frames[0]!.model ? { model: frames[0]!.model } : {}),
+        ...(said.length > 1 ? { variants: frames.map((f) => ({ ...(f.label ? { label: f.label } : {}), prompt: f.prompt ?? '' })) } : {}),
+        made: Math.max(...frames.map((f) => letterIndex(f.letter))) + 1,
+      }
+      // Put by hand (as every prompt's images were): the prompt beside them. Else in their row.
+      const mine = frames.flatMap((f) => f.pos ? [a.byKey.get(keyOf.frame(f.id))!.rect] : [])
+      if (mine.length === frames.length) {
+        const b = boundsOf(mine)
+        const left = { x: b.x - BESIDE - PROMPT_W, y: b.y, w: PROMPT_W, h: PROMPT_H }
+        const above = { x: b.x, y: b.y - LABEL - 80 - PROMPT_H, w: PROMPT_W, h: PROMPT_H }
+        const free = (r: Rect) => !taken.some((t) => intersects(t, { x: r.x - 40, y: r.y - LABEL, w: r.w + 80, h: r.h + LABEL + 40 }))
+        const at = free(left) || !free(above) ? left : above
+        taken.push(at)
+        prompt.pos = { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W }
+      }
+      return { ...r, prompt }
+    }),
+  }
 }
 
 /**
@@ -96,7 +154,7 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
   /** The bottom of the rounds so far that are all put by hand, and room below it: where the next row may start. */
   let floor = -Infinity
   for (const round of canvas.rounds) {
-    const loose = (round.ask !== undefined && !round.askPos) || round.cards.some((c) => !c.pos) || round.frames.some((f) => !f.pos)
+    const loose = (round.ask !== undefined && !round.askPos) || round.cards.some((c) => !c.pos) || round.frames.some((f) => !f.pos) || Boolean(round.prompt && !round.prompt.pos)
     if (loose) y = Math.max(y, floor)
     const top = y
     const first = items.length
@@ -123,6 +181,14 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
       items.push({ key, kind: 'card', id: card.id, round, rect, card })
     }
     if (column) { x += cardW + GAP; rowH = Math.max(rowH, cy - CARD_GAP - y) }
+    if (round.prompt) {
+      const key = keyOf.prompt(round.prompt.id)
+      const h = heights[key] ?? PROMPT_H
+      // As wide as prompts are, wherever it was put.
+      const rect = round.prompt.pos ? rectOf({ ...round.prompt.pos, w: PROMPT_W }, h) : { x, y: y + LABEL, w: PROMPT_W, h }
+      if (!round.prompt.pos) { x += PROMPT_W + GAP; rowH = Math.max(rowH, h + LABEL) }
+      items.push({ key, kind: 'prompt', id: round.prompt.id, round, rect, prompt: round.prompt })
+    }
     for (const frame of round.frames) {
       const key = keyOf.frame(frame.id)
       let rect: Rect
@@ -142,7 +208,8 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
     }
   }
   const byKey = new Map(items.map((i) => [i.key, i]))
-  return { items, byKey, heads, edges: edgesOf(canvas, (id) => byKey.get(keyOf.frame(id))?.rect), bounds: boundsOf(items.map((i) => i.rect)) }
+  const rectOfId = (id: string) => (byKey.get(keyOf.frame(id)) ?? byKey.get(keyOf.prompt(id)))?.rect
+  return { items, byKey, heads, edges: edgesOf(canvas, rectOfId), bounds: boundsOf(items.map((i) => i.rect)) }
 }
 
 export function boundsOf(rects: Rect[]): Rect {
@@ -155,8 +222,9 @@ export function boundsOf(rects: Rect[]): Rect {
 export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 /**
- * The lines of what was made from what, a group per round: an image from its inputs, a round's frames from what it
- * builds on (the frames it names, else the round before's chosen frames). Each group's lines run the way its results
+ * The lines of what was made from what, a group per round: a prompt from its references and its images from it, an
+ * image from its inputs, a round's frames from what it builds on (the frames it names, else the round before's chosen
+ * frames). `rectOf` finds frames and prompts by id. Each group's lines run the way its results
  * lie from its sources (right, left, down or up): one trunk across the space between them, joined to a group of several
  * by a bracket with a junction's dot, its elbows into each. A frame alone is joined at its face. Of the ways to draw a
  * group, the first that crosses no frame (else the one crossing fewest). `gap`: room left above a frame for its label
@@ -164,8 +232,16 @@ export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a
  */
 export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26): Edge[] {
   const edges: Edge[] = []
-  const walls = canvas.rounds.flatMap((r) => r.frames.flatMap((f) => rectOf(f.id) ?? []))
+  const walls = canvas.rounds.flatMap((r) => [...r.frames.flatMap((f) => rectOf(f.id) ?? []), ...(r.prompt ? [rectOf(r.prompt.id) ?? []].flat() : [])])
   canvas.rounds.forEach((round, i) => {
+    const p = round.prompt
+    if (p) {
+      // Its references into it, and it into each image its runs made (whatever each was made from then).
+      if (p.inputs.length) edges.push(...bundle(p.inputs, [p.id], rectOf, gap, walls))
+      const made = round.frames.filter((f) => f.kind === 'image' && !f.added).map((f) => f.id)
+      if (made.length) edges.push(...bundle([p.id], made, rectOf, gap, walls))
+      return
+    }
     const before = canvas.rounds[i - 1]
     const chosen = before?.frames.filter((f) => f.pick === 'chosen').map((f) => f.id) ?? []
     const from = round.from?.length ? round.from : chosen
@@ -385,9 +461,11 @@ export function placeItems(canvas: Canvas, want: Map<string, Pos>): Canvas {
     ...canvas,
     rounds: canvas.rounds.map((r) => {
       const ask = want.get(keyOf.ask(r.id))
+      const prompt = r.prompt && want.get(keyOf.prompt(r.prompt.id))
       return {
         ...r,
         ...(ask ? { askPos: ask } : {}),
+        ...(r.prompt && prompt ? { prompt: { ...r.prompt, pos: prompt } } : {}),
         cards: r.cards.map((c) => { const p = want.get(keyOf.card(c.id)); return p ? { ...c, pos: p } : c }),
         frames: r.frames.map((f) => { const p = want.get(keyOf.frame(f.id)); return p ? { ...f, pos: p } : f }),
       }
@@ -400,6 +478,7 @@ export function placedAt(canvas: Canvas): Map<string, Pos | undefined> {
   const at = new Map<string, Pos | undefined>()
   for (const r of canvas.rounds) {
     at.set(keyOf.ask(r.id), r.askPos)
+    if (r.prompt) at.set(keyOf.prompt(r.prompt.id), r.prompt.pos)
     for (const c of r.cards) at.set(keyOf.card(c.id), c.pos)
     for (const f of r.frames) at.set(keyOf.frame(f.id), f.pos)
   }
@@ -411,61 +490,141 @@ export function pinAll(canvas: Canvas, a: Arranged): Canvas {
   return placeItems(canvas, new Map(a.items.map((i) => [i.key, { x: Math.round(i.rect.x), y: Math.round(i.rect.y), w: Math.round(i.rect.w) }])))
 }
 
-/** Take frames off the canvas, with their marks; rounds left empty go too. */
-export function removeFrames(canvas: Canvas, ids: string[]): Canvas {
+/**
+ * Take frames and prompts off the canvas (by id): a frame with its marks, and out of the references of prompts that had
+ * it; a prompt alone, the images it made staying (each says what it was made from). Rounds left empty go too.
+ */
+export function removeItems(canvas: Canvas, ids: string[]): Canvas {
   const gone = new Set(ids)
   return {
     ...canvas,
     rounds: canvas.rounds
-      .map((r) => ({ ...r, frames: r.frames.filter((f) => !gone.has(f.id)), ...(r.from ? { from: r.from.filter((f) => !gone.has(f)) } : {}) }))
-      .filter((r) => r.n === 0 || r.frames.length || r.cards.length),
+      .map((r) => {
+        const { prompt, ...rest } = r
+        const kept = prompt && !gone.has(prompt.id) ? { prompt: { ...prompt, inputs: prompt.inputs.filter((f) => !gone.has(f)) } } : {}
+        return { ...rest, ...kept, frames: r.frames.filter((f) => !gone.has(f.id)), ...(r.from ? { from: r.from.filter((f) => !gone.has(f)) } : {}) }
+      })
+      .filter((r) => r.n === 0 || r.frames.length || r.cards.length || r.prompt),
     marks: canvas.marks.filter((m) => !gone.has(m.on)),
   }
 }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** A frame's letter by its place in its round: A–Z, then AA, AB… (a prompt run again makes more than 26). */
+export const letterAt = (k: number): string => k < LETTERS.length ? LETTERS[k]! : letterAt(Math.floor(k / LETTERS.length) - 1) + LETTERS[k % LETTERS.length]!
+const letterIndex = (letter: string) => [...letter.toUpperCase()].reduce((n, c) => n * LETTERS.length + LETTERS.indexOf(c) + 1, 0) - 1
+
+/** What a prompt's settings may be changed to. */
+export type PromptChange = { text?: string; inputs?: string[]; n?: number; size?: Viewport; quality?: Quality }
 
 export type PromptSpec = {
-  prompt: string
-  /** Optional per-frame variants (label + prompt); when given, `variants.length` frames are created with each variant's label and prompt. */
+  text: string
+  /** Exact prompts, an image each, instead of fanning `text` out. */
   variants?: { label?: string; prompt: string }[]
-  /** The frames it's made from (ids). */
   inputs: string[]
   n: number
   size: Viewport
-  model: string
-  /** Where the first image goes; the rest follow to the right. */
-  at: { x: number; y: number }
+  quality: Quality
+  /** Where it goes without references: about here (moved down past what's there). */
+  centre: { x: number; y: number }
 }
 
-/** A prompt as a round of its own: its images waiting to be made (`capturing`), put where `at` says. */
-export function addPrompt(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; round: Round } {
+/** A prompt as a round of its own, nothing made yet: right of its references (past what's in the way), else about `centre`. */
+export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; round: Round } {
+  const a = arrange(canvas)
   const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
   const id = `r${n}`
-  const w = spec.size.width
   const count = spec.variants?.length ?? spec.n
-  const frames: Frame[] = Array.from({ length: count }, (_, k) => {
-    const variant = spec.variants?.[k]
+  const at = spotFor(a, spec.inputs, count, spec.size, spec.centre, PROMPT_W + BESIDE)
+  const prompt: PromptNode = {
+    id: promptId(id), text: spec.text.trim(), inputs: [...new Set(spec.inputs)], n: spec.n, size: spec.size, quality: spec.quality,
+    ...(spec.variants?.length ? { variants: spec.variants.map((v) => ({ ...(v.label?.trim() ? { label: v.label.trim() } : {}), prompt: v.prompt.trim() })) } : {}),
+    pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W },
+  }
+  const round: Round = { id, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(spec.inputs.length ? { from: spec.inputs } : {}) }
+  return { canvas: { ...canvas, rounds: [...canvas.rounds, round] }, round }
+}
+
+/** A prompt's settings changed: new words, or a new count, drop its variants (they no longer say it). */
+export function editPrompt(canvas: Canvas, id: string, change: PromptChange): Canvas {
+  return {
+    ...canvas,
+    rounds: canvas.rounds.map((r) => {
+      if (r.prompt?.id !== id) return r
+      const { variants, ...p } = r.prompt
+      const text = change.text?.trim()
+      const said = text !== undefined && text !== p.text
+      const counted = change.n !== undefined && change.n !== (variants?.length ?? p.n)
+      const next: PromptNode = {
+        ...p,
+        ...(said ? { text } : {}),
+        ...(change.n !== undefined ? { n: change.n } : {}),
+        ...(change.inputs ? { inputs: [...new Set(change.inputs)] } : {}),
+        ...(change.size ? { size: change.size } : {}),
+        ...(change.quality ? { quality: change.quality } : {}),
+        ...(variants && !said && !counted ? { variants } : {}),
+      }
+      return { ...r, prompt: next }
+    }),
+  }
+}
+
+/**
+ * A run of a prompt: its images waiting to be made (`capturing`), each with what it's made from as the prompt says now,
+ * after those its runs made before (below them; right of the prompt for its first). The prompt's running from now.
+ */
+export function addRun(canvas: Canvas, id: string, model: string): { canvas: Canvas; round: Round; frames: Frame[] } {
+  const round = canvas.rounds.find((r) => r.prompt?.id === id)
+  const p = round?.prompt
+  if (!round || !p) throw new Error(`No prompt ${id} on the canvas.`)
+  if (!p.text && !p.variants?.length) throw new Error(`${id} says nothing to make yet: write what to make first.`)
+  const a = arrange(canvas)
+  const variants: { label?: string; prompt: string }[] = p.variants?.length ? p.variants : Array.from({ length: p.n }, () => ({ prompt: p.text }))
+  const w = p.size.width
+  const total = { w: variants.length * w + (variants.length - 1) * IMAGE_GAP, h: frameHeight(p.size, w) }
+  const node = a.byKey.get(keyOf.prompt(id))!.rect
+  const before = round.frames.flatMap((f) => a.byKey.get(keyOf.frame(f.id))?.rect ?? [])
+  const b = before.length ? boundsOf(before) : undefined
+  const at = b ? clearOf(a, { x: b.x, y: b.y + b.h + LABEL + GAP }, total, 'down') : clearOf(a, { x: node.x + node.w + BESIDE, y: node.y }, total, 'right')
+  const first = p.made ?? round.frames.length
+  const frames = variants.map((v, k): Frame => {
+    const letter = letterAt(first + k)
     return {
-      id: `${id}${LETTERS[k]!.toLowerCase()}`, letter: LETTERS[k]!, label: variant?.label?.trim() ?? '', url: '', kind: 'image',
-      viewport: spec.size, scheme: 'light', prompt: variant?.prompt ?? spec.prompt, inputs: spec.inputs, model: spec.model, capturing: true,
-      pos: { x: Math.round(spec.at.x + k * (w + IMAGE_GAP)), y: Math.round(spec.at.y), w },
+      id: `${round.id}${letter.toLowerCase()}`, letter, label: v.label ?? '', url: '', kind: 'image',
+      viewport: p.size, scheme: 'light', prompt: v.prompt, inputs: p.inputs, model, capturing: true,
+      pos: { x: Math.round(at.x + k * (w + IMAGE_GAP)), y: Math.round(at.y), w },
     }
   })
-  const round: Round = {
-    id, n, kind: 'Prompt', at: Date.now(), cards: [], frames, ...(spec.inputs.length ? { from: spec.inputs } : {}),
-  }
+  const { error: _, ...rest } = p
+  const next: Round = { ...round, frames: [...round.frames, ...frames], prompt: { ...rest, model, made: first + frames.length, running: true } }
+  return { canvas: { ...canvas, rounds: canvas.rounds.map((r) => r.id === round.id ? next : r) }, round: next, frames }
+}
+
+/** A copy of a prompt, none of its images: a round of its own, under it (past what's there). */
+export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; round: Round } {
+  const found = canvas.rounds.find((r) => r.prompt?.id === id)?.prompt
+  if (!found) throw new Error(`No prompt ${id} on the canvas.`)
+  const a = arrange(canvas)
+  const r = a.byKey.get(keyOf.prompt(id))!.rect
+  const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: PROMPT_H }, 'down')
+  const n = canvas.rounds.reduce((m, x) => Math.max(m, x.n), 0) + 1
+  const { running: _r, error: _e, made: _m, model: _model, pos: _p, ...settings } = found
+  const prompt: PromptNode = { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } }
+  const round: Round = { id: `r${n}`, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(found.inputs.length ? { from: found.inputs } : {}) }
   return { canvas: { ...canvas, rounds: [...canvas.rounds, round] }, round }
 }
 
 /** Where new things go when no place is asked for: under everything there is. */
 export const underAll = (a: Arranged) => a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 }
 
-/** Where a prompt's images go: right of its inputs (moved right past anything in the way), else at `fallback` (moved down). */
-export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport, fallback: { x: number; y: number }) {
+/**
+ * Where a prompt's images go: right of its inputs (moved right past anything in the way), else at `fallback` (moved
+ * down). `lead`: room before them, for the prompt itself.
+ */
+export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport, fallback: { x: number; y: number }, lead = 0) {
   const w = size.width
   const h = frameHeight(size, w)
-  const total = { w: n * w + (n - 1) * IMAGE_GAP, h }
+  const total = { w: lead + n * w + (n - 1) * IMAGE_GAP, h: lead ? Math.max(h, PROMPT_H) : h }
   const from = inputs.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
   if (!from.length) return clearOf(a, { x: fallback.x - total.w / 2, y: fallback.y - total.h / 2 }, total, 'down')
   const b = boundsOf(from)

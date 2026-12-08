@@ -84,6 +84,35 @@ export type Frame = {
   pick?: 'chosen' | 'dropped'
 }
 
+/**
+ * A prompt as a thing on the canvas: its words, the frames it's made from (references), and how it makes images. Run, it
+ * makes a set of images (frames of its round, each with its own prompt and inputs as they were then); run again, more,
+ * after them. Changing it changes what later runs make, never what earlier ones made.
+ */
+export type PromptNode = {
+  /** `r3-p`: its round's id. */
+  id: string
+  /** What to make; '' when only `variants` say it (a prompt from before nodes, its brief not kept). */
+  text: string
+  /** The frames it's made from (ids). */
+  inputs: string[]
+  /** How many images a run makes, without `variants`. */
+  n: number
+  size: Viewport
+  quality: Quality
+  /** The image model of its last run. */
+  model?: string
+  /** Exact prompts, one image each, instead of fanning `text` out into `n` directions. Changing `text` or `n` drops them. */
+  variants?: { label?: string; prompt: string }[]
+  pos?: Pos
+  /** How many frames its runs have made: the next one's letter. */
+  made?: number
+  /** Making images now. */
+  running?: boolean
+  /** Why its last run couldn't start, or made nothing. */
+  error?: string
+}
+
 /** The agent's card in a round: "My read: …", "Questions", "Done: …", as Markdown. */
 export type Card = { id: string; text: string; pos?: Pos }
 
@@ -103,6 +132,8 @@ export type Round = {
   from?: string[]
   /** Where the brief's sticky note was put by hand. */
   askPos?: Pos
+  /** A prompt's round: the prompt, its frames what its runs made. */
+  prompt?: PromptNode
 }
 
 /** Where a mark is: in fractions of its frame (0–1 inside it; a note beside a frame goes past). */
@@ -139,8 +170,11 @@ export type Canvas = {
   seq: number
 }
 
-/** 2: world units are a page's CSS pixels (they were a 1280-wide page drawn 400 wide). 3: a mark is `on` a frame or a note (it was a frame's `frame`). */
-export const CANVAS_V = 3
+/**
+ * 2: world units are a page's CSS pixels (they were a 1280-wide page drawn 400 wide). 3: a mark is `on` a frame or a note
+ * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again.
+ */
+export const CANVAS_V = 4
 export const EMPTY: Canvas = { v: CANVAS_V, title: '', rounds: [], marks: [], seq: 0 }
 
 export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 }
@@ -154,6 +188,14 @@ export function frameOf(canvas: Canvas, id: string): { round: Round; frame: Fram
   }
   return undefined
 }
+
+export function promptOf(canvas: Canvas, id: string): { round: Round; prompt: PromptNode } | undefined {
+  const round = canvas.rounds.find((r) => r.prompt?.id === id)
+  return round?.prompt ? { round, prompt: round.prompt } : undefined
+}
+
+/** A round's prompt's id. */
+export const promptId = (round: string) => `${round}-p`
 
 export function noteOf(canvas: Canvas, id: string): { round: Round; card: Card } | undefined {
   for (const round of canvas.rounds) {

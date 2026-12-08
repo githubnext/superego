@@ -1,7 +1,8 @@
 // The lines between what was made from what (run by `test/look.sh <dir> canvas-lines`): two pages, two made from both
 // and one from the second of those, as the canvas puts them (each round in a row under the one before), then moved
 // beside what they're made from (where a prompt's images go) and dragged up; checked that no line passes through a
-// frame. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
+// frame. Then a prompt from the two pages, kept with why it couldn't run, zoomed to and duplicated. Into
+// $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -85,5 +86,22 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   ])
   await until(`parseFloat(document.querySelector('[data-sc-item="f:r2a"]').style.top) === ${r1a.y - 1900}`, 'r2a moved')
   await shot('canvas-lines-above-left')
+
+  step('a prompt from two pages, kept with why it could not run (no key here)')
+  const said = await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: ${JSON.stringify({ thread: id, prompt: 'As a pencil sketch, warm paper', from: ['r1a', 'r1b'], n: 2 })} }).then(() => 'ran', (e) => e.message)`)
+  if (!/OpenAI API key/.test(said)) t.fail(`the prompt ran, or failed otherwise: ${said}`)
+  const node = `document.querySelector('[data-sc-item="p:r4-p"]')`
+  await until(`Boolean(${node}?.querySelector('.sc-pnode__error'))`, 'the prompt, with why')
+  await until(lines(9), 'the lines into the prompt')
+  await shot('canvas-lines-prompt')
+  // Selected and zoomed to: the card read at its size.
+  await run(`(() => { const el = ${node}.querySelector('.sc-pnode__head'); const r = el.getBoundingClientRect(); for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 })) })()`)
+  await run(`document.querySelector('.sc').dispatchEvent(new KeyboardEvent('keydown', { key: '@', shiftKey: true, bubbles: true }))`)
+  await t.settled()
+  await t.shot('canvas-lines-prompt-card')
+  step('duplicated: a prompt of its own, nothing made')
+  await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Duplicate').click()`)
+  await until(`Boolean(document.querySelector('[data-sc-item="p:r5-p"]'))`, 'the copy')
+  await shot('canvas-lines-prompt-copy')
   server.close()
 })

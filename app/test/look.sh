@@ -125,7 +125,8 @@
 #   no key; the tools with their keys; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
 # - `canvas-lines`: the lines between what was made from what: two pages, two made from both and one from the second,
 #   in rows, moved beside what they're made from, dragged up, and dragged left of and above them; checked that no line
-#   passes through a frame (canvas-lines.mjs).
+#   passes through a frame; then a prompt from both pages (kept with why it couldn't run, no key here), zoomed to, and
+#   duplicated (canvas-lines.mjs).
 # - `canvas-big`: what fifty 6000×4000 photos on a canvas cost: time to draw, frame times zooming and panning,
 #   pixels decoded and memory (canvas-big.json), as canvas-big.mjs says.
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a

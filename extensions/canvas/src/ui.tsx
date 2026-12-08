@@ -10,7 +10,7 @@ import { ShapesIcon, Switch } from '@superego/ui'
 import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
-import { frameTitle, migrate } from './model.ts'
+import { frameTitle, migrate, type PromptChange } from './model.ts'
 import { Pictures } from './pictures.ts'
 import { sizeFor, WHOLE } from './sizes.ts'
 import { about, CANVAS, frameOf, PANE, pending, plural, type Canvas, type Frame } from './shared.ts'
@@ -168,7 +168,10 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onMark={async (on, shape, text, quote) => (await act<{ id: string }>('canvas.mark', { on, shape, ...(text ? { text } : {}), ...(quote ? { quote } : {}) }))?.id}
         onEditMark={(mark, change) => void act('canvas.editMark', { mark, ...change })}
         onUnmark={(mark) => void act('canvas.unmark', { mark })}
-        onRemove={(frames) => void act('canvas.remove', { frames })}
+        onRemove={(ids) => void act('canvas.remove', { frames: ids })}
+        onEditPrompt={(prompt, change) => void act('canvas.editPrompt', { prompt, ...promptParams(change) })}
+        onRunPrompt={(prompt, change) => act('canvas.runPrompt', { prompt, ...promptParams(change ?? {}) })}
+        onDuplicatePrompt={(prompt) => void act('canvas.duplicatePrompt', { prompt })}
         onAddImages={(files, place) => void addImages(files, place)}
         onPrompt={(ask: PromptAsk) => void act('canvas.generate', {
           prompt: ask.prompt, from: ask.inputs, n: ask.options.n, width: ask.options.size.width, height: ask.options.size.height,
@@ -200,6 +203,9 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     </div>
   )
 }
+
+/** A prompt's change as its actions take it: a size as its width and height. */
+const promptParams = ({ size, ...rest }: PromptChange) => ({ ...rest, ...(size ? { width: size.width, height: size.height } : {}) })
 
 /** A picture as PNG, the one kind every clipboard takes: a JPEG or WebP drawn again on a canvas. */
 async function asPng(blob: Blob): Promise<Blob> {

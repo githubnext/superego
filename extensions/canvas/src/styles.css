@@ -292,3 +292,27 @@
 }
 /* No keys to press under a finger: on a touch device from the start, until a hardware keyboard's key is pressed. */
 :root[data-finger] .sc__key { display: none; }
+
+/* A prompt on the board: a card of its own, drawn as the agent's notes are (BOARD_SCALE times its CSS size). Its
+   controls are its own; the rest of it moves it. */
+.sc-pnode { position: absolute; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 10px 12px 10px; border-radius: 12px;
+  background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 6px 18px -10px rgb(0 0 0 / .18); font-size: 12.5px; cursor: grab; }
+.sc-pnode.is-busy { background: linear-gradient(100deg, var(--sc-paper) 30%, color-mix(in oklab, var(--sc-paper) 90%, var(--sc-sel)) 50%, var(--sc-paper) 70%);
+  background-size: 300% 100%; animation: sc-shimmer 1.6s linear infinite; }
+.sc-pnode__head { display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--sc-muted); white-space: nowrap; }
+.sc-pnode__kind { color: var(--sc-ink); font-weight: 600; }
+.sc-pnode__id { font-variant-numeric: tabular-nums; }
+.sc-pnode__state { margin-left: auto; color: var(--sc-sel); }
+.sc-pnode__text { display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--sc-line); border-radius: 8px; resize: none;
+  background: var(--sc-bg); color: var(--sc-ink); font: 13px/1.45 var(--sc-font); field-sizing: content; min-height: 44px; max-height: 180px; outline: none; cursor: text; }
+.sc-pnode__text:focus-visible, .sc-pnode__text:focus { border-color: var(--sc-sel); }
+.sc-pnode__refs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; }
+.sc-pnode__use { height: 26px; padding: 0 8px; color: var(--superego-link, var(--sc-sel)); cursor: pointer; }
+.sc-pnode__hint { font-size: 11.5px; color: var(--sc-muted); }
+.sc-pnode__row { display: flex; align-items: center; gap: 2px; margin-left: -6px; cursor: auto; }
+.sc-pnode__error { margin: 0; font-size: 12px; color: var(--superego-status-error-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sc-pnode__foot { display: flex; align-items: center; gap: 4px; cursor: auto; }
+.sc-pnode__foot .sc-spacer { flex: 1; }
+.sc-pnode__more { padding: 0 8px; font-size: 15px; }
+.sc-pnode :is(button, textarea):focus-visible { outline: 2px solid var(--sc-sel); outline-offset: 1px; }
+.sc.is-dragging .sc-pnode { cursor: grabbing; }

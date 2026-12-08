@@ -7,7 +7,7 @@ import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
 
@@ -40,8 +40,12 @@ export type BoardProps = {
   onMark(on: string, shape: Shape, text?: string, quote?: string): Promise<string | undefined> | void
   onEditMark(mark: string, change: { text?: string; shape?: Shape }): void
   onUnmark(mark: string): void
-  /** Take frames off the canvas. */
-  onRemove?(frames: string[]): void
+  /** Take frames and prompts off the canvas (by id). */
+  onRemove?(ids: string[]): void
+  /** A prompt on the board changed (its words, references, settings), run (a change made first), or copied without its images. */
+  onEditPrompt?(prompt: string, change: PromptChange): void
+  onRunPrompt?(prompt: string, change?: PromptChange): Promise<unknown> | void
+  onDuplicatePrompt?(prompt: string): void
   /**
    * Pictures put on the board: dropped (`at` the world point they were dropped on), or pasted (`centre`, the view's
    * middle). Every file dropped or pasted, images or not: the host says what won't do.
@@ -298,7 +302,7 @@ export function Board(props: BoardProps) {
   const seen = useRef<Set<string> | undefined>(undefined)
   useEffect(() => {
     if (!roomy || !a.items.length) return
-    const keys = a.items.filter((i) => i.kind === 'frame').map((i) => i.key)
+    const keys = a.items.filter((i) => i.kind === 'frame' || i.kind === 'prompt').map((i) => i.key)
     if (!seen.current) {
       seen.current = new Set(keys)
       const shows = (r: Rect) => r.x * view.z + view.x < size.w && (r.x + r.w) * view.z + view.x > 0
@@ -456,6 +460,7 @@ export function Board(props: BoardProps) {
       return
     }
     if (tool === 'comment') {
+      if (target.closest('[data-sc-item^="p:"]')) { setToast('Pins go on a frame or a note, or beside a frame.'); return }
       // On one of the agent's notes: a pin about it. Else on the frame under it or nearest.
       const noteKey = target.closest<HTMLElement>('[data-sc-item^="c:"]')?.dataset.scItem
       const f = noteKey ? a.byKey.get(noteKey) : frameAt(wx, wy)
@@ -642,6 +647,11 @@ export function Board(props: BoardProps) {
 
   const frames = a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame')
   const selectedFrames = frames.filter((f) => selected.has(f.key))
+  const selectedPrompts = a.items.filter((i) => i.kind === 'prompt' && selected.has(i.key)).map((i) => i.id)
+  /** The selected frames a prompt can be made from: those with a picture. */
+  const references = selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id)
+  const frameById = new Map(frames.map((f) => [f.id, f.frame]))
+  const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
 
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
     if (!ours(e) || inField(e)) return
@@ -665,6 +675,7 @@ export function Board(props: BoardProps) {
     if (e.key === 'Enter' && selectedFrames.length === 1) { setFocus(selectedFrames[0]!.id); e.preventDefault(); return }
     const note = selected.size === 1 ? [...selected][0]! : ''
     if (e.key === 'Enter' && note.startsWith('c:')) { openNote(note.slice(2)); e.preventDefault(); return }
+    if (e.key === 'Enter' && note.startsWith('p:')) { promptField(note.slice(2))?.focus(); e.preventDefault(); return }
     if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault()
       if (markSel) {
@@ -672,7 +683,8 @@ export function Board(props: BoardProps) {
         if (m?.status === 'pending') { props.onUnmark(m.id); setMarkSel(undefined) }
         return
       }
-      if (selectedFrames.length && props.onRemove) { props.onRemove(selectedFrames.map((f) => f.id)); setSelected(new Set()) }
+      const ids = [...selectedFrames.map((f) => f.id), ...selectedPrompts]
+      if (ids.length && props.onRemove) { props.onRemove(ids); setSelected(new Set()) }
       return
     }
     const nudge: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -694,8 +706,24 @@ export function Board(props: BoardProps) {
    * selected when it's one of them. An item's there only when the host does it.
    */
   const menuOf = (item: Item, ids: string[]): Entry[][] => {
-    const { onCopy, onCopyImage, onSaveImage, onRecapture, onOpenUrl, onSend, onRemove } = props
+    const { onCopy, onCopyImage, onSaveImage, onRecapture, onOpenUrl, onSend, onRemove, onRunPrompt, onEditPrompt, onDuplicatePrompt } = props
     const when = (on: unknown, entry: Entry): Entry[] => on ? [entry] : []
+    if (item.kind === 'prompt') {
+      const p = item.prompt
+      const refs = references.join()
+      return [
+        [
+          ...when(onRunPrompt && (p.text || p.variants?.length) && !props.imagesBlocked, { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
+          ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
+          ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
+        ],
+        [
+          ...when(onCopy && p.text, { label: 'Copy prompt', run: () => onCopy!(p.text, 'Copied the prompt') }),
+          ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(p.id, `Copied ${p.id}`) }),
+        ],
+        when(onRemove, { label: 'Delete prompt', hint: keyLabel('backspace'), run: () => { onRemove!([p.id]); setSelected(new Set()) } }),
+      ].filter((g) => g.length)
+    }
     if (item.kind === 'ask') return [when(onCopy, { label: 'Copy text', run: () => onCopy!(item.ask, 'Copied the brief') })].filter((g) => g.length)
     if (item.kind === 'card') {
       return [[
@@ -771,7 +799,7 @@ export function Board(props: BoardProps) {
   const hot = new Set(selectedFrames.map((f) => f.id))
 
   // Drawn from where things are now (mid-drag too), leaving room above each frame for its label at this zoom.
-  const edges = edgesOf(canvas, rectOfFrame, 26 / view.z)
+  const edges = edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), 26 / view.z)
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
@@ -817,6 +845,7 @@ export function Board(props: BoardProps) {
         const key = (e.target as HTMLElement).closest<HTMLElement>('[data-sc-item]')?.dataset.scItem
         if (key?.startsWith('f:')) setFocus(key.slice(2))
         if (key?.startsWith('c:')) openNote(key.slice(2))
+        if (key?.startsWith('p:') && !(e.target as HTMLElement).closest('[data-sc-stop]')) promptField(key.slice(2))?.focus()
       }}
       onBlur={(e) => { if (!e.relatedTarget && e.target !== box.current) homeIfDropped() }}
       onKeyDown={key} onKeyUp={(e) => { if (e.key === ' ') setSpace(false) }}>
@@ -844,6 +873,15 @@ export function Board(props: BoardProps) {
               )
               if (i.kind === 'card') return (
                 <NoteView key={i.key} item={i} style={style} measure={measure(i.key)} open={reading === i.id} body={props.markdown(i.card.text, 'note')} />
+              )
+              if (i.kind === 'prompt') return (
+                <PromptView key={i.key} item={i} style={style} measure={measure(i.key)} frameOf={(id) => frameById.get(id)} srcOf={srcOf}
+                  references={references} Choice={props.Choice} blocked={props.imagesBlocked}
+                  onEdit={props.onEditPrompt && ((change) => props.onEditPrompt!(i.id, change))}
+                  onRun={props.onRunPrompt && ((change) => props.onRunPrompt!(i.id, change))}
+                  onDuplicate={props.onDuplicatePrompt && (() => props.onDuplicatePrompt!(i.id))}
+                  onRemove={props.onRemove && (() => { props.onRemove!([i.id]); setSelected(new Set()) })}
+                  onCopy={props.onCopy && (() => props.onCopy!(i.prompt.text, 'Copied the prompt'))} />
               )
               return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} problem={props.problemOf?.(i.frame)} />
             })}
@@ -1193,6 +1231,109 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
         )}
       </div>
     </aside>
+  )
+}
+
+/**
+ * A prompt on the board, as a card: its words (edited in place, kept as the field's left), its references (each to take
+ * out, or all swapped for the images selected), how many images and of what shape and quality, and Run, which makes more
+ * after what it made before. Its controls are its own; the rest of it moves and selects it as any item. Making images,
+ * it says so; a run that couldn't start, or made nothing, says why.
+ */
+function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, blocked, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
+  item: Extract<Item, { kind: 'prompt' }>; style: React.CSSProperties; measure: (el: HTMLElement | null) => void
+  frameOf(id: string): Frame | undefined; srcOf(f: Frame): string | undefined
+  /** The selected images, to make it from instead. */
+  references: string[]; Choice?: ChoiceComponent; blocked?: ReactNode
+  onEdit?(change: PromptChange): void; onRun?(change?: PromptChange): Promise<unknown> | void
+  onDuplicate?(): void; onRemove?(): void; onCopy?(): void
+}) {
+  const p = item.prompt
+  const [draft, setDraft] = useState(p.text)
+  // While it's typed in, the field is the user's: words that come from elsewhere wait till it's left.
+  const typing = useRef(false)
+  useEffect(() => { if (!typing.current) setDraft(p.text) }, [p.text])
+  const [starting, setStarting] = useState(false)
+  const said = draft.trim()
+  const changed = said !== p.text
+  const runnable = Boolean(said || (p.variants?.length && !changed))
+  const busy = Boolean(p.running) || starting
+  const commit = () => { typing.current = false; if (changed && onEdit) onEdit({ text: said }) }
+  const run = () => {
+    if (!onRun || !runnable || starting || blocked) return
+    typing.current = false
+    setStarting(true)
+    void Promise.resolve(onRun(changed ? { text: said } : undefined)).finally(() => setStarting(false))
+  }
+  const count = p.variants?.length ?? p.n
+  const size = Math.max(0, SIZES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
+  const swap = onEdit && references.length > 0 && references.join() !== p.inputs.join()
+  return (
+    <section className={`sc-pnode${busy ? ' is-busy' : ''}`} style={style} ref={measure} data-sc-item={item.key} aria-label={`Prompt ${p.id}`}
+      onKeyDown={(e) => { if (e.target !== e.currentTarget) e.stopPropagation() }}>
+      <header className="sc-pnode__head">
+        <span className="sc-pnode__kind">✦ Prompt</span>
+        <span className="sc-pnode__id">{p.id}</span>
+        {busy && <span className="sc-pnode__state" role="status">Generating…</span>}
+      </header>
+      <textarea className="sc-pnode__text" data-sc-stop data-sc-scroll value={draft} rows={2} readOnly={!onEdit} aria-label={`What ${p.id} makes`}
+        placeholder={p.variants?.length ? `Its ${p.variants.length} variants' own prompts (its brief wasn't kept)` : 'Describe what to make…'}
+        onChange={(e) => { typing.current = true; setDraft(e.target.value) }} onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); run() }
+          if (e.key === 'Escape') e.currentTarget.blur()
+        }} />
+      <div className="sc-pnode__refs">
+        {p.inputs.map((id) => {
+          const f = frameOf(id)
+          const src = f && srcOf(f)
+          return (
+            <span key={id} className="sc-chip" title={f ? frameTitle(f) : id}>
+              {src ? <img src={src} alt="" /> : null}<span>{id}</span>
+              {onEdit && <button type="button" data-sc-stop aria-label={`Remove reference ${id}`} onClick={() => onEdit({ inputs: p.inputs.filter((x) => x !== id) })}>×</button>}
+            </span>
+          )
+        })}
+        {swap && (
+          <button type="button" className="sc-btn is-quiet sc-pnode__use" data-sc-stop onClick={() => onEdit!({ inputs: references })}>
+            {p.inputs.length ? 'Use' : 'Make from'} {plural(references.length, 'selected image')}
+          </button>
+        )}
+        {!p.inputs.length && !swap && <span className="sc-pnode__hint">No references: select images to make it from them</span>}
+      </div>
+      <div className="sc-pnode__row" data-sc-stop>
+        {onEdit ? <>
+          <Choice label="How many" value={count} onChange={(v) => onEdit({ n: Number(v) })}
+            options={[...new Set([1, 2, 3, 4, count])].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: p.variants?.length && k === count ? `${k} variants` : `×${k}` }))} />
+          <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SIZES[Number(v)]!.size })}
+            options={SIZES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))} />
+          <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as PromptOptions['quality'] })}
+            options={[{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]} />
+        </> : <span className="sc-pnode__hint">{count} × {SIZES[size]!.label.toLowerCase()}, {p.quality}</span>}
+      </div>
+      {p.error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{p.error}</p>}
+      {/* Why it can't run here, unless its last run said so already. */}
+      {blocked && !p.error && <p className="sc-pnode__hint">{blocked}</p>}
+      <div className="sc-pnode__foot" data-sc-stop>
+        {onRun && (
+          <button type="button" className="sc-btn is-primary" disabled={!runnable || starting || Boolean(blocked)} onClick={run}
+            title={`${p.made ? 'Make more after its images' : 'Make its images'} (${keyLabel('mod+enter')})`}>
+            {p.made ? 'Run again' : 'Run'}
+          </button>
+        )}
+        <span className="sc-spacer" />
+        {onDuplicate && <button type="button" className="sc-btn is-quiet" onClick={onDuplicate}>Duplicate</button>}
+        {(onCopy || onRemove) && (
+          <Menu.Root>
+            <Menu.Trigger className="sc-btn is-quiet sc-pnode__more" aria-label={`More for ${p.id}`}>⋯</Menu.Trigger>
+            <Menu.Popup>
+              {onCopy && <Menu.Item disabled={!p.text} onClick={onCopy}>Copy prompt</Menu.Item>}
+              {onRemove && <Menu.Item onClick={onRemove}>Delete prompt</Menu.Item>}
+            </Menu.Popup>
+          </Menu.Root>
+        )}
+      </div>
+    </section>
   )
 }
 

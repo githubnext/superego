@@ -248,3 +248,71 @@ for (const machine of ['local', 'workbox']) {
     expect(errors).toHaveBeenCalled()
   })
 }
+
+it("draws a prompt as a card joined from its references to its images: changed, run again, its references swapped, copied and taken off", async () => {
+  const asked: { prompt: string; inputs: number }[] = []
+  daemon = await testDaemon({
+    extensions: [canvasExtension({ generate: async (req) => { asked.push({ prompt: req.prompt, inputs: req.inputs.length }); return [Buffer.from(png(30, 30))] } })],
+    pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
+    model: [callTool('canvas_add', { title: 'prompts', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }, { url: `${base}/b`, label: 'B' }] }), say('Two.')],
+  })
+  await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+  const thread = await daemon.thread('Prompt cards')
+  const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+  await canvas.until((c) => c.rounds[0]?.frames.every((f) => f.snapshot) ?? false)
+  await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'] })
+  const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')!
+  await canvas.until(() => Boolean(round()?.frames[0]?.snapshot) && !round().prompt!.running)
+
+  window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
+  const page = window.window!
+  const node = () => document.querySelector<HTMLElement>('[data-sc-item="p:r2-p"]')!
+  await window.until(() => Boolean(node()) && document.querySelectorAll('.sc-frame img').length === 3, 'the prompt and its image')
+  const field = () => node().querySelector<HTMLTextAreaElement>('textarea')!
+  expect(field().value).toBe('Sketch')
+  expect([...node().querySelectorAll('.sc-chip > span')].map((s) => s.textContent)).toEqual(['r1a'])
+  // A line from r1a into it, and from it into its image.
+  expect(document.querySelectorAll('.sc__edges path').length).toBeGreaterThanOrEqual(2)
+  const button = (label: string) => [...node().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!
+
+  // New words, and run again: more after its image, the first as it was.
+  await window.type('[data-sc-item="p:r2-p"] textarea', 'Ink')
+  button('Run again').click()
+  await canvas.until(() => round().frames.length === 2 && Boolean(round().frames[1]!.snapshot) && !round().prompt!.running)
+  expect(round().frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([['r2a', 'Sketch', ['r1a']], ['r2b', 'Ink', ['r1a']]])
+  expect(round().prompt!.text).toBe('Ink')
+
+  // r1b selected: its references swapped for it; then taken out, none.
+  const pick = (key: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-sc-item="${key}"]`)!
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
+    el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
+  }
+  pick('f:r1b')
+  await window.until(() => Boolean(button('Use 1 selected image')), 'the swap')
+  button('Use 1 selected image').click()
+  await canvas.until(() => round().prompt!.inputs.join() === 'r1b')
+  await window.until(() => Boolean(node().querySelector('[aria-label="Remove reference r1b"]')), 'r1b as its reference')
+  node().querySelector<HTMLButtonElement>('[aria-label="Remove reference r1b"]')!.click()
+  await canvas.until(() => round().prompt!.inputs.length === 0)
+  // The images made keep what they were made from.
+  expect(round().frames.every((f) => f.inputs!.join() === 'r1a')).toBe(true)
+
+  // Duplicated: a prompt of its own, nothing made.
+  button('Duplicate').click()
+  await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r3')?.prompt))
+  expect(canvas.value!.rounds.find((r) => r.id === 'r3')).toMatchObject({ frames: [], prompt: { id: 'r3-p', text: 'Ink', inputs: [] } })
+  await window.until(() => Boolean(document.querySelector('[data-sc-item="p:r3-p"]')), 'the copy')
+
+  // Taken off with its right-click menu: its images stay.
+  node().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 }))
+  await window.until(() => Boolean(document.querySelector('.sc-context-menu')), 'the menu')
+  const items = [...document.querySelectorAll<HTMLElement>('.sc-context-menu .superego-menu__item')].map((e) => e.textContent)
+  expect(items).toEqual(expect.arrayContaining(['Run again', 'Duplicate', 'Copy prompt', 'Copy reference']))
+  ;[...document.querySelectorAll<HTMLElement>('.sc-context-menu .superego-menu__item')].find((e) => e.textContent?.startsWith('Delete prompt'))!.click()
+  await canvas.until(() => !round().prompt)
+  expect(round().frames.map((f) => f.id)).toEqual(['r2a', 'r2b'])
+  await window.until(() => !node(), 'the prompt gone')
+  expect(page.text()).not.toContain("Couldn't")
+  expect(asked).toEqual([{ prompt: 'Sketch', inputs: 1 }, { prompt: 'Ink', inputs: 1 }])
+})
