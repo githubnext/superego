@@ -4,7 +4,7 @@
 
 * { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
 
 body {
   margin: 0;
@@ -87,8 +87,8 @@ a:hover { text-decoration: underline; }
 .yours { max-width: 640px; margin-top: 96px; }
 .yours p:last-child { font-size: 15px; }
 
-.closing { margin-top: 88px; }
-.closing .shot img { border-radius: 14px; }
+.closing { width: 100vw; margin: 160px 0 -96px calc(50% - 50vw); }
+.closing .shot img { border-radius: 0; box-shadow: none; }
 
 @media (max-width: 760px) {
   .home { padding-top: 32px; }
