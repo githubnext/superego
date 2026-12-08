@@ -119,7 +119,7 @@ const TITLEBAR = 48
  * points: 48, --superego-titlebar, until the page says otherwise with `app.titleBar`), the line everything in the bar
  * is centred on (app.css). They're 14pt across since macOS 26, 12pt before.
  */
-export function windowButtons(macOS = process.platform === 'darwin' ? process.getSystemVersion() : '', height = TITLEBAR) {
+export function windowButtons(macOS = process.platform === 'darwin' && typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '', height = TITLEBAR) {
   const size = Number(macOS.split('.')[0]) >= 26 ? 14 : 12
   return { position: { x: 18, y: Math.round((height - size) / 2) }, size }
 }

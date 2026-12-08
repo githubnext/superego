@@ -84,7 +84,7 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
       if (!/^#[0-9a-f]{6}$/i.test(symbolColor)) throw new RpcError('invalid', `Not a colour: ${symbolColor}`)
       if (!(height > 0 && height < 1000)) throw new RpcError('invalid', `Not a title bar's height: ${height}`)
       const points = Math.round(height * window.contents.getZoomFactor())
-      if (window.chrome === 'overlay') window.browser.setTitleBarOverlay(overlayStyle(symbolColor, points))
+      if (window.chrome === 'overlay') window.browser.setTitleBarOverlay?.(overlayStyle(symbolColor, points))
       // macOS's own buttons on the bar's middle, wherever zoom or the narrow layout's taller bar puts it.
       else if (process.platform === 'darwin') window.browser.setWindowButtonPosition(windowButtons(undefined, points).position)
       return null

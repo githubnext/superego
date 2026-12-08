@@ -60,9 +60,32 @@ describe.skipIf(process.platform === 'win32')('askLoginShell', () => {
   })
 })
 
-// Started from a terminal (here `script`'s), the app keeps it: an interactive shell given it would make itself the
-// foreground for job control, and the app, now in the background, would be stopped (or refused, EIO) at its next touch.
-const scriptArgs = (command: string) => process.platform === 'darwin' ? ['-q', '/dev/null', 'sh', '-c', command] : ['-qec', command, '/dev/null']
+// Started from a terminal (its own pty, whatever stdin is here: BSD `script` refuses a non-tty stdin), the app keeps
+// it: an interactive shell given it would make itself the foreground for job control, and the app, now in the
+// background, would be stopped (or refused, EIO) at its next touch.
+const runInPty = (argv: string[], env: NodeJS.ProcessEnv) => new Promise<string>((resolve, reject) => {
+  const runner = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+out = bytearray()
+while True:
+    if not select.select([fd], [], [], 10)[0]:
+        break
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out.extend(chunk)
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out)
+sys.exit(os.waitstatus_to_exitcode(status))
+`
+  execFile('python3', ['-c', runner, ...argv], { env, timeout: 10_000, killSignal: 'SIGKILL' }, (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stdout}${stderr}`)) : resolve(stdout))
+})
 describe.skipIf(process.platform === 'win32')('started from a terminal', () => {
   it("keeps the terminal while the probe runs, and isn't held past its timeout", async () => {
     await bash(`trap '' TERM\nsleep 30\n`)
@@ -78,9 +101,7 @@ console.log('answer:', (await asked).error)
 process.exit(0)
 `)
     const started = Date.now()
-    const out = await new Promise<string>((resolve, reject) => {
-      execFile('script', scriptArgs(`'${process.execPath}' '${probe}'`), { env: { ...process.env, HOME: home, NODE_OPTIONS: '', NODE_NO_WARNINGS: '1' }, timeout: 10_000, killSignal: 'SIGKILL' }, (error, stdout) => error ? reject(new Error(`${error.message}\n${stdout}`)) : resolve(stdout))
-    })
+    const out = await runInPty([process.execPath, probe], { ...process.env, HOME: home, NODE_OPTIONS: '', NODE_NO_WARNINGS: '1' })
     expect(out).toContain('terminal kept')
     expect(out).toContain("answer: it didn't answer within 1s")
     expect(Date.now() - started).toBeLessThan(5000)

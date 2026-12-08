@@ -138,11 +138,14 @@ export default async function session(t, s) {
     second.setSize(600, 500)
     second.webContents.setZoomFactor(1.5)
     await w2.until(`Boolean(document.querySelector('.app.is-narrow .app__mobilebar .app__menu-button--bar'))`, 'the narrow overlay window with the app menu in its bar')
-    await w2.until(`(() => {
+    // Electron only draws titleBarOverlay on Windows and Linux; on macOS windowControlsOverlay has an empty rect.
+    if (process.platform !== 'darwin') {
+      await w2.until(`(() => {
       const area = navigator.windowControlsOverlay.getTitlebarAreaRect(), bar = document.querySelector('.app__mobilebar')
       return area.width > 0 && area.right < innerWidth && Math.abs(area.height - bar.getBoundingClientRect().height) < 1
         && [...bar.querySelectorAll('button')].every((button) => button.getBoundingClientRect().right <= area.right)
     })()`, "the narrow bar's buttons clear of the system's, and those as tall as the bar")
+    }
     second.webContents.setZoomFactor(1)
     second.setSize(width, height)
     await w2.until(`!document.querySelector('.app.is-narrow')`, 'the overlay window wide again')

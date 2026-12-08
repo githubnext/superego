@@ -24,16 +24,19 @@ vi.mock('node:child_process', async (original) => ({ ...await original<typeof im
 
 const app = { id: 'superego', name: 'Superego' }
 const was = { ...process.env }
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
 let execve: ReturnType<typeof vi.fn>
 beforeEach(() => {
   vi.resetModules()
   switches.clear()
+  Object.defineProperty(process, 'platform', { value: 'linux' })
   process.env.WSL_DISTRO_NAME = 'Ubuntu'
   execve = vi.fn()
   Object.assign(process, { execve })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
+  Object.defineProperty(process, 'platform', platform)
   for (const key of Object.keys(process.env)) if (!(key in was)) delete process.env[key]
   Object.assign(process.env, was)
   vi.restoreAllMocks()

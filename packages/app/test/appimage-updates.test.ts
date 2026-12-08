@@ -224,7 +224,7 @@ describe('startWhenGone', () => {
     expect(existsSync(join(process.cwd(), 'pwned'))).toBe(false)
   })
 
-  it('leaves behind what the app inherited, like the old AppImage runtime\'s keepalive pipe', () => {
+  it.skipIf(process.platform !== 'linux')('leaves behind what the app inherited, like the old AppImage runtime\'s keepalive pipe', () => {
     // A shell holding descriptors it didn't open, as Electron passes on the runtime's (3, and past 9), closing them.
     const fds = execFileSync('/bin/bash', ['-c', 'exec 3</dev/null 12</dev/null; exec /bin/bash -c "$0"', `${CLOSE_INHERITED}; ls /proc/$$/fd`], { encoding: 'utf8' })
     // stdio, and the one ls reads the folder by.

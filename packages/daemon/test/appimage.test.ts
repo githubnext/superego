@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -84,7 +84,7 @@ describe('leaveAppImage', () => {
 describe('appImageCommand', () => {
   it('runs the entry in the mount with the arguments, as if run by its path', () => {
     // A mount as the runtime makes it, and Node standing in for the Electron that AppRun runs with the arguments.
-    const mount = mkdtempSync(join(tmpdir(), 'appimage-'))
+    const mount = realpathSync(mkdtempSync(join(tmpdir(), 'appimage-')))
     const main = join(mount, 'resources/app.asar/out/main')
     mkdirSync(main, { recursive: true })
     writeFileSync(join(main, 'cli.js'), 'console.log(JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv, url: import.meta.url }))')
