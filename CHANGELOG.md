@@ -8,6 +8,7 @@
 - The @ mention list tells threads apart: each shows its project's icon and name, whether it's a lane, its machine and how long ago; a project's conversation shows as the project with its own title, and threads are found by project, machine or title, the best match and what needs you first.
 - Fix saving an image from the Canvas in the app: it now uses the system's save dialog, for threads on other machines too.
 - Fix things moved or resized on the Canvas flashing back to where they were for a frame when let go.
+- Fix Claude Agent sometimes starting a thread on a Claude Code that had just signed out, when its last check ran long.
 
 ## 0.12.0
 

@@ -181,10 +181,13 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         return again ??= checking.catch(() => undefined).then(() => { again = undefined; return check() })
       }
       const lookNow = () => checking = (async (): Promise<ClaudeCheck> => {
+        // What it finds is as old as the asking: a look that started before a sign-out and ends after a minute has gone
+        // by is old already, not fresh for another minute.
+        const asked = Date.now()
         try {
           const path = await (executable ?? (() => findClaude(given, superego.loginEnv)))()
           const now: ClaudeCheck = path ? { installed: true, path, ...await checkClaude(path, env()) } : { installed: false }
-          checked = Date.now()
+          checked = asked
           // Gone meanwhile (the daemon stopping): nobody to tell.
           if (!superego.signal.aborted) {
             claude.set(now as ClaudeCheck & Json)
