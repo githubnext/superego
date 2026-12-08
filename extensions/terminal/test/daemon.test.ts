@@ -175,14 +175,15 @@ const kept = (daemon: TestDaemon): Record<string, { argv: string[]; cwd?: string
 
 /**
  * A program that reports how to resume it (OSC 7577, as the spec's resume-wrap does: its own path, its arguments, and
- * where it is), unless there's a `quiet` beside it, says what it was given, and stays.
+ * where it is), unless there's a `quiet` beside it, says what it was given, and stays. What it was given is said in one
+ * write: run in the background, the shell's prompt would land between several.
  */
 function holder(daemon: TestDaemon) {
   const dir = join(daemon.dataDir, 'bin')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'hold')
   writeFileSync(file, `#!/bin/sh
-printf 'holding'; printf ' [%s]' "$@"; printf ' in %s\\n' "$PWD"
+printf 'holding%s in %s\\n' "$(printf ' [%s]' "$@")" "$PWD"
 if [ -n "$OSC7577_TOKEN" ] && [ ! -e "$(dirname "$0")/quiet" ]; then
   args=$(for a in "$0" "$@"; do printf '%s' "$a" | base64 | tr -d '\\n'; echo; done | paste -sd, -)
   body=$(printf 'pid=%s:time=%s:argv=%s:cwd=%s' "$$" "$(date +%s)" "$args" "$(printf '%s' "$PWD" | base64 | tr -d '\\n')")
