@@ -172,6 +172,23 @@ it("gives a prompt's images kept before prompts were things their prompt, nothin
   expect(addRun(now, 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2d', 'r2e'])
   expect(addRun(now, 'r3-p', 'm').frames.map((f) => f.prompt)).toEqual(['Warm ink', 'Cold ink'])
   expect(migrate(now)).toBe(now)
+
+  // More than a run makes: the first four, as many as it makes.
+  const six: Canvas = { ...canvas, v: 3, rounds: [{ id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], frames: 'abcdef'.split('').map((l, i) => img(`r2${l}`, i * 2000, { prompt: `Way ${i + 1}`, inputs: [] })) }] }
+  const capped = migrate(six).rounds[0]!.prompt!
+  expect([capped.n, capped.variants!.map((v) => v.prompt), capped.made]).toEqual([4, ['Way 1', 'Way 2', 'Way 3', 'Way 4'], 6])
+  expect(addRun(migrate(six), 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2g', 'r2h', 'r2i', 'r2j'])
+})
+
+it('numbers a new round past every round there was, taken off or not', () => {
+  const { canvas: one } = prompted(canvas, [], 1)
+  const gone = removeItems(one, ['r2-p', 'r2a'])
+  expect(gone.rounds.map((r) => r.id)).toEqual(['r1'])
+  const again = addPromptNode(gone, { text: 'x', inputs: [], n: 1, size: square, quality: 'low', centre: { x: 0, y: 0 } })
+  expect([again.round.id, again.canvas.last]).toEqual(['r3', 3])
+  const copy = duplicatePrompt(again.canvas, 'r3-p')
+  expect(copy.round.id).toBe('r4')
+  expect(addImages(removeItems(copy.canvas, ['r4-p', 'r3-p']), [{ label: 'i', viewport: square }], {}).round.id).toBe('r5')
 })
 
 it("puts added images where they were dropped, in the view's middle past what's there, or after the ones added before", () => {

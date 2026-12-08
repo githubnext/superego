@@ -168,6 +168,8 @@ export type Canvas = {
   marks: Mark[]
   /** For mark ids. */
   seq: number
+  /** The highest round number given (rounds taken off since too), so a new round's id is never one an earlier had. */
+  last?: number
 }
 
 /**
@@ -209,6 +211,8 @@ export function noteOf(canvas: Canvas, id: string): { round: Round; card: Card }
 export const noteName = (round: Round) => round.n ? `your note on round ${round.n}` : 'your read of the brief'
 
 export const lastRound = (canvas: Canvas) => canvas.rounds.reduce((n, r) => Math.max(n, r.n), 0)
+/** A new round's number: past every round's there is or was (a run of a round taken off may still be finishing). */
+export const nextRound = (canvas: Canvas) => Math.max(canvas.last ?? 0, lastRound(canvas)) + 1
 export const pending = (canvas: Canvas) => canvas.marks.filter((m) => m.status === 'pending')
 
 /** A frame named for people: its label, else its letter and round. */

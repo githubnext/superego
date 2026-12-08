@@ -2,7 +2,7 @@
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
 import {
-  ADDED_KIND, CANVAS_V, IMAGE_SIZES, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Viewport,
+  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Viewport,
 } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -94,6 +94,9 @@ export function migrate(canvas: Canvas): Canvas {
   return next
 }
 
+/** The most images a run makes: its count, or its variants. */
+export const MAX_RUN = 4
+
 /** A legacy round of a prompt's images: made from a prompt, before a prompt was a thing on the canvas of its own. */
 const legacyPrompt = (r: Round) => r.kind === 'Prompt' && !r.prompt && r.frames.length > 0 && r.frames.every((f) => f.kind === 'image' && !f.added)
 
@@ -114,17 +117,19 @@ function withPrompts(canvas: Canvas): Canvas {
       if (!legacyPrompt(r)) return r
       const frames = r.frames
       const said = [...new Set(frames.map((f) => f.prompt ?? ''))]
+      // Variants, as many as a run makes at most: the first images'.
+      const variants = said.length > 1 ? frames.slice(0, MAX_RUN).map((f) => ({ ...(f.label ? { label: f.label } : {}), prompt: f.prompt ?? '' })) : undefined
       const vp = frames[0]!.viewport
       const size = IMAGE_SIZES.reduce((best, s) => Math.abs(Math.log(s.width / s.height) - Math.log(vp.width / vp.height)) < Math.abs(Math.log(best.width / best.height) - Math.log(vp.width / vp.height)) ? s : best, IMAGE_SIZES[0])
       const prompt: PromptNode = {
         id: promptId(r.id),
         text: said.length === 1 ? said[0]! : '',
         inputs: (frames[0]!.inputs ?? r.from ?? []).filter((id) => ids.has(id)),
-        n: Math.min(4, frames.length),
+        n: Math.min(MAX_RUN, frames.length),
         size: { width: size.width, height: size.height },
         quality: 'low',
         ...(frames[0]!.model ? { model: frames[0]!.model } : {}),
-        ...(said.length > 1 ? { variants: frames.map((f) => ({ ...(f.label ? { label: f.label } : {}), prompt: f.prompt ?? '' })) } : {}),
+        ...(variants ? { variants } : {}),
         made: Math.max(...frames.map((f) => letterIndex(f.letter))) + 1,
       }
       // Put by hand (as every prompt's images were): the prompt beside them. Else in their row.
@@ -532,7 +537,7 @@ export type PromptSpec = {
 /** A prompt as a round of its own, nothing made yet: right of its references (past what's in the way), else about `centre`. */
 export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; round: Round } {
   const a = arrange(canvas)
-  const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
+  const n = nextRound(canvas)
   const id = `r${n}`
   const count = spec.variants?.length ?? spec.n
   const at = spotFor(a, spec.inputs, count, spec.size, spec.centre, PROMPT_W + BESIDE)
@@ -542,7 +547,7 @@ export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canva
     pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W },
   }
   const round: Round = { id, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(spec.inputs.length ? { from: spec.inputs } : {}) }
-  return { canvas: { ...canvas, rounds: [...canvas.rounds, round] }, round }
+  return { canvas: { ...canvas, last: n, rounds: [...canvas.rounds, round] }, round }
 }
 
 /** A prompt's settings changed: new words, or a new count, drop its variants (they no longer say it). */
@@ -607,11 +612,11 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
   const a = arrange(canvas)
   const r = a.byKey.get(keyOf.prompt(id))!.rect
   const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: PROMPT_H }, 'down')
-  const n = canvas.rounds.reduce((m, x) => Math.max(m, x.n), 0) + 1
+  const n = nextRound(canvas)
   const { running: _r, error: _e, made: _m, model: _model, pos: _p, ...settings } = found
   const prompt: PromptNode = { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } }
   const round: Round = { id: `r${n}`, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(found.inputs.length ? { from: found.inputs } : {}) }
-  return { canvas: { ...canvas, rounds: [...canvas.rounds, round] }, round }
+  return { canvas: { ...canvas, last: n, rounds: [...canvas.rounds, round] }, round }
 }
 
 /** Where new things go when no place is asked for: under everything there is. */
@@ -673,7 +678,7 @@ export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlac
     left = b.x + b.w + IMAGE_GAP
     middle = b.y + b.h / 2
   } else {
-    const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
+    const n = nextRound(canvas)
     round = { id: `r${n}`, n, kind: ADDED_KIND, at: Date.now(), cards: [], frames: [] }
     if ('at' in place) {
       left = place.at.x - sizes[0]!.w / 2
@@ -696,7 +701,7 @@ export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlac
   })
   const next = { ...round, frames: [...round.frames, ...frames] }
   const rounds = round.frames.length ? canvas.rounds.map((r) => r.id === round.id ? next : r) : [...canvas.rounds, next]
-  return { canvas: { ...canvas, rounds }, round: next, frames }
+  return { canvas: { ...canvas, last: Math.max(canvas.last ?? 0, next.n), rounds }, round: next, frames }
 }
 
 /** A frame's name for its label: its label, else its prompt, else its address, without the scheme. */

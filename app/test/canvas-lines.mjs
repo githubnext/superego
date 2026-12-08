@@ -98,6 +98,8 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   await run(`(() => { const el = ${node}.querySelector('.sc-pnode__head'); const r = el.getBoundingClientRect(); for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 })) })()`)
   await run(`document.querySelector('.sc').dispatchEvent(new KeyboardEvent('keydown', { key: '@', shiftKey: true, bubbles: true }))`)
   await t.settled()
+  // No key here: Run can't be pressed.
+  if (!(await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Run').disabled`))) t.fail('Run pressable with no key')
   await t.shot('canvas-lines-prompt-card')
   step('duplicated: a prompt of its own, nothing made')
   await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Duplicate').click()`)

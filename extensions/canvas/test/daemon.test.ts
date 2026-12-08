@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import { checkAdded, describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
+import { checkAdded, describeCanvas, canvasExtension, INTERRUPTED, type GenerateRequest } from '../src/daemon.ts'
 import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, outbox, payloadBlock, type Canvas, type Mark, type Payload } from '../src/shared.ts'
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
@@ -822,6 +822,70 @@ describe('prompts on the canvas', () => {
     await expect(daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r1-p', inputs: ['r9z'] })).rejects.toThrow('No frame r9z on the canvas.')
     expect(errors).toHaveBeenCalled()
     errors.mockRestore()
+  })
+
+  it('says a run the daemon stopped in was interrupted, on its prompt and its images, and runs again after', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let held = true
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: async (_req, signal) => {
+        if (held) await new Promise((_, fail) => signal.addEventListener('abort', () => fail(new Error('aborted'))))
+        return [Buffer.from(png(30, 20))]
+      } })],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Stopped')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.running && c.rounds[0].frames[0]?.capturing))
+
+    await daemon.restart({ model: [callTool('canvas_read', {}), say('Read.')] })
+    await canvas.until((c) => c.rounds[0]!.prompt!.error === INTERRUPTED)
+    expect(canvas.value!.rounds[0]!.prompt!.running).toBeUndefined()
+    expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ id: 'r1a', error: INTERRUPTED })
+    expect(canvas.value!.rounds[0]!.frames[0]!.capturing).toBeUndefined()
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('interrupted before they were made: r1-p, r1a'))
+    await daemon.send(thread, 'What is there?')
+    await daemon.idle(thread)
+    const read = (await daemon.toolCalls(thread)).find((c) => c.name === 'canvas_read')!.result!.text
+    expect(read).toContain(`last run: ${INTERRUPTED}`)
+    expect(read).toContain(`not made: ${INTERRUPTED}`)
+    expect(read).not.toContain('making')
+
+    held = false
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !c.rounds[0]!.prompt!.running)
+    expect(canvas.value!.rounds[0]!.prompt!.error).toBeUndefined()
+    errors.mockRestore()
+  })
+
+  it("never gives a new round the id of one taken off, so a run still finishing there can't touch it", async () => {
+    let release: (() => void) | undefined
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: async (req) => {
+      if (req.prompt === 'Slow') await new Promise<void>((done) => { release = done })
+      return [Buffer.from(png(30, 20))]
+    } })] })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Ids')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Slow' })
+    await daemon.until(() => Boolean(release), 'the slow run begun')
+    // The newest round, running, taken off whole: the next round is r2, its prompt r2-p.
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1-p', 'r1a'] })
+    await canvas.until((c) => c.rounds.length === 0)
+    expect(await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Quick' })).toMatchObject({ round: 'r2', prompt: 'r2-p', frames: ['r2a'] })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot) && !c.rounds[0]!.prompt!.running)
+    // The old run finishes: nothing of it comes back, and the new prompt is as it was.
+    release!()
+    await new Promise((r) => setTimeout(r, 50))
+    const before = canvas.value!
+    await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', quality: 'high' })
+    await canvas.until((c) => c.rounds[0]!.prompt!.quality === 'high')
+    expect(canvas.value!.rounds.map((r) => r.id)).toEqual(['r2'])
+    expect(canvas.value!.rounds[0]!.prompt).toEqual({ ...before.rounds[0]!.prompt, quality: 'high' })
+    expect(canvas.value!.last).toBe(2)
+    // An added image's round, after: r3.
+    expect(await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: PNG }] })).toMatchObject({ round: 'r3' })
   })
 
   it('duplicates a prompt without its images; takes a prompt off leaving its images, and a reference off its prompts', async () => {

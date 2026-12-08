@@ -157,6 +157,7 @@
 .sc-btn:hover:not(:disabled) { border-color: color-mix(in oklab, var(--sc-ink) 25%, transparent); }
 .sc-btn:disabled { color: var(--sc-muted); cursor: default; }
 .sc-btn.is-primary { background: var(--sc-ink); color: var(--sc-paper); border-color: transparent; }
+.sc-btn.is-primary:disabled { color: var(--sc-paper); opacity: .35; }
 .sc-btn.is-quiet { border-color: transparent; background: transparent; }
 .sc-x { border: 0; background: none; color: var(--sc-muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px; }
 

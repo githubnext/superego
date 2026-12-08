@@ -713,7 +713,7 @@ export function Board(props: BoardProps) {
       const refs = references.join()
       return [
         [
-          ...when(onRunPrompt && (p.text || p.variants?.length) && !props.imagesBlocked, { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
+          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked, { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
           ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
           ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
         ],
@@ -1260,7 +1260,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
   const busy = Boolean(p.running) || starting
   const commit = () => { typing.current = false; if (changed && onEdit) onEdit({ text: said }) }
   const run = () => {
-    if (!onRun || !runnable || starting || blocked) return
+    if (!onRun || !runnable || busy || blocked) return
     typing.current = false
     setStarting(true)
     void Promise.resolve(onRun(changed ? { text: said } : undefined)).finally(() => setStarting(false))
@@ -1316,7 +1316,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
       {blocked && !p.error && <p className="sc-pnode__hint">{blocked}</p>}
       <div className="sc-pnode__foot" data-sc-stop>
         {onRun && (
-          <button type="button" className="sc-btn is-primary" disabled={!runnable || starting || Boolean(blocked)} onClick={run}
+          <button type="button" className="sc-btn is-primary" disabled={!runnable || busy || Boolean(blocked)} onClick={run}
             title={`${p.made ? 'Make more after its images' : 'Make its images'} (${keyLabel('mod+enter')})`}>
             {p.made ? 'Run again' : 'Run'}
           </button>
