@@ -162,7 +162,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
   // Every spinning node turns on its rail: each phase of its turn, the arc's centre is the node's (where its rails
   // meet), at 1× and at 4×, and its ring (the rails knocked out around it) just takes the arc's outer edge. Frames of
-  // the Now node and the working lane's at 4× (`lead-spin-<node>-<n>`), across a turn.
+  // each spinning lane at 4× (`lead-spin-<node>-<n>`), across a turn (the Now node rests still when the lead is idle).
   const spinning = `[...document.querySelectorAll('.lead-board__dot')].filter((d) => d.querySelector('.superego-glyph__spin'))`
   /** Each spinning node, its spinner held at `ms` into its turn: how far the arc's centre is from the node's, its ring and the arc's outer edge. */
   const at = (ms) => run(`${spinning}.map((d) => {
@@ -177,7 +177,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     const phases = [0, 200, 400, 600, 800, 1000, 1200, 1400]
     const seen = []
     for (const ms of phases) seen.push(...await at(ms))
-    if (seen.length < 2 * phases.length) t.fail(`expected the Now node and a working lane spinning, found ${seen.length / phases.length}`)
+    if (seen.length < phases.length) t.fail(`expected a working lane spinning, found ${seen.length / phases.length}`)
     for (const s of seen) {
       // A CSS pixel at 1×; at 4×, a device pixel's worth (a quarter of one).
       if (Math.hypot(s.dx, s.dy) > 0.3 / zoom) t.fail(`${s.node}'s spinner turns off its centre at ${zoom}×: ${s.dx.toFixed(2)}, ${s.dy.toFixed(2)}px`)
@@ -186,7 +186,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   }
   await spinsOn(1)
   t.contents().setZoomFactor(4)
-  await until(`${spinning}.length >= 2`, 'the board at 4×')
+  await until(`${spinning}.length >= 1`, 'the board at 4×')
   await spinsOn(4)
   const nodes = await run(`${spinning}.map((d) => d.dataset.node)`)
   for (const node of nodes) {
