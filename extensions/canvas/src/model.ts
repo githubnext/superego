@@ -427,6 +427,8 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 export type PromptSpec = {
   prompt: string
+  /** Optional per-frame variants (label + prompt); when given, `variants.length` frames are created with each variant's label and prompt. */
+  variants?: { label?: string; prompt: string }[]
   /** The frames it's made from (ids). */
   inputs: string[]
   n: number
@@ -441,11 +443,15 @@ export function addPrompt(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; r
   const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
   const id = `r${n}`
   const w = spec.size.width
-  const frames: Frame[] = Array.from({ length: spec.n }, (_, k) => ({
-    id: `${id}${LETTERS[k]!.toLowerCase()}`, letter: LETTERS[k]!, label: '', url: '', kind: 'image',
-    viewport: spec.size, scheme: 'light', prompt: spec.prompt, inputs: spec.inputs, model: spec.model, capturing: true,
-    pos: { x: Math.round(spec.at.x + k * (w + IMAGE_GAP)), y: Math.round(spec.at.y), w },
-  }))
+  const count = spec.variants?.length ?? spec.n
+  const frames: Frame[] = Array.from({ length: count }, (_, k) => {
+    const variant = spec.variants?.[k]
+    return {
+      id: `${id}${LETTERS[k]!.toLowerCase()}`, letter: LETTERS[k]!, label: variant?.label?.trim() ?? '', url: '', kind: 'image',
+      viewport: spec.size, scheme: 'light', prompt: variant?.prompt ?? spec.prompt, inputs: spec.inputs, model: spec.model, capturing: true,
+      pos: { x: Math.round(spec.at.x + k * (w + IMAGE_GAP)), y: Math.round(spec.at.y), w },
+    }
+  })
   const round: Round = {
     id, n, kind: 'Prompt', at: Date.now(), cards: [], frames, ...(spec.inputs.length ? { from: spec.inputs } : {}),
   }

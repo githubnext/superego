@@ -16,6 +16,7 @@ import {
   about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
   payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
+import { diversifyPrompt, fetchWith429Retry, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const NO_KEY = 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.'
@@ -34,40 +35,47 @@ export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promi
 /**
  * OpenAI's images: with a key, the Images API (`generations` from a prompt alone, `edits` with the inputs as its
  * images); signed in with Codex, the same two on the ChatGPT plan's route, the inputs as data URLs.
+ * Retries HTTP 429 responses with Retry-After / exponential backoff.
  */
-export const openai: Generator = async (request, signal) => {
-  const { auth } = request
-  return 'key' in auth ? imagesApi(request, auth.key, signal) : codexImages(request, auth.codex, signal)
+export function openaiGenerator(retry?: RetryOptions): Generator {
+  return async (request, signal) => {
+    const { auth } = request
+    return 'key' in auth ? imagesApi(request, auth.key, signal, retry) : codexImages(request, auth.codex, signal, retry)
+  }
 }
 
-async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRequest, key: string, signal: AbortSignal): Promise<Buffer[]> {
+export const openai: Generator = openaiGenerator()
+
+async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRequest, key: string, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
   const sized = `${size.width}x${size.height}`
-  let res: Response
-  if (inputs.length) {
-    const form = new FormData()
-    for (const [k, v] of Object.entries({ model, prompt, n: String(n), size: sized, quality })) form.set(k, v)
-    inputs.forEach(({ data, mimeType }, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: mimeType }), `input-${i + 1}.${extOf(mimeType)}`))
-    res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal })
-  } else {
-    res = await fetch('https://api.openai.com/v1/images/generations', {
+  const res = await fetchWith429Retry(() => {
+    if (inputs.length) {
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ model, prompt, n: String(n), size: sized, quality })) form.set(k, v)
+      inputs.forEach(({ data, mimeType }, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: mimeType }), `input-${i + 1}.${extOf(mimeType)}`))
+      return fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal })
+    }
+    return fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST', signal,
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model, prompt, n, size: sized, quality }),
     })
-  }
+  }, signal, retry)
   const out = await res.json().catch(() => ({})) as { data?: { b64_json?: string }[]; error?: { message?: string } }
   if (!res.ok || !out.data) throw new Error(out.error?.message ?? `OpenAI answered ${res.status}.`)
   return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
 }
 
 /** The ChatGPT plan's image route, through the Codex sign-in (the daemon adds the token): as the Codex CLI asks it. */
-async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal): Promise<Buffer[]> {
+async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
   const images = inputs.map(({ data, mimeType }) => ({ image_url: `data:${mimeType};base64,${data.toString('base64')}` }))
-  const res = await codex.fetch(inputs.length ? 'images/edits' : 'images/generations', {
-    method: 'POST', signal,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...(images.length ? { images } : {}), model, prompt, n, size: `${size.width}x${size.height}`, quality }),
-  })
+  const body = JSON.stringify({ ...(images.length ? { images } : {}), model, prompt, n, size: `${size.width}x${size.height}`, quality })
+  const route = inputs.length ? 'images/edits' : 'images/generations'
+  const res = await fetchWith429Retry(
+    () => codex.fetch(route, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body }),
+    signal,
+    retry,
+  )
   const text = await res.text()
   let out: { data?: { b64_json?: string }[] } & Record<string, unknown> = {}
   // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
@@ -119,10 +127,10 @@ export function checkAdded(file: AddedFile): Checked {
   return { bytes, mimeType, ext: ADDED_TYPES[mimeType], image: { label, viewport: { width, height } } }
 }
 
-export type CanvasOptions = { generate?: Generator }
+export type CanvasOptions = { generate?: Generator; diversify?: Diversifier; retry?: RetryOptions }
 
 export function canvasExtension(options: CanvasOptions = {}) {
-  const generator = options.generate ?? openai
+  const generator = options.generate ?? (options.retry ? openaiGenerator(options.retry) : openai)
   return defineDaemonExtension({
     ...about,
     // Bundled, it reads the key without asking; declared all the same, so Settings says it does.
@@ -135,13 +143,13 @@ export function canvasExtension(options: CanvasOptions = {}) {
         { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
       ],
     }],
-    setup: (superego) => setup(superego, generator),
+    setup: (superego) => setup(superego, generator, options.diversify),
   })
 }
 
 export default canvasExtension()
 
-function setup(superego: DaemonApi, generator: Generator) {
+function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifier) {
   const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
   const read = async (thread: string): Promise<Canvas> => migrate((await canvases.get(thread)) ?? EMPTY)
   const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(migrate(c ?? EMPTY)))
@@ -215,12 +223,26 @@ function setup(superego: DaemonApi, generator: Generator) {
     throw new RpcError('failed', found.why)
   }
 
-  type GenerateSpec = { prompt: string; from: string[]; n: number; size: { width: number; height: number }; quality: Quality; centre?: { x: number; y: number } }
+  type GenerateSpec = {
+    prompt: string
+    variants?: { label?: string; prompt: string }[]
+    from: string[]
+    n: number
+    size: { width: number; height: number }
+    quality: Quality
+    centre?: { x: number; y: number }
+  }
+
+  const fanOut: Diversifier = diversify ?? ((req, signal) => diversifyPrompt((r) => superego.complete(r), req, signal))
 
   /** A prompt's round, its images waiting; made in the background. Its round, and a promise of what came of it. */
   async function generate(thread: string, spec: GenerateSpec): Promise<{ round: Round; done: Promise<string[]> }> {
     const auth = await authOf()
     const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
+    const explicit = spec.variants?.length
+      ? spec.variants.map((v): Variant => ({ label: v.label?.trim() ?? '', prompt: v.prompt.trim() }))
+      : undefined
+    const count = explicit?.length ?? spec.n
     // The pictures it's made from, read first: one that's missing, or of a kind OpenAI doesn't take, stops it before its round is made.
     const before = await read(thread)
     const inputs = await Promise.all(spec.from.map(async (id): Promise<InputImage> => {
@@ -231,39 +253,75 @@ function setup(superego: DaemonApi, generator: Generator) {
       if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${id} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
       return { data, mimeType }
     }))
+    // Create placeholder frames immediately so the user sees shimmer cards at once while prompt fan-out runs.
     let round: Round | undefined
     await edit(thread, (canvas) => {
       const a = arrange(canvas)
-      const at = spotFor(a, spec.from, spec.n, spec.size, spec.centre ?? underAll(a))
-      const made = addPrompt(canvas, { prompt: spec.prompt, inputs: spec.from, n: spec.n, size: spec.size, model, at })
+      const at = spotFor(a, spec.from, count, spec.size, spec.centre ?? underAll(a))
+      const made = addPrompt(canvas, { prompt: spec.prompt, ...(explicit ? { variants: explicit } : {}), inputs: spec.from, n: count, size: spec.size, model, at })
       round = made.round
       return { ...made.canvas, title: canvas.title || 'images' }
     })
     const made = round!
     const done = (async () => {
-      try {
-        const images = await generator({ prompt: spec.prompt, inputs, n: spec.n, size: spec.size, quality: spec.quality, model, auth }, superego.signal)
-        const at = Date.now()
-        await Promise.all(images.slice(0, made.frames.length).map((png, i) => save(thread, `${made.frames[i]!.id}-${at}.png`, png)))
-        await edit(thread, (c) => ({
-          ...c,
-          rounds: c.rounds.map((r) => r.id !== made.id ? r : {
-            ...r,
-            frames: r.frames.map((f, i) => {
-              const png = images[i]
-              return png ? { ...settle(f), snapshot: `${f.id}-${at}.png`, captured: at, viewport: pngSize(png) } : { ...settle(f), error: 'Fewer images came back than were asked for.' }
-            }),
-          }),
-        }))
-        return images.length < made.frames.length ? [`${made.frames.length - images.length} of ${made.frames.length} didn't come back`] : []
-      } catch (error) {
-        const message = (error as Error).message
-        if (!superego.signal.aborted) {
-          console.error(`canvas: generating in thread ${thread}: ${message}`)
-          await edit(thread, (c) => ({ ...c, rounds: c.rounds.map((r) => r.id !== made.id ? r : { ...r, frames: r.frames.map((f) => ({ ...settle(f), error: message })) }) }))
+      let variants: Variant[]
+      if (explicit) {
+        variants = explicit
+      } else if (count > 1) {
+        try {
+          variants = await fanOut({ prompt: spec.prompt, n: count, hasInputs: inputs.length > 0, thread }, superego.signal)
+          if (variants.length !== count) {
+            console.warn(`canvas: diversifier returned ${variants.length} variants for ${count} frames; falling back to original prompt.`)
+            variants = Array.from({ length: count }, () => ({ label: '', prompt: spec.prompt }))
+          }
+        } catch (error) {
+          if (!superego.signal.aborted) console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
+          variants = Array.from({ length: count }, () => ({ label: '', prompt: spec.prompt }))
         }
-        return [message]
+        // Update each frame's label and prompt as soon as fan-out completes.
+        if (!superego.signal.aborted) {
+          const byId = new Map(made.frames.map((f, i) => [f.id, variants[i]!]))
+          await editFrames(thread, (f) => {
+            const v = byId.get(f.id)
+            return v ? { ...f, label: v.label, prompt: v.prompt } : undefined
+          })
+        }
+      } else {
+        variants = [{ label: '', prompt: spec.prompt }]
       }
+
+      if (superego.signal.aborted) return []
+      // Cap Codex (ChatGPT plan) concurrency to 2 to avoid 429 bursts; OpenAI API keys allow up to 4.
+      const concurrency = 'key' in auth ? 4 : 2
+      const problems: string[] = []
+      await runWithConcurrency(made.frames, concurrency, async (frame, i) => {
+        if (superego.signal.aborted) return
+        const variant = variants[i]!
+        try {
+          const images = await generator({ prompt: variant.prompt, inputs, n: 1, size: spec.size, quality: spec.quality, model, auth }, superego.signal)
+          const png = images[0]
+          if (!png) {
+            const message = 'No image came back.'
+            problems.push(`${frame.id}: ${message}`)
+            if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+            return
+          }
+          const at = Date.now()
+          const name = `${frame.id}-${at}.png`
+          await save(thread, name, png)
+          if (!superego.signal.aborted) {
+            await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: pngSize(png), error: undefined }))
+          }
+        } catch (error) {
+          const message = (error as Error).message
+          problems.push(message)
+          if (!superego.signal.aborted) {
+            console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
+            await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+          }
+        }
+      })
+      return problems
     })()
     return { round: made, done }
   }
@@ -633,18 +691,24 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
       defineTool({
         name: 'canvas_generate',
-        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
+        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. When `n > 1` without `variants`, distinct visual directions are fanned out automatically; pass `variants` (1–4 items) to specify exact per-frame labels and prompts directly. It answers once they're made, with their ids.",
         parameters: obj({
-          prompt: str({ description: 'what to make, or what to change about the frames it starts from' }),
+          prompt: str({ description: 'what to make, or what to change about the frames it starts from (also the round brief when `variants` is given)' }),
+          variants: opt(arr(obj({
+            label: opt(str({ description: 'short 2–4 word label for this variant' })),
+            prompt: str({ minLength: 1, description: 'complete image-generation prompt for this frame' }),
+          }), { minItems: 1, maxItems: 4, description: 'explicit per-frame directions (skips automatic prompt fan-out)' })),
           from: opt(arr(str(), { description: 'frames to make it from, by id: r2a' })),
-          n: opt(int({ minimum: 1, maximum: 4, description: 'how many images (1)' })),
+          n: opt(int({ minimum: 1, maximum: 4, description: 'how many images (1; ignored when `variants` is given)' })),
           shape: opt(oneOf(['square', 'landscape', 'portrait'] as const, { description: 'square (1024²), landscape (1536×1024) or portrait (1024×1536)' })),
           quality: opt(quality),
         }),
-        async execute({ prompt, from, n, shape, quality }, api) {
+        async execute({ prompt, variants, from, n, shape, quality }, api) {
           const id = threadOf(api)
           const size = IMAGE_SIZES[shape === 'landscape' ? 1 : shape === 'portrait' ? 2 : 0]
-          const { round, done } = await generate(id, { prompt, from: from ?? [], n: n ?? 1, size, quality: quality ?? 'medium' })
+          const { round, done } = await generate(id, {
+            prompt, ...(variants ? { variants } : {}), from: from ?? [], n: variants?.length ?? n ?? 1, size, quality: quality ?? 'medium',
+          })
           void show(id)
           api.output(`making ${round.frames.length} image${round.frames.length === 1 ? '' : 's'}…\n`)
           const problems = await done

@@ -357,14 +357,17 @@ describe('the canvas, in a daemon', () => {
     expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, auth: { key: 'sk-test' }, model: 'gpt-image-2' })
     expect(gen.inputs[0]).toBe(0)
 
-    // The agent's: two from r1a, beside it, the page's picture as their input.
+    // The agent's: two from r1a, beside it, the page's picture as their input — generated as independent n: 1 calls.
     await daemon.send(thread, 'Sketch it')
     await daemon.idle(thread)
     const sketches = canvas.value!.rounds.find((r) => r.id === 'r3')!
     expect(sketches).toMatchObject({ from: ['r1a'], frames: [{ id: 'r3a', inputs: ['r1a'] }, { id: 'r3b', inputs: ['r1a'] }] })
     expect(sketches.frames.every((f) => f.snapshot)).toBe(true)
-    expect(gen.asked[1]).toMatchObject({ prompt: 'Make it a pencil sketch', n: 2, size: { width: 1536, height: 1024 }, quality: 'medium' })
-    expect(gen.inputs[1]).toBe(1)
+    expect(gen.asked.slice(1)).toMatchObject([
+      { prompt: 'Make it a pencil sketch', n: 1, size: { width: 1536, height: 1024 }, quality: 'medium' },
+      { prompt: 'Make it a pencil sketch', n: 1, size: { width: 1536, height: 1024 }, quality: 'medium' },
+    ])
+    expect(gen.inputs.slice(1)).toEqual([1, 1])
     const calls = await daemon.toolCalls(thread)
     expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made round 3: r3a, r3b.')
     expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('- r3a A image "Make it a pencil sketch" from r1a 30x20, picture')
@@ -457,6 +460,120 @@ describe('the canvas, in a daemon', () => {
     expect(gen.asked[0]).toMatchObject({ auth: { key: 'sk-shell' } })
   })
 
+  it('fans out n > 1 prompts into distinct labeled variants and calls the generator n times with n: 1', async () => {
+    const gen = generator()
+    const diversifyCalls: { prompt: string; n: number; hasInputs: boolean }[] = []
+    daemon = await testDaemon({
+      extensions: [canvasExtension({
+        generate: gen.generate,
+        diversify: async (req) => {
+          diversifyCalls.push({ prompt: req.prompt, n: req.n, hasInputs: req.hasInputs })
+          return [
+            { label: 'Warm ink wash', prompt: 'Warm sepia ink wash of a lighthouse at dusk' },
+            { label: 'Bold geometric', prompt: 'Mid-century bold geometric poster of a lighthouse' },
+            { label: 'Moody woodcut', prompt: 'High-contrast moody woodcut print of a stormy lighthouse' },
+          ]
+        },
+      })],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Lighthouses')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+
+    const made = await daemon.dispatch<{ round: string; frames: string[] }>('canvas.generate', { thread: thread.id, prompt: 'A lighthouse', n: 3 })
+    expect(made).toEqual({ round: 'r1', frames: ['r1a', 'r1b', 'r1c'] })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
+
+    expect(diversifyCalls).toEqual([{ prompt: 'A lighthouse', n: 3, hasInputs: false }])
+    expect(gen.asked).toHaveLength(3)
+    expect(gen.asked.every((r) => r.n === 1)).toBe(true)
+    expect(gen.asked.map((r) => r.prompt)).toEqual([
+      'Warm sepia ink wash of a lighthouse at dusk',
+      'Mid-century bold geometric poster of a lighthouse',
+      'High-contrast moody woodcut print of a stormy lighthouse',
+    ])
+    expect(canvas.value!.rounds[0]!.frames.map((f) => [f.id, f.label, f.prompt])).toEqual([
+      ['r1a', 'Warm ink wash', 'Warm sepia ink wash of a lighthouse at dusk'],
+      ['r1b', 'Bold geometric', 'Mid-century bold geometric poster of a lighthouse'],
+      ['r1c', 'Moody woodcut', 'High-contrast moody woodcut print of a stormy lighthouse'],
+    ])
+  })
+
+  it('uses explicit variants on canvas_generate without calling prompt fan-out', async () => {
+    const gen = generator()
+    let diversifyCalled = 0
+    daemon = await testDaemon({
+      extensions: [canvasExtension({
+        generate: gen.generate,
+        diversify: async () => { diversifyCalled++; return [] },
+      })],
+      model: [
+        callTool('canvas_generate', {
+          prompt: 'App icon concepts',
+          variants: [
+            { label: 'Flat badge', prompt: 'Minimal flat vector app icon badge on cream' },
+            { label: 'Glass tile', prompt: 'Translucent frosted glass app icon on dark slate' },
+          ],
+        }),
+        say('Two concepts ready.'),
+      ],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Icons')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
+    await daemon.idle(thread)
+
+    expect(diversifyCalled).toBe(0)
+    expect(gen.asked).toHaveLength(2)
+    expect(gen.asked.every((r) => r.n === 1)).toBe(true)
+    expect(canvas.value!.rounds[0]!.frames.map((f) => [f.id, f.label, f.prompt])).toEqual([
+      ['r1a', 'Flat badge', 'Minimal flat vector app icon badge on cream'],
+      ['r1b', 'Glass tile', 'Translucent frosted glass app icon on dark slate'],
+    ])
+  })
+
+  it('fills frames progressively and isolates per-frame failures', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let count = 0
+      daemon = await testDaemon({
+        extensions: [canvasExtension({
+          diversify: async () => [
+            { label: 'First', prompt: 'First variant' },
+            { label: 'Second', prompt: 'Second variant' },
+            { label: 'Third', prompt: 'Third variant' },
+          ],
+          generate: async (req) => {
+            count++
+            if (req.prompt === 'Second variant') throw new Error('Safety filter triggered')
+            if (req.prompt === 'Third variant') await new Promise((r) => setTimeout(r, 40))
+            return [Buffer.from(png(30, 20))]
+          },
+        })],
+      })
+      await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+      const thread = await daemon.thread('Progressive')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Three tries', n: 3 })
+      // First frame lands before the third finishes.
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => !f.capturing)))
+
+      expect(count).toBe(3)
+      const [a, b, c] = canvas.value!.rounds[0]!.frames
+      expect(a!.snapshot).toBeTruthy()
+      expect(a!.error).toBeUndefined()
+      expect(b!.snapshot).toBeUndefined()
+      expect(b!.error).toBe('Safety filter triggered')
+      expect(c!.snapshot).toBeTruthy()
+      expect(c!.error).toBeUndefined()
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
   it('says what went wrong making an image, on its frames and to the agent', async () => {
     daemon = await testDaemon({
       extensions: [canvasExtension({ generate: generator('Your prompt was rejected.').generate })],
@@ -506,14 +623,17 @@ describe('the canvas, in a daemon', () => {
       expect(JSON.parse(heard[0]!.body)).toEqual({ model: 'gpt-image-2', prompt: 'A cat', n: 1, size: '1024x1024', quality: 'low' })
       expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ viewport: { width: 30, height: 20 } })
 
-      // From a frame: an edit, its picture a data URL.
+      // From a frame: an edit, its picture a data URL — each variant sent as an independent n: 1 edit call.
       await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'As a sketch', from: ['r1a'], n: 2, quality: 'medium' })
       await canvas.until((c) => Boolean(c.rounds[1]?.frames.every((f) => f.snapshot)))
-      expect(heard[1]!.url).toBe('https://chatgpt.com/backend-api/codex/images/edits')
-      const edit = JSON.parse(heard[1]!.body) as { images: { image_url: string }[] }
-      expect(edit).toMatchObject({ model: 'gpt-image-2', prompt: 'As a sketch', n: 2, size: '1024x1024', quality: 'medium' })
-      expect(edit.images).toHaveLength(1)
-      expect(Buffer.from(edit.images[0]!.image_url.replace(/^data:image\/png;base64,/, ''), 'base64').equals(Buffer.from(png(30, 20)))).toBe(true)
+      expect(heard).toHaveLength(3)
+      for (const req of heard.slice(1)) {
+        expect(req.url).toBe('https://chatgpt.com/backend-api/codex/images/edits')
+        const edit = JSON.parse(req.body) as { images: { image_url: string }[] }
+        expect(edit).toMatchObject({ model: 'gpt-image-2', prompt: 'As a sketch', n: 1, size: '1024x1024', quality: 'medium' })
+        expect(edit.images).toHaveLength(1)
+        expect(Buffer.from(edit.images[0]!.image_url.replace(/^data:image\/png;base64,/, ''), 'base64').equals(Buffer.from(png(30, 20)))).toBe(true)
+      }
     })
 
     it('renews an expired sign-in first, and keeps it', async () => {
@@ -533,12 +653,15 @@ describe('the canvas, in a daemon', () => {
     })
 
     it("shows the route's words on the frame: the Free plan, a limit", async () => {
+      const limit = () => new Response(JSON.stringify({ error: { message: "You've hit your image limit. Try again later.", code: 'rate_limit_exceeded' } }), { status: 429 })
       const said = [
         new Response(JSON.stringify({ detail: 'Image generation is not available on the Free plan.' }), { status: 403, headers: { 'content-type': 'application/json' } }),
-        new Response(JSON.stringify({ error: { message: "You've hit your image limit. Try again later.", code: 'rate_limit_exceeded' } }), { status: 429 }),
+        limit(),
+        limit(),
+        limit(),
       ]
       route(() => said.shift()!)
-      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      daemon = await testDaemon({ extensions: [canvasExtension({ retry: { delays: [0, 0] } })] })
       await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': CODEX }))
       const thread = await daemon.thread('Cats')
       const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
@@ -548,6 +671,46 @@ describe('the canvas, in a daemon', () => {
       await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A dog' })
       await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.error))
       expect(canvas.value!.rounds[1]!.frames[0]!.error).toBe("You've hit your image limit. Try again later.")
+    })
+
+    it('retries 429 responses on the Codex route and succeeds when the retry lands', async () => {
+      let calls = 0
+      const waited: number[] = []
+      route(() => {
+        calls++
+        if (calls === 1) return new Response(JSON.stringify({ error: { message: 'Slow down' } }), { status: 429, headers: { 'retry-after': '1' } })
+        return images(1)
+      })
+      daemon = await testDaemon({ extensions: [canvasExtension({ retry: { delays: [10, 20], wait: async (ms) => { waited.push(ms) } } })] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': CODEX }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+      expect(calls).toBe(2)
+      expect(waited).toEqual([1000])
+    })
+
+    it('caps Codex image requests to 2 concurrent calls', async () => {
+      let active = 0
+      let peak = 0
+      const real = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (!url.startsWith('https://chatgpt.com/')) return real(input, init)
+        active++
+        peak = Math.max(peak, active)
+        await new Promise((r) => setTimeout(r, 30))
+        active--
+        return images(1)
+      })
+      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': CODEX }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', n: 4 })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
+      expect(peak).toBe(2)
     })
 
     it("says to sign in again when the sign-in can't be renewed", async () => {
