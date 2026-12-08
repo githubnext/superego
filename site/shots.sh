@@ -7,8 +7,7 @@
 #   (lead: a project's conversation at work; board: its board with lanes on other machines; question: a decision in its thread),
 #   `browser-drive` (browser: the agent's steps through a page), and the phone from `projects-sidebar` (phone).
 #   site/home.ts names them, with their sizes.
-# - `header`, the README's header: docs/header.webp and header-dark.webp (1600 wide, the window's corners rounded), and
-#   the link preview, site/og.jpg (1200×630, light).
+# - `header`, the README's header: docs/header.webp and header-dark.webp (1600 wide, the window's corners rounded).
 # `SHOTS=<dir> site/shots.sh` converts what an earlier run left in <dir> (one look.sh folder per scene, named as the
 # scene) instead of shooting again. Needs ImageMagick (magick) and cwebp.
 set -e
@@ -44,6 +43,5 @@ for theme in light dark; do
   suffix=$([ $theme = light ] || echo -dark)
   cwebp -quiet -q 80 -alpha_q 100 "$SHOTS/header-$theme.png" -o "docs/header$suffix.webp"
 done
-magick "$SHOTS/header/header-light.png" -resize 1200x -gravity center -crop 1200x630+0+0 +repage -quality 85 site/og.jpg
 for f in site/shots/*-light.webp; do echo "$(basename "$f" -light.webp) $(magick identify -format '%wx%h' "$f")"; done
-ls -l docs/header*.webp site/og.jpg
+ls -l docs/header*.webp

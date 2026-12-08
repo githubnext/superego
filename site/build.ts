@@ -154,26 +154,40 @@ function render(page: Page): Rendered {
 
 const icon = `<svg viewBox="27.45 19.6 51.1 58.4" aria-hidden="true"><path transform="rotate(-14 53 31)" fill="currentColor" fill-rule="evenodd" d="M28.5 31 a24.5 9.5 0 1 0 49.0 0 a24.5 9.5 0 1 0 -49.0 0 Z M33.5 31 a19.5 4.5 0 1 0 39.0 0 a19.5 4.5 0 1 0 -39.0 0 Z"/><circle cx="50" cy="62" r="16" fill="currentColor"/></svg>`
 
-function layout(o: { title: string; description?: string; current?: 'docs' | 'changelog'; body: string; wide?: boolean }) {
+function layout(o: { title: string; path: string; description?: string; current?: 'docs' | 'changelog'; body: string; wide?: boolean }) {
   const nav = (href: string, label: string, here: boolean) => `<a href="${href}"${here ? ' aria-current="page"' : ''}>${label}</a>`
+  const description = o.description ?? DESCRIPTION
+  const url = `${SITE_URL}${o.path}`
+  const ogImage = `${SITE_URL}og.jpg`
+  const ogAlt = 'Superego — Make your own agent harness. A desktop app for coding agents with threads, a project board, and a design canvas.'
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(o.title)}</title>
-<meta name="description" content="${escape(o.description ?? DESCRIPTION)}">
+<meta name="description" content="${escape(description)}">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="${url}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Superego">
+<meta property="og:url" content="${url}">
 <meta property="og:title" content="${escape(o.title)}">
-<meta property="og:description" content="${escape(o.description ?? DESCRIPTION)}">
-<meta property="og:image" content="${SITE_URL}og.jpg">
+<meta property="og:description" content="${escape(description)}">
+<meta property="og:image" content="${ogImage}">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Superego window: threads in the sidebar, one building a web page, and the page beside it">
+<meta property="og:image:alt" content="${ogAlt}">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="${BASE}icon.png">
+<meta name="twitter:title" content="${escape(o.title)}">
+<meta name="twitter:description" content="${escape(description)}">
+<meta name="twitter:image" content="${ogImage}">
+<meta name="twitter:image:alt" content="${ogAlt}">
+<link rel="icon" type="image/png" href="${BASE}icon.png">
+<link rel="apple-touch-icon" href="${BASE}icon.png">
 <link rel="stylesheet" href="${BASE}style.css">
 <script defer src="https://analytics.githubnext.com/script.js" data-website-id="1b2695d3-22d3-4de8-850f-843dcad1af08"></script>
 </head>
@@ -192,7 +206,7 @@ const DESCRIPTION =
   "A desktop app for working with coding agents on macOS, Linux and Windows: tell a project what you want, and it splits the work across agents in their own git worktrees, asks when it needs you, and merges what's done."
 
 function home() {
-  return layout({ title: 'Superego', body: homeBody({ base: BASE, download: DOWNLOAD, repo: REPO }) })
+  return layout({ title: 'Superego', path: '', body: homeBody({ base: BASE, download: DOWNLOAD, repo: REPO }) })
 }
 
 function docPage(page: Page, { html, toc }: Rendered) {
@@ -210,6 +224,7 @@ function docPage(page: Page, { html, toc }: Rendered) {
     .join('\n')
   return layout({
     title: `${page.title} · Superego docs`,
+    path: urlOf(page).slice(BASE.length),
     current: 'docs',
     wide: true,
     body: `<div class="docs">
@@ -228,6 +243,7 @@ ${html}
 function changelogPage({ html }: Rendered) {
   return layout({
     title: 'Changelog · Superego',
+    path: 'changelog/',
     current: 'changelog',
     body: `<main class="prose single">
 <h1>Changelog</h1>
@@ -292,7 +308,7 @@ export function build() {
   cpSync(join(SITE, 'shots'), join(OUT, 'shots'), { recursive: true })
   // The byline's avatars, from avatars.githubusercontent.com.
   for (const avatar of ['mikker.png', 'githubnext.png']) cpSync(join(SITE, avatar), join(OUT, avatar))
-  // The link preview: the README's header scene at 1200×630 (site/shots.sh).
+  // The link preview image (1200×630).
   cpSync(join(SITE, 'og.jpg'), join(OUT, 'og.jpg'))
   cpSync(join(ROOT, 'app/resources/icon.png'), join(OUT, 'icon.png'))
   write('', home())
