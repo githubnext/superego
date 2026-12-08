@@ -41,6 +41,8 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
 await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1280, 800)
+  // The window's buttons drawn in (`draft` is on the site: ../site/shots.sh).
+  await t.lights()
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   const project = await t.call('action.run', { id: 'project.create', params: { path: farm, name: 'Hamster Farm', icon: '🐹' } })
   WORKBOX.projects = [{ ...project, paths: ['/home/me/hamster-farm'], settings: {} }]

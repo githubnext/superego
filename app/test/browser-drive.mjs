@@ -120,6 +120,8 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await run(`${threadRow('Check search and buying')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Check search and buying'`, 'the thread shown')
   await t.emulateFocus()
+  // The window's buttons drawn in (`browser-drive-strip` is on the site: ../site/shots.sh); not on the phone, no window's.
+  await t.lights()
 
   const pageUrl = `http://localhost:${PORT}/shop`
   /** The pane's page: its view, once the agent opened it. */
@@ -222,6 +224,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   }
   // On a phone: the same two, in the thread.
   const emulation = t.contents().debugger
+  await run(`document.getElementById('lights').style.visibility = 'hidden'`)
   if (!emulation.isAttached()) emulation.attach()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
@@ -232,6 +235,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
     await emulation.sendCommand('Emulation.clearDeviceMetricsOverride')
     await until(`innerWidth === 1400`, 'the window’s width again')
   }
+  await run(`document.getElementById('lights').style.visibility = ''`)
   // The pane's page placed in the window again (narrowed to a phone, it wasn't): the agent uses it once allowed.
   await until(`document.querySelector('.browser-frame .web-view')?.getBoundingClientRect().width > 0`, 'the page beside the thread again')
   await new Promise((resolve) => setTimeout(resolve, 800))

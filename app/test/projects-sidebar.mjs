@@ -74,6 +74,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const { run, until } = t
   const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Number)
   await t.resize(width, height)
+  // The window's buttons drawn in, as in every shot of the window (`open`, the site's hero: ../site/shots.sh).
+  await t.lights()
   const home = process.env.SUPEREGO_HOME
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   const folder = (name) => { const dir = join(home, 'dev', name); mkdirSync(dir, { recursive: true }); return dir }
