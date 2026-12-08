@@ -191,14 +191,15 @@ it('signs a provider in with an API key, tried first, puts the flow away, and si
     await daemon.call('providers.save', { name: 'Mock', baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, models: ['m'] })
     await go('Models & Providers')
     const mock = () => $$('.provider').find((p) => p.textContent?.startsWith('Mock'))!
-    const button = (label: string) => [...mock().querySelectorAll('button')].find((b) => b.textContent === label)
+    // None before Mock is listed: the providers can show before the one just saved does.
+    const button = (label: string) => [...mock()?.querySelectorAll('button') ?? []].find((b) => b.textContent === label)
     const signIn = async (key: string) => {
       button('API key…')!.click()
       await ui.until(() => Boolean(mock().querySelector('input[name="key"]')), "a provider's API key field")
       await ui.type('.provider input[name="key"]', key)
       ;(mock().querySelector('input[name="key"]') as HTMLInputElement).form!.requestSubmit()
     }
-    await ui.until(() => Boolean($$('.provider').length && button('API key…')), 'the providers')
+    await ui.until(() => Boolean(button('API key…')), 'Mock among the providers')
     await signIn('wrong-key')
     await ui.until(() => Boolean($('.auth-flow')?.textContent?.includes('Mock rejected the API key')), 'a wrong key refused')
     // Kept while it was tried: put away again, as the machine's settings say once they're read anew.
