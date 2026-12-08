@@ -125,4 +125,24 @@ describe('a web view covered by the window', () => {
     await frame()
     expect(rectSpy).toHaveBeenCalled()
   })
+
+  it('switches to still immediately when is-resizing-columns is added to <html> and back to live when removed', async () => {
+    open()
+    await vi.waitFor(() => expect(last()).toEqual([expect.objectContaining({ x: 100, y: 50 }), true]))
+    // Give it a still on hand so switching to still hides the view immediately.
+    placer!.settled()
+    await vi.waitFor(() => expect(snapshots).toHaveLength(1))
+    snapshots[0]!.resolve(new Uint8Array([1]))
+    await vi.waitFor(() => expect(shown).toHaveLength(1))
+    // Wait past the initial QUIET window so no rAF loop is running.
+    for (let i = 0; i < 35; i++) await frame()
+
+    // Adding is-resizing-columns on <html> (without resizing the host) switches to still at once.
+    document.documentElement.classList.add('is-resizing-columns')
+    await vi.waitFor(() => expect(last()).toEqual([expect.objectContaining({ x: 100, y: 50 }), false]))
+
+    // Removing it switches back to live immediately.
+    document.documentElement.classList.remove('is-resizing-columns')
+    await vi.waitFor(() => expect(last()).toEqual([expect.objectContaining({ x: 100, y: 50 }), true]))
+  })
 })

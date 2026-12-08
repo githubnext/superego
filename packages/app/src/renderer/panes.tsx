@@ -450,7 +450,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
  * thread beside its panes (or the mat) and each pane sideDefault, unless its kind says otherwise (`own`, see
  * paneDefault); the thread alone, the whole row (its `lastWidth` once dragged so). Nothing fills the rest: what the
  * columns leave of the row is the room past the last (the tail, the mat's: see restMat). With the thread kept in view
- * (`kept`), no pane is wider than what's in view beside it (see keptWidths). Stacked, the thread's is the only one: its
+ * (`kept`), default panes fit beside it while dragged panes can still grow up to the row's width (see keptWidths). Stacked, the thread's is the only one: its
  * panes' column takes the rest. On a phone each is the row's width.
  *
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
@@ -567,9 +567,11 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   // past it), the row scrolls on, as it does selecting text, the column growing (or shrinking) with it: its far side
   // goes out of view and the handle stays put under the pointer, in one drag however far. The row never gets shorter
   // meanwhile (see tailWidth), so its scroll never gives way under the handle.
-  const drag = (index: number) => (event: React.PointerEvent) => {
+  const drag = (index: number) => (event: React.PointerEvent<HTMLElement>) => {
     const el = row.current
     if (event.button !== 0 || !el) return
+    const handle = event.currentTarget
+    const pointerId = event.pointerId
     const startX = event.clientX
     const start = widths[index]!
     // Where it starts: as it's shown with no width of its own.
@@ -626,6 +628,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     }
     const root = document.documentElement
     const up = () => {
+      try { if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture?.(pointerId) } catch { /* synthetic events */ }
       root.classList.remove('is-resizing-columns')
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
       el.removeEventListener('scroll', scrolled)
@@ -652,6 +655,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     setHolding(scope)
     dragging.current = true
     root.classList.add('is-resizing-columns')
+    try { handle.setPointerCapture?.(pointerId) } catch { /* synthetic events */ }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)

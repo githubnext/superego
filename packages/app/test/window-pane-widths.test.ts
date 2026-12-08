@@ -103,3 +103,34 @@ it('starts a pane the usual way where its kind says something that is not a widt
   expect(error).toHaveBeenCalled()
 })
 
+it('captures and releases the pointer on handle drag and lets a pane grow past beside with Keep thread in view on', async () => {
+  const machine = fakeMachine({ threads: threads(), features: [...FEATURES], methods: { 'pane.resize': () => null } })
+  // Row 1200, thread starts at 640 so beside is 1200 - 16 - 20 - 640 = 524.
+  await shown(machine, { row: 1200 })
+  await ui!.until(() => threadWidth() === 640 && paneWidth() === 524, 'default widths beside kept thread')
+
+  const gap = document.querySelectorAll<HTMLElement>('.panes > .panes__gap')[1]!
+  const captured = new Set<number>()
+  const setCapture = vi.fn((id: number) => { captured.add(id) })
+  const hasCapture = vi.fn((id: number) => captured.has(id))
+  const releaseCapture = vi.fn((id: number) => { captured.delete(id) })
+  gap.setPointerCapture = setCapture
+  gap.hasPointerCapture = hasCapture
+  gap.releasePointerCapture = releaseCapture
+
+  // Mock the row's bounding rect so edgeScroll doesn't fire at clientX=1400 in happy-dom (default rect is 0..0).
+  vi.spyOn($('.panes')!, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 2000, top: 0, bottom: 800, width: 2000, height: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+
+  gap.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, clientX: 1100 }))
+  expect(setCapture).toHaveBeenCalledWith(7)
+  expect(document.documentElement.classList.contains('is-resizing-columns')).toBe(true)
+
+  // Drag 300px wider — well past beside (524), up to 824 (< wholeOf(1200) = 1192).
+  window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientX: 1400 }))
+  await ui!.until(() => paneWidth() === 824, 'pane grows past beside while Keep thread in view is on')
+
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, clientX: 1400 }))
+  expect(releaseCapture).toHaveBeenCalledWith(7)
+  expect(document.documentElement.classList.contains('is-resizing-columns')).toBe(false)
+})
+

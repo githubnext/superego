@@ -11,17 +11,22 @@ export const END = 20
 export const SNAP = 12
 
 /** A handle dragged to within this of the scrolling part of the row's edge (or past it): the row scrolls on, as selecting text does. */
-export const EDGE = 24
-/** How far it scrolls a frame with the pointer at the edge itself; past it, faster, as far as twice. Never under 2px: each frame's step shows (widths are kept rounded). */
-export const EDGE_SPEED = 16
+export const EDGE = 44
+/** How far it scrolls a frame with the pointer at the edge itself; past it, faster, as far as 1.5x. Never under 2px: each frame's step shows (widths are kept rounded). */
+export const EDGE_SPEED = 10
 
 /**
  * How far the row scrolls this frame while a handle is dragged, pressed at `from` and now at `x`, the row's scrolling
- * part running from `left` to `right`: on toward the edge it's been dragged to within EDGE of (or past), the faster the
- * nearer; else not at all. Only toward the way it's dragged, so a handle pressed already near an edge doesn't set off.
+ * part running from `left` to `right`: on toward the edge it's been dragged to within EDGE of (or past), easing up
+ * quadratically to EDGE_SPEED at the edge and capping gently past it; else not at all. Only toward the way it's
+ * dragged, so a handle pressed already near an edge doesn't set off.
  */
 export function edgeScroll(x: number, from: number, left: number, right: number): number {
-  const speed = (depth: number) => Math.max(2, Math.round(EDGE_SPEED * Math.min(2, depth / EDGE)))
+  const speed = (depth: number) => {
+    const t = Math.min(1, depth / EDGE)
+    const past = Math.max(0, Math.min(1, (depth - EDGE) / EDGE))
+    return Math.max(2, Math.round(EDGE_SPEED * (t * t + 0.5 * past)))
+  }
   if (x > from && x > right - EDGE) return speed(x - (right - EDGE))
   if (x < from && x < left + EDGE) return -speed(left + EDGE - x)
   return 0
@@ -145,15 +150,19 @@ export function scrollWidths(rowWidth: number, kept: (number | undefined)[], def
 
 /**
  * Scrolled with the thread kept in view (the first column, standing still while the rest scroll beside it): the thread
- * as dragged or its default, leaving its panes at least MIN_COLUMN (besideThread); each pane as dragged or its default,
- * no wider than what's in view beside the thread, so it can show whole there.
+ * as dragged or its default, leaving its panes at least MIN_COLUMN (besideThread); a pane at its default no wider than
+ * what's in view beside the thread, so it opens whole there; a pane dragged to its own width up to the row (`wholeOf`),
+ * the same cap as `scrollWidths`, so enlarging a pane past the edge works with the thread kept in view too.
  */
 export function keptWidths(rowWidth: number, kept: (number | undefined)[], defaults: number[]): number[] {
   if (kept.length < 2) return scrollWidths(rowWidth, kept, defaults)
   const room = roomOf(rowWidth)
   const thread = besideThread(room, kept[0] ?? defaults[0]!)
   const beside = room - thread
-  return [thread, ...kept.slice(1).map((width, i) => Math.min(beside, Math.max(MIN_COLUMN, width ?? defaults[i + 1]!)))]
+  const most = wholeOf(rowWidth)
+  return [thread, ...kept.slice(1).map((width, i) => width === undefined
+    ? Math.min(beside, Math.max(MIN_COLUMN, defaults[i + 1]!))
+    : Math.min(most, Math.max(MIN_COLUMN, width)))]
 }
 
 /**

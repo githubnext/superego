@@ -434,6 +434,9 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
     if (affectsPlacement(records, host)) glance()
   })
   mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'inert', 'hidden', 'open', 'data-open', 'data-closed'] })
+  // Column/sidebar drags toggle `is-resizing-columns` on `<html>`: switch between live and still right away.
+  const rootClasses = new MutationObserver(() => check())
+  rootClasses.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   const events = ['scroll', 'resize', 'transitionrun', 'animationstart', 'visibilitychange'] as const
   for (const name of events) window.addEventListener(name, wake, true)
   // A still is the page as it was: kept up to date while it's shown.
@@ -448,6 +451,7 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
       clearTimeout(placing)
       resize.disconnect()
       mutations.disconnect()
+      rootClasses.disconnect()
       for (const name of events) window.removeEventListener(name, wake, true)
       swapStill(undefined)
     },

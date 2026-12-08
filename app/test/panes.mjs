@@ -156,10 +156,9 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await t.settled()
   const atEnd = `(() => { const p = document.querySelector('.panes'), h = ${handle}.getBoundingClientRect(); return Math.abs(p.scrollLeft - (p.scrollWidth - p.clientWidth)) < 1 && document.querySelector('.panes__tail').offsetWidth === 20 && p.getBoundingClientRect().right - h.right >= 16 })()`
   await until(atEnd, 'the row at its end, the last handle in view')
-  // Out to the window's edge and held there, until it's as wide as it goes: what's in view beside the thread.
+  // Out to the window's edge and held there, until it's as wide as it goes: the whole row (less its handle).
   const edge = await run(`document.querySelector('.panes').getBoundingClientRect().right - 2`)
-  // What's in view beside the thread, less its handle and the room past it.
-  const widest = await run(`Math.round(document.querySelector('.panes').getBoundingClientRect().right - document.querySelector('.panes__gap--thread').getBoundingClientRect().right - 8 - 20)`)
+  const widest = await run(`Math.round(document.querySelector('.panes').clientWidth - 8)`)
   const out = await longDrag(edge, `col.offsetWidth >= ${widest}`)
   console.log('panes: one long drag out:', JSON.stringify(out), 'widest', widest)
   if (out.end.width !== widest || widest < out.start.width + 300) t.fail(`one long drag: the last pane ${out.start.width} → ${out.end.width}, not ${widest}`)

@@ -118,8 +118,8 @@ describe('widths dragged', () => {
     const kept = [windowFactor(600, windowWidth), undefined, windowFactor(1200, windowWidth)].map((f) => keptPx(f, windowWidth))
     expect(kept).toEqual([600, undefined, 1200])
     expect(scrollWidths(row, kept, defaults)).toEqual([600, 760, 1200])
-    // Kept in view, a pane no wider than shows beside the thread.
-    expect(keptWidths(row, kept, defaults)).toEqual([600, 760, roomOf(row) - 600])
+    // Kept in view, a dragged pane can grow past what fits beside the thread, up to the row's width.
+    expect(keptWidths(row, kept, defaults)).toEqual([600, 760, 1200])
   })
 
   it('holds its proportions as the window resizes, and in another window', () => {
@@ -178,12 +178,12 @@ describe('dragging a handle along a scrolling row', () => {
     expect(edgeScroll(from, from, left, right)).toBe(0)
     expect(edgeScroll(from - 4, from, left, right)).toBe(0)
     expect(edgeScroll(right - EDGE - 1, 1000, left, right)).toBe(0)
-    // Dragged on toward it: faster the nearer, at the edge itself EDGE_SPEED a frame, past it as far as twice that.
+    // Dragged on toward it: faster the nearer, at the edge itself EDGE_SPEED a frame, past it capping gently at 1.5x.
     const near = edgeScroll(right - EDGE / 2, 1000, left, right)
     expect(near).toBeGreaterThan(0)
     expect(edgeScroll(right, 1000, left, right)).toBe(EDGE_SPEED)
     expect(edgeScroll(right, 1000, left, right)).toBeGreaterThan(near)
-    expect(edgeScroll(right + 500, 1000, left, right)).toBe(2 * EDGE_SPEED)
+    expect(edgeScroll(right + 500, 1000, left, right)).toBe(Math.round(EDGE_SPEED * 1.5))
     // Just inside, never less than a step that shows.
     expect(edgeScroll(right - EDGE + 0.1, 1000, left, right)).toBe(2)
   })
@@ -191,7 +191,7 @@ describe('dragging a handle along a scrolling row', () => {
   it('scrolls back near the start of what scrolls, dragged that way', () => {
     expect(edgeScroll(left + EDGE + 1, from, left, right)).toBe(0)
     expect(edgeScroll(left, from, left, right)).toBe(-EDGE_SPEED)
-    expect(edgeScroll(0, from, left, right)).toBe(-2 * EDGE_SPEED)
+    expect(edgeScroll(0, from, left, right)).toBe(-Math.round(EDGE_SPEED * 1.5))
     // Not dragged that way: pressed there and dragged right, it doesn't.
     expect(edgeScroll(left + 4, left + 2, left, right)).toBe(0)
   })
@@ -217,12 +217,17 @@ describe('dragging a handle along a scrolling row', () => {
 })
 
 describe('scrolled, the thread kept in view', () => {
-  it('keeps every pane narrow enough to show whole beside the thread', () => {
+  it('fits default panes beside the thread while letting dragged panes grow up to the row width', () => {
     const row = 1236
     const [thread, ...panes] = keptWidths(row, [600, 1100, 900, undefined], [640, 640, 640, 640])
     expect(thread).toBe(600)
-    for (const pane of panes) expect(pane).toBeLessThanOrEqual(roomOf(row) - thread!)
-    expect(panes.at(-1)).toBe(roomOf(row) - thread!)
+    // Dragged panes can exceed `beside` (up to wholeOf(row)).
+    expect(panes[0]).toBe(1100)
+    expect(panes[1]).toBe(900)
+    // Default pane stays clamped to what fits beside the thread.
+    expect(panes[2]).toBe(roomOf(row) - thread!)
+    // Dragged panes still cap at wholeOf(row).
+    expect(keptWidths(row, [600, 5000], [640, 640])[1]).toBe(wholeOf(row))
   })
 
   it('leaves the panes room however wide the thread is dragged', () => {
