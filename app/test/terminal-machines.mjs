@@ -92,19 +92,17 @@ await openApp({ name: 'terminal-machines', timeout: 300_000 }, async (t) => {
     await t.mouse('.terminal-pane__screen canvas', { button: 'middle' })
   })
 
-  // Double-Escape lets go of the keyboard to the pane's column (and keeps it let go of as its header says so), Return
-  // takes it back in.
+  // Shift+Escape leaves the terminal for the pane's column (kept there as its header says how back), never reaching the
+  // shell: what's typed in the second window below runs as typed. Return takes the keyboard back in.
   const keyboard = `document.querySelector('.terminal-pane__screen textarea')`
+  const column = `document.querySelector('.terminal-pane__screen').closest('[data-column]')`
   await until(`document.activeElement === ${keyboard}`, 'the terminal holding the keyboard')
-  t.key('Escape', [])
-  t.key('Escape', [])
-  await until(`document.activeElement === document.querySelector('.terminal-pane__screen').closest('[data-column]') && document.querySelector('.terminal-pane')?.closest('[data-column]')?.textContent.includes('↩ to type')`, 'the keyboard let go of')
+  t.key('Escape', ['shift'])
+  await until(`document.activeElement === ${column} && ${column}.textContent.includes('to type')`, 'the keyboard let go of')
   await t.settled()
-  await t.check(`document.activeElement === document.querySelector('.terminal-pane__screen').closest('[data-column]')`, 'the keyboard still let go of, its note drawn')
+  await t.check(`document.activeElement === ${column}`, 'the keyboard still let go of, its note drawn')
   t.key('Return', [])
   await until(`document.activeElement === ${keyboard}`, 'the keyboard back in the terminal')
-  // The first Escape was the shell's (readline holds it, a Meta prefix): ⌃C, a fresh line.
-  t.key('C', ['control'])
 
   // Two terminals beside the local thread.
   await show('Local shell', 'LOC-2')

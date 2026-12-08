@@ -2,14 +2,14 @@
 
 ## Unreleased
 
-- Fix pasting into a terminal pane doing nothing after switching back to its thread, and double-Escape's release of the keyboard being taken straight back by the terminal.
+- Fix pasting into a terminal pane doing nothing after switching back to its thread.
 - On Linux and Windows, the app menu's button sits over the collapsed sidebar's column, and the sidebar's button no longer hangs over the thread's edge or moves as the sidebar collapses.
 - Fix a terminal pane showing the previous terminal's screen under its own after switching threads, and terminals breaking after one that showed an emoji like 👋🏽 was closed.
 - Improve transcript and streaming responsiveness by isolating committed history, completed Markdown blocks, syntax highlighting, and file-path link lookups from streaming and background thread updates.
 
 - Redesign Thread details (⌘I) as a compact utility rail on the window's ground with active thread surfaces (Canvas, Board, Processes, open panes), related/referenced threads, and collapsible Files touched, Tools called, and Metadata sections.
 - Add Delete project… to a project's right-click menu and Edit project, with an opt-in checkbox to also delete its folder(s) from disk.
-- Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
+- Terminal panes: press Shift+Esc to leave the terminal for Superego's shortcuts (Return goes back in); Esc alone always goes straight to the shell.
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
 - Superego for Linux: an AppImage and a tar.gz, for x64 and arm64, beside the Mac app in each release.
 - On Linux, the AppImage updates itself.

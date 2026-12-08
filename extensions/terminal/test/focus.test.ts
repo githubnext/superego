@@ -4,6 +4,7 @@
 // the terminal took it fired no focus event: the screen kept it, and a paste went nowhere.
 import { afterEach, beforeAll, expect, it } from 'vitest'
 import type { Pane } from '@superego/protocol'
+import { keyLabel } from '@superego/app/ui'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
 import terminal from '../src/ui.tsx'
@@ -23,7 +24,7 @@ let daemon: TestDaemon | undefined
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close(); daemon = undefined })
 
-it('gives the textarea the keyboard as the focused terminal is drawn, and a paste there goes to the shell', async () => {
+it('gives the textarea the keyboard as the focused terminal is drawn, a paste there goes to the shell, and Shift+Escape leaves it', async () => {
   daemon = await testDaemon({ model: 'echo', extensions: [terminalExtension({ shell: () => ({ file: '/bin/bash', args: ['--norc', '--noprofile'] }) })] })
   const thread = await daemon.thread(undefined, { title: 'Terminal', cwd: daemon.dataDir })
   const pane = await daemon.dispatch<Pane>('pane.open', { thread: thread.id, kind: 'terminal' })
@@ -42,12 +43,34 @@ it('gives the textarea the keyboard as the focused terminal is drawn, and a past
   document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
   await ui.until(() => screen()!.text!().includes('PASTED-42'), 'the paste run')
 
-  // Double-Escape lets go of the keyboard (to the pane's column), Return takes it back into the terminal.
+  // Escape alone is the shell's, at once: `cat -v` shows it in the line it's in, as ^[. Shift+Escape never reaches it,
+  // and lets go of the keyboard (to the pane's column, its note saying how back); Return takes it back in.
   const column = screen()!.closest<HTMLElement>('[data-column]')!
-  const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }))
-  press('Escape')
-  press('Escape')
-  await ui.until(() => document.activeElement === column && document.body.textContent!.includes('↩ to type'), 'the keyboard let go of')
+  const press = (key: string, extra: KeyboardEventInit = {}) =>
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, bubbles: true, cancelable: true, ...extra }))
+  const lines = () => screen()!.text!().split('\n')
+  const note = `${keyLabel('enter')} to type`
+  for (const key of 'cat -v') press(key)
   press('Enter')
-  await ui.until(() => document.activeElement === textarea() && !document.body.textContent!.includes('↩ to type'), 'the keyboard back in the terminal')
+  press('Escape')
+  for (const key of 'one') press(key)
+  press('Enter')
+  await ui.until(() => lines().includes('^[one'), 'Escape in the line, as the shell had it')
+  expect(document.activeElement).toBe(textarea())
+
+  const leave = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', shiftKey: true, bubbles: true, cancelable: true })
+  let windowSaw = false
+  const onWindow = (event: KeyboardEvent) => { if (event === leave) windowSaw = true }
+  window.addEventListener('keydown', onWindow)
+  document.activeElement!.dispatchEvent(leave)
+  window.removeEventListener('keydown', onWindow)
+  await ui.until(() => document.activeElement === column && column.textContent!.includes(note), 'the keyboard let go of')
+  expect(windowSaw).toBe(false)
+  press('Enter')
+  await ui.until(() => document.activeElement === textarea() && !column.textContent!.includes(note), 'the keyboard back in the terminal')
+  for (const key of 'two') press(key)
+  press('Enter')
+  // Shown as cat gives it back: nothing of Shift+Escape before it.
+  await ui.until(() => lines().filter((line) => line.includes('two')).length === 2, 'the next line, as the shell had it')
+  expect(lines().filter((line) => line.includes('two'))).toEqual(['two', 'two'])
 })
