@@ -9,6 +9,7 @@
 - Fix saving an image from the Canvas in the app: it now uses the system's save dialog, for threads on other machines too.
 - Fix things moved or resized on the Canvas flashing back to where they were for a frame when let go.
 - Fix Claude Agent sometimes starting a thread on a Claude Code that had just signed out, when its last check ran long.
+- Fix Lead's board sometimes missing the proof (checks and shots) of a lane on another machine once it reported, until something else changed.
 
 ## 0.12.0
 

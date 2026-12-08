@@ -146,6 +146,11 @@ export type Board = {
   /** The lead's own tool call, while it's in one: the board's Now line says what it's at ("full check running"). */
   own?: LaneActivity
   decisions: Decision[]
+  /**
+   * Its lanes on other machines by key, when each was last reported (its proof read then): `lead.lanes` has it from
+   * then, so the board reads that again as this changes.
+   */
+  reported?: Record<string, number>
   /** Machines its lanes run on that can't be read now (by daemon id), since when: their lanes drawn muted. */
   unreachable?: Record<string, number>
   /** What failed in the lead's last tick, while it fails: the board says it may be behind, and why. */

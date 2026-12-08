@@ -311,7 +311,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       const queuedOf = (s: State | undefined) => (s?.queue ?? []).map((q) => ({ id: q.id, title: q.args.title ?? q.args.prompt.slice(0, 60), at: q.at }))
-      /** What the board shows straight from a lead's state: the queue, held notes, reports, plan and decisions. */
+      /** When each of a lead's lanes there was last reported (Board.reported). */
+      const reportedOf = (s: State | undefined) => {
+        const reported = Object.fromEntries(Object.entries(s?.remote ?? {}).flatMap(([key, r]) => r.reported === undefined ? [] : [[key, r.reported]]))
+        return Object.keys(reported).length ? { reported } : {}
+      }
+      /** What the board shows straight from a lead's state: the queue, held notes, reports, plan and decisions, when its lanes there were reported. */
       const kept = (s: State | undefined) => ({
         queued: queuedOf(s),
         held: s?.held ?? {},
@@ -319,6 +324,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
+        ...reportedOf(s),
       })
       /**
        * Change a lead's state, and its board with it at once rather than on the next tick; `known`: what's just been

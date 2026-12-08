@@ -467,6 +467,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     ...Object.keys(unreachable),
     ...local.map((c) => `${c.id}:${c.activeAt}:${c.status.state}`), ...seen.map(({ on, info }) => `${on.id}/${info.id}:${info.activeAt}:${info.status.state}`),
     ...machines.map((m) => `${m.id}:${m.state}`), ...reports.map((r) => `${r.id}:${r.at}`), landedAt,
+    // A lane there reported (its proof read as it was): `lead.lanes` has its proof from then.
+    ...Object.entries(mine?.reported ?? {}).map(([key, at]) => `${key}:${at}`),
   ].join(',')
   const { data, error: unread } = useMethod<Lane[]>(machine.id, LANES, { id: thread.id },
     { enabled: machine.state === 'connected' && has(machine, 'ext:lead'), refresh: changed })
