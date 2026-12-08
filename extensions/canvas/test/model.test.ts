@@ -2,7 +2,7 @@
 // what they're made from and past anything in their way, and the lines between: one curve, or a trunk into a junction
 // with an elbow down into each.
 import { expect, it } from 'vitest'
-import { addImages, addPrompt, arrange, edgesOf, keyOf, migrate, placeItems, removeFrames, spotFor } from '../src/model.ts'
+import { addImages, addPrompt, arrange, edgesOf, intersects, keyOf, migrate, placeItems, removeFrames, spotFor } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 
 const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
@@ -24,6 +24,21 @@ it('lays out a round in a row, and keeps what was put by hand', () => {
   expect(moved.byKey.get('f:r1b')!.rect).toEqual({ x: 2000, y: 10, w: 200, h: 125 })
   // A note keeps where it was put, at a note's width.
   expect(moved.byKey.get('c:r1-1')!.rect).toMatchObject({ x: 5, y: 6, w: 950 })
+})
+
+it("puts a row below the rounds before it that were all put by hand, not on top of them", () => {
+  // A prompt's images (all placed), then a round of pages from canvas_add (in a row).
+  const prompt = addPrompt(EMPTY, { prompt: 'Icons', inputs: [], n: 2, size: { width: 1024, height: 1024 }, model: 'm', at: { x: 400, y: 300 } }).canvas
+  const next: Canvas = { ...prompt, rounds: [...prompt.rounds, { id: 'r2', n: 2, kind: 'Directions', at: 0, cards: [{ id: 'r2-1', text: 'Read' }], frames: [page('r2a')] }] }
+  const a = arrange(next)
+  const images = a.items.filter((i) => i.round.id === 'r1').map((i) => i.rect)
+  const row = a.items.filter((i) => i.round.id === 'r2')
+  for (const item of row) for (const r of images) expect(intersects(item.rect, r)).toBe(false)
+  const head = a.heads.find((h) => h.round.id === 'r2')!
+  expect(head.y).toBeGreaterThanOrEqual(300 + 1024)
+  // A row before the prompt keeps its place.
+  const first: Canvas = { ...next, rounds: [next.rounds[1]!, next.rounds[0]!] }
+  expect(arrange(first).heads[0]!.y).toBe(0)
 })
 
 it('brings a canvas kept in world units of old (a 1280 page drawn 400 wide) to a page\'s pixels', () => {

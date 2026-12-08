@@ -85,14 +85,21 @@ export function migrate(canvas: Canvas): Canvas {
   return next
 }
 
-/** Where everything is. Rounds with something not put by hand get a row, top to bottom, below what's placed. */
+/**
+ * Where everything is. Rounds with something not put by hand get a row, top to bottom, each below the rows before it
+ * and below every round before it that is all put by hand (a prompt's images, say), so a row never lands on them.
+ */
 export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
   const items: Item[] = []
   const heads: Head[] = []
   let y = 0
+  /** The bottom of the rounds so far that are all put by hand, and room below it: where the next row may start. */
+  let floor = -Infinity
   for (const round of canvas.rounds) {
     const loose = (round.ask !== undefined && !round.askPos) || round.cards.some((c) => !c.pos) || round.frames.some((f) => !f.pos)
+    if (loose) y = Math.max(y, floor)
     const top = y
+    const first = items.length
     let x = 0
     let rowH = 0
     if (loose) { heads.push({ round, x: 0, y }); y += HEAD_H }
@@ -129,7 +136,10 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
       items.push({ key, kind: 'frame', id: frame.id, round, rect, frame })
     }
     if (loose) y += rowH + ROW_GAP
-    else y = top
+    else {
+      y = top
+      for (const i of items.slice(first)) floor = Math.max(floor, i.rect.y + i.rect.h + ROW_GAP)
+    }
   }
   const byKey = new Map(items.map((i) => [i.key, i]))
   return { items, byKey, heads, edges: edgesOf(canvas, (id) => byKey.get(keyOf.frame(id))?.rect), bounds: boundsOf(items.map((i) => i.rect)) }
