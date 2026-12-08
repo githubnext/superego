@@ -307,9 +307,12 @@ export default async function browser(t) {
   await t.click('.panes__column:has(.web-view) button[aria-label="Select element"]')
   await t.until(async () => await pageAt(strictUrl)?.executeJavaScript(`(() => { const h = document.querySelector('superego-picker'); if (!h) return false; const r = h.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(h).position === 'fixed' })()`), 'picker overlay covers the viewport under strict CSP')
   await t.until(() => t.win().contentView.children.some((v) => v.webContents === pageAt(strictUrl) && v.getVisible() && v.getBounds().x >= 0 && v.getBounds().y >= 0), 'strict CSP view shown')
-  await strictPage.hover('#pick-me')
-  await strictPage.settled()
-  await strictPage.mouse('#pick-me')
+  // A click on the layer over the button, as the page hears one: a page in a window that isn't on a screen (smoke's,
+  // under xvfb) neither draws frames (so it never comes to rest) nor hears Chromium's own input events.
+  await strictPage.run(`(() => {
+    const r = document.querySelector('#pick-me').getBoundingClientRect()
+    document.querySelector('superego-picker').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }))
+  })()`)
   await t.until(`document.querySelector('.panes__column:has(.web-view) .browser-picked__selector')?.textContent === '#pick-me'`, 'picked element under strict CSP')
   await t.click('.panes__column:has(.web-view) .browser-picked button[aria-label="Dismiss"]')
 
