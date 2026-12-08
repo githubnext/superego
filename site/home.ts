@@ -132,5 +132,9 @@ ${alsoIn.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('\n')}
 <p>A project's conversation and its board, the browser, the canvas and the Superego agent are built on the same extension API yours would be. Change how one works, or ask an agent to make you a new one. Keep it to yourself, or commit it to the repository so your team gets it too.</p>
 <p><a href="${o.base}docs/profiles/">Profiles</a> · <a href="${o.base}docs/extensions/">Extensions</a></p>
 </section>
+
+<footer class="closing">
+<figure class="shot"><img src="${o.base}footer.webp" alt="Superego — Make your own agent harness" width="1600" height="900" loading="lazy"></figure>
+</footer>
 </main>`
 }

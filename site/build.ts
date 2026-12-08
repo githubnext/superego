@@ -308,8 +308,9 @@ export function build() {
   cpSync(join(SITE, 'shots'), join(OUT, 'shots'), { recursive: true })
   // The byline's avatars, from avatars.githubusercontent.com.
   for (const avatar of ['mikker.png', 'githubnext.png']) cpSync(join(SITE, avatar), join(OUT, avatar))
-  // The link preview image (1200×630).
+  // The link preview image (1200×630) and the home page's closing artwork.
   cpSync(join(SITE, 'og.jpg'), join(OUT, 'og.jpg'))
+  cpSync(join(SITE, 'footer.webp'), join(OUT, 'footer.webp'))
   cpSync(join(ROOT, 'app/resources/icon.png'), join(OUT, 'icon.png'))
   write('', home())
   for (const page of docs) write(urlOf(page).slice(BASE.length), docPage(page, render(page)))

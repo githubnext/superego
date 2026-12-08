@@ -87,6 +87,9 @@ a:hover { text-decoration: underline; }
 .yours { max-width: 640px; margin-top: 96px; }
 .yours p:last-child { font-size: 15px; }
 
+.closing { margin-top: 88px; }
+.closing .shot img { border-radius: 14px; }
+
 @media (max-width: 760px) {
   .home { padding-top: 32px; }
   .platforms { grid-template-columns: minmax(0, 1fr); }
