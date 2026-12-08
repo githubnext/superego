@@ -243,7 +243,7 @@ export const TOAST_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # What it says in UTF-8; without a console to set it on, in the code page (ids are ASCII either way).
-try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { <# no console to set: the code page serves #> }
 function Say($line) { [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
 $in = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Text.UTF8Encoding $false))
 try {
@@ -267,7 +267,7 @@ namespace SuperegoToasts {
     }
     public void On(object sender, object args) {
       if (kind == "Activated") {
-        try { AllowSetForegroundWindow(-1); } catch {}
+        try { AllowSetForegroundWindow(-1); } catch { /* the click still reaches the app; only bringing it forward is lost */ }
         Heard.Enqueue("clicked " + id);
       } else if (kind == "Dismissed") {
         if (Convert.ToString(Get(args, "Reason")) != "TimedOut") Heard.Enqueue("closed " + id);
