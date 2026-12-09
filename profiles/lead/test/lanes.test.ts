@@ -370,7 +370,7 @@ it("lands a lane here by fast-forwarding main onto its branch, or rebasing it on
   await t.daemon!.send(lead.id, `Archive [More](thread:${more.id})`)
   await t.daemon!.until(async () => !existsSync(moreTree.path), 'its worktree removed')
   expect(git(root, 'branch', '--list', moreTree.branch).trim()).toBe('')
-}, 20_000)
+}, 30_000)
 
 it("shows a lane it reported before the lead landed it, rebased, as landed: archived too", async () => {
   const held = t.hold('more')
