@@ -2,7 +2,8 @@
 // its daemon), reached the way the machine is. Over ssh, a script finds the checkout from the `superego` wrapper the
 // install wrote; through a `via` command, its `connect --start` becomes `connect --update`, which does the same there.
 // A machine on releases updates to the newest: a checkout at a release's tag checks out the newest tag; a Mac running
-// the release's app (no checkout) runs the install script from GitHub, which downloads it.
+// the release's app (no checkout) runs the install script from GitHub, which downloads it, given gh there; else the app
+// updates itself.
 import { spawn } from 'node:child_process'
 import { remoteCommand, RpcError, type AppConfig } from '@superego/protocol'
 import type { MachineConfig } from './shared.ts'
@@ -28,6 +29,8 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
       // --release's.
       `if grep -q "^ELECTRON_RUN_AS_NODE=1 exec '.*\\.app/Contents/MacOS/" "$w" || grep -qx "# Written by scripts/install-machine.sh --release" "$w"; then`,
       '  PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
+      // Set up from the website, it has no gh: the app updates itself.
+      '  command -v gh >/dev/null || fail "Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)"',
       '  echo "Updating to the newest release"',
       `  s=$(gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/scripts/install-machine.sh) || fail "could not fetch scripts/install-machine.sh from ${REPO} with gh"`,
       `  ${restartNow}exec bash -c "$s" install-machine.sh --release`,

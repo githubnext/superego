@@ -214,7 +214,7 @@ describe("the service's health", () => {
     expect(serviceHealth({ app, platform: 'darwin', home: home(), run: recorder().run })).toBeUndefined()
   })
 
-  it("keeps failing under launchd when its last run ended badly and it doesn't run the daemon", () => {
+  it("is failing under launchd when its last run ended badly and it doesn't run the daemon", () => {
     const failing = launchd('\tstate = not running\n\truns = 471\n\tlast exit code = 1\n')
     expect(serviceHealth(failing)).toEqual({ failing: true, runs: 471, lastExit: '1' })
     expect(serviceHealth(launchd('\tstate = spawn scheduled\n\truns = 3\n\tlast exit code = 78: EX_CONFIG\n'))).toMatchObject({ failing: true, lastExit: '78' })
@@ -229,7 +229,7 @@ describe("the service's health", () => {
     expect(serviceHealth(launchd('', 113))).toEqual({ failing: false })
   })
 
-  it('keeps failing under systemd when its result is not success', () => {
+  it('is failing under systemd when its last run\'s result is not success', () => {
     const h = home()
     const linux = (stdout: string) => {
       const box = recorder({ 'systemctl --user show': { stdout } })

@@ -102,6 +102,14 @@ describe('updating a machine', () => {
     expect(out).toContain('fetched api repos/githubnext/superego/contents/scripts/install-machine.sh\nargs=--release')
   })
 
+  it('says the app updates itself on a Mac without gh (set up from the website)', () => {
+    mkdirSync(join(home, '.local/bin'), { recursive: true })
+    writeFileSync(join(home, '.local/bin/superego'), "#!/bin/sh\n# Superego's command line, installed from its Settings: the copy inside the app, so it updates with it.\nELECTRON_RUN_AS_NODE=1 exec '/Applications/Superego.app/Contents/MacOS/Superego' '/Applications/Superego.app/Contents/Resources/app.asar/out/main/cli.js' \"$@\"\n")
+    // Not where Homebrew puts gh on this machine, if it does.
+    const script = updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }).replace('/opt/homebrew/bin:/usr/local/bin:', '')
+    expect(run(script)).toEqual({ ok: false, out: 'superego update: Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)\n' })
+  })
+
   it('updates a checkout installed --checkout so again', () => {
     const checkout = cloned()
     writeFileSync(join(home, '.local/bin/superego'), `#!/bin/sh\n# Written by ${checkout}/scripts/install-machine.sh --checkout\nexec node "${checkout}/app/bin/superego.ts" "$@"\n`)

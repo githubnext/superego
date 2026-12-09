@@ -10,21 +10,27 @@
 #
 #   scripts/install-machine.sh --release [version]
 #
-#   On macOS, the release's Superego.app (where it is, else in ~/Applications), downloaded with `gh` (signed in, with
-#   access to the repo), and the command line its Settings → Command line installs. It takes the machine over from a
-#   checkout, and needs none. On Linux, which has no build of the app for this, a checkout at the release's tag,
-#   installed as main is below. Either from a checkout on another machine (on Linux, the one at ~/dev/superego, or
-#   SUPEREGO_DIR):
+#   On macOS, the release's Superego.app, downloaded with `gh` (signed in, with access to the repo), and the command line
+#   its Settings → Command line installs. The app goes where it is (of a copy in each of ~/Applications and
+#   /Applications, the one this Mac's command line, service or daemon runs; it refuses to guess), else in ~/Applications;
+#   the new copy goes in beside it and swaps in by a rename. It refuses while the app is open (it updates itself) and an
+#   Applications folder it can't write to. It takes the machine over from a checkout, and needs none. On Linux, which
+#   has no build of the app for this, a checkout at the release's tag, installed as main is below. Either from a checkout
+#   on another machine:
 #
 #   ssh <host> 'bash -s -- --release' < scripts/install-machine.sh
+#
+#   On Linux that uses the checkout at ~/dev/superego there (or SUPEREGO_DIR), cloned when missing (with gh, else git:
+#   either needs access to the repo there).
 #
 # main: a checkout of Superego, pulled, its dependencies (no Electron, the daemon runs on Node) and the window's build.
 #
 #   gh repo clone githubnext/superego ~/dev/superego && ~/dev/superego/scripts/install-machine.sh
 #
 #   It refuses a Mac with Superego.app installed (update that with --release), and a ~/.local/bin/superego of another
-#   install. --checkout installs over them, taking the machine's daemon and service over from the other install; the
-#   command line it writes remembers that, for updates.
+#   install; it fails, after installing, when another install's service or daemon runs this computer's daemon.
+#   --checkout installs over them, taking the machine's daemon and service over from the other install; the command line
+#   it writes remembers that, for updates.
 #
 # Node comes from mise when it's there (see mise.toml), else from PATH: it needs to run TypeScript (22.18+).
 #
@@ -48,52 +54,109 @@ bin=${SUPEREGO_BIN:-$HOME/.local/bin}
 cli=$bin/superego
 repo=${SUPEREGO_REPO:-githubnext/superego}
 # Another install's service or daemon is taken over only when this run is the machine's install by request: --release
-# on macOS, or --checkout. Else what's another's is left, and said.
+# on macOS, or --checkout. Else what's another's is left, and this run fails, saying so.
 take_over=
+# What runs JavaScript here, for reading the CLI's JSON: Node, or the app's Electron as Node.
+js=(node)
 
-# Where Superego.app is installed on this Mac, if it is: SUPEREGO_APPS's, else ~/Applications' or /Applications'.
-installed_app() {
-  local dir
-  if [[ -n ${SUPEREGO_APPS:-} ]]; then set -- "$SUPEREGO_APPS"; else set -- "$HOME/Applications" /Applications; fi
-  for dir in "$@"; do [[ -d $dir/Superego.app ]] && { echo "$dir/Superego.app"; return; }; done
-  return 1
+die() { echo "install-machine: $*" >&2; exit 1; }
+
+# Every Superego.app on this Mac: in SUPEREGO_APPS's folders (colon-separated), else ~/Applications' and /Applications'.
+apps_installed() {
+  local dir dirs
+  dirs=${SUPEREGO_APPS:-$HOME/Applications:/Applications}
+  while IFS= read -r dir; do if [[ -d $dir/Superego.app ]]; then echo "$dir/Superego.app"; fi; done < <(tr ':' '\n' <<< "$dirs")
+}
+
+# The Superego.app this run installs, in `app`: the one there is, or of two, the one this Mac's Superego runs already
+# (its command line, else its service, else a process of it). Two and neither run: refused, as either guess moves the
+# machine off the copy its user opens. False with none.
+pick_app() {
+  local all=() a where running exe
+  while IFS= read -r a; do all+=("$a"); done < <(apps_installed)
+  case ${#all[@]} in 0) return 1 ;; 1) app=${all[0]}; return 0 ;; esac
+  running=$'\n'$(ps -axo command= 2> /dev/null || true)
+  for where in "$(cat "$cli" 2> /dev/null || true)" "$(cat "$plist" 2> /dev/null || true)" "$running"; do
+    for a in "${all[@]}"; do
+      # Whole paths: ~/Applications/Superego.app's ends with /Applications/Superego.app's.
+      exe=$a/Contents/MacOS/Superego
+      if [[ $where == *"'$exe"* || $where == *">$exe"* || $where == *$'\n'"$exe"* ]]; then app=$a; return 0; fi
+    done
+  done
+  die "this Mac has ${all[*]}, and its Superego runs neither: remove the one you don't use, then run this again"
 }
 
 # What the command line runs now: a link's target, or its last exec.
 was() { if [[ -L $cli ]]; then readlink "$cli"; else { grep 'exec ' "$cli" || true; } | tail -n 1 | sed 's/^.*exec //'; fi; }
 
-# The daemon, onto what this run installed. Another install's service or daemon: taken over (see take_over), or said.
+# Whose daemon this computer runs, as this install's CLI says (`daemon status --json`): `service <install>` or `daemon
+# <install>` when another install's service or daemon has it, else `running` or `stopped`.
+owner() {
+  local status
+  status=$("$cli" daemon status --json) || return
+  "${js[@]}" -e '
+    const status = JSON.parse(require("fs").readFileSync(0, "utf8"))
+    const foreign = status.foreign ?? []
+    const part = foreign.find((p) => p.part === "service") ?? foreign.find((p) => p.part === "daemon")
+    console.log(part ? `${part.part} ${part.install}` : status.running ? "running" : "stopped")' <<< "$status"
+}
+
+# The daemon, onto what this run installed. Another install's service or daemon: taken over (see take_over) through this
+# install's service (`daemon install --replace`), so each client starts this one's; else left, and this run fails. A
+# failure here sets `failed` (with what to say, if the CLI hasn't), for finish, rather than stop before its summary.
+failed= said=
 restart() {
-  local status now=${SUPEREGO_RESTART_NOW:+--now}
-  status=$("$cli" daemon status --json)
-  if grep -q '"part": "service"' <<< "$status"; then
-    if [[ -n $take_over ]]; then "$cli" daemon install --replace $now; else "$cli" daemon status; fi
-    return
-  fi
-  if grep -q '"part": "daemon"' <<< "$status"; then
-    if [[ -n $take_over ]]; then "$cli" daemon stop; "$cli" daemon restart; else "$cli" daemon status; fi
-    return
-  fi
-  grep -q '"running": true' <<< "$status" || return 0
-  "$cli" daemon restart $now
+  local state now=${SUPEREGO_RESTART_NOW:+--now}
+  if ! state=$(owner); then failed=1 said="couldn't tell whose daemon this computer runs ($cli daemon status failed, above)"; return; fi
+  case $state in
+    service\ * | daemon\ *)
+      if [[ -n $take_over ]]; then "$cli" daemon install --replace $now || failed=1
+      else
+        failed=1 said="Not switched: the ${state%% *} runs ${state#* }, not this checkout. Run this checkout instead: install-machine.sh --checkout"
+      fi ;;
+    running) "$cli" daemon restart $now || failed=1 ;;
+  esac
+}
+
+# What was installed, then why the daemon isn't this install's, if it isn't: exit 1.
+finish() {
+  echo "Installed $cli ($1)"
+  [[ -z $failed ]] || { [[ -z $said ]] || echo "install-machine: $said" >&2; exit 1; }
+  exit 0
 }
 
 if [[ -n $release && $(uname -s) == Darwin ]]; then
   # As scripts/machine-path.sh, which isn't here without a checkout: ssh's PATH may not have gh.
-  PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-  app=$(installed_app) || app=${SUPEREGO_APPS:-$HOME/Applications}/Superego.app
+  command -v gh > /dev/null || PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  plist=$HOME/Library/LaunchAgents/com.githubnext.superego.daemon.plist
+  if ! pick_app; then apps=${SUPEREGO_APPS:-$HOME/Applications}; app=${apps%%:*}/Superego.app; fi
   apps=$(dirname "$app")
+  js=(env ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Superego")
   if [[ $release == latest ]]; then tag=$(gh release view --repo "$repo" --json tagName --jq .tagName); else tag=v${release#v}; fi
   installed=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString 2> /dev/null || true)
   if [[ v$installed != "$tag" ]]; then
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    # The app open: it updates itself, and a bundle swapped under it breaks it. Its daemon (run as Node, on a script in
+    # the bundle) restarts onto the new one below.
+    if [[ -n $installed ]] && ps -axo command= | awk -v exe="$app/Contents/MacOS/Superego" -v res="$app/Contents/Resources/" '
+        index($0, exe) == 1 && (length($0) == length(exe) || index(substr($0, length(exe) + 2), res) != 1) { open = 1 }
+        END { exit !open }'; then
+      die "Superego is open on this Mac ($app): update it there (Superego → Check for Updates…), or quit it and run this again"
+    fi
+    mkdir -p "$apps" 2> /dev/null || true
+    [[ -w $apps ]] || die "can't install Superego.app in $apps: $(id -un) can't write there. Update it from the app (Superego → Check for Updates…), or run this as a user who can"
+    tmp=$(mktemp -d) new=$apps/.Superego.app.new.$$ old=$apps/.Superego.app.old.$$
+    trap 'rm -rf "$tmp" "$new"' EXIT
     gh release download "$tag" --repo "$repo" --pattern 'Superego-*-arm64.zip' --dir "$tmp"
     ditto -x -k "$tmp"/Superego-*-arm64.zip "$tmp/unzipped"
-    [[ -d $tmp/unzipped/Superego.app ]] || { echo "install-machine: no Superego.app in $tag's zip" >&2; exit 1; }
-    mkdir -p "$apps"
-    rm -rf "$app"
-    mv "$tmp/unzipped/Superego.app" "$app"
+    [[ -d $tmp/unzipped/Superego.app ]] || die "no Superego.app in $tag's zip"
+    # Beside the old one first (a copy, across volumes), then swapped in by renames: never a half-deleted app.
+    mv "$tmp/unzipped/Superego.app" "$new"
+    if [[ -e $app ]]; then mv "$app" "$old" || die "couldn't move $app aside to replace it; it's unchanged"; fi
+    if ! mv "$new" "$app"; then
+      [[ ! -e $old ]] || mv "$old" "$app"
+      die "couldn't put the new Superego.app at $app; the old one is back"
+    fi
+    [[ ! -e $old ]] || rm -rf "$old" || echo "install-machine: couldn't remove the old copy, $old: remove it by hand" >&2
   fi
   # Exactly the script the app's Settings → Command line writes (command-line.ts's `script`), so the app sees it as its
   # own: the app's Electron, run as Node, on the CLI inside it.
@@ -111,26 +174,39 @@ EOF
   [[ -z $replaced ]] || echo "Replaced $cli, which ran $replaced"
   take_over=1
   restart
-  echo "Installed $cli (Superego $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString), $app)"
-  exit
+  finish "Superego $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString), $app"
 fi
 
-# This script's checkout; read from stdin (`bash -s`), ~/dev/superego's or SUPEREGO_DIR's.
-if [[ -f $0 ]]; then dir=$(cd "$(dirname "$0")/.." && pwd); else dir=${SUPEREGO_DIR:-$HOME/dev/superego}; fi
+# This script's checkout (its real path, as the CLI names installs); read from stdin (`bash -s`), ~/dev/superego's or
+# SUPEREGO_DIR's, cloned when missing.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P); else
+  dir=${SUPEREGO_DIR:-$HOME/dev/superego}
+  if [[ ! -d $dir ]]; then
+    PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+    echo "Cloning $repo into $dir"
+    if command -v gh > /dev/null; then gh repo clone "$repo" "$dir" -- --quiet || true
+    else GIT_TERMINAL_PROMPT=0 git clone --quiet "https://github.com/$repo.git" "$dir" || true; fi
+    [[ -d $dir/.git ]] || die "no checkout at $dir, and couldn't clone $repo there: clone it (gh repo clone $repo $dir), then run this again"
+  fi
+  dir=$(cd "$dir" && pwd -P)
+fi
 
 # Whether the command line is this checkout's: absent, its wrapper (below), or a link to its bin (`pnpm link:cli`).
+# Compared by real path: a wrapper written through a link to the checkout is still its.
 ours() {
   [[ -e $cli || -L $cli ]] || return 0
-  if [[ -L $cli ]]; then [[ $(readlink "$cli") == "$dir/app/bin/superego.ts" ]]; else grep -qF "\"$dir/app/bin/superego.ts\"" "$cli"; fi
+  local named
+  if [[ -L $cli ]]; then named=$(readlink "$cli"); else named=$(sed -n 's|.*node "\(.*\)" "\$@".*|\1|p' "$cli" | tail -n 1); fi
+  [[ $named == */app/bin/superego.ts ]] || return 1
+  named=$(cd "${named%/app/bin/superego.ts}" 2> /dev/null && pwd -P) || return 1
+  [[ $named == "$dir" ]]
 }
 if [[ -z $checkout ]]; then
-  if [[ $(uname -s) == Darwin ]] && app=$(installed_app); then
-    echo "install-machine: this Mac has $app. Update it: install-machine.sh --release. Or run this checkout instead: install-machine.sh --checkout" >&2
-    exit 1
+  if [[ $(uname -s) == Darwin ]] && app=$(apps_installed | head -n 1) && [[ -n $app ]]; then
+    die "this Mac has $app. Update it: install-machine.sh --release. Or run this checkout instead: install-machine.sh --checkout"
   fi
   if ! ours; then
-    echo "install-machine: $cli runs another install ($(was)). Run this checkout instead: install-machine.sh --checkout" >&2
-    exit 1
+    die "$cli runs another install ($(was)). Run this checkout instead: install-machine.sh --checkout"
   fi
 fi
 replaced=
@@ -155,7 +231,7 @@ fi
 if [[ -n $release ]]; then
   git fetch --tags --force --quiet
   if [[ $release == latest ]]; then tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1); else tag=v${release#v}; fi
-  [[ -n $tag ]] || { echo "install-machine: no release tags in $dir" >&2; exit 1; }
+  [[ -n $tag ]] || die "no release tags in $dir"
   git -c advice.detachedHead=false checkout --quiet "$tag"
 else
   # Back from a release's tag to main.
@@ -183,6 +259,5 @@ chmod +x "$cli"
 [[ -z $replaced ]] || echo "Replaced $cli, which ran $replaced"
 
 restart
-echo "Installed $cli ($(git describe --tags --exact-match --match 'v*' 2> /dev/null || git rev-parse --short HEAD))"
-exit
+finish "$(git describe --tags --exact-match --match 'v*' 2> /dev/null || git rev-parse --short HEAD)"
 }

@@ -24,15 +24,17 @@ One install owns a machine: its daemon, the service that keeps it running, and `
 | On | Install |
 |---|---|
 | macOS | The app, from [the releases](https://github.com/githubnext/superego/releases/latest), in Applications; then its Settings → Command line → Install. |
-| Linux | A checkout at the newest release, in `~/dev/superego` (needs Node 22.18 or later): `ssh <host> 'bash -s -- --release' < scripts/install-machine.sh`, from a checkout here. |
+| Linux | From a checkout of Superego here: `ssh <host> 'bash -s -- --release' < scripts/install-machine.sh`. It clones `~/dev/superego` there when missing (with `gh` or git, signed in to GitHub there) and checks out the newest release (needs Node 22.18 or later). |
 
-From a checkout here, the same command sets up a Mac too: it downloads the app with `gh` (signed in there) into
-Applications and installs the app's command line, taking the machine over from a checkout. `--release <version>`
-installs another version.
+From a checkout here, the same command sets up a Mac too: it downloads the app with `gh` (signed in there) and installs
+the app's command line, taking the machine over from a checkout. The app goes where it is (of a copy in each
+Applications folder, the one in use; it refuses to guess), else in `~/Applications`; it refuses while the app is open,
+which updates itself. `--release <version>` installs another version.
 
 A checkout on a Mac only by request: `scripts/install-machine.sh` there refuses a Mac with the app, or a
-`~/.local/bin/superego` of another install, unless given `--checkout`; then it takes over the daemon, the service and
-the command line, says so, and keeps doing so on updates.
+`~/.local/bin/superego` of another install, and fails when another install's service or daemon keeps running this
+computer's daemon, unless given `--checkout`; then it takes over the daemon (through this install's service), the
+service and the command line, says so, and keeps doing so on updates.
 
 `superego daemon status` on the machine says when another install has any of them, and what switches it.
 
@@ -40,7 +42,8 @@ the command line, says so, and keeps doing so on updates.
 
 A machine on another version gets a dot beside its name in the sidebar and in Settings → Machines. Update there,
 `⌘K` Update Superego on a machine, or `superego machines update <host>`. The daemon restarts, so it asks first if
-agents are working; they resume after.
+agents are working; they resume after. A Mac running the app downloads it with `gh` there; without `gh` (set up from
+the website), update it in the app there, which updates itself.
 
 ### Log in
 

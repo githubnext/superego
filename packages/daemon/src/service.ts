@@ -218,7 +218,10 @@ const serviceJob = (context: ServiceContext) => drive(jobSteps(context), resolve
 /** The installed service's job (see `Job`), without blocking. Undefined with none installed, or not loaded. */
 export const serviceJobAsync = async (context: ServiceContext) => serviceInstalled(context) ? driveAsync(jobSteps(context), runAsyncOf(context)) : undefined
 
-/** How the installed service has done: whether its last run failed, how many times it ran, and how that run ended. */
+/**
+ * How the installed service has done: whether its last run failed, how many times it ran, and how that run ended. Runs
+ * count restarts (an update's, `daemon restart`) as well as failures, so they say nothing of how often it failed.
+ */
 export type ServiceHealth = { failing: boolean; runs?: number; lastExit?: string }
 
 /**

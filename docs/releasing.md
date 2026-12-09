@@ -269,7 +269,7 @@ side of it is in [Machines](machines.md#install-superego-there).
 - It restarts a running daemon, unless agents are working there: `SUPEREGO_RESTART_NOW=1` restarts it anyway (they
   resume after).
 - Update in the app (`superego machines update <host>`) on a Mac on releases runs main's install-machine.sh from
-  GitHub; on a checkout at a release's tag, it checks out the newest tag. A Mac that runs the app also updates itself
+  GitHub with `gh` there (without it, it says the app updates itself); on a checkout at a release's tag, it checks out the newest tag. A Mac that runs the app also updates itself
   (see [Automatic updates](#automatic-updates)), its daemon with it.
 - To bring a Linux machine back to main, run its install-machine.sh without `--release`.
 
