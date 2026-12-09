@@ -1325,7 +1325,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           }),
           defineTool({
             name: 'lane_read',
-            description: "Read a lane: its status, folder, the tool call it's in, any held note, and its last answer. Doesn't wait.",
+            description: "Read a lane: its status, folder, the tool call it's in, any held note, and its last answer. Doesn't wait, and needn't: " +
+              "lanes report on their own as they finish, fail or ask, so don't poll them (lane_read again, `sleep`); end your turn.",
             parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
             async execute({ thread: laneId, machine }, api) {
               const id = leadOf(api.conversationId)

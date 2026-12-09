@@ -289,11 +289,13 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         const away = !self.parent && self.parentAt && typeof await working.get(self.id) === 'object' && !loud.has(self.id)
         return [
           !self.without?.includes('thread-tools') && 'Threads you start usually report back on their own: a message from each when it ' +
-            'finishes, fails or waits on a question. You needn\'t wait on them with thread_read: carry on, or end your turn.',
+            'finishes, fails or waits on a question. Don\'t wait on them with thread_read or `sleep`: carry on, or end your turn.',
           hears(parent) && await working.get(self.id) === true && `When a turn of yours ` +
-            `ends, its answer (the first lines) is relayed to ${linkTo(parent)} for you: you needn't thread_send it your result. Put the outcome first.`,
+            `ends, its answer (the first lines) is relayed to ${linkTo(parent)} for you: you needn't thread_send it your result. Put the outcome first. ` +
+            "Don't end it to wait on a job, as that reports you done: wait within it (process_wait).",
           away && 'You were started by a thread on another machine, which reads you: when a turn of yours ends, its answer ' +
-            '(the first lines) is relayed to it for you. Put the outcome first.',
+            '(the first lines) is relayed to it for you. Put the outcome first. Don\'t end it to wait on a job, as that reports ' +
+            'you done: wait within it (process_wait).',
         ].filter(Boolean).join('\n') || undefined
       })],
     }))

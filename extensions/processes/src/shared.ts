@@ -6,7 +6,7 @@ export const PANE = 'processes'
 
 export const about = {
   name: 'processes', version: '1.6.0', api: '^5.74', title: 'Processes', group: 'beside',
-  description: 'Servers, watchers and long builds a thread starts, run by the machine: their output, and a word when one ends.',
+  description: 'Servers, watchers and long jobs a thread starts, run by the machine: their output, a wait that ends the moment one does (not a sleep), and a word when one ends.',
   panes: { [PANE]: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }" },
 } satisfies ExtensionAbout
 

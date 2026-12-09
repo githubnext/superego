@@ -702,7 +702,8 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       }),
       defineTool({
         name: 'process_wait',
-        description: "Wait for a process: until it's `ready`, until it `exit`s, or until text (or /regex/) shows in this run's output; up to `timeout` seconds. Answers what happened and its last lines.",
+        description: "Wait for a process: until it's `ready`, until it `exit`s, or until text (or /regex/) shows in this run's output; up to `timeout` seconds. "
+          + 'Answers the moment it happens, with what happened and its last lines; wait again if it timed out. Wait on a job with this, not with `sleep` and a check in bash.',
         parameters: obj({
           id: str({ description: 'its id, or its name (or its command)' }),
           for: str({ description: "'ready', 'exit', or text or /regex/ in its output" }),
@@ -747,6 +748,12 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       + '(process_start, `kind` "server"), test runs and long builds they would want to watch (`kind` "task"). A one-off '
       + 'command you wait on and read (a script, a quick build, a grep) is plain bash with a timeout; never `&` or `nohup`. '
       + "A process runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "
-      + 'process_wait waits for it, process_logs reads its output.')],
+      + 'process_wait waits for it, process_logs reads its output.\n'
+      + 'Wait on events, never `sleep N` then a check (or a loop of them) in bash: each check is a turn of yours, each sleep '
+      + 'overshoots. A long job: process_start it as a task, then process_wait for its `exit` or for text in its output, or '
+      + "end your turn to be told when it ends. One you didn't start (on another machine, in CI, a file still to appear): "
+      + 'process_start a command that blocks until it is done (`gh run watch --exit-status`, `while kill -0 PID; do sleep 5; done`, '
+      + '`until test -e done.flag; do sleep 5; done`, over ssh if it is there) and wait on that. Hours away: schedule, with '
+      + '`command` and `wakeIf`, if you have it.')],
   }))
 }

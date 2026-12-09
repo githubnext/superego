@@ -46,6 +46,9 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const build = await one(daemon, thread.id)
     expect(build).toMatchObject({ name: 'build', kind: 'task', state: 'failed', exitCode: 3, owner: { thread: thread.id } })
     expect((await daemon.facts(thread)).processes).toEqual({ running: 0, starting: 0, failed: 1 })
+    // Told to wait on a job's events, not to sleep on it.
+    const { value } = await daemon.call<{ value: unknown }>('thread.watch', { thread: thread.id })
+    expect(JSON.stringify(value)).toContain('Wait on events, never `sleep N` then a check')
     // Seen in the pane: no longer marked on the row.
     await daemon.dispatch('processes.seen', { id: build.id })
     await daemon.until(async () => (await daemon.facts(thread)).processes === undefined, 'the mark gone')

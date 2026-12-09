@@ -274,6 +274,8 @@ it("relays a child's answer to the parent that started it, as a message from it"
     // Both are told how it works: the parent that its children report, the child that its answer is relayed.
     const { value } = await daemon.call<{ value: unknown }>('thread.watch', { thread: child.id })
     expect(JSON.stringify(value)).toContain('relayed to [Lead]')
+    // And that ending its turn to wait on a job would report it done.
+    expect(JSON.stringify(value)).toContain('wait within it (process_wait)')
   } finally {
     await daemon.close()
   }

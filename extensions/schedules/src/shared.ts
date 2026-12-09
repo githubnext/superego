@@ -8,7 +8,7 @@ import type { ExtensionAbout } from '@superego/protocol'
 
 export const about = {
   name: 'schedules', version: '1.4.0', api: '^5.75', title: 'Schedules', group: 'agent',
-  description: 'Wake a thread or remind you at a time, every so often or on the calendar: "check CI every 30 minutes", "remind me tomorrow at 9". Or run a command then, and wake it only when the result matters.',
+  description: 'Wake a thread or remind you at a time, every so often or on the calendar: "check CI every 30 minutes", "remind me tomorrow at 9". Or run a command then, and wake it only when the result matters: a job hours away, watched without sleeping on it.',
 } satisfies ExtensionAbout
 
 export const TOOLS = { schedule: 'schedule', list: 'schedule_list', cancel: 'schedule_cancel' } as const

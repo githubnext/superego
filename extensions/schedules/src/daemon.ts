@@ -75,7 +75,8 @@ const SCHEDULE_DESCRIPTION = `Schedule something for this thread: once ("in 30m"
   `and it stops anyway after maxRuns (default ${DEFAULTS.maxRuns}) or at \`ends\` (default ${DEFAULTS.days} days). ` +
   `A wake runs at most every ${DEFAULTS.minIntervalMinutes} minutes, a one-shot wake is at least that far ahead, and a thread is woken ${WAKES_PER_HOUR} times an hour at most: to repeat, use "every …", not one-shot after one-shot. ` +
   `To watch something cheaply ("tell me when CI fails", "wake me if the health check stops answering"), give \`command\`: a shell command run each time in this thread's folder, as a process of this thread (every ${CAPS.minIntervalMinutes} min at most), ` +
-  `that does \`action\` only when \`wakeIf\` holds, with its exit code and last lines; otherwise it stays quiet.`
+  `that does \`action\` only when \`wakeIf\` holds, with its exit code and last lines; otherwise it stays quiet. ` +
+  `That is how to wait on a job hours away (a remote build, a resync), never \`sleep\` in bash; for one that ends within the hour, process_wait.`
 
 /** The extension, on `clock` (the real one unless a test gives its own; `id`, its schedules' ids, for a test too). */
 export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: () => string } = {}) => defineDaemonExtension({
