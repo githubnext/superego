@@ -37,8 +37,10 @@ export default async function web(t, s) {
   await b.run(`${helloRow}.click()`)
   await b.until(`!document.querySelector('.app__sidebar')`, 'drawer closes on picking a thread')
   // A thread finishing while another is shown: Commands, from ⌘ at the drawer's Settings row (no ⌘K on a phone), has
-  // Unread threads, which has it, and goes there.
+  // Unread threads, which has it, and goes there. Finished first: with nothing else unread (the areas before may have
+  // seen them all), Unread threads only says "Nothing unread" while it's still working.
   await b.call('thread.start', { title: 'unread on the phone', prompt: 'finish while away' })
+  await b.until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((x) => x.title === 'unread on the phone')?.status.state === 'done')`, 'the thread finished while away')
   await b.click('.app__mobilebar button')
   await b.until(`Boolean(document.querySelector('.app__drawer .psb-settings .psb-commands')) && Boolean(document.querySelector('.app__drawer .psb-superego'))`, 'Superego and Settings, ⌘ at its end, at the foot of the drawer on a phone')
   await b.click('.app__drawer .psb-commands')
@@ -59,8 +61,10 @@ export default async function web(t, s) {
   await b.click('.app__mobilebar button')
   await b.until(`Boolean(document.querySelector('.app__drawer > .app__sidebar'))`, 'drawer open again')
   // Superego from the drawer's Superego row: its thread shown, and its Clear in the thread's sheet (the title bar's, on a phone).
+  // The drawer closes at the click, but the thread shows only once the daemon hands it over (made, the first time): a
+  // sheet opened before then is the previous thread's, and goes as the selection moves.
   await b.click('.app__drawer .psb-superego')
-  await b.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('button.app__mobiletitle'))`, "Superego's thread shown on a phone")
+  await b.until(`!document.querySelector('.app__sidebar') && document.querySelector('button.app__mobiletitle .app__mobiletitle-text')?.textContent === 'Superego'`, "Superego's thread shown on a phone")
   await b.click('button.app__mobiletitle')
   await b.until(`Boolean(document.querySelector('.thread-sheet .thread-sheet__hosted:not([hidden]) [data-item="view:superego-agent.clear"]')) && !document.querySelector('.thread-sheet [data-item="archive"]')`, "Superego's Clear in the thread's sheet")
   // The model's row there shows the details (beside the thread, wide) in the sheet.
