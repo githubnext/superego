@@ -22,12 +22,14 @@ export type ServiceOptions = {
    */
   restartsAfterUpdate: boolean
   machines: Pick<Machines, 'local' | 'working' | 'restartLocal' | 'allLinks'>
+  /** Whether the daemon running is another install's (owner.ts): its code isn't this app's to be current with. */
+  foreignDaemon(): boolean
   changed(state: ServiceState): void
 }
 
 export type Service = ReturnType<typeof createService>
 
-export function createService({ app: appConfig, dataDir, headless, restartsAfterUpdate, machines, changed }: ServiceOptions) {
+export function createService({ app: appConfig, dataDir, headless, restartsAfterUpdate, machines, foreignDaemon, changed }: ServiceOptions) {
   /** The local link once it is connected with a new daemon (not `pid`), or a timeout. */
   const reconnected = (pid: number | undefined) => waitUntil(() => {
     const link = machines.local()
@@ -54,6 +56,8 @@ export function createService({ app: appConfig, dataDir, headless, restartsAfter
       const link = machines.local()
       const hello = link?.state === 'connected' ? link.hello : undefined
       if (!hello && !refused()) throw new Error('The daemon is not connected.')
+      // Another install's daemon restarts onto that install's code, never this app's: the owner notice offers the switch.
+      if (hello && foreignDaemon()) return { installedBuild: hello.machine.build, runningBuild: hello.machine.build, refused: false, busy: machines.working('local').length > 0 }
       return {
         // The daemon the app would start now is the code next to it on disk: as its build wrote it in, read without
         // holding up the window's calls, which all pass through here.

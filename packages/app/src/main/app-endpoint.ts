@@ -19,6 +19,7 @@ import type { Machines } from './machines.ts'
 import type { Notifier } from './notify.ts'
 import { profileRenderers } from './profile-renderer.ts'
 import type { Service } from './service.ts'
+import type { Owner } from './owner.ts'
 import type { SitePermissionsHandle } from './site-permissions.ts'
 import { themeActions, type ThemeStore } from '../shared/themes.ts'
 
@@ -29,6 +30,7 @@ export type EndpointOptions = {
   settings: SettingsRegistry
   router: Router<AppActionContext>
   service: Pick<Service, 'state'>
+  owner: Pick<Owner, 'state'>
   updates: Pick<AppUpdates, 'state'>
   notifier: Pick<Notifier, 'refreshBadge'>
   machines: Pick<Machines, 'update' | 'uiAllowed'>
@@ -39,7 +41,7 @@ export type EndpointOptions = {
 }
 
 /** A window's methods on the app's endpoint. */
-export function appMethods(window: AppWindow, { settings, router, service, updates, notifier, machines, windows, desktop, build }: EndpointOptions): AppHandlers {
+export function appMethods(window: AppWindow, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build }: EndpointOptions): AppHandlers {
   return {
     'settings.watch': serveSettings(settings, (params) => window.sendApp('settings.changed', params), window.subs)['settings.watch'],
     async unwatch({ sub }) { window.subs.get(sub)?.(); window.subs.delete(sub); return null },
@@ -51,6 +53,7 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
     'action.list': async () => router.list(),
     'action.log': async () => router.log(),
     async 'service.get'() { return service.state },
+    async 'owner.get'() { return owner.state },
     async 'update.get'() { return updates.state },
     async 'app.build'({ build: window }) { return { differs: buildsDiffer(window, build) } },
     async 'app.ready'() {

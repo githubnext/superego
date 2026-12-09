@@ -148,5 +148,21 @@ if has generation; then
   while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
   run_app env SUPEREGO_SMOKE_PHASE=generation $ELECTRON test/smoke.mjs
 fi
+# Another install's daemon in its place: this build, run from another app's folder. The app says so, and switches it over
+# to itself when asked.
+if has owner; then
+  pid=$(cat "$SUPEREGO_HOME/daemon.pid")
+  kill "$pid"
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+  other="$SUPEREGO_HOME/Other.app/Contents/Resources/app.asar/out/main"
+  mkdir -p "$other"
+  ln -sf "$PWD/out/main/daemon.js" "$other/daemon.js"
+  rm -f "$SUPEREGO_HOME/daemon.pid"
+  ELECTRON_RUN_AS_NODE=1 $ELECTRON "$other/daemon.js" >> "$SUPEREGO_HOME/daemon.log" 2>&1 &
+  i=0
+  while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  run_app env SUPEREGO_SMOKE_PHASE=owner $ELECTRON test/smoke.mjs
+fi
 [ -z "$AUTHOR_TEST" ] || beside author-test $AUTHOR_TEST
 [ -z "$OAUTH" ] || beside oauth $OAUTH

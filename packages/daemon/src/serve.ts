@@ -33,6 +33,10 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   const service = takeService(app)
   // Started from an AppImage (appimage.ts): its environment isn't the agents', and its mount goes when this daemon does.
   const appImage = leaveAppImage()
+  // What runs this daemon, run again for its successor (see restart below), and said in hello.
+  const command = appImage
+    ? [...appImageCommand(appImage, basename(process.argv[1]!)), ...process.argv.slice(2)]
+    : [process.execPath, ...process.execArgv, ...process.argv.slice(1)]
   const build = readBuild(import.meta.dirname)
   const pidFile = pidPath(dataDir)
   // The data folder is this daemon's alone, or it leaves it be: before it reads or opens anything there (see claim.ts).
@@ -64,7 +68,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // <ID>_LMSTUDIO: where setup looks for them instead of their usual address.
   const loginEnv = appEnv(app)('LOGIN_ENV') === 'off' ? undefined : () => readLoginEnv()
   const localServers = LOCAL_SERVERS.map((server) => ({ ...server, baseUrl: appEnv(app)(server.id.toUpperCase()) ?? server.baseUrl }))
-  const daemon = await openDaemon({ app, dataDir, service, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
+  const daemon = await openDaemon({ app, dataDir, service, command, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
   const server = await listen(daemon, socket)
   await writeFile(pidFile, String(process.pid))
   console.error(`${app.id} daemon ${process.pid} on ${socket}, build ${build}`)
@@ -91,10 +95,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // is installed now. Clients wait meanwhile (see daemonStarting). A service starts its successor with the unit's
   // environment, so what this one had beyond it (what earlier restarts carried, and this one's) is left for it to take.
   // Started from an AppImage, the successor is this entry of the AppImage file, whatever version an update made it:
-  // the mount this one runs from goes with it.
-  const command = appImage
-    ? [...appImageCommand(appImage, basename(process.argv[1]!)), ...process.argv.slice(2)]
-    : [process.execPath, ...process.execArgv, ...process.argv.slice(1)]
+  // the mount this one runs from goes with it (`command`, above).
   // The successor takes the folder once this daemon lets it go, before starting it (or the service does): it comes to
   // a folder no one holds. Meanwhile the pid file names this daemon, then the successor, so clients wait.
   restart = async (env) => {

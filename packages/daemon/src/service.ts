@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { envName, type AppConfig, type KeepsRunning } from '@superego/protocol'
+import { daemonStarting, spawnDaemon, STARTING } from './paths.ts'
 import { writeAtomic } from './write-atomic.ts'
 
 export type RunResult = { code: number; stdout: string; stderr: string }
@@ -65,12 +66,47 @@ export function servicePath(context: ServiceContext): string {
  * A service runs the default instance: the one in `~/.<id>`. A copy with its own data dir or socket (tests, a second
  * instance) is never started or restarted by it.
  */
-const isDefaultInstance = (app: AppConfig, env: NodeJS.ProcessEnv = process.env) => !env[envName(app, 'HOME')] && !env[envName(app, 'SOCKET')]
+export const isDefaultInstance = (app: AppConfig, env: NodeJS.ProcessEnv = process.env) => !env[envName(app, 'HOME')] && !env[envName(app, 'SOCKET')]
 
 /** Whether a service is installed for this app on this computer. False where there is no service manager. */
 export function serviceInstalled(context: ServiceContext): boolean {
   if (!serviceKind(context.platform) || !isDefaultInstance(context.app)) return false
   return existsSync(servicePath(context))
+}
+
+/**
+ * The command the installed service runs the daemon with, as its unit's ExecStart or its plist's ProgramArguments says.
+ * Undefined when none is installed, or it can't be read.
+ */
+export function serviceCommand(context: ServiceContext): string[] | undefined {
+  if (!serviceInstalled(context)) return undefined
+  let text
+  try { text = readFileSync(servicePath(context), 'utf8') } catch { return undefined }
+  if (resolve(context).kind === 'launchd') {
+    const array = text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1]
+    return array === undefined ? undefined : [...array.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unxml(m[1]!))
+  }
+  const line = text.match(/^ExecStart=(.*)$/m)?.[1]
+  return line === undefined ? undefined : [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map(([, quoted, bare]) =>
+    (quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : bare!).replace(/%%/g, '%').replace(/\$\$/g, '$'))
+}
+
+const unxml = (text: string) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+
+/**
+ * Start this computer's daemon in the background, unless one is on its way: through its service when one is installed,
+ * so it lives and restarts as the service says (and no daemon of another command takes the socket from the one the
+ * service keeps starting), else with `command` and `env`. Answers whether it still is on its way (see `openLocal`): a
+ * service's daemon names itself only once it listens, so it's given as long as a daemon may take to start.
+ */
+export function startDaemon(context: ServiceContext, dataDir: string, command: string[], env: NodeJS.ProcessEnv): () => boolean {
+  const starting = () => daemonStarting(dataDir)
+  if (starting()) return starting
+  if (startService(context)) {
+    const until = Date.now() + STARTING
+    return () => Date.now() < until
+  }
+  return spawnDaemon(dataDir, command, env)
 }
 
 // A word of an ExecStart line: systemd expands % and $ there. Environment= expands only %: a $ in it is itself.

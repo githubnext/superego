@@ -469,6 +469,11 @@ export type MachineInfo = {
   /** The git commit of the checkout it runs from, and when it was made (ms); absent outside git. */
   commit?: string
   committedAt?: number
+  /**
+   * What runs it: its program and arguments, as its successor would be run (see `foreignParts`, which tells this app's
+   * install from another's by it). Absent from older daemons.
+   */
+  command?: string[]
 }
 
 export type Hello = {

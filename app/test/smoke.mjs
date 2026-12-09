@@ -4,7 +4,8 @@
 //
 // Phase "first" (smoke/*.mjs, in order) starts on a fresh home; phase "reopen" is a fresh app process that must find it
 // all on the same daemon, which outlived the first app; phase "generation" finds a daemon of another protocol generation
-// instead, and restarts it. Run by test/smoke.sh.
+// instead, and restarts it; phase "owner" finds another install's daemon, and switches it over to this app. Run by
+// test/smoke.sh. Screenshots of the phases that take them go to SUPEREGO_SMOKE_SHOTS, when set.
 import { app } from 'electron'
 import { openApp } from './harness.mjs'
 import { AREAS, resolveAreas } from './smoke/areas.mjs'
@@ -21,7 +22,7 @@ const first = resolveAreas(asked).filter((name) => AREAS.find((area) => area.nam
 const areas = Object.fromEntries(await Promise.all((phase === 'first' ? first : phase === 'reopen' ? ['reopen'] : []).map(async (name) =>
   [name, (await import(`./smoke/${name}.mjs`)).default])))
 
-await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], shots: undefined, console: 'all', connected: phase !== 'generation' }, async (t) => {
+await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], shots: process.env.SUPEREGO_SMOKE_SHOTS, console: 'all', connected: phase !== 'generation' }, async (t) => {
   if (phase === 'generation') {
     // smoke.sh put a daemon of another protocol generation in place: it refuses the link, which gives up on it, so the
     // app can't ask it anything. It's restarted onto this build all the same, and the threads are there again.
@@ -30,6 +31,19 @@ await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], sh
     await t.click(`${notice('restart')} button`, 'Restart when idle')
     await t.until(`!document.querySelector('.restart-notice') && Boolean(document.querySelector('.psb.is-ready'))`, 'restarted onto this generation', 40_000)
     if (!(await t.call('thread.list')).length) t.fail('the restart lost the threads')
+    return
+  }
+  if (phase === 'owner') {
+    // smoke.sh put another app's daemon in place: this build, run from Other.app. It isn't this app's to restart; the
+    // app says whose it is, and takes it over when asked, with the threads there still.
+    await t.until(`document.querySelector('${notice('owner')}')?.textContent.includes('daemon runs from') && document.querySelector('${notice('owner')}').textContent.includes('Other.app')`, "another app's daemon, said")
+    if (await t.run(`Boolean(document.querySelector('.restart-notice'))`)) t.fail("another app's daemon was offered a restart")
+    await t.shot('owner-notice', `document.querySelector('.psb-foot')`)
+    await t.shot('owner-window')
+    await t.click(`${notice('owner')} button`, 'Use this app')
+    await t.until(`!document.querySelector('${notice('owner')}') && window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.state === 'connected')`, "switched to this app's daemon", 40_000)
+    if (!(await t.call('thread.list')).length) t.fail('switching lost the threads')
+    await t.shot('owner-switched', `document.querySelector('.psb-foot')`)
     return
   }
   await t.until(`Boolean(document.querySelector('.psb.is-ready'))`, 'local machine connected')

@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pidPath } from '../src/paths.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import {
-  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceInstalled, servicePath, startService, systemdUnit, takeService,
+  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,
 } from '../src/service.ts'
 
@@ -126,6 +127,48 @@ describe('installing a service', () => {
     expect(existsSync(servicePath({ app, platform: 'linux', home: h }))).toBe(false)
     expect(calls).toEqual(['systemctl --user disable --now superego.service', 'systemctl --user daemon-reload'])
     expect(uninstallService({ app, platform: 'linux', home: h, user: 'me', run })).toBe(false)
+  })
+})
+
+describe('what a service runs', () => {
+  const command = ['/Applications/Super ego.app/Contents/MacOS/Superego', '/a&b/50%/$HOME/"daemon".js']
+
+  it('is read back from the unit or the plist as it was written', () => {
+    const h = home()
+    const { run } = recorder()
+    for (const platform of ['linux', 'darwin'] as const) {
+      expect(serviceCommand({ app, platform, home: h })).toBeUndefined()
+      installService({ app, platform, home: h, user: 'me', run }, { command, log: '/l' })
+      expect(serviceCommand({ app, platform, home: h })).toEqual(command)
+    }
+  })
+})
+
+describe('starting the daemon', () => {
+  it('goes through the service when one is installed, and spawns nothing', () => {
+    const h = home()
+    const dataDir = home()
+    const mac = recorder({ 'launchctl print': { code: 113 } })
+    installService({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, { command: ['/n'], log: '/l' })
+    const starting = startDaemon({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, dataDir, ['/no/such/program'], {})
+    expect(mac.calls.at(-1)).toBe(`launchctl bootstrap gui/501 ${servicePath({ app, platform: 'darwin', home: h })}`)
+    // Waited on as long as a daemon may take to start, which names itself only once it listens.
+    expect(starting()).toBe(true)
+    expect(existsSync(pidPath(dataDir))).toBe(false)
+  })
+
+  it('spawns the command given when there is no service, or it could not be started', () => {
+    const h = home()
+    for (const answers of [{}, { launchctl: { code: 5 } }] as Record<string, { code: number }>[]) {
+      const dataDir = home()
+      const mac = recorder(answers)
+      if (Object.keys(answers).length) {
+        mkdirSync(join(h, 'Library/LaunchAgents'), { recursive: true })
+        writeFileSync(servicePath({ app, platform: 'darwin', home: h }), '')
+      }
+      startDaemon({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, dataDir, [process.execPath, '-e', ''], {})
+      expect(Number(readFileSync(pidPath(dataDir), 'utf8'))).toBeGreaterThan(0)
+    }
   })
 })
 

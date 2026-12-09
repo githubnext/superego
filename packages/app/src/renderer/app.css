@@ -850,7 +850,7 @@ button.machine-row__colour:hover { background: var(--superego-hover); }
 .machine-add__open { padding: 12px 0; }
 code { font-family: var(--superego-mono); font-size: .92em; }
 .service-notice { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: calc(12px * var(--superego-text-scale)); }
-.service-notice__label { font-weight: 600; cursor: default; }
+.service-notice__label { font-weight: 600; cursor: default; overflow-wrap: anywhere; }
 .service-notice__detail { color: var(--superego-status-error); margin-top: 2px; }
 /* In the rail's popover, room for why. */
 .service-notice__note { color: var(--superego-muted); margin-top: 2px; }

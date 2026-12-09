@@ -5,7 +5,7 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
-import { appImageCommand, daemonStarting, socketPath, spawnDaemon, withoutOwnVariables } from '@superego/daemon/client'
+import { appImageCommand, socketPath, startDaemon, withoutOwnVariables } from '@superego/daemon/client'
 import { forUser } from './outside.ts'
 import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superego/client'
 import {
@@ -72,14 +72,17 @@ export type Machines = ReturnType<typeof createMachines>
 
 export function createMachines({ app: appConfig, dataDir, headless, appImage, broadcast, onEvent, changed, connection, threads: tracked, rejected, servePages }: MachinesOptions) {
   const socket = socketPath(appConfig, dataDir)
-  /** Start the local daemon, detached (quitting the app leaves agents running), unless one is on its way. */
-  function startDaemon(): () => boolean {
-    const starting = () => daemonStarting(dataDir)
-    if (starting()) return starting
-    const command = appImage ? appImageCommand(appImage, 'daemon.js') : [process.execPath, join(import.meta.dirname, 'daemon.js')]
+  /** What this app runs its daemon with: from inside it, or its AppImage file. */
+  const daemonCommand = appImage ? appImageCommand(appImage, 'daemon.js') : [process.execPath, join(import.meta.dirname, 'daemon.js')]
+  /**
+   * Start the local daemon, detached (quitting the app leaves agents running), unless one is on its way: through the
+   * service when one is installed, as the command line does, so the daemon is always the one it keeps running. When
+   * that's another install's, the app says so (owner.ts).
+   */
+  function startLocal(): () => boolean {
     // Not what Chromium set for the app's own process (own-env.ts), nor what the app set for itself under WSLg (fonts,
     // GTK's scale: outside.ts): the daemon passes its environment on to agents and terminals.
-    return spawnDaemon(dataDir, command, { ...withoutOwnVariables(forUser(appConfig, process.env)), ELECTRON_RUN_AS_NODE: '1' })
+    return startDaemon({ app: appConfig }, dataDir, daemonCommand, { ...withoutOwnVariables(forUser(appConfig, process.env)), ELECTRON_RUN_AS_NODE: '1' })
   }
 
   /** This computer's daemon, and a link to every enabled machine in `machines.json`. */
@@ -114,7 +117,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
   function restartLocal() {
     local?.stop()
     const link: Link = new Link({
-      id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startDaemon),
+      id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal),
       ...(servePages ? { features: ['pages', 'page-capture'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })
@@ -325,6 +328,8 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     start() { restartLocal(); remotes.follow() },
     /** The link to this computer's daemon. */
     local: () => local,
+    /** What this app runs its daemon with (see `foreignParts`). */
+    daemonCommand,
     linkOf, allLinks, entries, restartLocal, threads, working, update, registerActions, uiAllowed,
     /** Every machine's threads, of the machines there are links to. */
     allThreads: () => [...threadsOf].flatMap(([machine, list]) => linkOf(machine) ? list.map((thread) => ({ machine, thread })) : []),

@@ -14,6 +14,7 @@ import { useApp, useRegistry } from '../registry.tsx'
 import { useSelection, useSettingsDialog, useShell } from '../state.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
+import { OwnerNotice } from '../OwnerNotice.tsx'
 import { ServiceNotice } from '../ServiceNotice.tsx'
 import { BuildNotice } from '../BuildNotice.tsx'
 import { UpdateNotice } from '../UpdateNotice.tsx'
@@ -87,7 +88,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const unreadWord = shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>
   return (
     <div className="psb-foot" ref={foot}>
-      <div className="psb-foot__notices"><AuthNotice /><KeyAskNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+      <div className="psb-foot__notices"><AuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
       <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
         {lines.length > 0 && (

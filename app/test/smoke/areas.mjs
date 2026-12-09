@@ -8,7 +8,7 @@
 // `node test/smoke/areas.mjs [area…]` prints the areas to run for those asked: with what they need, in order.
 import { realpathSync } from 'node:fs'
 
-/** @type {{ name: string, phase: 'first' | 'reopen' | 'generation' | 'beside', needs?: string[], paths?: string[] }[]} */
+/** @type {{ name: string, phase: 'first' | 'reopen' | 'generation' | 'owner' | 'beside', needs?: string[], paths?: string[] }[]} */
 export const AREAS = [
   // The first thread on a fresh home: setup done, the home a project, a thread answered. What every area after it stands on.
   { name: 'threads', phase: 'first', paths: ['packages/app/src/renderer/composer', 'packages/app/src/renderer/transcript', 'packages/app/src/renderer/asks', 'packages/app/src/renderer/AllThreads', 'packages/app/src/renderer/thread-'] },
@@ -29,6 +29,7 @@ export const AREAS = [
   // Finds what the first phase left: its threads, the one window left open, the second machine.
   { name: 'reopen', phase: 'reopen', needs: ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote', 'outside'], paths: ['packages/app/src/main/restart.ts', 'packages/app/src/main/lifecycle.ts', 'packages/app/src/main/command-line.ts'] },
   { name: 'generation', phase: 'generation', needs: ['threads'], paths: ['packages/app/src/main/service.ts'] },
+  { name: 'owner', phase: 'owner', needs: ['threads'], paths: ['packages/app/src/main/owner.ts', 'packages/app/src/renderer/OwnerNotice.tsx'] },
   { name: 'author', phase: 'beside' },
   { name: 'oauth', phase: 'beside' },
 ]

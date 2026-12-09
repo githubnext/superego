@@ -16,6 +16,7 @@ import { useMachines, useSelection, useSettingsDialog, useShell, useSidebar } fr
 import { ProjectIcon } from '../project-icon.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
+import { OwnerNotice } from '../OwnerNotice.tsx'
 import { ServiceNotice } from '../ServiceNotice.tsx'
 import { BuildNotice } from '../BuildNotice.tsx'
 import { UpdateNotice } from '../UpdateNotice.tsx'
@@ -162,5 +163,5 @@ function Foot({ outside }: { outside: readonly At[] }) {
 
 /** The notices the open sidebar's foot shows, kept out of sight here: there for ⚙'s dot (collapsed.css). */
 function Notices(): ReactNode {
-  return <div className="psb-col__notices" hidden><AuthNotice /><KeyAskNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+  return <div className="psb-col__notices" hidden><AuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
 }

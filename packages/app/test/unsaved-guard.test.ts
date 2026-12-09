@@ -77,6 +77,7 @@ describe('a window’s unsaved files', () => {
     const window = new AppWindow('w1', browser as never, (w) => appMethods(w, {
       settings, router: createRouter(), notifier: { refreshBadge: vi.fn() },
       service: { state: { phase: 'current', busy: false, deferred: false } },
+      owner: { state: { foreign: [], left: false, phase: 'idle' } },
       updates: { state: { phase: 'off', version: '0.0.0' } },
       machines: {} as never, windows: {} as never, desktop: {} as never, build: undefined,
     }))

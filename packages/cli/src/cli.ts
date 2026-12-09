@@ -25,7 +25,7 @@ import {
   type MachineConfig, type Transport,
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import { appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
+import { appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, startDaemon, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
@@ -118,18 +118,10 @@ function installedDaemon(): { dir: string; command: string[]; env: NodeJS.Proces
   return { dir: fileURLToPath(new URL('../../daemon/src/', import.meta.url)), command, env: process.env }
 }
 
-/** Start this computer's daemon in the background, unless one is on its way; whether it still is (see `openLocal`). */
-function startDaemon(): () => boolean {
-  const starting = () => daemonStarting(dataDir)
-  if (starting()) return starting
-  // A service, when one is installed, is what starts it: it then lives and restarts as the service says. Its daemon
-  // names itself only once it listens, so it's given as long as a daemon may take to start.
-  if (startService({ app })) {
-    const until = Date.now() + STARTING
-    return () => Date.now() < until
-  }
+/** Start this computer's daemon in the background, through its service when one is installed (see `startDaemon`). */
+function startLocal(): () => boolean {
   const { command, env } = installedDaemon()
-  return spawnDaemon(dataDir, command, env)
+  return startDaemon({ app }, dataDir, command, env)
 }
 
 type Machine = { id: string; label: string; config?: MachineConfig }
@@ -172,7 +164,7 @@ type How = {
  * accepts and never answers) is closed, its ssh with it, and fails as a `timeout`.
  */
 async function connect(machine: Machine, as: { client: string; label: string } = { client: `${app.id}-cli`, label: hostname() }, { start = true, deadline = ANSWER }: How = {}): Promise<{ transport: Transport; hello: Hello }> {
-  const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startDaemon : undefined)
+  const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined)
   try {
     const from = agentThread()
     const hello = await within(transport.peer.call<Hello>('hello', { ...as, version: PROTOCOL_VERSION, ...(from ? { from } : {}) }), deadline, () => timedOut(machine, deadline))
@@ -689,7 +681,7 @@ async function gone(pid: number) {
 
 /** Splice stdio to this computer's daemon without parsing anything: the transport stays dumb, ssh does auth. */
 async function bridge(start: boolean) {
-  if (start && !(await isListening(socket))) await openLocal(socket, startDaemon).then((t) => t.close())
+  if (start && !(await isListening(socket))) await openLocal(socket, startLocal).then((t) => t.close())
   const conn = createConnection(socket)
   conn.on('error', (error) => { console.error(`${app.id} connect: ${error.message}`); process.exit(1) })
   process.stdin.pipe(conn)

@@ -25,6 +25,7 @@ import { LayoutFile } from './layout-file.ts'
 import { createMachines } from './machines.ts'
 import { createNotifier } from './notify.ts'
 import { createService } from './service.ts'
+import { createOwner } from './owner.ts'
 import { serveAppSocket, type AppSocket } from './app-socket.ts'
 import { createAppUpdates } from './app-updates.ts'
 import { appMoveIO } from './app-move.ts'
@@ -150,7 +151,7 @@ export function startApp(appConfig: AppConfig) {
     // Restart required, now it's connected again or has refused (another generation)?
     connection(machine) {
       if (machines.linkOf(machine)?.state !== 'connected') subs.forgetMachine(machine)
-      if (machine === 'local') setTimeout(service.poll)
+      if (machine === 'local') setTimeout(() => { owner.check(); service.poll() })
     },
     threads(machine, threads) {
       desktop.refresh()
@@ -158,8 +159,13 @@ export function startApp(appConfig: AppConfig) {
     },
     rejected: (machine, rejections) => notifier.rejected(machine, rejections),
   })
+  // Whether this app owns this computer's daemon, service and command line, or another install does (owner.ts).
+  const owner = createOwner({
+    app: appConfig, dataDir, headless, translocated, machines, cli,
+    changed: (state) => windows.broadcast({ machine: APP, method: 'owner.changed', params: state }),
+  })
   const service = createService({
-    app: appConfig, dataDir, headless, machines,
+    app: appConfig, dataDir, headless, machines, foreignDaemon: () => owner.daemonForeign(),
     // Packaged (its build in an app.asar), the daemon runs from inside the app, which only an update replaces.
     restartsAfterUpdate: /\.asar([/\\]|$)/.test(import.meta.dirname),
     changed(state) {
@@ -196,12 +202,13 @@ export function startApp(appConfig: AppConfig) {
 
   const router = createRouter<AppActionContext>()
   machines.registerActions(router)
+  owner.registerActions(router)
   registerAppActions(router, { app: appConfig, dataDir, packaged: app.isPackaged, windows: () => windows, settings, cli, service, updates, ...(translocated ? { move: moveApp } : {}), layoutFile, sites, themes, quit: () => app.quit(), restart: () => restartApp(devRestart), leave: () => unsaved.leave(windows.all()) })
   // What the windows hold edited and not yet saved, asked about before they go (unsaved.ts).
   const unsaved = createUnsavedGuard<AppWindow>((files, of) => askUnsaved(files, { parent: of.length === 1 ? of[0]!.browser : windows.focused()?.browser, headless }))
   const windows = createWindows({
     app: appConfig, dataDir, headless,
-    methods: (window) => appMethods(window, { settings, router, service, updates, notifier, machines, windows, desktop, build }),
+    methods: (window) => appMethods(window, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build }),
     changed: () => desktop.refresh(),
     lookedAtChanged: () => notifier.refreshBadge(),
     leave: (of) => unsaved.leave(of),

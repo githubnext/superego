@@ -2,6 +2,7 @@
 import type { ConnectionState, MachineConfig, MachineEntry as Base, MachineId } from '@superego/client/shared'
 import type { AllowedUi } from '@superego/client'
 import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, VersionDrift } from '@superego/protocol'
+import type { OwnerState } from './owner.ts'
 import type { ServiceState } from './service.ts'
 import type { UpdateState } from './updates.ts'
 
@@ -250,6 +251,8 @@ export type AppHandlers = {
   'action.log'(): Promise<ActionLogEntry[]>
   /** How Superego sits on the desktop now. */
   'service.get'(): Promise<ServiceState>
+  /** Whether another install has this computer's daemon, service or command line (main/owner.ts). */
+  'owner.get'(): Promise<OwnerState>
   /** Where updating the app itself stands (main/updates.ts). */
   'update.get'(): Promise<UpdateState>
   /**

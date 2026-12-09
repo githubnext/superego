@@ -74,6 +74,8 @@ export type DaemonOptions = {
   build?: string
   /** The git commit of the code running, reported in `hello`; defaults to this checkout's (none outside git). */
   commit?: { commit: string; committedAt: number } | null
+  /** What runs this daemon (its program and arguments), reported in `hello`. */
+  command?: string[]
   /** Called once a restart was accepted and answered, with what to add to the successor's environment; the host closes the daemon and exits. */
   onRestart?: (env: Record<string, string>) => void
   /** The app's window build (index.html and assets), served to browsers when Web access is on. */
@@ -248,6 +250,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const machine: MachineInfo = {
     ...self, platform: platform(), pid: process.pid, dataDir: options.dataDir,
     build: options.build ?? 'dev',
+    ...(options.command ? { command: options.command } : {}),
     ...(options.commit === undefined ? readCommit(import.meta.dirname) : options.commit ?? {}),
   }
   // Whether this daemon outlives a logout, for hello: asked now, then again in the background at most once a minute,
