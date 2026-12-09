@@ -2,7 +2,7 @@
 // daemon through it, as the command line does; when another install (a checkout) has the service, the daemon or the
 // command line, the app says so and switches it all over to itself only when asked.
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,21 +18,28 @@ const { createOwner } = await import('../src/main/owner.ts')
 const app = defineApp({ name: 'Superego', id: 'superego', bundleId: 'com.example.superego' })
 const APP = '/Applications/Superego.app'
 const ours = [`${APP}/Contents/MacOS/Superego`, `${APP}/Contents/Resources/app.asar/out/main/daemon.js`]
-const checkout = ['/usr/bin/node', '/Users/me/dev/gh/superego/app/src/daemon.ts']
 const script = (command: string[]) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${command.map((word) => `'${word}'`).join(' ')} "$@"\n`
 
 let home: string
+/** A checkout in the home, and its daemon as it runs it. */
+let checkoutDir: string
+let checkout: string[]
 /** What the service manager (launchctl, systemctl) was asked, one line each: its runner (SUPEREGO_SERVICE_RUNNER) records it. */
 let asked: () => string[]
 const cleanups: (() => void)[] = []
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'superego-owner-'))
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'superego-owner-')))
+  checkoutDir = join(home, 'dev/gh/superego')
+  mkdirSync(join(checkoutDir, 'app/src'), { recursive: true })
+  writeFileSync(join(checkoutDir, 'app/src/daemon.ts'), '')
+  checkout = ['/usr/bin/node', join(checkoutDir, 'app/src/daemon.ts')]
   vi.stubEnv('HOME', home)
   vi.stubEnv('SUPEREGO_HOME', undefined as never)
   vi.stubEnv('SUPEREGO_SOCKET', undefined as never)
   const log = join(home, 'asked')
   const runner = join(home, 'runner')
-  writeFileSync(runner, `#!/bin/sh\necho "$@" >> '${log}'\n`)
+  // Fails a command with the word in the home's `fail`, if there is one.
+  writeFileSync(runner, `#!/bin/sh\necho "$@" >> '${log}'\ncase "$*" in *"$(cat '${join(home, 'fail')}' 2>/dev/null || echo '-')"*) exit 1;; esac\n`)
   chmodSync(runner, 0o755)
   vi.stubEnv('SUPEREGO_SERVICE_RUNNER', runner)
   asked = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
@@ -70,31 +77,32 @@ describe("another install's parts", () => {
   function checkoutOwned() {
     installService({ app }, { command: checkout, log: '/l' })
     mkdirSync(join(home, '.local/bin'), { recursive: true })
-    writeFileSync(commandLinePath(app), '#!/bin/sh\nexec node "/Users/me/dev/gh/superego/app/bin/superego.ts" "$@"\n')
+    writeFileSync(commandLinePath(app), `#!/bin/sh\nexec node "${checkoutDir}/app/bin/superego.ts" "$@"\n`)
     const daemon = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
     cleanups.push(() => daemon.kill('SIGKILL'))
     const dataDir = join(home, '.superego')
     mkdirSync(dataDir, { recursive: true })
     const connected = (pid: number, command: string[]) => ({ state: 'connected', hello: { machine: { pid, command, build: 'b' } }, stop: vi.fn() })
-    let local = connected(daemon.pid!, checkout)
+    const first = connected(daemon.pid!, checkout)
+    let local: object = first
     const machines = {
       daemonCommand: ours,
       local: () => local as never,
       working: () => [],
-      // Linking again starts this app's daemon.
-      restartLocal: vi.fn(() => { local = connected(process.pid, ours) }),
+      // Linking again starts this app's daemon, unless its service didn't start.
+      restartLocal: vi.fn(() => { local = existsSync(join(home, 'fail')) ? { state: 'connecting', stop: vi.fn() } : connected(process.pid, ours) }),
     }
     const cli = { install: vi.fn(() => writeFileSync(commandLinePath(app), script([ours[0]!, `${APP}/Contents/Resources/app.asar/out/main/cli.js`]))) }
     const states: OwnerState[] = []
     const owner = createOwner({ app, dataDir, headless: true, translocated: false, machines, cli, changed: (state) => states.push(state) })
-    return { owner, machines, cli, daemon, dataDir, states }
+    return { owner, machines, cli, daemon, dataDir, states, first }
   }
 
   it('are said, with where they run from', () => {
     const { owner } = checkoutOwned()
     owner.check()
     expect(owner.state).toEqual({
-      foreign: [{ part: 'service', install: '/Users/me/dev/gh/superego' }, { part: 'daemon', install: '/Users/me/dev/gh/superego' }, { part: 'command-line', install: '/Users/me/dev/gh/superego' }],
+      foreign: [{ part: 'service', install: '~/dev/gh/superego' }, { part: 'daemon', install: '~/dev/gh/superego' }, { part: 'command-line', install: '~/dev/gh/superego' }],
       left: false, phase: 'idle',
     })
     expect(owner.daemonForeign()).toBe(true)
@@ -103,13 +111,34 @@ describe("another install's parts", () => {
   it("are switched over to this app when asked: the service rewritten, the other daemon stopped, the command line this app's", async () => {
     const { owner, machines, cli, daemon } = checkoutOwned()
     const exited = new Promise((resolve) => daemon.once('exit', resolve))
-    await owner.use()
-    expect(asked().some((line) => /launchctl bootout|systemctl --user disable --now/.test(line))).toBe(true)
+    // A second click while it switches does nothing.
+    await Promise.all([owner.use(), owner.use()])
+    // Theirs stopped once ours was written over it, and ours started.
+    expect(asked().filter((line) => /launchctl bootout|systemctl --user stop/.test(line))).toHaveLength(1)
+    expect(asked().some((line) => /launchctl (bootstrap|kickstart)|systemctl --user start/.test(line))).toBe(true)
     expect(serviceCommand({ app })).toEqual(ours)
     expect(readFileSync(servicePath({ app }), 'utf8')).toContain('ELECTRON_RUN_AS_NODE')
     await exited
     expect(cli.install).toHaveBeenCalled()
     expect(machines.restartLocal).toHaveBeenCalled()
+    expect(owner.state).toEqual({ foreign: [], left: false, phase: 'idle' })
+  })
+
+  it("leave the app linked when switching fails partway, said until nothing is the other install's", async () => {
+    const { owner, machines, cli, first } = checkoutOwned()
+    // This app's service doesn't start, and the command line is left as it is.
+    writeFileSync(join(home, 'fail'), process.platform === 'darwin' ? 'kickstart' : 'start')
+    cli.install.mockImplementation(() => {})
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try { await owner.use() } finally { said.mockRestore() }
+    expect(first.stop).toHaveBeenCalled()
+    expect(machines.restartLocal).toHaveBeenCalledTimes(1)
+    expect(owner.state).toMatchObject({ phase: 'error', error: expect.stringMatching(/Couldn't start the (launchd|systemd) service/), foreign: [{ part: 'command-line' }] })
+    // Said as it's looked at again, until nothing is another install's.
+    owner.check()
+    expect(owner.state.phase).toBe('error')
+    writeFileSync(commandLinePath(app), script([ours[0]!, `${APP}/Contents/Resources/app.asar/out/main/cli.js`]))
+    owner.check()
     expect(owner.state).toEqual({ foreign: [], left: false, phase: 'idle' })
   })
 

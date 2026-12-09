@@ -27,7 +27,7 @@ import {
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import {
   appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, dataDirOwner, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth, socketPath, startDaemon,
-  startService, uninstallService, type ForeignPart, type ServiceHealth,
+  startService, takeOver, TAKE_OVER_WAIT, uninstallService, untilExited, type ForeignPart, type ServiceHealth, type ServiceInstall,
 } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
@@ -611,13 +611,13 @@ type Foreign = ForeignPart & { fix: string }
 function ownership(hello?: Hello): { install: string | undefined; foreign: Foreign[]; service?: ServiceHealth & { fix?: string } } {
   const ours = installedDaemon().command
   const parts = foreignParts({ app }, { ours, ...(hello?.machine.command ? { running: hello.machine.command } : {}) })
-  const takeOver = `${app.id} daemon install --replace`
+  const replace = `${app.id} daemon install --replace`
   const fixOf = (part: ForeignPart): string => {
     if (part.part === 'command-line') {
       return packaged() || appImage() ? `${app.name} → Settings → Command line → Install` : `${resolve(appDir(), '..')}/scripts/install-machine.sh --checkout`
     }
-    // A daemon another install runs on demand: stopped, the next command starts this one's.
-    return part.part === 'daemon' && !parts.some((p) => p.part === 'service') ? `${app.id} daemon stop` : takeOver
+    // A daemon another install runs on demand too: stopped alone, that install's next client would start it again.
+    return replace
   }
   // The command line first: until it's this install's, `<id>` runs the other's.
   const foreign = [...parts].sort((a, b) => Number(b.part === 'command-line') - Number(a.part === 'command-line')).map((part) => ({ ...part, fix: fixOf(part) }))
@@ -634,8 +634,7 @@ function sayOwnership({ install, foreign, service }: ReturnType<typeof ownership
     console.log(`${name} runs ${homePath(part.install)}, not this install${mine}. Switch: ${part.fix}`)
   }
   if (service?.failing && !foreign.some((part) => part.part === 'service')) {
-    const how = [service.runs && `${service.runs} runs`, service.lastExit && `last exit ${service.lastExit}`].filter(Boolean).join(', ')
-    console.log(`The service keeps failing${how ? ` (${how})` : ''}. See ${homePath(join(dataDir, 'daemon.log'))}; reinstall it: ${service.fix}`)
+    console.log(`The service's last run failed${service.lastExit ? ` (exit ${service.lastExit})` : ''}. See ${homePath(join(dataDir, 'daemon.log'))}; reinstall it: ${service.fix}`)
   }
 }
 
@@ -708,27 +707,29 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
         throw new RpcError('invalid', `This computer's ${what}.`, { hint: `Replace with this install's: ${app.id} daemon install --replace` })
       }
     }
-    if (theirs.length) {
-      const busy = hello ? (await on(local, (call) => call('thread.list', {}))).filter((t) => t.status.state === 'working').length : 0
-      if (busy && !now) throw new RpcError('busy', `${busy === 1 ? 'An agent is' : `${busy} agents are`} working in the other install's daemon.`, { hint: `Wait for them, or: ${app.id} daemon install --replace --now (they resume after).` })
-      // Removing the other's service stops the daemon it runs; one it doesn't run is stopped here.
-      if (theirs.some((part) => part.part === 'service')) uninstallService({ app })
-      if (hello) {
-        try { process.kill(hello.machine.pid, 'SIGTERM') } catch { /* gone with its service */ }
-        await gone(hello.machine.pid)
-      }
-    }
-    const installed = installService({ app }, {
-      command, log: join(dataDir, 'daemon.log'), ...(env.ELECTRON_RUN_AS_NODE ? { env: { ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE } } : {}),
-    })
-    const replaced = theirs.length ? ` It replaces ${homePath(theirs[0]!.install)}'s.` : ''
-    // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
+    const service = { command, log: join(dataDir, 'daemon.log'), ...(env.ELECTRON_RUN_AS_NODE ? { env: { ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE } } : {}) }
+    let installed: ServiceInstall
     let handover = 'It starts with the next connection.'
-    if (running && !theirs.length) {
-      handover = await daemonCommand('restart', false).then(() => 'The running daemon now runs under it.', (error: unknown) =>
-        error instanceof RpcError && error.kind === 'busy' ? `Agents are working, so the running daemon is not under it yet: ${app.id} daemon restart` : Promise.reject(error))
-    } else if (!startService({ app })) handover = `Could not start it now; ${app.id} connect --start will.`
-    else if (theirs.length) handover = 'Its daemon runs now.'
+    let replaced = ''
+    if (theirs.length) {
+      // This install's service written over theirs, their daemon stopped and waited on, ours started (takeOver).
+      const working = hello ? (await on(local, (call) => call('thread.list', {}))).filter((t) => t.status.state === 'working').length : 0
+      installed = (await takeOver({ app }, {
+        dataDir, service, working, now, ...(hello ? { pid: hello.machine.pid } : {}),
+        hint: `Wait for them, or: ${app.id} daemon install --replace --now (they resume after).`,
+      })).installed!
+      const after = await on(local, async (_call, hello) => hello)
+      const what = theirs.some((part) => part.part === 'service') ? 'service' : 'daemon'
+      replaced = ` Replaced ${homePath(theirs[0]!.install)}'s ${what}.`
+      handover = `Its daemon runs now, pid ${after.machine.pid}.`
+    } else {
+      installed = installService({ app }, service)
+      // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
+      if (running) {
+        handover = await daemonCommand('restart', false).then(() => 'The running daemon now runs under it.', (error: unknown) =>
+          error instanceof RpcError && error.kind === 'busy' ? `Agents are working, so the running daemon is not under it yet: ${app.id} daemon restart` : Promise.reject(error))
+      } else if (!startService({ app })) handover = `Could not start it now; ${app.id} connect --start will.`
+    }
     return print({ ...installed, handover, ...(theirs.length ? { replaced: theirs[0]!.install } : {}) }, () => {
       console.log(`Installed the ${installed.kind} service ${installed.file}.${replaced} ${handover}`)
       if (installed.lingering === true) console.log('Lingering is on: it starts at boot and keeps running after you log out.')
@@ -751,10 +752,11 @@ async function startedByThen() {
   return isListening(socket)
 }
 
-/** Until the daemon `pid` has exited (one that won't is given a minute). */
+/** Until the daemon `pid` has exited: one still running after a minute fails the command. */
 async function gone(pid: number) {
-  const alive = () => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
-  for (const end = Date.now() + 60_000; alive() && Date.now() < end;) await new Promise((done) => setTimeout(done, 100))
+  if ((await untilExited([pid], TAKE_OVER_WAIT)).length) {
+    throw new RpcError('timeout', `Daemon ${pid} is still running after a minute.`, { hint: `See ${homePath(join(dataDir, 'daemon.log'))}` })
+  }
 }
 
 /** Splice stdio to this computer's daemon without parsing anything: the transport stays dumb, ssh does auth. */

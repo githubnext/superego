@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pidPath } from '../src/paths.ts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import {
   installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
@@ -151,7 +151,7 @@ describe('starting the daemon', () => {
     const mac = recorder({ 'launchctl print': { code: 113 } })
     installService({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, { command: ['/n'], log: '/l' })
     const starting = startDaemon({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, dataDir, ['/no/such/program'], {})
-    expect(mac.calls.at(-1)).toBe(`launchctl bootstrap gui/501 ${servicePath({ app, platform: 'darwin', home: h })}`)
+    expect(mac.calls).toContain(`launchctl bootstrap gui/501 ${servicePath({ app, platform: 'darwin', home: h })}`)
     // Waited on as long as a daemon may take to start, until it names itself as it claims the data folder.
     expect(starting()).toBe(true)
     expect(existsSync(pidPath(dataDir))).toBe(false)
@@ -160,6 +160,31 @@ describe('starting the daemon', () => {
     expect(starting()).toBe(true)
     writeFileSync(pidPath(dataDir), '999999999')
     expect(starting()).toBe(false)
+  })
+
+  it("stops waiting once the service's job fails, and says so: not a run that failed before it was started", async () => {
+    const h = home()
+    const dataDir = home()
+    // Loaded, its last run failed already (run 3); then started again, run 4 fails too.
+    let job = '\truns = 3\n\tlast exit code = 1\n'
+    const calls: string[] = []
+    const run: Run = (command, args) => {
+      const line = [command, ...args].join(' ')
+      calls.push(line)
+      return { code: 0, stdout: line.startsWith('launchctl print') ? job : '', stderr: '' }
+    }
+    const context = { app, platform: 'darwin' as const, home: h, uid: 501, run }
+    installService(context, { command: ['/no/such/node'], log: '/l' })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const starting = startDaemon(context, dataDir, ['/no/such/program'], {})
+      expect(calls).toContain(`launchctl kickstart gui/501/${launchdLabel(app)}`)
+      await new Promise((done) => setTimeout(done, 700))
+      expect(starting()).toBe(true)
+      job = '\truns = 4\n\tlast exit code = 127\n'
+      await vi.waitFor(() => expect(starting()).toBe(false), { timeout: 2000 })
+      expect(said).toHaveBeenCalledWith(expect.stringContaining('failed to start (exit 127)'))
+    } finally { said.mockRestore() }
   })
 
   it('spawns the command given when there is no service, or it could not be started', () => {

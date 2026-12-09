@@ -40,7 +40,18 @@ await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], sh
     if (await t.run(`Boolean(document.querySelector('.restart-notice'))`)) t.fail("another app's daemon was offered a restart")
     await t.shot('owner-notice', `document.querySelector('.psb-foot')`)
     await t.shot('owner-window')
+    // An agent at work there (smoke.sh's replay: a long command): headless, nobody is asked, so it isn't switched.
+    await t.call('settings.set', { key: 'agent.model', value: 'replay/replay' })
+    const holding = (await t.call('thread.start', {})).id
+    await t.call('thread.send', { thread: holding, text: 'hold on' })
+    await t.until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((x) => x.id === ${JSON.stringify(holding)})?.status.state === 'working')`, 'an agent at work in the other daemon')
     await t.click(`${notice('owner')} button`, 'Use this app')
+    await t.until(`document.querySelector('${notice('owner')}')?.textContent.includes("Couldn't switch to this app") && document.querySelector('${notice('owner')}').textContent.includes('An agent is working')`, 'refused while an agent works, said')
+    await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.state === 'connected')`, 'still linked to the other daemon')
+    await t.shot('owner-failed', `document.querySelector('.psb-foot')`)
+    await t.call('thread.stop', { thread: holding })
+    await t.until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((x) => x.id === ${JSON.stringify(holding)})?.status.state !== 'working')`, 'the agent stopped')
+    await t.click(`${notice('owner')} button`, 'Try again')
     await t.until(`!document.querySelector('${notice('owner')}') && window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.state === 'connected')`, "switched to this app's daemon", 40_000)
     if (!(await t.call('thread.list')).length) t.fail('switching lost the threads')
     await t.shot('owner-switched', `document.querySelector('.psb-foot')`)

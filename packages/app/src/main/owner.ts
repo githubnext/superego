@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
-import { foreignParts, homePath, installService, pidPath, uninstallService, type ForeignPart } from '@superego/daemon/client'
+import { foreignParts, homePath, serviceHealthAsync, takeOver, type ForeignPart } from '@superego/daemon/client'
 import { defineAction, obj, RpcError, type AppConfig, type Router } from '@superego/protocol'
 import type { OwnerState } from '../shared/owner.ts'
 import type { AppActionContext } from './app-endpoint.ts'
@@ -44,6 +44,22 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
     changed(state)
   }
   const installs = () => [...new Set(parts.map((part) => part.install))].sort()
+  const log = join(dataDir, 'daemon.log')
+  /** The service's last run, when it failed (asked of launchd or systemd in the background: see `look`). */
+  let failed: OwnerState['service']
+  let looking = false
+  /** Ask how the service has done, without blocking, and look again once it's said. */
+  function look(pid: number | undefined) {
+    if (looking || translocated) return
+    looking = true
+    void serviceHealthAsync({ app: appConfig }, pid).then((health) => {
+      const next = health?.failing ? { ...(health.lastExit ? { lastExit: health.lastExit } : {}), log: homePath(log) } : undefined
+      if (JSON.stringify(next) === JSON.stringify(failed)) return
+      if (next) console.error(`This computer's ${appConfig.name} service's last run failed${next.lastExit ? ` (exit ${next.lastExit})` : ''}. See ${log}.`)
+      failed = next
+      check()
+    }, (error: unknown) => console.error("Couldn't ask how this computer's service has done:", error)).finally(() => { looking = false })
+  }
 
   /** Look again: as this computer's daemon connects, and every few seconds (a service or command line written meanwhile). */
   function check() {
@@ -61,23 +77,18 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
     if (foreign.length && JSON.stringify(foreign) !== JSON.stringify(state.foreign)) {
       console.error(`Another install has this computer's ${parts.map((p) => `${p.part} (${p.install})`).join(', ')}`)
     }
-    const { error: _, ...rest } = state
-    // A switch that failed is said until the next one; a look that failed, until one doesn't.
-    const error = state.phase === 'error' ? state.error : problem
-    set({ ...rest, foreign, left: now.length > 0 && now.every((install) => left.includes(install)), ...(error ? { error } : {}) })
+    const { error: _, service: __, ...rest } = state
+    // A switch that failed is said until the next one, or nothing is another's any more; a look that failed, until one
+    // doesn't.
+    const phase = state.phase === 'error' && !parts.length ? 'idle' : state.phase
+    const error = phase === 'error' ? state.error : problem
+    set({ ...rest, phase, foreign, left: now.length > 0 && now.every((install) => left.includes(install)), ...(error ? { error } : {}), ...(failed && phase !== 'switching' ? { service: failed } : {}) })
+    if (phase !== 'switching') look(hello?.machine.pid)
   }
   setInterval(check, 5000).unref()
 
   /** Whether the daemon this computer runs is another install's: its restarts aren't this app's to offer. */
   const daemonForeign = () => parts.some((part) => part.part === 'daemon')
-
-  const daemonPid = () => {
-    try { return Number(readFileSync(pidPath(dataDir), 'utf8')) || undefined } catch { return undefined }
-  }
-  const exited = (pid: number) => waitUntil(() => {
-    try { process.kill(pid, 0) } catch { return true }
-    return undefined
-  }, 10_000, 'The other daemon did not stop. See daemon.log in the data dir.', 100)
 
   /**
    * Switch this computer over to this app: its service (rewritten to start this app's daemon), its command line, and
@@ -86,44 +97,50 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
   async function use(window?: BrowserWindow): Promise<OwnerState> {
     check()
     if (!parts.length || state.phase === 'switching') return state
+    const { error: _, ...was } = state
+    // Switching from here on, as it's asked: a second click meanwhile does nothing.
+    set({ ...was, phase: 'switching' })
     const service = parts.find((part) => part.part === 'service')
     const restart = service || daemonForeign()
     const busy = restart ? machines.working('local').length : 0
-    if (busy && !headless && !await confirm({
+    // Asked while agents work. Headless, there's nobody to ask: takeOver refuses.
+    const now = busy > 0 && !headless && await confirm({
       type: 'warning', buttons: ['Switch and Restart', 'Cancel'], defaultId: 1, cancelId: 1,
       message: `${agentsAre(busy)} working`,
-      detail: `Switching restarts the daemon: agents stop mid-turn and pick up again after. Threads and their history are kept.`,
-    }, window)) return state
-    const { error: _, ...was } = state
-    set({ ...was, phase: 'switching' })
+      detail: 'Switching restarts the daemon: agents stop mid-turn and pick up again after.',
+    }, window)
+    if (busy && !headless && !now) {
+      set({ ...state, phase: 'idle' })
+      return state
+    }
+    // A link stopped is stopped for good: linked again however the switch ends.
+    let unlinked = false
     try {
-      if (parts.some((part) => part.part === 'command-line')) cli.install()
       if (restart) {
         const link = machines.local()
-        const pid = link?.hello?.machine.pid ?? daemonPid()
-        // Not linked meanwhile, so nothing starts a daemon before the service is this app's.
-        link?.stop()
-        // Removing the other's service stops the daemon it runs; one it doesn't run is stopped here.
-        if (service) uninstallService({ app: appConfig })
-        if (pid) {
-          try { process.kill(pid, 'SIGTERM') } catch { /* gone with its service */ }
-          await exited(pid)
-        }
-        if (service) {
-          const installed = installService({ app: appConfig }, { command: machines.daemonCommand, env: { ELECTRON_RUN_AS_NODE: '1' }, log: join(dataDir, 'daemon.log') })
-          for (const note of installed.notes) console.error(note)
-        }
+        const hello = link?.state === 'connected' ? link.hello : undefined
+        await takeOver({ app: appConfig }, {
+          dataDir, working: busy, now,
+          // Not linked meanwhile, so nothing starts a daemon before the service is this app's.
+          before: () => { link?.stop(); unlinked = true },
+          ...(service ? { service: { command: machines.daemonCommand, env: { ELECTRON_RUN_AS_NODE: '1' }, log } } : {}),
+          ...(hello ? { pid: hello.machine.pid } : {}),
+        }).then(({ installed }) => { for (const note of installed?.notes ?? []) console.error(note) })
         machines.restartLocal()
+        unlinked = false
         await waitUntil(() => {
-          const now = machines.local()
-          return now?.state === 'connected' && now.hello && now.hello.machine.pid !== pid ? true : undefined
-        }, 30_000, 'The daemon did not come back. See daemon.log in the data dir.')
+          const after = machines.local()
+          return after?.state === 'connected' && after.hello && after.hello.machine.pid !== hello?.machine.pid ? true : undefined
+        }, 30_000, `The daemon did not come back. See ${homePath(log)}.`)
       }
+      if (parts.some((part) => part.part === 'command-line')) cli.install()
       const { error: _, ...rest } = state
       set({ ...rest, phase: 'idle' })
     } catch (error) {
       console.error('Switching to this app failed:', error)
       set({ ...state, phase: 'error', error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      if (unlinked) machines.restartLocal()
     }
     check()
     return state

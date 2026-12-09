@@ -2,14 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, hostname, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyImmutable, type Op } from '@earendil-works/chord/delta'
 import type { ConversationView } from '@earendil-works/pi-durable'
-import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, versionOf, type ActionInfo, type ActionLogEntry, type AuthEvent, type ClientInfo, type Hello, type ModelCatalog, type Notifications, type ProviderAuthInfo, type RpcPeer, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
+import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, versionOf, type ActionInfo, type ActionLogEntry, type AuthEvent, type ClientInfo, type Hello, type ModelCatalog, type Notifications, type ProviderAuthInfo, RpcPeer, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
 import { MemorySettingsStore } from '@superego/settings'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
+import type { Via } from '../src/clients.ts'
 import { dropStale, type ThreadMeta } from '../src/host.ts'
 import { until } from './until.ts'
 
@@ -61,6 +62,24 @@ describe('daemon', () => {
     const second = await open()
     expect((await second.peer.call<Hello>('hello', { client: 'test', version: PROTOCOL_VERSION })).machine.id).toBe(hello.machine.id)
     await second.close()
+  })
+
+  it("says what runs it only to a client on this computer: not another computer's, nor a browser", async () => {
+    const command = ['/Applications/Superego.app/Contents/MacOS/Superego', '/Applications/Superego.app/Contents/Resources/app.asar/out/main/daemon.js']
+    const daemon = await openDaemon({ app: SUPEREGO, dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), command })
+    const hello = async (via: Via, label: string) => {
+      const ends: { client?: RpcPeer; daemon?: RpcPeer } = {}
+      ends.client = new RpcPeer((line) => { ends.daemon!.receive(line); return true })
+      ends.daemon = new RpcPeer((line) => { ends.client!.receive(line); return true })
+      const done = daemon.serve(ends.daemon, { via })
+      try { return (await ends.client.call<Hello>('hello', { client: 'superego-app', label, version: PROTOCOL_VERSION })).machine.command } finally { done() }
+    }
+    try {
+      expect(await hello({ via: 'socket' }, hostname())).toEqual(command)
+      expect(await hello({ via: 'socket' }, 'another-computer')).toBeUndefined()
+      expect(await hello({ via: 'web', label: 'Safari on iPhone' }, 'Safari on iPhone')).toBeUndefined()
+      expect(await hello({ via: 'tailscale', label: 'me@example.com', elsewhere: true }, 'me@example.com')).toBeUndefined()
+    } finally { await daemon.close() }
   })
 
   it('says which Superego it runs: build, protocol, and the commit it was checked out at', async () => {

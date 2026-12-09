@@ -149,7 +149,7 @@ if has generation; then
   run_app env SUPEREGO_SMOKE_PHASE=generation $ELECTRON test/smoke.mjs
 fi
 # Another install's daemon in its place: this build, run from another app's folder. The app says so, and switches it over
-# to itself when asked.
+# to itself when asked, once no agent is working there.
 if has owner; then
   pid=$(cat "$SUPEREGO_HOME/daemon.pid")
   kill "$pid"
@@ -159,7 +159,11 @@ if has owner; then
   mkdir -p "$other"
   ln -sf "$PWD/out/main/daemon.js" "$other/daemon.js"
   rm -f "$SUPEREGO_HOME/daemon.pid"
-  ELECTRON_RUN_AS_NODE=1 $ELECTRON "$other/daemon.js" >> "$SUPEREGO_HOME/daemon.log" 2>&1 &
+  # An agent at work in it, to switch while it works (refused, headless) and then not.
+  cat > "$SUPEREGO_HOME/owner.jsonl" <<'TURNS'
+{"at":0,"provider":"x","model":"x","thread":"hold on","message":{"role":"assistant","content":[{"type":"toolCall","id":"hold-1","name":"bash","arguments":{"command":"sleep 600"}}],"stopReason":"toolUse"}}
+TURNS
+  SUPEREGO_REPLAY="$SUPEREGO_HOME/owner.jsonl" ELECTRON_RUN_AS_NODE=1 $ELECTRON "$other/daemon.js" >> "$SUPEREGO_HOME/daemon.log" 2>&1 &
   i=0
   while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   run_app env SUPEREGO_SMOKE_PHASE=owner $ELECTRON test/smoke.mjs

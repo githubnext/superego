@@ -55,7 +55,10 @@ at the same address.
 superego daemon install    # on the machine: a systemd user unit (with lingering) or a launchd agent
 ```
 
-It refuses to replace another install's service or running daemon unless given `--replace` (or a yes in a terminal).
+It refuses to replace another install's service or running daemon unless given `--replace` (or a yes in a terminal),
+and while agents work in that daemon unless given `--now` too. Replacing writes this install's service over the other's,
+stops the other's daemon, waits up to a minute for it to exit, and starts this one's; it fails if the old daemon is still
+running.
 
 It then outlives logouts and reboots; Settings → Machines warns when a remote daemon won't. Under a service,
 `superego daemon stop` stays stopped until the next connection. A service has no ssh agent, so that daemon's own links

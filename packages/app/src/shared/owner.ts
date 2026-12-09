@@ -6,6 +6,9 @@ export type OwnerState = {
   foreign: { part: 'service' | 'daemon' | 'command-line'; install: string }[]
   /** "Leave it": the user said to, for these installs; said again once others turn up. */
   left: boolean
+  /** "switching": Use this app is under way (asking first, while agents work); "error": it failed, with `error`. */
   phase: 'idle' | 'switching' | 'error'
   error?: string
+  /** The service (this app's or another's) failed its last run: how it ended, and the log that says why. */
+  service?: { lastExit?: string; log: string }
 }

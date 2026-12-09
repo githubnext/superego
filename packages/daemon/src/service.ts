@@ -12,15 +12,16 @@ import { writeAtomic } from './write-atomic.ts'
 
 export type RunResult = { code: number; stdout: string; stderr: string }
 export type Run = (command: string, args: string[]) => RunResult
+export type RunAsync = (command: string, args: string[]) => Promise<RunResult>
 
 export const realRun: Run = (command, args) => {
   const result = spawnSync(command, args, { encoding: 'utf8', timeout: 15_000 })
   return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? result.error?.message ?? '' }
 }
 
-/** The same, without blocking: for what a running daemon asks. */
-const realRunAsync = (command: string, args: string[]) => new Promise<RunResult>((resolve) => {
-  execFile(command, args, { encoding: 'utf8', timeout: 15_000 }, (error, stdout, stderr) =>
+/** The same, without blocking: for what a running daemon, or the app's main process, asks. */
+const realRunAsync = (timeout = 15_000): RunAsync => (command, args) => new Promise<RunResult>((resolve) => {
+  execFile(command, args, { encoding: 'utf8', timeout }, (error, stdout, stderr) =>
     resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout: stdout ?? '', stderr: stderr || (error?.message ?? '') }))
 })
 
@@ -40,6 +41,31 @@ export type ServiceContext = {
 }
 
 type Resolved = Required<ServiceContext> & { kind: 'systemd' | 'launchd' }
+
+/** `context`'s commands without blocking: its `run` when given (tests), else the real ones, each given `timeout`. */
+export function runAsyncOf(context: ServiceContext, timeout?: number): RunAsync {
+  const { run } = context
+  return run ? async (command, args) => run(command, args) : runnerFor(context.app, realRunAsync(timeout))
+}
+
+/**
+ * What talks to the service manager, written once for both ways of running it: each step yields a command and is given
+ * what it printed. `drive` runs them blocking (the command line, a daemon starting), `driveAsync` not (the app's main
+ * process, which a blocked launchctl or systemctl would freeze).
+ */
+type Steps<T> = Generator<[string, string[]], T, RunResult>
+function drive<T>(steps: Steps<T>, run: Run): T {
+  for (let next = steps.next(); ; ) {
+    if (next.done) return next.value
+    next = steps.next(run(...next.value))
+  }
+}
+async function driveAsync<T>(steps: Steps<T>, run: RunAsync): Promise<T> {
+  for (let next = steps.next(); ; ) {
+    if (next.done) return next.value
+    next = steps.next(await run(...next.value))
+  }
+}
 
 export const serviceKind = (platform: NodeJS.Platform = process.platform) => platform === 'darwin' ? 'launchd' : platform === 'linux' ? 'systemd' : undefined
 
@@ -104,54 +130,117 @@ const unxml = (text: string) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 export function startDaemon(context: ServiceContext, dataDir: string, command: string[], env: NodeJS.ProcessEnv): () => boolean {
   const starting = () => daemonStarting(dataDir)
   if (starting()) return starting
+  const before = serviceInstalled(context) ? serviceJob(context) : undefined
   if (startService(context)) {
     const until = Date.now() + STARTING
     let named = false
+    const job = watchJob(context, before, join(dataDir, 'daemon.log'))
     return () => {
-      if (starting()) return named = true
-      return !named && Date.now() < until
+      // Named: it's started, and is waited on as long as it's on its way. Not before the service failed it, though.
+      if (!job.failed() && starting()) {
+        job.stop()
+        return named = true
+      }
+      const coming = !named && !job.failed() && Date.now() < until
+      if (!coming) job.stop()
+      return coming
     }
   }
   return spawnDaemon(dataDir, command, env)
 }
 
-/** How the installed service has done: whether it keeps failing, how many times it ran, and how its last run ended. */
-export type ServiceHealth = { failing: boolean; runs?: number; lastExit?: string }
+/**
+ * Watch the service's job, started after it was `before`, until it fails or `stop`: a broken service (its install gone,
+ * its Node missing) fails as it starts, and is said, rather than waited on for as long as a daemon may take to start.
+ */
+function watchJob(context: ServiceContext, before: Job | undefined, log: string): { failed(): boolean; stop(): void } {
+  const c = resolve(context)
+  const run = runAsyncOf(context)
+  let failed = false
+  let stopped = false
+  const until = Date.now() + STARTING
+  const look = async () => {
+    const job = parseJob(c.kind, await run(...jobQuery(c)))
+    // A run since it was started (not the one that failed before) that ended badly, and nothing running now.
+    if (job && job.attempt !== before?.attempt && (job.failed || (job.bad && !job.pid))) {
+      failed = true
+      console.error(`The ${c.kind} service's daemon failed to start${job.lastExit ? ` (exit ${job.lastExit})` : ''}. See ${log}.`)
+    } else if (!stopped && Date.now() < until) setTimeout(() => void look().catch(lookFailed), 500).unref()
+  }
+  const lookFailed = (error: unknown) => console.error(`Couldn't ask the ${c.kind} service how its daemon is:`, error)
+  void look().catch(lookFailed)
+  return { failed: () => failed, stop: () => { stopped = true } }
+}
 
 /**
- * How the installed service has done, as launchd (`launchctl print`'s runs and last exit code) or systemd (`systemctl
- * show`'s restarts and result) says; undefined with none installed. It keeps failing when its last run ended badly (not
- * a restart's own exit) and it isn't running the daemon now (`daemonPid`, the one that answers, if any).
+ * The service's job, as launchd or systemd says: the daemon it runs (`pid`), which run it's on (`attempt`: launchd's
+ * runs, systemd's invocation), how its last run ended (`lastExit`, and whether that was `bad`: not a clean stop, nor a
+ * restart's own exit), and whether systemd gave up on it (`failed`). Undefined when it isn't loaded.
  */
-export function serviceHealth(context: ServiceContext, daemonPid?: number): ServiceHealth | undefined {
-  if (!serviceInstalled(context)) return undefined
-  const c = resolve(context)
-  const said = (text: string, pattern: RegExp) => text.match(pattern)?.[1]?.trim()
-  if (c.kind === 'launchd') {
-    const result = c.run('launchctl', ['print', `gui/${c.uid}/${launchdLabel(c.app)}`])
-    // Not loaded: it isn't running anything, nor failing to.
-    if (result.code !== 0) return { failing: false }
-    const pid = Number(said(result.stdout, /^\s*pid = (\d+)/m)) || undefined
-    const runs = Number(said(result.stdout, /^\s*runs = (\d+)/m)) || undefined
-    const code = said(result.stdout, /^\s*last exit code = (.+)$/m)
-    const signal = said(result.stdout, /^\s*last terminating signal = (.+)$/m)
+type Job = { pid?: number; runs?: number; attempt?: string; lastExit?: string; bad: boolean; failed: boolean }
+
+const jobQuery = (c: Resolved): [string, string[]] => c.kind === 'launchd'
+  ? ['launchctl', ['print', `gui/${c.uid}/${launchdLabel(c.app)}`]]
+  : ['systemctl', ['--user', 'show', unitName(c.app), '--property=MainPID,NRestarts,Result,ExecMainStatus,ActiveState,InvocationID']]
+
+function parseJob(kind: Resolved['kind'], result: RunResult): Job | undefined {
+  if (result.code !== 0) return undefined
+  const said = (pattern: RegExp) => result.stdout.match(pattern)?.[1]?.trim()
+  if (kind === 'launchd') {
+    const pid = Number(said(/^\s*pid = (\d+)/m)) || undefined
+    const runs = Number(said(/^\s*runs = (\d+)/m)) || undefined
+    const code = said(/^\s*last exit code = (.+)$/m)
+    const signal = said(/^\s*last terminating signal = (.+)$/m)
     const exit = code && /^-?\d+/.test(code) ? Number.parseInt(code, 10) : undefined
     const bad = (exit !== undefined && exit !== 0 && exit !== RESTART_EXIT) || (signal !== undefined && !/\b15$/.test(signal))
     const lastExit = signal ?? (exit !== undefined ? String(exit) : undefined)
-    return { failing: bad && !(pid && pid === daemonPid), ...(runs ? { runs } : {}), ...(lastExit !== undefined ? { lastExit } : {}) }
+    return { bad, failed: false, ...(pid ? { pid } : {}), ...(runs ? { runs, attempt: String(runs) } : {}), ...(lastExit !== undefined ? { lastExit } : {}) }
   }
-  const result = c.run('systemctl', ['--user', 'show', unitName(c.app), '--property=MainPID,NRestarts,Result,ExecMainStatus'])
-  if (result.code !== 0) return { failing: false }
-  const property = (name: string) => said(result.stdout, new RegExp(`^${name}=(.*)$`, 'm'))
+  const property = (name: string) => said(new RegExp(`^${name}=(.*)$`, 'm'))
   const pid = Number(property('MainPID')) || undefined
   const restarts = property('NRestarts')
   const outcome = property('Result')
   const status = property('ExecMainStatus')
+  const attempt = property('InvocationID')
   const lastExit = outcome === 'signal' ? `signal ${status}` : status
   return {
-    failing: outcome !== undefined && outcome !== 'success' && !(pid && pid === daemonPid),
-    ...(restarts !== undefined && /^\d+$/.test(restarts) ? { runs: Number(restarts) + 1 } : {}),
-    ...(lastExit !== undefined && lastExit !== '' ? { lastExit } : {}),
+    bad: outcome !== undefined && outcome !== 'success', failed: property('ActiveState') === 'failed',
+    ...(pid ? { pid } : {}), ...(restarts !== undefined && /^\d+$/.test(restarts) ? { runs: Number(restarts) + 1 } : {}),
+    ...(attempt ? { attempt } : {}), ...(lastExit !== undefined && lastExit !== '' ? { lastExit } : {}),
+  }
+}
+
+function* jobSteps(context: ServiceContext): Steps<Job | undefined> {
+  const c = resolve(context)
+  return parseJob(c.kind, yield jobQuery(c))
+}
+const serviceJob = (context: ServiceContext) => drive(jobSteps(context), resolve(context).run)
+/** The installed service's job (see `Job`), without blocking. Undefined with none installed, or not loaded. */
+export const serviceJobAsync = async (context: ServiceContext) => serviceInstalled(context) ? driveAsync(jobSteps(context), runAsyncOf(context)) : undefined
+
+/** How the installed service has done: whether its last run failed, how many times it ran, and how that run ended. */
+export type ServiceHealth = { failing: boolean; runs?: number; lastExit?: string }
+
+/**
+ * How the installed service has done, as launchd (`launchctl print`'s runs and last exit code) or systemd (`systemctl
+ * show`'s restarts and result) says; undefined with none installed. It's failing when its last run ended badly (not a
+ * restart's own exit) and it isn't running the daemon now (`daemonPid`, the one that answers, if any).
+ */
+export function serviceHealth(context: ServiceContext, daemonPid?: number): ServiceHealth | undefined {
+  return serviceInstalled(context) ? healthOf(serviceJob(context), daemonPid) : undefined
+}
+
+/** The same, without blocking: for the app's main process. */
+export async function serviceHealthAsync(context: ServiceContext, daemonPid?: number): Promise<ServiceHealth | undefined> {
+  return serviceInstalled(context) ? healthOf(await driveAsync(jobSteps(context), runAsyncOf(context)), daemonPid) : undefined
+}
+
+function healthOf(job: Job | undefined, daemonPid: number | undefined): ServiceHealth {
+  // Not loaded: it isn't running anything, nor failing to.
+  if (!job) return { failing: false }
+  return {
+    failing: job.bad && !(job.pid && job.pid === daemonPid),
+    ...(job.runs ? { runs: job.runs } : {}), ...(job.lastExit !== undefined ? { lastExit: job.lastExit } : {}),
   }
 }
 
@@ -227,7 +316,18 @@ export type ServiceInstall = {
  * caller hands over from a running daemon with `startService`. `command` runs the daemon; the service's environment is
  * this one's PATH (a service gets almost none) and which service it is, so the daemon can say so in `hello`.
  */
-export function installService(context: ServiceContext, options: { command: string[]; env?: Record<string, string>; log: string }): ServiceInstall {
+export function installService(context: ServiceContext, options: ServiceOptions): ServiceInstall {
+  return drive(installSteps(context, options), resolve(context).run)
+}
+
+/** The same, without blocking: for the app's main process. */
+export function installServiceAsync(context: ServiceContext, options: ServiceOptions): Promise<ServiceInstall> {
+  return driveAsync(installSteps(context, options), runAsyncOf(context))
+}
+
+export type ServiceOptions = { command: string[]; env?: Record<string, string>; log: string }
+
+function* installSteps(context: ServiceContext, options: ServiceOptions): Steps<ServiceInstall> {
   const c = resolve(context)
   if (!isDefaultInstance(c.app)) throw new Error(`A service runs the default instance; unset ${envName(c.app, 'HOME')} and ${envName(c.app, 'SOCKET')} to install it`)
   const file = servicePath(context)
@@ -239,12 +339,16 @@ export function installService(context: ServiceContext, options: { command: stri
   const notes: string[] = []
   if (c.kind === 'systemd') {
     writeFileSync(file, systemdUnit(c.app, { command: options.command, env }))
-    const reload = c.run('systemctl', ['--user', 'daemon-reload'])
+    const reload = yield ['systemctl', ['--user', 'daemon-reload']]
     if (reload.code !== 0) throw new Error(`systemctl --user is not available here: ${reload.stderr.trim() || 'no user service manager'}`)
-    const enable = c.run('systemctl', ['--user', 'enable', unitName(c.app)])
+    const enable = yield ['systemctl', ['--user', 'enable', unitName(c.app)]]
     if (enable.code !== 0) notes.push(`Could not enable the service: ${enable.stderr.trim()}`)
-    const linger = c.run('loginctl', ['enable-linger', c.user])
-    const lingering = linger.code === 0 ? true : isLingering(c)
+    const linger = yield ['loginctl', ['enable-linger', c.user]]
+    let lingering: boolean | null = true
+    if (linger.code !== 0) {
+      const shown = yield ['loginctl', ['show-user', c.user, '--property=Linger']]
+      lingering = shown.code !== 0 ? null : /^Linger=yes/m.test(shown.stdout)
+    }
     if (lingering !== true) notes.push(`Lingering is off, so the daemon stops when ${c.user} logs out and does not start at boot. Ask an admin to run: loginctl enable-linger ${c.user}`)
     return { kind: c.kind, file, lingering, notes }
   }
@@ -257,31 +361,45 @@ export function uninstallService(context: ServiceContext): boolean {
   const c = resolve(context)
   const file = servicePath(context)
   if (!existsSync(file)) return false
-  if (c.kind === 'systemd') {
-    c.run('systemctl', ['--user', 'disable', '--now', unitName(c.app)])
-    rmSync(file)
-    c.run('systemctl', ['--user', 'daemon-reload'])
-  } else {
-    c.run('launchctl', ['bootout', `gui/${c.uid}/${launchdLabel(c.app)}`])
-    rmSync(file)
-  }
+  drive(stopSteps(context, true), c.run)
+  rmSync(file)
+  if (c.kind === 'systemd') c.run('systemctl', ['--user', 'daemon-reload'])
   return true
+}
+
+/**
+ * Stop the service's daemon, without blocking, leaving the service installed: unloaded (launchd) or stopped (systemd)
+ * until it's started again. Answers whether the manager did it. Up to a minute and a half: the daemon closes first.
+ */
+export const stopServiceAsync = (context: ServiceContext) => driveAsync(stopSteps(context, false), runAsyncOf(context, 90_000))
+
+/** Stop the service's daemon; with `removing`, no longer started at login either (systemd: launchd's is the plist). */
+function* stopSteps(context: ServiceContext, removing: boolean): Steps<boolean> {
+  const c = resolve(context)
+  const done = c.kind === 'systemd'
+    ? yield ['systemctl', ['--user', ...(removing ? ['disable', '--now'] : ['stop']), unitName(c.app)]]
+    : yield ['launchctl', ['bootout', `gui/${c.uid}/${launchdLabel(c.app)}`]]
+  return done.code === 0
 }
 
 /** Start the daemon through its service (a no-op when it is running). False when that did not work: start it yourself. */
 export function startService(context: ServiceContext): boolean {
-  if (!serviceInstalled(context)) return false
-  const c = resolve(context)
-  if (c.kind === 'systemd') return c.run('systemctl', ['--user', 'start', unitName(c.app)]).code === 0
-  const target = `gui/${c.uid}/${launchdLabel(c.app)}`
-  if (c.run('launchctl', ['print', target]).code === 0) return c.run('launchctl', ['kickstart', target]).code === 0
-  return c.run('launchctl', ['bootstrap', `gui/${c.uid}`, servicePath(context)]).code === 0
+  return serviceInstalled(context) && drive(startSteps(context), resolve(context).run)
 }
 
-function isLingering(c: Resolved): boolean | null {
-  const result = c.run('loginctl', ['show-user', c.user, '--property=Linger'])
-  if (result.code !== 0) return null
-  return /^Linger=yes/m.test(result.stdout)
+/** The same, without blocking: for the app's main process. */
+export async function startServiceAsync(context: ServiceContext): Promise<boolean> {
+  return serviceInstalled(context) && driveAsync(startSteps(context), runAsyncOf(context))
+}
+
+function* startSteps(context: ServiceContext): Steps<boolean> {
+  const c = resolve(context)
+  if (c.kind === 'systemd') {
+    return (yield ['systemctl', ['--user', 'start', unitName(c.app)]]).code === 0
+  }
+  const target = `gui/${c.uid}/${launchdLabel(c.app)}`
+  if ((yield ['launchctl', ['print', target]]).code === 0) return (yield ['launchctl', ['kickstart', target]]).code === 0
+  return (yield ['launchctl', ['bootstrap', `gui/${c.uid}`, servicePath(context)]]).code === 0
 }
 
 /**
@@ -334,7 +452,7 @@ export function takeService(app: AppConfig, env: NodeJS.ProcessEnv = process.env
  */
 export async function keepsRunning(app: AppConfig, service: Service | null, options: { run?: (command: string, args: string[]) => RunResult | Promise<RunResult>; user?: string } = {}): Promise<KeepsRunning> {
   if (service !== 'systemd') return { service, afterLogout: service === 'launchd' ? null : false }
-  const run = options.run ?? runnerFor(app, realRunAsync)
+  const run = options.run ?? runnerFor(app, realRunAsync())
   const result = await run('loginctl', ['show-user', options.user ?? userInfo().username, '--property=Linger'])
   return { service, afterLogout: result.code !== 0 ? null : /^Linger=yes/m.test(result.stdout) }
 }
