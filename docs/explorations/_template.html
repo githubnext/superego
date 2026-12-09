@@ -1,0 +1,66 @@
+<!--
+  Exploration template, Superego brand (see _brand.md). Copy to <short-name>.html and fill in.
+  Title: {{ TITLE }} · Source: {{ SPEC_PATH }} · Date: {{ DATE }}
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{{ TITLE }}</title>
+<style>
+:root {
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+  --paper: #ffffff; --ground: #ebebee; --ink: #262628; --ink-soft: #58595a; --ink-mute: #6d6d6e; --line: #e3e3e6;
+  --accent: #1453ad; --accent-50: #eef4fd; --risk: #d70015; --pick: #117e32;
+  --edge: 0 0 0 .5px #d1d1d4, 0 1px 3px rgb(0 0 0 / .06), 0 12px 40px -16px rgb(0 0 0 / .18);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.45 var(--font); background: var(--ground); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.page { max-width: 1320px; margin: 0 auto; padding: 56px 40px 120px; }
+.doc-title { font-size: 30px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; }
+.doc-subtitle { font-size: 15.5px; color: var(--ink-soft); max-width: 760px; margin: 0 0 16px; line-height: 1.55; }
+.doc-meta { display: flex; gap: 20px; color: var(--ink-mute); font-size: 12px; }
+.doc-meta b { color: var(--ink-soft); font-weight: 500; }
+.variant { margin-top: 72px; }
+.variant-head { display: flex; gap: 14px; align-items: baseline; margin-bottom: 16px; }
+.variant-letter { flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 600; transform: translateY(5px); }
+.variant-head h2 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
+.variant-tradeoff { margin: 0; color: var(--ink-soft); font-size: 13.5px; }
+.preview-frame { background: var(--paper); border-radius: 16px; box-shadow: var(--edge); overflow: hidden; }
+.variant-analysis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 18px; padding: 0 4px; }
+.variant-analysis h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.variant-analysis .is-risk h4 { color: var(--risk); }
+.variant-analysis .is-pick h4 { color: var(--pick); }
+.variant-analysis p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.decision { margin-top: 88px; }
+.decision h3 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+.decision-cell b { display: block; font-weight: 600; margin-bottom: 2px; }
+.decision-cell span { color: var(--ink-soft); }
+</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <h1 class="doc-title">{{ TITLE }}</h1>
+    <p class="doc-subtitle">{{ SUBTITLE }}</p>
+    <div class="doc-meta"><div><b>Source</b> {{ SPEC_PATH }}</div><div><b>Date</b> {{ DATE }}</div></div>
+  </header>
+  <section class="variant">
+    <div class="variant-head"><div class="variant-letter">A</div><div><h2>{{ NAME }}</h2><p class="variant-tradeoff">{{ TRADEOFF }}</p></div></div>
+    <div class="preview-frame"><!-- variant markup, CSS scoped .va- --></div>
+    <div class="variant-analysis">
+      <div><h4>What works</h4><p>{{ WORKS }}</p></div>
+      <div class="is-risk"><h4>What risks</h4><p>{{ RISKS }}</p></div>
+      <div class="is-pick"><h4>Pick this if</h4><p>{{ PICK_IF }}</p></div>
+    </div>
+  </section>
+  <section class="decision">
+    <h3>How to pick</h3>
+    <div class="decision-grid"><div class="decision-cell"><b>A</b><span>{{ PICK_IF }}</span></div></div>
+  </section>
+</main>
+</body>
+</html>
