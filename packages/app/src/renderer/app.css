@@ -1108,8 +1108,10 @@ code { font-family: var(--superego-mono); font-size: .92em; }
    it and fades out at its foot (the thread's own mask: iOS's scroll edge effect). Its buttons are circles of glass, 44 across; the title in the
    middle, Headline (17, semibold). Fixed at the top, running up under the status bar (index.html's black-translucent):
    Safari (iOS 26) samples a fixed bar at the top edge for the page's colour there and leaves out the blur it otherwise
-   draws under the status bar, over whatever's at the page's top. Under it, the thread's and its panes' segmented
-   control (.strip--narrow) on the same ground: --phone-top is where what's under them starts. */
+   draws under the status bar, over whatever's at the page's top. It samples the bar's own background, so the ground is
+   the bar's, not a pseudo-element's: without one Safari blurs over the bar's title and buttons. Under it, the thread's
+   and its panes' segmented control (.strip--narrow) on the same ground, run on from the bar's foot: --phone-top is
+   where what's under them starts. */
 /* iOS's roles for the phone, from the theme's tokens: the grouped lists' grey ground (systemGroupedBackground: the
    side's grey in the light, the sheet's near-black in the dark), a group's card on it (secondarySystemGroupedBackground),
    the hairline between rows (separator), a row pressed, a search field's fill (tertiarySystemFill), and a card's and the screen's corners (iOS 26's inset groups;
@@ -1126,7 +1128,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 }
 .app { --mobilebar: calc(env(safe-area-inset-top) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
-.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); }
+.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
 .app__mobilebar > * { transition: opacity .2s; }
 /* In the desktop app's window it's the window's title bar: it drags, and keeps the window's buttons' room: macOS's at
    its start (--lights, the system centring them on it: useWindowControls), or, where the system draws them over its
@@ -1138,7 +1140,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* While the drawer's open, its buttons out of the way: they'd sit over the drawer's edge. */
 .app__mobilebar.is-covered > * { opacity: 0; pointer-events: none; }
 .app__mobilebar::before {
-  content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: calc(100% + var(--phone-strip)); pointer-events: none;
+  content: ''; position: absolute; z-index: -1; top: 100%; left: 0; right: 0; height: var(--phone-strip); pointer-events: none;
   background: var(--superego-bg);
 }
 /* The ground ends at --phone-top, where a pane's tab starts. The thread's text, scrolled up under the bar, is itself
