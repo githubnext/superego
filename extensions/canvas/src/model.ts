@@ -351,9 +351,10 @@ type End = { r: Rect; room: number }
 export type Line = { pts: Pt[]; from: number; to: number }
 /**
  * A group's lines as routed, before they're drawn (the label's room, the rounded corners): its ends' boxes then (its
- * sources', then its results'), the side each faced, the lines.
+ * sources', then its results'), the side each faced, the lines; and the lines as last drawn, set apart from others'
+ * (nudge): drawn so again while something else is dragged, never routed from.
  */
-export type Route = { ends: Rect[]; faces: number[]; lines: Line[] }
+export type Route = { ends: Rect[]; faces: number[]; lines: Line[]; drawn?: Line[] }
 /** Routes kept from one drawing to the next, by group (its sources and results): the board keeps them while it's open. */
 export type Kept = Map<string, Route>
 /**
@@ -404,11 +405,14 @@ export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined
   const ends = canvas.rounds.flatMap((r) => [...r.frames.map((f) => f.id), ...(r.prompt ? [r.prompt.id] : [])]).flatMap((id) => rectOf(id) ? [end(id)] : [])
   const walls = [...ends.map(boxOf), ...others]
   const routes = route(new Grid(walls, ends.map((e) => e.r)), groups, walls, keep)
+  // While something's dragged, a route kept is drawn as it was (where that still runs through nothing): the others are set apart from it.
+  const pinned = groups.map((g, k) => keep?.moving && routes[k] === keep.routes.get(g.key) && routes[k]!.drawn?.every((l) => clear(l.pts, walls)) ? routes[k]!.drawn : undefined)
+  const lines = nudge(routes, groups, walls, pinned)
   if (keep) {
     keep.routes.clear()
-    groups.forEach((g, k) => keep.routes.set(g.key, routes[k]!))
+    groups.forEach((g, k) => keep.routes.set(g.key, { ...routes[k]!, drawn: lines[k]! }))
   }
-  return groups.map((g, k) => ({ ids: g.ids, d: routes[k]!.lines.map((l) => draw(l, g, gap, walls)).join('') }))
+  return groups.map((g, k) => ({ ids: g.ids, d: lines[k]!.map((l) => draw(l, g, gap, walls)).join('') }))
 }
 
 /** Results that share their sources, joined by one path; `key` names it from one drawing to the next. */
@@ -429,7 +433,7 @@ function route(grid: Grid, groups: Group[], walls: Rect[], keep?: Keep): Route[]
   // What's kept is where it is: the others go around it as they would have.
   out.forEach((r, k) => { if (r) grid.mark(r.lines, k) })
   const fresh = (g: Group, k: number, was?: Route): Route => {
-    const { lines, faces } = grid.lines(g.sources, g.targets, k, was)
+    const { lines, faces } = grid.lines(g.sources, g.targets, k, was, keep?.moving)
     return { ends: [...g.sources, ...g.targets].map(boxOf), faces, lines }
   }
   groups.forEach((g, k) => { if (!out[k]) out[k] = fresh(g, k, keep?.routes.get(g.key)) })
@@ -469,6 +473,201 @@ function clear(pts: Pt[], walls: Rect[]) {
   return true
 }
 
+/** Lines of different groups along one lane are set this far apart where the gutter has room (world units). */
+const SPREAD = 80
+/** A line's end keeps to the middle of its side: this share of the side clear at each corner. */
+const PORT_INSET = 0.2
+
+/**
+ * A group's stretch along one lane, across axis `ax` (0: running up and down, at x = c; 1: across, at y = c): its
+ * lines' segments there (by line and index; `way`, the line whose last it is where it's on its own, else -1), where
+ * they turn off it and which way (-1 towards less, +1 more), and how far it may be moved (its ends' sides, short of
+ * the legs it turns into).
+ */
+type Piece = { g: number; way: number; c: number; lo: number; hi: number; segs: { l: number; i: number }[]; turns: { at: number; dir: number }[]; min: number; max: number }
+
+/**
+ * Each group's lines as drawn: where different groups' run along one lane (down a gutter, or out of one side of a
+ * frame, where they'd meet at its middle), set side by side across it, in the order that crosses least by where each
+ * turns off, evenly and centred on the lane, SPREAD apart or as far as the gutter has room for (each line's end still
+ * on the middle of its side). Up and down first, then across. Routes are kept from one drawing to the next as they were
+ * before this, so this is done again each time, from the same lanes: it doesn't drift.
+ */
+function nudge(routes: Route[], groups: Group[], walls: Rect[], pinned: (Line[] | undefined)[] = []): Line[][] {
+  const out = routes.map((r, k) => (pinned[k] ?? r.lines).map((l) => ({ ...l, pts: l.pts.map(([x, y]): Pt => [x, y]) })))
+  spread(out, groups, walls, pinned, 0)
+  spread(out, groups, walls, pinned, 1)
+  return out
+}
+
+/** One pass of nudge: the stretches across axis `ax`, those of groups `pinned` where they are. */
+function spread(lines: Line[][], groups: Group[], walls: Rect[], pinned: (Line[] | undefined)[], ax: 0 | 1) {
+  const al = (ax ^ 1) as 0 | 1
+  // Each group's stretches: its segments on one lane that overlap or meet, moved as one; but where lines from several
+  // sources come into their one result at one point, each one's last stretch on its own (they reach it side by side,
+  // not meeting at its middle).
+  const pieces: Piece[] = []
+  lines.forEach((ls, g) => {
+    // (Into one result from several sources, each found its own way; into several, the lines are one tree, parting where it does.)
+    const one = groups[g]!.targets.length === 1
+    const meet = (at: Pt) => ls.filter((l) => far(l.pts.at(-1)!, at) < 0.5).length > 1
+    const segs = ls.flatMap(({ pts }, l) => pts.slice(1).flatMap((q, i) => {
+      const p = pts[i]!
+      const way = one && i === pts.length - 2 && meet(q) ? l : -1
+      return Math.abs(p[ax] - q[ax]) < 0.5 && Math.abs(p[al] - q[al]) >= 0.5 ? [{ l, i, way, c: p[ax], lo: Math.min(p[al], q[al]), hi: Math.max(p[al], q[al]) }] : []
+    })).sort((a, b) => a.c - b.c || a.way - b.way || a.lo - b.lo)
+    let cur: Piece | undefined
+    for (const s of segs) {
+      if (cur && Math.abs(s.c - cur.c) < 0.5 && s.way === cur.way && s.lo <= cur.hi + 0.5) { cur.hi = Math.max(cur.hi, s.hi); cur.segs.push(s) }
+      else pieces.push(cur = { g, way: s.way, c: s.c, lo: s.lo, hi: s.hi, segs: [s], turns: [], min: -Infinity, max: Infinity })
+    }
+  })
+  for (const p of pieces) {
+    for (const { l, i } of p.segs) {
+      const { pts, from, to } = lines[p.g]![l]!
+      for (const [k, n] of [[i, i - 1], [i + 1, i + 2]] as const) {
+        const next = pts[n]
+        if (next) {
+          // Turning off: at most halfway along the leg it turns into (the stretch at its other end may move too).
+          const dir = Math.sign(next[ax] - p.c)
+          const at = pts[k]![al]
+          // (Once, where several of its lines turn off together.)
+          if (!p.turns.some((t) => t.dir === dir && Math.abs(t.at - at) < 0.5)) p.turns.push({ at, dir })
+          if (dir > 0) p.max = Math.min(p.max, p.c + (next[ax] - p.c) / 2 - 4)
+          else p.min = Math.max(p.min, p.c + (next[ax] - p.c) / 2 + 4)
+        } else {
+          // An end: along the middle of its side.
+          const e = k === 0 ? groups[p.g]!.sources[from]! : groups[p.g]!.targets[to]!
+          const [lo, len] = ax === 0 ? [e.r.x, e.r.w] : [e.r.y, e.r.h]
+          p.min = Math.max(p.min, lo + PORT_INSET * len)
+          p.max = Math.min(p.max, lo + (1 - PORT_INSET) * len)
+        }
+      }
+    }
+    // (Where it is, at least.)
+    p.min = Math.min(p.min, p.c)
+    p.max = Math.max(p.max, p.c)
+  }
+  // Channels: stretches on one lane that overlap, one after another (different groups', or a group's ways into a result).
+  pieces.sort((a, b) => a.c - b.c || a.lo - b.lo || a.g - b.g)
+  for (let i = 0; i < pieces.length;) {
+    let j = i + 1
+    let hi = pieces[i]!.hi
+    while (j < pieces.length && Math.abs(pieces[j]!.c - pieces[i]!.c) < 0.5 && pieces[j]!.lo < hi - 0.5) hi = Math.max(hi, pieces[j++]!.hi)
+    const ch = pieces.slice(i, j)
+    i = j
+    if (ch.length < 2 || ch.every((p) => pinned[p.g])) continue
+    const at = ch.some((p) => pinned[p.g]) ? around(ch.filter((p) => !pinned[p.g]), ch.filter((p) => pinned[p.g]), walls, ax) : place(order(ch), walls, ax)
+    if (!at) continue
+    at.forEach(([p, v]) => { for (const { l, i } of p.segs) { const pts = lines[p.g]![l]!.pts; pts[i]![ax] = v; pts[i + 1]![ax] = v } })
+  }
+}
+
+/**
+ * A channel's stretches in the order (from less to more) whose turns cross the fewest of the others: a stretch turning
+ * off towards another, where that one runs on past, crosses it. Of orders as good, the first by group.
+ */
+function order(ch: Piece[]): Piece[] {
+  /** Whether a turn off at `at` reaches `q` coming from its side `side` (-1 from less): through its middle, or head on into its own turn towards it. */
+  const hits = (q: Piece, at: number, side: number) =>
+    (at > q.lo + 0.5 && at < q.hi - 0.5) || q.turns.some((t) => Math.abs(t.at - at) < 0.5 && t.dir === side)
+  const cross = (a: Piece, b: Piece) =>
+    a.turns.filter((t) => t.dir > 0 && hits(b, t.at, -1)).length + b.turns.filter((t) => t.dir < 0 && hits(a, t.at, 1)).length
+  const start = [...ch].sort((a, b) => a.g - b.g || a.lo - b.lo)
+  const n = start.length
+  const costs = start.map((a) => start.map((b) => cross(a, b)))
+  const cost = (ix: number[]) => { let c = 0; for (let x = 0; x < n; x++) for (let y = x + 1; y < n; y++) c += costs[ix[x]!]![ix[y]!]!; return c }
+  let best = start.map((_, k) => k)
+  let low = cost(best)
+  if (n <= 6) {
+    // Every order (in order, so the first of the best is kept).
+    const go = (ix: number[], rest: number[]) => {
+      if (!rest.length) { const c = cost(ix); if (c < low) { low = c; best = ix } return }
+      for (const k of rest) go([...ix, k], rest.filter((x) => x !== k))
+    }
+    go([], best)
+  } else {
+    // Many: swapping neighbours while that crosses less.
+    for (let better = true; better;) {
+      better = false
+      for (let k = 0; k + 1 < n; k++) {
+        const [a, b] = [best[k]!, best[k + 1]!]
+        if (costs[b]![a]! < costs[a]![b]!) { best = [...best]; best[k] = b; best[k + 1] = a; better = true }
+      }
+    }
+  }
+  return best.map((k) => start[k]!)
+}
+
+/**
+ * Where a channel's stretches go, in order: SPREAD apart (less where the gutter is narrower, as far from its walls as
+ * from each other), centred on their lane where each may go. None where they can't be set even a few units apart.
+ */
+function place(ch: Piece[], walls: Rect[], ax: 0 | 1): [Piece, number][] | undefined {
+  const c = ch[0]!.c
+  const [L, R] = gutter(ch, walls, ax)
+  const n = ch.length
+  for (let s = Math.min(SPREAD, (R - L) / (n + 1)); s >= 8; s /= 2) {
+    const [b0, b1] = [ch.map((p) => Math.max(p.min, L + s)), ch.map((p) => Math.min(p.max, R - s))]
+    const x = ch.map((_, k) => c + (k - (n - 1) / 2) * s)
+    // Into bounds, and apart, until both hold.
+    for (let round = 0; round < 50; round++) {
+      for (let k = 0; k < n; k++) x[k] = Math.min(b1[k]!, Math.max(b0[k]!, x[k]!))
+      let moved = false
+      for (let k = 0; k + 1 < n; k++) {
+        if (x[k + 1]! - x[k]! >= s - 0.01) continue
+        const mid = (x[k]! + x[k + 1]!) / 2
+        x[k] = mid - s / 2
+        x[k + 1] = mid + s / 2
+        moved = true
+      }
+      if (!moved) break
+    }
+    const fits = x.every((v, k) => v >= b0[k]! - 0.5 && v <= b1[k]! + 0.5 && (k === 0 || v - x[k - 1]! >= s - 0.5))
+    if (fits) return ch.map((p, k) => [p, Math.round(x[k]! * 10) / 10])
+  }
+  return undefined
+}
+
+/** A channel's gutter: the nearest walls either side along it (not what its ends are on). */
+function gutter(ch: Piece[], walls: Rect[], ax: 0 | 1): [number, number] {
+  const c = ch[0]!.c
+  const lo = Math.min(...ch.map((p) => p.lo))
+  const hi = Math.max(...ch.map((p) => p.hi))
+  let [L, R] = [-Infinity, Infinity]
+  for (const w of walls) {
+    const [w0, w1, a0, a1] = ax === 0 ? [w.x, w.x + w.w, w.y, w.y + w.h] : [w.y, w.y + w.h, w.x, w.x + w.w]
+    if (a1 <= lo + 0.5 || a0 >= hi - 0.5) continue
+    if (w1 <= c + 0.5) L = Math.max(L, w1)
+    else if (w0 >= c - 0.5) R = Math.min(R, w0)
+  }
+  return [L, R]
+}
+
+/**
+ * Where a channel's stretches go while something's dragged, around those pinned where they were drawn: each the
+ * nearest its lane that's apart from the rest (as place spaces them), where it may go. None where one has no such place.
+ */
+function around(free: Piece[], fixed: Piece[], walls: Rect[], ax: 0 | 1): [Piece, number][] | undefined {
+  const c = free[0]!.c
+  const [L, R] = gutter([...free, ...fixed], walls, ax)
+  const s = Math.min(SPREAD, (R - L) / (free.length + fixed.length + 1))
+  if (s < 8) return undefined
+  const taken = fixed.map((p) => p.c)
+  const out: [Piece, number][] = []
+  for (const p of [...free].sort((a, b) => a.g - b.g || a.lo - b.lo)) {
+    let at: number | undefined
+    for (let j = 0; j <= 2 * (free.length + fixed.length) && at === undefined; j++) {
+      const v = c + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * s
+      if (v >= Math.max(p.min, L + s) - 0.5 && v <= Math.min(p.max, R - s) + 0.5 && taken.every((t) => Math.abs(t - v) >= s - 0.5)) at = v
+    }
+    if (at === undefined) return undefined
+    taken.push(at)
+    out.push([p, Math.round(at * 10) / 10])
+  }
+  return out
+}
+
 /** A line as drawn: a frame's top reached over its label as the board draws it now (taller zoomed out), its corners rounded. */
 function draw({ pts: kept, from, to }: Line, g: Group, gap: number, walls: Rect[]) {
   const pts = [...kept]
@@ -492,15 +691,30 @@ function facing(e: End, others: End[], was?: number): number {
   return was !== undefined && gaps[was]! + STICK >= widest ? was : gaps.indexOf(widest)
 }
 
-/** An end's sides, where its lines leave and arrive: right, left, bottom and top (over a frame's label), each at its middle. */
-const portsOf = ({ r, room }: End) => {
-  const [cx, cy] = [r.x + r.w / 2, r.y + r.h / 2]
-  return [{ at: [r.x + r.w, cy] as Pt, dir: 0 }, { at: [r.x, cy] as Pt, dir: 1 }, { at: [cx, r.y + r.h] as Pt, dir: 2 }, { at: [cx, r.y - room] as Pt, dir: 3 }]
-}
+/** Where along a side lines may leave or arrive: its middle, and a quarter in from each corner. */
+const ALONG = [0.25, 0.5, 0.75]
+/** Leaving or arriving off a side's middle costs this much per unit off it; while dragged, anywhere but where its lines did before, this much more. */
+const OFF = 0.5
+const STAY = 600
+/**
+ * An end's ways in and out: right, left, bottom and top (over a frame's label), each at its middle; and on a side not
+ * facing the way the other ends lie (`face`), also a quarter in from its corner nearer them (`toward`), so a line
+ * that must go around leaves from where it turns (and how far that is off the middle).
+ */
+const portsOf = ({ r, room }: End, face?: number, toward?: Pt, was: Pt[] = []) => [0, 1, 2, 3].flatMap((dir) => {
+  const flat = dir < 2
+  const at = (f: number): Pt => flat ? [dir === 0 ? r.x + r.w : r.x, r.y + f * r.h] : [r.x + f * r.w, dir === 2 ? r.y + r.h : r.y - room]
+  const quarter = (f: number) => ({ at: at(f), dir, off: Math.abs(f - 0.5) * (flat ? r.h : r.w) })
+  const ports = [{ at: at(0.5), dir, off: 0 }]
+  if (toward && dir !== face) ports.push(quarter((flat ? toward[1] < r.y + r.h / 2 : toward[0] < r.x + r.w / 2) ? ALONG[0]! : ALONG[2]!))
+  // (And one it left by before.)
+  for (const f of [ALONG[0]!, ALONG[2]!]) if (!ports.some((p) => far(p.at, at(f)) < 0.5) && was.some((p) => far(p, at(f)) < 0.5)) ports.push(quarter(f))
+  return ports
+})
 
 /**
  * Lanes to route lines along: across and down the middle of each gap between things' edges (and through frames'
- * middles, where lines leave them), each crossing a node. A node within MARGIN of a thing is blocked, and so is a step
+ * middles and quarters, where lines leave them), each crossing a node. A node within MARGIN of a thing is blocked, and so is a step
  * between two nodes that passes within it. Lines are found by Dijkstra over (node, heading), a turn costing TURN.
  */
 class Grid {
@@ -526,10 +740,10 @@ class Grid {
 
   walls: Rect[]
 
-  /** `walls`: what lines keep out of; `ends`: what they leave and reach, a lane through each one's middle. */
+  /** `walls`: what lines keep out of; `ends`: what they leave and reach, lanes through each one's middle and quarters (ALONG). */
   constructor(walls: Rect[], ends: Rect[]) {
     this.walls = walls
-    /** Lanes down the middle of each gap (and through frames' middles), and how dear each is along. */
+    /** Lanes down the middle of each gap (and through frames' middles and quarters), and how dear each is along. */
     const lanes = (edges: number[], through: number[]): [number[], Float64Array] => {
       const e = [...new Set(edges.map((v) => Math.round(v)))].sort((a, b) => a - b)
       const at = new Map<number, number>([[e[0]! - 4 * MARGIN, 1], [e.at(-1)! + 4 * MARGIN, 1], ...through.map((v) => [v, 1] as [number, number])])
@@ -542,8 +756,8 @@ class Grid {
       const vs = [...at.keys()].sort((a, b) => a - b)
       return [vs, Float64Array.from(vs, (v) => at.get(v)!)]
     }
-    ;[this.xs, this.wx] = lanes(walls.flatMap((r) => [r.x, r.x + r.w]), ends.map((r) => r.x + r.w / 2))
-    ;[this.ys, this.wy] = lanes(walls.flatMap((r) => [r.y, r.y + r.h]), ends.map((r) => r.y + r.h / 2))
+    ;[this.xs, this.wx] = lanes(walls.flatMap((r) => [r.x, r.x + r.w]), ends.flatMap((r) => ALONG.map((f) => r.x + f * r.w)))
+    ;[this.ys, this.wy] = lanes(walls.flatMap((r) => [r.y, r.y + r.h]), ends.flatMap((r) => ALONG.map((f) => r.y + f * r.h)))
     const [nx, ny] = [this.xs.length, this.ys.length]
     this.nx = nx
     this.blocked = new Uint8Array(nx * ny)
@@ -635,9 +849,10 @@ class Grid {
    * cheaper still, so they run together until they part). From one source, or to one result: a line from each source to
    * each result. Several to several: one tree, the first source to the first result and then each other end into it,
    * drawn as the way along the tree from each source to each result, so where lines part or meet each turns off the
-   * other in its own curve. None where there's no way.
+   * other in its own curve. None where there's no way. While what it joins is being dragged (`moving`), each end keeps
+   * to the points its lines left or reached it by before (STAY).
    */
-  lines(sources: End[], targets: End[], g: number, was?: Route): { lines: Line[]; faces: number[] } {
+  lines(sources: End[], targets: End[], g: number, was?: Route, moving = false): { lines: Line[]; faces: number[] } {
     this.wasX.fill(0)
     this.wasY.fill(0)
     if (was) this.along(was.lines, (a, b) => { (Math.abs(a - b) === 1 ? this.wasX : this.wasY)[Math.min(a, b)] = 1 })
@@ -654,10 +869,19 @@ class Grid {
      * Each end's ways out (out of a source, out of a result back towards its sources): from each side it can leave by,
      * the node it reaches and what that costs, the side facing the other ends cheapest.
      */
-    const exits = ends.map((r, k) => portsOf(r).flatMap((port) => {
+    const centre = (es: End[]): Pt => { const b = boundsOf(es.map(boxOf)); return [b.x + b.w / 2, b.y + b.h / 2] }
+    /** Where end `k`'s lines left or reached it before, as it is now (moved with it). */
+    const before = ends.map((e, k) => {
+      const [then, now] = [was?.ends[k], boxOf(e)]
+      if (!then || !moving) return []
+      return was!.lines.flatMap((l) => k < sources.length ? (l.from === k ? [l.pts[0]!] : []) : (l.to === k - sources.length ? [l.pts.at(-1)!] : [])).map(([x, y]): Pt => [x - then.x + now.x, y - then.y + now.y])
+    })
+    const exits = ends.map((r, k) => portsOf(r, faces[k], centre(k < sources.length ? targets : sources), before[k]).flatMap((port) => {
       const o = this.leave(r, port)
       const side = port.dir === faces[k] ? 0 : port.dir === (faces[k]! ^ 1) ? 2 * SIDE : SIDE
-      return o ? [{ n: o.n, d: port.dir, c: o.len + side, port }] : []
+      // (Where it left before, cheaper than elsewhere: it keeps to it while about as good.)
+      const moved = before[k]!.length && !before[k]!.some((p) => far(port.at, p) < 0.5) ? STAY : 0
+      return o ? [{ n: o.n, d: port.dir, c: o.len + side + OFF * port.off + moved, port }] : []
     }))
     /** Which way out of end `k` a line through `nodes` (from it) takes. */
     const join = (k: number, nodes: number[], d: number) => {

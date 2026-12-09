@@ -6,7 +6,7 @@
 import { expect, it } from 'vitest'
 import { addPromptNode, addRun, arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Kept, type Rect } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
-import { boxes, enters, points } from './fuzz.ts'
+import { along, boxes, enters, points } from './fuzz.ts'
 
 type Pt = [number, number]
 const GAP = 26
@@ -58,6 +58,17 @@ function clearOfAll(paths: Pt[][], rects: Rect[]) {
 const near = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5
 const monotone = (vs: number[], sign: number) => vs.every((v, i) => i === 0 || (v - vs[i - 1]!) * sign >= -0.01)
 const sides = (r: Rect) => ({ right: [r.x + r.w, r.y + r.h / 2] as Pt, left: [r.x, r.y + r.h / 2] as Pt, bottom: [r.x + r.w / 2, r.y + r.h] as Pt, top: [r.x + r.w / 2, r.y - GAP] as Pt })
+/**
+ * Whether a point is on a side of a box (a frame's top over its label, a prompt's at its edge: `room`), along its
+ * middle: where lines leave and arrive, its middle or apart from others' along it, no nearer a corner than a fifth.
+ */
+const on = (p: Pt, r: Rect, side: 'right' | 'left' | 'bottom' | 'top', room = GAP) => {
+  const flat = side === 'left' || side === 'right'
+  const edge = { right: r.x + r.w, left: r.x, bottom: r.y + r.h, top: r.y - room }[side]
+  const [along, len] = flat ? [p[1] - r.y, r.h] : [p[0] - r.x, r.w]
+  return Math.abs((flat ? p[0] : p[1]) - edge) < 0.5 && along >= 0.2 * len - 0.5 && along <= 0.8 * len + 0.5
+}
+const onAny = (p: Pt, r: Rect, room = GAP) => (['right', 'left', 'bottom', 'top'] as const).some((side) => on(p, r, side, room))
 /** The group's lines between two frames: one from a side of each. */
 const between = (paths: Pt[][], from: Pt, to: Pt) => paths.filter((p) => near(p[0]!, from) && near(p.at(-1)!, to))
 
@@ -102,8 +113,8 @@ it('runs down from the chosen frames into the row they made, as one path that pa
       expect(monotone(line!.map((p) => p[1]), 1)).toBe(true)
     }
   }
-  // r1b's lines reach round 3 past round 2's frames.
-  for (const t of ['r3a', 'r3b']) expect(between(paths, sides(rect('r1b')).bottom, sides(rect(t)).top)).toHaveLength(1)
+  // r1b's lines reach round 3 past round 2's frames (down the gutter beside it, out of its side).
+  for (const t of ['r3a', 'r3b']) expect(paths.filter((p) => onAny(p[0]!, rect('r1b')) && near(p.at(-1)!, sides(rect(t)).top))).toHaveLength(1)
 })
 
 it('runs left out of the sources into images dragged left of them, and up into images dragged above', () => {
@@ -112,11 +123,11 @@ it('runs left out of the sources into images dragged left of them, and up into i
   clearOfAll(left.paths, left.all)
   for (const t of ['r2a', 'r2b']) {
     const r = left.rect(t)
-    expect(left.paths.some((p) => near(p[0]!, sides(left.rect('r1a')).left) && [sides(r).right, sides(r).top, sides(r).bottom].some((s) => near(p.at(-1)!, s)))).toBe(true)
+    expect(left.paths.some((p) => on(p[0]!, left.rect('r1a'), 'left') && (['right', 'top', 'bottom'] as const).some((s) => on(p.at(-1)!, r, s)))).toBe(true)
   }
   const up = lines(drag(made, ['r2a', 'r2b'], -1500, -3000))
   clearOfAll(up.paths, up.all)
-  for (const t of ['r2a', 'r2b']) expect(up.paths.some((p) => near(p[0]!, sides(up.rect('r1a')).top) && near(p.at(-1)!, sides(up.rect(t)).bottom))).toBe(true)
+  for (const t of ['r2a', 'r2b']) expect(up.paths.some((p) => on(p[0]!, up.rect('r1a'), 'top') && on(p.at(-1)!, up.rect(t), 'bottom'))).toBe(true)
 })
 
 it('goes around a note dropped between a source and its image, not through it', () => {
@@ -142,10 +153,9 @@ it('draws several sources to several results as one tree: a line from each to ea
   expect(edges[0]!.ids).toEqual(['r1a', 'r1b', 'r2a', 'r2b', 'r2c'])
   // Six lines (two sources by three results), each from a source's side to a result's.
   expect(paths).toHaveLength(6)
-  const ends = (id: string) => Object.values(sides(rect(id)))
   for (const p of paths) {
-    expect(['r1a', 'r1b'].some((id) => ends(id).some((e) => near(e, p[0]!)))).toBe(true)
-    expect(['r2a', 'r2b', 'r2c'].some((id) => ends(id).some((e) => near(e, p.at(-1)!)))).toBe(true)
+    expect(['r1a', 'r1b'].some((id) => onAny(p[0]!, rect(id)))).toBe(true)
+    expect(['r2a', 'r2b', 'r2c'].some((id) => onAny(p.at(-1)!, rect(id)))).toBe(true)
   }
 })
 
@@ -165,18 +175,21 @@ it('joins references into a prompt by its side, and the prompt into its images, 
   const { edges, paths, all, rect } = lines(ran)
   clearOfAll(paths, all)
   expect(edges.map((e) => e.ids)).toEqual([['r1a', 'r1b', 'r2-p'], ['r2-p', 'r2a', 'r2b']])
-  // Two into the prompt, two out of it: each end at a side of what it joins, the prompt's top at its edge.
+  // Two into the prompt, two out of it: each end at a side of what it joins, the prompt's top at its edge; the two
+  // into it side by side, not meeting.
   expect(paths).toHaveLength(4)
   const p = rect('r2-p')
-  const promptSides: Pt[] = [[p.x + p.w, p.y + p.h / 2], [p.x, p.y + p.h / 2], [p.x + p.w / 2, p.y + p.h], [p.x + p.w / 2, p.y]]
-  for (const line of paths) expect(promptSides.some((s) => near(s, line[0]!) || near(s, line.at(-1)!))).toBe(true)
+  for (const line of paths) expect(onAny(line[0]!, p, 0) || onAny(line.at(-1)!, p, 0)).toBe(true)
+  const into = paths.filter((l) => onAny(l.at(-1)!, p, 0)).map((l) => l.at(-1)!)
+  expect(into).toHaveLength(2)
+  expect(near(into[0]!, into[1]!)).toBe(false)
 
   // Dragged above its references: up out of them into its bottom.
   const r1a = rect('r1a')
   const up = lines(placeItems(ran, new Map([[keyOf.prompt('r2-p'), { x: r1a.x, y: r1a.y - 2000, w: p.w }]])))
   clearOfAll(up.paths, up.all)
   const q = up.rect('r2-p')
-  expect(up.paths.some((l) => near(l[0]!, sides(r1a).top) && near(l.at(-1)!, [q.x + q.w / 2, q.y + q.h]))).toBe(true)
+  expect(up.paths.some((l) => on(l[0]!, r1a, 'top') && on(l.at(-1)!, q, 'bottom', 0))).toBe(true)
 })
 
 /** r1a's image r2a far right of it, and r1b (not joined to either) put between them, or `dy` below that. */
@@ -212,4 +225,42 @@ it('moves a line kept while dragging only once what is dragged is in its way', (
   const pushed = lines(between3(0), GAP, { routes, moving: true })
   expect(pushed.edges).not.toEqual(straight.edges)
   clearOfAll(pushed.paths, pushed.all)
+})
+
+/** Two prompts from both pages, side by side right of them (as a prompt and its copy go), and lines from each page into each. */
+function twoPrompts(): Canvas {
+  const one = addPromptNode(two, { text: 'Ink', inputs: ['r1a', 'r1b'], n: 2, size: square, quality: 'low', centre: { x: 0, y: 0 } })
+  const both = addPromptNode(one.canvas, { text: 'Ink', inputs: ['r1a', 'r1b'], n: 2, size: square, quality: 'low', centre: { x: 0, y: 0 } })
+  const r1b = arrange(both.canvas).byKey.get('f:r1b')!.rect
+  return placeItems(both.canvas, new Map([
+    [keyOf.prompt('r2-p'), { x: r1b.x + r1b.w + 400, y: r1b.y - 300, w: 750 }], [keyOf.prompt('r3-p'), { x: r1b.x + r1b.w + 400, y: r1b.y + r1b.h + 100, w: 750 }],
+  ]))
+}
+
+it("sets different groups' lines along one way apart, each from its own point on a side, in the order that doesn't cross", () => {
+  const { edges, all, rect } = lines(twoPrompts())
+  expect(edges.map((e) => e.ids)).toEqual([['r1a', 'r1b', 'r2-p'], ['r1a', 'r1b', 'r3-p']])
+  const paths = edges.flatMap((e) => points(e.d).map((pts) => ({ ids: e.ids, pts })))
+  clearOfAll(paths.map((p) => p.pts), all)
+  // Nowhere one on the other.
+  expect(along(paths)).toBe(0)
+  // Out of r1b's right side, at two points: the line up to r2-p above the one down to r3-p.
+  const out = (prompt: string) => paths.find((p) => p.ids.includes(prompt) && on(p.pts[0]!, rect('r1b'), 'right'))!.pts[0]!
+  expect(out('r2-p')[1]).toBeLessThan(out('r3-p')[1])
+  // And into each prompt side by side.
+  for (const id of ['r2-p', 'r3-p']) {
+    const ends = paths.filter((p) => p.ids.includes(id)).map((p) => p.pts.at(-1)!)
+    expect(ends.every((e) => onAny(e, rect(id), 0))).toBe(true)
+    expect(near(ends[0]!, ends[1]!)).toBe(false)
+  }
+})
+
+it('keeps the routes as found, not as set apart: drawn again from them, the same', () => {
+  const routes: Kept = new Map()
+  const first = lines(twoPrompts(), GAP, { routes, moving: false })
+  // What's kept is on the lanes, each group's lines on their own; drawn again (moving or not), not set apart again from where they were drawn.
+  const kept = [...routes.values()]
+  expect(kept.every((r) => r.drawn)).toBe(true)
+  expect(kept.some((r) => JSON.stringify(r.lines) !== JSON.stringify(r.drawn))).toBe(true)
+  for (const moving of [true, false, true]) expect(lines(twoPrompts(), GAP, { routes, moving }).edges).toEqual(first.edges)
 })

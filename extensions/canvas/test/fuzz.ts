@@ -312,6 +312,34 @@ function crossings(p: Pt[], q: Pt[], at: Set<string>) {
   }
 }
 
+/**
+ * Stretches where lines of different groups (by their ids) run along each other, one on the other, for more than a few
+ * units: straight segments on one line (within a unit), overlapping.
+ */
+export function along(paths: { ids: string[]; pts: Pt[] }[]) {
+  const straight = paths.map((p) => p.pts.slice(1).flatMap((q, i) => {
+    const a = p.pts[i]!
+    return Math.abs(a[0] - q[0]) < 0.01 || Math.abs(a[1] - q[1]) < 0.01 ? [[a, q] as [Pt, Pt]] : []
+  }))
+  let n = 0
+  for (let i = 0; i < paths.length; i++) {
+    for (let j = i + 1; j < paths.length; j++) {
+      if (paths[i]!.ids.join() === paths[j]!.ids.join()) continue
+      for (const [a, b] of straight[i]!) {
+        for (const [c, d] of straight[j]!) {
+          // (Along x where it runs across, y where up and down; the other the line it's on.)
+          const ax = Math.abs(a[0] - b[0]) < 0.01 ? 1 : 0
+          if (ax !== (Math.abs(c[0] - d[0]) < 0.01 ? 1 : 0) || Math.abs(a[ax ^ 1]! - c[ax ^ 1]!) > 1) continue
+          const lo = Math.max(Math.min(a[ax]!, b[ax]!), Math.min(c[ax]!, d[ax]!))
+          const hi = Math.min(Math.max(a[ax]!, b[ax]!), Math.max(c[ax]!, d[ax]!))
+          if (hi - lo > 4) n++
+        }
+      }
+    }
+  }
+  return n
+}
+
 /** How far a path turns, in half turns. */
 function turning(p: Pt[]) {
   let t = 0
@@ -333,6 +361,8 @@ export type Score = {
   through: number
   /** Proper crossings between lines of what was made from what. */
   crossings: number
+  /** Stretches where lines of different groups run along each other, one on the other (which goes where can't be told). */
+  alongside: number
   /** Ink per link (world units), and turning per link (half turns). */
   ink: number
   turns: number
@@ -393,6 +423,7 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
     }
   }
   const cross = [...crossed.values()].reduce((n, s) => n + s.size, 0)
+  const alongside = along(paths)
   // Links: each frame made from another (its inputs, its round's sources); a prompt from each of its references, and
   // into each image it made (where the version has prompts on the board).
   let links = 0
@@ -436,7 +467,7 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
   return {
     a, edges, bad: { overlaps, through },
     score: {
-      overlaps: overlaps.length, through: through.length, crossings: cross,
+      overlaps: overlaps.length, through: through.length, crossings: cross, alongside,
       ink: links ? ink / links : 0, turns: links ? turns / links : 0, ragged,
       fill: a.bounds.w * a.bounds.h ? area / (a.bounds.w * a.bounds.h) : 1,
       movedOnAdd: played.moved.filter((x) => x.op !== 'move' && x.op !== 'drop').reduce((s, x) => s + x.n, 0),
@@ -507,7 +538,7 @@ export function summary(scores: Score[]) {
   const mean = (k: keyof Score) => sum(k) / Math.max(scores.length, 1)
   return {
     cases: scores.length,
-    overlaps: sum('overlaps'), through: sum('through'), crossings: sum('crossings'),
+    overlaps: sum('overlaps'), through: sum('through'), crossings: sum('crossings'), alongside: sum('alongside'),
     'ink/link': Math.round(mean('ink')), 'turns/link': Math.round(mean('turns') * 100) / 100,
     ragged: sum('ragged'), fill: Math.round(mean('fill') * 1000) / 1000,
     'moved on add': sum('movedOnAdd'), 'moved on move': sum('movedOnMove'),

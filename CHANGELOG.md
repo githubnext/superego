@@ -5,6 +5,7 @@
 ### Extensions
 
 - Canvas: lines stay put while you drag. Only the lines of what you drag, or of what it's dragged across, move, without jumping between routes; let go, and a line takes a much shorter way if one opened.
+- Canvas: lines that share a gutter run side by side instead of on top of each other, and several lines into one side of a frame or prompt arrive at points of their own instead of merging at its middle; a line that has to go around leaves from the corner it turns at.
 
 ## 0.14.0
 
