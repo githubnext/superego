@@ -4,7 +4,9 @@
 // dragged up; checked that no line passes through a frame, a prompt, a note, the brief or a head. Then a prompt from the
 // two pages, kept with why it couldn't run, zoomed to and duplicated, and another from two of the variants: the busy
 // board; a variant dragged out of its row by the pointer, alone (the rest of its row, the rows below and the heads
-// where they were), kept where it was let go. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
+// where they were), kept where it was let go (the command key held: unsnapped); then dragged to 3px off in line with
+// the one it was beside, snapped there with its guides drawn mid-drag (canvas-snap-guides), and Show grid and Snap
+// switched off (canvas-snap-off). Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png and canvas-snap-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -130,7 +132,8 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
     const el = document.querySelector('[data-sc-item="f:r4b"]')
     const sc = document.querySelector('.sc')
     const r = el.getBoundingClientRect()
-    const at = (dy) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + 20, clientY: r.top + 20 + dy })
+    // The command key held as it moves: where the pointer puts it, not snapped (to the grid, or in line with another).
+    const at = (dy) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + 20, clientY: r.top + 20 + dy, ...(dy ? { metaKey: true, ctrlKey: true } : {}) })
     el.dispatchEvent(new PointerEvent('pointerdown', at(0)))
     sc.dispatchEvent(new PointerEvent('pointermove', at(150)))
     sc.dispatchEvent(new PointerEvent('pointermove', at(300)))
@@ -145,5 +148,29 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   const moved = before.filter((d) => !after.includes(d))
   if (moved.length || after.length !== before.length) t.fail(`moved with r4b: ${moved.join(', ') || 'something drawn or gone'}`)
   await shot('canvas-lines-moved')
+
+  step('snapped: the variant dragged to 3px off in line with the one it was beside, its guides drawn mid-drag; let go, in line')
+  const drag = (end) => `(() => {
+    const el = document.querySelector('[data-sc-item="f:r4b"]'), to = document.querySelector('[data-sc-item="f:r4a"]').getBoundingClientRect()
+    const r = el.getBoundingClientRect(), sc = document.querySelector('.sc')
+    const at = (x, y) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y })
+    const [x, y] = [r.left + 20, r.top + 20]
+    if (!${end}) el.dispatchEvent(new PointerEvent('pointerdown', at(x, y)))
+    sc.dispatchEvent(new PointerEvent(${end} ? 'pointerup' : 'pointermove', at(x + (${end} ? 0 : to.left - r.left + 3), y + (${end} ? 0 : 40))))
+  })()`
+  await run(drag(false))
+  await t.settled()
+  const lined = await run(`document.querySelector('[data-sc-item="f:r4b"]').style.left === document.querySelector('[data-sc-item="f:r4a"]').style.left`)
+  const guides = await run(`document.querySelectorAll('.sc-guide').length`)
+  if (!lined || !guides) t.fail(`r4b mid-drag: ${lined ? '' : 'not in line with r4a, '}${guides} guides`)
+  await t.shot('canvas-snap-guides')
+  await run(drag(true))
+  await t.settled()
+  if (await run(`document.querySelectorAll('.sc-guide').length`)) t.fail('guides left after the drag')
+
+  step('Show grid and Snap off: the plain board')
+  for (const label of ['Show grid', 'Snap']) await run(`document.querySelector('.sc__zoom [aria-label="${label}"]').click()`)
+  await until(`!document.querySelector('.sc__grid') && document.querySelector('.sc__zoom [aria-label="Snap"]').getAttribute('aria-pressed') === 'false'`, 'both off')
+  await t.shot('canvas-snap-off')
   server.close()
 })

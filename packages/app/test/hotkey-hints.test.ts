@@ -60,6 +60,19 @@ describe('holding the key', () => {
     watcher.interrupt()
     expect(seen).toEqual([true, false, true, false])
   })
+
+  it('starts nothing held while a pointer is pressed (a drag with the key held), and again once it is let go', () => {
+    const { watcher, seen } = watch()
+    watcher.pressing(true)
+    watcher.keydown(press('Meta', { metaKey: true }))
+    vi.advanceTimersByTime(HOLD_MS * 2)
+    watcher.keyup({ key: 'Meta' })
+    expect(seen).toEqual([])
+    watcher.pressing(false)
+    watcher.keydown(press('Meta', { metaKey: true }))
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(seen).toEqual([true])
+  })
 })
 
 describe('placing them', () => {

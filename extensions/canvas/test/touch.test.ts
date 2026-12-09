@@ -39,7 +39,7 @@ function mount(props: Partial<BoardProps> = {}) {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   act(() => root!.render(createElement(Board, {
-    canvas, view: START, srcOf: () => undefined,
+    canvas, view: START, srcOf: () => undefined, snap: false,
     onPlace: (p) => { placed.push(p) }, onMark: (...m) => { marked.push(m); return undefined }, onEditMark() {}, onUnmark() {},
     markdown: (text) => createElement('div', null, ...text.split('\n\n').map((p, i) => createElement('p', { key: i }, p))),
     ...props,

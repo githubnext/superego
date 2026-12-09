@@ -10,6 +10,8 @@
   --sc-mark: #f2551d;
   --sc-sticky: light-dark(#fff3b0, #5a4f1c);
   --sc-font: var(--superego-font);
+  /* Snap's guides: a colour of their own, apart from the selection's blue and the marks' orange. */
+  --sc-guide: light-dark(#e0367a, #ff6fa8);
   position: relative; width: 100%; height: 100%; overflow: hidden; outline: none; user-select: none; -webkit-user-select: none;
   background: var(--sc-bg); color: var(--sc-ink); font: 13px/1.45 var(--sc-font); touch-action: none; cursor: default;
   /* Fingers are the board's: no grey flash on a tap, no press-and-hold menu over a picture. Its size is what narrow asks. */
@@ -25,6 +27,12 @@
 /* The world is its own layer for good: panning moves its tiles as they are, and zooming in draws them again, sharp, in
    place. Made a layer only while it moved, every pan built it (and every frame on it) anew and dropped it at rest, each
    time drawn from nothing, so the frames blinked out as it went. */
+/* Show grid: a dot on each of Snap's grid crossings, on the screen under the world; a coarser grid of five times it
+   over it, the finer fading as the view zooms out (board.tsx, Dots). */
+.sc__grid { position: absolute; inset: 0; pointer-events: none; }
+.sc__dots { position: absolute; inset: 0; }
+.sc__dots.is-fine { background-image: radial-gradient(circle, color-mix(in oklab, var(--sc-ink) 22%, transparent) 0 1px, transparent 1.25px); }
+.sc__dots.is-coarse { background-image: radial-gradient(circle, color-mix(in oklab, var(--sc-ink) 30%, transparent) 0 1.1px, transparent 1.4px); }
 .sc__world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .sc__edges, .sc__ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 /* Lines keep their width on the screen at any zoom: the world is scaled by CSS, which non-scaling-stroke doesn't undo,
@@ -117,6 +125,9 @@
 /* Reached a little past what's drawn, by a finger a lot past it. */
 .sc-sel__handle::before, .sc-pin__dot::before { content: ''; position: absolute; inset: -6px; }
 .sc-group { position: absolute; border: 1px dashed color-mix(in oklab, var(--sc-sel) 70%, transparent); border-radius: 6px; pointer-events: none !important; }
+.sc-guide { position: absolute; background: var(--sc-guide); pointer-events: none !important; }
+.sc-guide.is-x { width: 1px; margin-left: -0.5px; }
+.sc-guide.is-y { height: 1px; margin-top: -0.5px; }
 .sc-marquee { position: absolute; border: 1px solid var(--sc-sel); background: color-mix(in oklab, var(--sc-sel) 10%, transparent); pointer-events: none !important; }
 
 .sc-pin { position: absolute; width: 0; height: 0; z-index: 3; }
@@ -172,6 +183,9 @@
 .sc__zoom button { border: 0; background: none; color: var(--sc-ink); height: 24px; min-width: 24px; border-radius: 6px; cursor: pointer; font: 12px var(--sc-font); }
 .sc__zoom button:hover { background: color-mix(in oklab, var(--sc-ink) 7%, transparent); }
 .sc__pct { min-width: 46px !important; font-variant-numeric: tabular-nums; }
+.sc__sep { width: 1px; height: 16px; margin: 0 3px; background: var(--sc-line); }
+.sc__zoom .sc__toggle { display: grid; place-items: center; color: var(--sc-muted); }
+.sc__zoom .sc__toggle.is-on { color: var(--sc-ink); background: color-mix(in oklab, var(--sc-ink) 9%, transparent); }
 /* The top bar's title gives way before its buttons do. */
 .sc__head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc__toast { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 12px; border-radius: 8px; background: var(--sc-ink);

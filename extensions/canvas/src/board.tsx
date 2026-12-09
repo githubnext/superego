@@ -4,12 +4,13 @@
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
-import { ContextMenu, Menu, underFinger } from '@superego/ui'
+import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
 import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
+import { GRID, gridLevels, snapMove, snapResize, type Guide } from './snap.ts'
 
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
@@ -74,6 +75,14 @@ export type BoardProps = {
   onView?(view: View): void
   /** Over the top right. */
   extra?: ReactNode
+  /**
+   * Whether what's dragged or resized snaps (to the grid, and lined up with what's near it), and whether the board
+   * shows the grid: the host's to keep, else the board's own (both on). A change goes to `onSnap`, `onGrid`.
+   */
+  snap?: boolean
+  onSnap?(on: boolean): void
+  grid?: boolean
+  onGrid?(on: boolean): void
   /** An item's right-click menu, its items there only when the host does them: text put on the clipboard, said in `said`. */
   onCopy?(text: string, said: string): void
   /** A frame's picture on the clipboard, or saved to a file. */
@@ -127,6 +136,10 @@ const inField = (e: React.SyntheticEvent) => Boolean((e.target as HTMLElement).c
 
 /** A Mac's ⌃-click is a right-click: the context menu's, not a press on the board. */
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent)
+/** Held while dragging or resizing, it goes where it's put, unsnapped: the command key (⌘, Ctrl off macOS). */
+const FREE_KEY = MAC ? 'Meta' : 'Control'
+const FREE_LABEL = MAC ? '⌘' : 'Ctrl'
+const freeHeld = (e: { metaKey: boolean; ctrlKey: boolean }) => MAC ? e.metaKey : e.ctrlKey
 
 /** An item of the right-click menu. */
 type Entry = { label: string; hint?: string; run(): void }
@@ -142,9 +155,12 @@ type Gesture =
   /** Two fingers: the view zoomed by how far apart they are and moved with the point between them (in the board's box). */
   | { kind: 'pinch'; mx: number; my: number; dist: number }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
-  /** Items moved, once the press has gone past its slop; `before` is the selection the press changed, back if it's cancelled. */
-  | { kind: 'move'; sx: number; sy: number; dx: number; dy: number; keys: string[]; moved: boolean; tap: string; slop: number; touch: boolean; before: Set<string> }
-  | { kind: 'resize'; key: string; sx: number; start: Rect; w: number }
+  /**
+   * Items moved, once the press has gone past its slop; `before` is the selection the press changed, back if it's
+   * cancelled. `dx`, `dy` as snapped, with the `guides` of what it's lined up with; `cx`, `cy`: where the pointer was last.
+   */
+  | { kind: 'move'; sx: number; sy: number; cx: number; cy: number; dx: number; dy: number; guides: Guide[]; keys: string[]; moved: boolean; tap: string; slop: number; touch: boolean; before: Set<string> }
+  | { kind: 'resize'; key: string; sx: number; cx: number; start: Rect; w: number; guides: Guide[] }
   | { kind: 'ellipse'; x0: number; y0: number; x1: number; y1: number }
   | { kind: 'pen'; points: [number, number][] }
   /** A finger with the comment tool: a pin where it's lifted, unless it moved (then it pans). */
@@ -321,6 +337,12 @@ export function Board(props: BoardProps) {
   }, [a, size, roomy])
 
   const [tool, setTool] = useState<Tool>('select')
+  const [ownSnap, setOwnSnap] = useState(true)
+  const [ownGrid, setOwnGrid] = useState(true)
+  const snap = props.snap ?? ownSnap
+  const grid = props.grid ?? ownGrid
+  const setSnap = (on: boolean) => { setOwnSnap(on); props.onSnap?.(on) }
+  const setGrid = (on: boolean) => { setOwnGrid(on); props.onGrid?.(on) }
   const [space, setSpace] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [markSel, setMarkSel] = useState<string | undefined>()
@@ -455,7 +477,7 @@ export function Board(props: BoardProps) {
     const handle = target.closest<HTMLElement>('[data-sc-resize]')?.dataset.scResize
     if (handle) {
       const item = a.byKey.get(handle)
-      if (item) setGesture({ kind: 'resize', key: handle, sx: e.clientX, start: item.rect, w: item.rect.w })
+      if (item) setGesture({ kind: 'resize', key: handle, sx: e.clientX, cx: e.clientX, start: item.rect, w: item.rect.w, guides: [] })
       return
     }
     if (tool === 'comment') {
@@ -496,7 +518,7 @@ export function Board(props: BoardProps) {
       next = new Set([key])
       setSelected(next)
     }
-    setGesture({ kind: 'move', sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, keys: [...next], moved: false, tap: key, slop: touch ? SLOP.touch : SLOP.mouse, touch, before: selected })
+    setGesture({ kind: 'move', sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, dx: 0, dy: 0, guides: [], keys: [...next], moved: false, tap: key, slop: touch ? SLOP.touch : SLOP.mouse, touch, before: selected })
   }
 
   function move(e: React.PointerEvent<HTMLDivElement>) {
@@ -525,12 +547,7 @@ export function Board(props: BoardProps) {
       setGesture({ ...g, lx: e.clientX, ly: e.clientY, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > SLOP.touch })
       return
     }
-    if (g.kind === 'move') {
-      const dx = (e.clientX - g.sx) / view.z, dy = (e.clientY - g.sy) / view.z
-      setGesture({ ...g, dx, dy, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > g.slop })
-      return
-    }
-    if (g.kind === 'resize') { setGesture({ ...g, w: Math.max(60, g.start.w + (e.clientX - g.sx) / view.z) }); return }
+    if (g.kind === 'move' || g.kind === 'resize') { setGesture(shaped(g, e.clientX, e.clientY, freeHeld(e))); return }
     const [wx, wy] = toWorld(e.clientX, e.clientY)
     if (g.kind === 'marquee') {
       const next = { ...g, x1: wx, y1: wy }
@@ -544,6 +561,39 @@ export function Board(props: BoardProps) {
     if (g.kind === 'ellipse') { setGesture({ ...g, x1: wx, y1: wy }); return }
     const last = g.points.at(-1)!
     if (Math.hypot(wx - last[0], wy - last[1]) * view.z > 2) setGesture({ ...g, points: [...g.points, [wx, wy]] })
+  }
+
+  /**
+   * A move or a resize with the pointer at `cx`, `cy`: snapped, unless `free` (the command key held), to the grid and
+   * lined up with what's near it in view.
+   */
+  function shaped<G extends Extract<Gesture, { kind: 'move' | 'resize' }>>(g: G, cx: number, cy: number, free: boolean): G {
+    const near = (skip: (key: string) => boolean) => {
+      const seen = { x: -view.x / view.z, y: -view.y / view.z, w: size.w / view.z, h: size.h / view.z }
+      // (Not laid out yet, what's in view isn't known: all of it.)
+      return a.items.filter((i) => !skip(i.key) && (!size.w || intersects(i.rect, seen))).map((i) => i.rect)
+    }
+    const on = snap && !free
+    if (g.kind === 'resize') {
+      const w = Math.max(60, g.start.w + (cx - g.sx) / view.z)
+      const item = a.byKey.get(g.key)
+      const ratio = item?.kind === 'frame' ? item.frame.viewport.height / Math.max(item.frame.viewport.width, 1) : undefined
+      const s = on ? snapResize(g.start, w, near((k) => k === g.key), { z: view.z, grid: GRID, ratio, least: 60 }) : { w, guides: [] }
+      return { ...g, cx, w: s.w, guides: s.guides }
+    }
+    const moved = g.moved || Math.hypot(cx - g.sx, cy - g.sy) > g.slop
+    let dx = (cx - g.sx) / view.z, dy = (cy - g.sy) / view.z
+    let guides: Guide[] = []
+    const rects = g.keys.flatMap((k) => a.byKey.get(k)?.rect ?? [])
+    if (on && moved && rects.length) {
+      const b = boundsOf(rects)
+      const keys = new Set(g.keys)
+      const s = snapMove({ ...b, x: b.x + dx, y: b.y + dy }, near((k) => keys.has(k)), { z: view.z, grid: GRID })
+      dx += s.dx
+      dy += s.dy
+      guides = s.guides
+    }
+    return { ...g, cx, cy, dx, dy, guides, moved }
   }
 
   /** A pointer gone without being lifted (the browser took it, or its capture was lost): what it was doing is dropped. */
@@ -652,8 +702,17 @@ export function Board(props: BoardProps) {
   const frameById = new Map(frames.map((f) => [f.id, f.frame]))
   const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
 
+  /** The command key pressed or let go mid-drag: what's dragged snaps again, or goes free, where the pointer is. */
+  function freeKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    const g = live.current
+    if (e.key !== FREE_KEY || (g?.kind !== 'move' && g?.kind !== 'resize')) return false
+    setGesture(shaped(g, g.cx, g.kind === 'move' ? g.cy : 0, e.type === 'keydown'))
+    return true
+  }
+
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
     if (!ours(e) || inField(e)) return
+    if (freeKey(e)) return
     if (e.key === ' ') { setSpace(true); e.preventDefault(); return }
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key === 'a') { setSelected(new Set(a.items.map((i) => i.key))); e.preventDefault(); return }
@@ -661,6 +720,8 @@ export function Board(props: BoardProps) {
     const tools: Record<string, Tool> = { v: 'select', h: 'hand', c: 'comment', o: 'ellipse', p: 'pen' }
     const t = tools[e.key.toLowerCase()]
     if (t && !e.shiftKey) { setTool(t); e.preventDefault(); return }
+    if (e.key.toLowerCase() === 's' && !e.shiftKey) { setSnap(!snap); e.preventDefault(); return }
+    if (e.key.toLowerCase() === 'g' && !e.shiftKey) { setGrid(!grid); e.preventDefault(); return }
     if (e.key === 'Escape' && reading) { setReading(undefined); return }
     if (e.key === 'Escape') { setTool('select'); setSelected(new Set()); setMarkSel(undefined); setPinDraft(undefined); return }
     if (e.key === '!' || (e.shiftKey && e.key === '1')) { fit(); e.preventDefault(); return }
@@ -856,7 +917,9 @@ export function Board(props: BoardProps) {
         if (key?.startsWith('p:') && !(e.target as HTMLElement).closest('[data-sc-stop]')) promptField(key.slice(2))?.focus()
       }}
       onBlur={(e) => { if (!e.relatedTarget && e.target !== box.current) homeIfDropped() }}
-      onKeyDown={key} onKeyUp={(e) => { if (e.key === ' ') setSpace(false) }}>
+      onKeyDown={key} onKeyUp={(e) => { if (freeKey(e)) return; if (e.key === ' ') setSpace(false) }}>
+
+      {grid && <Dots view={view} />}
 
       <ContextMenu.Root onOpenChange={opening}>
         <ContextMenu.Trigger>
@@ -948,6 +1011,11 @@ export function Board(props: BoardProps) {
           const [x, y] = toScreen(b.x, b.y)
           return <div className="sc-group" style={{ left: x - 6, top: y - 6, width: b.w * view.z + 12, height: b.h * view.z + 12 }} />
         })()}
+        {(gesture?.kind === 'move' && gesture.moved || gesture?.kind === 'resize') && gesture.guides.map((g, i) => {
+          const [x, y] = toScreen(g.axis === 'x' ? g.at : g.from, g.axis === 'x' ? g.from : g.at)
+          const long = (g.to - g.from) * view.z
+          return <div key={i} className={`sc-guide is-${g.axis}`} style={g.axis === 'x' ? { left: x, top: y, height: long } : { left: x, top: y, width: long }} />
+        })}
         {gesture?.kind === 'marquee' && (() => {
           const r = norm(gesture)
           const [x, y] = toScreen(r.x, r.y)
@@ -1015,6 +1083,11 @@ export function Board(props: BoardProps) {
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>−</button>
         <button type="button" className="sc__pct" title={`Fit (${keyLabel('shift+1')})`} onClick={fit}>{Math.round(view.z * 100)}%</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
+        <span className="sc__sep" aria-hidden />
+        <button type="button" className={`sc__toggle${snap ? ' is-on' : ''}`} aria-pressed={snap} aria-label="Snap" title={`Snap (S); hold ${FREE_LABEL} to drag freely`}
+          {...shortcutAttributes('S')} onClick={() => setSnap(!snap)}>{SNAP_ICON}</button>
+        <button type="button" className={`sc__toggle${grid ? ' is-on' : ''}`} aria-pressed={grid} aria-label="Show grid" title="Show grid (G)"
+          {...shortcutAttributes('G')} onClick={() => setGrid(!grid)}>{GRID_ICON}</button>
       </div>
 
       {(props.onPrompt || props.onAsk) && (
@@ -1048,6 +1121,18 @@ export function Board(props: BoardProps) {
       )}
     </div>
   )
+}
+
+/**
+ * The dot grid under the world, on the screen: Snap's grid at this zoom, and five times it; the finer fades out as its
+ * dots crowd (snap.ts, gridLevels). A dot sits on each of the grid's crossings.
+ */
+function Dots({ view }: { view: View }) {
+  const { fine, coarse, fade } = gridLevels(view.z)
+  const layer = (step: number, opacity: number, as: string) => opacity > 0 && (
+    <div className={`sc__dots is-${as}`} style={{ opacity, backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.x - step / 2}px ${view.y - step / 2}px` }} />
+  )
+  return <div className="sc__grid" aria-hidden>{layer(fine, fade, 'fine')}{layer(coarse, 1, 'coarse')}</div>
 }
 
 const norm = (g: { x0: number; y0: number; x1: number; y1: number }): Rect =>
@@ -1595,6 +1680,9 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
   { id: 'pen', label: 'Pen', key: 'P', icon: svg(<path d="M3 13c2-1 2.5-4 4.5-6s4-2.5 5.5-4M3 13l1-3" />) },
 ]
 
-export const helpText = `V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ${keyLabel('shift+1')} fit · ${keyLabel('shift+2')} zoom to selection · ${keyLabel('enter')} or double-click to focus · / prompt · ${keyLabel('backspace')} removes · drop or paste images to add them`
+export const helpText = `V select · H hand (or hold space) · C pin a note · O circle · P pen · S snap (hold ${FREE_LABEL} to drag freely) · G show grid · drag the background to select · ${keyLabel('shift+1')} fit · ${keyLabel('shift+2')} zoom to selection · ${keyLabel('enter')} or double-click to focus · / prompt · ${keyLabel('backspace')} removes · drop or paste images to add them`
+
+const SNAP_ICON = svg(<path d="M4 2.5v5a4 4 0 008 0v-5M4 5h2.5M9.5 5H12M6.5 2.5v5a1.5 1.5 0 003 0v-5" />)
+const GRID_ICON = svg(<>{[4, 8, 12].flatMap((x) => [4, 8, 12].map((y) => <circle key={`${x}.${y}`} cx={x} cy={y} r=".9" fill="currentColor" stroke="none" />))}</>)
 
 export type { Arranged }

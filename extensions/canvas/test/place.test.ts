@@ -36,7 +36,8 @@ function mount(on = canvas) {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   props = {
-    canvas: on, view: START, srcOf: () => undefined,
+    // Where the pointer puts them, unsnapped (snap.test has snapping).
+    canvas: on, view: START, srcOf: () => undefined, snap: false,
     onPlace: (want) => new Promise<boolean>((settle) => { asked.push({ want, settle }) }),
     onMark: () => undefined, onEditMark() {}, onUnmark() {},
     markdown: (text) => createElement('div', null, text),
@@ -173,4 +174,47 @@ it('moves only what was dragged: the rest of its row, the rows below and their h
   await settle(1, true)
   expect(at('c:r1-1').slice(0, 2)).toEqual([cx - 3000, cy])
   expect(others(['f:r1b', 'c:r1-1'])).toEqual(before)
+})
+
+it('snaps what is dragged in line with what is near, guides drawn, else to the grid; the command key held, where it is put', () => {
+  mount()
+  act(() => root!.render(createElement(Board, { ...props, snap: true })))
+  const guides = () => document.querySelectorAll('.sc-guide').length
+  // r1a's right edge 4px (on the screen) short of r1b's left, its top 3px under r1b's: lined up with both.
+  fire(item('f:r1a'), 'pointerdown', 50, 50)
+  fire(board(), 'pointermove', 146, 53)
+  expect(at('f:r1a')).toEqual([1000, 0, 1000])
+  expect(guides()).toBeGreaterThan(0)
+  // The command key held: where the pointer has it, no guides.
+  fire(board(), 'pointermove', 146, 53, { metaKey: true, ctrlKey: true })
+  expect(at('f:r1a')).toEqual([960, 30, 1000])
+  expect(guides()).toBe(0)
+  // Let go of it with the pointer still: lined up again.
+  for (const key of ['Meta', 'Control']) act(() => { board().dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true })) })
+  expect(at('f:r1a')).toEqual([1000, 0, 1000])
+  fire(board(), 'pointerup', 146, 53)
+  expect(asked.at(-1)!.want.get('f:r1a')).toEqual({ x: 1000, y: 0, w: 1000 })
+  expect(guides()).toBe(0)
+
+  // Nothing near: its top left on the grid.
+  drag(item('f:r1a'), [150, 50], [161, 63])
+  expect(asked.at(-1)!.want.get('f:r1a')).toEqual({ x: 1120, y: 120, w: 1000 })
+})
+
+it('switches Snap and Show grid by their buttons and keys, telling the host', () => {
+  const told: string[] = []
+  mount()
+  act(() => root!.render(createElement(Board, { ...props, snap: undefined, onSnap: (on) => told.push(`snap ${on}`), onGrid: (on) => told.push(`grid ${on}`) })))
+  const button = (label: string) => document.querySelector<HTMLButtonElement>(`.sc__zoom [aria-label="${label}"]`)!
+  // Both on to begin with: the dots drawn.
+  expect([button('Snap').getAttribute('aria-pressed'), button('Show grid').getAttribute('aria-pressed')]).toEqual(['true', 'true'])
+  expect(document.querySelector('.sc__grid .sc__dots')).not.toBeNull()
+  act(() => { board().dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true })) })
+  expect(document.querySelector('.sc__grid')).toBeNull()
+  act(() => button('Snap').click())
+  expect(button('Snap').getAttribute('aria-pressed')).toBe('false')
+  act(() => { board().dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true })) })
+  act(() => button('Show grid').click())
+  expect(told).toEqual(['grid false', 'snap false', 'snap true', 'grid true'])
+  expect(document.querySelector('.sc__grid')).not.toBeNull()
 })

@@ -156,6 +156,9 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   // Open: the frames selected as Send was pressed.
   const [sending, setSending] = useState<string[] | null>(null)
   const [mode, setMode] = useLocalState<GenerateMode>('canvas.generate-mode', 'pages')
+  // Snap and Show grid are the window's, for every canvas: how the user likes to work, not something of a canvas's.
+  const [snap, setSnap] = useLocalState('canvas.snap', true)
+  const [grid, setGrid] = useLocalState('canvas.grid', true)
   // Asked again as Images is picked: a key set in Settings since shows at once.
   const images = useMethod<{ ready: boolean; why?: string }>(machine.id, 'canvas.images', {}, { refresh: mode })
   if (images.error) console.error('canvas: whether images can be made:', images.error)
@@ -184,6 +187,10 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
           .then((done) => { if (done !== undefined) setToast(`Asked ${thread.title || 'the thread'} for ${ask.n} variant${ask.n === 1 ? '' : 's'}`) })}
         mode={mode}
         onMode={setMode}
+        snap={snap}
+        onSnap={setSnap}
+        grid={grid}
+        onGrid={setGrid}
         imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key or a ChatGPT plan.' : undefined}
         onSend={setSending}
         sendPanel={sending ? (

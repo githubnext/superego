@@ -36,11 +36,13 @@ const MODIFIERS = new Set(['Meta', 'Control', 'Alt', 'Shift', 'AltGraph', 'OS'])
 /**
  * Holding `key` alone for `delay` ms: `onChange(true)` then, `onChange(false)` once it's let go or something else
  * happens. Before then, any other key (another modifier too: a chord on its way) or `interrupt` cancels it. Once
- * shown, a modifier added (⇧ on the way to ⌘⇧P) keeps it; any other key hides it, as its shortcut runs.
+ * shown, a modifier added (⇧ on the way to ⌘⇧P) keeps it; any other key hides it, as its shortcut runs. Held while a
+ * pointer's pressed (`pressing`), it's part of a drag (⌘ to drag a thing on the canvas freely): it starts nothing.
  */
 export function holdWatcher({ key, delay = HOLD_MS, onChange }: { key: string; delay?: number; onChange(held: boolean): void }) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let on = false
+  let pressed = false
   const stop = () => {
     clearTimeout(timer)
     timer = undefined
@@ -52,13 +54,15 @@ export function holdWatcher({ key, delay = HOLD_MS, onChange }: { key: string; d
         if (on && MODIFIERS.has(event.key)) return
         return stop()
       }
-      if (event.repeat || timer || on) return
+      if (event.repeat || timer || on || pressed) return
       if (event.altKey || event.shiftKey || (key === 'Meta' ? event.ctrlKey : event.metaKey)) return
       timer = setTimeout(() => { timer = undefined; on = true; onChange(true) }, delay)
     },
     keyup(event: Pick<KeyboardEvent, 'key'>) { if (event.key === key) stop() },
     /** A click, the window losing the keyboard or going out of sight. */
     interrupt: stop,
+    /** A pointer pressed (the start of a click, or of a drag), or none any more. */
+    pressing(down: boolean) { pressed = down },
   }
 }
 
@@ -141,18 +145,25 @@ export function HotkeyHints() {
       if (event.key === 'Escape' && kept) toggleHotkeyHints(false)
     }
     const away = () => { if (document.visibilityState === 'hidden') watcher.interrupt() }
+    const press = () => { watcher.interrupt(); watcher.pressing(true) }
+    const release = (event: PointerEvent) => watcher.pressing(event.type !== 'pointercancel' && event.buttons !== 0)
+    const lose = () => { watcher.interrupt(); watcher.pressing(false) }
     const options = { capture: true } as const
     window.addEventListener('keydown', down, options)
     window.addEventListener('keyup', watcher.keyup, options)
-    window.addEventListener('pointerdown', watcher.interrupt, options)
-    window.addEventListener('blur', watcher.interrupt)
+    window.addEventListener('pointerdown', press, options)
+    window.addEventListener('pointerup', release, options)
+    window.addEventListener('pointercancel', release, options)
+    window.addEventListener('blur', lose)
     document.addEventListener('visibilitychange', away)
     return () => {
       watcher.interrupt()
       window.removeEventListener('keydown', down, options)
       window.removeEventListener('keyup', watcher.keyup, options)
-      window.removeEventListener('pointerdown', watcher.interrupt, options)
-      window.removeEventListener('blur', watcher.interrupt)
+      window.removeEventListener('pointerdown', press, options)
+      window.removeEventListener('pointerup', release, options)
+      window.removeEventListener('pointercancel', release, options)
+      window.removeEventListener('blur', lose)
       document.removeEventListener('visibilitychange', away)
     }
   }, [])
