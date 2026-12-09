@@ -232,7 +232,7 @@ function build(commit: string, packageArgs: string[], made: (dist: string) => st
 
 if (process.platform === 'linux') {
   // The Linux packages, for this machine's architecture, added to the release the Mac made.
-  run('git', ['fetch', '--quiet', 'origin', 'main', '--tags'])
+  run('git', ['fetch', '--quiet', '--force', 'origin', 'main', '--tags'])
   const tagged = succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])
   if (publish && !tagged) fail(`${tag} isn't tagged: release it on a Mac first (pnpm release ${version}), then here to add the Linux packages.`)
   if (publish) {
@@ -286,7 +286,7 @@ if (process.platform === 'linux') {
 
 // macOS: the release itself.
 // Everything that could stop it, before the minutes of installing, building and notarizing.
-run('git', ['fetch', '--quiet', 'origin', 'main', '--tags'])
+run('git', ['fetch', '--quiet', '--force', 'origin', 'main', '--tags'])
 if (succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])) fail(`${tag} is already tagged.`)
 if (!succeeds('git', ['merge-base', '--is-ancestor', 'origin/main', 'main'])) fail('origin/main has commits main doesn\'t: bring them into main first.')
 checkOrigin()
