@@ -4,8 +4,15 @@
 /* What holds the app (index.tsx): what steps back behind a phone's sheet. */
 .app__indent { height: 100%; }
 .app { position: relative; display: flex; flex-direction: column; height: 100%; background: var(--behind); overflow: hidden; --behind: var(--superego-bg); }
+/* What drags the window: the boxes set drag here, less those set no-drag, nothing else. Blink passes app-region down to
+   every descendant, and the window takes each one's whole box, clipped by nothing: a long thread's messages scrolled up
+   out of sight, under a no-drag column, would cut the title bar over them out of what drags. So nothing inherits it:
+   a box drags or doesn't by what's set on it (or what it sits in, whose box is around it). `initial`, as `none` reads
+   as no-drag. */
+:where(*) { -webkit-app-region: initial; }
 .app__drag { height: 38px; -webkit-app-region: drag; flex: none; }
-.app__drag :is(button, a, input, select, textarea, summary, [role="button"], [contenteditable]) { -webkit-app-region: no-drag; }
+/* On the bar, what's pressed doesn't drag (the title too: double-clicked, it's renamed). */
+.app__drag :is(button, a, input, select, textarea, summary, [role="button"], [contenteditable], .thread__title) { -webkit-app-region: no-drag; }
 .app__body { flex: 1; display: flex; min-height: 0; }
 /* The window's buttons (macOS's traffic lights, see trafficLightPosition): the room the title bar keeps for them at its
    start. None in a browser, nor full screen. Where the system draws them over the bar's end instead (Linux, Windows:
@@ -1440,9 +1447,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* No scrollbar of its own: the strip's map over it shows where you are. */
 .panes { display: flex; flex: 1; min-height: 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .panes::-webkit-scrollbar { display: none; }
-/* The row's own ground, past the last column, moves the window; the columns and their handles don't. */
-.panes { -webkit-app-region: drag; }
-.panes > * { -webkit-app-region: no-drag; }
+/* The row's own ground, past the last column, moves the window; the columns and their handles don't. Not on a phone's
+   layout: the columns run up under its bar there, and would take it from what drags. */
+.app:not(.is-narrow) .panes { -webkit-app-region: drag; }
+.app:not(.is-narrow) .panes > * { -webkit-app-region: no-drag; }
 
 /* Wide, the columns are sheets inset on the window's ground: room around the row (its foot
    and start the side's inset; its top just the focus ring's, --sheet-top, under the title bar), and after each column (GAP in
