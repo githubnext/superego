@@ -2,12 +2,12 @@
 // sharper (zoomed in) or smaller (zoomed out) one is decoded, then the others let go of; away from the view, only a
 // small one kept; a picture no bigger than asked for read once; what's no longer wanted by its turn not read at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { KEEP_AWAY, Pictures, type Loaded } from '../src/pictures.ts'
+import { KEEP_AWAY, Pictures, READ_TIMEOUT, type Loaded } from '../src/pictures.ts'
 import { WHOLE } from '../src/sizes.ts'
 
 type Ask = { frame: string; size: number; answer(loaded?: Partial<Loaded>): void; fail(message: string): void }
 
-function setup({ atOnce = 4, edges = {} as Record<string, number> } = {}) {
+function setup({ atOnce = 4, edges = {} as Record<string, number>, timeout = undefined as number | undefined } = {}) {
   const asks: Ask[] = []
   const live = new Set<string>()
   let made = 0
@@ -16,6 +16,7 @@ function setup({ atOnce = 4, edges = {} as Record<string, number> } = {}) {
   let holdDecode = false
   const pictures = new Pictures({
     atOnce,
+    ...(timeout ? { timeout } : {}),
     load: (frame, size) => new Promise<Loaded>((resolve, reject) => {
       asks.push({
         frame, size, fail: (m) => reject(new Error(m)),
@@ -165,5 +166,44 @@ describe('the pane’s pictures', () => {
     expect(p.asked()).toEqual(['a@256'])
     await p.answer('a', 256)
     expect(p.src('a')).toMatch(/^blob:/)
+  })
+
+  it('fails a read that never comes, freeing its place for the rest, and reads it again on retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
+    try {
+      const p = setup({ atOnce: 1 })
+      p.want({ a: 256, b: 256 })
+      expect(p.asked()).toEqual(['b@256'])
+      // b never answers: held its one place, a would never be read.
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT + 10)
+      expect(p.pictures.failed('b.png')).toBe('reading it took over 15s')
+      expect(p.asked()).toEqual(['b@256', 'a@256'])
+      await p.answer('a', 256)
+      expect(p.src('a')).toMatch(/^blob:/)
+      // Its answer coming after all: nothing made of it.
+      const live = p.live.size
+      await p.answer('b', 256)
+      expect(p.src('b')).toBeUndefined()
+      expect(p.live.size).toBe(live)
+      p.pictures.retry()
+      expect(p.asked()).toEqual(['b@256'])
+      await p.answer('b', 256)
+      expect(p.src('b')).toMatch(/^blob:/)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('fails one that never decodes, letting go of what it read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
+    try {
+      const p = setup({ atOnce: 1, timeout: 1000 })
+      p.want({ a: 256, b: 256 })
+      p.holdDecode(true)
+      await p.answer('b', 256)
+      expect(p.live.size).toBe(1)
+      await vi.advanceTimersByTimeAsync(1010)
+      expect(p.pictures.failed('b.png')).toBe('decoding it took over 1s')
+      expect(p.live.size).toBe(0)
+      expect(p.asked()).toEqual(['a@256'])
+    } finally { vi.useRealTimers() }
   })
 })

@@ -3,7 +3,8 @@
 // big as wanted (or the whole of it) and not more than twice it. A sharper one is read as it's zoomed in on and a smaller
 // one as it's zoomed out from, the one shown kept until the next is decoded, so nothing goes blank or blurs on the way;
 // then the others are let go of. Away from the view, a picture keeps at most a small one, to show as it comes back.
-// A few are read at once, the latest wanted first; one no longer wanted by its turn isn't read.
+// A few are read at once, the latest wanted first; one no longer wanted by its turn isn't read. One whose reading or
+// decoding doesn't come in time fails, saying which, so it can't hold its place in the few for good and stop the rest.
 import { WHOLE } from './sizes.ts'
 
 /** A picture as read: its bytes, how many pixels along its longest edge, and whether it's the whole of it. */
@@ -18,6 +19,8 @@ export type PicturesOptions = {
   changed(): void
   /** How many are read at once. */
   atOnce?: number
+  /** How long reading a picture, and then decoding it, may each take (ms) before it fails. */
+  timeout?: number
   url?: { create(blob: Blob): string; revoke(url: string): void }
 }
 
@@ -25,6 +28,8 @@ export type PicturesOptions = {
 export const KEEP_AWAY = 512
 /** How long a picture let go of stays readable, for an image still drawing it to move to the next. */
 const REVOKE_AFTER = 1000
+/** How long a picture's reading, or its decoding, may take before it fails (ms). */
+export const READ_TIMEOUT = 15_000
 
 type Held = { size: number; edge: number; url: string }
 type Picture = {
@@ -152,9 +157,10 @@ export class Pictures {
   async #read(name: string, picture: Picture, size: number) {
     let url: string | undefined
     try {
-      const loaded = await this.#options.load(picture.frame, size)
+      const timeout = this.#options.timeout ?? READ_TIMEOUT
+      const loaded = await within(this.#options.load(picture.frame, size), timeout, 'reading it')
       url = this.#url.create(loaded.blob)
-      const drawn = await this.#options.decode(url)
+      const drawn = await within(this.#options.decode(url), timeout, 'decoding it')
       const edge = loaded.edge || (drawn ? Math.max(drawn.width, drawn.height) : 0) || (loaded.whole ? WHOLE : size)
       if (this.#closed || this.#pictures.get(name) !== picture) { this.#url.revoke(url); return }
       picture.asked.delete(size)
@@ -176,4 +182,13 @@ export class Pictures {
 /** Whether `held` serves a picture wanted at `want`: big enough (or what was asked for that), and not too big. */
 function serves(held: Held, want: number, edge = WHOLE): boolean {
   return held.size === want || (held.edge >= Math.min(want, edge) && held.edge <= 2 * want)
+}
+
+/** `work`, or a failure saying `what` took too long once `ms` have passed. */
+function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took over ${Math.round(ms / 1000)}s`)), ms)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }

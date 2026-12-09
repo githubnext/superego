@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix Canvas images staying blank for good when a few didn't load: one that doesn't come in 15 seconds now says so on its frame, and the rest still load.
 - Fix the title bar's empty room not dragging the window above a long thread scrolled down, and a phone-width window's bar not dragging it at all; double-clicking the thread's title renames it rather than zooming the window.
 - Fix the phone's top bar blurred out at the top of the screen on iOS 26: its title and buttons stay sharp.
 - Fix a second daemon on the same data folder (the app's and an installed service's, say) corrupting the running one's threads: it now leaves at once, naming the daemon already there.
