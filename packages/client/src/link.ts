@@ -73,7 +73,7 @@ export class Link {
   }
 
   /** Call the daemon. Inline attachments go ahead as uploads on their own channels. */
-  call(method: string, params: unknown): Promise<unknown> {
+  async call(method: string, params: unknown): Promise<unknown> {
     if (!this.#transport || this.state !== 'connected') throw new RpcError('disconnected', `${this.label} is not connected`)
     const peer = this.#transport.peer
     if (carriesFiles(method, params)) return uploadAttachments(peer, method, params).then((sent) => peer.call(method, sent))
@@ -81,7 +81,7 @@ export class Link {
   }
 
   /** Open a channel of `kind` on the daemon (a terminal's, say): it ends with this connection, and isn't opened again. */
-  channel(kind: string, params: unknown): Promise<Channel> {
+  async channel(kind: string, params: unknown): Promise<Channel> {
     if (!this.#transport || this.state !== 'connected') throw new RpcError('disconnected', `${this.label} is not connected`)
     return Channels.of(this.#transport.peer).open(kind, params)
   }
