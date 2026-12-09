@@ -354,19 +354,35 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
         ...reportedOf(s),
       })
+      /** Work for a lead under one of its locks (`locks`), one at a time, in the order asked. */
+      function locked<T>(locks: Map<string, Promise<unknown>>, leadId: string, work: () => Promise<T>): Promise<T> {
+        const run = (locks.get(leadId) ?? Promise.resolve()).then(work)
+        const held = run.catch(() => {}).finally(() => { if (locks.get(leadId) === held) locks.delete(leadId) })
+        locks.set(leadId, held)
+        return run
+      }
+      /**
+       * A lead's board as its state has it, changed one at a time: what reads the state and changes the board after (the
+       * tick, keep, a stall let be) does so in turn, so none sets the board from a state read before another's change.
+       */
+      const boardLocks = new Map<string, Promise<unknown>>()
+      const withBoard = <T>(leadId: string, work: () => Promise<T>) => locked(boardLocks, leadId, work)
+
       /**
        * Change a lead's state, and its board with it at once rather than on the next tick; `known`: what's just been
        * learnt of the plan's lanes, merged into the board's.
        */
-      async function keep(leadId: string, edit: (s: State) => State, known?: Record<string, Known>) {
-        await state.update(leadId, (s) => edit(s ?? {}))
-        const next = await state.get(leadId)
-        board.update(leadId, (b) => {
-          const { plan: _, ...rest } = b ?? EMPTY_BOARD
-          const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
-          return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
+      function keep(leadId: string, edit: (s: State) => State, known?: Record<string, Known>) {
+        return withBoard(leadId, async () => {
+          await state.update(leadId, (s) => edit(s ?? {}))
+          const next = await state.get(leadId)
+          board.update(leadId, (b) => {
+            const { plan: _, ...rest } = b ?? EMPTY_BOARD
+            const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
+            return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
+          })
+          return next
         })
-        return next
       }
 
       /**
@@ -439,12 +455,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * so the two never start a lane over the cap together.
        */
       const slotLocks = new Map<string, Promise<unknown>>()
-      function withSlots<T>(leadId: string, work: () => Promise<T>): Promise<T> {
-        const run = (slotLocks.get(leadId) ?? Promise.resolve()).then(work)
-        const held = run.catch(() => {}).finally(() => { if (slotLocks.get(leadId) === held) slotLocks.delete(leadId) })
-        slotLocks.set(leadId, held)
-        return run
-      }
+      const withSlots = <T>(leadId: string, work: () => Promise<T>) => locked(slotLocks, leadId, work)
       /** How many of a lead's lanes take a slot now. */
       const busyOf = async (leadId: string, at = Date.now()) =>
         (await superego.threads.list()).filter((t) => t.parent === leadId && running(t, at)).length
@@ -1119,27 +1130,27 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const own = ownCall && onBoard(ownCall)
 
         if (superego.signal.aborted) return
-        // Read again: a decision, plan or held note may have come since, and the board shouldn't lose it until the next tick.
-        const now = await state.get(leadThread.id)
-        // Stalls let be stay off the board; one lets go as its lane moves on, its time is up, or the lane is gone. A lane
-        // there whose machine wasn't read keeps its.
-        const quiet: Record<string, Quiet> = {}
-        for (const [key, q] of Object.entries(now?.quiet ?? {})) {
-          if (judged.has(key) ? !quieted(q, stalled[key]?.since ?? -1, at) : !now?.remote?.[key]) continue
-          quiet[key] = q
-          delete stalled[key]
-        }
-        if (JSON.stringify(quiet) !== JSON.stringify(now?.quiet ?? {})) {
-          await state.update(leadThread.id, (s) => {
-            // One let be meanwhile (the board's Ignore, lane_dismiss_stall) stays.
-            const meanwhile = Object.fromEntries(Object.entries(s?.quiet ?? {}).filter(([key, q]) => q !== now?.quiet?.[key]))
-            const next = { ...quiet, ...meanwhile }
-            const { quiet: _, ...rest } = s ?? {}
-            return Object.keys(next).length ? { ...rest, quiet: next } : rest
-          })
-        }
-        const known = await knownOf(leadThread, now?.plan, all, merged, problems)
-        board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(own?.intent ? { own } : {}), ...kept(now) })
+        // Read again, and the board set from it in turn: a decision, plan, held note or stall let be since isn't lost
+        // (nor a stall let be back) until the next tick.
+        await withBoard(leadThread.id, async () => {
+          const now = await state.get(leadThread.id)
+          // Stalls let be stay off the board; one lets go as its lane moves on, its time is up, or the lane is gone. A
+          // lane there whose machine wasn't read keeps its.
+          const quiet: Record<string, Quiet> = {}
+          for (const [key, q] of Object.entries(now?.quiet ?? {})) {
+            if (judged.has(key) ? !quieted(q, stalled[key]?.since ?? -1, at) : !now?.remote?.[key]) continue
+            quiet[key] = q
+            delete stalled[key]
+          }
+          if (JSON.stringify(quiet) !== JSON.stringify(now?.quiet ?? {})) {
+            await state.update(leadThread.id, (s) => {
+              const { quiet: _, ...rest } = s ?? {}
+              return Object.keys(quiet).length ? { ...rest, quiet } : rest
+            })
+          }
+          const known = await knownOf(leadThread, now?.plan, all, merged, problems)
+          board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(own?.intent ? { own } : {}), ...kept(now) })
+        })
       }
 
       // One tick at a time; a failed one is logged and the next tries again. A poke during a tick has one more run
@@ -1448,13 +1459,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * Let a lane's stall be (by its key), as the board has it now: off the board and out of what waits on the user until
        * the lane makes progress, or for `snooze` minutes. False when it isn't stalled.
        */
-      async function quietStall(leadId: string, key: string, snooze?: number) {
-        const stall = boards.get(leadId).stalled[key]
-        if (!stall) return false
-        const q: Quiet = { at: stall.since, ...(snooze ? { until: Date.now() + snooze * minuteMs } : {}) }
-        await state.update(leadId, (s) => ({ ...s, quiet: { ...s?.quiet, [key]: q } }))
-        board.update(leadId, (b) => ({ ...b, stalled: withoutKey(b.stalled, key) }))
-        return true
+      function quietStall(leadId: string, key: string, snooze?: number) {
+        return withBoard(leadId, async () => {
+          const stall = boards.get(leadId).stalled[key]
+          if (!stall) return false
+          const q: Quiet = { at: stall.since, ...(snooze ? { until: Date.now() + snooze * minuteMs } : {}) }
+          await state.update(leadId, (s) => ({ ...s, quiet: { ...s?.quiet, [key]: q } }))
+          board.update(leadId, (b) => ({ ...b, stalled: withoutKey(b.stalled, key) }))
+          return true
+        })
       }
       /** A lane of a lead's by its key, as the lead is told of it: a link to one here, named for one there. */
       async function laneName(leadId: string, key: string) {

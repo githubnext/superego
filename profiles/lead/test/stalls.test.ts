@@ -134,9 +134,13 @@ it('puts a stall off: flagged again when its time is up if the lane made no prog
 }, 30_000)
 
 it('lets the lead dismiss a stall it found fine', async () => {
+  const busy = t.hold('busy')
   const run = t.hold('run')
   await t.up({ tickMs: 100, stallMs: 300 }, [
+    // The lead in a call of its own while the lane stalls: what it's told meanwhile wakes it once its run is over.
+    callTool('bash', { command: busy.command }),
     callTool('bash', { command: run.command }),
+    silent(),
     // Woken by the stall: read it, found fine, dismissed.
     callTool('lane_read', { thread: '{{thread:Tests}}' }),
     callTool('lane_dismiss_stall', { thread: '{{thread:Tests}}' }),
@@ -146,8 +150,13 @@ it('lets the lead dismiss a stall it found fine', async () => {
   ])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await t.daemon!.call('thread.send', { thread: lead.id, text: 'Watch the lanes' })
+  await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead.id)).length === 1, 'the lead in its call')
   const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Tests', prompt: 'Run them' })
-  await watched.until((b) => Boolean(b.stalled[lane.id]), 'stalled')
+  // Stalled in its call as it runs: on a loaded machine the call may wait to start for longer than the stall, which
+  // stalls it from the message that made it first, and anew as it starts. The lead dismisses the one it's in now.
+  await watched.until((b) => Boolean(b.stalled[lane.id]) && b.stalled[lane.id]!.since === b.activity[lane.id]?.since, 'stalled in its call')
+  busy.release()
   await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_dismiss_stall').length === 2, 'dismissed')
   await t.daemon!.idle(lead.id)
   const calls = (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_dismiss_stall')
