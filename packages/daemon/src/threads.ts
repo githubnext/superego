@@ -22,6 +22,7 @@ import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
+import { replayAnswers } from './replay.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
 type Usage = { cost?: { total?: number } }
@@ -1007,7 +1008,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * Ask a model once, outside any turn (`superego.complete`; complete.ts): on the model `request.tier` picks, from the
    * thread's own (or this machine's default, for none). `signal`: its owner's, an extension's torn down cancelling it.
    * `scripted`: a replayed model may answer; else it's refused (`scripted`), as a side call would take the next answer
-   * its script has for the thread's turns.
+   * its script has for the thread's turns, unless its script has a side turn for it (replay.ts).
    */
   async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
     const tier = request.tier ?? 'quick'
@@ -1017,7 +1018,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Model.' })
     if (!picked) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
-    if (picked.ref.provider === 'replay' && !scripted) throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
+    if (picked.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
+      throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
+    }
     return runCompletion(agent.models, picked.ref, { ...request, tier }, signal)
   }
 

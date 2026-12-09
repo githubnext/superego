@@ -163,4 +163,15 @@ describe('superego.complete', () => {
     await expect(api.complete({ thread: thread.id, system: 'x', prompt: 'y' })).rejects.toMatchObject({ kind: 'scripted' })
     await expect(api.complete({ tier: 'thread', system: 'x', prompt: 'y' })).rejects.toMatchObject({ kind: 'scripted' })
   })
+
+  it("answers a side call from a replay's side turn for its prompt, and only that", async () => {
+    const turns = join(dir, 'turns.jsonl')
+    const line = (thread: string, text: string, side?: true) => JSON.stringify({ at: 0, provider: 'x', model: 'x', thread, ...(side ? { side } : {}), message: { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' } })
+    await writeFile(turns, [line('Request: a poster', 'Three directions', true), line('Request: a poster', 'A turn')].join('\n') + '\n')
+    const { api, thread } = await open(`replay:${turns}`)
+    expect(await api.complete({ thread: thread.id, system: 'x', prompt: 'Request: a poster\nCount: 3' })).toMatchObject({ text: 'Three directions' })
+    // Taken: none left for it.
+    await expect(api.complete({ thread: thread.id, system: 'x', prompt: 'Request: a poster\nCount: 3' })).rejects.toMatchObject({ kind: 'scripted' })
+    await expect(api.complete({ thread: thread.id, system: 'x', prompt: 'Something else' })).rejects.toMatchObject({ kind: 'scripted' })
+  })
 })

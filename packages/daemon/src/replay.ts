@@ -8,14 +8,16 @@
 // their own turns, in order, whichever asks first. A thread's id, unknown when the turns are written, is `{{thread:<its
 // title>}}` in a turn: the id the conversation so far gives it, in a link (`[<title>](thread:<id>)`) as thread_start's
 // result has one. A Browser pane's element, whose ref the page gives only as it's read, is `{{ref:<its line>}}` (`{{ref:
-// button "Continue"}}`): the ref of the last line the conversation's tool results read that starts so.
+// button "Continue"}}`): the ref of the last line the conversation's tool results read that starts so. A turn with `side`
+// (and a `thread`, here the text its prompt holds) answers a side call (`superego.complete`: a canvas's variants, say),
+// which a replayed model otherwise refuses (`replayAnswers`), and only that.
 import { appendFileSync, readFileSync } from 'node:fs'
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
 import { fauxAssistantMessage, fauxProvider, type FauxResponseStep } from '@earendil-works/pi-ai'
 import type { Provider } from '@earendil-works/pi-ai/models'
 import { wrapStreams } from './provider-streams.ts'
 
-type Recorded = { at: number; provider: string; model: string; message: AssistantMessage; thread?: string }
+type Recorded = { at: number; provider: string; model: string; message: AssistantMessage; thread?: string; side?: boolean }
 
 /** `provider`, appending each answer it finishes to `path`. Failed and aborted answers are left out. */
 export function withRecording<T extends Provider>(provider: T, path: string): T {
@@ -64,12 +66,18 @@ export function replayProvider(path: string, tokensPerSecond = 120) {
   const step: FauxResponseStep = (context) => {
     faux.appendResponses([step])
     const asked = firstAsked(context.messages)
-    const next = turns.findIndex((t) => t && (t.thread === undefined || asked.includes(t.thread)))
+    const side = turns.findIndex((t) => t?.side && t.thread !== undefined && asked.includes(t.thread))
+    const next = side >= 0 ? side : turns.findIndex((t) => t && !t.side && (t.thread === undefined || asked.includes(t.thread)))
     const turn = turns[next]?.message
     if (!turn) return fauxAssistantMessage(`Replay finished: all ${total} recorded turns${turns.some(Boolean) ? ' for this thread' : ''} were used.`)
     turns[next] = undefined
     return fauxAssistantMessage(withIds(turn.content, context.messages) as Parameters<typeof fauxAssistantMessage>[0], { stopReason: turn.stopReason, ...(turn.errorMessage ? { errorMessage: turn.errorMessage } : {}) })
   }
   faux.setResponses([step])
+  answering.set(faux.provider, (prompt) => turns.some((t) => t?.side && t.thread !== undefined && prompt.includes(t.thread)))
   return faux
 }
+
+const answering = new WeakMap<object, (prompt: string) => boolean>()
+/** Whether `provider`, a replay's, has a side turn (`side`) for a side call asking `prompt`. */
+export const replayAnswers = (provider: object | undefined, prompt: string) => Boolean(provider && answering.get(provider)?.(prompt))
