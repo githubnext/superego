@@ -2,19 +2,18 @@
 
 ## Unreleased
 
+## 0.15.0
+
 ### Core
 
-- Fix the shortcut hints staying up after ⌘⇥ to the app switcher and back: they go at the next move of the pointer or key pressed without ⌘.
-- Fix an extension installed on several machines drawing its header chip once per machine in every thread: each thread gets its own machine's, once.
+- Fix the shortcut hints staying up after ⌘⇥ to another app and back: they go at the next pointer move or key press.
+- Fix an extension installed on several machines showing its header button once per machine in every thread.
 
 ### Extensions
 
-- Canvas: lines stay put while you drag. Only the lines of what you drag, or of what it's dragged across, move, without jumping between routes; let go, and a line takes a much shorter way if one opened.
-- Canvas: lines that share a gutter run side by side instead of on top of each other, and several lines into one side of a frame or prompt arrive at points of their own instead of merging at its middle; a line that has to go around leaves from the corner it turns at.
-- Canvas: Snap and Show grid, beside the zoom (S and G). Things you drag or resize snap to the grid and in line with what's near them, with guides; hold ⌘ (Ctrl off macOS) to drag freely. The board shows a dot grid.
-- Canvas: lines' corners are rounded evenly, with no kinks, and zooming no longer moves where lines end: a line into a frame runs under its label.
-- Canvas: the dot grid is quieter, and no longer shows doubled dots that part and meet as you pan.
-- Fix panning the Canvas with a trackpad or wheel stopping when a prompt's text box passed under the pointer: a scroll keeps panning to its end, and scrolls a text box only when it starts in one you're editing.
+- **Canvas lines that behave.** Lines stay put while you drag: only the lines of what you move change, without jumping between routes. Lines that share a gap run side by side instead of on top of each other, several lines into one side arrive at points of their own, corners are rounded evenly, and zooming no longer moves where lines end.
+- **Canvas Snap and Show grid** (S and G, beside the zoom). Things you drag or resize snap to the grid and in line with what's near them, with guides; hold ⌘ (Ctrl off macOS) to drag freely. The board shows a quiet dot grid.
+- Fix panning the Canvas stopping when a prompt's text box passed under the pointer.
 
 ## 0.14.0
 
