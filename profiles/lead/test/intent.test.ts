@@ -36,6 +36,7 @@ describe('a command line', () => {
     'make test',
     'bundle exec rspec',
     'bin/rails test',
+    'superego extension test office',
     'pnpm --filter @superego/app test',
     'pnpm -r test',
     'mise run test',

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { checkLabel, editOf, editsFiles, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
+import { checkLabel, editOf, editsFiles, failedFiles, isProse, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
 import { toKnow } from '../board.tsx'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { git, leadTest } from './harness.ts'
@@ -23,6 +23,9 @@ const ran = (name: string, args: Record<string, unknown>, { error = false, outpu
   ]
 }
 const bash = (command: string, options?: { error?: boolean; output?: string }) => ran('bash', { command }, options)
+/** Entries in the order given, stamped so: a helper's arguments are made before what it puts ahead of them. */
+const inOrder = (...lists: EntryLike[][]) =>
+  lists.flat().map((entry, i) => ({ ...entry, model: entry.model!.map((m) => ({ ...(m as object), timestamp: i + 1 })) }))
 
 it('names a check by its command, without what only wraps it', () => {
   expect(checkLabel('env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke')).toBe('pnpm smoke')
@@ -118,7 +121,8 @@ it('counts what changes files or the branch through bash as an edit, and a rebas
 
   // Checks, then a clean rebase: they stand, as AGENTS.md asks no checks again after one.
   expect(editOf('git rebase main')).toBe('catch-up')
-  expect(editOf('git rebase --continue')).toBe('edit')
+  expect(editOf('git rebase --continue')).toBe('resume')
+  expect(editOf('git rebase --skip')).toBe('edit')
   const clean = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main', { output: 'Successfully rebased and updated refs/heads/x.' })])
   expect(shortOf(clean)).toEqual([])
   // One that stopped on a conflict, resolved and gone on with: stale.
@@ -155,6 +159,136 @@ it('lets a narrow check run before the last edit stand down for one of its kind 
   // A failure since the last edit stands, whatever else of its kind passed.
   const failed = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test a.test.ts', { error: true, output: '1 failed' }), ...bash('pnpm test b.test.ts')])
   expect(shortOf(failed)).toEqual(['`pnpm test a.test.ts` failed the last time it ran'])
+})
+
+// What a project's guard, a test runner or the lane's tool says when a check never got going.
+const GUARDED = "failed to load config from /w/vitest.config.ts\n\n⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯\nError: Run the tests with `pnpm test [paths…]`, not vitest directly.\n    at file:///w/vitest.config.ts:12:9"
+const VITEST_FAILED = (files: string[], tally = files.length) => [
+  ...files.map((f) => ` FAIL  ${f} > does the thing`),
+  ` Test Files  ${tally} failed | 12 passed (${tally + 12})`, `      Tests  ${files.length} failed | 80 passed (${files.length + 80})`,
+].join('\n')
+
+it("doesn't count a check that never got going as failed: refused by a guard, not installed, not found, nothing to run, stopped", () => {
+  const passedAfter = (output: string, command = 'pnpm vitest run a.test.ts') => shortOf(proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash(command, { error: true, output }), ...bash('pnpm test a.test.ts'),
+  ]))
+  for (const output of [
+    GUARDED,
+    "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'vitest' imported from /w/vitest.config.ts\n  code: 'ERR_MODULE_NOT_FOUND'",
+    'sh: vitest: command not found\nCommand exited with code 127',
+    'No test files found, exiting with code 1',
+    'a.test.ts: refusing to run a check in the main checkout from an agent thread',
+    ' ERR_PNPM_NO_SCRIPT  Missing script: test:unit',
+    '<harness>\n[error] Command timed out after 120 seconds\n</harness>',
+    '<harness>\n[error] Tool bash was interrupted and may have partially run\n</harness>',
+  ]) expect(passedAfter(output), output).toEqual([])
+  // Piped, so its status is the pipe's: its output says it never started all the same.
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm vitest run a.test.ts | tail -5', { output: GUARDED }), ...bash('pnpm test a.test.ts')]))).toEqual([])
+  // Only that: no check at all.
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm vitest run a.test.ts', { error: true, output: GUARDED })])))
+    .toEqual(['it edited files and ran no checks'])
+  // One that ran and failed, saying something like it, failed.
+  expect(passedAfter('FAIL b.test.ts\nError: Cannot find module "./b.ts"\n Test Files  1 failed (1)', 'pnpm test b.test.ts'))
+    .toEqual(['`pnpm test b.test.ts` failed the last time it ran'])
+  // Smoke failing on a missing package is a broken build, not one that never started.
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm smoke', { error: true, output: "app smoke: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'x' imported from /w/out/main.js" })])))
+    .toEqual(['`pnpm smoke` failed the last time it ran'])
+})
+
+it('lets a failure stand down for a later pass of the same check or one over more', () => {
+  const short = (failed: string, passed: string, cwd = '') => shortOf(proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash(`${cwd}${failed}`, { error: true, output: '1 failed' }), ...bash(passed),
+  ]))
+  // More files, the folder they're in, the whole suite, the same files run another way round.
+  expect(short('pnpm test a.test.ts b.test.ts', 'pnpm test c.test.ts b.test.ts a.test.ts')).toEqual([])
+  expect(short('pnpm test packages/x/test/a.test.ts', 'pnpm test packages/x')).toEqual([])
+  expect(short('pnpm test packages/x/test/a.test.ts', 'pnpm test ./packages/x/')).toEqual([])
+  expect(short('pnpm test packages/x/test/a.test.ts', 'pnpm test')).toEqual([])
+  expect(short('pnpm test -t "adds it" a.test.ts', 'pnpm test a.test.ts')).toEqual([])
+  expect(short('pnpm exec vitest run a.test.ts', 'pnpm test a.test.ts')).toEqual([])
+  expect(short('pnpm vitest run test/a.test.ts', 'pnpm test packages/app/test/a.test.ts', 'cd packages/app && ')).toEqual([])
+  expect(short('for f in a; do pnpm test a.test.ts; done', 'pnpm test a.test.ts')).toEqual([])
+  // Smoke, a type check or a lint: the project's one, whichever way it's run.
+  expect(short('pnpm --filter app smoke', 'pnpm smoke')).toEqual([])
+  expect(short('npx tsc --noEmit', 'pnpm typecheck')).toEqual([])
+  // Not one over less, or narrowed by a name, another suite, another folder's, of another kind, or before it.
+  expect(short('pnpm test a.test.ts b.test.ts', 'pnpm test b.test.ts')).toEqual(['`pnpm test a.test.ts b.test.ts` failed the last time it ran'])
+  expect(short('pnpm test a.test.ts', 'pnpm test a.test.ts -t "adds it"')).toEqual(['`pnpm test a.test.ts` failed the last time it ran'])
+  expect(short('pnpm test', 'pnpm test:perf')).toEqual(['`pnpm test` failed the last time it ran'])
+  expect(short('pnpm test', 'pnpm test', 'cd packages/app && ')).toEqual(['`pnpm test` failed the last time it ran'])
+  expect(short('pnpm test packages/x', 'pnpm test packages/x/test/a.test.ts')).toEqual(['`pnpm test packages/x` failed the last time it ran'])
+  expect(short('pnpm test a.test.ts', 'pnpm typecheck')).toEqual(['`pnpm test a.test.ts` failed the last time it ran'])
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test'), ...bash('pnpm test a.test.ts', { error: true, output: '1 failed' })])))
+    .toEqual(['`pnpm test a.test.ts` failed the last time it ran'])
+})
+
+it('lets a failure stand down where each test file it failed passed run again since, as a flaky one does alone', () => {
+  const related = 'pnpm test:related src/a.ts src/b.ts'
+  const short = (output: string, ...after: EntryLike[][]) =>
+    shortOf(proofOf(inOrder(ran('edit', { path: 'src/a.ts' }), bash(related, { error: true, output }), ...after)))
+  const failed = `\`${related}\` failed the last time it ran`
+  expect(short(VITEST_FAILED(['test/flaky.test.ts']), bash('pnpm test test/flaky.test.ts'))).toEqual([])
+  expect(short(VITEST_FAILED(['test/a.test.ts', 'test/b.test.ts']), bash('pnpm test test/a.test.ts'), bash('pnpm test test/b.test.ts'))).toEqual([])
+  // Not while one of them hasn't, nor where it failed again.
+  expect(short(VITEST_FAILED(['test/a.test.ts', 'test/b.test.ts']), bash('pnpm test test/a.test.ts'))).toEqual([failed])
+  expect(short(VITEST_FAILED(['test/flaky.test.ts']), bash('pnpm test test/flaky.test.ts', { error: true, output: '1 failed' })))
+    .toEqual([failed, '`pnpm test test/flaky.test.ts` failed the last time it ran'])
+  // Nor where the output doesn't say which all of them are: cut short, or an error outside the tests.
+  expect(short(VITEST_FAILED(['test/a.test.ts'], 2), bash('pnpm test test/a.test.ts'))).toEqual([failed])
+  expect(short(`${VITEST_FAILED(['test/a.test.ts'])}\n      Errors  1 error`, bash('pnpm test test/a.test.ts'))).toEqual([failed])
+  expect(short(' Test Files  1 failed | 3 passed (4)', bash('pnpm test test/a.test.ts'))).toEqual([failed])
+
+  expect(failedFiles(VITEST_FAILED(['./test/a.test.ts', 'test/a.test.ts']).replace('2 failed', '1 failed'))).toEqual(['test/a.test.ts'])
+  expect(failedFiles('FAIL src/a.test.ts (5 s)\nTest Suites: 1 failed, 3 passed, 4 total')).toEqual(['src/a.test.ts'])
+  expect(failedFiles('FAILED tests/test_a.py::test_one - assert 1\nFAILED tests/test_a.py::test_two\n==== 2 failed, 8 passed in 0.4s ====')).toEqual(['tests/test_a.py'])
+  expect(failedFiles('rspec ./spec/a_spec.rb:12 # A does it\n\n3 examples, 1 failure')).toEqual(['spec/a_spec.rb'])
+  expect(failedFiles('bin/rails test test/models/a_test.rb:9\n\n12 runs, 30 assertions, 0 failures, 1 errors, 0 skips')).toEqual(['test/models/a_test.rb'])
+  expect(failedFiles('1 failed')).toBeUndefined()
+})
+
+it("doesn't count changing only prose as an edit: a changelog, docs, Markdown, by tool or by shell", () => {
+  for (const path of ['CHANGELOG.md', 'docs/explorations/a.html', 'README', 'packages/x/README.md', 'LICENSE', 'notes.txt', 'guide.rst', '/w/x/CHANGES']) expect(isProse(path), path).toBe(true)
+  for (const path of ['src/a.ts', 'requirements.txt', 'CMakeLists.txt', 'package.json', 'src/docs.ts', '/w/x/docs/a.ts']) expect(isProse(path), path).toBe(false)
+  const checked = (...after: EntryLike[][]) => shortOf(proofOf(inOrder(ran('edit', { path: 'src/a.ts' }), bash('pnpm typecheck'), ...after)))
+  expect(checked(ran('edit', { path: 'CHANGELOG.md' }), ran('write', { path: 'docs/a.html' }), ran('edit', { path: 'README.md' }))).toEqual([])
+  expect(checked(bash("sed -i '' 's/1.2/1.3/' CHANGELOG.md docs/a.md"), bash("cat >> CHANGELOG.md <<'EOF'\n- A line.\nEOF"), bash('git checkout -- README.md'))).toEqual([])
+  expect(checked(bash("sed -i '' 's/1.2/1.3/' CHANGELOG.md src/a.ts"))).toEqual(['`pnpm typecheck` ran before its last edit'])
+  expect(checked(ran('edit', { path: 'src/b.ts' }))).toEqual(['`pnpm typecheck` ran before its last edit'])
+})
+
+it("reads what a quote, a heredoc or a temporary folder holds as no edit, and a check by the line that runs it", () => {
+  for (const command of [
+    "node -e '\nconst f = (a) => a > b\nconsole.log(f(1))\n'",
+    'ssh host "set -e\ncat > /srv/x.conf <<EOF\nx\nEOF\necho ok > done.txt"',
+    "python3 -c \"\nopen('x').read() # a > b\n\"",
+    'cd /tmp/review; git show HEAD:a.webp > old.webp && magick old.webp -resize x10 old.png',
+    "echo \"it's > here\" # don't > there",
+  ]) expect(editsFiles(command), command).toBe(false)
+  expect(editsFiles('cd /tmp/x && cd /w/lane && echo x > src/a.ts')).toBe(true)
+  expect(editsFiles("node -e 'x' > src/a.ts")).toBe(true)
+  // A loop's or a subshell's words aren't the check's, and an `echo $?` after it says how it ended through the pipe.
+  expect(checkLabel('(bin/check all; echo "exit=$?") 2>&1 | tail -30')).toBe('bin/check all')
+  expect(checkLabel('time (app/test/look.sh /tmp/x draft 2>&1 | tail -15)')).toBe('app/test/look.sh /tmp/x draft')
+  const echoed = (output: string) => proofOf([...ran('edit', { path: 'a.ts' }), ...bash('(bin/check all; echo "exit=$?") 2>&1 | tail -30', { output })]).checks[0]!
+  expect(echoed('PASS a\nexit=0')).toMatchObject({ ok: true })
+  expect(echoed('PASS a\nexit=0').unknown).toBeUndefined()
+  expect(echoed('nope\nexit=1')).toMatchObject({ ok: false })
+})
+
+it('treats a rebase that went through, or stopped only on prose, as no edit, however its line ended', () => {
+  const checked = (...after: EntryLike[][]) => shortOf(proofOf(inOrder(ran('edit', { path: 'src/a.ts' }), bash('pnpm typecheck'), ...after)))
+  // Up to date, with "conflict" in the log it printed; in a line that failed for another reason.
+  expect(checked(bash('git rebase main && git log --oneline -3', { output: 'Current branch x is up to date.\nabc Drop unused conflict reasons' }))).toEqual([])
+  expect(checked(bash('git rebase main; git diff --stat main | grep nothing', { error: true, output: 'Successfully rebased and updated refs/heads/x.' }))).toEqual([])
+  expect(checked(bash('git rebase main', { error: true, output: 'error: cannot rebase: You have unstaged changes.' }))).toEqual([])
+  // Stopped on the changelog alone, resolved there and gone on with.
+  const prose = 'Auto-merging CHANGELOG.md\nCONFLICT (content): Merge conflict in CHANGELOG.md\nerror: could not apply abc123... A'
+  expect(checked(bash('git rebase main', { error: true, output: prose }), ran('edit', { path: 'CHANGELOG.md' }),
+    bash('git add CHANGELOG.md && GIT_EDITOR=true git rebase --continue', { output: 'Successfully rebased and updated refs/heads/x.' }))).toEqual([])
+  // On code: stale, from the stop on.
+  const code = 'CONFLICT (content): Merge conflict in src/a.ts\nCONFLICT (content): Merge conflict in CHANGELOG.md\nerror: could not apply abc123... A'
+  expect(checked(bash('git rebase main', { error: true, output: code }), bash('git add -A && git rebase --continue')))
+    .toEqual(['`pnpm typecheck` ran before its last edit'])
 })
 
 it('says a report that says the tests pass when it ran none', () => {

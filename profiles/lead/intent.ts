@@ -187,6 +187,22 @@ const RESERVED = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 
 const NOT_REALLY = ['--dry-run', '--help']
 const SSH_VALUED = ['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-p', '-Q', '-R', '-S', '-W', '-w']
 
+/**
+ * A simple command's words past what only wraps it: the shell's own words, `VAR=x`, and commands that run the rest of
+ * their words (`env -u X`, `timeout 600`, `nice`, `npx`…) with their options. Not into a shell or ssh's command string.
+ */
+export function unwrapped(words: string[]): string[] {
+  let rest = words
+  for (;;) {
+    while (rest.length && (ASSIGNMENT.test(rest[0]!) || RESERVED.has(rest[0]!))) rest = rest.slice(1)
+    const name = rest[0] === undefined ? undefined : base(rest[0])
+    if (!name || !(name in WRAPPERS) || name === 'watch') return rest
+    let after = pastOptions(rest.slice(1), WRAPPERS[name])
+    if (name === 'timeout' || name === 'gtimeout') after = after.slice(1)
+    rest = after
+  }
+}
+
 /** What a simple command is at, past what wraps it. */
 function intentOfWords(words: string[], depth: number): Intent | undefined {
   let rest = words
@@ -418,6 +434,6 @@ const RULES: Record<string, Rule> = {
   deployctl: bySub({ deploy: 'deploy' }),
   superego: (args) => {
     const [s, verb] = sub(args)
-    return s === 'machines' && verb === 'update' ? 'deploy' : undefined
+    return s === 'machines' && verb === 'update' ? 'deploy' : s === 'extension' && verb === 'test' ? 'test' : undefined
   },
 }
