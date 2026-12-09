@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { checkAdded, describeCanvas, canvasExtension, INTERRUPTED, type GenerateRequest } from '../src/daemon.ts'
-import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, outbox, payloadBlock, type Canvas, type Mark, type Payload } from '../src/shared.ts'
+import { googleProvider, NO_GOOGLE, openaiProvider } from '../src/images.ts'
+import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, MODEL_SETTING, outbox, payloadBlock, type Canvas, type Mark, type Payload } from '../src/shared.ts'
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = b64(png(64, 40))
@@ -405,7 +406,7 @@ describe('the canvas, in a daemon', () => {
     expect(transcript).toContain('Make 2 variants as a new round of pages with canvas_add (a frame each, its own URL), building on r1a (its `from`).')
 
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
-    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2' })
   })
 
   it("makes images with Canvas's key, else Settings → Providers' OpenAI key, else the environment's, else the Codex sign-in; not with ChatGPT's", async () => {
@@ -423,14 +424,14 @@ describe('the canvas, in a daemon', () => {
 
     // A ChatGPT sign-in is no key the Images API takes, and doesn't reach the plan's images.
     await providers({ openai: { type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 } })
-    expect(await daemon.call('canvas.images', {})).toEqual({
+    expect(await daemon.call('canvas.images', {})).toMatchObject({
       ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.',
     })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Sign in with Codex in Settings → Providers/)
 
     // Signed in with Codex: the plan, the daemon making the request (no token handed over).
     await providers({ 'openai-codex': CODEX })
-    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true })
     const codex = await make('A cat')
     expect(Object.keys(codex)).toEqual(['codex'])
     expect(JSON.stringify(codex)).not.toContain(CODEX.access)
@@ -453,12 +454,12 @@ describe('the canvas, in a daemon', () => {
     })
     const thread = await daemon.thread('Cats')
     const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, Sign in with Codex there, or try again."
-    expect(await daemon.call('canvas.images', {})).toEqual({ ready: false, why })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: false, why })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(why)
 
     // A failed read is tried again by the next to ask.
     shell.answers = true
-    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
     await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
     expect(gen.asked[0]).toMatchObject({ auth: { key: 'sk-shell' } })
@@ -1034,5 +1035,118 @@ describe('images the user drops or pastes', () => {
     const sizeless = b64(jpeg(0, 0))
     expect(checkAdded({ data: sizeless, width: 30, height: 20 }).image).toEqual({ label: 'Pasted image', viewport: { width: 30, height: 20 } })
     expect(() => checkAdded({ data: sizeless, name: 'x.jpg' })).toThrow("“x.jpg”'s size couldn't be read from it.")
+  })
+})
+
+describe("Google's Nano Banana, in a daemon", () => {
+  /** Gemini's endpoint stood in for: each request heard; each answered with an image, a JPEG of 40×30. */
+  function gemini() {
+    const heard: { url: string; key: string | null; body: any }[] = []
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (!url.startsWith('https://generativelanguage.googleapis.com/')) return real(input, init)
+      heard.push({ url, key: new Headers(init.headers).get('x-goog-api-key'), body: JSON.parse(String(init.body)) })
+      return Response.json({ candidates: [{ content: { role: 'model', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64(jpeg(40, 30)) } }] }, finishReason: 'STOP' }] })
+    })
+    return heard
+  }
+  const keys = (auth: object) => writeFile(join(daemon!.dataDir, 'auth.json'), JSON.stringify(auth))
+
+  it("makes images with Google's key alone, by default; each an image a call, kept as it came", async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    const heard = gemini()
+    daemon = await testDaemon({ extensions: [canvasExtension({ retry: { delays: [] } })], loginEnv: async () => ({ env: {} }) })
+    await keys({ google: { type: 'api_key', key: 'gm-key' } })
+    const thread = await daemon.thread('Cats')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({
+      ready: true, model: 'gemini-nano-banana-3', providers: { google: { ready: true }, openai: { ready: false, why: expect.stringContaining('OpenAI API key') } },
+    })
+
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(png(64, 40)), name: 'cat.png' }] })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'As a sketch', from: ['r1a'], n: 2, width: 1536, height: 1024, quality: 'high' })
+    const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')
+    await canvas.until(() => Boolean(round()?.frames.length === 2 && round()!.frames.every((f) => f.snapshot) && !round()!.prompt!.running))
+    expect(round()!.prompt).toMatchObject({ model: 'gemini-nano-banana-3', quality: 'high' })
+    expect(round()!.frames.map((f) => [f.model, f.viewport, /\.jpg$/.test(f.snapshot!)])).toEqual([
+      ['gemini-nano-banana-3', { width: 40, height: 30 }, true], ['gemini-nano-banana-3', { width: 40, height: 30 }, true],
+    ])
+    expect(heard).toHaveLength(2)
+    for (const req of heard) {
+      expect(req.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent')
+      expect(req.key).toBe('gm-key')
+      expect(req.body.generationConfig).toEqual({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:2' } })
+      expect(req.body.contents[0].parts).toEqual([{ text: 'As a sketch' }, { inlineData: { mimeType: 'image/png', data: b64(png(64, 40)) } }])
+    }
+    const picture = await daemon.call<{ data: string; mimeType: string }>('canvas.snapshot', { thread: thread.id, frame: 'r2a' })
+    expect(picture).toMatchObject({ mimeType: 'image/jpeg', data: b64(jpeg(40, 30)) })
+  })
+
+  it('takes the model a prompt picks, OpenAI staying the default with both keys; Settings changes the default', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    const heard = gemini()
+    const gen = generator()
+    // Only OpenAI's requests stood in for: Google's go to its (stood-in) endpoint.
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ providers: (superego) => [{ ...openaiProvider(superego, KEY_SETTING), generate: gen.generate }, googleProvider(superego)] })],
+      loginEnv: async () => ({ env: {} }),
+      model: [
+        say('Animals, then.'),
+        callTool('canvas_generate', { prompt: 'A fox', model: 'gemini-3-pro-image', shape: 'portrait' }),
+        callTool('canvas_read', {}),
+        say('A fox.'),
+      ],
+    })
+    await keys({ google: { type: 'api_key', key: 'gm-key' }, openai: { type: 'api_key', key: 'sk-provider' } })
+    const thread = await daemon.thread('Animals')
+    await daemon.idle(thread)
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2' })
+
+    // Without a model: OpenAI's. Picked on the prompt: Google's, from its next run on.
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot && !c.rounds[0].prompt!.running))
+    expect(gen.asked.map((a) => a.model)).toEqual(['gpt-image-2'])
+    expect(canvas.value!.rounds[0]!.prompt!.model).toBe('gpt-image-2')
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'gemini-nano-banana-3' })
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot && !c.rounds[0]!.prompt!.running))
+    expect(canvas.value!.rounds[0]!.frames.map((f) => f.model)).toEqual(['gpt-image-2', 'gemini-nano-banana-3'])
+    expect(heard.map((h) => h.url)).toEqual(['https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'])
+
+    // The agent names a model; reading the canvas, a Nano Banana prompt says its model and no quality.
+    await daemon.send(thread, 'A fox')
+    await daemon.idle(thread)
+    expect(heard.at(-1)!.url).toContain('/models/gemini-3-pro-image:generateContent')
+    expect(heard.at(-1)!.body.generationConfig.imageConfig).toEqual({ aspectRatio: '2:3' })
+    const calls = await daemon.toolCalls(thread)
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('Prompt r2-p: "A fox", 1 image, 1024x1536, gemini-3-pro-image')
+
+    // Settings → Canvas → Image model: the default for prompts that don't say.
+    await daemon.call('settings.set', { key: MODEL_SETTING, value: 'gemini-3.1-flash-lite-image' })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gemini-3.1-flash-lite-image' })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird' })
+    await daemon.until(() => heard.at(-1)!.url.includes('gemini-3.1-flash-lite-image'), 'the bird asked of Google')
+  })
+
+  it("says Google's key is missing on the prompt, and how to add it; OpenAI's images still made", async () => {
+    vi.stubEnv('GEMINI_API_KEY', '')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const gen = generator()
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: gen.generate })], loginEnv: async () => ({ env: {} }) })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Cats')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2', providers: { google: { ready: false, why: NO_GOOGLE } } })
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', model: 'gemini-nano-banana-3' })).rejects.toThrow(NO_GOOGLE)
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
+    expect(canvas.value!.rounds[0]!.prompt).toMatchObject({ model: 'gemini-nano-banana-3', error: NO_GOOGLE })
+    expect(gen.asked).toEqual([])
+    // Switched to OpenAI's, it runs.
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'gpt-image-2' })
+    await daemon.until(() => gen.asked.length === 1, 'the cat asked of OpenAI')
+    expect(gen.asked[0]).toMatchObject({ model: 'gpt-image-2', auth: { key: 'sk-test' } })
   })
 })

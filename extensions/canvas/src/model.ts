@@ -1342,7 +1342,7 @@ export const letterAt = (k: number): string => k < LETTERS.length ? LETTERS[k]! 
 const letterIndex = (letter: string) => [...letter.toUpperCase()].reduce((n, c) => n * LETTERS.length + LETTERS.indexOf(c) + 1, 0) - 1
 
 /** What a prompt's settings may be changed to. */
-export type PromptChange = { text?: string; inputs?: string[]; n?: number; size?: Viewport; quality?: Quality }
+export type PromptChange = { text?: string; inputs?: string[]; n?: number; size?: Viewport; quality?: Quality; model?: string }
 
 export type PromptSpec = {
   text: string
@@ -1352,6 +1352,8 @@ export type PromptSpec = {
   n: number
   size: Viewport
   quality: Quality
+  /** The image model it makes images with; without one, its first run takes the default. */
+  model?: string
   /** Where it goes without references: about here (moved down past what's there). */
   centre: { x: number; y: number }
 }
@@ -1362,6 +1364,7 @@ export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canva
   const at = spotFor(arrange(canvas), spec.inputs, spec.variants?.length ?? spec.n, spec.size, spec.centre, PROMPT_W + BESIDE)
   return withPromptRound(canvas, n, {
     id: promptId(`r${n}`), text: spec.text.trim(), inputs: [...new Set(spec.inputs)], n: spec.n, size: spec.size, quality: spec.quality,
+    ...(spec.model ? { model: spec.model } : {}),
     ...(spec.variants?.length ? { variants: spec.variants.map((v) => ({ ...(v.label?.trim() ? { label: v.label.trim() } : {}), prompt: v.prompt.trim() })) } : {}),
     pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W },
   })
@@ -1390,6 +1393,7 @@ export function editPrompt(canvas: Canvas, id: string, change: PromptChange): Ca
         ...(change.inputs ? { inputs: [...new Set(change.inputs)] } : {}),
         ...(change.size ? { size: change.size } : {}),
         ...(change.quality ? { quality: change.quality } : {}),
+        ...(change.model ? { model: change.model } : {}),
         ...(variants && !said && !counted ? { variants } : {}),
       }
       return { ...r, prompt: next }
@@ -1436,7 +1440,7 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
   const r = a.byKey.get(keyOf.prompt(id))!.rect
   const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: promptHeight(found) }, 'down')
   const n = nextRound(canvas)
-  const { running: _r, error: _e, made: _m, model: _model, pos: _p, ...settings } = found
+  const { running: _r, error: _e, made: _m, pos: _p, ...settings } = found
   return withPromptRound(canvas, n, { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } })
 }
 

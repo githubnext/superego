@@ -1,7 +1,8 @@
 // canvas, daemon half: a thread's canvas. The canvas (rounds, the agent's cards, frames, the user's marks) is kept with
 // the thread (`superego.state`) and published, scoped by the thread, for the pane to draw. A frame is a picture: a page
 // captured (`superego.pages.capture`, at 2× so it stays sharp zoomed in) or an image generated from a prompt and the
-// frames it's made from (OpenAI's Images API with the user's key, else their ChatGPT plan through Sign in with Codex).
+// frames it's made from, by an image provider (images.ts): OpenAI's (the Images API with the user's key, else their
+// ChatGPT plan through Sign in with Codex) or Google's Nano Banana (the Gemini API with their key), as its model says.
 // The agent adds pages (`canvas_add`), makes images (`canvas_generate`), reads the canvas (`canvas_read`) and resolves
 // the user's marks (`canvas_resolve`); the pane moves things, marks frames, prompts, and sends the marks to the thread
 // (`threads.send`): the words, a picture with the marks drawn on, and the payload for the agent alone.
@@ -9,108 +10,35 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, sniff, type DaemonApi, type ProviderSignIn } from '@superego/daemon'
+import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superego/daemon'
 import { RpcError, type Json } from '@superego/protocol'
 import {
   addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
 } from './model.ts'
 import {
-  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, nextRound, noteOf, outbox, PANE,
-  payloadBlock, pending, pictureName, promptOf, type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Scheme, type Shape,
+  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODELS, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_MODELS,
+  IMAGE_PROVIDERS, IMAGE_SIZES, type ImagesState, KEY_SETTING, lastRound, modelLabel, MODEL_SETTING, nextRound, noteOf, outbox, PANE, payloadBlock, pending, pictureName, promptOf, providerOf,
+  type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
+import { googleProvider, openaiProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage } from './images.ts'
 import { createThumbnails } from './thumbnails.ts'
-import { diversifyPrompt, fetchWith429Retry, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
+import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 /** What a prompt, or an image it was making, says when the daemon stopped before it was done. */
 export const INTERRUPTED = 'Interrupted: Superego stopped before it was made. Run its prompt again.'
-const NO_KEY = 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.'
-/** Codex's sign-in, in Settings → Providers: the user's ChatGPT plan. */
-const CODEX = 'openai-codex'
 
-/** What images are made with: an OpenAI API key, or the user's ChatGPT plan through their Codex sign-in. */
-export type ImageAuth = { key: string } | { codex: ProviderSignIn }
-/** A picture an image is made from: its bytes and their type (PNG, JPEG or WebP, as OpenAI takes them). */
-export type InputImage = { data: Buffer; mimeType: string }
-/** What an image generator is asked: a prompt, the pictures it's made from, how many, their size and quality. */
-export type GenerateRequest = { prompt: string; inputs: InputImage[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; auth: ImageAuth }
-/** What it gives back: each image, a PNG. */
-export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promise<Buffer[]>
-
-/**
- * OpenAI's images: with a key, the Images API (`generations` from a prompt alone, `edits` with the inputs as its
- * images); signed in with Codex, the same two on the ChatGPT plan's route, the inputs as data URLs.
- * Retries HTTP 429 responses with Retry-After / exponential backoff.
- */
-function openaiGenerator(retry?: RetryOptions): Generator {
-  return async (request, signal) => {
-    const { auth } = request
-    return 'key' in auth ? imagesApi(request, auth.key, signal, retry) : codexImages(request, auth.codex, signal, retry)
-  }
-}
-
-async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRequest, key: string, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
-  const sized = `${size.width}x${size.height}`
-  const res = await fetchWith429Retry(() => {
-    if (inputs.length) {
-      const form = new FormData()
-      for (const [k, v] of Object.entries({ model, prompt, n: String(n), size: sized, quality })) form.set(k, v)
-      inputs.forEach(({ data, mimeType }, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: mimeType }), `input-${i + 1}.${extOf(mimeType)}`))
-      return fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal })
-    }
-    return fetch('https://api.openai.com/v1/images/generations', {
-      method: 'POST', signal,
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model, prompt, n, size: sized, quality }),
-    })
-  }, signal, retry)
-  const out = await res.json().catch(() => ({})) as { data?: { b64_json?: string }[]; error?: { message?: string } }
-  if (!res.ok || !out.data) throw new Error(out.error?.message ?? `OpenAI answered ${res.status}.`)
-  return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
-}
-
-/** The ChatGPT plan's image route, through the Codex sign-in (the daemon adds the token): as the Codex CLI asks it. */
-async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
-  const images = inputs.map(({ data, mimeType }) => ({ image_url: `data:${mimeType};base64,${data.toString('base64')}` }))
-  const body = JSON.stringify({ ...(images.length ? { images } : {}), model, prompt, n, size: `${size.width}x${size.height}`, quality })
-  const route = inputs.length ? 'images/edits' : 'images/generations'
-  const res = await fetchWith429Retry(
-    () => codex.fetch(route, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body }),
-    signal,
-    retry,
-  )
-  const text = await res.text()
-  let out: { data?: { b64_json?: string }[] } & Record<string, unknown> = {}
-  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
-  try { out = JSON.parse(text) } catch {}
-  if (!res.ok || !Array.isArray(out.data)) throw new Error(routeWords(out, text) ?? `ChatGPT answered ${res.status}.`)
-  return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
-}
-
-/** What the route said went wrong, in its words: `error.message`, `detail` (or its `message`), else a short text. */
-function routeWords(out: Record<string, unknown>, text: string): string | undefined {
-  const said = (value: unknown): string | undefined => {
-    if (typeof value === 'string') return value.trim() || undefined
-    if (value && typeof value === 'object') return said((value as { message?: unknown }).message)
-    return undefined
-  }
-  const words = said(out.error) ?? said(out.detail) ?? said(out.message)
-  if (words) return words
-  const plain = text.trim()
-  return plain && plain.length <= 500 && !plain.startsWith('<') && !plain.startsWith('{') ? plain : undefined
-}
+export type { GenerateRequest, Generator, ImageAuth, ImageProvider, InputImage } from './images.ts'
 
 /** What `make` throws, as an RpcError of `kind`: the model's errors are the caller's to fix. */
 function asRpc<T>(kind: 'invalid_params' | 'not_found', make: () => T): T {
   try { return make() } catch (error) { throw new RpcError(kind, (error as Error).message) }
 }
 
-/** A PNG's size, from its header. */
-const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
-
-const extOf = (mimeType: string) => ADDED_TYPES[mimeType as AddedType] ?? 'png'
-/** The pictures OpenAI makes images from. */
+/** The pictures images are made from, by either provider. */
 const INPUT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+/** The kinds of picture an image comes back as. */
+const MADE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
 /** A picture the user added, as it came: base64, the type it said it was, its file's name, the size the window measured. */
 export type AddedFile = { data: string; mimeType?: string; name?: string; width?: number; height?: number }
@@ -135,29 +63,44 @@ export function checkAdded(file: AddedFile): Checked {
   return { bytes, mimeType, ext: ADDED_TYPES[mimeType], image: { label, viewport: { width, height } } }
 }
 
-export type CanvasOptions = { generate?: Generator; diversify?: Diversifier; retry?: RetryOptions }
+/**
+ * `generate` stands in for every provider's requests (tests), each still asked with its own key; `providers` for the
+ * providers themselves.
+ */
+export type CanvasOptions = { generate?: Generator; providers?: (superego: DaemonApi) => ImageProvider[]; diversify?: Diversifier; retry?: RetryOptions }
 
 export function canvasExtension(options: CanvasOptions = {}) {
-  const generator = options.generate ?? openaiGenerator(options.retry)
+  const providersOf = (superego: DaemonApi): ImageProvider[] => {
+    const made = options.providers?.(superego) ?? [openaiProvider(superego, KEY_SETTING, options.retry), googleProvider(superego, options.retry)]
+    return options.generate ? made.map((p) => ({ ...p, generate: options.generate! })) : made
+  }
   return defineDaemonExtension({
     ...about,
-    // Bundled, it reads the key without asking; declared all the same, so Settings says it does.
+    // Bundled, it reads the keys without asking; declared all the same, so Settings says it does.
     // Codex's sign-in isn't a key: requests are made with it by the daemon (`providerSignIn`), bundled extensions' only.
-    providerKeys: ['openai'],
+    providerKeys: ['openai', 'google'],
     settings: [{
-      id: 'canvas', title: 'Canvas', description: 'Images made on the canvas, by OpenAI.',
+      id: 'canvas', title: 'Canvas', description: "Images made on the canvas, by OpenAI or Google's Nano Banana.",
       settings: [
-        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, the OpenAI API key from Settings → Providers, then OPENAI_API_KEY from your login shell, then your ChatGPT plan if you Sign in with Codex.', type: { type: 'secret' } },
-        { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
+        {
+          key: MODEL_SETTING, title: 'Image model', description: 'For new prompts; each prompt can pick its own.',
+          type: {
+            type: 'choice', nullable: true, nullLabel: `Automatic: ${modelLabel(DEFAULT_MODELS.openai)}, or ${modelLabel(DEFAULT_MODELS.google)} with only a Gemini key`,
+            options: IMAGE_MODELS.map((m) => ({ value: m.id, label: m.label, group: IMAGE_PROVIDERS[m.provider].name })),
+          },
+          default: null,
+        },
+        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, the OpenAI API key from Settings → Providers, then OPENAI_API_KEY from your login shell, then your ChatGPT plan if you Sign in with Codex. Nano Banana uses the Google API key from Settings → Providers, else GEMINI_API_KEY.', type: { type: 'secret' } },
       ],
     }],
-    setup: (superego) => setup(superego, generator, options.diversify),
+    setup: (superego) => setup(superego, providersOf(superego), options.diversify),
   })
 }
 
 export default canvasExtension()
 
-function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifier) {
+function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: Diversifier) {
+  const providers = new Map(providerList.map((p) => [p.id, p]))
   const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
   const settle = ({ capturing: _, ...rest }: Frame): Frame => rest
 
@@ -251,27 +194,31 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
 
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * What images are made with: an OpenAI key (Canvas's setting, else the one `providerKey` finds: Settings → Providers',
-   * else OPENAI_API_KEY from the user's login shell or the daemon's environment), else the ChatGPT plan, signed in with
-   * Codex. Without either, why: nothing anywhere, or the login shell that couldn't be read (so whether it sets a key
-   * isn't known).
-   */
-  async function findAuth(): Promise<{ auth: ImageAuth } | { why: string }> {
-    const set = await superego.secrets.get(KEY_SETTING)
-    if (set) return { auth: { key: set } }
-    const login = await superego.loginEnv()
-    const key = await superego.providerKey('openai')
-    if (key) return { auth: { key } }
-    const codex = await superego.providerSignIn(CODEX)
-    if (codex) return { auth: { codex } }
-    if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, Sign in with Codex there, or try again.` }
-    return { why: NO_KEY }
+  /** Who makes a model's images (`providerOf`: Google's Gemini models, else OpenAI's). */
+  const providerFor = (model: string): ImageProvider => {
+    const provider = providers.get(providerOf(model))
+    if (!provider) throw new RpcError('failed', `Canvas makes no images with ${model}: no ${IMAGE_PROVIDERS[providerOf(model)].name} here.`)
+    return provider
   }
 
-  async function authOf(): Promise<ImageAuth> {
-    const found = await findAuth()
-    if ('auth' in found) return found.auth
+  /**
+   * The model a prompt makes images with when it doesn't say: Settings → Canvas → Image model, else OpenAI's, unless
+   * only Google's key is set (so a user with a Gemini key alone gets Nano Banana without picking it).
+   */
+  async function defaultModel(): Promise<string> {
+    const set = superego.settings.get<string | null>(MODEL_SETTING)
+    if (set) return set
+    const openai = providers.get('openai')
+    const google = providers.get('google')
+    if (google && !(openai && 'auth' in await openai.auth()) && 'auth' in await google.auth()) return DEFAULT_MODELS.google
+    return DEFAULT_MODELS.openai
+  }
+
+  /** What a model's images are made with, its provider's; why they can't be, thrown. */
+  async function authFor(model: string): Promise<{ provider: ImageProvider; auth: ImageAuth }> {
+    const provider = providerFor(model)
+    const found = await provider.auth()
+    if ('auth' in found) return { provider, auth: found.auth }
     throw new RpcError('failed', found.why)
   }
 
@@ -282,6 +229,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     n: number
     size: { width: number; height: number }
     quality: Quality
+    model?: string
     centre?: { x: number; y: number }
   }
 
@@ -308,15 +256,15 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     const slot = slotOf(thread, id)
     if (inFlight.has(slot)) throw new RpcError('failed', `${id} is making images already: wait for them, or duplicate it to run it alongside.`)
     inFlight.add(slot)
-    let run: { round: Round; frames: Frame[]; prompt: PromptNode; inputs: InputImage[]; auth: ImageAuth; model: string }
+    let run: { round: Round; frames: Frame[]; prompt: PromptNode; inputs: InputImage[]; provider: ImageProvider; auth: ImageAuth; model: string }
     try {
       const before = await read(thread)
       const found = promptOf(before, id)
       if (!found) throw new RpcError('not_found', `No prompt ${id} on the canvas.`)
       try {
-        const auth = await authOf()
-        const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
-        // The pictures it's made from, read first: one that's missing, or of a kind OpenAI doesn't take, stops it before any image is begun.
+        const model = found.prompt.model || await defaultModel()
+        const { provider, auth } = await authFor(model)
+        // The pictures it's made from, read first: one that's missing, or of a kind neither provider takes, stops it before any image is begun.
         const refs = found.prompt.inputs
         const inputs = await Promise.all(refs.map(async (ref): Promise<InputImage> => {
           const frame = frameOf(before, ref)?.frame
@@ -336,7 +284,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
           for (const f of made.frames) making.add(slotOf(thread, f.id))
           return made.canvas
         })
-        run = { round: made!.round, frames: made!.frames, prompt: made!.round.prompt!, inputs, auth, model }
+        run = { round: made!.round, frames: made!.frames, prompt: made!.round.prompt!, inputs, provider, auth, model }
       } catch (error) {
         const message = (error as Error).message
         console.error(`canvas: running ${id} in thread ${thread}: ${message}`)
@@ -347,7 +295,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
       inFlight.delete(slot)
       throw error
     }
-    const { round, frames, prompt, inputs, auth, model } = run
+    const { round, frames, prompt, inputs, provider, auth, model } = run
     const done = (async () => {
       const problems: string[] = []
       try {
@@ -373,25 +321,27 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
         }
 
         if (superego.signal.aborted) return []
-        // Cap Codex (ChatGPT plan) concurrency to 2 to avoid 429 bursts; OpenAI API keys allow up to 4.
-        const concurrency = 'key' in auth ? 4 : 2
-        await runWithConcurrency(frames, concurrency, async (frame, i) => {
+        // An image a request, as many at once as its provider takes.
+        await runWithConcurrency(frames, provider.concurrency(auth), async (frame, i) => {
           if (superego.signal.aborted) return
           const variant = variants[i]!
           try {
-            const images = await generator({ prompt: variant.prompt, inputs, n: 1, size: prompt.size, quality: prompt.quality, model, auth }, superego.signal)
-            const png = images[0]
-            if (!png) {
-              const message = 'No image came back.'
+            const images = await provider.generate({ prompt: variant.prompt, inputs, n: 1, size: prompt.size, quality: prompt.quality, model, auth }, superego.signal)
+            const image = images[0]
+            const kind = image && sniff(image)
+            const message = !image ? 'No image came back.' : !kind || !MADE_TYPES.has(kind.mimeType) || !kind.width || !kind.height
+              ? `What came back isn't a PNG, JPEG or WebP picture (${kind?.mimeType ?? `${image.length} bytes`}).` : undefined
+            if (message || !kind) {
               problems.push(`${frame.id}: ${message}`)
+              console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
               if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
               return
             }
             const at = Date.now()
-            const name = `${frame.id}-${at}.png`
-            await save(thread, name, png)
+            const name = `${frame.id}-${at}.${kind.ext}`
+            await save(thread, name, image!)
             if (!superego.signal.aborted) {
-              await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: pngSize(png), error: undefined }))
+              await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: { width: kind.width!, height: kind.height! }, error: undefined }))
             }
           } catch (error) {
             const message = (error as Error).message
@@ -429,6 +379,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
       for (const id of spec.from) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
       const made = addPromptNode(canvas, {
         text: spec.prompt, variants: spec.variants, inputs: spec.from, n: spec.n, size: spec.size, quality: spec.quality,
+        ...(spec.model ? { model: spec.model } : {}),
         centre: spec.centre ?? underAll(arrange(canvas)),
       })
       prompt = made.round.prompt!.id
@@ -590,7 +541,8 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     obj({ kind: lit('pen'), points: arr(arr(num(), { minItems: 2, maxItems: 2 }), { minItems: 1, maxItems: 2000 }) }),
     obj({ kind: lit('note'), x: num(), y: num() }),
   ])
-  const quality = oneOf(['low', 'medium', 'high'] as const)
+  const quality = oneOf(['low', 'medium', 'high'] as const, { description: "OpenAI's: low (fast), medium or high (slow). Nano Banana has none: it's kept, not sent" })
+  const model = str({ minLength: 1, description: `the image model: ${IMAGE_MODELS.map((m) => `${m.id} (${m.label}, ${IMAGE_PROVIDERS[m.provider].name})`).join(', ')}, or another of OpenAI's or Google's (gemini-…); default Settings → Canvas's` })
 
   // A frame's picture: whole (to save, copy or send it), or at about `size` px along its longest edge (sizes.ts), as the
   // pane draws it; `whole` says when that's the picture as it's kept all the same.
@@ -609,10 +561,17 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     return { data: data.toString('base64'), ...rest }
   }, { params: obj({ thread, frame: str(), size: opt(int({ minimum: 1 })) }) })
 
-  // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
-  superego.method('canvas.images', async (): Promise<{ ready: boolean; why?: string }> => {
-    const found = await findAuth()
-    return 'auth' in found ? { ready: true } : { ready: false, why: found.why }
+  // Whether images can be made here, by each provider, and with the model a prompt takes when it doesn't say: the pane's
+  // prompts say how to set a key when they can't. `ready` and `why` are the default model's.
+  superego.method('canvas.images', async (): Promise<ImagesState> => {
+    const model = await defaultModel()
+    const said = await Promise.all([...providers.values()].map(async (p) => {
+      const found = await p.auth()
+      return [p.id, 'auth' in found ? { ready: true } : { ready: false, why: found.why }] as const
+    }))
+    const by = Object.fromEntries(said) as ImagesState['providers']
+    const mine = by[providerOf(model)] ?? { ready: false, why: `No ${IMAGE_PROVIDERS[providerOf(model)].name} here.` }
+    return { ...mine, model, providers: by }
   })
 
   superego.action(defineAction({
@@ -686,11 +645,11 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     id: 'canvas.generate', title: 'Make images from a prompt', expose: ['ui', 'cli'],
     params: obj({
       thread, prompt: str({ minLength: 1 }), from: opt(arr(str())), n: opt(int({ minimum: 1, maximum: 4 })),
-      width: opt(int()), height: opt(int()), quality: opt(quality), centre: opt(obj({ x: num(), y: num() })),
+      width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model), centre: opt(obj({ x: num(), y: num() })),
     }),
-    async run({ thread, prompt, from, n, width, height, quality, centre }) {
+    async run({ thread, prompt, from, n, width, height, quality, model, centre }) {
       const { round, frames } = await generate(thread, {
-        prompt, from: from ?? [], n: n ?? 1, quality: quality ?? 'low',
+        prompt, from: from ?? [], n: n ?? 1, quality: quality ?? 'low', ...(model ? { model } : {}),
         size: { width: width ?? IMAGE_SIZES[0].width, height: height ?? IMAGE_SIZES[0].height }, ...(centre ? { centre } : {}),
       })
       return { round: round.id, prompt: round.prompt!.id, frames: frames.map((f) => f.id) }
@@ -701,12 +660,12 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     text: opt(str({ description: 'what to make (drops its variants)' })),
     inputs: opt(arr(str(), { maxItems: 16, description: 'the frames it is made from, by id: all of them, replacing those it had' })),
     n: opt(int({ minimum: 1, maximum: 4, description: 'how many images a run makes (drops its variants)' })),
-    width: opt(int()), height: opt(int()), quality: opt(quality),
+    width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model),
   }
-  type PromptParams = { text?: string; inputs?: string[]; n?: number; width?: number; height?: number; quality?: Quality }
-  const changeOf = ({ text, inputs, n, width, height, quality }: PromptParams): PromptChange | undefined => {
+  type PromptParams = { text?: string; inputs?: string[]; n?: number; width?: number; height?: number; quality?: Quality; model?: string }
+  const changeOf = ({ text, inputs, n, width, height, quality, model }: PromptParams): PromptChange | undefined => {
     const change: PromptChange = {
-      ...(text !== undefined ? { text } : {}), ...(inputs ? { inputs } : {}), ...(n ? { n } : {}), ...(quality ? { quality } : {}),
+      ...(text !== undefined ? { text } : {}), ...(inputs ? { inputs } : {}), ...(n ? { n } : {}), ...(quality ? { quality } : {}), ...(model ? { model } : {}),
       ...(width && height ? { size: { width, height } } : {}),
     }
     return Object.keys(change).length ? change : undefined
@@ -864,7 +823,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
       }),
       defineTool({
         name: 'canvas_generate',
-        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: the prompt goes on the canvas as a round of its own (r3-p), joined from its references and to its images. When `n > 1` without `variants`, distinct visual directions are fanned out automatically; pass `variants` (1–4 items) to specify exact per-frame labels and prompts directly. To run a prompt already on the canvas again (more images after its earlier ones), pass its id as `rerun`, with any of prompt, from, n, shape and quality to change first. It answers once they're made, with their ids.",
+        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: the prompt goes on the canvas as a round of its own (r3-p), joined from its references and to its images. When `n > 1` without `variants`, distinct visual directions are fanned out automatically; pass `variants` (1–4 items) to specify exact per-frame labels and prompts directly. To run a prompt already on the canvas again (more images after its earlier ones), pass its id as `rerun`, with any of prompt, from, n, shape, quality and model to change first. Images are made by OpenAI (gpt-image-…) or Google's Nano Banana (gemini-…), as `model` says, else as Settings → Canvas does. It answers once they're made, with their ids.",
         parameters: obj({
           rerun: opt(str({ description: 'a prompt on the canvas to run again, by id: r3-p' })),
           prompt: opt(str({ description: 'what to make, or what to change about the frames it starts from (also the round brief when `variants` is given); required unless `rerun`' })),
@@ -876,18 +835,19 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
           n: opt(int({ minimum: 1, maximum: 4, description: 'how many images (1; ignored when `variants` is given)' })),
           shape: opt(oneOf(['square', 'landscape', 'portrait'] as const, { description: 'square (1024²), landscape (1536×1024) or portrait (1024×1536)' })),
           quality: opt(quality),
+          model: opt(model),
         }),
-        async execute({ rerun, prompt, variants, from, n, shape, quality }, api) {
+        async execute({ rerun, prompt, variants, from, n, shape, quality, model }, api) {
           const id = threadOf(api)
           const sized = IMAGE_SIZES[shape === 'landscape' ? 1 : shape === 'portrait' ? 2 : 0]
           const size = { width: sized.width, height: sized.height }
           if (rerun) {
             if (variants) throw new Error('A prompt run again keeps its own variants, or fans its words out: leave `variants` out with `rerun`.')
-            const change = changeOf({ text: prompt, inputs: from, n, quality, ...(shape ? size : {}) })
+            const change = changeOf({ text: prompt, inputs: from, n, quality, model, ...(shape ? size : {}) })
             if (change) await changePrompt(id, rerun, change)
           } else if (!prompt?.trim()) throw new Error('Say what to make (`prompt`), or which prompt to run again (`rerun`).')
           const { round, frames, done } = rerun ? await runPrompt(id, rerun)
-            : await generate(id, { prompt: prompt!, ...(variants ? { variants } : {}), from: from ?? [], n: variants?.length ?? n ?? 1, size, quality: quality ?? 'medium' })
+            : await generate(id, { prompt: prompt!, ...(variants ? { variants } : {}), from: from ?? [], n: variants?.length ?? n ?? 1, size, quality: quality ?? 'medium', ...(model ? { model } : {}) })
           void show(id)
           api.output(`making ${frames.length} image${frames.length === 1 ? '' : 's'}…\n`)
           const problems = await done
@@ -938,7 +898,9 @@ function describePrompt(p: PromptNode): string {
   const said = p.text ? JSON.stringify(p.text) : '(its words not kept)'
   const how = p.variants?.length ? `${p.variants.length} variants: ${p.variants.map((v) => JSON.stringify(v.label || v.prompt)).join(', ')}` : `${p.n} image${p.n === 1 ? '' : 's'}`
   const state = p.running ? ', making images' : p.error ? `, last run: ${p.error}` : ''
-  return `Prompt ${p.id}: ${said}${p.inputs.length ? ` from ${p.inputs.join(', ')}` : ''}, ${how}, ${p.size.width}x${p.size.height}, ${p.quality}${state}`
+  const by = p.model ? `, ${p.model}` : ''
+  const quality = !p.model || IMAGE_PROVIDERS[providerOf(p.model)].quality ? `, ${p.quality}` : ''
+  return `Prompt ${p.id}: ${said}${p.inputs.length ? ` from ${p.inputs.join(', ')}` : ''}, ${how}, ${p.size.width}x${p.size.height}${quality}${by}${state}`
 }
 
 /** The canvas in words, for the agent. */

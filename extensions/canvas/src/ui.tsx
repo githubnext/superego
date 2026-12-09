@@ -13,7 +13,7 @@ import { batches, readImages } from './files.ts'
 import { frameTitle, migrate, type PromptChange } from './model.ts'
 import { Pictures } from './pictures.ts'
 import { sizeFor, WHOLE } from './sizes.ts'
-import { about, CANVAS, frameOf, PANE, pending, plural, SHAPED, type Canvas, type Frame } from './shared.ts'
+import { about, CANVAS, frameOf, IMAGE_PROVIDERS, type ImagesState, PANE, pending, plural, providerOf, SHAPED, type Canvas, type Frame } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -160,7 +160,8 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   const [snap, setSnap] = useLocalState('canvas.snap', true)
   const [grid, setGrid] = useLocalState('canvas.grid', true)
   // Asked again as Images is picked: a key set in Settings since shows at once.
-  const images = useMethod<{ ready: boolean; why?: string }>(machine.id, 'canvas.images', {}, { refresh: mode })
+  // A machine's Canvas from before Google's images says only whether OpenAI's can be made.
+  const images = useMethod<ImagesState | Pick<ImagesState, 'ready' | 'why'>>(machine.id, 'canvas.images', {}, { refresh: mode })
   if (images.error) console.error('canvas: whether images can be made:', images.error)
 
   return (
@@ -181,7 +182,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onAddImages={(files, place) => void addImages(files, place)}
         onPrompt={(ask: PromptAsk) => void act('canvas.generate', {
           prompt: ask.prompt, from: ask.inputs, n: ask.options.n, width: ask.options.size.width, height: ask.options.size.height,
-          quality: ask.options.quality, centre: ask.centre,
+          quality: ask.options.quality, ...(ask.options.model ? { model: ask.options.model } : {}), centre: ask.centre,
         })}
         onAsk={(ask: PagesAsk) => void act('canvas.ask', { prompt: ask.prompt, from: ask.inputs, n: ask.n })
           .then((done) => { if (done !== undefined) setToast(`Asked ${thread.title || 'the thread'} for ${ask.n} variant${ask.n === 1 ? '' : 's'}`) })}
@@ -191,7 +192,15 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onSnap={setSnap}
         grid={grid}
         onGrid={setGrid}
-        imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key or a ChatGPT plan.' : undefined}
+        imageModel={images.data && 'model' in images.data ? images.data.model : undefined}
+        imagesBlocked={(model) => {
+          const state = images.data
+          if (!state) return undefined
+          const provider = providerOf(model ?? ('model' in state ? state.model : 'gpt-image-2'))
+          const ready = 'providers' in state ? state.providers[provider] : provider === 'openai' ? state : undefined
+          if (!ready) return `Canvas on this machine doesn't make ${IMAGE_PROVIDERS[provider].name}'s images: update Superego there.`
+          return ready.ready ? undefined : ready.why ?? `${IMAGE_PROVIDERS[provider].name}'s images can't be made here.`
+        }}
         onSend={setSending}
         sendPanel={sending ? (
           // Opened again for other frames, Include selection's on again.

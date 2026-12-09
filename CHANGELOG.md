@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Extensions
+
+- **Canvas makes images with Google's Nano Banana too.** Pick the model on each prompt (or the default in Settings → Canvas); Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
+
 ## 0.15.0
 
 ### Core

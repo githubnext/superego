@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
+import { NO_GOOGLE } from '../src/images.ts'
 import { CANVAS, KEY_SETTING, type Canvas } from '../src/shared.ts'
 import ui from '../src/ui.tsx'
 
@@ -15,6 +16,7 @@ let daemon: TestDaemon | undefined
 let window: TestWindow | undefined
 afterEach(async () => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   await window?.unmount()
   await daemon?.close()
   window = daemon = undefined
@@ -255,7 +257,9 @@ it("draws a prompt as a card joined from its references to its images: changed, 
     extensions: [canvasExtension({ generate: async (req) => { asked.push({ prompt: req.prompt, inputs: req.inputs.length }); return [Buffer.from(png(30, 30))] } })],
     pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
     model: [callTool('canvas_add', { title: 'prompts', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }, { url: `${base}/b`, label: 'B' }] }), say('Two.')],
+    loginEnv: async () => ({ env: {} }),
   })
+  vi.stubEnv('GEMINI_API_KEY', '')
   await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
   const thread = await daemon.thread('Prompt cards')
   const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
@@ -274,6 +278,9 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   // A line from r1a into it, and from it into its image.
   expect(document.querySelectorAll('.sc__edges path').length).toBeGreaterThanOrEqual(2)
   const button = (label: string) => [...node().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!
+  // Its model and quality, OpenAI's.
+  const pills = (el: HTMLElement) => [...el.querySelectorAll('.sc-pnode__row .sc-pill')].map((b) => b.getAttribute('aria-label') + ': ' + b.textContent)
+  expect(pills(node())).toEqual(['How many: ×1', 'Shape: Square', 'Model: GPT Image 2', 'Quality: Draft'])
 
   // New words, and run again: more after its image, the first as it was.
   await window.type('[data-sc-item="p:r2-p"] textarea', 'Ink')
@@ -303,6 +310,17 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r3')?.prompt))
   expect(canvas.value!.rounds.find((r) => r.id === 'r3')).toMatchObject({ frames: [], prompt: { id: 'r3-p', text: 'Ink', inputs: [] } })
   await window.until(() => Boolean(document.querySelector('[data-sc-item="p:r3-p"]')), 'the copy')
+
+  // The copy made with Nano Banana: no quality to pick, and no Google key here, so it says how to add one and won't run.
+  await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r3-p', model: 'gemini-nano-banana-3' })
+  const copy = () => document.querySelector<HTMLElement>('[data-sc-item="p:r3-p"]')!
+  await window.until(() => pills(copy()).includes('Model: Nano Banana 3'), 'its model')
+  expect(pills(copy())).toEqual(['How many: ×1', 'Shape: Square', 'Model: Nano Banana 3'])
+  expect(copy().querySelector('.sc-noquality')!.textContent).toBe('No quality setting')
+  await window.until(() => copy().textContent!.includes(NO_GOOGLE), "why it can't run")
+  expect([...copy().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Run')!.disabled).toBe(true)
+  // OpenAI's prompt runs all the same.
+  expect(button('Run again').disabled).toBe(false)
 
   // Taken off with its right-click menu: its images stay.
   node().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 }))

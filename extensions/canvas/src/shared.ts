@@ -8,7 +8,7 @@ export const CANVAS = 'canvas.board'
 export const PANE = 'canvas'
 
 export const about = {
-  name: 'canvas', version: '1.2.0', api: '^5.75', title: 'Canvas', group: 'beside',
+  name: 'canvas', version: '1.3.0', api: '^5.75', title: 'Canvas', group: 'beside',
   description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
   panes: { [PANE]: "the thread's canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
 } satisfies ExtensionAbout
@@ -16,7 +16,32 @@ export const about = {
 /** Its settings: the image model, and the OpenAI key it's asked with (else Settings → Providers' OpenAI key, else OPENAI_API_KEY from the user's login shell). */
 export const KEY_SETTING = 'canvas.openai-key'
 export const MODEL_SETTING = 'canvas.image-model'
-export const DEFAULT_MODEL = 'gpt-image-2'
+
+/** Who makes a model's images: OpenAI (its Images API, or the ChatGPT plan) or Google (the Gemini API's Nano Banana). */
+export type ImageProviderId = 'openai' | 'google'
+/** Each, for people: its name, the key it needs, and whether its images come in qualities (Google's don't). */
+export const IMAGE_PROVIDERS: Record<ImageProviderId, { name: string; quality: boolean }> = {
+  openai: { name: 'OpenAI', quality: true },
+  google: { name: 'Google', quality: false },
+}
+/** The image models offered: on a prompt, in the prompt box and in Settings. Others can be named (`canvas_generate`'s `model`). */
+export const IMAGE_MODELS: { id: string; label: string; provider: ImageProviderId }[] = [
+  { id: 'gpt-image-2', label: 'GPT Image 2', provider: 'openai' },
+  { id: 'gemini-nano-banana-3', label: 'Nano Banana 3', provider: 'google' },
+  { id: 'gemini-3-pro-image', label: 'Nano Banana Pro', provider: 'google' },
+  { id: 'gemini-3.1-flash-lite-image', label: 'Nano Banana 2 Lite', provider: 'google' },
+]
+/** Each provider's model, when the setting doesn't say: OpenAI's unless only a Google key is set. */
+export const DEFAULT_MODELS: Record<ImageProviderId, string> = { openai: 'gpt-image-2', google: 'gemini-nano-banana-3' }
+export const DEFAULT_MODEL = DEFAULT_MODELS.openai
+/** Whether a provider's images can be made here, and why not. */
+export type Readiness = { ready: boolean; why?: string }
+/** What `canvas.images` says: whether the default model's images can be made (and why not), it, and each provider's. */
+export type ImagesState = Readiness & { model: string; providers: Partial<Record<ImageProviderId, Readiness>> }
+/** Whose a model is: Google's Gemini ones by their names, else OpenAI's. */
+export const providerOf = (model: string): ImageProviderId => IMAGE_MODELS.find((m) => m.id === model)?.provider ?? (/^(models\/)?gemini-/.test(model) ? 'google' : 'openai')
+/** A model for people: its name, else its id. */
+export const modelLabel = (model: string) => IMAGE_MODELS.find((m) => m.id === model)?.label ?? model
 
 /** The shapes a prompt's images come in, as OpenAI's Images API takes them. */
 export const IMAGE_SIZES = [
@@ -103,7 +128,7 @@ export type PromptNode = {
   n: number
   size: Viewport
   quality: Quality
-  /** The image model of its last run. */
+  /** The image model it makes images with: picked on it, else the one its first run took (the default then). */
   model?: string
   /** Exact prompts, one image each, instead of fanning `text` out into `n` directions. Changing `text` or `n` drops them. */
   variants?: { label?: string; prompt: string }[]

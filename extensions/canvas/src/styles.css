@@ -325,10 +325,12 @@
 .sc-pnode__refs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; }
 .sc-pnode__use { height: 26px; padding: 0 8px; color: var(--superego-link, var(--sc-sel)); cursor: pointer; }
 .sc-pnode__hint { font-size: 11.5px; color: var(--sc-muted); }
-.sc-pnode__row { display: flex; align-items: center; gap: 2px; margin-left: -6px; cursor: auto; }
+/* A model without qualities says so after it, on a line of its own if there's no room. */
+.sc-pnode__row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -6px; cursor: auto; }
 .sc-pnode__error { margin: 0; font-size: 12px; color: var(--superego-status-error-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc-pnode__foot { display: flex; align-items: center; gap: 4px; cursor: auto; }
 .sc-pnode__foot .sc-spacer { flex: 1; }
 .sc-pnode__more { padding: 0 8px; font-size: 15px; }
 .sc-pnode :is(button, textarea):focus-visible { outline: 2px solid var(--sc-sel); outline-offset: 1px; }
 .sc.is-dragging .sc-pnode { cursor: grabbing; }
+.sc-noquality { display: inline-flex; align-items: center; min-height: 26px; padding: 0 8px; white-space: nowrap; cursor: help; }

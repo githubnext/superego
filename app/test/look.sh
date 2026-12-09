@@ -126,7 +126,7 @@
 #   view; opened again on a kept view that shows none of them, fitted again; the merge round's note (a long read, a
 #   wide table) at 40% and 25%, read in full in the drawer (a wide pane; words of it picked and commented on) and over
 #   the board (a narrow one); a pen stroke at 100% and 400%, checked thin; "Generate more…" on Pages and on Images with
-#   no key; the tools with their keys; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
+#   no key; the tools with their keys; a prompt made with Nano Banana and no Gemini key; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
 # - `canvas-lines`: the lines between what was made from what: a brief, two pages, two made from both, one from the
 #   second and three variants of it, with notes, in rows, moved beside what they're made from, dragged up, and dragged
 #   left of and above them; checked that no line passes through a frame, a prompt, a note or a head; then a prompt from

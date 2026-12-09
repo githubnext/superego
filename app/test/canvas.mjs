@@ -2,7 +2,7 @@
 // round on its canvas; the pane it opens beside the thread draws the cards and the frames' pictures, fitted into view.
 // Closed and opened again on a view that shows none of it, it's fitted again. Then the merge round's card at 100% and
 // 60%, read in the drawer (a wide pane, words of it picked and commented on) and over the board (a narrow one), a pen stroke at 400% (checked as thin as at 100%), "Generate more…" on Pages and on Images with no key, the
-// tools with their keys, a picture dragged over the board and dropped on it, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
+// tools with their keys, a prompt made with Nano Banana and no Gemini key, a picture dragged over the board and dropped on it, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT, VARIANTS } from './showcase/canvas-setup.mjs'
@@ -153,6 +153,17 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   await until(`!document.querySelector('.sc-gen__note')`, 'pages')
   await t.shot('canvas-generate-pages', `document.querySelector('.sc-gen')`)
   await t.shot('canvas-tools', `document.querySelector('.sc__tools')`)
+
+  // A prompt made with Nano Banana, no Gemini key here: its card says no quality to pick, and how to add a key.
+  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: { thread: '${id}', prompt: 'A hero image, warm light', model: 'gemini-nano-banana-3' } }).catch(() => null)`)
+  await until(`Boolean(document.querySelector('.sc-pnode .sc-noquality')) && document.querySelector('.sc-pnode').textContent.includes('Gemini API key')`, 'the Nano Banana prompt')
+  const prompt = await run(`document.querySelector('.sc-pnode').dataset.scItem`)
+  await reopenAt(prompt, 0.4)
+  await until(`Boolean(document.querySelector('.sc-pnode .sc-noquality'))`, 'the prompt drawn again')
+  await t.settled()
+  const spill = await run(`[...document.querySelectorAll('.sc-pnode > *')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)`)
+  if (spill.length) t.fail(`the Nano Banana prompt's ${spill.join(', ')} spill out of it`)
+  await t.shot('canvas-prompt-nano-banana', `document.querySelector('.sc-pnode')`)
 
   // A picture dragged over the board from outside: a drop zone; dropped, a frame where it landed, named by its file.
   await run(`(async () => {

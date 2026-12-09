@@ -5,7 +5,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
-import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
+import { IMAGE_MODELS, IMAGE_PROVIDERS, IMAGE_SIZES, modelLabel, pending, providerOf, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
@@ -16,7 +16,7 @@ import { wheelOwner, type WheelGesture } from './wheel.ts'
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
 
-export type PromptOptions = { n: number; size: Viewport; quality: 'low' | 'medium' | 'high' }
+export type PromptOptions = { n: number; size: Viewport; quality: 'low' | 'medium' | 'high'; model?: string }
 export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptions; centre: { x: number; y: number } }
 /** What "Generate more" makes: pages, by the agent, or images, by the image model. */
 export type GenerateMode = 'pages' | 'images'
@@ -60,8 +60,10 @@ export type BoardProps = {
   /** What "Generate more" makes now (pages, if it can ask for them), and where a change goes. */
   mode?: GenerateMode
   onMode?(mode: GenerateMode): void
-  /** Why images can't be made here (no key, say), when they can't. */
-  imagesBlocked?: ReactNode
+  /** The image model a prompt makes images with when it doesn't say (Settings' default). */
+  imageModel?: string
+  /** Why a model's images can't be made here (no key for its provider, say), when they can't. */
+  imagesBlocked?(model: string | undefined): ReactNode
   /**
    * Open Send for the pending marks, and the frames given (ids) to go with them if the user likes (the head's button, or
    * an item's right-click); `null`: close it.
@@ -128,6 +130,15 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000
 const SHAPES: { label: string; size: Viewport }[] = IMAGE_SIZES.map(({ label, width, height }) => ({ label, size: { width, height } }))
 const SHAPE_OPTIONS = SHAPES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))
 const QUALITY_OPTIONS = [{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]
+/** The image models to pick from, the one picked among them even if it isn't one offered. */
+const modelOptions = (now: string) => [...IMAGE_MODELS, ...(IMAGE_MODELS.some((m) => m.id === now) ? [] : [{ id: now, label: now, provider: providerOf(now) }])]
+  .map((m) => ({ value: m.id, label: m.label, hint: IMAGE_PROVIDERS[m.provider].name }))
+/** Whether a model's images come in qualities: Nano Banana's don't. */
+const hasQuality = (model: string) => IMAGE_PROVIDERS[providerOf(model)].quality
+/** In place of the quality, for a model without: why there's none to pick. */
+const NoQuality = ({ model }: { model: string }) => (
+  <span className="sc-pnode__hint sc-noquality" title={`${modelLabel(model)} has no quality setting: Draft, Good and Best are OpenAI's.`}>No quality setting</span>
+)
 
 /** Where pictures put on the board go: dropped `at` a world point, or pasted in the view's `centre`. */
 export type DropPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } }
@@ -778,7 +789,7 @@ export function Board(props: BoardProps) {
       const refs = references.join()
       return [
         [
-          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked, { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
+          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked?.(p.model), { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
           ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
           ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
         ],
@@ -959,7 +970,7 @@ export function Board(props: BoardProps) {
               )
               if (i.kind === 'prompt') return (
                 <PromptView key={i.key} item={i} style={style} measure={measure(i.key)} frameOf={(id) => frameById.get(id)} srcOf={srcOf}
-                  references={references} Choice={props.Choice} blocked={props.imagesBlocked}
+                  references={references} Choice={props.Choice} blocked={props.imagesBlocked?.(i.prompt.model)} defaultModel={props.imageModel}
                   onEdit={props.onEditPrompt && ((change) => props.onEditPrompt!(i.id, change))}
                   onRun={props.onRunPrompt && ((change) => props.onRunPrompt!(i.id, change))}
                   onDuplicate={props.onDuplicatePrompt && (() => props.onDuplicatePrompt!(i.id))}
@@ -1109,7 +1120,7 @@ export function Board(props: BoardProps) {
       {(props.onPrompt || props.onAsk) && (
         <PromptBar inputs={selectedFrames.map((f) => f.frame)} srcOf={srcOf} Choice={props.Choice} Send={props.Send}
           modes={[...(props.onAsk ? ['pages' as const] : []), ...(props.onPrompt ? ['images' as const] : [])]}
-          mode={props.mode} onMode={props.onMode} imagesBlocked={props.imagesBlocked}
+          mode={props.mode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
           onDrop={(id) => setSelected((s) => { const n = new Set(s); n.delete(keyOf.frame(id)); return n })}
           onPages={(prompt, n) => props.onAsk?.({ prompt, inputs: selectedFrames.map((f) => f.id), n })}
           onImages={(prompt, options) => {
@@ -1359,11 +1370,13 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
  * after what it made before. Its controls are its own; the rest of it moves and selects it as any item. Making images,
  * it says so; a run that couldn't start, or made nothing, says why.
  */
-function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, blocked, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
+function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, blocked, defaultModel, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
   item: Extract<Item, { kind: 'prompt' }>; style: React.CSSProperties; measure: (el: HTMLElement | null) => void
   frameOf(id: string): Frame | undefined; srcOf(f: Frame): string | undefined
   /** The selected images, to make it from instead. */
   references: string[]; Choice?: ChoiceComponent; blocked?: ReactNode
+  /** The model it runs with when it doesn't say; unknown (a machine's Canvas from before models were picked), none's picked. */
+  defaultModel?: string
   onEdit?(change: PromptChange): void; onRun?(change?: PromptChange): Promise<unknown> | void
   onDuplicate?(): void; onRemove?(): void; onCopy?(): void
 }) {
@@ -1385,6 +1398,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
     void Promise.resolve(onRun(changed ? { text: said } : undefined)).finally(() => setStarting(false))
   }
   const count = p.variants?.length ?? p.n
+  const model = p.model ?? defaultModel ?? IMAGE_MODELS[0]!.id
   const size = Math.max(0, SHAPES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
   const swap = onEdit && references.length > 0 && references.join() !== p.inputs.join()
   return (
@@ -1426,9 +1440,11 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
             options={[...new Set([1, 2, 3, 4, count])].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: p.variants?.length && k === count ? `${k} variants` : `×${k}` }))} />
           <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SHAPES[Number(v)]!.size })}
             options={SHAPE_OPTIONS} />
-          <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as PromptOptions['quality'] })}
-            options={QUALITY_OPTIONS} />
-        </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}, {p.quality}</span>}
+          {defaultModel && <Choice label="Model" value={model} onChange={(v) => onEdit({ model: v })} options={modelOptions(model)} />}
+          {hasQuality(model)
+            ? <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as PromptOptions['quality'] })} options={QUALITY_OPTIONS} />
+            : <NoQuality model={model} />}
+        </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}{hasQuality(model) ? `, ${p.quality}` : ''}, {modelLabel(model)}</span>}
       </div>
       {p.error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{p.error}</p>}
       {/* Why it can't run here, unless its last run said so already. */}
@@ -1534,10 +1550,12 @@ const MODES: Record<GenerateMode, { label: string; about: string }> = {
  * "Generate more…": a prompt and the selected frames, as pages the agent makes (a message to the thread) or images the
  * image model makes; which is a switch in its head. Images say why they can't be made, when they can't.
  */
-function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, onMode, imagesBlocked, Choice = PillChoice, Send = PlainSend }: {
+function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, onMode, imagesBlocked, defaultModel, Choice = PillChoice, Send = PlainSend }: {
   inputs: Frame[]; srcOf(f: Frame): string | undefined; onDrop(id: string): void
   onPages(prompt: string, n: number): void; onImages(prompt: string, options: PromptOptions): void
-  modes: GenerateMode[]; mode?: GenerateMode; onMode?(mode: GenerateMode): void; imagesBlocked?: ReactNode
+  modes: GenerateMode[]; mode?: GenerateMode; onMode?(mode: GenerateMode): void; imagesBlocked?(model: string | undefined): ReactNode
+  /** The model images are made with until another's picked: Settings'. */
+  defaultModel?: string
   Choice?: ChoiceComponent; Send?: SendComponent
 }) {
   const [own, setOwn] = useState<GenerateMode>(modes[0]!)
@@ -1549,12 +1567,15 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
   const [n, setN] = useState(1)
   const [size, setSize] = useState(0)
   const [quality, setQuality] = useState<PromptOptions['quality']>('low')
+  // Picked here, the model's the user's; until then, the default (which follows Settings).
+  const [picked, setPicked] = useState<string | undefined>()
+  const model = picked ?? defaultModel ?? IMAGE_MODELS[0]!.id
   const usable = inputs.filter((f) => !f.capturing)
-  const blocked = mode === 'images' && imagesBlocked
+  const blocked = mode === 'images' ? imagesBlocked?.(picked) : undefined
   const submit = () => {
     if (!text.trim() || blocked) return
     if (mode === 'pages') onPages(text.trim(), variants)
-    else onImages(text.trim(), { n, size: SHAPES[size]!.size, quality })
+    else onImages(text.trim(), { n, size: SHAPES[size]!.size, quality, ...(picked ? { model: picked } : {}) })
     setText('')
   }
   const them = usable.length === 1 ? 'it' : `these ${usable.length}`
@@ -1600,14 +1621,16 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
               options={[1, 2, 3, 4].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: `×${k}` }))} />
             <Choice label="Shape" value={size} onChange={(v) => setSize(Number(v))}
               options={SHAPE_OPTIONS} />
-            <Choice label="Quality" value={quality} onChange={(v) => setQuality(v as PromptOptions['quality'])}
-              options={QUALITY_OPTIONS} />
+            {defaultModel && <Choice label="Model" value={model} onChange={(v) => setPicked(v)} options={modelOptions(model)} />}
+            {hasQuality(model)
+              ? <Choice label="Quality" value={quality} onChange={(v) => setQuality(v as PromptOptions['quality'])} options={QUALITY_OPTIONS} />
+              : <NoQuality model={model} />}
           </>}
           <span className="sc-prompt__hint">{usable.length ? 'From the selection' : 'Select frames to use them'}</span>
           <Send label="Generate" disabled={!text.trim() || Boolean(blocked)} onClick={submit} />
         </div>
       </div>
-      {blocked && <div className="sc-gen__note" role="note">{imagesBlocked}</div>}
+      {blocked && <div className="sc-gen__note" role="note">{blocked}</div>}
     </div>
   )
 }
