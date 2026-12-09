@@ -458,6 +458,7 @@ async function startPrediction(model: string, input: Record<string, unknown>, ke
   }
   const text = await res.text()
   let out: Prediction = {}
+  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
   try { out = JSON.parse(text) } catch {}
   if (!res.ok) throw new Error(replicateWords(out) ?? routeWords(out as Record<string, unknown>, text) ?? `Replicate answered ${res.status}.`)
   return out
