@@ -1,6 +1,7 @@
 // Clip 1's turns: Harbor's conversation, a Lead, asked for dark mode and a login fix; it starts a lane for each, in a
 // worktree, and opens the board; each lane writes and commits its change, then runs the tests (held until the clip
-// lets them go: `gated`) and reports; the lead lands both on main and archives them. And the files they work on.
+// lets them go: `gated`) and reports; the lead lands both on main, runs the tests there (gated too), archives
+// them and clears the board. And the files they work on.
 import { call, commit, gated, text, turn } from './turns.mjs'
 
 export const REQUEST = 'Add dark mode and fix the login bug'
@@ -57,6 +58,7 @@ export const turns = [
     call('lane_archive', { thread: `{{thread:${LANES.dark.title}}}` }),
     call('lane_archive', { thread: `{{thread:${LANES.login.title}}}` }),
   ]),
+  turn(REQUEST, [call('board_clear', {})]),
   turn(REQUEST, [text('Both landed on main: dark mode follows the system, and an email in any case signs you in. The tests pass.')]),
 
   // ── Dark mode ─────────────────────────────────────────────────────────────────────────────────────────────
