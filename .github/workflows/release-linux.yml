@@ -1,0 +1,64 @@
+# The Linux packages of a release, built and uploaded here once the Mac has published it (`pnpm release <version>` on
+# a Mac makes the tag and the GitHub release): `pnpm release <version>` on an x64 runner and on an arm64 one, as a
+# person would on Linux (docs/releasing.md, Linux packages). Each builds the tag's commit for its own architecture
+# (nothing is cross-built) and adds its AppImage, signature, tar.gz and feed to the release; x64 adds Windows' installer.
+#
+# The update signing key is a secret of the `release` environment, which waits for the maintainer's approval: anyone
+# with it can ship code to every Linux user. Run it by hand (Actions → Release Linux → Run workflow) to build an
+# existing release again, one architecture or both: `--clobber` replaces what's there.
+name: Release Linux
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to build, e.g. 0.13.0 (its tag and GitHub release must exist)
+        required: true
+        type: string
+      arch:
+        description: Which architecture
+        required: true
+        default: both
+        type: choice
+        options: [both, x64, arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        # A release always builds both; a run by hand, what it asks for.
+        arch: ${{ fromJSON(inputs.arch == 'x64' && '["x64"]' || inputs.arch == 'arm64' && '["arm64"]' || '["x64","arm64"]') }}
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    environment: release
+    permissions:
+      contents: write
+    concurrency:
+      group: release-linux-${{ inputs.version || github.event.release.tag_name }}-${{ matrix.arch }}
+      cancel-in-progress: false
+    timeout-minutes: 45
+    steps:
+      # All of history and the tags: the release builds the tag's commit in a worktree of its own.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      # What runs the release script. Its worktree installs again, with Electron: that's what's packaged.
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: pnpm release "$VERSION"
+        env:
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          SUPEREGO_UPDATE_SIGNING_KEY: ${{ secrets.SUPEREGO_UPDATE_SIGNING_KEY }}

@@ -9,8 +9,8 @@ each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself
 **Versions:** each release raises the minor version by one (0.2.0, 0.3.0, 0.4.0…; no patch releases, and no holding back).
 Early days: a release is whatever is on `main` and green, not a milestone.
 
-Releasing is by hand, on a Mac that can sign and notarize (for now, the one that has the Developer ID and the
-`TunaNotary` profile): no CI builds it.
+The release itself is by hand, on a Mac that can sign and notarize (for now, the one that has the Developer ID and the
+`TunaNotary` profile): no CI builds the Mac's app. Its Linux packages build on GitHub Actions as it's published.
 
 ```sh
 pnpm release 0.3.0               # main, built, notarized, tagged v0.3.0 and published
@@ -18,7 +18,17 @@ pnpm release 0.3.0 --no-publish  # the same up to the notarized zip; nothing is 
 pnpm bundle                      # this checkout as it is, notarized into app/dist (the version in app/package.json)
 ```
 
-Then, on Linux, once on an x64 machine and once on an arm64 one ([Linux packages](#linux-packages)):
+Then the Linux packages: publishing the release starts [Release Linux](../.github/workflows/release-linux.yml) on
+GitHub Actions, which waits for the maintainer's approval (the `release` environment: it has the
+[signing key](#the-update-signing-key)), then runs `pnpm release 0.3.0` on an x64 runner and on an arm64 one
+([Linux packages](#linux-packages)). A failed run says so by GitHub's mail. To build a release's packages again (one
+that failed, or an architecture it has none for), run it by hand, one architecture or both; it replaces what's there:
+
+```sh
+gh workflow run release-linux.yml -f version=0.3.0 -f arch=arm64   # arch: both (the default), x64 or arm64
+```
+
+Or on a Linux machine of that architecture, as the workflow does:
 
 ```sh
 pnpm release 0.3.0               # v0.3.0 built for this machine, its AppImage, tar.gz and feed added to the release
@@ -133,8 +143,8 @@ the new app restarts it. Afterwards: `superego daemon stop` with `SUPEREGO_HOME=
 
 `pnpm package` on Linux makes `app/dist/Superego-linux-<arch>.AppImage` and `Superego-<version>-linux-<arch>.tar.gz` (the same
 `packageApp`, [packages/app/src/package.ts](../packages/app/src/package.ts), with electron-builder's Linux targets):
-about 150 MB each, a few minutes. `pnpm release <version>` on Linux builds the tag's commit in a worktree, as on the
-Mac, and uploads both to the existing GitHub release with `gh release upload`, then the feed in a call of its own, so
+about 150 MB each, a few minutes. `pnpm release <version>` on Linux (on GitHub Actions, [above](#releasing-superego)) builds the tag's commit in a
+worktree, as on the Mac, and uploads both to the existing GitHub release with `gh release upload`, then the feed in a call of its own, so
 it's never live before the AppImage it names (`linuxUploads` in
 [packages/app/src/release.ts](../packages/app/src/release.ts); `--clobber`, so a rerun replaces a partial upload). It
 stops if the tag or the release isn't there yet. The repository is the app config's `updateFeed`'s (`releaseRepo`), the
@@ -150,6 +160,7 @@ x64 AppImage, so the newest release never has the installer without the AppImage
 - **One per architecture, each built on its own kind of machine.** The build copies its native modules (node-pty)
   into the package as they were installed, for this machine: an x64 box makes the x64 package, an arm64 box the arm64
   one. Nothing is cross-built (`--arm64` on an x64 box would package x64 node-pty and fail at the first terminal).
+  Hence the workflow's two runners, `ubuntu-latest` and `ubuntu-24.04-arm`.
 - **The desktop entry** is `com.githubnext.superego.desktop` (the bundle id), and the app's `desktopName` says the
   same, so the windows' class (`WM_CLASS`, Wayland's app id) is `com.githubnext.superego`: where the entry is installed
   (a launcher integration such as AppImageLauncher or Gear Lever does it for an AppImage), desktops tie the windows to
@@ -182,16 +193,22 @@ To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d)
 
 `pnpm update-key <file>` makes a key pair: the secret key goes to `<file>` (mode 600; it won't overwrite one), and it
 prints the public key, which goes into `UPDATE_PUBLIC_KEY` in
-[packages/app/src/update-key.ts](../packages/app/src/update-key.ts). The current key's secret half is
-`~/.config/superego/update-signing.key` on workbox, the Linux release machine.
+[packages/app/src/update-key.ts](../packages/app/src/update-key.ts). The current key's secret half is in three places:
 
-- **Keep the secret key off GitHub** (no repository, no Actions secret): on the machines that run `pnpm release` on
-  Linux (x64 and arm64), mode 600, and a backup somewhere offline (a password manager will do). Anyone with it can
-  ship code to every Linux user; without it, nobody can update them.
+- **The `release` environment's secret** `SUPEREGO_UPDATE_SIGNING_KEY`, what the workflow signs with. The environment
+  has the maintainer as its required reviewer, so no run gets the key without their approval. Never a repository
+  secret: every workflow could read that, on any branch. Set it again (after changing the key) from workbox:
+  `gh secret set SUPEREGO_UPDATE_SIGNING_KEY --env release < ~/.config/superego/update-signing.key`.
+- **`~/.config/superego/update-signing.key` on workbox**, mode 600, to release from by hand if Actions can't.
+- **A backup somewhere offline** (a password manager will do).
+
+Nowhere else: no repository, no other machine. Anyone with it can ship code to every Linux user; without it, nobody
+can update them.
 - **Releasing** reads it from `--signing-key <file>` (`pnpm release 0.3.0 --signing-key ~/.config/superego/update-signing.key`)
   or the key itself in `SUPEREGO_UPDATE_SIGNING_KEY`, and stops before building without it, or with a key that isn't
   the one the commit's `update-key.ts` names. `--no-publish` builds without it (unsigned) if there's none.
-- **Changing the key** (lost, or leaked): a new pair, its public key into `update-key.ts`, released. Apps built
+- **Changing the key** (lost, or leaked): a new pair, its public key into `update-key.ts`, the secret half into the
+  three places above, released. Apps built
   before trust only the old key: they can't update to a release signed by the new one, and need downloading again by
   hand. A leaked key means saying so to users.
 

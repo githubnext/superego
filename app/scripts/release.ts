@@ -15,7 +15,8 @@
 //
 // On Linux, after that, it builds the tag's commit into an AppImage and a tar.gz for this machine's architecture, and
 // uploads them to the release: once on an x64 machine and once on an arm64 one (the native modules are the machine's
-// own; nothing is cross-built). The tag and the release must be there already. After them goes the architecture's
+// own; nothing is cross-built), as .github/workflows/release-linux.yml does on GitHub Actions once the release is
+// published. The tag and the release must be there already. After them goes the architecture's
 // feed, latest-linux.yml (x64) or latest-linux-arm64.yml, which the released AppImage updates from: the package's feed
 // is the folder of the app config's `updateFeed`, the newest release's files. Until it's there, a Linux app finds no
 // update (a missing feed is no update), so the Mac's release needn't wait for it. The AppImage is signed with
@@ -211,4 +212,4 @@ try {
 }
 run('git', ['worktree', 'remove', '--force', tree])
 console.log(`\nReleased ${tag}: ${read('gh', ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
-console.log(`Now its Linux packages: pnpm release ${version}, on a Linux x64 machine and on an arm64 one.`)
+console.log(`Now its Linux packages: GitHub Actions builds them (Release Linux, once its run is approved: gh run list --workflow release-linux.yml).`)
