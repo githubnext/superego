@@ -5,9 +5,11 @@
 // gives back the timeline: `at(seconds)` waits for a moment of it, `now()` says where it is, `stop(seconds)` ends the
 // video there (the last frame held to it), waits for ffmpeg, and says how much of its last frame differs from its first
 // (`changed`, 0–1); `skip(done)` stands the timeline still while something is waited on. With `fade` (seconds), its end
-// fades into its first frame: a loop of a clip that doesn't end where it began.
+// fades into its first frame: a loop of a clip that doesn't end where it began. Pages in views of their own over the
+// window (`win`'s: a Browser pane's) are drawn in where they are.
 import { spawn } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
+import { nativeImage } from 'electron'
 
 /** Behind a window narrower than the clip: a quiet grey, as BGRA. */
 const BACKDROP = [237, 233, 232, 255]
@@ -21,7 +23,7 @@ function changed(a, b) {
   return differ / (a.length / 4)
 }
 
-export function record(contents, { out, size: [width, height] = [1920, 1080], fps = 30, fade = 0 }) {
+export function record(contents, { win, out, size: [width, height] = [1920, 1080], fps = 30, fade = 0 }) {
   const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-',
     // Lossless, and quick enough to keep up: the clip's frames as drawn, for clips.sh to encode from.
@@ -68,15 +70,66 @@ export function record(contents, { out, size: [width, height] = [1920, 1080], fp
   }
   // The frame before stands for every tick up to this one's.
   const until = (n) => { for (; written < Math.min(n, end); written++) write(last) }
-  contents.beginFrameSubscription(false, (image) => {
-    if (stopped) return
+  // The window's page, and the pages laid over it in views of their own (a Browser pane's), which its frames haven't
+  // got: each view's last frame drawn in at its place, scaled as the window's.
+  let page
+  const views = new Map()
+  const compose = () => {
+    const base = pixels(page)
+    const [w] = win?.getContentSize() ?? []
+    if (!w || !views.size || Math.abs(page.getSize().width / page.getSize().height - width / height) > 0.01) return base
+    const scale = width / w
+    for (const view of win.contentView.children) {
+      const shown = views.get(view.webContents?.id)
+      if (!shown?.image || !view.getVisible()) continue
+      const b = view.getBounds()
+      const x = Math.round(b.x * scale), y = Math.round(b.y * scale), vw = Math.round(b.width * scale), vh = Math.round(b.height * scale)
+      if (vw <= 0 || vh <= 0) continue
+      const bits = shown.image.resize({ width: vw, height: vh, quality: 'best' }).toBitmap()
+      for (let row = Math.max(0, -y); row < vh && y + row < height; row++) {
+        const from = Math.max(0, -x), to = Math.min(vw, width - x)
+        if (to > from) bits.copy(base, ((y + row) * width + x + from) * 4, (row * vw + from) * 4, (row * vw + to) * 4)
+      }
+    }
+    return base
+  }
+  const drawn = () => {
+    if (stopped || !page) return
     // Standing still: the frame kept, as the one the timeline goes on from.
     if (skipping === undefined && last) until(tick())
     const begun = performance.now()
-    last = pixels(image)
+    last = compose()
     first ??= last
     if (performance.now() - begun > 1000 / fps) slow++
-  })
+  }
+  contents.beginFrameSubscription(false, (image) => { page = image; drawn() })
+  // Each view as it comes, followed till the end: a hidden window's views have no surface of their own to follow, so
+  // each is screenshotted as its page draws it (the debugger's), a few times a second.
+  const follow = () => {
+    for (const view of win?.contentView.children ?? []) {
+      const at = view.webContents
+      if (!at || at === contents || views.has(at.id) || at.isDestroyed()) continue
+      const shown = { contents: at }
+      views.set(at.id, shown)
+      void (async () => {
+        try {
+          if (!at.debugger.isAttached()) at.debugger.attach()
+          while (!stopped && !at.isDestroyed()) {
+            if (view.getVisible() && !at.isLoading()) {
+              const { data } = await at.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })
+              shown.image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+              drawn()
+            }
+            await new Promise((resolve) => setTimeout(resolve, 120))
+          }
+        } catch (error) {
+          if (!stopped && !at.isDestroyed()) console.error(`record: following ${at.getURL()} failed:`, error)
+        }
+      })()
+    }
+  }
+  const watching = setInterval(follow, 100)
+  follow()
   // A frame now, as the timeline starts: otherwise the first comes only once something changes.
   contents.invalidate()
   const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, Math.max(0, seconds * 1000 - elapsed())))
@@ -112,6 +165,7 @@ export function record(contents, { out, size: [width, height] = [1920, 1080], fp
       end = Math.round(seconds * fps)
       await wait(seconds)
       stopped = true
+      clearInterval(watching)
       contents.endFrameSubscription()
       if (!last) throw new Error('no frame was drawn while recording')
       until(end)

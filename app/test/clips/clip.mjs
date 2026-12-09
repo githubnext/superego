@@ -63,7 +63,7 @@ export async function clip({ name, loop = true, fade = 0, replaySpeed, images = 
       /** The page at rest, then the timeline started: `at`, `now`, `stop` (record.mjs). */
       async record() {
         await t.settled()
-        const r = record(t.contents(), { out: `${out}/${name}.mkv`, size, fps, fade })
+        const r = record(t.contents(), { win: t.win(), out: `${out}/${name}.mkv`, size, fps, fade })
         const stop = r.stop
         r.stop = async (seconds) => {
           const { frames, slow, changed } = await stop(seconds)
