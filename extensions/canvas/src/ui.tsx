@@ -75,7 +75,10 @@ function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
     decode,
     changed: () => changed(),
   }), [machine.id, thread])
-  useEffect(() => () => pictures.close(), [pictures])
+  useEffect(() => {
+    pictures.open()
+    return () => pictures.close()
+  }, [pictures])
   // Each change to the canvas tries again those that couldn't be read.
   useEffect(() => pictures.retry(), [pictures, canvas])
   const onSizes = useCallback((drawn: Map<string, number>) => {

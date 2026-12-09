@@ -206,4 +206,22 @@ describe('the pane’s pictures', () => {
       expect(p.asked()).toEqual(['a@256'])
     } finally { vi.useRealTimers() }
   })
+
+  it('opens again after close (React StrictMode remount), dropping reads from before', async () => {
+    const p = setup()
+    p.want({ a: 256 })
+    expect(p.asked()).toEqual(['a@256'])
+    p.pictures.close()
+    p.pictures.open()
+    p.want({ a: 256 })
+    expect(p.asked()).toEqual(['a@256', 'a@256'])
+    // The read started before close lands: ignored, nothing leaked.
+    await p.answer('a', 256)
+    expect(p.src('a')).toBeUndefined()
+    expect(p.live.size).toBe(0)
+    // The read started after open lands: drawn.
+    await p.answer('a', 256)
+    expect(p.src('a')).toMatch(/^blob:/)
+    expect(p.live.size).toBe(1)
+  })
 })

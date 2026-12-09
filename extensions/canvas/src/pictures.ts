@@ -50,6 +50,7 @@ export class Pictures {
   #queue: { name: string; size: number }[] = []
   #running = 0
   #closed = false
+  #gen = 0
   #options: PicturesOptions
   #url: NonNullable<PicturesOptions['url']>
 
@@ -100,8 +101,14 @@ export class Pictures {
     if (any) { this.#options.changed(); this.#pump() }
   }
 
+  /** Open again after `close()` (a component remounted in React StrictMode with the same instance). */
+  open() {
+    this.#closed = false
+  }
+
   close() {
     this.#closed = true
+    this.#gen++
     for (const picture of this.#pictures.values()) for (const held of picture.held) this.#url.revoke(held.url)
     this.#pictures.clear()
     this.#queue = []
@@ -150,19 +157,21 @@ export class Pictures {
       if (!picture) continue
       if (picture.want !== size) { picture.asked.delete(size); continue }
       this.#running++
-      void this.#read(name, picture, size).finally(() => { this.#running--; this.#pump() })
+      const gen = this.#gen
+      void this.#read(name, picture, size, gen).finally(() => { this.#running--; this.#pump() })
     }
   }
 
-  async #read(name: string, picture: Picture, size: number) {
+  async #read(name: string, picture: Picture, size: number, gen: number) {
     let url: string | undefined
     try {
       const timeout = this.#options.timeout ?? READ_TIMEOUT
       const loaded = await within(this.#options.load(picture.frame, size), timeout, 'reading it')
+      if (this.#closed || this.#gen !== gen || this.#pictures.get(name) !== picture) return
       url = this.#url.create(loaded.blob)
       const drawn = await within(this.#options.decode(url), timeout, 'decoding it')
       const edge = loaded.edge || (drawn ? Math.max(drawn.width, drawn.height) : 0) || (loaded.whole ? WHOLE : size)
-      if (this.#closed || this.#pictures.get(name) !== picture) { this.#url.revoke(url); return }
+      if (this.#closed || this.#gen !== gen || this.#pictures.get(name) !== picture) { this.#url.revoke(url); return }
       picture.asked.delete(size)
       if (loaded.whole) picture.edge = edge
       picture.held.push({ size, edge, url })
@@ -170,7 +179,7 @@ export class Pictures {
     } catch (error) {
       if (url) this.#url.revoke(url)
       picture.asked.delete(size)
-      if (this.#closed || this.#pictures.get(name) !== picture) return
+      if (this.#closed || this.#gen !== gen || this.#pictures.get(name) !== picture) return
       const message = (error as Error).message
       console.error(`canvas: ${picture.frame}'s picture: ${message}`)
       picture.failed = message
