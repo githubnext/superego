@@ -1,8 +1,9 @@
-// The lines between what was made from what (run by `test/look.sh <dir> canvas-lines`): two pages, two made from both
-// and one from the second of those, as the canvas puts them (each round in a row under the one before), then moved
-// beside what they're made from (where a prompt's images go) and dragged up; checked that no line passes through a
-// frame. Then a prompt from the two pages, kept with why it couldn't run, zoomed to and duplicated. Into
-// $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
+// The lines between what was made from what (run by `test/look.sh <dir> canvas-lines`): a brief, two pages, two made
+// from both, one from the second of those and three variants of it, with the agent's notes, as the canvas puts them (each
+// round in a row under the one before), then moved beside what they're made from (where a prompt's images go) and
+// dragged up; checked that no line passes through a frame, a prompt, a note, the brief or a head. Then a prompt from the
+// two pages, kept with why it couldn't run, zoomed to and duplicated, and another from two of the variants: the busy
+// board. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -14,9 +15,9 @@ const server = createServer((req, res) => {
 })
 await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve))
 
-/** In the page: frames on the screen, the lines' sampled points, and which lines pass through which frame. */
+/** In the page: what's on the board (frames, prompts, notes, the brief, heads), the lines' sampled points, and which lines pass through which. */
 const CROSSED = `(() => {
-  const frames = [...document.querySelectorAll('.sc-frame[data-sc-item]')].map((el) => ({ key: el.dataset.scItem, r: el.getBoundingClientRect() }))
+  const frames = [...document.querySelectorAll('.sc__world [data-sc-item], .sc-head')].map((el) => ({ key: el.dataset.scItem ?? el.textContent, r: el.getBoundingClientRect() }))
   const out = []
   for (const path of document.querySelectorAll('.sc__edges path')) {
     const n = path.getTotalLength()
@@ -42,7 +43,7 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   await until(`Boolean(${line})`, 'the thread listed')
   await run(`${line}.click()`)
   await call('thread.send', { thread: id, text: ASK })
-  await until(`document.querySelectorAll('.sc-frame img').length === 5`, 'the five frames drawn', 60_000)
+  await until(`document.querySelectorAll('.sc-frame img').length === 8`, 'the eight frames drawn', 60_000)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}')?.status?.state === 'done')`, 'the turn done', 30_000)
 
   const rect = (key) => run(`(() => { const s = document.querySelector('[data-sc-item="${key}"]').style; return { x: parseFloat(s.left), y: parseFloat(s.top), w: parseFloat(s.width), h: parseFloat(s.height) } })()`)
@@ -57,7 +58,8 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   const place = (items) => call('action.run', { id: 'canvas.place', params: { thread: id, items } })
 
   step('each round in a row under the one before')
-  await until(lines(6), 'the lines drawn')
+  // A path for each group of what was made from what.
+  await until(lines(3), 'the lines drawn')
   await shot('canvas-lines-stacked')
 
   step("moved beside what they're made from")
@@ -90,9 +92,9 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   step('a prompt from two pages, kept with why it could not run (no key here)')
   const said = await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: ${JSON.stringify({ thread: id, prompt: 'As a pencil sketch, warm paper', from: ['r1a', 'r1b'], n: 2 })} }).then(() => 'ran', (e) => e.message)`)
   if (!/OpenAI API key/.test(said)) t.fail(`the prompt ran, or failed otherwise: ${said}`)
-  const node = `document.querySelector('[data-sc-item="p:r4-p"]')`
+  const node = `document.querySelector('[data-sc-item="p:r5-p"]')`
   await until(`Boolean(${node}?.querySelector('.sc-pnode__error'))`, 'the prompt, with why')
-  await until(lines(9), 'the lines into the prompt')
+  await until(lines(4), 'the lines into the prompt')
   await shot('canvas-lines-prompt')
   // Selected and zoomed to: the card read at its size.
   await run(`(() => { const el = ${node}.querySelector('.sc-pnode__head'); const r = el.getBoundingClientRect(); for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 })) })()`)
@@ -103,7 +105,18 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   await t.shot('canvas-lines-prompt-card')
   step('duplicated: a prompt of its own, nothing made')
   await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Duplicate').click()`)
-  await until(`Boolean(document.querySelector('[data-sc-item="p:r5-p"]'))`, 'the copy')
+  await until(`Boolean(document.querySelector('[data-sc-item="p:r6-p"]'))`, 'the copy')
+  await until(lines(5), 'the lines into the copy')
   await shot('canvas-lines-prompt-copy')
+
+  step('another prompt, from two of the variants: the busy board')
+  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: ${JSON.stringify({ thread: id, prompt: 'The wide one as a poster', from: ['r4a', 'r4c'], n: 3 })} }).catch(() => {})`)
+  await until(`Boolean(document.querySelector('[data-sc-item="p:r7-p"]'))`, 'the third prompt')
+  await until(lines(6), 'the lines into it')
+  // The canvas maximized, in a bigger window: read whole.
+  await t.resize(2200, 1400)
+  await run(`document.querySelector('.panes__maximize[aria-label^="Maximize Canvas"]').click()`)
+  await t.settled()
+  await shot('canvas-lines-busy')
   server.close()
 })

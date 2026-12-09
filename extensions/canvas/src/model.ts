@@ -13,18 +13,19 @@ export type Item =
   | { key: string; kind: 'ask'; id: string; round: Round; rect: Rect; ask: string }
   | { key: string; kind: 'prompt'; id: string; round: Round; rect: Rect; prompt: PromptNode }
 
-export type Head = { round: Round; x: number; y: number }
-/** A line of what was made from what: the frames its group joins, its path, and a junction's dot. */
-export type Edge = { ids: string[]; d: string; dot?: [number, number] }
+/** A round's head, its size as drawn (its words' width guessed). */
+export type Head = { round: Round; x: number; y: number; w: number; h: number }
+/** The lines of what was made from what, for a group of results that share their sources: the frames it joins, its path. */
+export type Edge = { ids: string[]; d: string }
 
-export type Arranged = { items: Item[]; byKey: Map<string, Item>; heads: Head[]; edges: Edge[]; bounds: Rect }
+export type Arranged = { items: Item[]; byKey: Map<string, Item>; heads: Head[]; bounds: Rect }
 
 /** Measured heights of cards and brief notes, by item key. */
 export type Heights = Record<string, number>
 
 /**
- * World units are a page's CSS pixels: a frame is as wide as its page's viewport (an image as its pixels), so at 100%
- * a page is drawn at its own size. The board's own things (rounds' heads, the brief's sticky, the agent's notes) are
+ * World units are a page's CSS pixels: a default page (1280×800) is drawn at its own size at 100%, and every frame in a
+ * row as tall as it (ROW_H); one put by hand as wide as it was made. The board's own things (rounds' heads, the brief's sticky, the agent's notes) are
  * drawn BOARD_SCALE times larger than their CSS size, so they still read zoomed out to see whole pages.
  */
 export const BOARD_SCALE = 2.5
@@ -34,11 +35,9 @@ export const NOTE_H = 400
 /** In world units. */
 export const CARD_W = NOTE_W * BOARD_SCALE
 export const STICKY_W = 230 * BOARD_SCALE
-export const CARD_H = 140 * BOARD_SCALE
-/** A prompt on the board: this wide (CSS px), as tall as it's drawn (about PROMPT_H before it's measured). */
+/** A prompt on the board: this wide (CSS px), as tall as it's drawn (at most promptHeight before it's measured). */
 export const PROMPT_CSS_W = 300
 export const PROMPT_W = PROMPT_CSS_W * BOARD_SCALE
-export const PROMPT_H = 210 * BOARD_SCALE
 const GAP = 160
 const HEAD_H = 44 * BOARD_SCALE
 const ROW_GAP = 320
@@ -48,9 +47,6 @@ const LABEL = 60
 /** Between a prompt's images, and between them and what they're made from. */
 const IMAGE_GAP = 80
 const BESIDE = 320
-
-/** A frame's width on the board, unless put by hand: its page's (or image's) own. */
-export const frameWidth = (frame: Frame) => frame.viewport.width
 
 export const keyOf = {
   frame: (id: string) => `f:${id}`,
@@ -136,8 +132,9 @@ function withPrompts(canvas: Canvas): Canvas {
       const mine = frames.flatMap((f) => f.pos ? [a.byKey.get(keyOf.frame(f.id))!.rect] : [])
       if (mine.length === frames.length) {
         const b = boundsOf(mine)
-        const left = { x: b.x - BESIDE - PROMPT_W, y: b.y, w: PROMPT_W, h: PROMPT_H }
-        const above = { x: b.x, y: b.y - LABEL - 80 - PROMPT_H, w: PROMPT_W, h: PROMPT_H }
+        const h = promptHeight(prompt)
+        const left = { x: b.x - BESIDE - PROMPT_W, y: b.y, w: PROMPT_W, h }
+        const above = { x: b.x, y: b.y - LABEL - 80 - h, w: PROMPT_W, h }
         const free = (r: Rect) => !taken.some((t) => intersects(t, { x: r.x - 40, y: r.y - LABEL, w: r.w + 80, h: r.h + LABEL + 40 }))
         const at = free(left) || !free(above) ? left : above
         taken.push(at)
@@ -148,73 +145,165 @@ function withPrompts(canvas: Canvas): Canvas {
   }
 }
 
+/** Every row's frames are drawn this tall (a default page's height), each from half to 1¼ its own size. */
+const ROW_H = 800
+
+/** The size a frame is drawn at in its round's row: ROW_H tall, from half to 1¼ its own size. */
+export function rowSize(vp: Viewport) {
+  const s = Math.min(1.25, Math.max(0.5, ROW_H / Math.max(vp.height, 1)))
+  return { w: Math.round(vp.width * s), h: Math.round(vp.height * s) }
+}
+
 /**
- * Where everything is. Rounds with something not put by hand get a row, top to bottom, each below the rows before it
- * and below every round before it that is all put by hand (a prompt's images, say), so a row never lands on them.
+ * How tall a note (or the brief's sticky) is drawn at most, from its words (world units): what a row keeps for it, so
+ * rows lie the same where the words are measured (the board) as where they aren't (the daemon, placing images).
+ */
+export function noteHeight(text: string, sticky = false) {
+  // CSS px: a line of words this many characters at most, this tall; the padding and the note's "✦ Agent" over them.
+  const [chars, line, pad] = sticky ? [24, 21, 28] : [44, 20, 48]
+  const lines = text.split('\n').reduce((n, p) => n + Math.max(1, Math.ceil(p.length / chars)), 0)
+  const h = pad + lines * line + (sticky ? 0 : text.split('\n').length * 6)
+  return Math.round((sticky ? h : Math.min(NOTE_H, h)) * BOARD_SCALE)
+}
+
+/**
+ * How tall a prompt is drawn at most (world units): its words' field, its references (four chips a line), its settings
+ * and Run, and under them why its last run failed, else a line or two of why it can't run here.
+ */
+export function promptHeight(p: Pick<PromptNode, 'inputs' | 'error'>) {
+  const refs = Math.max(0, Math.ceil(p.inputs.length / 4) - 1) * 32
+  const said = p.error ? 8 + p.error.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 44)), 0) * 16 : 40
+  return Math.round((210 + refs + said) * BOARD_SCALE)
+}
+
+/** A round's head as drawn (15px type at BOARD_SCALE), its words' width guessed. */
+const headSize = (round: Round) => ({
+  w: Math.round(((round.n ? `Round ${round.n}` : 'Brief').length + round.kind.length + 2) * 8.6 * BOARD_SCALE),
+  h: 22 * BOARD_SCALE,
+})
+
+/** A frame with the room for its label above it. */
+const labelled = (r: Rect, gap: number): Rect => ({ x: r.x, y: r.y - gap, w: r.w, h: r.h + gap })
+
+/** Whether two things are less than a gutter (GAP) apart. */
+const crowds = (a: Rect, b: Rect) => a.x < b.x + b.w + GAP && b.x < a.x + a.w + GAP && a.y < b.y + b.h + GAP && b.y < a.y + a.h + GAP
+
+/**
+ * Where everything is, by a few rules. What was put by hand stays where it was put. Every other round gets a row, top
+ * to bottom: its head over the brief's sticky, its notes in a column and its frames (from the same x in every row), all
+ * from one top line, a gutter (GAP) apart; frames ROW_H tall (from half to 1¼ their size). A row starts below the rows
+ * before it and below every round before it that is all put by hand (a prompt's images, say); along it, each thing
+ * moves right past anything put by hand it would crowd, so nothing lands on what was put there. A note takes the room
+ * its words take at most (noteHeight), measured or not, so the daemon places things where the board draws them.
  */
 export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
-  const items: Item[] = []
+  /** A note's or a prompt's height as drawn (measured, else the most it takes), and what its row keeps for it (the larger). */
+  const height = (key: string, most: number) => heights[key] ?? most
+  const keep = (key: string, most: number) => Math.max(height(key, most), most)
+  const rects = new Map<string, Rect>()
+  /** What was put by hand, as it takes room: what rows go around. */
+  const walls: Rect[] = []
+  for (const round of canvas.rounds) {
+    const fix = (key: string, rect: Rect, room = rect) => { rects.set(key, rect); walls.push(room) }
+    const ask = keyOf.ask(round.id)
+    if (round.ask !== undefined && round.askPos) {
+      const most = noteHeight(round.ask, true)
+      fix(ask, rectOf(round.askPos, height(ask, most)), rectOf(round.askPos, keep(ask, most)))
+    }
+    // A note is as wide as notes are, and a prompt as prompts are, wherever it was put.
+    for (const c of round.cards) {
+      const k = keyOf.card(c.id)
+      if (c.pos) fix(k, rectOf({ ...c.pos, w: CARD_W }, height(k, noteHeight(c.text))), rectOf({ ...c.pos, w: CARD_W }, keep(k, noteHeight(c.text))))
+    }
+    const p = round.prompt
+    if (p?.pos) {
+      const k = keyOf.prompt(p.id)
+      fix(k, rectOf({ ...p.pos, w: PROMPT_W }, height(k, promptHeight(p))), rectOf({ ...p.pos, w: PROMPT_W }, keep(k, promptHeight(p))))
+    }
+    for (const f of round.frames) {
+      if (!f.pos) continue
+      const r = rectOf(f.pos, frameHeight(f.viewport, f.pos.w))
+      fix(keyOf.frame(f.id), r, labelled(r, LABEL))
+    }
+  }
+  /** The first x from `x` on where a box crowds nothing put by hand. */
+  const free = (x: number, y: number, w: number, h: number) => {
+    for (let tries = 0; tries < 100; tries++) {
+      const hits = walls.filter((r) => crowds(r, { x, y, w, h }))
+      if (!hits.length) break
+      x = Math.max(...hits.map((r) => r.x + r.w)) + GAP
+    }
+    return x
+  }
+
   const heads: Head[] = []
   let y = 0
   /** The bottom of the rounds so far that are all put by hand, and room below it: where the next row may start. */
   let floor = -Infinity
   for (const round of canvas.rounds) {
-    const loose = (round.ask !== undefined && !round.askPos) || round.cards.some((c) => !c.pos) || round.frames.some((f) => !f.pos) || Boolean(round.prompt && !round.prompt.pos)
-    if (loose) y = Math.max(y, floor)
-    const top = y
-    const first = items.length
+    const ask = round.ask !== undefined && !round.askPos
+    const cards = round.cards.filter((c) => !c.pos)
+    const frames = round.frames.filter((f) => !f.pos)
+    const prompt = round.prompt && !round.prompt.pos ? round.prompt : undefined
+    if (!ask && !cards.length && !frames.length && !prompt) {
+      const keys = [
+        ...(round.ask !== undefined ? [keyOf.ask(round.id)] : []), ...(round.prompt ? [keyOf.prompt(round.prompt.id)] : []),
+        ...round.cards.map((c) => keyOf.card(c.id)), ...round.frames.map((f) => keyOf.frame(f.id)),
+      ]
+      for (const k of keys) { const r = rects.get(k)!; floor = Math.max(floor, r.y + r.h + ROW_GAP) }
+      continue
+    }
+    y = Math.max(y, floor)
+    // One top line for everything in the row, under its head and the frames' labels.
+    const top = y + HEAD_H + LABEL
     let x = 0
-    let rowH = 0
-    if (loose) { heads.push({ round, x: 0, y }); y += HEAD_H }
-    if (round.ask !== undefined) {
-      const key = keyOf.ask(round.id)
-      const h = heights[key] ?? CARD_H
-      const rect = round.askPos ? rectOf(round.askPos, h) : { x, y, w: STICKY_W, h }
-      if (!round.askPos) { x += STICKY_W + GAP; rowH = Math.max(rowH, h) }
-      items.push({ key, kind: 'ask', id: round.id, round, rect, ask: round.ask })
+    let bottom = top
+    /** Room along the row, `w` wide and `room` tall from the top line: where it starts. */
+    const take = (w: number, room: number) => {
+      const at = x = free(x, top - LABEL, w, room + LABEL)
+      bottom = Math.max(bottom, top + room)
+      x += w + GAP
+      return at
     }
-    const cardW = CARD_W
-    let cy = y
-    let column = false
-    for (const card of round.cards) {
-      const key = keyOf.card(card.id)
-      const h = heights[key] ?? CARD_H
-      let rect: Rect
-      // A note is as wide as notes are, wherever it was put.
-      if (card.pos) rect = rectOf({ ...card.pos, w: CARD_W }, h)
-      else { rect = { x, y: cy, w: cardW, h }; cy += h + CARD_GAP; column = true }
-      items.push({ key, kind: 'card', id: card.id, round, rect, card })
+    if (ask) {
+      const k = keyOf.ask(round.id)
+      const most = noteHeight(round.ask!, true)
+      rects.set(k, { x: take(STICKY_W, keep(k, most)), y: top, w: STICKY_W, h: height(k, most) })
     }
-    if (column) { x += cardW + GAP; rowH = Math.max(rowH, cy - CARD_GAP - y) }
-    if (round.prompt) {
-      const key = keyOf.prompt(round.prompt.id)
-      const h = heights[key] ?? PROMPT_H
-      // As wide as prompts are, wherever it was put.
-      const rect = round.prompt.pos ? rectOf({ ...round.prompt.pos, w: PROMPT_W }, h) : { x, y: y + LABEL, w: PROMPT_W, h }
-      if (!round.prompt.pos) { x += PROMPT_W + GAP; rowH = Math.max(rowH, h + LABEL) }
-      items.push({ key, kind: 'prompt', id: round.prompt.id, round, rect, prompt: round.prompt })
-    }
-    for (const frame of round.frames) {
-      const key = keyOf.frame(frame.id)
-      let rect: Rect
-      if (frame.pos) rect = rectOf(frame.pos, frameHeight(frame.viewport, frame.pos.w))
-      else {
-        const w = frameWidth(frame)
-        rect = { x, y: y + LABEL, w, h: frameHeight(frame.viewport, w) }
-        x += w + GAP
-        rowH = Math.max(rowH, rect.h + LABEL)
+    // The notes one under the other, and the prompt under them: in the notes' column.
+    const column = [
+      ...cards.map((c) => ({ key: keyOf.card(c.id), w: CARD_W, most: noteHeight(c.text) })),
+      ...(prompt ? [{ key: keyOf.prompt(prompt.id), w: PROMPT_W, most: promptHeight(prompt) }] : []),
+    ]
+    if (column.length) {
+      const at = take(CARD_W, column.reduce((s, c) => s + keep(c.key, c.most) + CARD_GAP, -CARD_GAP))
+      let cy = top
+      for (const c of column) {
+        const h = height(c.key, c.most)
+        rects.set(c.key, { x: at, y: cy, w: c.w, h })
+        cy += h + CARD_GAP
       }
-      items.push({ key, kind: 'frame', id: frame.id, round, rect, frame })
     }
-    if (loose) y += rowH + ROW_GAP
-    else {
-      y = top
-      for (const i of items.slice(first)) floor = Math.max(floor, i.rect.y + i.rect.h + ROW_GAP)
+    // Frames start in one column in every row, right of the notes' (empty or not).
+    x = Math.max(x, CARD_W + GAP)
+    for (const f of frames) {
+      const { w, h } = rowSize(f.viewport)
+      rects.set(keyOf.frame(f.id), { x: take(w, h), y: top, w, h })
     }
+    // The head over the notes' column (clear of the frames' labels), moved right past anything put by hand there.
+    const size = headSize(round)
+    heads.push({ round, x: free(0, y, size.w, size.h), y, ...size })
+    y = bottom + ROW_GAP
   }
-  const byKey = new Map(items.map((i) => [i.key, i]))
-  const rectOfId = (id: string) => (byKey.get(keyOf.frame(id)) ?? byKey.get(keyOf.prompt(id)))?.rect
-  return { items, byKey, heads, edges: edgesOf(canvas, rectOfId), bounds: boundsOf(items.map((i) => i.rect)) }
+
+  const items: Item[] = []
+  for (const round of canvas.rounds) {
+    if (round.ask !== undefined) items.push({ key: keyOf.ask(round.id), kind: 'ask', id: round.id, round, rect: rects.get(keyOf.ask(round.id))!, ask: round.ask })
+    for (const card of round.cards) items.push({ key: keyOf.card(card.id), kind: 'card', id: card.id, round, rect: rects.get(keyOf.card(card.id))!, card })
+    if (round.prompt) items.push({ key: keyOf.prompt(round.prompt.id), kind: 'prompt', id: round.prompt.id, round, rect: rects.get(keyOf.prompt(round.prompt.id))!, prompt: round.prompt })
+    for (const frame of round.frames) items.push({ key: keyOf.frame(frame.id), kind: 'frame', id: frame.id, round, rect: rects.get(keyOf.frame(frame.id))!, frame })
+  }
+  return { items, byKey: new Map(items.map((i) => [i.key, i])), heads, bounds: boundsOf(items.map((i) => i.rect)) }
 }
 
 export function boundsOf(rects: Rect[]): Rect {
@@ -226,198 +315,441 @@ export function boundsOf(rects: Rect[]): Rect {
 
 export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
+// ── Lines ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Pt = [number, number]
+/** Lines keep at least this clear of things (world units), down the middle of the gutters between them. */
+const MARGIN = 48
+/** What a turn costs, in line; and running along or across another group's line. */
+const TURN = 400
+const APART = 600
+/** A group's lines run together: along a stretch one of them has taken, a line costs this share of its length. */
+const SHARE = 0.25
+/** Corners are rounded up to this (world units). */
+const RADIUS = 200
+/** Leaving or reaching a frame by a side not facing the other end costs this (twice, by its back). */
+const SIDE = 600
+/** Along a gap narrower than this, a line costs as much more as the gap is narrower. */
+const NARROW = 2 * GAP
+/** Right, left, down, up: `d ^ 1` is the way back. */
+const DIRS: Pt[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+
+/** A line's end: a frame (its label's room above it) or a prompt (none). */
+type End = { r: Rect; room: number }
+/** An end with its label's room: what a line keeps out of, and leaves from. */
+const boxOf = (e: End) => labelled(e.r, e.room)
+
 /**
- * The lines of what was made from what, a group per round: a prompt from its references and its images from it, an
- * image from its inputs, a round's frames from what it builds on (the frames it names, else the round before's chosen
- * frames). `rectOf` finds frames and prompts by id. Each group's lines run the way its results
- * lie from its sources (right, left, down or up): one trunk across the space between them, joined to a group of several
- * by a bracket with a junction's dot, its elbows into each. A frame alone is joined at its face. Of the ways to draw a
- * group, the first that crosses no frame (else the one crossing fewest). `gap`: room left above a frame for its label
- * (world units).
+ * The lines of what was made from what: a prompt from its references and its images from it, an image from its inputs,
+ * a round's frames from what it builds on (the frames it names, else the round before's chosen frames). `rectOf` finds
+ * frames and prompts by id. Each runs from a side of its source to a side of what was made, along the middles of the
+ * gutters between things (never through a frame, its label, a prompt, a note or a head), turning as little as it can,
+ * its corners rounded. A group's lines (results that share their sources) share their way as far as they go together,
+ * drawn as one path; other groups' keep apart and cross as little as they can. `gap`: room left above a frame for its
+ * label (world units); `others`: the notes, stickies and heads to keep clear of.
  */
-export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26): Edge[] {
-  const edges: Edge[] = []
-  const walls = canvas.rounds.flatMap((r) => [...r.frames.flatMap((f) => rectOf(f.id) ?? []), ...(r.prompt ? [rectOf(r.prompt.id) ?? []].flat() : [])])
+export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26, others: Rect[] = []): Edge[] {
+  const prompts = new Set(canvas.rounds.flatMap((r) => r.prompt ? [r.prompt.id] : []))
+  const end = (id: string): End => ({ r: rectOf(id)!, room: prompts.has(id) ? 0 : LABEL })
+  const groups: { ids: string[]; sources: End[]; targets: End[] }[] = []
+  const group = (from: string[], to: string[]) => {
+    const made = to.filter((id) => rectOf(id))
+    const sources = from.filter((id) => rectOf(id) && !made.includes(id))
+    if (sources.length && made.length) groups.push({ ids: [...sources, ...made], sources: sources.map(end), targets: made.map(end) })
+  }
   canvas.rounds.forEach((round, i) => {
     const p = round.prompt
     if (p) {
       // Its references into it, and it into each image its runs made (whatever each was made from then).
-      if (p.inputs.length) edges.push(...bundle(p.inputs, [p.id], rectOf, gap, walls))
-      const made = round.frames.filter((f) => f.kind === 'image' && !f.added).map((f) => f.id)
-      if (made.length) edges.push(...bundle([p.id], made, rectOf, gap, walls))
+      group(p.inputs, [p.id])
+      group([p.id], round.frames.filter((f) => f.kind === 'image' && !f.added).map((f) => f.id))
       return
     }
-    const before = canvas.rounds[i - 1]
-    const chosen = before?.frames.filter((f) => f.pick === 'chosen').map((f) => f.id) ?? []
+    const chosen = canvas.rounds[i - 1]?.frames.filter((f) => f.pick === 'chosen').map((f) => f.id) ?? []
     const from = round.from?.length ? round.from : chosen
-    // Results that share their sources are drawn as one group.
-    const groups = new Map<string, string[]>()
+    const byKey = new Map<string, string[]>()
     for (const frame of round.frames) {
       const sources = frame.inputs ?? (frame.kind === 'image' ? [] : from)
-      if (!sources.length) continue
-      const k = sources.join(',')
-      groups.set(k, [...(groups.get(k) ?? []), frame.id])
+      if (sources.length) byKey.set(sources.join(','), [...(byKey.get(sources.join(',')) ?? []), frame.id])
     }
-    for (const [k, targets] of groups) edges.push(...bundle(k.split(','), targets, rectOf, gap, walls))
+    for (const [k, targets] of byKey) group(k.split(','), targets)
   })
-  return edges
+  if (!groups.length) return []
+  const ends = canvas.rounds.flatMap((r) => [...r.frames.map((f) => f.id), ...(r.prompt ? [r.prompt.id] : [])]).flatMap((id) => rectOf(id) ? [end(id)] : [])
+  const walls = [...ends.map(boxOf), ...others]
+  const grid = new Grid(walls, ends.map((e) => e.r))
+  return groups.map((g, k) => {
+    const lines = grid.lines(g.sources, g.targets, k)
+    const d = lines.map(({ pts, from, to }) => {
+      // A frame's top is reached over its label as the board draws it now (it's taller zoomed out), short of the turn before.
+      for (const [i, j, e] of [[0, 1, from], [pts.length - 1, pts.length - 2, to]] as const) {
+        const r = e.r
+        if (e.room && Math.abs(pts[i]![1] - (r.y - e.room)) < 0.5) pts[i] = [pts[i]![0], r.y - Math.min(gap, Math.max(e.room, Math.abs(r.y - pts[j]![1]) - MARGIN))]
+      }
+      return smooth(pts, walls)
+    }).join('')
+    return { ids: g.ids, d }
+  })
 }
-
-type Pt = [number, number]
-type Dir = 'right' | 'left' | 'down' | 'up'
-/** How a group is joined: at its faces toward the other (a bracket there when it's several), or by a bracket on a side. */
-type Mode = 'facing' | 'side-' | 'side+'
-type Way = { dir: Dir; mode: Mode }
-
-/** How far a bracket's bus stands off its frames (less across a narrow gap), and the most an elbow is rounded. */
-const BUS = 90
-const ROUND = 36
-/** A tall frame is joined at its side this far down at most, near its top rather than its middle. */
-const SIDE_Y = 300
-
-function bundle(sources: string[], targets: string[], rectOf: (id: string) => Rect | undefined, gap: number, walls: Rect[]): Edge[] {
-  const ss = sources.flatMap((id) => { const r = rectOf(id); return r ? [[id, r] as const] : [] })
-  const ts = targets.flatMap((id) => { const r = rectOf(id); return r ? [[id, r] as const] : [] })
-  if (!ss.length || !ts.length) return []
-  const ids = [...ss.map((p) => p[0]), ...ts.map((p) => p[0])]
-  const src = ss.map((p) => p[1])
-  const dst = ts.map((p) => p[1])
-  // The way is chosen with a label's room as it is at 100% at most, so zooming out doesn't change it.
-  const fit = Math.min(gap, LABEL)
-  return draw(src, dst, pickWay(src, dst, fit, walls), gap, fit).map(({ d, dot }) => dot ? { ids, d, dot } : { ids, d })
-}
-
-/** A frame with the room for its label above it. */
-const labelled = (r: Rect, gap: number): Rect => ({ x: r.x, y: r.y - gap, w: r.w, h: r.h + gap })
-
-function pickWay(src: Rect[], dst: Rect[], gap: number, walls: Rect[]): Way {
-  const sb = boundsOf(src.map((r) => labelled(r, gap)))
-  const tb = boundsOf(dst.map((r) => labelled(r, gap)))
-  const clear: [Dir, number][] = [
-    ['right', tb.x - (sb.x + sb.w)], ['left', sb.x - (tb.x + tb.w)],
-    ['down', tb.y - (sb.y + sb.h)], ['up', sb.y - (tb.y + tb.h)],
-  ]
-  const dirs = clear.sort((a, b) => b[1] - a[1]).slice(0, 2).map((c) => c[0])
-  const blocks = walls.map((r) => labelled(r, gap))
-  let best: { way: Way; hits: number } | undefined
-  for (const dir of dirs) {
-    for (const mode of ['facing', 'side-', 'side+'] as const) {
-      const way = { dir, mode }
-      const hits = draw(src, dst, way, gap).reduce((n, p) => n + (p.pts ? crossings(p.pts, blocks) : 0), 0)
-      if (!best || hits < best.hits) best = { way, hits }
-      if (!hits) return way
-    }
-  }
-  return best!.way
-}
-
-/** A group's end of the trunk: where it joins (`j`), the lead into it for a frame alone joined on its side, its elbows. */
-type End = { j: Pt; lead?: Pt; legs: Pt[][]; dot: boolean; face: number }
 
 /**
- * The lines for a way, in its flow's own terms: `a` along the flow (x for right and left, y for down and up), `c`
- * across it; `s` is +1 when the flow runs to greater `a`.
+ * The side of an end facing others (right, left, bottom or top: an index into DIRS): the way they lie from it, across
+ * the widest gap between it and them.
  */
-function draw(src: Rect[], dst: Rect[], way: Way, gap: number, fit = gap): { d: string; dot?: Pt; pts?: Pt[] }[] {
-  const along = way.dir === 'right' || way.dir === 'left'
-  const s = way.dir === 'right' || way.dir === 'down' ? 1 : -1
-  const pt = (a: number, c: number): Pt => along ? [a, c] : [c, a]
-  const box = (r: Rect) => {
-    const l = labelled(r, gap)
-    return along
-      ? { aLo: l.x, aHi: l.x + l.w, cLo: l.y, cHi: l.y + l.h, aMid: r.x + r.w / 2, cFace: r.y + Math.min(r.h / 2, SIDE_Y) }
-      : { aLo: l.y, aHi: l.y + l.h, cLo: l.x, cHi: l.x + l.w, aMid: r.y + Math.min(r.h / 2, SIDE_Y), cFace: r.x + r.w / 2 }
-  }
-  const sbox = src.map(box)
-  const tbox = dst.map(box)
-  const sFace = s > 0 ? Math.max(...sbox.map((b) => b.aHi)) : Math.min(...sbox.map((b) => b.aLo))
-  const tFace = s > 0 ? Math.min(...tbox.map((b) => b.aLo)) : Math.max(...tbox.map((b) => b.aHi))
-  const room = (tFace - sFace) * s
-  const bus = room > 0 ? Math.min(BUS, room / 4) : BUS
-  const centre = (bs: typeof sbox) => (Math.min(...bs.map((b) => b.cLo)) + Math.max(...bs.map((b) => b.cHi))) / 2
+function facing(e: End, others: End[]): number {
+  const s = boxOf(e)
+  const t = boundsOf(others.map(boxOf))
+  const gaps = [t.x - (s.x + s.w), s.x - (t.x + t.w), t.y - (s.y + s.h), s.y - (t.y + t.h)]
+  return gaps.indexOf(Math.max(...gaps))
+}
 
-  const end = (bs: typeof sbox, toward: number, other: typeof sbox): End => {
-    const faceOf = (b: (typeof bs)[number]) => toward > 0 ? b.aHi : b.aLo
-    const face = toward > 0 ? Math.max(...bs.map(faceOf)) : Math.min(...bs.map(faceOf))
-    const sorted = [...bs].sort((p, q) => p.cLo - q.cLo)
-    // Frames in a line across the flow each see the other group: a bracket at their faces. (Told with a label's room
-    // at 100% at most, as the way is chosen.)
-    const inLine = sorted.every((b, i) => i === 0 || b.cLo + (along ? gap - fit : 0) >= sorted[i - 1]!.cHi)
-    if (way.mode === 'facing' && bs.length === 1) return { j: pt(faceOf(bs[0]!), bs[0]!.cFace), legs: [], dot: false, face }
-    if (way.mode === 'facing' && inLine) {
-      const at = face + toward * bus
-      const cs = bs.map((b) => b.cFace)
-      const j = pt(at, (Math.min(...cs) + Math.max(...cs)) / 2)
-      return { j, legs: bs.map((b) => [j, pt(at, b.cFace), pt(faceOf(b), b.cFace)]), dot: true, face }
+/** An end's sides, where its lines leave and arrive: right, left, bottom and top (over a frame's label), each at its middle. */
+const portsOf = ({ r, room }: End) => {
+  const [cx, cy] = [r.x + r.w / 2, r.y + r.h / 2]
+  return [{ at: [r.x + r.w, cy] as Pt, dir: 0 }, { at: [r.x, cy] as Pt, dir: 1 }, { at: [cx, r.y + r.h] as Pt, dir: 2 }, { at: [cx, r.y - room] as Pt, dir: 3 }]
+}
+
+/**
+ * Lanes to route lines along: across and down the middle of each gap between things' edges (and through frames'
+ * middles, where lines leave them), each crossing a node. A node within MARGIN of a thing is blocked, and so is a step
+ * between two nodes that passes within it. Lines are found by Dijkstra over (node, heading), a turn costing TURN.
+ */
+class Grid {
+  xs: number[]
+  ys: number[]
+  /** How dear a step along each lane is, per unit (along a narrow gap, dearer). */
+  wx: Float64Array
+  wy: Float64Array
+  nx: number
+  blocked: Uint8Array
+  /** Steps right from a node (to the next x) and down from it (to the next y): blocked, and which group's line takes them (-1 none, -2 several). */
+  stepX: Uint8Array
+  stepY: Uint8Array
+  ownX: Int32Array
+  ownY: Int32Array
+  /** Dijkstra's costs and ways back, by state (node × heading, and one past for arriving), and the states it touched. */
+  dist: Float64Array
+  prev: Int32Array
+  touched: number[] = []
+
+  walls: Rect[]
+
+  /** `walls`: what lines keep out of; `ends`: what they leave and reach, a lane through each one's middle. */
+  constructor(walls: Rect[], ends: Rect[]) {
+    this.walls = walls
+    /** Lanes down the middle of each gap (and through frames' middles), and how dear each is along. */
+    const lanes = (edges: number[], through: number[]): [number[], Float64Array] => {
+      const e = [...new Set(edges.map((v) => Math.round(v)))].sort((a, b) => a - b)
+      const at = new Map<number, number>([[e[0]! - 4 * MARGIN, 1], [e.at(-1)! + 4 * MARGIN, 1], ...through.map((v) => [v, 1] as [number, number])])
+      for (let i = 1; i < e.length; i++) {
+        const [lo, hi] = [e[i - 1]!, e[i]!]
+        const mid = (lo + hi) / 2
+        // A narrow gap (a gutter between a row's frames) is dearer than a wide one (between rows).
+        at.set(mid, Math.max(1, NARROW / (hi - lo)))
+      }
+      const vs = [...at.keys()].sort((a, b) => a - b)
+      return [vs, Float64Array.from(vs, (v) => at.get(v)!)]
     }
-    // A bracket on a side: above them across a flow to the side (where their labels are), else the side facing the other group.
-    const side = way.mode === 'side-' ? -1 : way.mode === 'side+' ? 1 : along ? -1 : centre(other) >= centre(bs) ? 1 : -1
-    const stub = (b: (typeof bs)[number]) => side < 0 ? b.cLo : b.cHi
-    const at = side < 0 ? Math.min(...bs.map(stub)) - BUS : Math.max(...bs.map(stub)) + BUS
-    // Joined at the frame nearest the other group, the trunk running on from there.
-    const near = bs.reduce((m, b) => b.aMid * toward > m.aMid * toward ? b : m)
-    const j = pt(near.aMid, at)
-    if (bs.length === 1) return { j, lead: pt(near.aMid, stub(near)), legs: [], dot: false, face }
-    return { j, legs: bs.map((b) => [j, pt(b.aMid, at), pt(b.aMid, stub(b))]), dot: true, face }
+    ;[this.xs, this.wx] = lanes(walls.flatMap((r) => [r.x, r.x + r.w]), ends.map((r) => r.x + r.w / 2))
+    ;[this.ys, this.wy] = lanes(walls.flatMap((r) => [r.y, r.y + r.h]), ends.map((r) => r.y + r.h / 2))
+    const [nx, ny] = [this.xs.length, this.ys.length]
+    this.nx = nx
+    this.blocked = new Uint8Array(nx * ny)
+    this.stepX = new Uint8Array(nx * ny)
+    this.stepY = new Uint8Array(nx * ny)
+    this.ownX = new Int32Array(nx * ny).fill(-1)
+    this.ownY = new Int32Array(nx * ny).fill(-1)
+    this.dist = new Float64Array(nx * ny * 4 + 1).fill(Infinity)
+    this.prev = new Int32Array(nx * ny * 4 + 1).fill(-1)
+    /** The first index whose lane is past `v`. */
+    const after = (vs: number[], v: number) => { let lo = 0, hi = vs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m]! > v) hi = m; else lo = m + 1 } return lo }
+    const before = (vs: number[], v: number) => { let lo = 0, hi = vs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m]! < v) lo = m + 1; else hi = m } return lo - 1 }
+    for (const w of walls) {
+      const [x0, x1, y0, y1] = [w.x - MARGIN, w.x + w.w + MARGIN, w.y - MARGIN, w.y + w.h + MARGIN]
+      const [i0, i1, j0, j1] = [after(this.xs, x0), before(this.xs, x1), after(this.ys, y0), before(this.ys, y1)]
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) this.blocked[i + j * nx] = 1
+        for (let i = Math.max(0, i0 - 1); i <= Math.min(nx - 2, i1); i++) this.stepX[i + j * nx] = 1
+      }
+      for (let i = i0; i <= i1; i++) for (let j = Math.max(0, j0 - 1); j <= Math.min(ny - 2, j1); j++) this.stepY[i + j * nx] = 1
+    }
   }
 
-  const from = end(sbox, s, tbox)
-  const to = end(tbox, -s, sbox)
-  const A = (p: Pt) => along ? p[0] : p[1]
-  const C = (p: Pt) => along ? p[1] : p[0]
-  // The trunk runs straight to the gap between the groups, crosses it in an S, and runs straight on into the other.
-  let lo = s > 0 ? Math.max(A(from.j), from.face) : Math.min(A(from.j), from.face)
-  let hi = s > 0 ? Math.min(A(to.j), to.face) : Math.max(A(to.j), to.face)
-  if ((hi - lo) * s < 1) { lo = A(from.j); hi = A(to.j) }
-  const pen = new Pen()
-  pen.poly([...(from.lead ? [from.lead] : []), from.j, pt(lo, C(from.j))])
-  const k = (Math.abs(hi - lo) / 2 || 60) * s
-  if (Math.abs(C(from.j) - C(to.j)) < 0.5) pen.line(pt(hi, C(to.j)))
-  else pen.curve(pt(lo + k, C(from.j)), pt(hi - k, C(to.j)), pt(hi, C(to.j)))
-  pen.poly([pt(hi, C(to.j)), to.j, ...(to.lead ? [to.lead] : [])])
+  at(n: number): Pt { return [this.xs[n % this.nx]!, this.ys[Math.floor(n / this.nx)]!] }
 
-  const out: { d: string; dot?: Pt; pts?: Pt[] }[] = [{ d: pen.d, pts: pen.pts }]
-  for (const e of [from, to]) {
-    if (e.dot) out.push({ d: `M${num(e.j[0])},${num(e.j[1])}`, dot: e.j })
-    for (const leg of e.legs) { const p = new Pen(); p.poly(leg); out.push({ d: p.d, pts: p.pts }) }
+  /** The box around some nodes. */
+  private around(ns: number[]): Rect { return boundsOf(ns.map((n) => { const [x, y] = this.at(n); return { x, y, w: 0, h: 0 } })) }
+
+  /** From an end's side out to the first free node along its lane, past nothing else: the node, and how far. */
+  private leave(e: End, port: { at: Pt; dir: number }) {
+    const [dx, dy] = DIRS[port.dir]!
+    const along = dx !== 0
+    const lane = along ? this.ys : this.xs
+    const j = lane.indexOf(along ? port.at[1] : port.at[0])
+    if (j < 0) return undefined
+    const vs = along ? this.xs : this.ys
+    const v = along ? port.at[0] : port.at[1]
+    const s = along ? dx : dy
+    // Past nothing but itself, and what it was put on by hand (a side inside another thing can only leave through it).
+    const own = boxOf(e)
+    const under = this.walls.filter((w) => sameRect(w, own) || inside(port.at, w))
+    for (let i = s > 0 ? vs.findIndex((x) => x > v) : vs.findLastIndex((x) => x < v), k = 0; i >= 0 && i < vs.length && k < 64; i += s, k++) {
+      const n = along ? i + j * this.nx : j + i * this.nx
+      if (this.blocked[n]) continue
+      const p = this.at(n)
+      return this.walls.some((w) => !under.includes(w) && cuts(port.at, p, w)) ? undefined : { n, len: Math.abs(vs[i]! - v) }
+    }
+    return undefined
+  }
+
+  /**
+   * A group's lines, each end by its side facing the other group where it can. From one source, or to one result: a
+   * line from each source to each result, the cheapest way (along the group's own lines cheaper still, so they run
+   * together until they part). Several to several: one tree, the first source to the first result and then each
+   * other end into it, drawn as the way along the tree from each source to each result, so where lines part or meet
+   * each turns off the other in its own curve. None where there's no way.
+   */
+  lines(sources: End[], targets: End[], g: number): { pts: Pt[]; from: End; to: End }[] {
+    /** The tree: its nodes (a grid node, or -1 - k for the k-th end) and where each is. */
+    const next = new Map<number, Set<number>>()
+    const where = new Map<number, Pt>()
+    const link = (a: number, b: number) => {
+      for (const [p, q] of [[a, b], [b, a]] as const) next.set(p, (next.get(p) ?? new Set()).add(q))
+      if (a >= 0 && b >= 0) this.take(a, b, g)
+    }
+    const ends = [...sources, ...targets]
+    /**
+     * Each end's ways out (out of a source, out of a result back towards its sources): from each side it can leave by,
+     * the node it reaches and what that costs, the side facing the other ends cheapest.
+     */
+    const exits = ends.map((r, k) => {
+      const face = facing(r, k < sources.length ? targets : sources)
+      return portsOf(r).flatMap((port) => {
+        const o = this.leave(r, port)
+        const side = port.dir === face ? 0 : port.dir === (face ^ 1) ? 2 * SIDE : SIDE
+        return o ? [{ n: o.n, d: port.dir, c: o.len + side, port }] : []
+      })
+    })
+    /** Which way out of end `k` a line through `nodes` (from it) takes. */
+    const join = (k: number, nodes: number[], d: number) => {
+      const e = exits[k]!.find((x) => x.n === nodes[0] && x.d === d)!
+      where.set(-1 - k, e.port.at)
+      link(-1 - k, nodes[0]!)
+      for (let i = 1; i < nodes.length; i++) link(nodes[i - 1]!, nodes[i]!)
+    }
+    /** The cheapest line from one end to another: its nodes, and the sides it leaves and arrives by. */
+    const line = (from: number, to: number) => {
+      const found = this.search(exits[from]!, (n, d) => {
+        let best: number | undefined
+        for (const e of exits[to]!) if (e.n === n && d !== e.d) best = Math.min(best ?? Infinity, e.c + (d === (e.d ^ 1) ? 0 : TURN))
+        return best
+      }, g, this.around(exits[to]!.map((e) => e.n)))
+      if (!found) return undefined
+      const arrive = (e: { d: number; c: number }) => e.c + (found.end === (e.d ^ 1) ? 0 : TURN)
+      const end = exits[to]!.filter((e) => e.n === found.nodes.at(-1) && e.d !== found.end).sort((p, q) => arrive(p) - arrive(q))[0]!
+      return { nodes: found.nodes, start: exits[from]!.find((e) => e.n === found.nodes[0] && e.d === found.start)!, end }
+    }
+    const S = sources.length
+    // One source or one result: a line from each source to each result, each its own way (sharing the group's where it can).
+    if (S === 1 || targets.length === 1) {
+      return sources.flatMap((s, i) => targets.flatMap((t, j) => {
+        const found = line(i, S + j)
+        if (!found) return []
+        for (let k = 1; k < found.nodes.length; k++) this.take(found.nodes[k - 1]!, found.nodes[k]!, g)
+        return [{ pts: simplify([found.start.port.at, ...found.nodes.map((n) => this.at(n)), found.end.port.at]), from: s, to: t }]
+      }))
+    }
+    // Several to several: the first source's line to the first result, then each other end's into the tree.
+    const s0 = exits.findIndex((e, k) => e.length && k < S)
+    const t0 = exits.findIndex((e, k) => e.length && k >= S)
+    if (s0 < 0 || t0 < 0) return []
+    const first = line(s0, t0)
+    if (!first) return []
+    join(s0, first.nodes, first.start.d)
+    join(t0, [...first.nodes].reverse(), first.end.d)
+    exits.forEach((e, k) => {
+      if (!e.length || k === s0 || k === t0) return
+      const tree = new Set([...next.keys()].filter((n) => n >= 0))
+      const found = this.search(e, (n) => tree.has(n) ? 0 : undefined, g, this.around([...tree]))
+      if (found) join(k, found.nodes, found.start)
+    })
+    for (const n of next.keys()) if (n >= 0) where.set(n, this.at(n))
+    /** The way along the tree between two ends. */
+    const along = (a: number, b: number) => {
+      const back = new Map<number, number>([[a, a]])
+      const queue = [a]
+      while (queue.length) {
+        const n = queue.shift()!
+        if (n === b) break
+        for (const m of next.get(n) ?? []) if (!back.has(m)) { back.set(m, n); queue.push(m) }
+      }
+      if (!back.has(b)) return undefined
+      const out = [b]
+      while (out.at(-1) !== a) out.push(back.get(out.at(-1)!)!)
+      return out.reverse().map((n) => where.get(n)!)
+    }
+    return sources.flatMap((s, i) => targets.flatMap((t, j) => {
+      const pts = along(-1 - i, -1 - S - j)
+      return pts ? [{ pts: simplify(pts), from: s, to: t }] : []
+    }))
+  }
+
+  /** Dijkstra from `starts` (node, heading, cost so far) to the first node and heading `finish` prices: the nodes on the way, and the headings it starts and ends with. */
+  private search(starts: { n: number; d: number; c: number }[], finish: (n: number, d: number) => number | undefined, g: number, toward: Rect): { nodes: number[]; start: number; end: number } | undefined {
+    const N = this.blocked.length
+    const S = N * 4
+    const { dist, prev } = this
+    for (const st of this.touched) { dist[st] = Infinity; prev[st] = -1 }
+    this.touched = [S]
+    dist[S] = Infinity
+    prev[S] = -1
+    const heap = new Heap()
+    // A*, led on by how far a node is from where it's going (not always less than what's left, where a line can run
+    // along its group's: near enough the cheapest, and much sooner).
+    const { xs, ys, nx: w } = this
+    const ahead = (st: number) => {
+      const n = st >> 2
+      if (n >= N) return 0
+      const [x, y] = [xs[n % w]!, ys[Math.floor(n / w)]!]
+      return Math.max(0, toward.x - x, x - toward.x - toward.w) + Math.max(0, toward.y - y, y - toward.y - toward.h)
+    }
+    const relax = (st: number, c: number, from: number) => {
+      if (c >= dist[st]!) return
+      if (dist[st] === Infinity) this.touched.push(st)
+      dist[st] = c
+      prev[st] = from
+      heap.push(c + ahead(st), st)
+    }
+    for (const s of starts) relax(s.n * 4 + s.d, s.c, -1)
+    const nx = this.nx
+    while (heap.size) {
+      const st = heap.pop()
+      const c = dist[st]!
+      if (heap.last > c + ahead(st) + 0.001) continue
+      if (st === S) {
+        const states: number[] = []
+        for (let at = prev[S]!; at >= 0; at = prev[at]!) states.push(at)
+        states.reverse()
+        return { nodes: states.map((x) => x >> 2), start: states[0]! & 3, end: states.at(-1)! & 3 }
+      }
+      const n = st >> 2
+      const d = st & 3
+      const done = finish(n, d)
+      if (done !== undefined) relax(S, c + done, st)
+      const [i, j] = [n % nx, Math.floor(n / nx)]
+      for (let d2 = 0; d2 < 4; d2++) {
+        if (d2 === (d ^ 1)) continue
+        const m = d2 === 0 ? (i + 1 < nx ? n + 1 : -1) : d2 === 1 ? (i > 0 ? n - 1 : -1) : d2 === 2 ? (n + nx < N ? n + nx : -1) : (j > 0 ? n - nx : -1)
+        if (m < 0 || this.blocked[m]) continue
+        const step = Math.min(n, m)
+        if ((d2 < 2 ? this.stepX : this.stepY)[step]) continue
+        const own = (d2 < 2 ? this.ownX : this.ownY)[step]!
+        const len = d2 < 2 ? Math.abs(this.xs[m % nx]! - this.xs[i]!) * this.wy[j]! : Math.abs(this.ys[Math.floor(m / nx)]! - this.ys[j]!) * this.wx[i]!
+        let cost = c + (own === g ? len * SHARE : len) + (own !== -1 && own !== g ? APART : 0) + (d2 === d ? 0 : TURN)
+        // Straight across another group's line.
+        if (d2 === d) {
+          const across = d2 < 2 ? [this.ownY[n]!, j > 0 ? this.ownY[n - nx]! : -1] : [this.ownX[n]!, i > 0 ? this.ownX[n - 1]! : -1]
+          if (across.some((o) => o !== -1 && o !== g)) cost += APART
+        }
+        relax(m * 4 + d2, cost, st)
+      }
+    }
+    return undefined
+  }
+
+  /** A step taken by group `g`'s line. */
+  private take(a: number, b: number, g: number) {
+    const own = Math.abs(a - b) === 1 ? this.ownX : this.ownY
+    const step = Math.min(a, b)
+    own[step] = own[step] === -1 || own[step] === g ? g : -2
+  }
+}
+
+const inside = (p: Pt, r: Rect) => p[0] > r.x && p[0] < r.x + r.w && p[1] > r.y && p[1] < r.y + r.h
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+/** A binary heap of states by cost, ties first in first out. */
+class Heap {
+  private c: number[] = []
+  private s: number[] = []
+  private o: number[] = []
+  private seq = 0
+  get size() { return this.c.length }
+  private less(a: number, b: number) { return this.c[a]! < this.c[b]! || (this.c[a] === this.c[b] && this.o[a]! < this.o[b]!) }
+  private swap(a: number, b: number) {
+    const { c, s, o } = this
+    let t = c[a]!; c[a] = c[b]!; c[b] = t
+    t = s[a]!; s[a] = s[b]!; s[b] = t
+    t = o[a]!; o[a] = o[b]!; o[b] = t
+  }
+  push(cost: number, state: number) {
+    this.c.push(cost); this.s.push(state); this.o.push(this.seq++)
+    let i = this.c.length - 1
+    while (i > 0) { const p = (i - 1) >> 1; if (!this.less(i, p)) break; this.swap(i, p); i = p }
+  }
+  /** The cheapest state (its cost is `last`). */
+  last = 0
+  pop(): number {
+    const state = this.s[0]!
+    this.last = this.c[0]!
+    const end = this.c.length - 1
+    this.swap(0, end)
+    this.c.pop(); this.s.pop(); this.o.pop()
+    for (let i = 0; ;) {
+      const [l, r] = [2 * i + 1, 2 * i + 2]
+      let m = i
+      if (l < end && this.less(l, m)) m = l
+      if (r < end && this.less(r, m)) m = r
+      if (m === i) break
+      this.swap(i, m); i = m
+    }
+    return state
+  }
+}
+
+/** Points without the ones a line runs straight through. */
+function simplify(ps: Pt[]): Pt[] {
+  const out: Pt[] = []
+  for (const p of ps) {
+    if (out.length && far(out.at(-1)!, p) < 0.5) continue
+    const [a, b] = [out.at(-2), out.at(-1)]
+    if (a && b && Math.abs((b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0])) < 0.5) out[out.length - 1] = p
+    else out.push(p)
   }
   return out
 }
 
 const num = (v: number) => Math.round(v * 10) / 10
 const far = (p: Pt, q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1])
+const toward = (a: Pt, b: Pt, t: number): Pt => { const l = far(a, b) || 1; return [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l] }
+const fmt = (p: Pt) => `${num(p[0])},${num(p[1])}`
+/** How round a corner's curve is (a quarter circle's control points). */
+const ROUNDNESS = 0.55
 
-/** A path's SVG, and points along it for telling what it crosses. */
-class Pen {
-  d = ''
-  pts: Pt[] = []
-  private go(cmd: string, ...ps: Pt[]) {
-    this.d += cmd + ps.map((p) => `${num(p[0])},${num(p[1])}`).join(' ')
-  }
-  /** Through points at right angles, its corners rounded; starts the path if it hasn't. */
-  poly(points: Pt[]) {
-    const ps = points.filter((p, i) => i === 0 || far(points[i - 1]!, p) >= 0.5)
-    if (!ps.length) return
-    if (!this.pts.length) { this.go('M', ps[0]!); this.pts.push(ps[0]!) }
-    for (let i = 1; i < ps.length; i++) {
-      const [p, q, n] = [ps[i - 1]!, ps[i]!, ps[i + 1]]
-      const turns = n && Math.abs((q[0] - p[0]) * (n[1] - q[1]) - (q[1] - p[1]) * (n[0] - q[0])) > 0.5
-      if (!turns) { this.line(q); continue }
-      const r = Math.min(ROUND, far(p, q) / (i > 1 ? 2 : 1), far(q, n!) / (i + 1 < ps.length - 1 ? 2 : 1))
-      const toward = (a: Pt, b: Pt, t: number): Pt => { const l = far(a, b); return [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l] }
-      this.line(toward(q, p, r))
-      const e = toward(q, n!, r)
-      this.go('Q', q, e)
-      this.sample((t) => bez([this.pts.at(-1)!, q, e], t))
+/**
+ * A line through right-angled points, as SVG: each corner a curve as wide as RADIUS, half of a leg between corners
+ * (all of an end's), less where the curve would cut into a wall.
+ */
+function smooth(ps: Pt[], walls: Rect[]): string {
+  let d = `M${fmt(ps[0]!)}`
+  for (let i = 1; i < ps.length - 1; i++) {
+    const [p, q, n] = [ps[i - 1]!, ps[i]!, ps[i + 1]!]
+    let rin = Math.min(RADIUS, far(p, q) / (i === 1 ? 1 : 2))
+    let rout = Math.min(RADIUS, far(q, n) / (i === ps.length - 2 ? 1 : 2))
+    for (;;) {
+      const a = toward(q, p, rin)
+      const b = toward(q, n, rout)
+      const c1 = toward(a, q, rin * ROUNDNESS)
+      const c2 = toward(b, q, rout * ROUNDNESS)
+      const curve = Array.from({ length: 9 }, (_, k) => bez([a, c1, c2, b], k / 8))
+      if (Math.max(rin, rout) > 8 && walls.some((w) => curve.some((pt, k) => k > 0 && cuts(curve[k - 1]!, pt, w)))) { rin /= 2; rout /= 2; continue }
+      // (From where the line is, unless that's where the curve starts.)
+      if (i > 1 || far(a, p) >= 0.05) d += `L${fmt(a)}`
+      d += `C${fmt(c1)} ${fmt(c2)} ${fmt(b)}`
+      break
     }
   }
-  line(p: Pt) { this.go('L', p); this.pts.push(p) }
-  curve(c1: Pt, c2: Pt, p: Pt) {
-    const from = this.pts.at(-1)!
-    this.go('C', c1, c2, p)
-    this.sample((t) => bez([from, c1, c2, p], t), 16)
-  }
-  private sample(at: (t: number) => Pt, n = 6) { for (let i = 1; i <= n; i++) this.pts.push(at(i / n)) }
+  return d + `L${fmt(ps.at(-1)!)}`
 }
 
 /** A point along a Bézier curve, by de Casteljau. */
@@ -427,11 +759,7 @@ function bez(ps: Pt[], t: number): Pt {
   return cur[0]!
 }
 
-/** How many of `rects` a line through `pts` passes into (grazing an edge doesn't count). */
-function crossings(pts: Pt[], rects: Rect[]) {
-  return rects.filter((r) => pts.some((p, i) => i > 0 && cuts(pts[i - 1]!, p, r))).length
-}
-
+/** Whether the segment from p to q passes into r (grazing an edge doesn't count). */
 function cuts(p: Pt, q: Pt, r: Rect) {
   const [x0, x1, y0, y1] = [r.x + 1, r.x + r.w - 1, r.y + 1, r.y + r.h - 1]
   if (x0 >= x1 || y0 >= y1) return false
@@ -611,7 +939,7 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
   if (!found) throw new Error(`No prompt ${id} on the canvas.`)
   const a = arrange(canvas)
   const r = a.byKey.get(keyOf.prompt(id))!.rect
-  const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: PROMPT_H }, 'down')
+  const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: promptHeight(found) }, 'down')
   const n = nextRound(canvas)
   const { running: _r, error: _e, made: _m, model: _model, pos: _p, ...settings } = found
   const prompt: PromptNode = { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } }
@@ -622,29 +950,41 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
 /** Where new things go when no place is asked for: under everything there is. */
 export const underAll = (a: Arranged) => a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 }
 
+/** Going under a prompt's inputs rather than beside them costs as much as this far further along. */
+const UNDER = 600
+
 /**
- * Where a prompt's images go: right of its inputs (moved right past anything in the way), else at `fallback` (moved
- * down). `lead`: room before them, for the prompt itself.
+ * Where a prompt's images go: as near their inputs as there's room, beside them (centred on their middle, else further
+ * down that column or right along that line) or under them (else further right), whichever moves least; with no
+ * inputs, at `fallback` (moved down past what's there). `lead`: room before them, for the prompt itself.
  */
 export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport, fallback: { x: number; y: number }, lead = 0) {
   const w = size.width
-  const h = frameHeight(size, w)
-  const total = { w: lead + n * w + (n - 1) * IMAGE_GAP, h: lead ? Math.max(h, PROMPT_H) : h }
+  const h = lead ? Math.max(frameHeight(size, w), promptHeight({ inputs })) : frameHeight(size, w)
+  const total = { w: lead + n * w + (n - 1) * IMAGE_GAP, h }
   const from = inputs.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
   if (!from.length) return clearOf(a, { x: fallback.x - total.w / 2, y: fallback.y - total.h / 2 }, total, 'down')
   const b = boundsOf(from)
-  return clearOf(a, { x: b.x + b.w + BESIDE, y: b.y }, total, 'right')
+  const beside = { x: b.x + b.w + BESIDE, y: Math.round(b.y + b.h / 2 - h / 2) }
+  const under = { x: b.x, y: b.y + b.h + BESIDE + LABEL }
+  const spots = [
+    { at: clearOf(a, beside, total, 'down'), from: beside, extra: 0 },
+    { at: clearOf(a, beside, total, 'right'), from: beside, extra: 0 },
+    { at: clearOf(a, under, total, 'right'), from: under, extra: UNDER },
+  ]
+  const cost = (s: (typeof spots)[number]) => s.at.x - s.from.x + s.at.y - s.from.y + s.extra
+  return spots.reduce((best, s) => cost(s) < cost(best) ? s : best).at
 }
 
-/** A box `total` big at `at` (its top left), moved right or down past whatever's there, with room for labels. */
+/** A box `total` big at `at` (its top left, its label above it), moved right or down until it crowds nothing there. */
 function clearOf(a: Arranged, at: { x: number; y: number }, total: { w: number; h: number }, way: 'right' | 'down') {
+  const things = [...a.items.map((i) => i.kind === 'frame' ? labelled(i.rect, LABEL) : i.rect), ...a.heads]
   let { x, y } = at
   for (let tries = 0; tries < 40; tries++) {
-    const box = { x: x - 60, y: y - LABEL - 40, w: total.w + 120, h: total.h + LABEL + 100 }
-    const hit = a.items.filter((i) => intersects(i.rect, box))
+    const hit = things.filter((r) => crowds(r, { x, y: y - LABEL, w: total.w, h: total.h + LABEL }))
     if (!hit.length) break
-    if (way === 'right') x = Math.max(...hit.map((i) => i.rect.x + i.rect.w)) + GAP
-    else y = Math.max(...hit.map((i) => i.rect.y + i.rect.h)) + LABEL + GAP
+    if (way === 'right') x = Math.max(...hit.map((r) => r.x + r.w)) + GAP
+    else y = Math.max(...hit.map((r) => r.y + r.h)) + GAP + LABEL
   }
   return { x, y }
 }

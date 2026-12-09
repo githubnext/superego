@@ -796,10 +796,14 @@ export function Board(props: BoardProps) {
   const number = new Map(waiting.map((m, i) => [m.id, i + 1]))
   const pins = canvas.marks.filter((m) => m.shape.kind === 'note')
   const ink = canvas.marks.filter((m) => m.shape.kind !== 'note')
-  const hot = new Set(selectedFrames.map((f) => f.id))
+  const hot = new Set([...selectedFrames.map((f) => f.id), ...selectedPrompts])
 
-  // Drawn from where things are now (mid-drag too), leaving room above each frame for its label at this zoom.
-  const edges = edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), 26 / view.z)
+  // Drawn from where things are now (mid-move too), leaving room above each frame for its label at this zoom, clear of
+  // the notes, the brief and the heads. (liveRects is new each render: what moves them is the memo's.)
+  const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
+  const edges = useMemo(() => edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), 26 / view.z, [
+    ...a.items.filter((i) => i.kind === 'card' || i.kind === 'ask').map((i) => liveRects.get(i.key)!), ...a.heads,
+  ]), [canvas, a, shaping, view.z])
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
@@ -856,11 +860,7 @@ export function Board(props: BoardProps) {
         <ContextMenu.Trigger>
           <div className="sc__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
             <svg className="sc__edges" aria-hidden>
-              {edges.map((e, i) => {
-                const cls = e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''
-                return e.dot ? <circle key={i} cx={e.dot[0]} cy={e.dot[1]} r={3.5 / view.z} className={`sc-dot ${cls}`} />
-                  : <path key={i} d={e.d} className={cls} />
-              })}
+              {edges.map((e, i) => <path key={i} d={e.d} className={e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''} />)}
             </svg>
             {a.heads.map((h) => (
               <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>

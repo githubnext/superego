@@ -1,9 +1,9 @@
-// Where things go on the canvas: rows for what wasn't put by hand, positions kept for what was, a prompt's images beside
-// what they're made from and past anything in their way, and the lines between: one curve, or a trunk into a junction
-// with an elbow down into each.
+// Where things go on the canvas: rows for what wasn't put by hand, positions kept for what was, a prompt and its images
+// beside what they're made from (else under it) and past anything in their way, and the lines between: a group's as
+// one path.
 import { expect, it } from 'vitest'
 import {
-  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, placeItems, PROMPT_W, removeItems, spotFor,
+  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, noteHeight, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
 } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 
@@ -12,6 +12,12 @@ const square = { width: 1024, height: 1024 }
 const prompted = (on: Canvas, inputs: string[], n: number, text = 'Sketch') => {
   const node = addPromptNode(on, { text, inputs, n, size: square, quality: 'low', centre: { x: 400, y: 300 } })
   return addRun(node.canvas, node.round.prompt!.id, 'm')
+}
+
+/** The lines of a canvas, as laid out. */
+const edges = (c: Canvas) => {
+  const a = arrange(c)
+  return edgesOf(c, (id) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))?.rect)
 }
 
 const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
@@ -50,6 +56,51 @@ it("puts a row below the rounds before it that were all put by hand, not on top 
   expect(arrange(first).heads[0]!.y).toBe(0)
 })
 
+it('draws a row\'s frames as tall as a default page (from half to 1¼ their size), from one top line with its notes', () => {
+  const vp = (id: string, width: number, height: number): Frame => ({ ...page(id), viewport: { width, height } })
+  const mixed: Canvas = { ...canvas, rounds: [{ ...canvas.rounds[0]!, frames: [vp('r1a', 390, 844), vp('r1b', 1920, 1080), vp('r1c', 2400, 600), vp('r1d', 600, 1800)] }] }
+  expect(rowSize({ width: 1280, height: 800 })).toEqual({ w: 1280, h: 800 })
+  expect(rowSize({ width: 390, height: 844 })).toEqual({ w: 370, h: 800 })
+  expect(rowSize({ width: 2400, height: 600 })).toEqual({ w: 3000, h: 750 })
+  expect(rowSize({ width: 600, height: 1800 })).toEqual({ w: 300, h: 900 })
+  const a = arrange(mixed)
+  const [note, ...frames] = a.items.map((i) => i.rect)
+  for (const r of frames) expect(r.y).toBe(note!.y)
+  expect(frames.map((r) => r.h)).toEqual([800, 800, 750, 900])
+  // A gutter apart.
+  frames.forEach((r, i) => i && expect(r.x).toBe(frames[i - 1]!.x + frames[i - 1]!.w + 160))
+})
+
+it('moves a row along past what was put by hand in its way, and nothing else', () => {
+  const three: Canvas = { ...canvas, rounds: [...canvas.rounds, { id: 'r2', n: 2, kind: 'More', at: 0, cards: [], frames: [page('r2a'), page('r2b'), page('r2c')] }] }
+  const a = arrange(three)
+  const r2b = a.byKey.get('f:r2b')!.rect
+  // r1a dropped where r2b was.
+  const b = arrange(placeItems(three, new Map([[keyOf.frame('r1a'), { x: r2b.x + 100, y: r2b.y + 50, w: 1280 }]])))
+  const dropped = b.byKey.get('f:r1a')!.rect
+  expect(b.byKey.get('f:r2a')!.rect).toEqual(a.byKey.get('f:r2a')!.rect)
+  for (const id of ['r2b', 'r2c']) {
+    const r = b.byKey.get(keyOf.frame(id))!.rect
+    expect(r.y).toBe(r2b.y)
+    expect(r.x).toBeGreaterThanOrEqual(dropped.x + dropped.w + 160)
+  }
+  // The round it came from closes up; the rows keep their lines.
+  expect(b.byKey.get('f:r1b')!.rect.x).toBe(a.byKey.get('f:r1a')!.rect.x)
+  expect(b.heads.map((h) => h.y)).toEqual(a.heads.map((h) => h.y))
+})
+
+it('keeps what is there where it is as frames and rounds are added, and whether or not the notes are measured', () => {
+  const long = 'A note of some length, '.repeat(20)
+  const start: Canvas = { ...canvas, rounds: [{ ...canvas.rounds[0]!, cards: [{ id: 'r1-1', text: long }] }] }
+  const a = arrange(start)
+  const more: Canvas = { ...start, rounds: [{ ...start.rounds[0]!, frames: [...start.rounds[0]!.frames, page('r1c')] }, { id: 'r2', n: 2, kind: 'Next', at: 0, cards: [], frames: [page('r2a')] }] }
+  const b = arrange(more)
+  for (const i of a.items) expect(b.byKey.get(i.key)!.rect).toEqual(i.rect)
+  // Measured (no taller than a note is kept), the rows lie as where they aren't (the daemon's).
+  const measured = arrange(more, { 'c:r1-1': noteHeight(long) - 300 })
+  for (const i of b.items) if (i.kind === 'frame') expect(measured.byKey.get(i.key)!.rect).toEqual(i.rect)
+})
+
 it('brings a canvas kept in world units of old (a 1280 page drawn 400 wide) to a page\'s pixels', () => {
   const old = { ...placeItems(canvas, new Map([[keyOf.frame('r1b'), { x: 100, y: 10, w: 400 }]])), v: undefined }
   const now = migrate(old)
@@ -61,11 +112,18 @@ it('brings a canvas kept in world units of old (a 1280 page drawn 400 wide) to a
   expect(migrate(now)).toBe(now)
 })
 
-it("puts a prompt right of its references, past what's in the way, its images right of it, joined references → prompt → images", () => {
+it("puts a prompt and its images beside its references, else under them; joined references → prompt → images", () => {
+  const alone: Canvas = { ...canvas, rounds: [{ ...canvas.rounds[0]!, frames: [page('r1a')] }] }
+  const r1a = arrange(alone).byKey.get('f:r1a')!.rect
+  // Beside it, a gap away, the prompt and its images centred on its middle.
+  const lead = PROMPT_W + 320
+  expect(spotFor(arrange(alone), ['r1a'], 2, square, { x: 0, y: 0 }, lead)).toEqual({ x: r1a.x + r1a.w + 320, y: r1a.y + r1a.h / 2 - 512 })
+  const beside = prompted(alone, ['r1a'], 2)
+  expect(beside.frames.map((f) => f.pos!.y)).toEqual([beside.round.prompt!.pos!.y, beside.round.prompt!.pos!.y])
+  // r1b is beside r1a: under it.
   const a = arrange(canvas)
-  const at = spotFor(a, ['r1a'], 2, square, { x: 0, y: 0 })
-  // Right of r1a would land on r1b: past it.
-  expect(at.x).toBe(a.byKey.get('f:r1b')!.rect.x + 1280 + 160)
+  const at = spotFor(a, ['r1a'], 2, square, { x: 0, y: 0 }, lead)
+  expect(at).toEqual({ x: r1a.x, y: r1a.y + r1a.h + 320 + 60 })
   const { canvas: next, round, frames } = prompted(canvas, ['r1a'], 2)
   expect(round.prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, quality: 'low', model: 'm', made: 2, running: true, pos: { x: at.x, w: PROMPT_W } })
   expect(frames).toMatchObject([{ id: 'r2a', prompt: 'Sketch', inputs: ['r1a'], capturing: true, pos: { w: 1024 } }, { id: 'r2b' }])
@@ -75,11 +133,28 @@ it("puts a prompt right of its references, past what's in the way, its images ri
   // Nothing it's put on.
   for (const i of b.items) if (i !== node) expect(intersects(i.rect, node.rect)).toBe(false)
   expect(b.byKey.get('f:r2a')!.rect.x).toBeGreaterThan(node.rect.x + node.rect.w)
-  // A line from r1a into the prompt; a trunk from the prompt, the junction's dot, and an elbow into each image.
-  expect(b.edges.filter((e) => e.ids.join() === 'r1a,r2-p')).toHaveLength(1)
-  const out = b.edges.filter((e) => e.ids.join() === 'r2-p,r2a,r2b')
-  expect(out).toHaveLength(4)
-  expect(out.filter((e) => e.dot)).toHaveLength(1)
+  // A line from r1a into the prompt; from the prompt, one path: a line into each image.
+  expect(edges(next)).toEqual([
+    { ids: ['r1a', 'r2-p'], d: expect.stringMatching(/^M[^M]+$/) },
+    { ids: ['r2-p', 'r2a', 'r2b'], d: expect.stringMatching(/^M[^M]+M[^M]+$/) },
+  ])
+})
+
+it('puts a prompt not put by hand in its round\'s row: in the notes\' column, its images in the frames\', a line into each', () => {
+  const img = (id: string): Frame => ({ ...page(id), kind: 'image', viewport: square, prompt: 'Sketch', inputs: ['r1a'] })
+  const prompt = { id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, size: square, quality: 'low' as const, made: 2 }
+  const rowed: Canvas = { ...canvas, rounds: [...canvas.rounds, { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], frames: [img('r2a'), img('r2b')], prompt }] }
+  const a = arrange(rowed)
+  const [node, r2a, r2b] = ['p:r2-p', 'f:r2a', 'f:r2b'].map((k) => a.byKey.get(k)!.rect)
+  const r1a = a.byKey.get('f:r1a')!.rect
+  expect(node).toMatchObject({ x: 0, w: PROMPT_W, h: promptHeight(prompt) })
+  // One top line; the images from the same x as the row above's frames.
+  expect([node!.y, r2b!.y]).toEqual([r2a!.y, r2a!.y])
+  expect(r2a!.x).toBe(r1a.x)
+  // Measured shorter, the row keeps its room: nothing moves.
+  const measured = arrange(rowed, { 'p:r2-p': 300 })
+  for (const k of ['f:r2a', 'f:r2b']) expect(measured.byKey.get(k)!.rect).toEqual(a.byKey.get(k)!.rect)
+  expect(edges(rowed).map((e) => e.ids)).toEqual([['r1a', 'r2-p'], ['r2-p', 'r2a', 'r2b']])
 })
 
 it('runs a prompt again after what it made, from its settings as they are then; drops variants as its words or count change', () => {
@@ -99,9 +174,10 @@ it('runs a prompt again after what it made, from its settings as they are then; 
   expect(later.y).toBeGreaterThan(Math.max(...earlier.map((r) => r.y + r.h)))
   for (const i of a.items) if (i.key !== 'f:r2c') expect(intersects(i.rect, later)).toBe(false)
   // The lines now: r1b into the prompt, the prompt into all three.
-  expect(a.edges.some((e) => e.ids.join() === 'r1b,r2-p')).toBe(true)
-  expect(a.edges.some((e) => e.ids.join() === 'r1a,r2-p')).toBe(false)
-  expect(a.edges.some((e) => e.ids.join() === 'r2-p,r2a,r2b,r2c')).toBe(true)
+  const lines = edges(again.canvas)
+  expect(lines.some((e) => e.ids.join() === 'r1b,r2-p')).toBe(true)
+  expect(lines.some((e) => e.ids.join() === 'r1a,r2-p')).toBe(false)
+  expect(lines.some((e) => e.ids.join() === 'r2-p,r2a,r2b,r2c')).toBe(true)
 
   // Exact variants run as they are; a new count or new words drop them, and the same words keep them.
   const variants = addPromptNode(canvas, { text: 'Icons', variants: [{ label: 'Flat', prompt: 'Flat icon' }, { prompt: 'Glass icon' }], inputs: [], n: 1, size: square, quality: 'low', centre: { x: 0, y: 0 } })
@@ -167,7 +243,7 @@ it("gives a prompt's images kept before prompts were things their prompt, nothin
   expect(added!.prompt).toBeUndefined()
   // Every frame where it was.
   expect(now.rounds.flatMap((r) => r.frames)).toEqual(old.rounds.flatMap((r) => r.frames))
-  expect(arrange(now).edges.some((e) => e.ids.join() === 'r2-p,r2a,r2c')).toBe(true)
+  expect(edges(now).some((e) => e.ids.join() === 'r2-p,r2a,r2c')).toBe(true)
   // A run of the old one goes on after its letters; the fanned-out one runs its variants.
   expect(addRun(now, 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2d', 'r2e'])
   expect(addRun(now, 'r3-p', 'm').frames.map((f) => f.prompt)).toEqual(['Warm ink', 'Cold ink'])
@@ -201,7 +277,7 @@ it("puts added images where they were dropped, in the view's middle past what's 
   expect(a).toMatchObject({ id: 'r2a', letter: 'A', label: 'photo', kind: 'image', added: true, url: '', viewport: photo.viewport, capturing: true, pos: { x: 5000 - 768, y: 6000 - 576, w: 1536 } })
   expect(b).toMatchObject({ id: 'r2b', pos: { x: 5000 + 768 + 80, y: 6000 - 50, w: 200 } })
   // Added images are drawn from nothing: no lines into them.
-  expect(arrange(dropped.canvas).edges).toEqual([])
+  expect(edges(dropped.canvas)).toEqual([])
 
   // More after them, in the same round, right of what it has.
   const more = addImages(dropped.canvas, [icon], { round: 'r2' })

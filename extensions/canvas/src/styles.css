@@ -30,8 +30,6 @@
 /* Lines keep their width on the screen at any zoom: the world is scaled by CSS, which non-scaling-stroke doesn't undo,
    so widths and dashes are divided by the zoom (--sc-z, set on the world). */
 .sc__edges path { fill: none; stroke: color-mix(in oklab, var(--sc-muted) 45%, transparent); stroke-width: calc(1.25px / var(--sc-z, 1)); }
-.sc__edges .sc-dot { fill: color-mix(in oklab, var(--sc-muted) 70%, transparent); }
-.sc__edges .sc-dot.is-hot { fill: var(--sc-sel); }
 .sc__edges path.is-hot { stroke: var(--sc-sel); stroke-width: calc(1.5px / var(--sc-z, 1)); }
 .sc__ink ellipse, .sc__ink path { fill: none; stroke: var(--sc-mark); stroke-width: calc(2.5px / var(--sc-z, 1)); stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: pointer; }
 .sc__ink .is-selected { stroke-width: calc(4px / var(--sc-z, 1)); filter: drop-shadow(0 0 3px color-mix(in oklab, var(--sc-mark) 60%, transparent)); }

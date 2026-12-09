@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Canvas lays its rounds out on one grid: a row's frames all as tall as a page, from one top line, starting at the same place in every row; rows move along past what you put by hand instead of landing on it, and a prompt and its images go beside what they're made from, else under it. Lines run down the gutters as smooth curves, never through a picture, prompt, note or label, a group's lines together until they part.
 - The Canvas reads large pictures at about the size they're drawn, and only near the view: a board of big photos opens in a moment and pans and zooms smoothly, sharpening as you zoom in; saving or copying one still gives the original.
 - Settings → Model's Thinking applies to Claude Agent's (and Antigravity's) models: it offers their effort levels, and their threads run at it unless they picked their own (a level the model lacks at the nearest it has).
 - Fix Settings → Model showing OpenAI's Fast mode, and applying it to OpenAI turns, while the model chosen is another provider's or Claude Agent's: it shows, and applies, only with an OpenAI model.

@@ -1,10 +1,12 @@
-// The lines of what was made from what, in each way results can lie from their sources: beside them (where a prompt's
-// images go), below (a round's row under the one before), dragged left or above. Wherever they lie, no line passes
-// through a frame or its label, a bracket joins a group of several at a dot, and the trunk crosses the gap between the
-// groups once, without doubling back.
+// The lines of what was made from what, wherever the results lie from their sources: beside them (where a prompt's
+// images go), in the row below, rows further down, dragged left or above. Each leaves its source by the side facing what
+// it made and arrives by the side facing back, runs down the middles of the gutters (never through a frame, its label, a
+// note or a head), and a group's lines are one path, running together until they part. A prompt on the board is joined
+// the same way: from its references, and into its images.
 import { expect, it } from 'vitest'
-import { arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Rect } from '../src/model.ts'
+import { addPromptNode, addRun, arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Rect } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
+import { boxes, enters, points } from './fuzz.ts'
 
 type Pt = [number, number]
 const GAP = 26
@@ -12,7 +14,8 @@ const GAP = 26
 const page = (id: string, pick?: 'chosen'): Frame => ({
   id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light', ...(pick ? { pick } : {}),
 })
-const two: Canvas = { ...EMPTY, title: 't', rounds: [{ id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [page('r1a'), page('r1b')] }] }
+const round = (n: number, frames: Frame[], extra: Partial<Canvas['rounds'][number]> = {}) => ({ id: `r${n}`, n, kind: 'Directions', at: 0, cards: [], frames, ...extra })
+const two: Canvas = { ...EMPTY, title: 't', rounds: [round(1, [page('r1a'), page('r1b')])] }
 const square = { width: 1024, height: 1024 }
 
 /** Images made from `inputs` (frame to frame, no prompt between), put where the canvas puts a prompt's images. */
@@ -35,191 +38,140 @@ function drag(canvas: Canvas, ids: string[], dx: number, dy: number) {
   })))
 }
 
-function lines(canvas: Canvas) {
+/** The canvas's lines as the board draws them, clear of its notes and heads; each group's lines, and the boxes they keep out of. */
+function lines(canvas: Canvas, gap = GAP) {
   const a = arrange(canvas)
-  const rect = (id: string) => a.byKey.get(keyOf.frame(id))!.rect
-  const edges = edgesOf(canvas, (id) => a.byKey.get(keyOf.frame(id))?.rect, GAP)
-  return { rect, edges, paths: edges.filter((e) => !e.dot).map((e) => points(e)), dots: edges.flatMap((e) => e.dot ? [e.dot] : []) }
+  const rect = (id: string) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))!.rect
+  const all = boxes(a)
+  const edges = edgesOf(canvas, (id) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))?.rect, gap, all.filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect))
+  return { a, rect, edges, paths: edges.flatMap((e) => points(e.d)), all: all.map((b) => b.rect) }
 }
 
-/** Points along a path (M, L, Q and C, as edges are drawn), curves sampled finely. */
-function points(e: Edge): Pt[] {
-  const out: Pt[] = []
-  for (const [, cmd, args] of e.d.matchAll(/([MLQC])([^MLQC]*)/g)) {
-    const ps = args!.trim().split(/\s+/).map((p) => p.split(',').map(Number) as Pt)
-    if (cmd === 'M' || cmd === 'L') { out.push(ps[0]!); continue }
-    const from = out.at(-1)!
-    for (let i = 1; i <= 24; i++) out.push(bez([from, ...ps], i / 24))
-  }
-  return out
-}
-
-function bez(ps: Pt[], t: number): Pt {
-  let cur = ps
-  while (cur.length > 1) cur = cur.slice(1).map((p, i) => [cur[i]![0] + (p[0] - cur[i]![0]) * t, cur[i]![1] + (p[1] - cur[i]![1]) * t])
-  return cur[0]!
-}
-
-/** Whether a path passes inside a frame or the room above it for its label (along its edge doesn't count). */
-function enters(path: Pt[], r: Rect) {
-  const [x0, x1, y0, y1] = [r.x + 1, r.x + r.w - 1, r.y - GAP + 1, r.y + r.h - 1]
-  return path.some((p, i) => {
-    if (i === 0) return false
-    const q = path[i - 1]!
-    // Finely enough along each step to catch a corner cut.
-    for (let k = 0; k <= 20; k++) {
-      const x = q[0] + (p[0] - q[0]) * k / 20, y = q[1] + (p[1] - q[1]) * k / 20
-      if (x > x0 && x < x1 && y > y0 && y < y1) return true
-    }
-    return false
-  })
-}
-
+/** Not one line through a frame (or its label), a note, the brief or a head. */
 function clearOfAll(paths: Pt[][], rects: Rect[]) {
   for (const path of paths) for (const r of rects) expect(enters(path, r), `a line through ${JSON.stringify(r)}`).toBe(false)
 }
 
-const monotone = (vs: number[], sign: number) => vs.every((v, i) => i === 0 || (v - vs[i - 1]!) * sign >= -0.01)
 const near = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5
+const monotone = (vs: number[], sign: number) => vs.every((v, i) => i === 0 || (v - vs[i - 1]!) * sign >= -0.01)
+const sides = (r: Rect) => ({ right: [r.x + r.w, r.y + r.h / 2] as Pt, left: [r.x, r.y + r.h / 2] as Pt, bottom: [r.x + r.w / 2, r.y + r.h] as Pt, top: [r.x + r.w / 2, r.y - GAP] as Pt })
+/** The group's lines between two frames: one from a side of each. */
+const between = (paths: Pt[][], from: Pt, to: Pt) => paths.filter((p) => near(p[0]!, from) && near(p.at(-1)!, to))
 
-/** The trunk: the line that is no bracket's leg, the one joining the source side to the target side. */
-const trunkOf = (paths: Pt[][], from: (p: Pt) => boolean) => paths.find((p) => from(p[0]!))!
-
-it('joins two sources to two images beside them with a bracket over each group and one line between', () => {
-  const { rect, paths, dots, edges } = lines(prompt(two, ['r1a', 'r1b'], 2))
-  const [r1a, r1b, r2a, r2b] = ['r1a', 'r1b', 'r2a', 'r2b'].map(rect)
-  // The images beside the sources, tops in line with them.
-  expect(r2a!.x).toBe(r1b!.x + r1b!.w + 320)
-  expect(r2a!.y).toBe(r1a!.y)
-  expect(edges.every((e) => e.ids.join() === 'r1a,r1b,r2a,r2b')).toBe(true)
-  clearOfAll(paths, [r1a!, r1b!, r2a!, r2b!])
-  // A dot for each group's bracket, above its frames' labels; none over a frame.
-  expect(dots).toHaveLength(2)
-  for (const [x, y] of dots) expect(y).toBeLessThan(r1a!.y - GAP)
-  // Above them all, and no higher than the brackets: nothing loops up over a junction and back.
-  const top = Math.min(...dots.map((d) => d[1]))
-  for (const p of paths.flat()) {
-    expect(p[1]).toBeGreaterThanOrEqual(top - 0.5)
-    expect(p[0]).toBeGreaterThanOrEqual(r1a!.x)
-    expect(p[0]).toBeLessThanOrEqual(r2b!.x + r2b!.w)
-  }
-  // Each frame reached at its top's middle, above its label.
-  for (const r of [r1a!, r1b!, r2a!, r2b!]) {
-    expect(paths.some((p) => [p[0]!, p.at(-1)!].some((e) => near(e, [r.x + r.w / 2, r.y - GAP])))).toBe(true)
-  }
-  // The trunk, from the sources' dot to the images', runs right only.
-  const trunk = trunkOf(paths, (p) => dots.some((d) => near(d, p)) && p[0] < r2a!.x)
-  expect(monotone(trunk.map((p) => p[0]), 1)).toBe(true)
-})
-
-it('crosses the gap in an S when the images were dragged up, still clear of every frame', () => {
-  const { rect, paths, dots } = lines(drag(prompt(two, ['r1a', 'r1b'], 2), ['r2a', 'r2b'], 0, -500))
-  const rs = ['r1a', 'r1b', 'r2a', 'r2b'].map(rect)
-  clearOfAll(paths, rs)
-  const [from, to] = [...dots].sort((p, q) => p[0] - q[0])
-  const trunk = trunkOf(paths, (p) => near(p, from!))
-  expect(near(trunk.at(-1)!, to!)).toBe(true)
-  expect(monotone(trunk.map((p) => p[0]), 1)).toBe(true)
-  // The S keeps to the gap between them: it turns only past the sources and before the images.
-  const turning = trunk.filter((p) => p[1] < from![1] - 0.5 && p[1] > to![1] + 0.5)
-  for (const [x] of turning) {
-    expect(x).toBeGreaterThanOrEqual(rs[1]!.x + rs[1]!.w)
-    expect(x).toBeLessThanOrEqual(rs[2]!.x)
-  }
-})
-
-it('joins one source to one image beside it side to side', () => {
-  const one: Canvas = { ...two, rounds: [{ ...two.rounds[0]!, frames: [page('r1a')] }] }
-  const { rect, paths, dots } = lines(prompt(one, ['r1a'], 1))
+it('joins one source to one image beside it with a straight line, side to side', () => {
+  const one: Canvas = { ...two, rounds: [round(1, [page('r1a')])] }
+  const { rect, paths, edges } = lines(prompt(one, ['r1a'], 1))
   const [r1a, r2a] = ['r1a', 'r2a'].map(rect)
-  expect(dots).toEqual([])
-  expect(paths).toHaveLength(1)
-  const [path] = paths
-  // Out of r1a's right side, into r2a's left, never back.
-  expect(path![0]).toEqual([r1a!.x + r1a!.w, r1a!.y + 300])
-  expect(path!.at(-1)).toEqual([r2a!.x, r2a!.y + 300])
-  expect(monotone(path!.map((p) => p[0]), 1)).toBe(true)
-  clearOfAll(paths, [r1a!, r2a!])
+  // Beside it, their middles in line.
+  expect(r2a!.x).toBe(r1a!.x + r1a!.w + 320)
+  expect(r2a!.y + r2a!.h / 2).toBe(r1a!.y + r1a!.h / 2)
+  expect(edges).toEqual([{ ids: ['r1a', 'r2a'], d: expect.any(String) }])
+  expect(paths).toEqual([[sides(r1a!).right, sides(r2a!).left]])
 })
 
-it('goes over a frame between a source and its images rather than through it', () => {
-  const { rect, paths, dots } = lines(prompt(two, ['r1a'], 2))
-  const rs = ['r1a', 'r1b', 'r2a', 'r2b'].map(rect)
-  // Right of r1a was r1b: the images went past it.
-  expect(rs[2]!.x).toBeGreaterThan(rs[1]!.x + rs[1]!.w)
-  clearOfAll(paths, rs)
-  expect(dots).toHaveLength(1)
+it("puts a prompt's images under a source with a frame beside it, and fans out to them from its bottom", () => {
+  const { rect, paths, all } = lines(prompt(two, ['r1a'], 2))
+  const [r1a, r2a, r2b] = ['r1a', 'r2a', 'r2b'].map(rect)
+  expect(r2a!.x).toBe(r1a!.x)
+  expect(r2a!.y).toBeGreaterThan(r1a!.y + r1a!.h + 320)
+  clearOfAll(paths, all)
+  for (const r of [r2a!, r2b!]) {
+    const [line] = between(paths, sides(r1a!).bottom, sides(r).top)
+    expect(line, 'a line from r1a down into each').toBeDefined()
+    expect(monotone(line!.map((p) => p[1]), 1)).toBe(true)
+  }
 })
 
-it('runs down from the rounds above into the row below, and out of a frame alone into the one it made', () => {
+it('runs down from the chosen frames into the row they made, as one path that parts, and into a row further down past the one between', () => {
   const canvas: Canvas = { ...EMPTY, title: 't', rounds: [
-    { id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [page('r1a', 'chosen'), page('r1b'), page('r1c', 'chosen')] },
-    { id: 'r2', n: 2, kind: 'Merge', at: 0, cards: [], frames: [page('r2a'), page('r2b'), page('r2c')] },
-    { id: 'r3', n: 3, kind: 'Refine', at: 0, cards: [], from: ['r2b'], frames: [page('r3a')] },
+    round(1, [page('r1a', 'chosen'), page('r1b'), page('r1c', 'chosen')]),
+    round(2, [page('r2a'), page('r2b'), page('r2c')]),
+    round(3, [page('r3a'), page('r3b')], { from: ['r1b'] }),
   ] }
-  const { rect, paths, dots, edges } = lines(canvas)
-  const ids = ['r1a', 'r1b', 'r1c', 'r2a', 'r2b', 'r2c', 'r3a']
-  const rs = Object.fromEntries(ids.map((id) => [id, rect(id)]))
-  clearOfAll(paths, Object.values(rs))
-  // A bracket under the chosen two, one over the row they made, the trunk straight down between their dots.
-  expect(dots).toHaveLength(2)
-  const [under, over] = [...dots].sort((p, q) => p[1] - q[1])
-  expect(under![1]).toBeGreaterThan(rs.r1a!.y + rs.r1a!.h)
-  expect(over![1]).toBeLessThan(rs.r2a!.y - GAP)
-  for (const id of ['r1a', 'r1c']) expect(paths.some((p) => near(p.at(-1)!, [rs[id]!.x + rs[id]!.w / 2, rs[id]!.y + rs[id]!.h]))).toBe(true)
-  for (const id of ['r2a', 'r2b', 'r2c']) expect(paths.some((p) => near(p.at(-1)!, [rs[id]!.x + rs[id]!.w / 2, rs[id]!.y - GAP]))).toBe(true)
-  // r2b into r3a: one line, out of its bottom into r3a's top (over its label), downward all the way.
-  const solo = edges.filter((e) => e.ids.join() === 'r2b,r3a').map(points)
-  expect(solo).toHaveLength(1)
-  const [line] = solo
-  expect(line![0]).toEqual([rs.r2b!.x + rs.r2b!.w / 2, rs.r2b!.y + rs.r2b!.h])
-  expect(line!.at(-1)).toEqual([rs.r3a!.x + rs.r3a!.w / 2, rs.r3a!.y - GAP])
-  expect(monotone(line!.map((p) => p[1]), 1)).toBe(true)
+  const { rect, paths, edges, all } = lines(canvas)
+  clearOfAll(paths, all)
+  expect(edges.map((e) => e.ids)).toEqual([['r1a', 'r1c', 'r2a', 'r2b', 'r2c'], ['r1b', 'r3a', 'r3b']])
+  // From each chosen frame's bottom into each frame of the row below, over its label: going down all the way.
+  for (const s of ['r1a', 'r1c']) {
+    for (const t of ['r2a', 'r2b', 'r2c']) {
+      const [line] = between(paths, sides(rect(s)).bottom, sides(rect(t)).top)
+      expect(line, `${s} → ${t}`).toBeDefined()
+      expect(monotone(line!.map((p) => p[1]), 1)).toBe(true)
+    }
+  }
+  // r1b's lines reach round 3 past round 2's frames.
+  for (const t of ['r3a', 'r3b']) expect(between(paths, sides(rect('r1b')).bottom, sides(rect(t)).top)).toHaveLength(1)
 })
 
-it('mirrors itself when the images are dragged left of their sources', () => {
-  const { rect, paths, dots } = lines(drag(prompt(two, ['r1a', 'r1b'], 2), ['r2a', 'r2b'], -6000, 300))
-  const rs = ['r1a', 'r1b', 'r2a', 'r2b'].map(rect)
-  clearOfAll(paths, rs)
-  const [to, from] = [...dots].sort((p, q) => p[0] - q[0])
-  const trunk = trunkOf(paths, (p) => near(p, from!))
-  expect(near(trunk.at(-1)!, to!)).toBe(true)
-  expect(monotone(trunk.map((p) => p[0]), -1)).toBe(true)
-  // Each group joined at its frame nearest the other.
-  expect(from![0]).toBe(rs[0]!.x + rs[0]!.w / 2)
-  expect(to![0]).toBe(rs[3]!.x + rs[3]!.w / 2)
+it('runs left out of the sources into images dragged left of them, and up into images dragged above', () => {
+  const made = prompt({ ...two, rounds: [round(1, [page('r1a')])] }, ['r1a'], 2)
+  const left = lines(drag(made, ['r2a', 'r2b'], -6000, 0))
+  clearOfAll(left.paths, left.all)
+  for (const t of ['r2a', 'r2b']) {
+    const r = left.rect(t)
+    expect(left.paths.some((p) => near(p[0]!, sides(left.rect('r1a')).left) && [sides(r).right, sides(r).top, sides(r).bottom].some((s) => near(p.at(-1)!, s)))).toBe(true)
+  }
+  const up = lines(drag(made, ['r2a', 'r2b'], -1500, -3000))
+  clearOfAll(up.paths, up.all)
+  for (const t of ['r2a', 'r2b']) expect(up.paths.some((p) => near(p[0]!, sides(up.rect('r1a')).top) && near(p.at(-1)!, sides(up.rect(t)).bottom))).toBe(true)
 })
 
-it('runs up out of the sources into the bottoms of images dragged above them', () => {
-  const { rect, paths, dots } = lines(drag(prompt(two, ['r1a', 'r1b'], 2), ['r2a', 'r2b'], -2600, -2000))
-  const rs = ['r1a', 'r1b', 'r2a', 'r2b'].map(rect)
-  clearOfAll(paths, rs)
-  const [over, under] = [...dots].sort((p, q) => p[1] - q[1])
-  expect(over![1]).toBeGreaterThan(rs[2]!.y + rs[2]!.h)
-  expect(under![1]).toBeLessThan(rs[0]!.y - GAP)
-  for (const r of rs.slice(2)) expect(paths.some((p) => near(p.at(-1)!, [r.x + r.w / 2, r.y + r.h]))).toBe(true)
-  const trunk = trunkOf(paths, (p) => near(p, under!))
-  expect(monotone(trunk.map((p) => p[1]), -1)).toBe(true)
+it('goes around a note dropped between a source and its image, not through it', () => {
+  const canvas: Canvas = { ...EMPTY, title: 't', rounds: [round(1, [page('r1a')], { cards: [{ id: 'r1-1', text: 'In the way' }] })] }
+  const made = prompt(canvas, ['r1a'], 1)
+  const r1a = arrange(made).byKey.get('f:r1a')!.rect
+  const moved = placeItems(made, new Map([
+    [keyOf.frame('r2a'), { x: r1a.x + r1a.w + 1600, y: r1a.y, w: 1024 }],
+    [keyOf.card('r1-1'), { x: r1a.x + r1a.w + 300, y: r1a.y + 100, w: 950 }],
+  ]))
+  const { paths, all, rect } = lines(moved)
+  expect(rect('r1a')).toEqual(r1a)
+  expect(paths).toHaveLength(1)
+  clearOfAll(paths, all)
+  expect(near(paths[0]![0]!, sides(r1a).right) && near(paths[0]!.at(-1)!, sides(rect('r2a')).left)).toBe(true)
 })
 
-it('brackets sources stacked in a column at their right sides, into the image beside them', () => {
-  const stacked = drag(two, ['r1b'], -1440, 1000)
-  const { rect, paths, dots } = lines(prompt(stacked, ['r1a', 'r1b'], 1))
-  const rs = ['r1a', 'r1b', 'r2a'].map(rect)
-  clearOfAll(paths, rs)
-  expect(dots).toHaveLength(1)
-  for (const r of rs.slice(0, 2)) expect(paths.some((p) => near(p.at(-1)!, [r.x + r.w, r.y + 300]))).toBe(true)
-  const trunk = trunkOf(paths, (p) => near(p, dots[0]!))
-  expect(trunk.at(-1)).toEqual([rs[2]!.x, rs[2]!.y + 300])
-  expect(monotone(trunk.map((p) => p[0]), 1)).toBe(true)
+it('draws several sources to several results as one tree: a line from each to each, along it', () => {
+  const canvas = prompt({ ...two, rounds: [round(1, [page('r1a'), page('r1b')])] }, ['r1a', 'r1b'], 3)
+  const { edges, paths, all, rect } = lines(canvas)
+  clearOfAll(paths, all)
+  expect(edges).toHaveLength(1)
+  expect(edges[0]!.ids).toEqual(['r1a', 'r1b', 'r2a', 'r2b', 'r2c'])
+  // Six lines (two sources by three results), each from a source's side to a result's.
+  expect(paths).toHaveLength(6)
+  const ends = (id: string) => Object.values(sides(rect(id)))
+  for (const p of paths) {
+    expect(['r1a', 'r1b'].some((id) => ends(id).some((e) => near(e, p[0]!)))).toBe(true)
+    expect(['r2a', 'r2b', 'r2c'].some((id) => ends(id).some((e) => near(e, p.at(-1)!)))).toBe(true)
+  }
 })
 
-it('draws the same way however far out the board is zoomed', () => {
-  // Labels are drawn the same size on the screen, so zoomed out their room is more of the world: a stacked pair's
-  // labels would overlap the frame above.
-  const canvas = prompt(drag(two, ['r1b'], -1440, 1000), ['r1a', 'r1b'], 1)
-  const a = arrange(canvas)
-  const rectOf = (id: string) => a.byKey.get(keyOf.frame(id))?.rect
-  const shape = (gap: number) => edgesOf(canvas, rectOf, gap).map((e) => e.d.replace(/[\d.-]+/g, '#'))
+it('draws the same way however far out the board is zoomed, only reaching higher over a label (short of the turn before)', () => {
+  const canvas: Canvas = { ...EMPTY, title: 't', rounds: [round(1, [page('r1a', 'chosen'), page('r1b')]), round(2, [page('r2a'), page('r2b')])] }
+  const shape = (gap: number) => lines(canvas, gap).edges.map((e: Edge) => e.d.replace(/[\d.-]+/g, '#'))
   expect(shape(400)).toEqual(shape(26))
+  const ends = (gap: number) => lines(canvas, gap).paths.map((p) => p.at(-1)![1])
+  const r2a = arrange(canvas).byKey.get('f:r2a')!.rect
+  expect(ends(26).every((y) => y === r2a.y - 26)).toBe(true)
+  expect(ends(400).every((y) => y >= r2a.y - 400 && y < r2a.y - 60)).toBe(true)
+})
+
+it('joins references into a prompt by its side, and the prompt into its images, by its own top (no label over it)', () => {
+  const node = addPromptNode(two, { text: 'Ink', inputs: ['r1a', 'r1b'], n: 2, size: square, quality: 'low', centre: { x: 0, y: 0 } })
+  const ran = addRun(node.canvas, 'r2-p', 'm').canvas
+  const { edges, paths, all, rect } = lines(ran)
+  clearOfAll(paths, all)
+  expect(edges.map((e) => e.ids)).toEqual([['r1a', 'r1b', 'r2-p'], ['r2-p', 'r2a', 'r2b']])
+  // Two into the prompt, two out of it: each end at a side of what it joins, the prompt's top at its edge.
+  expect(paths).toHaveLength(4)
+  const p = rect('r2-p')
+  const promptSides: Pt[] = [[p.x + p.w, p.y + p.h / 2], [p.x, p.y + p.h / 2], [p.x + p.w / 2, p.y + p.h], [p.x + p.w / 2, p.y]]
+  for (const line of paths) expect(promptSides.some((s) => near(s, line[0]!) || near(s, line.at(-1)!))).toBe(true)
+
+  // Dragged above its references: up out of them into its bottom.
+  const r1a = rect('r1a')
+  const up = lines(placeItems(ran, new Map([[keyOf.prompt('r2-p'), { x: r1a.x, y: r1a.y - 2000, w: p.w }]])))
+  clearOfAll(up.paths, up.all)
+  const q = up.rect('r2-p')
+  expect(up.paths.some((l) => near(l[0]!, sides(r1a).top) && near(l.at(-1)!, [q.x + q.w / 2, q.y + q.h]))).toBe(true)
 })
