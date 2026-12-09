@@ -6,6 +6,7 @@
 export { useRegistry, type Registry } from './registry.tsx'
 export { fileKind, paneKind, paneTitle, shownPanes, urlKind } from './lookups.ts'
 export { Slot } from './placement.tsx'
+export { useFileManager, type FileManager } from './file-manager.tsx'
 export { MONO_FONT } from '../shared/app-settings.ts'
 export { SendButton } from './composer-box.tsx'
 export { useNarrowing, type Narrowing as SidebarNarrowing } from './state.tsx'

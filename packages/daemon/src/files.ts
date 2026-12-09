@@ -101,7 +101,7 @@ export function threadFiles({ cwdOf }: { cwdOf(thread: string): Promise<string> 
       if (info.size > READ_LIMIT) throw new RpcError('too_large', `${path} is larger than ${READ_LIMIT / 1024 / 1024} MB`)
       const bytes = await readFile(file).catch((error: NodeJS.ErrnoException) => { throw unreadable(path, error) })
       // As text, a file with a NUL in its start is binary: shown, it would be noise, and saved back, broken.
-      if (!base64 && bytes.subarray(0, 8192).includes(0)) throw new RpcError('invalid', `${path} is a binary file, not text`)
+      if (!base64 && bytes.subarray(0, 8192).includes(0)) throw new RpcError('binary', `${path} is a binary file, not text`)
       return { path: file, content: bytes.toString(base64 ? 'base64' : 'utf8'), mtimeMs: info.mtimeMs, size: info.size }
     },
     /** A file an artifact asks for: only one really in the thread's folder (see artifacts.ts). */

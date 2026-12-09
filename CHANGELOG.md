@@ -4,6 +4,7 @@
 
 ### Core
 
+- **Folder panes open in Finder**, and a file the editor can't show (a video, a PDF, any binary file) says so and offers Open and Reveal in Finder (File Explorer on Windows), for a thread on this computer.
 - Fix the sidebar's errors ("Opening life: life isn't on a machine this window reaches now") staying forever: one goes once its project is in reach again or opens, and × dismisses it.
 
 ### Extensions

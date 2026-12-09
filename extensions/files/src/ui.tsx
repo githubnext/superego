@@ -6,11 +6,11 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
-  usePaneMention, useRegistry, useSelection,
+  useFileManager, usePaneMention, useRegistry, useSelection,
   type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
 } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
-import { CaretRightIcon, FilePlusIcon, FolderSimpleIcon, FolderSimplePlusIcon, IconButton } from '@superego/ui'
+import { CaretRightIcon, FilePlusIcon, FolderOpenIcon, FolderSimpleIcon, FolderSimplePlusIcon, IconButton } from '@superego/ui'
 import './styles.css'
 import { about, ENTRIES, FOLDER, LIST, type FileList, type FolderEntries } from './shared.ts'
 
@@ -168,7 +168,8 @@ type Naming = { in: string; folder: boolean }
  * A folder a thread names (`''`: its whole folder), as a tree to browse; a file opens beside the thread (⌘-click too).
  * Unlike the tree beside the editor and quick open, which follow git (ignored files left out), it shows what's on disk
  * on the thread's machine: a folder asked for by its path is shown whole, ignored and untracked files too. A new file
- * or folder is named in place, in the folder selected (a file's, for a file) or right-clicked, else this one.
+ * or folder is named in place, in the folder selected (a file's, for a file) or right-clicked, else this one. On this
+ * computer, its header opens it in Finder (or the system's own file manager).
  */
 function FolderPane({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
@@ -183,6 +184,8 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
   /** Read again after making something, so it shows. */
   const [made, setMade] = useState(0)
   const creates = has(machine, 'file-create')
+  // On this computer, the folder in Finder (or the system's own).
+  const files = useFileManager(machine, thread)
   const toggle = (child: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(child)) next.add(child); return next })
   const show = (file: string) => {
     const kind = fileKind(registry, { machine: machine.id, thread }, file)
@@ -233,16 +236,26 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
   }
   return (
     <div className="files-folder" ref={box} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}>
-      {creates && (
+      {(creates || files) && (
         <PaneHeader>
           {/* At the header's end (the room before them theirs to give); short of room, they go to its ··· in turn. */}
           <span className="files-folder__fill" data-keep="0" />
-          <PaneItem label="New file" icon={FilePlusIcon} priority={50}>
-            <IconButton label="New file" className="files-folder__new" onClick={() => startNaming(false)}><FilePlusIcon size={14} aria-hidden /></IconButton>
-          </PaneItem>
-          <PaneItem label="New folder" icon={FolderSimplePlusIcon} priority={40}>
-            <IconButton label="New folder" className="files-folder__new" onClick={() => startNaming(true)}><FolderSimplePlusIcon size={14} aria-hidden /></IconButton>
-          </PaneItem>
+          {files?.problem && <span className="pane-bar__note is-error" role="alert">{files.problem}</span>}
+          {creates && (
+            <PaneItem label="New file" icon={FilePlusIcon} priority={50}>
+              <IconButton label="New file" className="files-folder__new" onClick={() => startNaming(false)}><FilePlusIcon size={14} aria-hidden /></IconButton>
+            </PaneItem>
+          )}
+          {creates && (
+            <PaneItem label="New folder" icon={FolderSimplePlusIcon} priority={40}>
+              <IconButton label="New folder" className="files-folder__new" onClick={() => startNaming(true)}><FolderSimplePlusIcon size={14} aria-hidden /></IconButton>
+            </PaneItem>
+          )}
+          {files && (
+            <PaneItem label={files.openFolderLabel} icon={FolderOpenIcon} priority={30}>
+              <IconButton label={files.openFolderLabel} className="files-folder__new" onClick={() => void files.open(path)}><FolderOpenIcon size={14} aria-hidden /></IconButton>
+            </PaneItem>
+          )}
         </PaneHeader>
       )}
       <FolderLevel {...level} path={path} />

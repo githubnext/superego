@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A folder pane: what the thread's machine says is in the folder, a level at a time; a file opens beside the thread in
-// the kind that takes it; an empty folder said so, one that can't be read said why.
+// the kind that takes it; an empty folder said so, one that can't be read said why; one on this computer opened in its
+// file manager.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { fileKind } from '@superego/app/ui'
@@ -57,4 +58,18 @@ it("says a folder is empty only when it is, and why one can't be read", async ()
   expect(gone.text()).not.toContain('No files here.')
   expect(error).toHaveBeenCalled()
   error.mockRestore()
+})
+
+it("opens a folder of this computer's in the file manager, from its header; not another machine's", async () => {
+  const entries = { [ENTRIES]: ({ path }: { path: string }) => ({ entries: disk[path]! }) }
+  ui = await mountUi({ extensions: [files], machines: [fakeMachine({ threads: [thread], methods: entries }), fakeMachine({ id: 'workbox', threads: [thread], methods: entries })] })
+  const here = await ui.render({ thread: thread.id, pane: { kind: FOLDER, params: { path: 'scripts/recovery/img' } } })
+  await ui.until(() => here.text().includes('after.png'))
+  const label = navigator.platform.startsWith('Mac') ? 'Open in Finder' : navigator.platform.startsWith('Win') ? 'Open in File Explorer' : 'Open Folder'
+  await here.click(`button[aria-label="${label}"]`)
+  await ui.until(() => ui!.calls.some((c) => c.machine === 'app' && JSON.stringify(c).includes('"app.openPath"')))
+  expect(JSON.stringify(ui.calls.filter((c) => c.machine === 'app' && JSON.stringify(c).includes('"app.openPath"')))).toContain('"path":"scripts/recovery/img","cwd":"/home/me/dev/reforge"')
+  const there = await ui.render({ machine: 'workbox', thread: thread.id, pane: { kind: FOLDER, params: { path: 'scripts/recovery/img' } } })
+  await ui.until(() => there.text().includes('after.png'))
+  expect(there.find(`button[aria-label="${label}"]`)).toBeNull()
 })

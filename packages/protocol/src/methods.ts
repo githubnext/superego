@@ -581,7 +581,7 @@ export type Methods = {
   'agent.models': { params: {}; result: ModelCatalog }
   /**
    * A file on a thread's machine (a path relative to its folder, absolute, or `~/…`), as text (refused for a binary
-   * file) or base64, with its version as `file.stat` says it.
+   * file: `binary`; one over 16 MB: `too_large`) or base64, with its version as `file.stat` says it.
    */
   'file.read': { params: { thread: ThreadId; path: string; base64?: boolean }; result: { path: string; content: string } & FileVersion }
   /**

@@ -1,8 +1,9 @@
 // The app's own endpoint, answered for each window as the machine `APP`: its settings (and those the windows'
 // extensions declare), the desktop's methods (shared/bridge.ts's AppHandlers), and the app's actions, served under
 // their ids like a daemon's.
-import { writeFile } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { extname, isAbsolute, resolve } from 'node:path'
 import { dialog, Menu, shell } from 'electron'
 import { arr, bool, defineAction, grantableSite, lit, nullable, num, obj, opt, RpcError, str, union, unknown, type AppConfig, type Json, type Router } from '@superego/protocol'
 import { declaredSpec, serveSettings, type SettingsRegistry } from '@superego/settings'
@@ -243,6 +244,30 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
   router.register(defineAction({
     id: 'app.layout.open', title: 'Open the layout file in its own app', runs: 'app', expose: ['ui'],
     async run() { await layoutFile.read(); const error = await shell.openPath(layoutFile.path); if (error) throw new RpcError('failed', error); return null },
+  }))
+  // A file or folder on this computer in its own file manager (Finder, File Explorer, the desktop's): shown in its folder,
+  // or opened as a double-click there would (a folder in the file manager, a file in its app). Only a window asks, for
+  // what a pane of one of this computer's threads shows: `path` in `cwd` (the thread's folder), or absolute, or `~/…`.
+  const onDisk = async (path: string, cwd: string | undefined) => {
+    const named = path.replace(/^~(?=\/|$)/, homedir())
+    if (!isAbsolute(named) && !cwd) throw new RpcError('invalid', `${path} is relative: say the folder it's in (cwd)`)
+    const file = resolve(cwd ?? '/', named)
+    // Not there (or not to be looked at): said so, as the file manager would show nothing.
+    await stat(file).catch(() => { throw new RpcError('not_found', `${path} isn't there`) })
+    return file
+  }
+  const where = obj({ path: str(), cwd: opt(str()) })
+  router.register(defineAction({
+    id: 'app.revealPath', title: 'Show a file in its folder, in the file manager', runs: 'app', expose: ['ui'], params: where,
+    async run({ path, cwd }) { shell.showItemInFolder(await onDisk(path, cwd)); return null },
+  }))
+  router.register(defineAction({
+    id: 'app.openPath', title: 'Open a file in its own app, or a folder in the file manager', runs: 'app', expose: ['ui'], params: where,
+    async run({ path, cwd }) {
+      const error = await shell.openPath(await onDisk(path, cwd))
+      if (error) throw new RpcError('failed', error)
+      return null
+    },
   }))
   router.register(defineAction({
     id: 'app.profileRenderer', title: 'Profile the windows (CPU, for 10 seconds)', runs: 'app', expose: packaged ? ['cli'] : ['ui', 'cli'],

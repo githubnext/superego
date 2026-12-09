@@ -499,7 +499,7 @@ describe('record and replay', () => {
     await expect(read(join(dir, 'gone.md'))).rejects.toMatchObject({ kind: 'not_found', message: `${join(dir, 'gone.md')} isn't there` })
     await expect(read('.')).rejects.toMatchObject({ kind: 'invalid', message: '. is a folder, not a file' })
     await writeFile(join(dir, 'blob.bin'), Buffer.from([1, 0, 2]))
-    await expect(read('../blob.bin')).rejects.toMatchObject({ kind: 'invalid', message: '../blob.bin is a binary file, not text' })
+    await expect(read('../blob.bin')).rejects.toMatchObject({ kind: 'binary', message: '../blob.bin is a binary file, not text' })
     expect((await peer.call<{ content: string }>('file.read', { thread: thread.id, path: '../blob.bin', base64: true })).content).toBe('AQAC')
     await expect(peer.call('file.write', { thread: thread.id, path: join(dir, 'no/such/x.md'), content: '' }))
       .rejects.toMatchObject({ kind: 'not_found', message: `${join(dir, 'no/such')} isn't there` })

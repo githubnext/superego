@@ -1,4 +1,5 @@
-// A file in a thread's folder, open to edit; an image shows as itself (image-file.tsx). The text is a TextEditor
+// A file in a thread's folder, open to edit; an image shows as itself (image-file.tsx), and one it can't show (a video, a
+// binary file) says so and offers to open it (other-file.tsx). The text is a TextEditor
 // (text-editor.tsx: Markdown rendered, in live preview or as source; anything else as source). It saves as you type,
 // or with auto-save off (FILE_AUTOSAVE), as you press Save (⌘S): its edits meanwhile kept for the window
 // (unsaved-files.tsx), which asks before they're left. It follows the file when the agent changes it: your view
@@ -22,6 +23,7 @@ import { useLocalState } from './local-state.ts'
 import { folderOf } from './markdown-html.ts'
 import { filePath } from './short-path.ts'
 import { ImageFile, isImageFile } from './image-file.tsx'
+import { isOtherFile, OtherFile, type OtherReason } from './other-file.tsx'
 import { headerPath, PaneAction, PaneHeader, PaneItem, PaneNote, usePaneTitle } from './pane-header.tsx'
 import { useTabUnsaved } from './panes.tsx'
 import { dropUnsaved, keepUnsaved, releaseUnsaved, unsavedKey, unsavedOf, type UnsavedOwner } from './unsaved-files.tsx'
@@ -50,7 +52,9 @@ export type FileEditorProps = {
 /** A file of the thread's folder, to read and edit, as the core's editor pane shows it. */
 export function FileEditor(props: FileEditorProps) {
   const { machine, thread, path, actions } = props
-  return isImageFile(path) ? <ImageFile machine={machine} thread={thread} path={path} actions={actions} /> : <FileText {...props} />
+  if (isImageFile(path)) return <ImageFile machine={machine} thread={thread} path={path} actions={actions} />
+  if (isOtherFile(path)) return <OtherFile machine={machine} thread={thread} path={path} reason="other" actions={actions} />
+  return <FileText {...props} />
 }
 
 function FileText({ machine, thread, path, line, actions, children, onOpenFile }: FileEditorProps) {
@@ -74,6 +78,8 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   const saving = useRef<string>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [note, setNote] = useState<{ text: string; error?: boolean }>()
+  /** Why it can't be shown as text, once reading it said (a binary file, one too large). */
+  const [other, setOther] = useState<OtherReason>()
   /** Whether what's typed isn't what's on disk. */
   const [dirty, setDirty] = useState(false)
   /** The file changed on disk while there were edits here not yet saved: its new text. */
@@ -169,6 +175,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
     mine.current = undefined
     setShown(undefined)
     setNote(undefined)
+    setOther(undefined)
     setDirty(false)
     setConflict(undefined)
     const mineNow: UnsavedOwner = {
@@ -197,7 +204,11 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
       take(kept.text)
       sync()
       applyRef.current(content)
-    }, (error: Error) => running && setNote({ text: error.message, error: true }))
+    }, (error: Error & { kind?: string }) => {
+      if (!running) return
+      if (error.kind === 'binary' || error.kind === 'too_large') setOther(error.kind)
+      else setNote({ text: error.message, error: true })
+    })
     return () => {
       running = false
       clearTimeout(timer.current)
@@ -253,6 +264,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
       ? onOpenFile(file, { beside })
       : void openIn(fileKind(registry, { machine: machine.id, thread }, file), file),
   }
+  if (other) return <OtherFile machine={machine} thread={thread} path={path} reason={other} actions={actions} />
   return (
     // ⌘S wherever in it the keyboard is: the text's own (CodeMirror's) first, else here (rendered Markdown, its bar).
     <div className="file-editor" onKeyDown={(event) => {
