@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Core
+
+- Fix the shortcut hints staying up after ⌘⇥ to the app switcher and back: they go at the next move of the pointer or key pressed without ⌘.
+
 ### Extensions
 
 - Canvas: lines stay put while you drag. Only the lines of what you drag, or of what it's dragged across, move, without jumping between routes; let go, and a line takes a much shorter way if one opened.
