@@ -4,6 +4,7 @@
 - Surface every failure, to the console and the UI.
 - User-visible changes: one plain line in `CHANGELOG.md`'s `## Unreleased` (no refactors, tests, docs, tooling).
 - `superego-selectable` only where text is read or copied, never on rows, tabs or controls.
+- Orient in a turn or two: independent greps and reads as parallel tool calls in one turn, small files read whole, `rg -n -C3` rather than grep then `sed -n`.
 - Own worktree; never reset, `git stash`, push or touch main. Land: rebase onto `main`, `git -C <main> merge --ff-only <branch>`.
 - Checks: iterate on the narrowest (the test file by path); once before reporting, `pnpm typecheck` and `pnpm test:related <files>`, plus `pnpm smoke` for `app/`, `packages/app`, `packages/protocol`; `pnpm test:perf` for perf; full `pnpm test`: lead's.
 - Rebase once, right before reporting; a clean rebase needs no checks again (after conflicts, the resolved files' tests and typecheck).

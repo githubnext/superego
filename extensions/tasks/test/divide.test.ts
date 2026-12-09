@@ -4,10 +4,10 @@ import { divide } from '../src/divide.ts'
 
 const call = (id: string, name: string, args: Record<string, unknown> = {}): WorkBlock => ({ type: 'toolCall', id, name, arguments: args })
 const start = (id: string, title: string) => call(id, 'task_start', { title })
-const finish = (id: string, task_id: string, status: string, outcome: string) => call(id, 'task_finish', { task_id, status, outcome })
+const finish = (id: string, task_id: string | undefined, status: string, outcome: string) => call(id, 'task_finish', { ...(task_id ? { task_id } : {}), status, outcome })
 const think = (thinking: string): WorkBlock => ({ type: 'thinking', thinking })
-const run = (blocks: WorkBlock[], active = false, failed: string[] = []) =>
-  divide({ blocks, active, result: (id) => failed.includes(id) ? { text: 'no', isError: true } : { text: 'ok', isError: false } })
+const run = (blocks: WorkBlock[], active = false, failed: string[] = [], answered = false) =>
+  divide({ blocks, active, answered, result: (id) => failed.includes(id) ? { text: 'no', isError: true } : { text: 'ok', isError: false } })
 
 it('leaves runs without tasks to the core', () => {
   expect(run([call('r', 'read'), call('b', 'bash')])).toBeUndefined()
@@ -23,10 +23,22 @@ it('folds work under the task it was done for, without the reporting calls', () 
   ])
 })
 
-it('runs while its run does, and is cut off when it ends or the next starts unfinished', () => {
+it('runs while its run does; done when the next starts or the agent answers, cut off when its run ends otherwise', () => {
   expect(run([start('s1', 'One'), call('r', 'read')], true)).toMatchObject([{ title: 'One', status: 'running' }])
   expect(run([start('s1', 'One'), call('r', 'read')], false)).toMatchObject([{ title: 'One', status: 'interrupted' }])
-  expect(run([start('s1', 'One'), start('s2', 'Two')], true)).toMatchObject([{ title: 'One', status: 'interrupted' }, { title: 'Two', status: 'running' }])
+  expect(run([start('s1', 'One'), call('r', 'read')], false, [], true)).toEqual([{ title: 'One', status: 'success', blocks: [call('r', 'read')] }])
+  expect(run([start('s1', 'One'), start('s2', 'Two')], true)).toMatchObject([{ title: 'One', status: 'success' }, { title: 'Two', status: 'running' }])
+})
+
+it('finishes the open task without its id, or the one an id names after the next started', () => {
+  expect(run([start('s1', 'One'), call('r', 'read'), finish('f1', undefined, 'failure', 'Broke'), start('s2', 'Two'), call('b', 'bash')], true)).toEqual([
+    { title: 'One', status: 'failure', outcome: 'Broke', blocks: [call('r', 'read')] },
+    { title: 'Two', status: 'running', blocks: [call('b', 'bash')] },
+  ])
+  expect(run([start('s1', 'One'), start('s2', 'Two'), finish('f1', 's1', 'inconclusive', 'Unsure')], true)).toMatchObject([
+    { title: 'One', status: 'inconclusive', outcome: 'Unsure' },
+    { title: 'Two', status: 'running' },
+  ])
 })
 
 it('shows failed reporting calls as the steps they were', () => {

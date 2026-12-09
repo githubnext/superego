@@ -2,10 +2,10 @@
 // Settings → Extensions switching it off.
 import { expect, it } from 'vitest'
 import type { SettingsSnapshot } from '@superego/protocol'
-import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import tasks from '../src/daemon.ts'
+import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import tasks, { lastOutcome } from '../src/daemon.ts'
 
-type Result = { role?: string; isError?: boolean; content?: { text?: string }[] }
+type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[] }
 /** A thread's tool results, in order. */
 const results = async (daemon: TestDaemon, id: string) => (JSON.parse(await daemon.transcript(id)) as { model?: Result[] }[])
   .map((entry) => entry.model?.[0]).filter((message): message is Result => message?.role === 'toolResult')
@@ -24,6 +24,29 @@ it('gives the agent the tools, and task_start a task_id that is its own call', a
   expect([started!.isError, finished!.isError]).toEqual([false, false])
   expect(JSON.parse(started!.content![0]!.text!)).toEqual({ task_id: 'call-1', title: 'Looking around' })
   await daemon.close()
+})
+
+it('reports without turns of its own: started beside work, finished beside the next start, the last ended by the answer', async () => {
+  const daemon = await testDaemon({ extensions: [tasks], model: [
+    callTools({ name: 'task_start', args: { title: 'Looking around' }, id: 'start' }, { name: 'task_start', args: { title: '' }, id: 'bad' }),
+    callTools({ name: 'task_finish', args: { status: 'success', outcome: 'Saw it all' }, id: 'finish' }, { name: 'task_start', args: { title: 'Fixing it' }, id: 'next' }),
+    say('Fixed it. One caveat.'),
+  ] })
+  const thread = await daemon.thread('look around and fix it')
+  // Without a task_id, task_finish is fine (it finishes the open task); a bad call beside it fails alone.
+  const failed = Object.fromEntries((await results(daemon, thread.id)).map((r) => [r.toolCallId, r.isError]))
+  expect(failed).toEqual({ start: false, bad: true, finish: false, next: false })
+  // The last task has no outcome of its own: the answer's first sentence says what the run did.
+  expect(thread.status).toEqual({ state: 'done', msg: 'Fixed it.' })
+  await daemon.close()
+})
+
+it("recaps a run by its last task's outcome, unless the answer ended that task", () => {
+  const call = (name: string, args: Record<string, string>, failed = false) => ({ name, arguments: args, failed })
+  const finish = call('task_finish', { status: 'success', outcome: 'Fixed' })
+  expect(lastOutcome([call('task_start', { title: 'A' }), finish])).toBe('Fixed')
+  expect(lastOutcome([call('task_start', { title: 'A' }), finish, call('task_start', { title: 'B' }), call('bash', {})])).toBeUndefined()
+  expect(lastOutcome([call('task_start', { title: 'A' }), finish, call('task_start', { title: 'B' }, true)])).toBe('Fixed')
 })
 
 it('is listed in Settings → Extensions, and switched off there the agent goes without it', async () => {

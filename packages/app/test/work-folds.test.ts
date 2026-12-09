@@ -24,11 +24,13 @@ const bash = (callId: string, command: string) => ({ type: 'toolCall', id: callI
 const assistant = (...content: unknown[]) => entry('pi.assistant', [{ role: 'assistant', content }])
 const result = (callId: string, text: string) => entry('pi.toolResult', [{ role: 'toolResult', toolCallId: callId, toolName: 'bash', content: [{ type: 'text', text }], isError: false, timestamp: 0 }])
 
-// A stand-in for the tasks extension: a run that starts with `begin` is one task, titled by it.
+// A stand-in for the tasks extension: a run that starts with `begin` is one task, titled by it. Whether each run it
+// divided was answered, in `answered`.
+const answered: boolean[] = []
 const tasks = defineUiExtension({
   name: 'tasks',
   setup(superego) {
-    superego.work(({ blocks }) => blocks[0]?.type === 'toolCall' && blocks[0].name === 'begin'
+    superego.work(({ blocks, answered: said }) => (answered.push(Boolean(said)), blocks[0]?.type === 'toolCall') && blocks[0].name === 'begin'
       ? [{ title: 'Pushing main', status: 'success', blocks: blocks.slice(1) }]
       : undefined)
   },
@@ -96,6 +98,15 @@ it('folds a task by a click anywhere on its title row, the chevron too', async (
   expect(steps()).toBe(0)
   await click(task.querySelector('.task__icon')!)
   expect(task.open).toBe(true)
+})
+
+it('tells an extension dividing a run whether the agent answered after it', async () => {
+  answered.length = 0
+  await draw([...entries().slice(0, 4), assistant({ type: 'text', text: 'Pushed.' }), ...entries().slice(4)])
+  // The first run, answered; the second, the transcript's last, ended without a word (and each turn's end line, divided
+  // too, is no run of its own).
+  expect(answered[0]).toBe(true)
+  expect(answered.filter(Boolean)).toHaveLength(1)
 })
 
 it('draws no chevron on a task with nothing to open', async () => {

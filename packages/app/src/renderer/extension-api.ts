@@ -346,9 +346,10 @@ export type WorkBlock = { type: string; text?: string; thinking?: string; id?: s
 
 /**
  * A run of work in the transcript: what the agent did between your message and its answer. `active` while the run
- * goes on (it's the transcript's last and the agent is working); `result` is a tool call's, once it has one.
+ * goes on (it's the transcript's last and the agent is working); `answered` once the agent answered after it (not
+ * stopped, failed or steered); `result` is a tool call's, once it has one.
  */
-export type WorkRun = { blocks: WorkBlock[]; active: boolean; result(callId: string): { text: string; isError: boolean } | undefined }
+export type WorkRun = { blocks: WorkBlock[]; active: boolean; answered?: boolean; result(callId: string): { text: string; isError: boolean } | undefined }
 
 /** How a titled part of a run went: still going, done, failed, unsure (plans changed, no proof), or cut off. */
 export type WorkStatus = 'running' | 'success' | 'failure' | 'inconclusive' | 'interrupted'

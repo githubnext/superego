@@ -216,7 +216,7 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
       // Extensions may divide a run into parts (an agent's reported tasks); the last part is the one going on, and a
       // task still running is only ever that one (one left open when its run ends is interrupted).
       const active = last && liveRun
-      const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active, result })
+      const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active, answered: Boolean(item.answered), result })
       return parts.map((part, i) => part.title !== undefined
         ? <Task key={`${item.key}:${i}`} part={part} results={results} running={active ? running : NO_SLOTS} />
         : part.blocks.length ? <Work key={`${item.key}:${i}`} blocks={part.blocks} results={results} running={active ? running : NO_SLOTS} active={active && i === parts.length - 1} /> : null)
@@ -524,7 +524,8 @@ type Item =
   | { type: 'batch'; key: string; items: Item[] }
   | { type: 'entry'; key: string; entry: EntryRecord }
   | { type: 'text'; key: string; text: string; narration: boolean; streaming?: boolean }
-  | { type: 'work'; key: string; blocks: Block[] }
+  // \`answered\`: the agent's answer follows it.
+  | { type: 'work'; key: string; blocks: Block[]; answered?: boolean }
   | { type: 'end'; key: string; blocks: Block[] }
   | { type: 'working'; key: string; blocks: Block[]; since: number | undefined; waiting?: string | undefined }
 
@@ -534,8 +535,10 @@ function appendAssistant(items: Item[], message: Message, key: string, streaming
   list.forEach((block, index) => {
     const last = items.at(-1)
     if (block.type === 'text' && !narration) {
-      // An answer: what the agent says, outside the work.
-      if (block.text?.trim()) items.push({ type: 'text', key: `${key}:${index}`, text: block.text, narration, streaming })
+      // An answer: what the agent says, outside the work, which it ends.
+      if (!block.text?.trim()) return
+      if (last?.type === 'work') last.answered = true
+      items.push({ type: 'text', key: `${key}:${index}`, text: block.text, narration, streaming })
     } else if (block.type === 'toolCall' || (block.type === 'thinking' && block.thinking) || (block.type === 'text' && block.text?.trim())) {
       // Work, and what the agent says along the way (text beside tool calls): one fold from a message to the answer.
       if (last?.type === 'work') last.blocks.push(block)
@@ -638,6 +641,7 @@ function sameItem(a: Item, b: Item): boolean {
   if (a.type === 'text') { const t = b as typeof a; return a.text === t.text && a.narration === t.narration && a.streaming === t.streaming }
   const blocksOf = (b as typeof a).blocks
   if (a.type === 'working' && a.since !== (b as typeof a).since) return false
+  if (a.type === 'work' && a.answered !== (b as typeof a).answered) return false
   return a.blocks.length === blocksOf.length && a.blocks.every((block, i) => block === blocksOf[i])
 }
 

@@ -300,11 +300,12 @@ import type { ExtensionAbout } from './app.ts'
  * set of them over the whole window, to zoom, pan and go through, each read whole from its thread's machine.
  * 5.79: `superego.window.projects`, each machine's projects (their conversations there with them); a completion's
  * `detail` may be drawn (an icon with its words), and its `end` says something quieter at the row's end.
+ * 5.80: a run of work an extension divides (`WorkRun`) says whether the agent `answered` after it.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.79.0'
+export const EXTENSION_API = '5.80.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
