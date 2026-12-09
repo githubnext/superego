@@ -152,7 +152,8 @@ describe('driveLinuxRun', () => {
     await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: (arch, files) => published.push([arch, files]) })
     expect(calls.filter((call) => !call.startsWith('run list'))).toEqual([
       'run watch 42 --repo o/r --exit-status',
-      'run download 42 --repo o/r --dir /dl --name superego-linux-x64 --name superego-linux-arm64',
+      'run download 42 --repo o/r --dir /dl/superego-linux-x64 --name superego-linux-x64',
+      'run download 42 --repo o/r --dir /dl/superego-linux-arm64 --name superego-linux-arm64',
       'release view v0.13.0 --repo o/r --json assets --jq .assets[].name',
     ])
     expect(published).toEqual([
@@ -171,7 +172,7 @@ describe('driveLinuxRun', () => {
     await driveLinuxRun({ ...options, gh, arch: 'arm64', start: 'dispatch', wait: true, publish: (arch) => published.push(arch) })
     expect(calls).toContain('workflow run release-linux.yml --repo o/r -f version=0.13.0 -f arch=arm64')
     expect(calls).toContain('run watch 6 --repo o/r --exit-status')
-    expect(calls).toContain('run download 6 --repo o/r --dir /dl --name superego-linux-arm64')
+    expect(calls).toContain('run download 6 --repo o/r --dir /dl/superego-linux-arm64 --name superego-linux-arm64')
     expect(published).toEqual(['arm64'])
   })
 
@@ -194,7 +195,7 @@ describe('driveLinuxRun', () => {
     const runs = () => [run(42, { url: 'https://run/42' })]
     await expect(drive(mockGh(answer(() => [])).gh)).rejects.toThrow('No Release Linux run for v0.13.0 showed up')
     await expect(drive(mockGh(answer(runs), ['watch']).gh)).rejects.toThrow('Release Linux failed for v0.13.0: https://run/42 (gh run view 42 --repo o/r --log-failed).')
-    await expect(drive(mockGh(answer(runs), ['download']).gh)).rejects.toThrow("Downloading Release Linux's packages failed (superego-linux-x64, superego-linux-arm64 of https://run/42).")
+    await expect(drive(mockGh(answer(runs), ['download']).gh)).rejects.toThrow("Downloading Release Linux's x64 packages failed (superego-linux-x64 of https://run/42).")
     await expect(drive(mockGh(answer(runs)).gh, () => { throw new Error('Signing failed.') })).rejects.toThrow('Signing failed.')
     await expect(drive(mockGh(answer(runs, x64)).gh)).rejects.toThrow('v0.13.0 lacks Superego-linux-arm64.AppImage, Superego-linux-arm64.AppImage.sig, Superego-0.13.0-linux-arm64.tar.gz, latest-linux-arm64.yml after uploading its Linux packages: https://run/42')
   })

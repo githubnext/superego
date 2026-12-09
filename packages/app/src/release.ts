@@ -259,10 +259,14 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
     throw new Error(`Release Linux failed for ${tag}: ${url} (gh run view ${id} --repo ${repo} --log-failed).`)
   }
   const arches = linuxArches(arch)
-  try {
-    gh.stream(['run', 'download', id, '--repo', repo, '--dir', downloads, ...arches.flatMap((a) => ['--name', linuxArtifact(a)])])
-  } catch {
-    throw new Error(`Downloading Release Linux's packages failed (${arches.map(linuxArtifact).join(', ')} of ${url}).`)
+  // One artifact a download, each into its own folder: gh puts a lone artifact's files straight in --dir, several in a
+  // folder each, so asking for them together would leave them where one arch's run can't find them.
+  for (const a of arches) {
+    try {
+      gh.stream(['run', 'download', id, '--repo', repo, '--dir', `${downloads}/${linuxArtifact(a)}`, '--name', linuxArtifact(a)])
+    } catch {
+      throw new Error(`Downloading Release Linux's ${a} packages failed (${linuxArtifact(a)} of ${url}).`)
+    }
   }
   for (const a of arches) {
     const dir = `${downloads}/${linuxArtifact(a)}`
