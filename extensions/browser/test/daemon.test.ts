@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import { defineDaemonExtension } from '@superego/daemon'
 import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon } from '@superego/sdk/testing'
-import browser from '../src/daemon.ts'
+import browser, { browserExtension } from '../src/daemon.ts'
 import { ANSWER, ASKS, type SiteAsk } from '../src/shared.ts'
 
 type Result = { role?: string; isError?: boolean }
@@ -74,7 +74,7 @@ it('tells the agent it can use the page, and says why it cannot when no app show
 })
 
 /** An app on this computer that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. */
-async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean } = {}) {
+async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean; hang?: string } = {}) {
   const { peer, close } = await daemon.connect()
   await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
   const allowed = new Map<string, Set<string>>()
@@ -100,6 +100,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
       case 'upload': uploads.push(`${drive.site}\n${drive.files.join('\n')}`); return null
       case 'frames': return []
       case 'send': {
+        if (drive.method === options.hang) return new Promise(() => {})
         if (options.files && drive.method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
         if (drive.method === 'DOM.setFileInputFiles') {
           const files = (drive.params as { files: string[] }).files
@@ -128,6 +129,28 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
 
 const results = async (daemon: Awaited<ReturnType<typeof testDaemon>>, thread: string) =>
   (JSON.parse(await daemon.transcript(thread)) as { model?: (Result & { content?: { text?: string }[] })[] }[]).flatMap((e) => e.model ?? []).filter((m) => m.role === 'toolResult')
+
+it("gives up on a navigation that doesn't settle in time, letting go of the page so the next step takes it anew", async () => {
+  const daemon = await testDaemon({
+    extensions: [browserExtension({ stepLimit: 300 })],
+    model: [callTool('browser_navigate', { url: '/slow' }), callTool('browser_snapshot', {}), say('Read it.')],
+  })
+  const app = await fakeApp(daemon, { hang: 'Page.navigate' })
+  const thread = await daemon.thread()
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'http://localhost:5173/' } })
+  app.urls.set(pane.id, 'http://localhost:5173/')
+  await daemon.call('thread.send', { thread: thread.id, text: 'go there' })
+  await daemon.idle(thread.id)
+  const [navigated, read] = await results(daemon, thread.id)
+  expect(navigated).toMatchObject({ isError: true })
+  expect(navigated!.content?.[0]?.text).toContain("browser_navigate gave up after 0.3s: the page didn't settle. It may still be loading: look with browser_snapshot or browser_screenshot, or try again.")
+  expect(read!.isError).toBeFalsy()
+  expect(read!.content?.[0]?.text).toContain('heading "Issues"')
+  expect(app.drives.filter((d) => d.op === 'attach')).toHaveLength(2)
+  expect(app.drives.some((d) => d.op === 'detach')).toBe(true)
+  app.close()
+  await daemon.close()
+})
 
 it("asks the user before the agent uses another site, once in the thread: allowed, the page it opened loads and is used", async () => {
   const daemon = await testDaemon({ extensions: [browser], model: [callTool('browser_navigate', { url: 'https://github.com/mikker/ledger/issues' }), callTool('browser_snapshot', {}), say('Read it.')] })

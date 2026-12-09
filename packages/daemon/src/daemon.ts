@@ -15,6 +15,7 @@ import { AUTH_REJECTED, Lifetime, MACHINE_PROJECTS_DIR, ONBOARDED, createRouter,
 import { SettingsRegistry, type SettingsStore } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { moveRenamed } from './renamed.ts'
+import { quietSsh } from './agent-shell.ts'
 import { registerCoreActions } from './actions.ts'
 import { createAgentSettings, type LocalServer } from './agent-settings.ts'
 import { createAuthFlows } from './auth-flows.ts'
@@ -229,7 +230,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     // Attribution names the app to providers that show it; without a url there is nothing to show.
     identity: { attribution: options.app.url ? { name: options.app.name, url: options.app.url } : null },
     // An agent's commands run marked with its thread (<ID>_THREAD): the command line, run there, says so (see threadEnv).
-    env: ({ cwd, conversationId }) => new NodeExecutionEnv({ cwd: cwd ?? defaultCwd, shellEnv: { [threadEnv(options.app)]: threads.threadOf(conversationId) ?? `conversation-${conversationId}` } }),
+    // ssh and git in them fail rather than prompt (quietSsh).
+    env: ({ cwd, conversationId }) => new NodeExecutionEnv({ cwd: cwd ?? defaultCwd, shellEnv: { ...quietSsh(), [threadEnv(options.app)]: threads.threadOf(conversationId) ?? `conversation-${conversationId}` } }),
     // A thread without a profile selects the built-ins only: profiles' extensions are installed too, but are theirs.
     // Short retention for unattached documents and idle contexts: mounted threads pin their documents via live watches,
     // so only archived/unmounted threads become idle and evict promptly instead of lingering for pi-durable's 10m default.

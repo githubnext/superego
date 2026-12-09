@@ -1,9 +1,10 @@
 // The core's own agent parts, as extensions like any other: each optional (but Markdown), so a machine can turn it off
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
 import { defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
-import { createCodingTools, type ImageProcessor } from '@earendil-works/pi-durable/tools'
+import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { obj, opt, str, type Json, type Pane } from '@superego/protocol'
 import { agentsInstructions } from './agents-md.ts'
+import { agentBashTool } from './agent-shell.ts'
 import type { DaemonExtension } from './extension.ts'
 import { describe, IMAGE_OMITTED, mb, REQUEST_SHRUNK, type OmittedImage, type ShrunkRequest } from './model-images.ts'
 import { leaner } from './request-budget.ts'
@@ -54,6 +55,11 @@ export function loadablePrompt(extensions: readonly Loadable[]) {
   ].join('\n')
 }
 
+/** `read`, `write`, `edit` and `bash` (pi-durable's coding tools), `bash` kept from hanging (agent-shell.ts). */
+export function codingTools(images?: ImageProcessor) {
+  return defineExtension({ name: 'coding-tools', tools: [createReadTool(images ? { images } : {}), createWriteTool(), createEditTool(), agentBashTool()] })
+}
+
 export function coreExtensions({ agentsDir, where, panesOf, leftOut, loadable, openPane, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
@@ -98,7 +104,7 @@ export function coreExtensions({ agentsDir, where, panesOf, leftOut, loadable, o
     })],
   })
   return [
-    { name: 'coding-tools', version: '1.0.0', api: '^5', title: 'Coding tools', group: 'agent', core: true, description: 'Read, write and edit files, and run commands.', setup: (s) => s.agent(createCodingTools({ images })) },
+    { name: 'coding-tools', version: '1.0.0', api: '^5', title: 'Coding tools', group: 'agent', core: true, description: 'Read, write and edit files, and run commands.', setup: (s) => s.agent(codingTools(images)) },
     {
       // An image the model was refused is left out of what it's sent from then on, and a request its provider refused as
       // too large is asked again smaller: the user is told, in the thread. A lean thread is sent only its newest images.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Agents' commands no longer hang a thread for hours: a command given no timeout is stopped after 15 minutes (with everything it started), one that looks like a server or watcher is pointed to process_start, ssh and git fail instead of waiting on a prompt, and Browser's navigate and wait give up after a minute.
 - Hold ⌘ (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on controls (⌘K) keeps them up without holding.
 - Agents wait on a long job's end (Processes, Schedules, a lane's report) instead of sleeping and checking, and lanes no longer end their turn to wait, which reported them done early.
 - Agents can ask you to dial in a look: lengths with units and token stops, colours from swatches or freely, a live preview that redraws as you drag, options as previews side by side, with ↺, Reset all and Hold for original; answered, the transcript shows what changed.
