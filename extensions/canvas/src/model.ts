@@ -328,7 +328,7 @@ const TURN = 400
 const APART = 600
 /** A group's lines run together: along a stretch one of them has taken, a line costs this share of its length. */
 const SHARE = 0.25
-/** Corners are rounded up to this (world units). */
+/** Corners are rounded up to this (world units): a group's alike, less where a leg is short or a wall near (radius). */
 const RADIUS = 200
 /** Leaving or reaching a frame by a side not facing the other end costs this (twice, by its back). */
 const SIDE = 600
@@ -372,10 +372,11 @@ const boxOf = (e: End) => labelled(e.r, e.room)
  * frames and prompts by id. Each runs from a side of its source to a side of what was made, along the middles of the
  * gutters between things (never through a frame, its label, a prompt, a note or a head), turning as little as it can,
  * its corners rounded. A group's lines (results that share their sources) share their way as far as they go together,
- * drawn as one path; other groups' keep apart and cross as little as they can. `gap`: room left above a frame for its
- * label (world units); `others`: the notes, stickies and heads to keep clear of.
+ * drawn as one path; other groups' keep apart and cross as little as they can. `others`: the notes, stickies and heads to
+ * keep clear of. All in world units, whatever the zoom: a line into a frame's top runs to its edge, and the board draws
+ * the frame's label over it.
  */
-export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26, others: Rect[] = [], keep?: Keep): Edge[] {
+export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, others: Rect[] = [], keep?: Keep): Edge[] {
   const prompts = new Set(canvas.rounds.flatMap((r) => r.prompt ? [r.prompt.id] : []))
   const end = (id: string): End => ({ r: rectOf(id)!, room: prompts.has(id) ? 0 : LABEL })
   const groups: Group[] = []
@@ -412,7 +413,7 @@ export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined
     keep.routes.clear()
     groups.forEach((g, k) => keep.routes.set(g.key, { ...routes[k]!, drawn: lines[k]! }))
   }
-  return groups.map((g, k) => ({ ids: g.ids, d: lines[k]!.map((l) => draw(l, g, gap, walls)).join('') }))
+  return groups.map((g, k) => ({ ids: g.ids, d: draw(lines[k]!, g, walls) }))
 }
 
 /** Results that share their sources, joined by one path; `key` names it from one drawing to the next. */
@@ -668,15 +669,54 @@ function around(free: Piece[], fixed: Piece[], walls: Rect[], ax: 0 | 1): [Piece
   return out
 }
 
-/** A line as drawn: a frame's top reached over its label as the board draws it now (taller zoomed out), its corners rounded. */
-function draw({ pts: kept, from, to }: Line, g: Group, gap: number, walls: Rect[]) {
-  const pts = [...kept]
-  for (const [i, j, e] of [[0, 1, g.sources[from]!], [pts.length - 1, pts.length - 2, g.targets[to]!]] as const) {
-    const r = e.r
-    // (Short of the turn before.)
-    if (e.room && Math.abs(pts[i]![1] - (r.y - e.room)) < 0.5) pts[i] = [pts[i]![0], r.y - Math.min(gap, Math.max(e.room, Math.abs(r.y - pts[j]![1]) - MARGIN))]
+/**
+ * A group's lines as drawn: every corner rounded alike (where its lines run together, their curves are one), and a line
+ * into a frame's top on through its label's room to the frame (the board draws the label over it, at any zoom).
+ */
+function draw(lines: Line[], g: Group, walls: Rect[]) {
+  const r = radius(lines.map((l) => l.pts), walls)
+  return lines.map(({ pts: routed, from, to }) => {
+    const pts = [...routed]
+    for (const [i, e] of [[0, g.sources[from]!], [pts.length - 1, g.targets[to]!]] as const) {
+      if (e.room && Math.abs(pts[i]![1] - (e.r.y - e.room)) < 0.5) pts[i] = [pts[i]![0], e.r.y]
+    }
+    return smooth(pts, r)
+  }).join('')
+}
+
+/**
+ * How round a group's corners are: RADIUS, less where a leg is shorter (half a leg between two corners, so the curves
+ * at its ends don't meet; all of an end's), and less again as far as it takes for every curve to clear the walls (but
+ * those its lines leave from and reach). One for all its corners: never a corner tighter on one side than the other,
+ * never one rounder than the rest.
+ */
+function radius(lines: Pt[][], walls: Rect[]) {
+  let most = RADIUS
+  for (const ps of lines) {
+    for (let i = 1; i < ps.length; i++) {
+      const corners = (i > 1 ? 1 : 0) + (i < ps.length - 1 ? 1 : 0)
+      if (corners) most = Math.min(most, far(ps[i - 1]!, ps[i]!) / corners)
+    }
   }
-  return smooth(pts, walls)
+  const on = (p: Pt, w: Rect) => p[0] >= w.x && p[0] <= w.x + w.w && p[1] >= w.y && p[1] <= w.y + w.h
+  const near = lines.map((ps) => walls.filter((w) => !on(ps[0]!, w) && !on(ps.at(-1)!, w)))
+  const fits = (r: number) => lines.every((ps, k) => {
+    for (let i = 1; i < ps.length - 1; i++) {
+      const curve = corner(ps[i - 1]!, ps[i]!, ps[i + 1]!, r)
+      const pts = Array.from({ length: 9 }, (_, t) => bez(curve, t / 8))
+      if (near[k]!.some((w) => pts.some((p, t) => t > 0 && cuts(pts[t - 1]!, p, w)))) return false
+    }
+    return true
+  })
+  if (fits(most)) return most
+  // The roundest that clears them all, to a unit (a smaller curve stays inside a bigger one's).
+  let [lo, hi] = [0, most]
+  while (hi - lo > 1) {
+    const mid = (lo + hi) / 2
+    if (fits(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
 }
 
 /**
@@ -1152,28 +1192,20 @@ const fmt = (p: Pt) => `${num(p[0])},${num(p[1])}`
 /** How round a corner's curve is (a quarter circle's control points). */
 const ROUNDNESS = 0.55
 
-/**
- * A line through right-angled points, as SVG: each corner a curve as wide as RADIUS, half of a leg between corners
- * (all of an end's), less where the curve would cut into a wall.
- */
-function smooth(ps: Pt[], walls: Rect[]): string {
+/** The curve rounding the corner at q (from p, on to n) `r` wide: a quarter circle's, as wide on both legs. */
+function corner(p: Pt, q: Pt, n: Pt, r: number): Pt[] {
+  const [a, b] = [toward(q, p, r), toward(q, n, r)]
+  return [a, toward(a, q, r * ROUNDNESS), toward(b, q, r * ROUNDNESS), b]
+}
+
+/** A line through right-angled points, as SVG: each corner a curve `r` wide. */
+function smooth(ps: Pt[], r: number): string {
   let d = `M${fmt(ps[0]!)}`
   for (let i = 1; i < ps.length - 1; i++) {
-    const [p, q, n] = [ps[i - 1]!, ps[i]!, ps[i + 1]!]
-    let rin = Math.min(RADIUS, far(p, q) / (i === 1 ? 1 : 2))
-    let rout = Math.min(RADIUS, far(q, n) / (i === ps.length - 2 ? 1 : 2))
-    for (;;) {
-      const a = toward(q, p, rin)
-      const b = toward(q, n, rout)
-      const c1 = toward(a, q, rin * ROUNDNESS)
-      const c2 = toward(b, q, rout * ROUNDNESS)
-      const curve = Array.from({ length: 9 }, (_, k) => bez([a, c1, c2, b], k / 8))
-      if (Math.max(rin, rout) > 8 && walls.some((w) => curve.some((pt, k) => k > 0 && cuts(curve[k - 1]!, pt, w)))) { rin /= 2; rout /= 2; continue }
-      // (From where the line is, unless that's where the curve starts.)
-      if (i > 1 || far(a, p) >= 0.05) d += `L${fmt(a)}`
-      d += `C${fmt(c1)} ${fmt(c2)} ${fmt(b)}`
-      break
-    }
+    const [a, c1, c2, b] = corner(ps[i - 1]!, ps[i]!, ps[i + 1]!, r)
+    // (From where the line is, unless that's where the curve starts.)
+    if (i > 1 || far(a!, ps[0]!) >= 0.05) d += `L${fmt(a!)}`
+    d += `C${fmt(c1!)} ${fmt(c2!)} ${fmt(b!)}`
   }
   return d + `L${fmt(ps.at(-1)!)}`
 }

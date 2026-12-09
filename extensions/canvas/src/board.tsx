@@ -2,7 +2,7 @@
 // shift-click, a marquee), move, resize, pins and marks on frames, curves of what was made from what, a prompt bar that
 // takes the selected frames as its inputs, a focused view of one frame, and each item's right-click menu. React only:
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
 import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
@@ -858,15 +858,20 @@ export function Board(props: BoardProps) {
   const ink = canvas.marks.filter((m) => m.shape.kind !== 'note')
   const hot = new Set([...selectedFrames.map((f) => f.id), ...selectedPrompts])
 
-  // Drawn from where things are now (mid-move too), leaving room above each frame for its label at this zoom, clear of
-  // the notes, the brief and the heads. (liveRects is new each render: what moves them is the memo's.) Each line kept
+  // Drawn from where things are now (mid-move too), clear of the notes, the brief and the heads, the same at any zoom (a
+  // line into a frame's top is masked out of its label's room). (liveRects is new each render: what moves them is the memo's.) Each line kept
   // as it was drawn last unless what it joins moved or something's now in its way: while something's moved or resized,
   // the rest stay put; let go, a line takes a much shorter way where one opened.
   const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
   const routes = useRef<Kept>(new Map())
-  const edges = useMemo(() => edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), 26 / view.z, [
+  const edges = useMemo(() => edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), [
     ...a.items.filter((i) => i.kind === 'card' || i.kind === 'ask').map((i) => liveRects.get(i.key)!), ...a.heads,
-  ], { routes: routes.current, moving: Boolean(shaping) }), [canvas, a, shaping, view.z])
+  ], { routes: routes.current, moving: Boolean(shaping) }), [canvas, a, shaping])
+
+  // Where the lines may be, with room to go around the edge of things, and the mask that keeps them out of the labels.
+  const under = useId()
+  const all = boundsOf([...liveRects.values()])
+  const reach = { x: all.x - 4000, y: all.y - 4000, w: all.w + 8000, h: all.h + 8000 }
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
@@ -925,7 +930,13 @@ export function Board(props: BoardProps) {
         <ContextMenu.Trigger>
           <div className="sc__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
             <svg className="sc__edges" aria-hidden>
-              {edges.map((e, i) => <path key={i} d={e.d} className={e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''} />)}
+              <mask id={under} maskUnits="userSpaceOnUse" x={reach.x} y={reach.y} width={reach.w} height={reach.h}>
+                <rect x={reach.x} y={reach.y} width={reach.w} height={reach.h} fill="white" />
+                {frames.map((f) => { const r = liveRects.get(f.key)!; return <rect key={f.key} className="sc-edges__label" x={r.x} y={r.y} width={r.w} fill="black" /> })}
+              </mask>
+              <g mask={`url(#${under})`}>
+                {edges.map((e, i) => <path key={i} d={e.d} className={e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''} />)}
+              </g>
             </svg>
             {a.heads.map((h) => (
               <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>

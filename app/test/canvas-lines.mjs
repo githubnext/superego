@@ -6,7 +6,8 @@
 // board; a variant dragged out of its row by the pointer, alone (the rest of its row, the rows below and the heads
 // where they were), kept where it was let go (the command key held: unsnapped); then dragged to 3px off in line with
 // the one it was beside, snapped there with its guides drawn mid-drag (canvas-snap-guides), and Show grid and Snap
-// switched off (canvas-snap-off). Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png and canvas-snap-*.png.
+// switched off (canvas-snap-off); and closer, about the first round and the prompts from it. Into
+// $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png and canvas-snap-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -172,5 +173,13 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   for (const label of ['Show grid', 'Snap']) await run(`document.querySelector('.sc__zoom [aria-label="${label}"]').click()`)
   await until(`!document.querySelector('.sc__grid') && document.querySelector('.sc__zoom [aria-label="Snap"]').getAttribute('aria-pressed') === 'false'`, 'both off')
   await t.shot('canvas-snap-off')
+
+  step('closer: the first round and the prompts from it, zoomed to the second page and out a little')
+  const sheet = `document.querySelector('[data-sc-item="f:r1b"]')`
+  await run(`(() => { const el = ${sheet}; const r = el.getBoundingClientRect(); for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, isPrimary: true, clientX: r.left + 20, clientY: r.top + 20 })) })()`)
+  await run(`document.querySelector('.sc').dispatchEvent(new KeyboardEvent('keydown', { key: '@', shiftKey: true, bubbles: true }))`)
+  for (let i = 0; i < 5; i++) await run(`document.querySelector('.sc [aria-label="Zoom out"]').click()`)
+  await t.settled()
+  await t.shot('canvas-lines-closer')
   server.close()
 })

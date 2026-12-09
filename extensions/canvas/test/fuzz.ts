@@ -298,6 +298,53 @@ export function enters(path: Pt[], r: Rect) {
   return false
 }
 
+/**
+ * What's wrong with a path's corners, as drawn: a curve tighter on one leg than the other or not a right angle (a kink),
+ * a corner rounder or tighter than the rest of its group's, a line going back on itself between two (they ate each
+ * other), a line crossing itself.
+ */
+export function cornerFaults(d: string): string[] {
+  const out: string[] = []
+  const radii: number[] = []
+  const lines: Pt[][] = []
+  let at: Pt = [0, 0]
+  let along: Pt | undefined
+  const len = (p: Pt, q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1])
+  for (const [, cmd, args] of d.matchAll(/([MLC])([^MLC]*)/g)) {
+    const ps = args!.trim().split(/\s+/).map((p) => p.split(',').map(Number) as Pt)
+    if (cmd === 'M') { at = ps[0]!; along = undefined; lines.push([at]); continue }
+    if (cmd === 'L') {
+      const to = ps[0]!
+      const way: Pt = [to[0] - at[0], to[1] - at[1]]
+      if (along && len(at, to) > 0.2 && (Math.abs(way[0] * along[1] - way[1] * along[0]) > 0.5 * len(at, to) || way[0] * along[0] + way[1] * along[1] < 0)) out.push(`back on itself at ${to}`)
+      if (len(at, to) > 0.2) along = way
+      lines.at(-1)!.push(to)
+      at = to
+      continue
+    }
+    const [c1, c2, b] = ps as [Pt, Pt, Pt]
+    const [rin, rout] = [len(at, c1) / 0.55, len(c2, b) / 0.55]
+    const [u, v]: [Pt, Pt] = [[c1[0] - at[0], c1[1] - at[1]], [b[0] - c2[0], b[1] - c2[1]]]
+    if (Math.abs(rin - rout) > 1) out.push(`kinked at ${at}: ${rin.toFixed(1)} in, ${rout.toFixed(1)} out`)
+    if (Math.abs(u[0] * v[0] + u[1] * v[1]) > 0.05 * len([0, 0], u) * len([0, 0], v)) out.push(`not square at ${at}`)
+    if (along && (along[0] * u[0] + along[1] * u[1] < 0)) out.push(`back on itself into ${at}`)
+    radii.push((rin + rout) / 2)
+    for (let i = 1; i <= 8; i++) lines.at(-1)!.push(bez([at, c1, c2, b], i / 8))
+    along = v
+    at = b
+  }
+  if (radii.length && Math.max(...radii) - Math.min(...radii) > 1) out.push(`corners of ${Math.min(...radii).toFixed(1)} to ${Math.max(...radii).toFixed(1)}`)
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) {
+      for (let j = i + 2; j < line.length; j++) {
+        const [a, b, c, e] = [line[i - 1]!, line[i]!, line[j - 1]!, line[j]!]
+        if (orient(a, b, c) * orient(a, b, e) < 0 && orient(c, e, a) * orient(c, e, b) < 0) out.push(`crosses itself at ${b}`)
+      }
+    }
+  }
+  return out
+}
+
 const orient = (a: Pt, b: Pt, c: Pt) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
 /** Where two paths properly cross (touching or running along each other doesn't count), to the nearest 40 units. */
 function crossings(p: Pt[], q: Pt[], at: Set<string>) {
@@ -376,6 +423,15 @@ export type Score = {
   links: number
 }
 
+/**
+ * The lines a model draws, as the board has it draw them: at 100% (versions before lines were the same at any zoom took
+ * the room left for a frame's label at the zoom third).
+ */
+function linesOf(m: Model, canvas: Canvas, rectOf: (id: string) => Rect | undefined, others: Rect[], keep?: ModelModule.Keep): ReturnType<Model['edgesOf']> {
+  const zoomed = m.edgesOf as unknown as (...args: unknown[]) => ReturnType<Model['edgesOf']>
+  return /\bgap\b/.test(String(m.edgesOf)) ? zoomed(canvas, rectOf, LABEL_ROOM, others, keep) : m.edgesOf(canvas, rectOf, others, keep)
+}
+
 /** A played canvas laid out and scored. */
 export function score(m: Model, played: Played): { a: Arranged; edges: ReturnType<Model['edgesOf']>; score: Score; bad: { overlaps: string[][]; through: string[] } } {
   const { canvas, heights, byHand } = played
@@ -396,7 +452,7 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
   }
   const others = bs.filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect)
   const rectOf = rectIn(m, a)
-  const edges = m.edgesOf(canvas, rectOf, LABEL_ROOM, others)
+  const edges = linesOf(m, canvas, rectOf, others)
   // (The version before drew junctions' dots as edges of their own.)
   const paths = edges.filter((e) => !('dot' in e && e.dot)).flatMap((e) => points(e.d).map((pts) => ({ ids: e.ids, pts })))
   const through: string[] = []
@@ -508,7 +564,7 @@ export function stability(m: Model, played: Played, steps = 40, by: Pt = [12, 5]
   let before: ReturnType<Model['edgesOf']> | undefined
   for (let k = 0; k <= steps; k++) {
     const at = { ...moving.rect, x: moving.rect.x + k * by[0], y: moving.rect.y + k * by[1] }
-    const edges = m.edgesOf(played.canvas, (id) => id === moving.id ? at : base(id), LABEL_ROOM, others, { routes, moving: k > 0 })
+    const edges = linesOf(m, played.canvas, (id) => id === moving.id ? at : base(id), others, { routes, moving: k > 0 })
     // In the way: where it is now, its label's room and a line's clearance about it.
     const way = { x: at.x - IN_THE_WAY, y: at.y - LABEL_ROOM - IN_THE_WAY, w: at.w + 2 * IN_THE_WAY, h: at.h + LABEL_ROOM + 2 * IN_THE_WAY }
     for (const e of edges) {

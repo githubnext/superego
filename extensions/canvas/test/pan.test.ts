@@ -74,3 +74,36 @@ it('pans and zooms by the world\'s transform alone, its layer and pictures kept 
   expect(rules.find((r) => r.selectorText === '.sc__world')?.style.getPropertyValue('will-change')).toBe('transform')
   expect(rules.filter((r) => r.style.getPropertyValue('will-change')).map((r) => r.selectorText)).toEqual(['.sc__world'])
 })
+
+// A line is where it is on the board, whatever the zoom: zoomed in or out, every line's points are the same (and a
+// line into a frame's top runs to its edge, the label drawn over it, as tall on the screen at any zoom).
+it('draws the lines at the same points on the board at any zoom', () => {
+  const at = (f: Frame, x: number, y: number): Frame => ({ ...f, pos: { x, y, w: 1000 } })
+  const lined: Canvas = {
+    ...EMPTY, title: 't', rounds: [
+      { id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [at({ ...frame('r1a', 0), pick: 'chosen' }, 0, 0), at(frame('r1b', 0), 1600, 0)] },
+      { id: 'r2', n: 2, kind: 'Refine', at: 0, cards: [], frames: [at(frame('r2a', 0), -800, 1800), at(frame('r2b', 0), 2400, 1800)] },
+    ],
+  }
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  act(() => root!.render(createElement(Board, {
+    canvas: lined, view: START, srcOf: (f: Frame) => `blob:pictures/${f.id}`,
+    onPlace: async () => true, onMark: () => undefined, onEditMark() {}, onUnmark() {},
+    markdown: (text: string) => createElement('div', null, text),
+  })))
+  const board = document.querySelector<HTMLElement>('.sc')!
+  const lines = () => [...document.querySelectorAll('.sc__edges path')].map((p) => p.getAttribute('d'))
+  const zoom = () => document.querySelector<HTMLElement>('.sc__world')!.style.transform
+  const drawn = lines()
+  expect(drawn.length).toBeGreaterThan(0)
+  // Into r2a's top and r2b's: at their edges.
+  expect(drawn.join(' ')).toMatch(/L-300,1800$|L-300,1800[MC ]/)
+  const zooms = [zoom()]
+  for (const deltaY of [-100, -100, 50, 120]) {
+    act(() => { board.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, deltaY, ctrlKey: true })) })
+    zooms.push(zoom())
+    expect(lines()).toEqual(drawn)
+  }
+  expect(new Set(zooms).size).toBe(zooms.length)
+})

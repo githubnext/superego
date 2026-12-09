@@ -39,6 +39,9 @@
    so widths and dashes are divided by the zoom (--sc-z, set on the world). */
 .sc__edges path { fill: none; stroke: color-mix(in oklab, var(--sc-muted) 45%, transparent); stroke-width: calc(1.25px / var(--sc-z, 1)); }
 .sc__edges path.is-hot { stroke: var(--sc-sel); stroke-width: calc(1.5px / var(--sc-z, 1)); }
+/* A frame's label's room, as tall on the screen at any zoom: the lines are masked out of it (a line into a frame's top
+   runs to the frame on the board, and stops above its label on the screen) without being drawn again as it zooms. */
+.sc__edges .sc-edges__label { height: calc(26px / var(--sc-z, 1)); transform: translateY(calc(-26px / var(--sc-z, 1))); }
 .sc__ink ellipse, .sc__ink path { fill: none; stroke: var(--sc-mark); stroke-width: calc(2.5px / var(--sc-z, 1)); stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: pointer; }
 .sc__ink .is-selected { stroke-width: calc(4px / var(--sc-z, 1)); filter: drop-shadow(0 0 3px color-mix(in oklab, var(--sc-mark) 60%, transparent)); }
 .sc__ink .is-sent { stroke-dasharray: calc(6px / var(--sc-z, 1)) calc(5px / var(--sc-z, 1)); }

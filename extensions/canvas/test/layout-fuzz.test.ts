@@ -5,7 +5,7 @@
 // by hand, every link (references → prompt → images too) is drawn, and the same canvas is laid out and drawn the same.
 import { expect, it } from 'vitest'
 import * as model from '../src/model.ts'
-import { play, points, score, stability, story, summary } from './fuzz.ts'
+import { cornerFaults, play, points, score, stability, story, summary } from './fuzz.ts'
 
 const SEEDS = 240
 
@@ -28,6 +28,20 @@ it(`lays out ${SEEDS} random canvases without overlaps, lines through things or 
     scores.push(s)
   }
   expect(summary(scores)).toMatchObject({ overlaps: 0, through: 0, alongside: 0, 'moved on add': 0, 'moved on move': 0 })
+})
+
+// Each group's corners rounded alike (where its lines run together, one curve), as wide on both legs (no kink), never
+// so round that two eat the leg between them, a line never crossing itself (and, above, never through a thing).
+it(`rounds the corners of ${SEEDS} random canvases' lines alike, without a kink`, () => {
+  let corners = 0
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    const { edges } = score(model, play(model, story(seed)))
+    for (const e of edges) {
+      expect(cornerFaults(e.d), `seed ${seed}: ${e.ids.join(',')}`).toEqual([])
+      corners += (e.d.match(/C/g) ?? []).length
+    }
+  }
+  expect(corners).toBeGreaterThan(5000)
 })
 
 // Dragging a frame a little at a time, as the board redraws its lines at each step: no other line moves unless the

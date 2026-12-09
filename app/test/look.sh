@@ -132,7 +132,7 @@
 #   left of and above them; checked that no line passes through a frame, a prompt, a note or a head; then a prompt from
 #   both pages (kept with why it couldn't run, no key here), zoomed to, and duplicated, and another from two variants:
 #   the busy board; a variant dragged out of its row, nothing else on the board moved; then snapped in line with
-#   another, its guides drawn mid-drag, and Show grid and Snap off (canvas-lines.mjs).
+#   another, its guides drawn mid-drag, and Show grid and Snap off; closer, about the first round (canvas-lines.mjs).
 # - `canvas-big`: what fifty 6000×4000 photos on a canvas cost: time to draw, frame times zooming and panning,
 #   pixels decoded and memory (canvas-big.json), as canvas-big.mjs says.
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a
