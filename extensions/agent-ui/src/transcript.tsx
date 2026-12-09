@@ -3,7 +3,7 @@
 // blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
 // again.
 import { Blocks, Markdown, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
+import { tunes, type ThreadInfo } from '@superego/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
 import { about, KIND, UPDATE, WAITING, type AskDetails, type From, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
@@ -84,7 +84,7 @@ export function AskedUi(props: ToolCallProps) {
     return (
       <section className="agent-ui-blocks is-answered">
         {spec.title && <h3 className="agent-ui-blocks__title">{spec.title}</h3>}
-        <Blocks machine={machine} thread={thread} blocks={spec.blocks} host={{ by: 'agent' }} answer={details.answer} {...(spec.submit ? { submitLabel: spec.submit } : {})} />
+        <Blocks machine={machine} thread={thread} blocks={spec.blocks} host={{ by: 'agent' }} answer={details.answer} compact={tunes(spec.blocks)} {...(spec.submit ? { submitLabel: spec.submit } : {})} />
         {details.from && <AnsweredThere from={details.from} {...(details.answer.text !== undefined ? { answer: details.answer.text } : {})} />}
       </section>
     )

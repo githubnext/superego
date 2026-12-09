@@ -81,6 +81,24 @@ it('takes an answer to ask_ui in words instead', async () => {
   expect(JSON.parse(result!.content![0]!.text!)).toEqual({ text: 'whatever is fastest' })
 })
 
+it('answers a tuning ask_ui with CSS-ready values, what changed and the tokens they sit on', async () => {
+  const TUNE: Json[] = [
+    { type: 'preview', html: '<div style="padding:{{pad}};color:{{accent}}">Card</div>' },
+    { type: 'length', id: 'pad', label: 'Padding', stops: [{ value: 16, label: 'space-4' }, { value: 24, label: 'space-5' }], default: 16 },
+    { type: 'length', id: 'radius', label: 'Radius', max: 24, default: 12 },
+    { type: 'color', id: 'accent', swatches: ['--superego-accent', { value: '--superego-machine-1', label: 'teal' }] },
+  ]
+  daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_ui', { title: 'Tune the card', blocks: TUNE }, 't'), say('Writing them in.')] })
+  const thread = await daemon.thread('tune it')
+  await daemon.until(async () => (await statusOf(thread.id)).state === 'blocked', 'the ask to wait')
+  await daemon.dispatch(ANSWER, { id: 't', values: { pad: '24px', radius: '12px', accent: '--superego-machine-1' }, button: 'submit' })
+  await daemon.until(async () => (await statusOf(thread.id)).state === 'done', 'the run to end')
+  const [result] = await toolResults(thread.id)
+  expect(JSON.parse(result!.content![0]!.text!)).toEqual({
+    values: { pad: '24px', radius: '12px', accent: '--superego-machine-1' }, button: 'submit', changed: ['pad', 'accent'], tokens: { pad: 'space-5', accent: 'teal' },
+  })
+})
+
 it('show_ui returns at once, with the whole UI in its details; bad blocks get errors to fix', async () => {
   daemon = await testDaemon({
     extensions: [agentUi],

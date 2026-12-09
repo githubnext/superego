@@ -15,6 +15,16 @@ export type Value = Json
 /** An option of a choice. `value` is what the answer holds (its label when unset); `preview` shows what it means. */
 export type ChoiceOption = { value?: string; label: string; description?: string; preview?: Block }
 export type SelectOption = { value?: string; label: string }
+/** The units a `length` can be in. */
+export const LENGTH_UNITS = ['px', 'rem', 'em', '%', 'vh', 'vw', 'pt', 'ms', 's', 'deg'] as const
+export type LengthUnit = (typeof LENGTH_UNITS)[number]
+/** A stop on a length's slider: a number, or a number with what the code calls it (a token: `space-4`). */
+export type LengthStop = number | { value: number; label: string }
+/**
+ * A colour to pick: a CSS colour (`#1453ad`, `oklch(…)`) or a custom property's name (`--superego-machine-1`), as the
+ * answer holds it; with what it's called, and how to draw it where the window doesn't know the property.
+ */
+export type Swatch = string | { value: string; label?: string; color?: string }
 /**
  * A button: an agent's answers or messages (by its `id`); an extension's runs one of its own actions (`action`, as
  * `<extension>.<name>`) with `params` and the inputs' values merged in by id.
@@ -50,24 +60,40 @@ export type Block =
   | { type: 'row'; blocks: Block[] }
   | { type: 'card'; title?: string; blocks: Block[] }
   | { type: 'divider' }
-  | { type: 'choice'; id: string; label?: string; options: ChoiceOption[]; multiple?: boolean; style?: 'buttons' | 'list'; default?: string | string[] }
+  /** `style: 'side'`: the options as tiles side by side, each with its preview. */
+  | { type: 'choice'; id: string; label?: string; options: ChoiceOption[]; multiple?: boolean; style?: 'buttons' | 'list' | 'side'; default?: string | string[] }
   | { type: 'select'; id: string; label?: string; options: SelectOption[]; default?: string }
   | { type: 'switch'; id: string; label: string; default?: boolean }
   | { type: 'text'; id: string; label?: string; placeholder?: string; default?: string }
   | { type: 'textarea'; id: string; label?: string; placeholder?: string; default?: string }
   | { type: 'number'; id: string; label?: string; min?: number; max?: number; step?: number; default?: number }
   | { type: 'slider'; id: string; label?: string; min: number; max: number; step?: number; default?: number }
+  /**
+   * A size with a unit, answered CSS-ready (`"20px"`): a slider and a field. With `stops`, the slider moves through them
+   * (the project's tokens) and the field takes any value.
+   */
+  | { type: 'length'; id: string; label?: string; unit?: LengthUnit; min?: number; max?: number; step?: number; stops?: LengthStop[]; default?: number | string }
+  /** A colour: picked from `swatches`, or freely (`free`, the default without swatches) as `#rrggbb`. */
+  | { type: 'color'; id: string; label?: string; swatches?: Swatch[]; free?: boolean; default?: string }
   | { type: 'buttons'; buttons: Button[] }
   /** A link to a pane of any kind the thread offers (as `pane_open`), with that kind's params. */
   | { type: 'open'; label: string; kind: string; title?: string; params?: { [key: string]: Value } }
   | { type: 'html'; id?: string; html: string; height?: number }
+  /**
+   * A live preview: an HTML and CSS template, `{{id}}` filled with inputs' values as CSS (`16px`, `var(--x)`) and each
+   * set as `--id` on its root, drawn again in place as they change. `of` borrows another preview's template (by its
+   * id); `values` fixes some (an option's look). Display only: nothing in it answers. Its values reach it only as
+   * `fillPreview` makes them (the template filled, `--id` properties), so another place to draw them (the user's own
+   * page in a pane, at a selector) would take the same.
+   */
+  | { type: 'preview'; id?: string; html?: string; of?: string; values?: { [key: string]: Value }; height?: number }
 
 export type BlockType = Block['type']
-export type InputBlock = Extract<Block, { type: 'choice' | 'select' | 'switch' | 'text' | 'textarea' | 'number' | 'slider' }>
-export const INPUTS = ['choice', 'select', 'switch', 'text', 'textarea', 'number', 'slider'] as const
+export type InputBlock = Extract<Block, { type: 'choice' | 'select' | 'switch' | 'text' | 'textarea' | 'number' | 'slider' | 'length' | 'color' }>
+export const INPUTS = ['choice', 'select', 'switch', 'text', 'textarea', 'number', 'slider', 'length', 'color'] as const
 export const BLOCK_TYPES = [
   'markdown', 'callout', 'code', 'table', 'image', 'kv', 'list', 'stack', 'row', 'card', 'divider',
-  ...INPUTS, 'buttons', 'open', 'html',
+  ...INPUTS, 'buttons', 'open', 'html', 'preview',
 ] as const satisfies readonly BlockType[]
 export const LIST_STATUSES = ['idle', 'working', 'done', 'blocked', 'error'] as const satisfies readonly StatusState[]
 
@@ -112,6 +138,10 @@ export const BLOCK_LIMITS = {
   depth: 8,
   /** An image's address: about 2 MB of a data: URL. */
   image: 2_000_000,
+  /** A length's stops, a colour's swatches. */
+  stops: 100,
+  /** Lengths and colours to tune in one card (or outside any): more go in another card. */
+  tunables: 4,
 } as const
 
 // ── The schema ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -125,6 +155,8 @@ const label = str({ minLength: 1, maxLength: BLOCK_LIMITS.text })
 const long = str({ maxLength: BLOCK_LIMITS.markdown })
 /** Params: any JSON object; its size and depth are checked after (`paramsError`). */
 const params = obj({}, { open: true }) as Schema<{ [key: string]: Value }>
+/** A colour as the answer holds it: a CSS colour or a custom property's name, nothing that would end a declaration. */
+const colour = str({ minLength: 1, maxLength: 200, pattern: '^[^;{}<>"\\\\]+$' })
 const button = obj({ id, label, style: opt(oneOf(['primary', 'danger'])), action: opt(str({ minLength: 1, maxLength: 200 })), params: opt(params) })
 const buttons = arr(button, { minItems: 1, maxItems: BLOCK_LIMITS.buttons })
 
@@ -150,7 +182,7 @@ const BLOCK = union([
   obj({ type: lit('card'), title: opt(text), blocks: children }),
   obj({ type: lit('divider') }),
   obj({
-    type: lit('choice'), id, label: opt(text), multiple: opt(bool()), style: opt(oneOf(['buttons', 'list'])),
+    type: lit('choice'), id, label: opt(text), multiple: opt(bool()), style: opt(oneOf(['buttons', 'list', 'side'])),
     options: arr(obj({ value: opt(text), label, description: opt(text), preview: opt(inner) }), { minItems: 1 }),
     default: opt(union([text, arr(text)])),
   }),
@@ -160,9 +192,21 @@ const BLOCK = union([
   obj({ type: lit('textarea'), id, label: opt(text), placeholder: opt(text), default: opt(long) }),
   obj({ type: lit('number'), id, label: opt(text), min: opt(num()), max: opt(num()), step: opt(num({ exclusiveMinimum: 0 })), default: opt(num()) }),
   obj({ type: lit('slider'), id, label: opt(text), min: num(), max: num(), step: opt(num({ exclusiveMinimum: 0 })), default: opt(num()) }),
+  obj({
+    type: lit('length'), id, label: opt(text), unit: opt(oneOf(LENGTH_UNITS)), min: opt(num()), max: opt(num()), step: opt(num({ exclusiveMinimum: 0 })),
+    stops: opt(arr(union([num(), obj({ value: num(), label })]), { minItems: 1, maxItems: BLOCK_LIMITS.stops })), default: opt(union([num(), text])),
+  }),
+  obj({
+    type: lit('color'), id, label: opt(text), swatches: opt(arr(union([colour, obj({ value: colour, label: opt(label), color: opt(colour) })]), { minItems: 1, maxItems: BLOCK_LIMITS.stops })),
+    free: opt(bool()), default: opt(colour),
+  }),
   obj({ type: lit('buttons'), buttons }),
   obj({ type: lit('open'), label, kind: str({ minLength: 1, maxLength: 200 }), title: opt(text), params: opt(params) }),
   obj({ type: lit('html'), id: opt(id), html: str({ minLength: 1, maxLength: BLOCK_LIMITS.markdown }), height: opt(int({ minimum: 20, maximum: 2000 })) }),
+  obj({
+    type: lit('preview'), id: opt(id), html: opt(str({ minLength: 1, maxLength: BLOCK_LIMITS.markdown })), of: opt(id), values: opt(params),
+    height: opt(int({ minimum: 20, maximum: 2000 })),
+  }),
 ])
 
 /** Every block, strictly: unknown fields are errors, so a typo is caught where it is. */
@@ -222,9 +266,23 @@ export function blockErrors(blocks: unknown, use: BlocksUse): string[] {
     seen.add(key)
   }
   const inputs = new Set(inputsOf(all).map((input) => input.id))
+  const templates = new Map<string, string>()
+  everyBlock(all, (block) => { if (block.type === 'preview' && block.id && block.html !== undefined) templates.set(block.id, block.html) })
+  errors.push(...tunablesErrors(all))
   everyBlock(all, (block, path) => {
     if ('id' in block && block.id) unique(block.id, `${path}.id`)
     if (block.type === 'slider' && block.min >= block.max) errors.push(`${path}.max: must be more than min`)
+    if (block.type === 'length') errors.push(...lengthErrors(block, path))
+    if (block.type === 'color') errors.push(...colorErrors(block, path))
+    if (block.type === 'preview') {
+      if ((block.html === undefined) === (block.of === undefined)) errors.push(`${path}: a preview has html (its template) or of (another preview's id), one of them`)
+      else if (block.of !== undefined && !templates.has(block.of)) errors.push(`${path}.of: no preview with html has the id "${block.of}"`)
+      if (block.values) { const e = paramsError(block.values, `${path}.values`); if (e) errors.push(e) }
+      const template = block.html ?? templates.get(block.of ?? '')
+      for (const name of template === undefined ? [] : templateNames(template)) {
+        if (!inputs.has(name) && !(block.values && name in block.values)) errors.push(`${path}: {{${name}}} is no input's id${block.values ? ' or in its values' : ''}`)
+      }
+    }
     if (block.type === 'open' && block.params) { const e = paramsError(block.params, `${path}.params`); if (e) errors.push(e) }
     if (use.by === 'extension' && !use.thread) {
       if (block.type === 'open') errors.push(`${path}: a window view has no thread to open a pane beside`)
@@ -251,6 +309,45 @@ export function blockErrors(blocks: unknown, use: BlocksUse): string[] {
       for (const key of Object.keys(button.params)) if (inputs.has(key)) errors.push(`${path}.params.${key}: "${key}" is an input's id too; inputs go into the params by id`)
     }
   }
+  return errors
+}
+
+/** What's wrong with a length that a schema can't say: a range, a default in its unit. */
+function lengthErrors(block: Extract<Block, { type: 'length' }>, path: string): string[] {
+  const errors: string[] = []
+  if (block.max === undefined && !block.stops) return [`${path}: a length needs max, or stops`]
+  const { min, max } = lengthRange(block)
+  if (min >= max) errors.push(`${path}.max: must be more than min`)
+  if (typeof block.default === 'string' && parseLength(block.default, block.unit ?? 'px') === undefined) {
+    errors.push(`${path}.default: "${block.default}" isn't a number in ${block.unit ?? 'px'} (write it as ${min}${block.unit ?? 'px'}, or a number)`)
+  }
+  return errors
+}
+
+/** What's wrong with a colour that a schema can't say: something to pick, and a default it can show. */
+function colorErrors(block: Extract<Block, { type: 'color' }>, path: string): string[] {
+  const values = (block.swatches ?? []).map(swatchValue)
+  if (block.free === false && !values.length) return [`${path}: a colour that isn't free needs swatches`]
+  if (block.default !== undefined && !values.includes(block.default) && !(colorIsFree(block) && HEX.test(block.default))) {
+    return [`${path}.default: must be one of its swatches${colorIsFree(block) ? ', or #rrggbb' : ''}`]
+  }
+  return []
+}
+
+/** Too many lengths and colours to tune in one card (or outside any), each card counted as its own. */
+function tunablesErrors(blocks: Block[], path = 'blocks'): string[] {
+  const errors: string[] = []
+  let count = 0
+  const visit = (list: Block[], at: string) => {
+    for (const [i, block] of list.entries()) {
+      const here = `${at}[${i}]`
+      if (block.type === 'length' || block.type === 'color') count++
+      else if (block.type === 'card') errors.push(...tunablesErrors(block.blocks, `${here}.blocks`))
+      else if ('blocks' in block) visit(block.blocks, `${here}.blocks`)
+    }
+  }
+  visit(blocks, path)
+  if (count > BLOCK_LIMITS.tunables) errors.push(`${path}: ${count} lengths and colours to tune; at most ${BLOCK_LIMITS.tunables} in one card, so put the rest in another card`)
   return errors
 }
 
@@ -311,6 +408,8 @@ export function initialValues(blocks: Block[]): Record<string, Value> {
       case 'text': case 'textarea': values[input.id] = input.default ?? ''; break
       case 'number': values[input.id] = input.default ?? null; break
       case 'slider': values[input.id] = input.default ?? input.min; break
+      case 'length': values[input.id] = lengthValue(input, typeof input.default === 'string' ? parseLength(input.default, input.unit ?? 'px') ?? 0 : input.default ?? firstStop(input) ?? lengthRange(input).min); break
+      case 'color': values[input.id] = input.default ?? (input.swatches?.[0] !== undefined ? swatchValue(input.swatches[0]) : '#808080'); break
     }
   }
   return values
@@ -339,6 +438,122 @@ export function needsSubmit(blocks: Block[]): boolean {
   return inputsOf(blocks).length > 0 && !hasButtons(blocks) && !picksAnswer(blocks)
 }
 
+// ── Lengths, colours and previews ───────────────────────────────────────────────────────────────────────────────────
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+/** How finely a unit moves when a length gives no step. */
+const UNIT_STEP: Record<LengthUnit, number> = { px: 1, rem: 0.125, em: 0.125, '%': 1, vh: 1, vw: 1, pt: 1, ms: 10, s: 0.05, deg: 1 }
+
+export const stopValue = (stop: LengthStop) => typeof stop === 'number' ? stop : stop.value
+const firstStop = (input: Extract<Block, { type: 'length' }>) => input.stops ? stopValue(input.stops[0]!) : undefined
+export const swatchValue = (swatch: Swatch) => typeof swatch === 'string' ? swatch : swatch.value
+/** Whether a colour may be picked freely: said so, or with no swatches to pick from. */
+export const colorIsFree = (input: Extract<Block, { type: 'color' }>) => input.free ?? !input.swatches
+
+/** A length's range and step: given, or its stops' (min 0, max its largest stop). */
+export function lengthRange(input: Extract<Block, { type: 'length' }>): { min: number; max: number; step: number } {
+  const stops = (input.stops ?? []).map(stopValue)
+  return {
+    min: input.min ?? Math.min(0, ...stops),
+    max: input.max ?? Math.max(0, ...stops),
+    step: input.step ?? UNIT_STEP[input.unit ?? 'px'],
+  }
+}
+
+/** The number in a length's value (`"20px"` → 20), if it's in `unit`. */
+export function parseLength(value: Value | undefined, unit: LengthUnit): number | undefined {
+  if (typeof value === 'number') return value
+  if (typeof value !== 'string' || !value.endsWith(unit)) return undefined
+  const text = value.slice(0, -unit.length).trim()
+  const n = Number(text)
+  return text !== '' && Number.isFinite(n) ? n : undefined
+}
+
+/** A number as a length's value, CSS-ready: `20px`, rounded to its step's decimals so steps don't drift (0.30000004). */
+export function lengthValue(input: Extract<Block, { type: 'length' }>, n: number): string {
+  const decimals = Math.min(6, (String(lengthRange(input).step).split('.')[1] ?? '').length)
+  return `${Number(n.toFixed(decimals))}${input.unit ?? 'px'}`
+}
+
+/** What a value is called in the code: the label of a length's stop it sits on, a colour's swatch's. */
+export function tokenOf(input: InputBlock, value: Value | undefined): string | undefined {
+  if (input.type === 'length') {
+    const n = parseLength(value, input.unit ?? 'px')
+    const stop = input.stops?.find((s) => typeof s !== 'number' && s.value === n)
+    return stop && typeof stop !== 'number' ? stop.label : undefined
+  }
+  if (input.type === 'color') {
+    const swatch = input.swatches?.find((s) => swatchValue(s) === value)
+    return swatch && typeof swatch !== 'string' ? swatch.label : undefined
+  }
+  return undefined
+}
+
+/** A colour's value as CSS: a custom property's name as `var(--x)`. */
+export const cssColor = (value: string) => value.startsWith('--') ? `var(${value})` : value
+
+/** How a swatch is drawn: its own `color` where it gives one (the window may not know its property). */
+export const swatchColor = (swatch: Swatch) => typeof swatch === 'string' ? cssColor(swatch) : cssColor(swatch.color ?? swatch.value)
+
+/** The `{{id}}`s a template names. */
+export function templateNames(template: string): string[] {
+  return [...new Set([...template.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g)].map((m) => m[1]!))]
+}
+
+/** A value as a preview's template and custom properties hold it: CSS-ready, a colour's property as `var(--x)`. */
+export function previewText(value: Value | undefined): string {
+  if (value === null || value === undefined) return ''
+  if (Array.isArray(value)) return value.map(previewText).join(' ')
+  if (typeof value === 'string') return cssColor(value)
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+/** An input's id as a custom property's name: `--` and what CSS takes of it. */
+export const previewVar = (id: string) => `--${id.replace(/[^A-Za-z0-9_-]/g, '-')}`
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+/**
+ * A preview drawn at `values`: its template filled (each value HTML-escaped) and the values as custom properties, for
+ * its frame to put in place.
+ */
+export function fillPreview(template: string, values: Record<string, Value>): { html: string; vars: Record<string, string> } {
+  const vars: Record<string, string> = {}
+  for (const [id, value] of Object.entries(values)) vars[previewVar(id)] = previewText(value)
+  const html = template.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (_, id: string) => escapeHtml(previewText(values[id])))
+  return { html, vars }
+}
+
+/** A preview's template: its own, or the one it borrows (`of`). */
+export function previewTemplate(block: Extract<Block, { type: 'preview' }>, blocks: Block[]): string {
+  if (block.html !== undefined) return block.html
+  let found = ''
+  everyBlock(blocks, (b) => { if (!found && b.type === 'preview' && b.id === block.of && b.html !== undefined) found = b.html })
+  return found
+}
+
+/** Whether blocks tune something: lengths, colours, a preview or options side by side. Their answer says what changed. */
+export function tunes(blocks: Block[]): boolean {
+  let found = false
+  everyBlock(blocks, (block) => { if (block.type === 'length' || block.type === 'color' || block.type === 'preview' || (block.type === 'choice' && block.style === 'side')) found = true })
+  return found
+}
+
+/**
+ * What an agent's ask_ui hears back: the values by input id, the button; and where the blocks tune something, which
+ * inputs changed from where they started and the tokens their values are (`{ pad: "space-5" }`).
+ */
+export function answerOf(blocks: Block[], reply: Reply): { values: Record<string, Value>; button: string | null; changed?: string[]; tokens?: Record<string, string> } {
+  const answer = { values: reply.values, button: reply.button ?? null }
+  if (!tunes(blocks)) return answer
+  const start = initialValues(blocks)
+  const inputs = inputsOf(blocks)
+  const changed = inputs.filter((input) => input.id in reply.values && JSON.stringify(reply.values[input.id]) !== JSON.stringify(start[input.id])).map((input) => input.id)
+  const tokens: Record<string, string> = {}
+  for (const input of inputs) { const token = tokenOf(input, reply.values[input.id]); if (token) tokens[input.id] = token }
+  return { ...answer, changed, ...(Object.keys(tokens).length ? { tokens } : {}) }
+}
+
 /** A value as a person reads it: an option's label rather than its value, yes/no, a list. */
 export function showValue(input: InputBlock | undefined, value: Value | undefined): string {
   if (value === null || value === undefined || value === '') return '—'
@@ -348,6 +563,8 @@ export function showValue(input: InputBlock | undefined, value: Value | undefine
     const option = (input.options as (ChoiceOption | SelectOption)[]).find((o) => optionValue(o) === value)
     if (option) return option.label
   }
+  const token = input && tokenOf(input, value)
+  if (token) return `${String(value)} (${token})`
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
@@ -381,7 +598,8 @@ export const BLOCKS_GUIDE = `Blocks (JSON objects, by "type"; "?" marks optional
 - markdown {text} | callout {tone?: info|warn|success, title?, text} | code {code, language?, title?} | table {columns: string[], rows: cell[][]} | image {src: a file in the working folder, a data: URL, or an https URL (shown once the user clicks to load it); alt?, caption?} | kv {items: [{label, value}]}
 - list {items: [{title, subtitle?, detail?, status?: idle|working|done|blocked|error, thread?, buttons?}]}: rows; thread links a thread by its id.
 - stack {blocks} | row {blocks} (side by side) | card {title?, blocks} | divider {}
-- inputs, each with a unique id (its key in the answer) and label?: choice {options: [{label, value?, description?, preview?: block}], multiple?, style?: buttons|list, default?} | select {options: [{label, value?}], default?} | switch {label, default?} | text {placeholder?, default?} | textarea {placeholder?, default?} | number {min?, max?, step?, default?} | slider {min, max, step?, default?}
+- inputs, each with a unique id (its key in the answer) and label?: choice {options: [{label, value?, description?, preview?: block}], multiple?, style?: buttons|list|side, default?} | select {options: [{label, value?}], default?} | switch {label, default?} | text {placeholder?, default?} | textarea {placeholder?, default?} | number {min?, max?, step?, default?} | slider {min, max, step?, default?}
+- tuning a look, by eye: length {unit?: px|rem|em|%|vh|vw|pt|ms|s|deg, min?, max?, step?, stops?: [number | {value, label}], default?}: a slider and a field, answered CSS-ready ("20px"); with stops (your tokens, {value: 16, label: "space-4"}) the slider moves through them. color {swatches?: [colour | {value, label?, color?}], free?, default?}: a colour is CSS ("#1453ad") or a custom property's name ("--superego-machine-1"); free adds a picker (#rrggbb). preview {html, id?, height?} | {of, values?}: a live HTML+CSS template, redrawn as inputs change: {{id}} is an input's value as CSS ("20px", "var(--superego-machine-1)"), also set as --id on its root; of reuses another preview's template by its id, values fixes some (an option's look). choice style side: options as tiles side by side, each with its preview. Example: [{type:"preview", id:"card", html:"<div style='padding:{{pad}};color:{{accent}}'>Card</div>"}, {type:"length", id:"pad", label:"Padding", max:40, default:16}, {type:"color", id:"accent", swatches:["--superego-accent","--superego-machine-1"]}]. The user gets ↺ per value, Reset all and a hold-for-original; the answer adds changed (ids) and tokens (stops' and swatches' labels). At most four lengths and colours a card: choose the ones that matter, more go in another card.
 - buttons {buttons: [{id, label, style?: primary|danger}]}: each sends {button: id} with every input's value. Without buttons, inputs get a submit button, and a lone single choice answers when picked.
 - open {label, kind, params?, title?}: a link that opens a pane beside the thread: a kind your instructions list under panes, with the params it takes there ({ path } for an editor).
 - html {html, height?, id?}: your own HTML/CSS/JS in a sandboxed frame with no network: put everything inline (scripts, styles, data: images and fonts); nothing loads from the web (no fetch, CDNs or remote images) and the page can't navigate away. Theme variables (--superego-text, --superego-muted, --superego-accent, --superego-border, --superego-surface, --superego-font, --superego-mono, --superego-radius) follow light/dark. Scripts get superego.reply(value) (answers, as values[id]) and superego.send(text) (a message), each shown to the user under the frame to confirm before it goes, and superego.resize(). For what blocks can't draw: charts, diagrams, custom widgets.`

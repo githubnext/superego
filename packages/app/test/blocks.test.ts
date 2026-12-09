@@ -210,3 +210,110 @@ describe('an html block speaking for the user', () => {
     expect(run).not.toHaveBeenCalled()
   })
 })
+
+// Tuning a look: lengths and colours with ↺, Reset all and a hold for the original; a preview their values reach
+// live, in place in its page; options as tiles side by side; and an answered tuning drawn compactly.
+describe('tuning', () => {
+  const TUNE: Block[] = [
+    { type: 'preview', id: 'card', html: '<div style="padding:{{pad}};color:{{accent}}">Card</div>' },
+    { type: 'length', id: 'pad', label: 'Padding', stops: [{ value: 8, label: 'space-2' }, { value: 16, label: 'space-4' }, { value: 24, label: 'space-5' }], default: 16 },
+    { type: 'length', id: 'radius', label: 'Radius', max: 24, default: 12 },
+    { type: 'color', id: 'accent', label: 'Accent', swatches: ['--superego-accent', { value: '--superego-machine-1', label: 'teal' }], free: true },
+  ]
+  // happy-dom loads no frame: a window of the test's own hears what the preview's page is told.
+  const posted: { kind?: string; html?: string; vars?: Record<string, string>; preview?: boolean }[] = []
+  const drawTune = async (blocks: Block[], host: BlocksHost) => {
+    posted.length = 0
+    await draw(blocks, host)
+    const frame = container.querySelector('iframe')!
+    const page = { postMessage: (data: (typeof posted)[number]) => { posted.push(data) } }
+    Object.defineProperty(frame, 'contentWindow', { configurable: true, value: page })
+    await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: { superego: true, kind: 'ready' }, source: page as unknown as MessageEventSource })) })
+  }
+  const shown = () => posted.filter((m) => m.kind === 'render' || m.kind === 'update').at(-1)!
+  const field = (name: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!
+  const ranges = () => [...container.querySelectorAll<HTMLInputElement>('input[type="range"]')]
+  const key = (el: HTMLElement, k: string) => act(async () => { el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
+  const pointer = (el: Element, type: string) => act(async () => { el.dispatchEvent(new PointerEvent(type, { bubbles: true })) })
+
+  it('fills the preview with the inputs as CSS, and puts each change in place without loading it again', async () => {
+    const { host } = agentReplies()
+    await drawTune(TUNE, host)
+    expect(shown()).toMatchObject({ kind: 'render', preview: true, replies: false, html: '<div style="padding:16px;color:var(--superego-accent)">Card</div>' })
+    expect(shown().vars).toMatchObject({ '--pad': '16px', '--radius': '12px', '--accent': 'var(--superego-accent)' })
+    const frame = container.querySelector('iframe')
+    // The slider moves through the stops, the token said beside it.
+    await key(ranges()[0]!, 'ArrowRight')
+    expect(field('Padding, px').value).toBe('24')
+    expect(container.textContent).toContain('space-5')
+    expect(shown()).toMatchObject({ kind: 'update', html: '<div style="padding:24px;color:var(--superego-accent)">Card</div>' })
+    // The field takes any number, off the stops too; the slider by its step.
+    await type(field('Padding, px'), '18')
+    expect(shown().vars!['--pad']).toBe('18px')
+    await key(ranges()[1]!, 'ArrowLeft')
+    expect(field('Radius, px').value).toBe('11')
+    expect(container.querySelector('iframe')).toBe(frame)
+  })
+
+  it('picks a colour from its swatches or freely, says what it is called, and puts back one value or all', async () => {
+    const { replies, host } = agentReplies()
+    await drawTune(TUNE, host)
+    expect(button('Reset all')).toBeUndefined()
+    await click(container.querySelector('[aria-label="teal"]')!)
+    expect(shown().vars!['--accent']).toBe('var(--superego-machine-1)')
+    expect(container.querySelector('.blocks-color')!.textContent).toContain('--superego-machine-1 (teal)')
+    await type(field('Accent: any colour'), '#c0ffee')
+    expect(shown().vars!['--accent']).toBe('#c0ffee')
+    await type(field('Radius, px'), '4')
+    // ↺ puts one back; Reset all, the rest.
+    await click(container.querySelector('[aria-label="Radius: back to 12px"]')!)
+    expect(field('Radius, px').value).toBe('12')
+    expect(container.querySelector('[aria-label^="Padding: back"]')).toBeNull()
+    await press('Reset all')
+    expect(shown().vars!['--accent']).toBe('var(--superego-accent)')
+    await key(ranges()[0]!, 'ArrowLeft')
+    await press('Submit')
+    expect(replies).toEqual([{ button: 'submit', values: { pad: '8px', radius: '12px', accent: '--superego-accent' } }])
+  })
+
+  it('shows the original while held, and the new values again when let go', async () => {
+    const { host } = agentReplies()
+    await drawTune(TUNE, host)
+    await key(ranges()[0]!, 'ArrowRight')
+    const hold = button('Hold for original')
+    await pointer(hold, 'pointerdown')
+    expect(shown().vars!['--pad']).toBe('16px')
+    expect(container.querySelector('.blocks-live.is-original')).not.toBeNull()
+    await pointer(hold, 'pointerup')
+    expect(shown().vars!['--pad']).toBe('24px')
+    await key(hold, ' ')
+    expect(shown().vars!['--pad']).toBe('16px')
+    await act(async () => { hold.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true })) })
+    expect(shown().vars!['--pad']).toBe('24px')
+  })
+
+  it('lays options out as tiles with their previews, one borrowing another’s template; a pick answers', async () => {
+    const { replies, host } = agentReplies()
+    await draw([{ type: 'choice', id: 'look', style: 'side', options: [
+      { label: 'Quiet', value: 'quiet', preview: { type: 'preview', id: 'card', html: '<div style="padding:{{pad}}">Card</div>', values: { pad: '8px' } } },
+      { label: 'Roomy', value: 'roomy', preview: { type: 'preview', of: 'card', values: { pad: '24px' } } },
+    ] }], host)
+    expect(container.querySelectorAll('.blocks-tile')).toHaveLength(2)
+    expect(container.querySelectorAll('.blocks-tile__look iframe')).toHaveLength(2)
+    await click(role('radio')[1]!)
+    expect(replies).toEqual([{ button: 'submit', values: { look: 'roomy' } }])
+  })
+
+  it('draws an answered tuning compactly: the preview at the answer, each value with what it was', async () => {
+    await act(async () => root?.unmount())
+    root = undefined
+    container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+    const answer: Reply = { button: 'submit', values: { pad: '24px', radius: '12px', accent: '--superego-machine-1' } }
+    await act(async () => root!.render(h(Blocks, { machine, blocks: TUNE, host: { by: 'agent' }, answer, compact: true })))
+    expect(container.querySelectorAll('input')).toHaveLength(0)
+    expect(container.querySelector('iframe')).not.toBeNull()
+    const values = [...container.querySelectorAll('.blocks-tuned__values > div')].map((row) => row.textContent)
+    expect(values).toEqual(['Padding16px (space-4) → 24px (space-5)', 'Radius12px', 'Accent--superego-accent → --superego-machine-1 (teal)'])
+  })
+})

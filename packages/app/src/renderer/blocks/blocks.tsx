@@ -3,13 +3,14 @@
 // its own actions. `<Blocks>` checks them as they land, keeps the inputs' values (across new blocks too, by id), and
 // hands what the user does to its host; given an `answer`, it shows that, locked. An html block is a page of its own
 // in a sandboxed frame, with no way to the network (see frame.html).
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
-  blockErrors, initialValues, keptValues, needsSubmit, optionValue, picksAnswer, showHtmlValue, showValue,
-  type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
+  blockErrors, colorIsFree, fillPreview, initialValues, inputsOf, keptValues, lengthRange, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
+  previewTemplate, showHtmlValue, showValue, stopValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
+  type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type InputBlock, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
 } from '@superego/protocol'
 import {
-  ArrowRightIcon, BaseUI, Button, CheckIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
+  ArrowCounterClockwiseIcon, ArrowRightIcon, BaseUI, Button, CheckIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
 } from '@superego/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { useImageSource, WebImage } from '../images.tsx'
@@ -39,6 +40,11 @@ export type BlocksProps = {
   answer?: Reply | undefined
   /** The submit button's label, where an agent's inputs need one. */
   submitLabel?: string | undefined
+  /**
+   * With an `answer`: what was tuned, compactly (the previews at the answer, and each value, struck through where it
+   * changed), rather than the whole form again.
+   */
+  compact?: boolean | undefined
 }
 
 /** What the check allows of blocks drawn for `host`, with or without a thread. */
@@ -47,7 +53,13 @@ const useOf = (host: BlocksHost, thread: boolean): BlocksUse => host.by === 'age
 type Form = {
   machine: MachineEntry
   thread: ThreadInfo | undefined
+  blocks: Block[]
   values: Record<string, Value>
+  /** What the inputs started at: what ↺, Reset all and holding for the original go back to. */
+  initial: Record<string, Value>
+  /** The user holds "Hold for original": previews show the inputs as they started. */
+  holding: boolean
+  hold(on: boolean): void
   set(id: string, value: Value): void
   /** An agent's: send a reply, the inputs' values with what `reply` says over them. */
   act(reply: Partial<Reply>): void
@@ -84,7 +96,9 @@ export function Blocks(props: BlocksProps) {
   return <BlockForm {...props} />
 }
 
-function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submit' }: BlocksProps) {
+const same = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submit', compact = false }: BlocksProps) {
   // The inputs' values, kept by id when new blocks come (a view redrawn, as its source changes).
   const [state, setState] = useState(() => ({ blocks, values: { ...initialValues(blocks), ...answer?.values } }))
   let values = state.values
@@ -92,6 +106,8 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
     values = keptValues(blocks, state.values)
     setState({ blocks, values })
   }
+  const initial = useMemo(() => initialValues(blocks), [blocks])
+  const [holding, setHolding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<string>()
   const [error, setError] = useState<string>()
@@ -107,7 +123,8 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
       .finally(() => setBusy(false))
   }
   const form: Form = {
-    machine, thread, values, locked, answered: Boolean(answer), busy, done: agent ? answer?.button ?? sent : undefined,
+    machine, thread, blocks, values, initial, holding: holding && !locked, hold: setHolding,
+    locked, answered: Boolean(answer), busy, done: agent ? answer?.button ?? sent : undefined,
     picks: agent && picksAnswer(blocks), submits: submits && !locked, agent,
     set: (id, value) => setState((now) => ({ ...now, values: { ...now.values, [id]: value } })),
     act(reply) {
@@ -125,7 +142,8 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
   return (
     <FormContext.Provider value={form}>
       <div className={`blocks ${locked ? 'is-locked' : ''}`}>
-        <BlockList blocks={blocks} />
+        {answer && compact ? <Tuned answer={answer} /> : <BlockList blocks={blocks} />}
+        {tunes(blocks) && !locked && <TuneBar />}
         {submits && (answer ? answer.button === 'submit' : !locked) && (
           <div className="blocks-actions">
             <Button variant="primary" disabled={busy || locked} aria-pressed={answer ? true : undefined} onClick={() => form.act({ button: 'submit' })}>
@@ -190,6 +208,9 @@ function BlockView({ block }: { block: Block }): ReactNode {
     case 'buttons': return <Buttons block={block} />
     case 'open': return <Open block={block} />
     case 'html': return <HtmlFrame block={block} />
+    case 'length': return <LengthInput block={block} />
+    case 'color': return <ColorInput block={block} />
+    case 'preview': return <PreviewFrame block={block} />
   }
 }
 
@@ -219,22 +240,34 @@ function Choice({ block }: { block: Extract<Block, { type: 'choice' }> }) {
   // The only input, a single choice: picking one answers at once (a click, Space or Enter; the arrow keys only move).
   const answer = (option: ChoiceOption) => form.act({ values: { [block.id]: optionValue(option) }, button: 'submit' })
   const picks = form.picks ? { onClick: answer, onEnter: (option: ChoiceOption) => (event: KeyboardEvent) => { if (event.key === 'Enter') answer(option) } } : undefined
-  // Buttons for a few short options; a list where they say more.
+  // Buttons for a few short options; a list where they say more; tiles side by side where their previews are the point.
   const style = block.style ?? (block.options.length <= 4 && block.options.every((o) => !o.description && !o.preview && o.label.length <= 24) ? 'buttons' : 'list')
   const preview = (looking ?? block.options.find(chosen))?.preview
   // An option's preview shows while a mouse points at it, not on a tap.
   const look = (option?: ChoiceOption) => (event: PointerEvent) => { if (hovering(event)) setLooking(option) }
   const named = block.label ? { 'aria-labelledby': labelId } : { 'aria-label': block.id }
-  const option = (option: ChoiceOption) => (
-    <>
-      <span className={`blocks-option__mark ${block.multiple ? 'is-check' : ''}`}>{chosen(option) && <CheckIcon weight="bold" />}</span>
-      <span className="blocks-option__body">
-        <span className="blocks-option__label">{option.label}</span>
-        {option.description && <span className="blocks-option__description">{option.description}</span>}
-      </span>
-      {picks && !form.locked && <ArrowRightIcon className="blocks-option__go" />}
-    </>
-  )
+  const side = style === 'side'
+  const option = (option: ChoiceOption) => {
+    const text = (
+      <>
+        <span className={`blocks-option__mark ${block.multiple ? 'is-check' : ''}`}>{chosen(option) && <CheckIcon weight="bold" />}</span>
+        <span className="blocks-option__body">
+          <span className="blocks-option__label">{option.label}</span>
+          {option.description && <span className="blocks-option__description">{option.description}</span>}
+        </span>
+        {picks && !form.locked && !side && <ArrowRightIcon className="blocks-option__go" />}
+      </>
+    )
+    if (!side) return text
+    return (
+      <>
+        {option.preview && <span className="blocks-tile__look"><BlockView block={option.preview} /></span>}
+        <span className="blocks-tile__text">{text}</span>
+      </>
+    )
+  }
+  const listClass = side ? 'blocks-choice__side' : 'blocks-choice__list'
+  const optionClass = side ? 'blocks-option blocks-tile' : 'blocks-option'
   return (
     <div className="blocks-choice">
       {block.label && <div className="blocks-field__label" id={labelId}>{block.label}</div>}
@@ -251,21 +284,21 @@ function Choice({ block }: { block: Extract<Block, { type: 'choice' }> }) {
           ))}
         </BaseUI.ToggleGroup>
       ) : block.multiple ? (
-        <BaseUI.CheckboxGroup className="blocks-choice__list" {...named} value={picked} disabled={form.locked || form.busy} onValueChange={set} onPointerLeave={look()}>
+        <BaseUI.CheckboxGroup className={listClass} {...named} value={picked} disabled={form.locked || form.busy} onValueChange={set} onPointerLeave={look()}>
           {block.options.map((o, i) => (
-            <BaseUI.Checkbox.Root key={i} value={optionValue(o)} className="blocks-option" onPointerEnter={look(o)} onFocus={() => setLooking(o)}>{option(o)}</BaseUI.Checkbox.Root>
+            <BaseUI.Checkbox.Root key={i} value={optionValue(o)} className={optionClass} onPointerEnter={look(o)} onFocus={() => setLooking(o)}>{option(o)}</BaseUI.Checkbox.Root>
           ))}
         </BaseUI.CheckboxGroup>
       ) : (
-        <BaseUI.RadioGroup<string | null> className="blocks-choice__list" {...named} value={picked[0] ?? null} disabled={form.locked || form.busy}
+        <BaseUI.RadioGroup<string | null> className={listClass} {...named} value={picked[0] ?? null} disabled={form.locked || form.busy}
           onValueChange={(next) => set(next === null ? [] : [next])} onPointerLeave={look()}>
           {block.options.map((o, i) => (
-            <BaseUI.Radio.Root key={i} value={optionValue(o)} className="blocks-option" onPointerEnter={look(o)} onFocus={() => setLooking(o)}
+            <BaseUI.Radio.Root key={i} value={optionValue(o)} className={optionClass} onPointerEnter={look(o)} onFocus={() => setLooking(o)}
               onClick={picks && (() => picks.onClick(o))} onKeyDown={picks?.onEnter(o)}>{option(o)}</BaseUI.Radio.Root>
           ))}
         </BaseUI.RadioGroup>
       )}
-      {preview && !form.answered && <div className="blocks-preview"><BlockView block={preview} /></div>}
+      {preview && !form.answered && !side && <div className="blocks-preview"><BlockView block={preview} /></div>}
     </div>
   )
 }
@@ -453,7 +486,11 @@ const PROPOSAL_DELAY = 500
  * nothing the frame says shows the user meant it. What it would say is only proposed: shown here, under the frame, in
  * the window's own controls, and sent when the user presses Send.
  */
-function HtmlFrame({ block }: { block: Extract<Block, { type: 'html' }> }) {
+function HtmlFrame({ block, preview }: {
+  block: Extract<Block, { type: 'html' }>
+  /** A preview's: its template filled and its custom properties, put in place in the page as they change (no reload). */
+  preview?: { html: string; vars: Record<string, string> } | undefined
+}) {
   const form = useForm()
   const frame = useRef<HTMLIFrameElement>(null)
   const css = useThemeCss()
@@ -461,18 +498,21 @@ function HtmlFrame({ block }: { block: Extract<Block, { type: 'html' }> }) {
   // The latest proposal, numbered so a new one (even the same words) is shown afresh and waits again.
   const [proposal, setProposal] = useState<Proposal & { n: number; html: string }>()
   // The latest of what messages need, without listening again on every change.
-  const latest = useRef({ form, css, html: block.html })
-  latest.current = { form, css, html: block.html }
+  const latest = useRef({ form, css, html: block.html, preview })
+  latest.current = { form, css, html: block.html, preview }
   const id = block.id ?? 'html'
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       const data = event.data as { superego?: unknown; kind?: unknown; height?: unknown } | null | undefined
       if (!frame.current || event.source !== frame.current.contentWindow || typeof data !== 'object' || !data?.superego) return
-      const { form, css, html } = latest.current
-      if (data.kind === 'ready') frame.current.contentWindow!.postMessage({ superego: true, kind: 'render', html, css, replies: form.agent }, '*')
+      const { form, css, html, preview } = latest.current
+      if (data.kind === 'ready') {
+        const render = preview ? { html: preview.html, vars: preview.vars, preview: true, replies: false } : { html, replies: form.agent }
+        frame.current.contentWindow!.postMessage({ superego: true, kind: 'render', css, ...render }, '*')
+      }
       else if (data.kind === 'resize') {
         if (!block.height && typeof data.height === 'number' && Number.isFinite(data.height)) setHeight(Math.min(Math.max(data.height, 20), 2000))
-      } else if (form.agent && !form.locked) {
+      } else if (form.agent && !form.locked && !preview) {
         const next = proposalOf(data, id)
         if (next) setProposal((now) => ({ ...next, n: (now?.n ?? 0) + 1, html }))
       }
@@ -481,6 +521,10 @@ function HtmlFrame({ block }: { block: Extract<Block, { type: 'html' }> }) {
     return () => removeEventListener('message', receive)
   }, [id, block.height])
   useEffect(() => { frame.current?.contentWindow?.postMessage({ superego: true, kind: 'theme', css }, '*') }, [css])
+  // A preview's new values, drawn in place: before the page is ready it's rendered with the latest anyway.
+  useEffect(() => {
+    if (preview) frame.current?.contentWindow?.postMessage({ superego: true, kind: 'update', html: preview.html, vars: preview.vars }, '*')
+  }, [preview])
   const shown = proposal && proposal.html === block.html && !form.locked ? proposal : undefined
   return (
     <>
@@ -510,6 +554,174 @@ function FrameProposal({ text, busy, onSend, onDiscard }: { text: string; busy: 
         <Button variant="primary" disabled={!ready || busy} onClick={onSend}>Send</Button>
         <Button onClick={onDiscard}>Discard</Button>
       </div>
+    </div>
+  )
+}
+
+// ── Tuning: lengths, colours, live previews ──────────────────────────────────────────────────────────────────────────
+
+/** Back to where an input started: shown once it's moved from there. */
+function ResetValue({ input }: { input: InputBlock }) {
+  const form = useForm()
+  if (form.locked || same(form.values[input.id], form.initial[input.id])) return <span className="blocks-reset is-idle" aria-hidden />
+  const was = showValue(input, form.initial[input.id])
+  return (
+    <button type="button" className="blocks-reset" title={`Back to ${was}`} aria-label={`${input.label ?? input.id}: back to ${was}`}
+      onClick={() => form.set(input.id, form.initial[input.id] ?? null)}>
+      <ArrowCounterClockwiseIcon />
+    </button>
+  )
+}
+
+/** A field's label, for inputs of more than one control: named by it, not wrapped in it. */
+function Labelled({ label, id, children }: { label: string | undefined; id: string; children: ReactNode }) {
+  return (
+    <div className="blocks-field" role="group" aria-labelledby={label ? id : undefined}>
+      {label && <span className="blocks-field__label" id={id}>{label}</span>}
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A length: a slider (through its stops, where it has them) and a field for any number, in its unit; the token it sits
+ * on, and ↺ once it's moved. Its value is CSS-ready, `20px`.
+ */
+function LengthInput({ block }: { block: Extract<Block, { type: 'length' }> }) {
+  const form = useForm()
+  const labelId = useId()
+  const unit = block.unit ?? 'px'
+  const { min, max, step } = lengthRange(block)
+  const value = form.values[block.id]
+  const n = parseLength(value, unit) ?? min
+  const stops = block.stops?.map(stopValue)
+  const set = (next: number) => form.set(block.id, lengthValue(block, next))
+  // What's typed, while it's being typed and still says the value: "1." on its way to "1.5" isn't cut back.
+  const [draft, setDraft] = useState<string>()
+  const token = tokenOf(block, value)
+  const nearest = stops ? stops.reduce((best, stop, i) => Math.abs(stop - n) < Math.abs(stops[best]! - n) ? i : best, 0) : 0
+  const name = block.label ?? block.id
+  return (
+    <Labelled label={block.label} id={labelId}>
+      <span className="blocks-length">
+        {stops
+          ? <Slider label={name} min={0} max={stops.length - 1} step={1} value={nearest} disabled={form.locked}
+              valueText={(i) => showValue(block, lengthValue(block, stops[i] ?? 0))} onChange={(i) => set(stops[i] ?? 0)} />
+          : <Slider label={name} min={min} max={max} step={step} value={Math.min(max, Math.max(min, n))} disabled={form.locked}
+              valueText={(v) => lengthValue(block, v)} onChange={set} />}
+        <span className="blocks-length__field">
+          <input type="number" aria-label={`${name}, ${unit}`} value={draft !== undefined && Number(draft) === n ? draft : String(n)} step={step} disabled={form.locked}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              const typed = Number(e.target.value)
+              if (e.target.value.trim() !== '' && Number.isFinite(typed)) set(typed)
+            }}
+            onBlur={() => setDraft(undefined)} />
+          <span>{unit}</span>
+        </span>
+        <span className="blocks-token">{token}</span>
+        <ResetValue input={block} />
+      </span>
+    </Labelled>
+  )
+}
+
+/** A colour: its swatches as a row of radios, a picker for any colour where it's free; what it's called, and ↺. */
+function ColorInput({ block }: { block: Extract<Block, { type: 'color' }> }) {
+  const form = useForm()
+  const labelId = useId()
+  const value = typeof form.values[block.id] === 'string' ? form.values[block.id] as string : ''
+  const swatches = block.swatches ?? []
+  const free = colorIsFree(block)
+  const custom = free && !swatches.some((s) => swatchValue(s) === value)
+  const name = block.label ?? block.id
+  return (
+    <Labelled label={block.label} id={labelId}>
+      <span className="blocks-color">
+        {swatches.length > 0 && (
+          <BaseUI.RadioGroup<string | null> className="blocks-swatches" aria-label={name} value={custom ? null : value} disabled={form.locked}
+            onValueChange={(next) => { if (next !== null) form.set(block.id, next) }}>
+            {swatches.map((swatch) => {
+              const v = swatchValue(swatch)
+              const called = typeof swatch === 'string' ? v : swatch.label ?? v
+              return <BaseUI.Radio.Root key={v} value={v} className="blocks-swatch" aria-label={called} title={called} style={{ '--swatch': swatchColor(swatch) } as CSSProperties} />
+            })}
+          </BaseUI.RadioGroup>
+        )}
+        {free && (
+          <label className={`blocks-swatch blocks-swatch--free ${custom ? 'is-picked' : ''}`} title="Any colour">
+            <input type="color" aria-label={`${name}: any colour`} value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#808080'} disabled={form.locked}
+              onChange={(e) => form.set(block.id, e.target.value)} />
+          </label>
+        )}
+        <span className="blocks-token">{showValue(block, value)}</span>
+        <ResetValue input={block} />
+      </span>
+    </Labelled>
+  )
+}
+
+/**
+ * A live preview: its template filled with the inputs' values (as they started, while the user holds for the
+ * original; its own fixed `values` over them), drawn in a sandboxed page that puts each change in place.
+ */
+function PreviewFrame({ block }: { block: Extract<Block, { type: 'preview' }> }) {
+  const form = useForm()
+  const template = previewTemplate(block, form.blocks)
+  const values = { ...(form.holding ? form.initial : form.values), ...block.values }
+  const key = JSON.stringify(values)
+  // Filled again when what the values say changes, not whenever a new object holds them.
+  const filled = useMemo(() => fillPreview(template, values), [template, key])
+  const frame = useMemo(() => ({ type: 'html' as const, html: template, ...(block.id ? { id: block.id } : {}), ...(block.height ? { height: block.height } : {}) }), [template, block.id, block.height])
+  return <div className={`blocks-live ${form.holding ? 'is-original' : ''}`}><HtmlFrame block={frame} preview={filled} /></div>
+}
+
+/**
+ * Under what's being tuned, once something moved: hold to see it as it started (pointer or Space), or put it all back.
+ */
+function TuneBar() {
+  const form = useForm()
+  const moved = inputsOf(form.blocks).some((input) => !same(form.values[input.id], form.initial[input.id]))
+  if (!moved && !form.holding) return null
+  const release = () => form.hold(false)
+  return (
+    <div className="blocks-tune">
+      <Button variant="ghost" aria-pressed={form.holding} onPointerDown={() => form.hold(true)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onBlur={release}
+        onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); form.hold(true) } }}
+        onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') release() }}>
+        Hold for original
+      </Button>
+      <Button variant="ghost" onClick={() => { for (const input of inputsOf(form.blocks)) form.set(input.id, form.initial[input.id] ?? null) }}>Reset all</Button>
+    </div>
+  )
+}
+
+/** An answered tuning, compactly: the previews (and a picked tile's) at the answer, and each value, what it was struck. */
+function Tuned({ answer }: { answer: Reply }) {
+  const form = useForm()
+  const previews: Block[] = []
+  walkBlocks(form.blocks, (block) => {
+    if (block.type === 'preview') previews.push(block)
+    if (block.type === 'choice' && block.style === 'side') {
+      const picked = block.options.find((o) => optionValue(o) === answer.values[block.id])
+      if (picked?.preview) previews.push(picked.preview)
+    }
+  })
+  const inputs = inputsOf(form.blocks).filter((input) => input.id in answer.values)
+  return (
+    <div className="blocks-tuned">
+      {previews.length > 0 && <div className="blocks-tuned__looks">{previews.map((block, i) => <BlockView key={i} block={block} />)}</div>}
+      <dl className="blocks-tuned__values">
+        {inputs.map((input) => {
+          const changed = !same(answer.values[input.id], form.initial[input.id]) && form.initial[input.id] !== null
+          return (
+            <div key={input.id}>
+              <dt>{input.label ?? input.id}</dt>
+              <dd className="superego-selectable">{changed && <><s>{showValue(input, form.initial[input.id])}</s> → </>}{showValue(input, answer.values[input.id])}</dd>
+            </div>
+          )
+        })}
+      </dl>
     </div>
   )
 }

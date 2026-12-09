@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { BLOCKS_GUIDE, blocksParameter, checkBlocks, RpcError, type BlocksUse, type Reply, type Value } from '@superego/protocol'
+import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, RpcError, type BlocksUse, type Reply, type Value } from '@superego/protocol'
 import {
   about, ANSWER, ASK, ASK_USER, GUIDE_SECTION, KIND, OPEN, PANES, SHOW, UPDATE, WAITING,
   type AskDetails, type From, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,
@@ -38,8 +38,8 @@ const ASK_USER_DESCRIPTION = 'Ask the user a question and wait for their answer.
 const SHOW_DESCRIPTION = `Show the user UI in your answer, in the transcript, and return at once. When they later press a button or pick a choice, it arrives as their next message (like "→ Option B", with any inputs' values); don't wait for it.
 Use it when something is clearer seen than read: options side by side with previews, a comparison table, a small dashboard or chart, or a few next steps to offer as buttons. Don't use it for ordinary answers, explanations, summaries or code: Markdown text is better for those, and most replies need no UI. To wait for the user's answer before carrying on, use ${ASK}. ${BLOCKS}`
 
-const ASK_DESCRIPTION = `Ask the user something through UI and wait for their answer: options with descriptions or previews, a short form, buttons. Returns JSON { values, button }: values by input id; button is the pressed button's id, or "submit" (the form's submit button, or picking from a lone single choice). If they answer in words instead, it has "text".
-Use it when the decision has several parts or the options need showing. For a plain question, use ${ASK_USER}; don't build a form for one yes/no. "submit" labels the submit button. ${BLOCKS}`
+const ASK_DESCRIPTION = `Ask the user something through UI and wait for their answer: options with descriptions or previews, a short form, buttons. Returns JSON { values, button }: values by input id; button is the pressed button's id, or "submit" (the form's submit button, or picking from a lone single choice); where it tunes (lengths, colours, a preview), also changed (the ids moved) and tokens (the labels of stops and swatches the values sit on). If they answer in words instead, it has "text".
+Use it when the decision has several parts or the options need showing: looks side by side (choice style side, with previews), or values to dial in by eye against a live preview. For a plain question, use ${ASK_USER}; don't build a form for one yes/no. "submit" labels the submit button. ${BLOCKS}`
 
 const OPEN_DESCRIPTION = `Open a pane beside the conversation showing UI you write as blocks, or redraw one (same id). Returns at once; what the user presses or picks there arrives as their next message (like "→ Deploy", with any inputs' values). Change it later with ${UPDATE}.
 Use it for something the user keeps looking at or comes back to while you work: a dashboard, a checklist, a control panel, a comparison, a live chart. For a one-off answer, write text; for a question that needs an answer before you go on, ask in the conversation. ${BLOCKS}`
@@ -167,7 +167,8 @@ export default defineDaemonExtension({
             const details: AskDetails = { id: api.callId, ...specOf(args) }
             await api.details(details, context)
             const { reply: answer, from } = await wait({ ...details, tool: ASK, thread: threadOf(api.conversationId), at: api.now() }, context.abortSignal)
-            const result = answer.text !== undefined ? { text: answer.text } : { values: answer.values, button: answer.button ?? null }
+            // Where the blocks tune something, which values changed and the tokens they sit on come with them.
+            const result = answer.text !== undefined ? { text: answer.text } : answerOf(details.blocks, answer)
             return { output: [{ type: 'text', text: JSON.stringify(result) }], details: { ...details, answer, ...(from ? { from } : {}) } }
           },
         }),

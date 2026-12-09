@@ -10,7 +10,9 @@
 // a blob or data: URL) inherits that policy; this page has its own. The window sends it the block's HTML and the
 // theme; it puts them in a frame of its own (srcdoc, sandboxed again: another opaque origin), with `superego` for its
 // scripts, which talks back over postMessage through this page. An agent's page may reply and send; an extension's
-// view's is display only, so it gets neither (`replies: false`).
+// view's is display only, so it gets neither (`replies: false`). A preview block's page is a template the window fills:
+// it's drawn into a holder, and each update (new values) puts the filled template there again and sets the values as
+// custom properties on its root, in place, without loading the page again.
 //
 // Nothing the page does reaches the network. Its frame inherits this page's policy: it loads nothing but what's in it
 // (data: and blob: images and fonts), connects nowhere, and can't go anywhere: a page goes elsewhere by navigating its
@@ -26,7 +28,7 @@
   const BASE = 'html,body{margin:0}body{font:var(--superego-text-body)/var(--superego-leading-body) var(--superego-font);color:var(--superego-text);background:transparent;padding:1px 0}'
   const theme = (css) => `:root{color-scheme:light dark;${css}}${BASE}`
   // What the page's scripts get, ahead of them: `superego`, kept sized to the page, and the theme kept current.
-  const helpers = (replies) => `<script>(() => {
+  const helpers = (replies, vars) => `<script>(() => {
   const post = (message) => parent.postMessage({ superego: true, ...message }, '*')
   const height = () => Math.ceil(document.documentElement.getBoundingClientRect().height)
   const resize = () => post({ kind: 'resize', height: height() })
@@ -35,11 +37,20 @@
     send: (text) => post({ kind: 'send', text: String(text) }),` : ''}
     resize,
   }
+  const setVars = (vars) => { for (const [name, value] of Object.entries(vars || {})) document.documentElement.style.setProperty(name, String(value)) }
+  setVars(${JSON.stringify(vars ?? {}).replace(/</g, '\\u003c')})
   addEventListener('message', (event) => {
     const data = event.data
-    if (event.source !== parent || !data || !data.superego || data.kind !== 'theme') return
-    const style = document.getElementById('superego-theme')
-    if (style) style.textContent = data.css
+    if (event.source !== parent || !data || !data.superego) return
+    if (data.kind === 'theme') {
+      const style = document.getElementById('superego-theme')
+      if (style) style.textContent = data.css
+    }
+    if (data.kind === 'update') {
+      setVars(data.vars)
+      const holder = document.getElementById('superego-preview')
+      if (holder && holder.innerHTML !== data.html) holder.innerHTML = data.html
+    }
   })
   const observer = new ResizeObserver(resize)
   observer.observe(document.documentElement)
@@ -47,6 +58,7 @@
   addEventListener('load', resize)
 })()<\/script>`
   let page
+  let preview = false
   addEventListener('message', (event) => {
     const data = event.data
     if (!data || !data.superego) return
@@ -54,13 +66,16 @@
     if (page && event.source === page.contentWindow) return void post({ kind: data.kind, value: data.value, text: data.text, height: data.height })
     if (event.source !== parent) return
     if (data.kind === 'theme') page?.contentWindow?.postMessage({ superego: true, kind: 'theme', css: theme(data.css) }, '*')
+    if (data.kind === 'update' && preview) page?.contentWindow?.postMessage({ superego: true, kind: 'update', html: String(data.html), vars: data.vars }, '*')
     if (data.kind === 'render' && !page) {
       // The theme first, so the agent's own styles win and its scripts can read the variables.
       const html = String(data.html).replace(/^\s*<!doctype[^>]*>/i, '')
+      preview = data.preview === true
       page = document.createElement('iframe')
       page.setAttribute('sandbox', 'allow-scripts')
       page.title = document.title
-      page.srcdoc = `<!doctype html><style id="superego-theme">${theme(data.css)}</style>${helpers(data.replies !== false)}${html}`
+      const body = preview ? `<div id="superego-preview">${html}</div>` : html
+      page.srcdoc = `<!doctype html><style id="superego-theme">${theme(data.css)}</style>${helpers(data.replies !== false, preview ? data.vars : undefined)}${body}`
       document.body.append(page)
     }
   })
