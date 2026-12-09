@@ -183,6 +183,7 @@ async function geminiImage(request: GenerateRequest, key: string, signal: AbortS
   }), signal, retry)
   const text = await res.text()
   let out: GeminiReply = {}
+  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
   try { out = JSON.parse(text) } catch {}
   if (!res.ok) throw new Error(out.error?.message?.trim() || routeWords(out as Record<string, unknown>, text) || `Google answered ${res.status}.`)
   const candidate = out.candidates?.[0]
