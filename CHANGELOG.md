@@ -9,7 +9,7 @@
 
 ### Extensions
 
-- Lead: a lane the lead lands after main moved past it (rebased) shows landed on the board at once, not still ready to land.
+- Lead: a lane the lead lands after main moved past it (rebased) shows landed on the board at once, not still ready to land, and once archived, not "archived, not merged".
 - **Canvas makes images with Google's Nano Banana too.** Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
 - **Canvas image models are set up like your favourite models.** Settings → Models & Providers → Image models lists the ones to pick from (OpenAI's, Google's, OpenRouter's and Replicate's, each provider's key in Providers), in your order, with a default; each prompt and Generate more pick from them in a searchable menu, offering only the shapes, qualities and references the model takes.
 - **Canvas makes images with OpenRouter's image models** (FLUX, Seedream, Recraft, GPT Image, Nano Banana and the rest), with your OpenRouter key.

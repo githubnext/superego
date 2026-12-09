@@ -563,7 +563,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   // ── The graph ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const childOf = useMemo(() => new Map(children.map((c) => [c.key, c])), [children])
-  const reportOf = useMemo(() => new Map(reports.map((r) => [r.id, r])), [reports])
+  // A report as it was when the lane reported, its branch as it is now (`lead.lanes`): landed since by the lead, merged.
+  const reportsNow = useMemo(() => reports.map((r) => lanes[r.id]?.merged == null ? r : { ...r, merged: lanes[r.id]!.merged!, ...(lanes[r.id]!.work == null ? {} : { work: lanes[r.id]!.work! }) }), [reports, lanes])
+  const reportOf = useMemo(() => new Map(reportsNow.map((r) => [r.id, r])), [reportsNow])
   // A lane archived there with its work not landed is drawn by its kept report, not as a lane at work.
   const live: LiveLane[] = children.filter((c) => !c.remote?.archived).map((c) => ({
     id: c.key, title: c.title,
@@ -575,7 +577,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const callOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.activity : activity[c.key]
   const changesOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.changes : mine?.changes[c.key]
   const moreOpen = folded['more'] === false
-  const graph = graphOf({ plan, known: mine?.known ?? {}, live, reports, queued, decisions }, { more: moreOpen })
+  const graph = graphOf({ plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }, { more: moreOpen })
   const answered = decisions.filter((d) => d.answer)
   const answeredOpen = folded['section:answered'] === false
 

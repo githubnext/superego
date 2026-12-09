@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonExtension, Json, ThreadInfo, Worktree } from 'superego'
-import { callTool, say } from 'superego/testing'
+import { callTool, say, type Turn } from 'superego/testing'
 import { BOARD, LANES, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
 import { git, leadTest, ticks } from './harness.ts'
 
@@ -371,6 +371,43 @@ it("lands a lane here by fast-forwarding main onto its branch, or rebasing it on
   await t.daemon!.until(async () => !existsSync(moreTree.path), 'its worktree removed')
   expect(git(root, 'branch', '--list', moreTree.branch).trim()).toBe('')
 }, 20_000)
+
+it("shows a lane it reported before the lead landed it, rebased, as landed: archived too", async () => {
+  const held = t.hold('more')
+  // Each thread's turns its own (by its first message), as the lead and its lane ask at once.
+  const lead_ = (turn: Turn) => ({ ...turn, thread: 'Start more' })
+  const lane = (turn: Turn) => ({ ...turn, thread: 'Do more' })
+  await up({ tickMs: 100 }, [
+    lead_(callTool('lane_start', { title: 'More', prompt: 'Do more', worktree: true })), lead_(say('Started.')),
+    lane(callTool('bash', { command: `${held.command} >/dev/null; echo more > more.md && git add more.md && git -c user.email=t@t -c user.name=t commit -qm more` })),
+    lane(say('More done.')),
+    lead_(callTool('lane_land', { thread: '{{thread:More}}' })), lead_(say('Landed More.')),
+  ])
+  const root = repo()
+  const lead = await t.daemon!.thread('Start more', { cwd: root, title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'More started')
+  const [more] = await lanesOf(lead.id) as [ThreadInfo]
+  // Main moves past it while it works: landing it rebases it.
+  writeFileSync(join(root, 'moved.md'), 'moved\n')
+  git(root, 'add', '.')
+  git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'moved')
+  held.release()
+  // Reported (its branch not merged yet); the lead, told, lands it.
+  await watched.until((b) => b.reports[0]?.id === more.id, 'its report')
+  expect(watched.value.reports[0]!.merged).toBe(false)
+  await t.daemon!.send(lead.id, 'More reported.')
+  await t.daemon!.until(async () => (await said(lead.id, 'Landed More.')) > 0, 'landed by the lead')
+  expect(git(root, 'log', '--format=%s', '-2').trim().split('\n')).toEqual(['more', 'moved'])
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => pane.find(`[data-key="lane:${more.id}"]`)
+  const landed = () => Boolean(row()?.querySelector('.lead-board__mark--landed')) && !row()!.textContent!.includes('not merged')
+  await t.window!.until(landed, 'landed on the board')
+  await t.daemon!.dispatch('thread.archive', { thread: more.id })
+  await t.window!.until(() => row()?.textContent?.includes('landed') ?? false, 'archived, still on the board')
+  expect(landed()).toBe(true)
+}, 40_000)
 
 it('sends a lane here back to rebase when its branch conflicts with main, naming the files, and moves nothing', async () => {
   await up({ tickMs: 100 }, [callTool('lane_land', { thread: '{{thread:Clash}}' }), say('Sent back.')])
