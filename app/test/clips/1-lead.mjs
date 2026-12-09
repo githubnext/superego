@@ -1,4 +1,4 @@
-// Clip 1, "Lead + lanes" (~9s): Harbor's conversation, a Lead; "Add dark mode and fix the login bug" typed and sent; the
+// Clip 1, "Lead + lanes" (10s): Harbor's conversation, a Lead; "Add dark mode and fix the login bug" typed and sent; the
 // board opens beside it; a lane for each branches off main, at work; each goes green as its tests pass; the lead lands
 // both on main and clears the board. Fades into its first frame.
 import { clip } from './clip.mjs'
@@ -45,5 +45,5 @@ await clip({ name: '1-lead', fade: 0.6, replaySpeed: 400, }, async (c) => {
   await r.at(6.8)
   c.gate('main')
   await by(7.8, `${leadState}.then((s) => s !== 'working' && !document.querySelector('.lead-board__row'))`, 'the lead done, the board clear')
-  await r.stop(9.6)
+  await r.stop(10.0)
 })
