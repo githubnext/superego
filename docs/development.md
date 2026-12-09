@@ -98,6 +98,8 @@ A remote machine can run a checkout of `main` instead of a release ([machines](m
 gh repo clone githubnext/superego ~/dev/superego && ~/dev/superego/scripts/install-machine.sh   # again to update
 ```
 
+On a Mac with Superego.app, or a `~/.local/bin/superego` of another install, it refuses unless given `--checkout`.
+
 It pulls, installs the dependencies (no Electron: the daemon runs on Node 22.18+, from mise when it's there) and builds
 the window, then writes `~/.local/bin/superego` and restarts a running daemon. Update in the app runs it again.
 

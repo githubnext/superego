@@ -5,7 +5,7 @@ import { pidPath } from '../src/paths.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import {
-  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
+  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,
 } from '../src/service.ts'
 
@@ -152,9 +152,14 @@ describe('starting the daemon', () => {
     installService({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, { command: ['/n'], log: '/l' })
     const starting = startDaemon({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, dataDir, ['/no/such/program'], {})
     expect(mac.calls.at(-1)).toBe(`launchctl bootstrap gui/501 ${servicePath({ app, platform: 'darwin', home: h })}`)
-    // Waited on as long as a daemon may take to start, which names itself only once it listens.
+    // Waited on as long as a daemon may take to start, until it names itself as it claims the data folder.
     expect(starting()).toBe(true)
     expect(existsSync(pidPath(dataDir))).toBe(false)
+    // Named, then gone (it lost the folder, or crashed): not waited on any longer.
+    writeFileSync(pidPath(dataDir), String(process.pid))
+    expect(starting()).toBe(true)
+    writeFileSync(pidPath(dataDir), '999999999')
+    expect(starting()).toBe(false)
   })
 
   it('spawns the command given when there is no service, or it could not be started', () => {
@@ -169,6 +174,46 @@ describe('starting the daemon', () => {
       startDaemon({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, dataDir, [process.execPath, '-e', ''], {})
       expect(Number(readFileSync(pidPath(dataDir), 'utf8'))).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("the service's health", () => {
+  const launchd = (stdout: string, code = 0) => {
+    const h = home()
+    const mac = recorder({ 'launchctl print': { code, stdout } })
+    installService({ app, platform: 'darwin', home: h, uid: 501, run: mac.run }, { command: ['/n'], log: '/l' })
+    return { app, platform: 'darwin' as const, home: h, uid: 501, run: mac.run }
+  }
+
+  it('is unknown with no service', () => {
+    expect(serviceHealth({ app, platform: 'darwin', home: home(), run: recorder().run })).toBeUndefined()
+  })
+
+  it("keeps failing under launchd when its last run ended badly and it doesn't run the daemon", () => {
+    const failing = launchd('\tstate = not running\n\truns = 471\n\tlast exit code = 1\n')
+    expect(serviceHealth(failing)).toEqual({ failing: true, runs: 471, lastExit: '1' })
+    expect(serviceHealth(launchd('\tstate = spawn scheduled\n\truns = 3\n\tlast exit code = 78: EX_CONFIG\n'))).toMatchObject({ failing: true, lastExit: '78' })
+    expect(serviceHealth(launchd('\truns = 2\n\tlast exit code = (never exited)\n\tlast terminating signal = Killed: 9\n'))).toMatchObject({ failing: true, lastExit: 'Killed: 9' })
+  })
+
+  it('is fine under launchd running the daemon, after a restart or a stop, or not loaded', () => {
+    expect(serviceHealth(launchd('\tpid = 4242\n\truns = 9\n\tlast exit code = 1\n'), 4242)).toEqual({ failing: false, runs: 9, lastExit: '1' })
+    expect(serviceHealth(launchd(`\truns = 2\n\tlast exit code = ${RESTART_EXIT}\n`))?.failing).toBe(false)
+    expect(serviceHealth(launchd('\truns = 1\n\tlast exit code = 0\n'))?.failing).toBe(false)
+    expect(serviceHealth(launchd('\truns = 1\n\tlast exit code = (never exited)\n\tlast terminating signal = Terminated: 15\n'))?.failing).toBe(false)
+    expect(serviceHealth(launchd('', 113))).toEqual({ failing: false })
+  })
+
+  it('keeps failing under systemd when its result is not success', () => {
+    const h = home()
+    const linux = (stdout: string) => {
+      const box = recorder({ 'systemctl --user show': { stdout } })
+      installService({ app, platform: 'linux', home: h, user: 'me', run: box.run }, { command: ['/n'], log: '/l' })
+      return { app, platform: 'linux' as const, home: h, run: box.run }
+    }
+    expect(serviceHealth(linux('MainPID=0\nNRestarts=12\nResult=exit-code\nExecMainStatus=1\n'))).toEqual({ failing: true, runs: 13, lastExit: '1' })
+    expect(serviceHealth(linux('MainPID=0\nNRestarts=4\nResult=signal\nExecMainStatus=9\n'))).toMatchObject({ failing: true, lastExit: 'signal 9' })
+    expect(serviceHealth(linux('MainPID=77\nNRestarts=0\nResult=success\nExecMainStatus=0\n'), 77)).toEqual({ failing: false, runs: 1, lastExit: '0' })
   })
 })
 

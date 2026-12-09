@@ -20,17 +20,22 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
   const restartNow = now ? 'SUPEREGO_RESTART_NOW=1 ' : ''
   return [
     'fail() { echo "superego update: $*" >&2; exit 1; }',
+    'c=',
     ...'dir' in where ? [`d=${quote(where.dir)}`] : [
       `w=${where.wrapper}`,
       '[ -f "$w" ] || fail "no $w here: install Superego there with scripts/install-machine.sh"',
-      'if grep -qx "# Written by scripts/install-machine.sh --release" "$w"; then',
+      // The app's own command line (install-machine.sh --release writes it as the app's Settings does), or an older
+      // --release's.
+      `if grep -q "^ELECTRON_RUN_AS_NODE=1 exec '.*\\.app/Contents/MacOS/" "$w" || grep -qx "# Written by scripts/install-machine.sh --release" "$w"; then`,
       '  PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
       '  echo "Updating to the newest release"',
       `  s=$(gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/scripts/install-machine.sh) || fail "could not fetch scripts/install-machine.sh from ${REPO} with gh"`,
       `  ${restartNow}exec bash -c "$s" install-machine.sh --release`,
       'fi',
-      `d=$(sed -n 's|^# Written by \\(.*\\)/scripts/install-machine\\.sh$|\\1|p' "$w" | head -n 1)`,
+      `d=$(sed -n 's|^# Written by \\(.*\\)/scripts/install-machine\\.sh\\( --checkout\\)\\{0,1\\}$|\\1|p' "$w" | head -n 1)`,
       '[ -n "$d" ] || fail "$w was not written by scripts/install-machine.sh: update it by hand"',
+      // Installed --checkout (over the app, say): updated so too.
+      'grep -q "^# Written by .*/scripts/install-machine\\.sh --checkout$" "$w" && c=--checkout',
     ],
     '[ -x "$d/scripts/install-machine.sh" ] || fail "no scripts/install-machine.sh in $d"',
     '[ -f "$d/scripts/machine-path.sh" ] || fail "no scripts/machine-path.sh in $d: update it by hand once (git pull there, then scripts/install-machine.sh)"',
@@ -48,7 +53,7 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
     'fi',
     'echo "Updating $d"',
     'git pull --ff-only || fail "git pull failed in $d"',
-    `${restartNow}exec "$d/scripts/install-machine.sh"`,
+    `${restartNow}exec "$d/scripts/install-machine.sh" $c`,
   ].join('\n')
 }
 

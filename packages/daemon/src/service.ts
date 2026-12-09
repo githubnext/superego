@@ -96,17 +96,63 @@ const unxml = (text: string) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 /**
  * Start this computer's daemon in the background, unless one is on its way: through its service when one is installed,
  * so it lives and restarts as the service says (and no daemon of another command takes the socket from the one the
- * service keeps starting), else with `command` and `env`. Answers whether it still is on its way (see `openLocal`): a
- * service's daemon names itself only once it listens, so it's given as long as a daemon may take to start.
+ * service keeps starting), else with `command` and `env`. Answers whether it still is on its way (see `openLocal`). A
+ * service's daemon names itself in the pid file as it claims the data folder (serve.ts), after loading its modules:
+ * until then it's given as long as a daemon may take to start; once named, as long as it's on its way (one that lost
+ * the folder to another names that one, and exits).
  */
 export function startDaemon(context: ServiceContext, dataDir: string, command: string[], env: NodeJS.ProcessEnv): () => boolean {
   const starting = () => daemonStarting(dataDir)
   if (starting()) return starting
   if (startService(context)) {
     const until = Date.now() + STARTING
-    return () => Date.now() < until
+    let named = false
+    return () => {
+      if (starting()) return named = true
+      return !named && Date.now() < until
+    }
   }
   return spawnDaemon(dataDir, command, env)
+}
+
+/** How the installed service has done: whether it keeps failing, how many times it ran, and how its last run ended. */
+export type ServiceHealth = { failing: boolean; runs?: number; lastExit?: string }
+
+/**
+ * How the installed service has done, as launchd (`launchctl print`'s runs and last exit code) or systemd (`systemctl
+ * show`'s restarts and result) says; undefined with none installed. It keeps failing when its last run ended badly (not
+ * a restart's own exit) and it isn't running the daemon now (`daemonPid`, the one that answers, if any).
+ */
+export function serviceHealth(context: ServiceContext, daemonPid?: number): ServiceHealth | undefined {
+  if (!serviceInstalled(context)) return undefined
+  const c = resolve(context)
+  const said = (text: string, pattern: RegExp) => text.match(pattern)?.[1]?.trim()
+  if (c.kind === 'launchd') {
+    const result = c.run('launchctl', ['print', `gui/${c.uid}/${launchdLabel(c.app)}`])
+    // Not loaded: it isn't running anything, nor failing to.
+    if (result.code !== 0) return { failing: false }
+    const pid = Number(said(result.stdout, /^\s*pid = (\d+)/m)) || undefined
+    const runs = Number(said(result.stdout, /^\s*runs = (\d+)/m)) || undefined
+    const code = said(result.stdout, /^\s*last exit code = (.+)$/m)
+    const signal = said(result.stdout, /^\s*last terminating signal = (.+)$/m)
+    const exit = code && /^-?\d+/.test(code) ? Number.parseInt(code, 10) : undefined
+    const bad = (exit !== undefined && exit !== 0 && exit !== RESTART_EXIT) || (signal !== undefined && !/\b15$/.test(signal))
+    const lastExit = signal ?? (exit !== undefined ? String(exit) : undefined)
+    return { failing: bad && !(pid && pid === daemonPid), ...(runs ? { runs } : {}), ...(lastExit !== undefined ? { lastExit } : {}) }
+  }
+  const result = c.run('systemctl', ['--user', 'show', unitName(c.app), '--property=MainPID,NRestarts,Result,ExecMainStatus'])
+  if (result.code !== 0) return { failing: false }
+  const property = (name: string) => said(result.stdout, new RegExp(`^${name}=(.*)$`, 'm'))
+  const pid = Number(property('MainPID')) || undefined
+  const restarts = property('NRestarts')
+  const outcome = property('Result')
+  const status = property('ExecMainStatus')
+  const lastExit = outcome === 'signal' ? `signal ${status}` : status
+  return {
+    failing: outcome !== undefined && outcome !== 'success' && !(pid && pid === daemonPid),
+    ...(restarts !== undefined && /^\d+$/.test(restarts) ? { runs: Number(restarts) + 1 } : {}),
+    ...(lastExit !== undefined && lastExit !== '' ? { lastExit } : {}),
+  }
 }
 
 // A word of an ExecStart line: systemd expands % and $ there. Environment= expands only %: a $ in it is itself.

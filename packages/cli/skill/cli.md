@@ -253,9 +253,10 @@ Tailscale as you may skip pairing, once approved. Devices unused for 90 days are
 ## The daemon
 
 ```sh
-superego daemon status            # running? on the installed build?
+superego daemon status            # running? on the installed build? another install's, or failing?
 superego daemon restart [--now]   # onto the installed code; --now interrupts working agents (they resume)
 superego daemon stop
+superego daemon install           # as a service; --replace another install's
 superego daemon                   # run it in the foreground
 ```
 

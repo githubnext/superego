@@ -110,9 +110,10 @@ client agrees.
 
 ## Open
 
-- **Remote install.** A machine runs a checkout installed by `scripts/install-machine.sh`, and Update (or
-  `superego machines update`) runs it again over ssh. With `--release`, a Mac runs the release's app instead, with no
-  checkout, and Linux a checkout at the release's tag.
+- **Remote install.** A Mac runs the release's app and its command line (the app's Settings, or
+  `scripts/install-machine.sh --release`), Linux a checkout at the release's tag; a checkout of main only by request
+  (`--checkout` on a Mac with the app). Update (or `superego machines update`) runs the install script again over ssh.
+  One install owns a machine: the script and `superego daemon install` never replace another's silently.
 - **The service's lifecycle.** `superego daemon install` runs the daemon as a systemd user unit or a launchd agent,
   brought back after a crash or a restart (exit 75), not after a stop. A service starts the daemon with the unit's
   environment only, so a restart leaves its own in `restart-env.json` (0600) for the successor. Such a daemon has no

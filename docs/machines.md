@@ -19,16 +19,22 @@ non-interactive ssh shell lacks `~/.local/bin` on its `PATH`, give the full path
 
 ### Install Superego there
 
-From a checkout of this repository:
+One install owns a machine: its daemon, the service that keeps it running, and `~/.local/bin/superego`.
 
-```sh
-ssh <host> 'bash -s -- --release' < scripts/install-machine.sh   # --release <version> for another
-```
-
-| On | It installs |
+| On | Install |
 |---|---|
-| macOS | the newest release, downloaded with `gh` (signed in there), as `~/Applications/Superego.app`, and `~/.local/bin/superego` |
-| Linux | a checkout at the release's tag in `~/dev/superego` (needs Node 22.18 or later) |
+| macOS | The app, from [the releases](https://github.com/githubnext/superego/releases/latest), in Applications; then its Settings → Command line → Install. |
+| Linux | A checkout at the newest release, in `~/dev/superego` (needs Node 22.18 or later): `ssh <host> 'bash -s -- --release' < scripts/install-machine.sh`, from a checkout here. |
+
+From a checkout here, the same command sets up a Mac too: it downloads the app with `gh` (signed in there) into
+Applications and installs the app's command line, taking the machine over from a checkout. `--release <version>`
+installs another version.
+
+A checkout on a Mac only by request: `scripts/install-machine.sh` there refuses a Mac with the app, or a
+`~/.local/bin/superego` of another install, unless given `--checkout`; then it takes over the daemon, the service and
+the command line, says so, and keeps doing so on updates.
+
+`superego daemon status` on the machine says when another install has any of them, and what switches it.
 
 ### Update it
 
@@ -48,6 +54,8 @@ at the same address.
 ```sh
 superego daemon install    # on the machine: a systemd user unit (with lingering) or a launchd agent
 ```
+
+It refuses to replace another install's service or running daemon unless given `--replace` (or a yes in a terminal).
 
 It then outlives logouts and reboots; Settings → Machines warns when a remote daemon won't. Under a service,
 `superego daemon stop` stays stopped until the next connection. A service has no ssh agent, so that daemon's own links

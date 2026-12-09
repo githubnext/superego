@@ -166,7 +166,8 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
     [
       { use: 'daemon [status|stop]', does: "Run this computer's daemon in the foreground, or check on it" },
       { use: 'daemon restart [--now]', does: 'Restart it onto the installed code; --now interrupts working agents' },
-      { use: 'daemon install|uninstall', does: 'Run it as a service (systemd user unit, launchd agent) that outlives logouts and reboots' },
+      { use: 'daemon install [--replace] [--now]', does: "Run it as a service (systemd user unit, launchd agent) that outlives logouts and reboots;\n--replace another install's service or daemon (--now even while agents work in it)" },
+      { use: 'daemon uninstall', does: 'Remove the service, stopping its daemon' },
       { use: 'connect [--start]', does: "Bridge stdio to this computer's daemon (ssh runs this)" },
     ],
     [

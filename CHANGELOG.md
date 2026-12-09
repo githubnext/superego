@@ -5,6 +5,10 @@
 - Fix the phone's top bar blurred out at the top of the screen on iOS 26: its title and buttons stay sharp.
 - Fix a second daemon on the same data folder (the app's and an installed service's, say) corrupting the running one's threads: it now leaves at once, naming the daemon already there, and a service doesn't start it again.
 - The app starts its daemon through the service when one is installed, and says when another Superego (a checkout, another copy of the app) runs this computer's daemon, service or `superego` command, with Use this app to switch them over.
+- `superego daemon status` says when another install runs this computer's daemon, service or `superego` command, or the service keeps failing, each with the command that fixes it.
+- `superego daemon install` asks before replacing another install's service or daemon (`--replace` to skip asking).
+- `scripts/install-machine.sh` no longer overwrites another install's `superego` command: on a Mac with the app it refuses unless given `--checkout`, and `--release` installs the same command line as the app's Settings.
+- Adding a Mac that has no Superego says to install the app and its command line there.
 - Dragging or resizing something on the Canvas moves only it: the rest of its row stays where it was, as do the rows below and their headings.
 - Fix the Canvas moving a prompt along with an image dragged away from it, and dropped images jumping back, when the canvas's machine ran an older Canvas than the window: the pane now says to update or restart Superego there instead.
 - Lead: a stall ignored or put off on the board, or dismissed by the lead, no longer comes back for up to 30 seconds, nor does an answer or plan change made as the board refreshes.

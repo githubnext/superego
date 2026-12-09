@@ -25,7 +25,10 @@ import {
   type MachineConfig, type Transport,
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import { appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, startDaemon, startService, uninstallService } from '@superego/daemon/client'
+import {
+  appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, readBuild, serviceHealth, socketPath, startDaemon,
+  startService, uninstallService, type ForeignPart, type ServiceHealth,
+} from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
@@ -118,7 +121,10 @@ function installedDaemon(): { dir: string; command: string[]; env: NodeJS.Proces
   return { dir: fileURLToPath(new URL('../../daemon/src/', import.meta.url)), command, env: process.env }
 }
 
-/** Start this computer's daemon in the background, through its service when one is installed (see `startDaemon`). */
+/**
+ * Start this computer's daemon in the background: through its service when one is installed, which then names its
+ * daemon in the pid file as that claims the data folder, else spawned from this install (see `startDaemon`).
+ */
 function startLocal(): () => boolean {
   const { command, env } = installedDaemon()
   return startDaemon({ app }, dataDir, command, env)
@@ -595,7 +601,45 @@ async function modelsCommand(sub: string | undefined, rest: string[], machineNam
   return print({ favourites: next }, () => console.log(sub === 'favourite' ? `Starred ${model} on ${machine.label}.` : `Unstarred ${model} on ${machine.label}.`))
 }
 
-async function daemonCommand(sub: string | undefined, now: boolean) {
+/** A part of this computer's Superego another install has, with the command that makes it this install's. */
+type Foreign = ForeignPart & { fix: string }
+
+/**
+ * Who has this computer's daemon, its service and its command line, against this install (the one this command runs
+ * from): the parts another install has (see owner.ts), and how the service has done.
+ */
+function ownership(hello?: Hello): { install: string | undefined; foreign: Foreign[]; service?: ServiceHealth & { fix?: string } } {
+  const ours = installedDaemon().command
+  const parts = foreignParts({ app }, { ours, ...(hello?.machine.command ? { running: hello.machine.command } : {}) })
+  const takeOver = `${app.id} daemon install --replace`
+  const fixOf = (part: ForeignPart): string => {
+    if (part.part === 'command-line') {
+      return packaged() || appImage() ? `${app.name} → Settings → Command line → Install` : `${resolve(appDir(), '..')}/scripts/install-machine.sh --checkout`
+    }
+    // A daemon another install runs on demand: stopped, the next command starts this one's.
+    return part.part === 'daemon' && !parts.some((p) => p.part === 'service') ? `${app.id} daemon stop` : takeOver
+  }
+  // The command line first: until it's this install's, `<id>` runs the other's.
+  const foreign = [...parts].sort((a, b) => Number(b.part === 'command-line') - Number(a.part === 'command-line')).map((part) => ({ ...part, fix: fixOf(part) }))
+  const health = serviceHealth({ app }, hello?.machine.pid)
+  const service = health && { ...health, ...(health.failing ? { fix: `${app.id} daemon install` } : {}) }
+  return { install: installOf(ours), foreign, ...(service ? { service } : {}) }
+}
+
+/** `daemon status`'s lines on who has what, and the service failing: each with its fix. */
+function sayOwnership({ install, foreign, service }: ReturnType<typeof ownership>) {
+  const mine = install ? ` (${homePath(install)})` : ''
+  for (const part of foreign) {
+    const name = part.part === 'command-line' ? homePath(part.file) : part.part === 'daemon' ? 'The daemon' : 'The service'
+    console.log(`${name} runs ${homePath(part.install)}, not this install${mine}. Switch: ${part.fix}`)
+  }
+  if (service?.failing && !foreign.some((part) => part.part === 'service')) {
+    const how = [service.runs && `${service.runs} runs`, service.lastExit && `last exit ${service.lastExit}`].filter(Boolean).join(', ')
+    console.log(`The service keeps failing${how ? ` (${how})` : ''}. See ${homePath(join(dataDir, 'daemon.log'))}; reinstall it: ${service.fix}`)
+  }
+}
+
+async function daemonCommand(sub: string | undefined, now: boolean, replace = false) {
   // The app's own daemon entry (Superego's sets up its bundled extensions); without one, a plain daemon: the core only,
   // as this package knows no app's extensions.
   if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superego/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
@@ -603,12 +647,19 @@ async function daemonCommand(sub: string | undefined, now: boolean) {
   const running = await isListening(socket)
   if (sub === 'status') {
     const installed = readBuild(installedDaemon().dir)
-    if (!running) return print({ running: false, installed }, () => console.log('Not running.'))
+    if (!running) {
+      const owners = ownership()
+      return print({ running: false, installed, ...owners }, () => { console.log('Not running.'); sayOwnership(owners) })
+    }
     const hello = await on(local, async (_call, hello) => hello)
+    const owners = ownership(hello)
+    // Another install's daemon runs its own code: this one's build says nothing of it.
+    const theirs = owners.foreign.some((part) => part.part === 'daemon')
     const current = hello.machine.build === installed
-    return print({ running: true, ...hello.machine, installed, current }, () => {
+    return print({ running: true, ...hello.machine, installed, current, ...owners }, () => {
       console.log(`Running: pid ${hello.machine.pid}, build ${hello.machine.build}, ${socket}`)
-      if (!current) console.log(`An update is installed (build ${installed}). Restart with: ${app.id} daemon restart`)
+      if (!current && !theirs) console.log(`An update is installed (build ${installed}). Restart with: ${app.id} daemon restart`)
+      sayOwnership(owners)
     })
   }
   if (sub === 'stop') {
@@ -642,17 +693,39 @@ async function daemonCommand(sub: string | undefined, now: boolean) {
   }
   if (sub === 'install') {
     const { command, env } = installedDaemon()
+    // Another install's service or daemon is only replaced when asked: two installs fight over one daemon.
+    const hello = running ? await on(local, async (_call, hello) => hello) : undefined
+    const theirs = ownership(hello).foreign.filter((part) => part.part !== 'command-line')
+    if (theirs.length && !replace) {
+      const what = `${theirs.map((part) => part.part === 'service' ? 'service' : 'daemon').join(' and ')} ${theirs.length > 1 ? 'run' : 'runs'} ${homePath(theirs[0]!.install)}`
+      const asked = !json && process.stdin.isTTY && process.stdout.isTTY
+      if (!asked || !/^y(es)?$/i.test(await readLine(`This computer's ${what}. Replace with this install's? [y/N] `))) {
+        throw new RpcError('invalid', `This computer's ${what}.`, { hint: `Replace with this install's: ${app.id} daemon install --replace` })
+      }
+    }
+    if (theirs.length) {
+      const busy = hello ? (await on(local, (call) => call('thread.list', {}))).filter((t) => t.status.state === 'working').length : 0
+      if (busy && !now) throw new RpcError('busy', `${busy === 1 ? 'An agent is' : `${busy} agents are`} working in the other install's daemon.`, { hint: `Wait for them, or: ${app.id} daemon install --replace --now (they resume after).` })
+      // Removing the other's service stops the daemon it runs; one it doesn't run is stopped here.
+      if (theirs.some((part) => part.part === 'service')) uninstallService({ app })
+      if (hello) {
+        try { process.kill(hello.machine.pid, 'SIGTERM') } catch { /* gone with its service */ }
+        await gone(hello.machine.pid)
+      }
+    }
     const installed = installService({ app }, {
       command, log: join(dataDir, 'daemon.log'), ...(env.ELECTRON_RUN_AS_NODE ? { env: { ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE } } : {}),
     })
+    const replaced = theirs.length ? ` It replaces ${homePath(theirs[0]!.install)}'s.` : ''
     // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
     let handover = 'It starts with the next connection.'
-    if (running) {
+    if (running && !theirs.length) {
       handover = await daemonCommand('restart', false).then(() => 'The running daemon now runs under it.', (error: unknown) =>
         error instanceof RpcError && error.kind === 'busy' ? `Agents are working, so the running daemon is not under it yet: ${app.id} daemon restart` : Promise.reject(error))
     } else if (!startService({ app })) handover = `Could not start it now; ${app.id} connect --start will.`
-    return print({ ...installed, handover }, () => {
-      console.log(`Installed the ${installed.kind} service ${installed.file}. ${handover}`)
+    else if (theirs.length) handover = 'Its daemon runs now.'
+    return print({ ...installed, handover, ...(theirs.length ? { replaced: theirs[0]!.install } : {}) }, () => {
+      console.log(`Installed the ${installed.kind} service ${installed.file}.${replaced} ${handover}`)
       if (installed.lingering === true) console.log('Lingering is on: it starts at boot and keeps running after you log out.')
       for (const note of installed.notes) console.log(note)
     })
@@ -1362,7 +1435,7 @@ async function main() {
     machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
     user: { type: 'boolean' }, archived: { type: 'boolean' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
     all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
-    start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
+    start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
     wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
     'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
   } as const
@@ -1407,7 +1480,7 @@ async function main() {
     case 'secrets': return secretsCommand(rest[0], rest.slice(1), values.machine)
     case 'providers': return providersCommand(rest[0], rest.slice(1), values.machine, values)
     case 'models': return modelsCommand(rest[0], rest.slice(1), values.machine)
-    case 'daemon': return daemonCommand(rest[0], Boolean(values.now))
+    case 'daemon': return daemonCommand(rest[0], Boolean(values.now), Boolean(values.replace))
     case 'connect': return values.update ? updateHere(Boolean(values.now)) : bridge(Boolean(values.start))
     case 'actions': return actionsCommand(rest[0], values)
     case 'web': return webCommand(rest[0], rest.slice(1), values)

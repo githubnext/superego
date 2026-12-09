@@ -13,7 +13,7 @@ export const CLI = fileURLToPath(new URL('../../../app/bin/superego.ts', import.
 /** The test file's data folder (`useHome`'s). */
 export let home: string
 // SUPEREGO_APP: no app here, so daemons run from this checkout's source, never from whatever app/out last built.
-const env = () => ({ ...process.env, SUPEREGO_HOME: home, SUPEREGO_APP: home, SUPEREGO_HEADLESS: '1', SUPEREGO_MODEL: 'faux', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', SUPEREGO_THREAD: '' })
+export const env = () => ({ ...process.env, SUPEREGO_HOME: home, SUPEREGO_APP: home, SUPEREGO_HEADLESS: '1', SUPEREGO_MODEL: 'faux', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', SUPEREGO_THREAD: '' })
 
 /** Run `superego` with `args`; resolves with stdout, rejects with stderr (and the error's `stdout`, what it printed). */
 export function superego(args: string[], input?: string, cwd?: string, extraEnv: Record<string, string> = {}): Promise<string> {

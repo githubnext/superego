@@ -115,7 +115,7 @@ export function classifySsh(stderr: string, code?: number | null): SshFailure | 
 }
 
 const NOT_FOUND = /(sh|bash|zsh): (\d+: )?\S*: (command )?not found|command not found/i
-const notInstalled: SshFailure = { kind: 'not_installed', message: 'Superego is not installed there, or is not on the PATH of a non-login shell. Install it there with scripts/install-machine.sh' }
+const notInstalled: SshFailure = { kind: 'not_installed', message: "Superego is not installed there, or is not on the PATH of a non-login shell. On a Mac, install the app there, and its command line from its Settings → Command line. On Linux, run scripts/install-machine.sh --release there." }
 
 /** A word for a POSIX shell. */
 export const shellQuote = (word: string) => `'${word.replace(/'/g, `'\\''`)}'`

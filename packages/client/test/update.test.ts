@@ -92,6 +92,25 @@ describe('updating a machine', () => {
     expect(out).toContain('fetched api repos/githubnext/superego/contents/scripts/install-machine.sh\nnow=1 args=--release')
   })
 
+  it("updates the app by the install script from GitHub, its command line written by its Settings", () => {
+    mkdirSync(join(home, '.local/bin'), { recursive: true })
+    writeFileSync(join(home, '.local/bin/superego'), "#!/bin/sh\n# Superego's command line, installed from its Settings: the copy inside the app, so it updates with it.\nELECTRON_RUN_AS_NODE=1 exec '/Applications/Superego.app/Contents/MacOS/Superego' '/Applications/Superego.app/Contents/Resources/app.asar/out/main/cli.js' \"$@\"\n")
+    writeFileSync(join(home, '.local/bin/gh'), '#!/bin/bash\necho "echo fetched $1 $4; echo args=\\$*"\n')
+    chmodSync(join(home, '.local/bin/gh'), 0o755)
+    const { ok, out } = run(updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }))
+    expect(ok).toBe(true)
+    expect(out).toContain('fetched api repos/githubnext/superego/contents/scripts/install-machine.sh\nargs=--release')
+  })
+
+  it('updates a checkout installed --checkout so again', () => {
+    const checkout = cloned()
+    writeFileSync(join(home, '.local/bin/superego'), `#!/bin/sh\n# Written by ${checkout}/scripts/install-machine.sh --checkout\nexec node "${checkout}/app/bin/superego.ts" "$@"\n`)
+    const { ok, out } = run(updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }))
+    expect(ok).toBe(true)
+    expect(out).toContain(`Updating ${checkout}`)
+    expect(out).toMatch(/installed \w+ now= args=--checkout\n/)
+  }, SCRIPTED)
+
   it('refuses a checkout with changes, a pull that fails, and a wrapper it did not write', () => {
     const checkout = cloned()
     writeFileSync(join(checkout, 'scripts/install-machine.sh'), '#!/bin/bash\necho changed\n')
