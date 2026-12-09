@@ -470,6 +470,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     ...Object.keys(unreachable),
     ...local.map((c) => `${c.id}:${c.activeAt}:${c.status.state}`), ...seen.map(({ on, info }) => `${on.id}/${info.id}:${info.activeAt}:${info.status.state}`),
     ...machines.map((m) => `${m.id}:${m.state}`), ...reports.map((r) => `${r.id}:${r.at}`), landedAt,
+    // The lead's own steps: its lane_land moves main past a lane that did nothing since (rebased, its branch said merged).
+    thread.activeAt,
     // A lane there reported (its proof read as it was): `lead.lanes` has its proof from then.
     ...Object.entries(mine?.reported ?? {}).map(([key, at]) => `${key}:${at}`),
   ].join(',')

@@ -350,7 +350,12 @@ it("lands a lane here by fast-forwarding main onto its branch, or rebasing it on
   commit(moreTree.path, 'more.md', 'lane@t')
   const moreTip = commit(moreTree.path, 'more2.md', 'lane@t')
   const moved = commit(root, 'moved.md')
+  // On the board, ready to land; landed by the lead, landed there too, though the lane itself did nothing since.
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => pane.find(`[data-key="lane:${more.id}"]`)
+  await t.window!.until(() => row()?.textContent?.includes('ready to land') ?? false, 'More ready to land on the board')
   await t.daemon!.send(lead.id, `Land [More](thread:${more.id})`)
+  await t.window!.until(() => Boolean(row()?.querySelector('.lead-board__mark--landed')), 'More landed on the board')
   const landed = git(root, 'rev-parse', 'HEAD').trim()
   expect(await answered()).toBe(`Landed [More](thread:${more.id}): rebased 2 commits of ${moreTree.branch} onto main ${moved.slice(0, 8)} → ${landed.slice(0, 8)}. lane_archive it when you're done with it.`)
   expect(git(root, 'log', '--format=%s %ae', `${moved}..main`).trim().split('\n')).toEqual(['more2.md lane@t', 'more.md lane@t'])
