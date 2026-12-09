@@ -235,10 +235,7 @@ function inputsKey(kind: string): string {
     const file = join(checkout, path)
     files.set(path, existsSync(file) && statSync(file).isFile() ? createHash('sha256').update(readFileSync(file)).digest('hex') : 'gone')
   }
-  const hash = createHash('sha256')
-  const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
-  hash.update(JSON.stringify([kind, label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
-    existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']))
+  const hash = createHash('sha256').update(JSON.stringify([kind, ...around()]))
   for (const path of [...files.keys()].sort()) hash.update(`${path}\0${files.get(path)}\0`)
   return hash.digest('hex')
 }
@@ -255,10 +252,7 @@ function changesKey(kind: string): string | undefined {
   const diff = git('diff', '--binary', '--full-index', '--no-renames', base.stdout.trim(), '--', ...specs)
   const added = git('ls-files', '--others', '--exclude-standard', '-z', '--', ...specs).split('\0').filter(Boolean).sort()
   if (!diff && !added.length) return undefined
-  const hash = createHash('sha256')
-  const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
-  hash.update(JSON.stringify(['changes', kind, label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
-    existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']))
+  const hash = createHash('sha256').update(JSON.stringify(['changes', kind, ...around()]))
   hash.update(diff)
   for (const path of added) {
     const file = join(checkout, path)
@@ -266,6 +260,13 @@ function changesKey(kind: string): string | undefined {
     if (existsSync(file) && statSync(file).isFile()) hash.update(readFileSync(file))
   }
   return hash.digest('hex')
+}
+
+/** What a pass is of besides its files: the command, where it runs, Node, and what's installed. */
+function around() {
+  const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
+  return [label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
+    existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']
 }
 
 type Pass = { command: string; commit: string; at: number; cwd: string }

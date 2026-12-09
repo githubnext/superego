@@ -113,10 +113,12 @@ const onBoard = ({ command, ...call }: ThreadActivity): LaneActivity => {
   const intent = command ? intentOf(command) : undefined
   return intent ? { ...call, intent } : call
 }
-const doing = (activity: LaneActivity | undefined) => activity ? `, in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}` : ''
+/** The tool call a lane is in, in words: its tool, and what it's at. */
+const callWords = (activity: LaneActivity) => `${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}`
+const doing = (activity: LaneActivity | undefined) => activity ? `, in ${callWords(activity)}` : ''
 /** A stall, as the lead is told it: one tool call running all along, or no progress at all. */
 const stalledWords = (name: string, ms: number, activity: LaneActivity | undefined) => activity
-  ? `${name} has been in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''} for ${minutes(ms)}, with no other progress.`
+  ? `${name} has been in ${callWords(activity)} for ${minutes(ms)}, with no other progress.`
   : `${name} has made no progress for ${minutes(ms)}.`
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** Names in words: "a, b and c". */

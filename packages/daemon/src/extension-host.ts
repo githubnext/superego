@@ -342,10 +342,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const found = meta.agent ? kinds.get(meta.agent) : undefined
     if (!meta.agent || !found || without.has(found.owner) || !offered().some((e) => e.name === found.owner)) return {}
     const agent = { kind: meta.agent, title: found.title }
+    const thinking = thinkingOf(meta)
     let said: AgentKindDescription | undefined
     try {
       said = found.describe?.({
-        id, ...(meta.model ? { model: meta.model } : {}), ...(thinkingOf(meta) ? { thinking: thinkingOf(meta) } : {}),
+        id, ...(meta.model ? { model: meta.model } : {}), ...(thinking ? { thinking } : {}),
         ...(later.profiles().loaded(meta) ? { profile: later.profiles().loaded(meta)!.spec as Record<string, unknown> } : {}),
         ...(stateOf(meta, found.owner) !== undefined ? { state: stateOf(meta, found.owner) as Json } : {}),
       })

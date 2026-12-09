@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { checkLabel, editOf, editsFiles, failedFiles, isProse, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
+import { checkLabel, editOf, failedFiles, isProse, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
 import { toKnow } from '../board.tsx'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { git, leadTest } from './harness.ts'
@@ -23,6 +23,8 @@ const ran = (name: string, args: Record<string, unknown>, { error = false, outpu
   ]
 }
 const bash = (command: string, options?: { error?: boolean; output?: string }) => ran('bash', { command }, options)
+/** Whether a shell command changes files or the branch, cleanly or not. */
+const editsFiles = (command: string) => editOf(command) !== undefined
 /** Entries in the order given, stamped so: a helper's arguments are made before what it puts ahead of them. */
 const inOrder = (...lists: EntryLike[][]) =>
   lists.flat().map((entry, i) => ({ ...entry, model: entry.model!.map((m) => ({ ...(m as object), timestamp: i + 1 })) }))
@@ -90,10 +92,11 @@ it('falls short for a lane that edited files and ran no checks, and for one whos
 })
 
 it("reads a check piped into another command off its output, unless pipefail keeps its exit status", () => {
-  expect(pipedBlind('pnpm test 2>&1 | tail -20')).toBe(true)
-  expect(pipedBlind('set -o pipefail; pnpm test | tail')).toBe(false)
-  expect(pipedBlind('pnpm test || echo failed')).toBe(false)
-  expect(pipedBlind('pnpm test --reporter "a|b"')).toBe(false)
+  const blindly = (command: string) => proofOf([...bash(command, { output: 'done' })]).checks[0]!.unknown === true
+  expect(blindly('pnpm test 2>&1 | tail -20')).toBe(true)
+  expect(blindly('set -o pipefail; pnpm test | tail')).toBe(false)
+  expect(blindly('pnpm test || echo failed')).toBe(false)
+  expect(blindly('pnpm test --reporter "a|b"')).toBe(false)
   const one = (output: string, command = 'pnpm test 2>&1 | tail -5') => proofOf([...ran('edit', { path: 'a.ts' }), ...bash(command, { output })]).checks[0]!
   expect(one(' Test Files  1 failed | 3 passed (4)\n      Tests  1 failed | 30 passed (31)')).toMatchObject({ ok: false, last: 'Tests  1 failed | 30 passed (31)' })
   expect(one('src/a.ts(1,2): error TS2322: nope')).toMatchObject({ ok: false })

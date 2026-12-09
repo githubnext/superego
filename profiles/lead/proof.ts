@@ -66,13 +66,13 @@ export const isProse = (path: string): boolean =>
  */
 const NAMED: { name: string; said: RegExp; ran: RegExp }[] = [
   // Each where the report claims it, not where it says it wasn't needed or didn't run (`negated`).
-  { name: 'typecheck', said: /\btype ?check(s|ed|ing)?\b|\btsc\b/i, ran: /\btypecheck\b|\btsc\b/ },
-  { name: 'smoke', said: /\bsmoke\b/i, ran: /\bsmoke\b/ },
-  { name: 'look.sh', said: /\blook\.sh\b/i, ran: /\blook\.sh\b/ },
-  { name: 'lint', said: /\blint(s|ed|ing)?\b/i, ran: /\blint\b|\beslint\b|\bbiome\b/ },
+  { name: 'typecheck', said: /\btype ?check(s|ed|ing)?\b|\btsc\b/gi, ran: /\btypecheck\b|\btsc\b/ },
+  { name: 'smoke', said: /\bsmoke\b/gi, ran: /\bsmoke\b/ },
+  { name: 'look.sh', said: /\blook\.sh\b/gi, ran: /\blook\.sh\b/ },
+  { name: 'lint', said: /\blint(s|ed|ing)?\b/gi, ran: /\blint\b|\beslint\b|\bbiome\b/ },
   {
     name: 'tests',
-    said: /\b(tests?|vitest|specs?)\b[^.\n]{0,24}\b(pass(es|ed|ing)?|green|succeed(s|ed)?)\b|\b(ran|run|running)\b[^.\n]{0,12}\btests\b/i,
+    said: /\b(tests?|vitest|specs?)\b[^.\n]{0,24}\b(pass(es|ed|ing)?|green|succeed(s|ed)?)\b|\b(ran|run|running)\b[^.\n]{0,12}\btests\b/gi,
     ran: /\btest(s|:\S+)?\b|\bvitest\b|\bjest\b|\bpytest\b|\bspecs?\b/,
   },
 ]
@@ -94,29 +94,21 @@ const NOT_STARTED = any(
 )
 /**
  * And from a test runner, a type checker or a linter, which say so when they ran (`STARTED`): a usage error, nothing to
- * run, what it needs not there. Not from smoke or a look, whose own output may say as much of the app they run.
+ * run, what it needs not there (packages not installed). Not from smoke or a look, whose own output may say as much of
+ * the app they run.
  */
 const RUNNER_NOT_STARTED = any(
   /^\s*usage:/, /\bcommand not found\b/, /: not found$/, /\bunknown (option|argument|command)\b/,
   /\bunrecognized (option|arguments?)\b/, /\bNo test files found\b|\bNo tests found\b|\bno tests ran\b|\bcannot load such file\b/,
+  /\bERR_MODULE_NOT_FOUND\b|\bCannot find (package|module) '[^']+' imported from\b/,
 )
-/** Packages not installed. */
-const NOT_INSTALLED = /\bERR_MODULE_NOT_FOUND\b|\bCannot find (package|module) '[^']+' imported from\b/
 /** The lane's tool stopped it (too long, or interrupted), no verdict either way. */
 const STOPPED = /\bCommand timed out after \d+|\bTool \w+ was interrupted\b/
 
-/** A command line that pipes one command into another (`a | b`, not `a || b`), and doesn't set `pipefail`. */
-export function pipedBlind(command: string): boolean {
-  if (KEEPS_STATUS.test(command)) return false
-  return PIPE.test(unquoted(command))
-}
+/** What keeps a piped check's exit status: `pipefail`, or reading it off `PIPESTATUS`. */
 const KEEPS_STATUS = /\bpipefail\b|\bPIPESTATUS\b/
+/** A pipe from one command into another (`a | b`, not `a || b`). */
 const PIPE = /(^|[^|])\|(?![|&])/
-
-/** A command line with what its quotes hold blanked and its heredocs' bodies taken out: what's left is the shell's own. */
-function unquoted(command: string) {
-  return shellLines(command).map(({ blanked }) => blanked).join('\n')
-}
 
 /**
  * A command line's own lines, as the shell reads them: a quote or a `\` at a line's end carries it on to the next, and
@@ -166,7 +158,6 @@ const GIT_EDITS = new Set(['rebase', 'merge', 'cherry-pick', 'am', 'apply', 'pul
 /** What only catches the branch up with another: an edit only when it stops on a conflict over code (`Edit`). */
 const CATCH_UP = new Set(['rebase', 'merge', 'pull'])
 const GIT_VALUED = ['-C', '-c', '--git-dir', '--work-tree', '--namespace']
-const WRAPPED = /^(env|timeout|gtimeout|nice|nohup|time|command|exec|sudo)$/
 
 /** What a command's words name as files: those with an extension, not options, nor a sed expression. */
 const filesIn = (args: string[]) => args.filter((a) => !a.startsWith('-') && /\.[A-Za-z0-9]+$/.test(a) && !/^[sy]([^\w\s]).*\1/.test(a))
@@ -190,9 +181,7 @@ export function editOf(command: string): 'edit' | 'resume' | 'catch-up' | undefi
     for (const [, target] of blanked.slice(start, end).matchAll(/(?<![&<>=])>{1,2}\|?\s*([^\s;&|()<>]+)/g)) if (written(target!, temp)) return 'edit'
     for (const words of commandsOf(line.slice(start, end))) {
       if (words[0] === 'cd') { temp = TEMPORARY.test(words[1] ?? '') || (temp && !/^[/~$]/.test(words[1] ?? '/')); continue }
-      let at = 0
-      while (at < words.length && (/^[A-Za-z_]\w*=/.test(words[at]!) || WRAPPED.test(words[at]!) || /^-/.test(words[at]!) || /^\d+[smh]?$/.test(words[at]!))) at++
-      const [name, ...args] = words.slice(at)
+      const [name, ...args] = unwrapped(words)
       if (!name) continue
       const tool = name.slice(name.lastIndexOf('/') + 1)
       if (tool === 'git') {
@@ -224,9 +213,6 @@ export function editOf(command: string): 'edit' | 'resume' | 'catch-up' | undefi
   return found
 }
 
-/** Whether a shell command changes files or the branch, cleanly or not (`editOf`). */
-export const editsFiles = (command: string): boolean => editOf(command) !== undefined
-
 /** What git says when a rebase, merge or cherry-pick stopped on a conflict, for the lane to resolve. */
 const CONFLICTED = /^CONFLICT \(|^error: could not apply\b|^Could not apply\b|\bResolve all conflicts manually\b|^Automatic merge failed\b/m
 
@@ -242,7 +228,7 @@ const TEMPORARY = /^(\/tmp|\/private\/tmp|\/var\/folders|\$\{?TMPDIR\}?)(\/|$)/
  * Whether writing to `target` changes the lane's work: not the null device, a descriptor, a temporary file (or one by a
  * relative path in a temporary folder: `temp`) or prose.
  */
-const written = (target: string, temp = false) =>
+const written = (target: string, temp: boolean) =>
   !/^(\/dev\/|&)/.test(target) && !TEMPORARY.test(target) && !(temp && !/^[/~$]/.test(target)) && !isProse(target)
 
 
@@ -341,7 +327,7 @@ const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0
  * What kind of check it is, for a later one to stand in for an earlier one of its kind: smoke, look (look.sh,
  * showcase), typecheck, lint, else tests.
  */
-export function kindOf(label: string): string {
+function kindOf(label: string): string {
   if (/\bsmoke\b/.test(label)) return 'smoke'
   if (/\blook(\.sh)?\b|\bshowcase\b/.test(label)) return 'look'
   if (/\btype ?check\b|\btsc\b|\btsgo\b|\bvue-tsc\b|\bsvelte-check\b|\bmypy\b|\bpyright\b/.test(label)) return 'typecheck'
@@ -451,14 +437,14 @@ function notRun(output: string, parts: Part[]) {
   if (STOPPED.test(output)) return true
   if (STARTED.test(output)) return false
   if (NOT_STARTED.test(output)) return true
-  return parts.every((p) => p.kind !== 'smoke' && p.kind !== 'look') && (RUNNER_NOT_STARTED.test(output) || NOT_INSTALLED.test(output))
+  return parts.every((p) => p.kind !== 'smoke' && p.kind !== 'look') && RUNNER_NOT_STARTED.test(output)
 }
 
 /**
  * The checks a check that runs others says it ran, each by its line (`<name>: pass <command>`, `<name>: FAIL <command>
  * (exit N)`), as it last said so: `ok`, and `line`, what it said. None where it runs no others, or doesn't say.
  */
-export function stepsOf(output: string): { command: string; ok: boolean; line: string }[] {
+function stepsOf(output: string): { command: string; ok: boolean; line: string }[] {
   const steps = new Map<string, { command: string; ok: boolean; line: string }>()
   for (const match of output.matchAll(STEP)) {
     const label = checkLabel(match[3]!)
@@ -481,9 +467,8 @@ function negated(text: string, at: number, length: number) {
   return NEGATION.test(before) || NEGATION.test(after)
 }
 const NEGATION = /\b(no|not|never|without|nor|skip(s|ped|ping)?|unneeded|unnecessary|needless)\b|n't\b/i
-/** Whether a report claims a check, by its `said`: a mention that isn't `negated`. */
-const claims = (answer: string, said: RegExp) =>
-  [...answer.matchAll(new RegExp(said.source, `${said.flags.replace('g', '')}g`))].some((m) => !negated(answer, m.index, m[0].length))
+/** Whether a report claims a check, by its `said` (global): a mention that isn't `negated`. */
+const claims = (answer: string, said: RegExp) => [...answer.matchAll(said)].some((m) => !negated(answer, m.index, m[0].length))
 
 /** The exit status an `echo $?` after a check printed (`exit=0`, `EXIT 1`), where it printed one. */
 function echoedStatus(output: string) {
@@ -521,7 +506,7 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
         if (!message.isError && !(typeof path === 'string' && isProse(path))) edited = at
         continue
       }
-      if (/^show_images$/.test(call.name)) {
+      if (call.name === 'show_images') {
         for (const image of Array.isArray(call.args.images) ? call.args.images as { path?: unknown }[] : []) {
           if (typeof image?.path === 'string' && !shots.includes(image.path)) shots.push(image.path)
         }

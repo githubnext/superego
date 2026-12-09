@@ -11,7 +11,7 @@ import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { num, obj, opt, str } from '@superego/protocol'
 
 /** How long a command given no timeout runs before it's stopped, in seconds. */
-export const DEFAULT_TIMEOUT = 15 * 60
+const DEFAULT_TIMEOUT = 15 * 60
 
 /** What pi-durable's `bash` throws when a command ran out its timeout. */
 const TIMED_OUT = /^Command timed out/
@@ -19,12 +19,12 @@ const TIMED_OUT = /^Command timed out/
 const minutes = (seconds: number) => seconds % 60 === 0 ? `${seconds / 60} minute${seconds === 60 ? '' : 's'}` : `${seconds} second${seconds === 1 ? '' : 's'}`
 
 /** What the agent is told of a command stopped at its timeout. */
-export function timedOut(timeout: number, given: boolean) {
+function timedOut(timeout: number, given: boolean) {
   return `Command timed out after ${minutes(timeout)}${given ? '' : ' (the default, as no timeout was given)'} and was stopped, with everything it started. If it's expected to take this long, run it again with a longer timeout; if it's a server or watcher, start it with process_start instead.`
 }
 
 /** What the agent is told of a command that looks like a server or a watcher (`serverLike`'s word). */
-export function serverNote(what: string) {
+function serverNote(what: string) {
   return `\`${what}\` looks like a server or watcher, which runs until stopped: start it with process_start instead (load the processes extension if you don't have it), and read its output there.`
 }
 
