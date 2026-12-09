@@ -820,10 +820,12 @@ export function Board(props: BoardProps) {
         const r = resizing?.key === i.key ? { ...i.rect, w: resizing.w, h: frameHeight(i.frame.viewport, resizing.w) } : i.rect
         sizes.set(i.frame.id, !laidOut ? 1 : nearView(r, view, size) ? drawnPx(r, i.frame.viewport, view.z, dpr) : 0)
       }
-      // Shown small beside the board too (the prompt's inputs, the note's round): at least the smallest.
+      // Shown small beside the board too (the prompt's inputs, the note's round) and on prompts near the view (their
+      // references, wherever those are): at least the smallest.
       const small = [...selected].flatMap((k) => k.startsWith('f:') ? [k.slice(2)] : [])
       const read = reading ? a.items.find((i) => i.kind === 'card' && i.id === reading)?.round.frames.map((f) => f.id) ?? [] : []
-      for (const id of [...small, ...read]) if (sizes.has(id)) sizes.set(id, Math.max(sizes.get(id)!, 1))
+      const refs = a.items.flatMap((i) => i.kind === 'prompt' && (!laidOut || nearView(i.rect, view, size)) ? i.prompt.inputs : [])
+      for (const id of [...small, ...read, ...refs]) if (sizes.has(id)) sizes.set(id, Math.max(sizes.get(id)!, 1))
       if (focus && sizes.has(focus)) sizes.set(focus, WHOLE)
       onSizes(sizes)
     }
