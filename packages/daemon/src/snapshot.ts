@@ -8,11 +8,15 @@
 // daemon per data dir), see `sweepSnapshots`.
 //
 // A packaged app's build is in its app.asar, which nothing rewrites: it runs where it is.
+//
+// The launcher claims the data dir before it copies anything there (see claim.ts): a daemon that loses leaves before
+// it writes a snapshot, which the winner's sweep would remove from under it, or loads any of the app's modules.
 import { constants, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { AppConfig } from '@superego/protocol'
 import { readBuild } from './build.ts'
+import { claimOrLeave, keepClaim } from './claim.ts'
 import { defaultDataDir } from './paths.ts'
 
 /** Where a data dir's daemon keeps the snapshots of its build. */
@@ -24,7 +28,10 @@ export const snapshotsDir = (dataDir: string) => join(dataDir, 'builds')
  */
 export async function launchDaemon(app: AppConfig, launcher: string, entry: string) {
   const main = dirname(fileURLToPath(launcher))
-  const from = /\.asar([/\\]|$)/.test(main) ? main : snapshotBuild(dirname(main), snapshotsDir(defaultDataDir(app)), main)
+  const dataDir = defaultDataDir(app)
+  // The daemon's serveDaemon takes it from here (its copy of claim.ts is the snapshot's, not this one).
+  keepClaim(dataDir, await claimOrLeave(app, dataDir, readBuild(main)))
+  const from = /\.asar([/\\]|$)/.test(main) ? main : snapshotBuild(dirname(main), snapshotsDir(dataDir), main)
   await import(pathToFileURL(join(from, entry)).href)
 }
 

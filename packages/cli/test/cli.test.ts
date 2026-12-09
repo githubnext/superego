@@ -3,7 +3,7 @@
 // cli-profiles.test.ts, other machines cli-machines.test.ts.
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -200,6 +200,14 @@ describe('superego', () => {
   it('stops the daemon', async () => {
     expect(await superegoJson(['daemon', 'stop'])).toMatchObject({ stopped: true })
     expect(await superegoJson(['daemon', 'status'])).toMatchObject({ running: false })
+  })
+
+  it('names a daemon that holds the data folder without listening', async () => {
+    // As one stuck starting or stopping says of itself (see the daemon's claim.ts): this test's process, here.
+    writeFileSync(join(home, 'daemon.owner'), JSON.stringify({ pid: process.pid, build: 'b1' }))
+    onTestFinished(() => rmSync(join(home, 'daemon.owner'), { force: true }))
+    expect(await superegoJson(['daemon', 'status'])).toMatchObject({ running: false, holder: { pid: process.pid, build: 'b1' } })
+    expect(await superego(['daemon', 'status'])).toContain(`Not running: daemon ${process.pid} (build b1) holds ${home} but isn't listening.`)
   })
 
   it('stops a daemon still on its way, once it listens, rather than leave it to start after', async () => {

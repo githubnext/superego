@@ -26,7 +26,7 @@ import {
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import {
-  appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, readBuild, serviceHealth, socketPath, startDaemon,
+  appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, dataDirOwner, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth, socketPath, startDaemon,
   startService, uninstallService, type ForeignPart, type ServiceHealth,
 } from '@superego/daemon/client'
 import {
@@ -170,7 +170,7 @@ type How = {
  * accepts and never answers) is closed, its ssh with it, and fails as a `timeout`.
  */
 async function connect(machine: Machine, as: { client: string; label: string } = { client: `${app.id}-cli`, label: hostname() }, { start = true, deadline = ANSWER }: How = {}): Promise<{ transport: Transport; hello: Hello }> {
-  const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined)
+  const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined, dataDir)
   try {
     const from = agentThread()
     const hello = await within(transport.peer.call<Hello>('hello', { ...as, version: PROTOCOL_VERSION, ...(from ? { from } : {}) }), deadline, () => timedOut(machine, deadline))
@@ -649,7 +649,12 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
     const installed = readBuild(installedDaemon().dir)
     if (!running) {
       const owners = ownership()
-      return print({ running: false, installed, ...owners }, () => { console.log('Not running.'); sayOwnership(owners) })
+      // A daemon holding the data folder without listening: starting, or stuck stopping.
+      const holder = dataDirOwner(dataDir)
+      return print({ running: false, installed, ...(holder ? { holder } : {}), ...owners }, () => {
+        console.log(holder ? `Not running: ${ownerName(holder)} holds ${homePath(dataDir)} but isn't listening.` : 'Not running.')
+        sayOwnership(owners)
+      })
     }
     const hello = await on(local, async (_call, hello) => hello)
     const owners = ownership(hello)
@@ -754,7 +759,7 @@ async function gone(pid: number) {
 
 /** Splice stdio to this computer's daemon without parsing anything: the transport stays dumb, ssh does auth. */
 async function bridge(start: boolean) {
-  if (start && !(await isListening(socket))) await openLocal(socket, startLocal).then((t) => t.close())
+  if (start && !(await isListening(socket))) await openLocal(socket, startLocal, dataDir).then((t) => t.close())
   const conn = createConnection(socket)
   conn.on('error', (error) => { console.error(`${app.id} connect: ${error.message}`); process.exit(1) })
   process.stdin.pipe(conn)

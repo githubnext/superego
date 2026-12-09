@@ -2,7 +2,7 @@
 // (`<id> connect --start` by default) splices stdio to that machine's daemon, or any command doing the same (`via`).
 // ssh does all authentication; transports parse nothing but lines.
 import { spawn, spawnSync } from 'node:child_process'
-import { connectSocket, isListening } from '@superego/daemon/client'
+import { connectSocket, dataDirOwner, homePath, isListening, ownerName } from '@superego/daemon/client'
 import { lineSplitter, RpcError, RpcPeer } from '@superego/protocol'
 import type { Transport } from './link.ts'
 import { remoteCommand, type AppConfig } from '@superego/protocol'
@@ -16,14 +16,19 @@ const windows = process.platform === 'win32'
 /**
  * The daemon on this computer, at `socket`. `start` launches one when nothing answers (how depends on the client: the
  * app runs Electron as Node, the CLI runs Node, so it is the caller's), and says whether it's still on its way: it's
- * waited for until it listens or isn't coming.
+ * waited for until it listens or isn't coming. With its data folder, `dataDir`, one that holds the folder and doesn't
+ * listen (stuck starting, or stopping) is named in the failure.
  */
-export async function openLocal(socket: string, start?: () => () => boolean): Promise<Transport> {
+export async function openLocal(socket: string, start?: () => () => boolean, dataDir?: string): Promise<Transport> {
   if (start && !(await isListening(socket))) {
     const coming = start()
     while (!(await isListening(socket)) && coming()) await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  const { peer, socket: conn } = await connectSocket(socket)
+  const { peer, socket: conn } = await connectSocket(socket).catch((error: unknown) => {
+    const owner = dataDir && dataDirOwner(dataDir)
+    if (!owner) throw error
+    throw new Error(`${ownerName(owner)} holds ${homePath(dataDir)} but isn't listening on ${socket}`, { cause: error })
+  })
   return { peer, closed: new Promise((resolve) => conn.once('close', () => resolve())), close: () => conn.destroy() }
 }
 

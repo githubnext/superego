@@ -117,7 +117,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
   function restartLocal() {
     local?.stop()
     const link: Link = new Link({
-      id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal),
+      id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal, dataDir),
       ...(servePages ? { features: ['pages', 'page-capture'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })

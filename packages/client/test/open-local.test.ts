@@ -41,3 +41,11 @@ it("gives up on a daemon that exits as it starts, and doesn't take it for one on
   await expect(openLocal(join(dir, 's.sock'), () => spawnDaemon(dir, command, process.env))).rejects.toThrow(/ENOENT/)
   expect(daemonStarting(dir)).toBe(false)
 })
+
+it('names the daemon that holds the data folder without listening, when it gives up', async () => {
+  await writeFile(join(dir, 'daemon.owner'), JSON.stringify({ pid: process.pid, build: 'b1' }))
+  await expect(openLocal(join(dir, 's.sock'), undefined, dir)).rejects.toThrow(`daemon ${process.pid} (build b1) holds ${dir} but isn't listening on ${join(dir, 's.sock')}`)
+  // Unknown, or gone: the failure as it was.
+  await writeFile(join(dir, 'daemon.owner'), JSON.stringify({ pid: 999999, build: 'b1' }))
+  await expect(openLocal(join(dir, 's.sock'), undefined, dir)).rejects.toThrow(/ENOENT/)
+})

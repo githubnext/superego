@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { appImageCommand, leaveAppImage } from './appimage.ts'
@@ -9,7 +9,7 @@ import { RESTART_EXIT, restartVia, saveRestartEnv, takeRestartEnv, takeService }
 import { isListening, listen } from './server.ts'
 import { sweepSnapshots } from './snapshot.ts'
 import { appEnv, defaultDataDir, namedPid, pidPath, socketPath } from './paths.ts'
-import { claimDataDir } from './claim.ts'
+import { claimOrLeave, leaveUnstarted } from './claim.ts'
 import { readLoginEnv } from './login-env.ts'
 import { LOCAL_SERVERS } from './agent-settings.ts'
 import type { AppConfig, MachineInfo } from '@superego/protocol'
@@ -17,7 +17,7 @@ import type { DaemonExtension } from './extension.ts'
 import type { MachineReach } from './relay.ts'
 
 /** Run a daemon on `socket` until SIGINT/SIGTERM. Used by `superego daemon` and by the Electron app's daemon process. */
-export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket = socketPath(app, dataDir), defaultCwd, extensions = [], webRoot, appProfiles, reach }: {
+export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket = socketPath(app, dataDir), defaultCwd, extensions = [], webRoot, appProfiles, reach, closeWithin = 30_000 }: {
   app: AppConfig; dataDir?: string; socket?: string; defaultCwd?: string; extensions?: DaemonExtension[]
   /** The window's build, for Web access. */
   webRoot?: string
@@ -25,10 +25,18 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   appProfiles?: string
   /** The other machines this daemon reaches, from that same list (see relay.ts). */
   reach?: (dataDir: string, self: MachineInfo) => MachineReach
+  /** How long closing may take (a stop, a restart) before the daemon leaves without it finishing: 30s. */
+  closeWithin?: number
 }) {
   // A promise something forgot to wait on, failing (a request a listener didn't answer, say): one mistake of the daemon's,
   // said in its log, not a reason to drop every thread and client it serves, as Node would by default.
   process.on('unhandledRejection', (reason) => console.error('Unhandled failure (the daemon carries on):', reason))
+  const build = readBuild(import.meta.dirname)
+  const pidFile = pidPath(dataDir)
+  // The data folder is this daemon's alone, or it leaves it be, before it reads or opens anything there (see claim.ts):
+  // claimed by the launcher already, for a built daemon (see snapshot.ts). Before the service is taken from the
+  // environment: one that loses exits cleanly under a service, so it isn't started again and again.
+  const claim = await claimOrLeave(app, dataDir, build)
   // Before anything it starts could inherit it.
   const service = takeService(app)
   // Started from an AppImage (appimage.ts): its environment isn't the agents', and its mount goes when this daemon does.
@@ -37,25 +45,10 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   const command = appImage
     ? [...appImageCommand(appImage, basename(process.argv[1]!)), ...process.argv.slice(2)]
     : [process.execPath, ...process.execArgv, ...process.argv.slice(1)]
-  const build = readBuild(import.meta.dirname)
-  const pidFile = pidPath(dataDir)
-  // The data folder is this daemon's alone, or it leaves it be: before it reads or opens anything there (see claim.ts).
-  // One that finds it claimed exits cleanly, so a service doesn't start it again and again.
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  const claimed = claimDataDir(dataDir, build)
-  if (!('claim' in claimed)) {
-    const { owner } = claimed
-    // A client that started this one waits for the daemon on its way; that's the owner now (see spawnDaemon).
-    if (owner && namedPid(dataDir) === process.pid) await writeFile(pidFile, String(owner.pid))
-    console.error(`${app.id} daemon ${process.pid} not started: ${owner ? `daemon ${owner.pid}${owner.build ? ` (build ${owner.build})` : ''}` : 'another daemon'} already runs on ${dataDir}`)
-    process.exit(0)
-  }
-  const { claim } = claimed
   // A daemon from before the claim (an older build) doesn't take it, but listens.
   if (await isListening(socket)) {
     claim.release()
-    console.error(`${app.id} daemon ${process.pid} not started: a daemon already listens on ${socket}`)
-    process.exit(0)
+    leaveUnstarted(app, dataDir, `a daemon already listens on ${socket}`)
   }
   // Named as the daemon on its way, for clients that would otherwise start another meanwhile (see daemonStarting).
   await writeFile(pidFile, String(process.pid))
@@ -75,19 +68,29 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // This data dir's daemon now: the snapshots of builds it doesn't run are no one's (see snapshot.ts). Housekeeping, so
   // one that can't be removed is said here and left for the next start.
   try { sweepSnapshots(dataDir, import.meta.dirname) } catch (error) { console.error(`Could not remove old snapshots of the build: ${error instanceof Error ? error.message : String(error)}`) }
-  const close = async () => {
-    server.close()
-    await daemon.close()
-  }
+  // Closed once, however many ask (a stop during a restart), and within `closeWithin`: one that fails closing, or never
+  // finishes (an extension's teardown, say), is said and left. The daemon leaves either way: one that kept the folder
+  // with nothing listening would have every daemon started after it leave too, naming it.
+  let closing: Promise<void> | undefined
+  const close = () => closing ??= new Promise<void>((resolve) => {
+    const late = setTimeout(() => {
+      console.error(`${app.id} daemon ${process.pid} didn't finish closing in ${closeWithin / 1000}s; leaving without it`)
+      resolve()
+    }, closeWithin)
+    Promise.resolve().then(() => { server.close(); return daemon.close() })
+      .catch((error: unknown) => console.error(`${app.id} daemon ${process.pid} failed closing; leaving anyway:`, error))
+      .finally(() => { clearTimeout(late); resolve() })
+  })
   // Done with the data folder: its pid file gone, unless it names another daemon by now, and the folder let go.
   const leave = () => {
-    if (namedPid(dataDir) === process.pid) rmSync(pidFile, { force: true })
+    try { if (namedPid(dataDir) === process.pid) rmSync(pidFile, { force: true }) } catch (error) { console.error('Could not remove the pid file:', error) }
     claim.release()
   }
   const stop = async () => {
-    await close()
-    leave()
-    process.exit(0)
+    try { await close() } finally {
+      leave()
+      process.exit(0)
+    }
   }
   // The successor is this same command with this same environment, so whatever the daemon was started with (API keys
   // from `box run`, say) outlives restarts, plus what the restart brought: `box run superego daemon restart` adds keys
@@ -98,20 +101,29 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // the mount this one runs from goes with it (`command`, above).
   // The successor takes the folder once this daemon lets it go, before starting it (or the service does): it comes to
   // a folder no one holds. Meanwhile the pid file names this daemon, then the successor, so clients wait.
+  // A step failing on the way (a full disk) is said, and the daemon still leaves: with no successor, the next client
+  // starts one.
   restart = async (env) => {
-    await writeFile(pidFile, String(process.pid))
-    await close()
-    const extra = { ...carried, ...env }
-    await saveRestartEnv(dataDir, extra)
-    if (service) { leave(); process.exit(RESTART_EXIT) }
-    claim.release()
-    const via = restartVia({ app }, service)
-    if (via === 'service') { if (namedPid(dataDir) === process.pid) rmSync(pidFile, { force: true }); process.exit(0) }
-    takeRestartEnv(dataDir)
-    const successor = spawn(command[0]!, command.slice(1), { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...env } })
-    successor.unref()
-    await writeFile(pidFile, String(successor.pid))
-    process.exit(0)
+    try {
+      await writeFile(pidFile, String(process.pid))
+      await close()
+      const extra = { ...carried, ...env }
+      await saveRestartEnv(dataDir, extra)
+      if (service) { leave(); process.exit(RESTART_EXIT) }
+      claim.release()
+      const via = restartVia({ app }, service)
+      if (via === 'service') { leave(); process.exit(0) }
+      takeRestartEnv(dataDir)
+      const successor = spawn(command[0]!, command.slice(1), { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...env } })
+      successor.unref()
+      await writeFile(pidFile, String(successor.pid))
+      process.exit(0)
+    } catch (error) {
+      console.error(`${app.id} daemon ${process.pid} failed restarting; leaving:`, error)
+      await close()
+      leave()
+      process.exit(service ? RESTART_EXIT : 1)
+    }
   }
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
