@@ -22,7 +22,9 @@ import {
   nextRound, noteOf, outbox, PANE, payloadBlock, pending, pictureName, promptOf, qualify, type Readiness, referencesProblem, SECTION,
   type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Scheme, type Shape,
 } from './shared.ts'
-import { googleProvider, openaiProvider, openrouterProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage } from './images.ts'
+import {
+  checkReplicateModel, googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
+} from './images.ts'
 import { createCatalog, type Offered } from './catalog.ts'
 import { createThumbnails } from './thumbnails.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
@@ -70,11 +72,11 @@ export function checkAdded(file: AddedFile): Checked {
  * `generate` stands in for every provider's requests (tests), each still asked with its own key; `providers` for the
  * providers themselves.
  */
-export type CanvasOptions = { generate?: Generator; providers?: (superego: DaemonApi) => ImageProvider[]; diversify?: Diversifier; retry?: RetryOptions }
+export type CanvasOptions = { generate?: Generator; providers?: (superego: DaemonApi) => ImageProvider[]; diversify?: Diversifier; retry?: RetryOptions; poll?: PollOptions }
 
 export function canvasExtension(options: CanvasOptions = {}) {
   const providersOf = (superego: DaemonApi): ImageProvider[] => {
-    const made = options.providers?.(superego) ?? [openaiProvider(superego, KEY_SETTING, options.retry), googleProvider(superego, options.retry), openrouterProvider(superego, options.retry)]
+    const made = options.providers?.(superego) ?? [openaiProvider(superego, KEY_SETTING, options.retry), googleProvider(superego, options.retry), openrouterProvider(superego, options.retry), replicateProvider(superego, options.retry, options.poll)]
     return options.generate ? made.map((p) => ({ ...p, generate: options.generate! })) : made
   }
   return defineDaemonExtension({
@@ -82,6 +84,8 @@ export function canvasExtension(options: CanvasOptions = {}) {
     // Bundled, it reads the keys without asking; declared all the same, so Settings says it does.
     // Codex's sign-in isn't a key: requests are made with it by the daemon (`providerSignIn`), bundled extensions' only.
     providerKeys: ['openai', 'google', 'openrouter'],
+    // Replicate runs no chat models: its token is Canvas's own provider's, kept with the others in Settings → Providers.
+    providers: [{ id: REPLICATE_KEY, name: 'Replicate', url: 'https://replicate.com/account/api-tokens', env: 'REPLICATE_API_TOKEN' }],
     setup: (superego) => setup(superego, providersOf(superego), options.diversify),
   })
 }
@@ -653,6 +657,17 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       providers: Object.fromEntries([...providers.keys()].map((id) => [id, readinessOf(now.found, id)])) as ImagesState['providers'],
     }
   }, { params: obj({ also: opt(arr(str(), { maxItems: 200 })) }) })
+
+  // For Settings: a Replicate model to set up by its `owner/name`, checked to be there; asked of it as its prompt alone,
+  // unless Canvas knows its inputs. Its id, to add to the list.
+  superego.method('canvas.replicateModel', async ({ model }: { model: string }) => {
+    const provider = providers.get('replicate')
+    const got = provider && await provider.auth()
+    if (!got || !('auth' in got) || !('key' in got.auth)) throw new RpcError('failed', got && 'why' in got ? got.why : 'Canvas on this machine makes no images with Replicate.')
+    const name = model.trim().replace(/^replicate\//, '').replace(/^https:\/\/replicate\.com\//, '')
+    await checkReplicateModel(name, got.auth.key, superego.signal).catch((error: Error) => { throw new RpcError('invalid_params', error.message) })
+    return { id: `replicate/${name}` }
+  }, { params: obj({ model: str({ minLength: 1 }) }) })
 
   // For Settings: each provider, with the models it offers where it's signed in (or why it isn't); the list and default.
   superego.method('canvas.imageCatalog', async (): Promise<ImageCatalog> => {

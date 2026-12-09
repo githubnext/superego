@@ -26,13 +26,14 @@ export const SECTION = 'canvas'
 /** The image models' settings as they are (`{ list, chosen }`), published so the pane asks `canvas.images` again as they change. */
 export const IMAGE_SETTINGS = 'canvas.imageSettings'
 
-/** Who makes a model's images: OpenAI (its Images API, or the ChatGPT plan), Google (the Gemini API's Nano Banana), or OpenRouter (its Images API). */
-export const IMAGE_PROVIDER_IDS = ['openai', 'google', 'openrouter'] as const
+/** Who makes a model's images: OpenAI (its Images API, or the ChatGPT plan), Google (the Gemini API's Nano Banana), OpenRouter (its Images API), or Replicate (predictions of any model there). */
+export const IMAGE_PROVIDER_IDS = ['openai', 'google', 'openrouter', 'replicate'] as const
 export type ImageProviderId = typeof IMAGE_PROVIDER_IDS[number]
 export const IMAGE_PROVIDERS: Record<ImageProviderId, { name: string }> = {
   openai: { name: 'OpenAI' },
   google: { name: 'Google' },
   openrouter: { name: 'OpenRouter' },
+  replicate: { name: 'Replicate' },
 }
 
 /**

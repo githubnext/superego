@@ -344,3 +344,154 @@ async function openrouterImage(request: GenerateRequest, key: string, signal: Ab
   }
   throw new Error(out.error?.message?.trim() || 'OpenRouter made no image.')
 }
+
+// ── Replicate ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const REPLICATE_API = 'https://api.replicate.com/v1'
+/** Replicate's key, in Settings → Providers: a provider of Canvas's own (Replicate runs no chat models). */
+export const REPLICATE_KEY = 'canvas.replicate'
+export const NO_REPLICATE = 'Replicate needs an API token: add it in Settings → Providers (from replicate.com/account/api-tokens), or set REPLICATE_API_TOKEN in your shell.'
+
+/**
+ * How a Replicate model is asked, its inputs being its own: where the prompt goes; the shape, as one of its aspect
+ * ratios (`aspect`) or as a width and height (`size`); the pictures it's made from, as one input (`images.many`: a list
+ * of them); how many images a prediction makes (`count`, its field); and inputs always sent (`fixed`: a PNG, say).
+ */
+export type ReplicateInputs = {
+  prompt: string
+  aspect?: { field: string; ratios: string[] }
+  size?: { width: string; height: string }
+  images?: { field: string; many: boolean; max: number; min?: number }
+  count?: { field: string; max: number }
+  fixed?: Record<string, string | number | boolean>
+}
+/** A model of Replicate's Canvas knows how to ask: `owner/name`, its name, its inputs. */
+export type ReplicateModel = { model: string; label: string; inputs: ReplicateInputs }
+
+const FLUX_RATIOS = ['1:1', '16:9', '3:2', '2:3', '4:5', '5:4', '9:16', '3:4', '4:3']
+const PNG_OUT = { output_format: 'png' }
+/** Popular image models on Replicate, with their inputs as their pages say them. */
+export const REPLICATE_MODELS: ReplicateModel[] = [
+  { model: 'black-forest-labs/flux-1.1-pro', label: 'FLUX 1.1 Pro', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: FLUX_RATIOS }, images: { field: 'image_prompt', many: false, max: 1 }, fixed: PNG_OUT } },
+  { model: 'black-forest-labs/flux-kontext-pro', label: 'FLUX Kontext Pro', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9', '9:21'] }, images: { field: 'input_image', many: false, max: 1 }, fixed: PNG_OUT } },
+  { model: 'black-forest-labs/flux-schnell', label: 'FLUX Schnell', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: FLUX_RATIOS }, count: { field: 'num_outputs', max: 4 }, fixed: PNG_OUT } },
+  { model: 'google/nano-banana', label: 'Nano Banana', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] }, images: { field: 'image_input', many: true, max: 8 }, fixed: PNG_OUT } },
+  { model: 'google/imagen-4', label: 'Imagen 4', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '9:16', '16:9', '3:4', '4:3'] }, fixed: PNG_OUT } },
+  { model: 'ideogram-ai/ideogram-v3-turbo', label: 'Ideogram 3 Turbo', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '3:2', '2:3', '16:9', '9:16', '4:3', '3:4', '5:4', '4:5'] }, images: { field: 'style_reference_images', many: true, max: 3 } } },
+  { model: 'recraft-ai/recraft-v3', label: 'Recraft V3', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '4:5', '5:4'] } } },
+  { model: 'stability-ai/sdxl', label: 'SDXL', inputs: { prompt: 'prompt', size: { width: 'width', height: 'height' }, images: { field: 'image', many: false, max: 1 }, count: { field: 'num_outputs', max: 4 } } },
+]
+/** How a model Canvas doesn't know is asked: its prompt alone (its shape its own; no pictures). */
+export const PROMPT_ONLY: ReplicateInputs = { prompt: 'prompt' }
+export const replicateInputs = (model: string) => REPLICATE_MODELS.find((m) => m.model === model)?.inputs ?? PROMPT_ONLY
+
+/** What a Replicate model takes, by its inputs: its ratios (the three shapes for one sized by pixels), no quality, its pictures. */
+export function replicateCaps(inputs: ReplicateInputs): ImageCaps {
+  return {
+    ratios: inputs.aspect?.ratios ?? (inputs.size ? ['1:1', '3:2', '2:3'] : []),
+    qualities: [],
+    references: inputs.images ? { min: inputs.images.min ?? 0, max: inputs.images.max } : { min: 0, max: 0 },
+  }
+}
+
+/** A prediction's inputs: the prompt, the shape, the pictures as data URLs, how many where it makes several, its fixed ones. */
+export function replicateInput({ prompt, inputs, size, n }: Pick<GenerateRequest, 'prompt' | 'inputs' | 'size' | 'n'>, how: ReplicateInputs): Record<string, unknown> {
+  const ratio = how.aspect && nearestRatio(how.aspect.ratios, size)
+  return {
+    ...how.fixed,
+    [how.prompt]: prompt,
+    ...(how.aspect && ratio ? { [how.aspect.field]: ratio } : {}),
+    ...(how.size ? { [how.size.width]: size.width, [how.size.height]: size.height } : {}),
+    ...(how.images && inputs.length ? { [how.images.field]: how.images.many ? inputs.map(dataUrl) : dataUrl(inputs[0]!) } : {}),
+    ...(how.count && n > 1 ? { [how.count.field]: n } : {}),
+  }
+}
+
+type Prediction = { id?: string; status?: string; output?: unknown; error?: unknown; urls?: { get?: string }; detail?: string; title?: string }
+/** How long to wait between looks at a prediction that wasn't done within `Prefer: wait`, and how to wait. */
+export type PollOptions = { every?: number; wait?: (ms: number) => Promise<void> }
+
+/**
+ * Replicate's image models, with its API token (Settings → Providers' Replicate, or REPLICATE_API_TOKEN): any
+ * `owner/name`, asked as its inputs say (REPLICATE_MODELS, else its prompt alone). A prediction is made with `Prefer:
+ * wait`; not done by then, looked at again (`urls.get`) until it is; its outputs, URLs, downloaded.
+ */
+export function replicateProvider(keys: Keys, retry?: RetryOptions, poll: PollOptions = {}): ImageProvider {
+  return {
+    id: 'replicate',
+    known: REPLICATE_MODELS.map((m) => ({ model: m.model, label: m.label, caps: replicateCaps(m.inputs) })),
+    caps: (model) => replicateCaps(replicateInputs(model)),
+    recommended: ['black-forest-labs/flux-1.1-pro', 'ideogram-ai/ideogram-v3-turbo'],
+    auth: () => keyOf(keys, REPLICATE_KEY, 'REPLICATE_API_TOKEN', NO_REPLICATE, 'Add a Replicate API token in Settings → Providers'),
+    concurrency: () => 4,
+    generate: async (request, signal) => {
+      if (!('key' in request.auth)) throw new Error('Replicate is asked with its API token, not a sign-in.')
+      const how = replicateInputs(request.model)
+      // Several in one prediction where the model makes several; else a prediction an image.
+      const per = how.count ? Math.min(request.n, how.count.max) : 1
+      const out: Buffer[] = []
+      while (out.length < request.n) {
+        const n = Math.min(per, request.n - out.length)
+        out.push(...await replicateImages({ ...request, n }, how, request.auth.key, signal, retry, poll))
+      }
+      return out
+    },
+  }
+}
+
+/** Replicate's words for what went wrong: its `detail` (an API error), a prediction's `error`, else its status. */
+const replicateWords = (p: Prediction): string | undefined =>
+  (typeof p.detail === 'string' && p.detail.trim()) || (typeof p.error === 'string' && p.error.trim()) || p.title?.trim() || undefined
+
+/** A model's predictions endpoint (an official model's own), else its latest version's, for a community model. */
+async function startPrediction(model: string, input: Record<string, unknown>, key: string, signal: AbortSignal, retry?: RetryOptions): Promise<Prediction> {
+  const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', prefer: 'wait' }
+  const post = (url: string, body: object) => fetchWith429Retry(() => fetch(url, { method: 'POST', signal, headers, body: JSON.stringify(body) }), signal, retry)
+  let res = await post(`${REPLICATE_API}/models/${model}/predictions`, { input })
+  if (res.status === 404) {
+    // Not an official model: its latest version, by its id.
+    const found = await fetch(`${REPLICATE_API}/models/${model}`, { signal, headers: { authorization: `Bearer ${key}` } })
+    const about = await found.json().catch(() => ({})) as { latest_version?: { id?: string }; detail?: string }
+    if (!found.ok) throw new Error(found.status === 404 ? `Replicate has no model ${model}.` : about.detail ?? `Replicate answered ${found.status} looking up ${model}.`)
+    if (!about.latest_version?.id) throw new Error(`${model} on Replicate has no version to run.`)
+    res = await post(`${REPLICATE_API}/predictions`, { version: about.latest_version.id, input })
+  }
+  const text = await res.text()
+  let out: Prediction = {}
+  try { out = JSON.parse(text) } catch {}
+  if (!res.ok) throw new Error(replicateWords(out) ?? routeWords(out as Record<string, unknown>, text) ?? `Replicate answered ${res.status}.`)
+  return out
+}
+
+/** One prediction's images: waited for (`Prefer: wait`, then its `urls.get` looked at until it's done), then downloaded. */
+async function replicateImages(request: GenerateRequest, how: ReplicateInputs, key: string, signal: AbortSignal, retry: RetryOptions | undefined, poll: PollOptions): Promise<Buffer[]> {
+  let p = await startPrediction(request.model, replicateInput(request, how), key, signal, retry)
+  const pause = poll.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)))
+  while (!['succeeded', 'failed', 'canceled'].includes(p.status ?? '')) {
+    if (!p.urls?.get) throw new Error(`Replicate's prediction is ${p.status ?? 'in an unknown state'}, with nowhere to look for it.`)
+    signal.throwIfAborted()
+    await pause(poll.every ?? 1000)
+    const res = await fetchWith429Retry(() => fetch(p.urls!.get!, { signal, headers: { authorization: `Bearer ${key}` } }), signal, retry)
+    const next = await res.json().catch(() => ({})) as Prediction
+    if (!res.ok) throw new Error(replicateWords(next) ?? `Replicate answered ${res.status}.`)
+    p = { ...next, urls: next.urls ?? p.urls }
+  }
+  if (p.status !== 'succeeded') throw new Error(p.status === 'canceled' ? 'Replicate\'s prediction was canceled.' : `Replicate's prediction failed: ${typeof p.error === 'string' && p.error.trim() ? p.error.trim() : 'it said no more.'}`)
+  const urls = (Array.isArray(p.output) ? p.output : [p.output]).filter((u): u is string => typeof u === 'string' && /^(https:|data:)/.test(u))
+  if (!urls.length) throw new Error('Replicate made no image.')
+  // Its files are served apart from its API: no token goes with them.
+  return Promise.all(urls.map(async (url) => {
+    if (url.startsWith('data:')) return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+    const got = await fetch(url, { signal })
+    if (!got.ok) throw new Error(`Replicate's image couldn't be fetched: ${got.status}.`)
+    return Buffer.from(await got.arrayBuffer())
+  }))
+}
+
+/** Whether Replicate has a model (`owner/name`): thrown, why not. */
+export async function checkReplicateModel(model: string, key: string, signal: AbortSignal): Promise<void> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(model)) throw new Error(`${model} isn't a Replicate model: name it as owner/name (black-forest-labs/flux-dev).`)
+  const res = await fetch(`${REPLICATE_API}/models/${model}`, { signal, headers: { authorization: `Bearer ${key}` } })
+  if (res.status === 404) throw new Error(`Replicate has no model ${model}.`)
+  if (!res.ok) throw new Error(replicateWords(await res.json().catch(() => ({}))) ?? `Replicate answered ${res.status} looking up ${model}.`)
+}

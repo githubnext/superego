@@ -1,8 +1,10 @@
 // Settings → Models & Providers → Image models: the models Canvas makes images with, as the favourite models are kept
 // (ModelList: in the user's order, added from a menu of what each signed-in provider offers), and the default among them
 // (a model menu of the list). Until the list is changed it's the recommended models of the providers signed in; a
-// provider that isn't says why, and its key goes in Providers, below, as every provider's does.
-import { ModelList, ModelPicker, useDispatch, useMethod, type ListedModel, type SettingsComponentProps } from '@superego/app/ui'
+// provider that isn't says why, and its key goes in Providers, below, as every provider's does. Replicate runs any model
+// there: one Canvas doesn't know is added by its `owner/name`, and asked with its prompt alone.
+import { useState } from 'react'
+import { Button, call, ModelList, ModelPicker, TextField, useDispatch, useMethod, type ListedModel, type SettingsComponentProps } from '@superego/app/ui'
 import type { ModelCatalog } from '@superego/protocol'
 import { IMAGE_PROVIDERS, MODEL_SETTING, MODELS_SETTING, bareName, modelRef, type ImageCatalog } from './shared.ts'
 
@@ -54,9 +56,41 @@ export function ImageModelsSettings({ target, section }: SettingsComponentProps)
       <ModelList given={list} catalog={offered} unlisted={unlisted} onSave={(values) => set(MODELS_SETTING, values)}
         words={{ add: 'Add an image model…', saved: 'the image models', remove: 'Remove', group: 'Image models' }}
         note={(m) => m.value === catalog?.default ? ' · the default' : null} />
+      {catalog?.providers.some((p) => p.id === 'replicate' && p.ready) && (
+        <ReplicateField target={target} onAdd={(id) => set(MODELS_SETTING, [...new Set([...catalog.list, id])])} />
+      )}
       {catalog?.providers.map((p) => !p.ready || p.error ? (
         <p key={p.id} className={p.error ? 'setting__error' : 'settings__note'}>{IMAGE_PROVIDERS[p.id].name}: {p.error ?? p.why}</p>
       ) : null)}
+    </div>
+  )
+}
+
+/** Any model on Replicate, by its `owner/name` (or its page's address): checked to be there, then added to the list. */
+function ReplicateField({ target, onAdd }: { target: string; onAdd(id: string): Promise<unknown> }) {
+  const [model, setModel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const add = async () => {
+    if (!model.trim() || busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const { id } = await call<{ id: string }>(target, 'canvas.replicateModel', { model: model.trim() })
+      await onAdd(id)
+      setModel('')
+    } catch (e) {
+      console.error('canvas: adding a Replicate model', e)
+      setError((e as Error).message)
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="canvas-settings__replicate">
+      <form onSubmit={(e) => { e.preventDefault(); void add() }}>
+        <TextField aria-label="A Replicate model" placeholder="Any Replicate model: owner/name" value={model} disabled={busy} onChange={(e) => setModel(e.target.value)} />
+        <Button type="submit" disabled={busy || !model.trim()}>{busy ? 'Checking…' : 'Add'}</Button>
+      </form>
+      {error && <div className="setting__error superego-selectable">{error}</div>}
     </div>
   )
 }

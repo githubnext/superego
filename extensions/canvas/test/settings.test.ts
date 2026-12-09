@@ -15,6 +15,7 @@ let daemon: TestDaemon | undefined
 let window: TestWindow | undefined
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   await window?.unmount()
   await daemon?.close()
   window = daemon = undefined
@@ -24,7 +25,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.qu
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 
 it('sets up the image models as the favourite models are: in order, added from what providers offer, one the default', async () => {
-  for (const name of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, '')
+  for (const name of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'REPLICATE_API_TOKEN']) vi.stubEnv(name, '')
   daemon = await testDaemon({ extensions: [canvasExtension({ generate: async () => [] })], loginEnv: async () => ({ env: {} }) })
   await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ openai: { type: 'api_key', key: 'sk-test' }, google: { type: 'api_key', key: 'gm-key' } }))
   window = await mountUi({ window: true, machines: [daemon], extensions: [ui] })
@@ -64,4 +65,36 @@ it('sets up the image models as the favourite models are: in order, added from w
   await window.until(() => section().querySelector('.model-picker__button')!.textContent === 'GPT Image 2.6 Flare', 'the default picked')
   expect(rows().at(-1)).toBe('GPT Image 2.6 Flare · OpenAI · the default')
   expect((await daemon.call<ImagesState>('canvas.images', {})).default).toBe('openai/gpt-image-2.6-flare')
+})
+
+it('adds any Replicate model by its owner/name, once Replicate is signed in; says when there is none', async () => {
+  for (const name of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'REPLICATE_API_TOKEN']) vi.stubEnv(name, '')
+  const real = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input)
+    if (!url.startsWith('https://api.replicate.com/')) return real(input, init)
+    return url.endsWith('/models/someone/pixel-art') ? Response.json({ owner: 'someone', name: 'pixel-art' }) : Response.json({ detail: 'Not found.' }, { status: 404 })
+  })
+  daemon = await testDaemon({ extensions: [canvasExtension({ generate: async () => [] })], loginEnv: async () => ({ env: {} }) })
+  await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'canvas.replicate': { type: 'api_key', key: 'r8-key' } }))
+  window = await mountUi({ window: true, machines: [daemon], extensions: [ui] })
+  $('.app__settings')!.click()
+  const tab = () => $$('.settings__nav [role="tab"]').find((b) => b.textContent === 'Models & Providers')
+  await window.until(() => Boolean(tab()), "Settings, with the machine's pages")
+  tab()!.click()
+  const rows = () => [...$('[data-section="canvas"]')?.querySelectorAll('.favourite__name') ?? []].map((r) => r.textContent)
+  await window.until(() => rows().length === 2 && Boolean($('.canvas-settings__replicate input')), 'Replicate\'s models, and its field')
+  expect(rows()).toEqual(['FLUX 1.1 Pro · Replicate · the default', 'Ideogram 3 Turbo · Replicate'])
+  // Its token's row in Providers, Canvas's own.
+  expect($$('.provider').some((p) => p.textContent?.includes('Replicate') && p.textContent.includes('for Canvas'))).toBe(true)
+
+  await window.type('.canvas-settings__replicate input', 'someone/gone')
+  $('.canvas-settings__replicate button')!.click()
+  await window.until(() => $('.canvas-settings__replicate .setting__error')?.textContent === 'Replicate has no model someone/gone.', 'why not')
+  await window.type('.canvas-settings__replicate input', 'someone/pixel-art')
+  $('.canvas-settings__replicate button')!.click()
+  await window.until(() => rows().at(-1) === 'someone/pixel-art · Replicate', 'added')
+  expect((await daemon.call<ImagesState>('canvas.images', {})).models.map((m) => m.id)).toEqual([
+    'replicate/black-forest-labs/flux-1.1-pro', 'replicate/ideogram-ai/ideogram-v3-turbo', 'replicate/someone/pixel-art',
+  ])
 })

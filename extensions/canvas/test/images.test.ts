@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jpeg, png } from '@superego/daemon/image-fixtures'
 import { createCatalog, LIST_TTL, RETRY_AFTER } from '../src/catalog.ts'
 import {
-  aspectRatioOf, GEMINI_API, GOOGLE_MODELS, googleProvider, NO_GOOGLE, NO_OPENROUTER, OPENAI_MODELS, openaiProvider, OPENROUTER_API, openrouterCaps, openrouterProvider, type GenerateRequest,
+  aspectRatioOf, checkReplicateModel, GEMINI_API, GOOGLE_MODELS, googleProvider, NO_GOOGLE, NO_OPENROUTER, NO_REPLICATE, OPENAI_MODELS, openaiProvider, OPENROUTER_API, openrouterCaps, openrouterProvider,
+  REPLICATE_API, replicateCaps, replicateInputs, replicateProvider, type GenerateRequest,
 } from '../src/images.ts'
 import { modelRef, qualify, referencesProblem, shapesOf, type ImageCaps } from '../src/shared.ts'
 
@@ -19,11 +20,11 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = Buffer.from(png(30, 20))
 
 /** Where keys are found, stood in for: `google` the key Settings → Providers or GEMINI_API_KEY gives, if any. */
-function keys({ google, openai, openrouter, shell = true }: { google?: string; openai?: string; openrouter?: string; shell?: boolean } = {}) {
+function keys({ google, openai, openrouter, replicate, shell = true }: { google?: string; openai?: string; openrouter?: string; replicate?: string; shell?: boolean } = {}) {
   return {
     secrets: { get: async () => undefined },
     loginEnv: async () => shell ? { env: {} } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
-    providerKey: async (provider: string) => ({ google, openai, openrouter } as Record<string, string | undefined>)[provider],
+    providerKey: async (provider: string) => ({ google, openai, openrouter, 'canvas.replicate': replicate } as Record<string, string | undefined>)[provider],
     providerSignIn: async () => undefined,
   } as never
 }
@@ -51,7 +52,8 @@ describe('models', () => {
     expect(modelRef('openai/gpt-image-2')).toEqual({ provider: 'openai', model: 'gpt-image-2' })
     expect(modelRef('openrouter/black-forest-labs/flux-3-image')).toEqual({ provider: 'openrouter', model: 'black-forest-labs/flux-3-image' })
     expect(modelRef('gpt-image-2')).toBeUndefined()
-    expect(modelRef('replicate/flux')).toBeUndefined()
+    expect(modelRef('replicate/black-forest-labs/flux-schnell')).toEqual({ provider: 'replicate', model: 'black-forest-labs/flux-schnell' })
+    expect(modelRef('fal/flux')).toBeUndefined()
     expect(qualify('gpt-image-1')).toBe('openai/gpt-image-1')
     expect(qualify('gemini-2.5-flash-image')).toBe('google/gemini-2.5-flash-image')
     expect(qualify('models/gemini-3-pro-image')).toBe('google/gemini-3-pro-image')
@@ -308,5 +310,101 @@ describe('the catalog', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("Replicate's", () => {
+  type Heard = { url: string; method: string; headers: Record<string, string>; body: any }
+  /** Replicate stood in for: `answer` answers its API (each request heard), its files served as PNGs from replicate.delivery. */
+  function replicate(answer: (req: Heard, i: number) => Response) {
+    const heard: Heard[] = []
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input)
+      const req = { url, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers).entries()), body: init.body ? JSON.parse(String(init.body)) : undefined }
+      heard.push(req)
+      if (url.startsWith('https://replicate.delivery/')) return new Response(new Uint8Array(url.endsWith('b.png') ? png(40, 30) : png(30, 20)))
+      return answer(req, heard.filter((h) => h.url.startsWith(REPLICATE_API)).length - 1)
+    })
+    return heard
+  }
+  const done = (output: unknown) => Response.json({ id: 'p1', status: 'succeeded', output, urls: { get: `${REPLICATE_API}/predictions/p1` } }, { status: 201 })
+  const ask = (model: string, over: Partial<GenerateRequest> = {}) => request({ model, caps: replicateCaps(replicateInputs(model)), auth: { key: 'r8-key' }, ...over })
+  const NO_WAIT = { every: 0, wait: async () => {} }
+
+  it("runs a model it knows as its inputs say, waiting on the request; downloads the image without the token", async () => {
+    const heard = replicate(() => done('https://replicate.delivery/x/a.png'))
+    const provider = replicateProvider(keys({ replicate: 'r8-key' }), undefined, NO_WAIT)
+    expect(await provider.auth()).toEqual({ auth: { key: 'r8-key' } })
+    const inputs = [{ data: Buffer.from(png(8, 8)), mimeType: 'image/png' }]
+    const images = await provider.generate(ask('black-forest-labs/flux-1.1-pro', { prompt: 'A poster', size: { width: 1536, height: 1024 }, inputs }), never)
+    expect(images[0]!.equals(PNG)).toBe(true)
+    expect(heard[0]).toMatchObject({
+      url: `${REPLICATE_API}/models/black-forest-labs/flux-1.1-pro/predictions`, method: 'POST',
+      headers: { authorization: 'Bearer r8-key', prefer: 'wait', 'content-type': 'application/json' },
+      body: { input: { prompt: 'A poster', aspect_ratio: '3:2', image_prompt: `data:image/png;base64,${b64(png(8, 8))}`, output_format: 'png' } },
+    })
+    expect(heard[1]!.url).toBe('https://replicate.delivery/x/a.png')
+    expect(heard[1]!.headers.authorization).toBeUndefined()
+    // A list of pictures where the model takes several.
+    const nano = replicate(() => done(['https://replicate.delivery/x/a.png']))
+    await provider.generate(ask('google/nano-banana', { inputs: [...inputs, ...inputs], size: { width: 1024, height: 1536 } }), never)
+    expect(nano[0]!.body.input).toMatchObject({ aspect_ratio: '2:3', image_input: [expect.stringMatching(/^data:image\/png/), expect.stringMatching(/^data:image\/png/)] })
+  })
+
+  it("looks again at a prediction not done within the wait, until it's done; several from one where the model makes several", async () => {
+    const answers = [
+      Response.json({ id: 'p1', status: 'starting', output: null, urls: { get: `${REPLICATE_API}/predictions/p1` } }, { status: 201 }),
+      Response.json({ id: 'p1', status: 'processing', output: null, urls: { get: `${REPLICATE_API}/predictions/p1` } }),
+      Response.json({ id: 'p1', status: 'succeeded', output: ['https://replicate.delivery/x/a.png', 'https://replicate.delivery/x/b.png'] }),
+    ]
+    const heard = replicate(() => answers.shift()!)
+    const waited: number[] = []
+    const provider = replicateProvider(keys(), undefined, { every: 500, wait: async (ms) => { waited.push(ms) } })
+    const images = await provider.generate(ask('stability-ai/sdxl', { n: 2, size: { width: 1536, height: 1024 } }), never)
+    expect(images.map((i) => i.length)).toEqual([PNG.length, Buffer.from(png(40, 30)).length])
+    expect(heard.map((h) => `${h.method} ${h.url}`)).toEqual([
+      `POST ${REPLICATE_API}/models/stability-ai/sdxl/predictions`, `GET ${REPLICATE_API}/predictions/p1`, `GET ${REPLICATE_API}/predictions/p1`,
+      'GET https://replicate.delivery/x/a.png', 'GET https://replicate.delivery/x/b.png',
+    ])
+    expect(heard[0]!.body.input).toEqual({ prompt: 'A cat', width: 1536, height: 1024, num_outputs: 2 })
+    expect(heard[1]!.headers.authorization).toBe('Bearer r8-key')
+    expect(waited).toEqual([500, 500])
+  })
+
+  it("asks a model it doesn't know with its prompt alone; a community model by its latest version", async () => {
+    const heard = replicate((req) => {
+      if (req.url.endsWith('/models/someone/pixel-art/predictions')) return Response.json({ detail: 'Not found.' }, { status: 404 })
+      if (req.url.endsWith('/models/someone/pixel-art')) return Response.json({ owner: 'someone', name: 'pixel-art', latest_version: { id: 'v123' } })
+      return done('https://replicate.delivery/x/a.png')
+    })
+    expect(replicateCaps(replicateInputs('someone/pixel-art'))).toEqual({ ratios: [], qualities: [], references: { min: 0, max: 0 } })
+    await replicateProvider(keys(), undefined, NO_WAIT).generate(ask('someone/pixel-art', { size: { width: 1536, height: 1024 } }), never)
+    expect(heard.slice(0, 3).map((h) => [h.method, h.url, h.body])).toEqual([
+      ['POST', `${REPLICATE_API}/models/someone/pixel-art/predictions`, { input: { prompt: 'A cat' } }],
+      ['GET', `${REPLICATE_API}/models/someone/pixel-art`, undefined],
+      ['POST', `${REPLICATE_API}/predictions`, { version: 'v123', input: { prompt: 'A cat' } }],
+    ])
+  })
+
+  it('says why: a failed or canceled prediction, an API error, a model not there; without a token, where to put it', async () => {
+    const answers = [
+      Response.json({ id: 'p1', status: 'failed', error: 'NSFW content detected. Try running it again, or try a different prompt.' }, { status: 201 }),
+      Response.json({ id: 'p2', status: 'starting', urls: { get: `${REPLICATE_API}/predictions/p2` } }, { status: 201 }),
+      Response.json({ id: 'p2', status: 'canceled' }),
+      Response.json({ title: 'Insufficient credit', detail: 'You have insufficient credit to run this model.', status: 402 }, { status: 402 }),
+      Response.json({ id: 'p3', status: 'succeeded', output: null }, { status: 201 }),
+      Response.json({ detail: 'Not found.' }, { status: 404 }),
+    ]
+    replicate(() => answers.shift()!)
+    const provider = replicateProvider(keys(), { delays: [] }, NO_WAIT)
+    const make = () => provider.generate(ask('black-forest-labs/flux-schnell'), never)
+    await expect(make()).rejects.toThrow("Replicate's prediction failed: NSFW content detected. Try running it again, or try a different prompt.")
+    await expect(make()).rejects.toThrow("Replicate's prediction was canceled.")
+    await expect(make()).rejects.toThrow('You have insufficient credit to run this model.')
+    await expect(make()).rejects.toThrow('Replicate made no image.')
+    await expect(checkReplicateModel('someone/gone', 'r8-key', never)).rejects.toThrow('Replicate has no model someone/gone.')
+    await expect(checkReplicateModel('not a model', 'r8-key', never)).rejects.toThrow("not a model isn't a Replicate model: name it as owner/name")
+    expect(await provider.auth()).toEqual({ why: NO_REPLICATE })
+    expect(NO_REPLICATE).toMatch(/Settings → Providers.*REPLICATE_API_TOKEN/)
   })
 })

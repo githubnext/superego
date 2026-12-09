@@ -37,8 +37,8 @@ async function lastSent(thread: string) {
   return { text, images, payload }
 }
 
-// No OpenRouter key from the machine the tests run on: its models would be listed from the real API.
-beforeEach(() => { vi.stubEnv('OPENROUTER_API_KEY', '') })
+// No OpenRouter or Replicate key from the machine the tests run on: they'd be asked for real.
+beforeEach(() => { vi.stubEnv('OPENROUTER_API_KEY', ''); vi.stubEnv('REPLICATE_API_TOKEN', '') })
 afterEach(async () => { await daemon?.close(); daemon = undefined; vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 /** An app that takes stills: each asked recorded; an address on port 9 doesn't load, as the app would say. */
@@ -1144,7 +1144,7 @@ describe("Google's Nano Banana, in a daemon", () => {
     // A model not set up is refused, naming those that are; one a prompt has already may stay.
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird', model: 'google/gemini-3.1-flash-lite-image' }))
       .rejects.toThrow('google/gemini-3.1-flash-lite-image isn\'t an image model set up here. Set up: openai/gpt-image-2 (GPT Image 2), google/gemini-nano-banana-3 (Nano Banana 3), google/gemini-3-pro-image (Nano Banana Pro).')
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird', model: 'replicate/flux' })).rejects.toThrow("replicate/flux isn't an image model set up here.")
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird', model: 'fal/flux' })).rejects.toThrow("fal/flux isn't an image model set up here.")
 
     // Settings: the list as the user has it, and the default among it, for prompts that don't say.
     await daemon.call('settings.set', { key: MODELS_SETTING, value: ['google/gemini-3.1-flash-lite-image', 'openai/gpt-image-2'] })
@@ -1244,7 +1244,7 @@ describe("OpenRouter's image models, in a daemon", () => {
     })
     // Settings sees every model it offers, and why the others' can't be had.
     const catalog = await daemon.call<ImageCatalog>('canvas.imageCatalog', {})
-    expect(catalog.providers.map((p) => [p.id, p.ready, p.models.length])).toEqual([['openai', false, 0], ['google', false, 0], ['openrouter', true, 4]])
+    expect(catalog.providers.map((p) => [p.id, p.ready, p.models.length])).toEqual([['openai', false, 0], ['google', false, 0], ['openrouter', true, 4], ['replicate', false, 0]])
     expect(catalog).toMatchObject({ recommended: true, chosen: null, default: 'openrouter/google/gemini-nano-banana-3' })
     expect(or.listed()).toBe(1)
 
@@ -1275,6 +1275,76 @@ describe("OpenRouter's image models, in a daemon", () => {
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A badge', model: 'openrouter/recraft/recraft-v4', quality: 'medium' })
     await daemon.until(() => or.heard.length === before + 1, 'the badge asked for')
     expect(or.heard.at(-1)!.body).toEqual({ model: 'recraft/recraft-v4', prompt: 'A badge', aspect_ratio: '1:1' })
+  })
+})
+
+describe("Replicate's image models, in a daemon", () => {
+  const API = 'https://api.replicate.com/v1'
+  /** Replicate stood in for: its model pages, predictions (each made heard, answered by `predict`), and its files. */
+  function replicate(predict: (body: any, i: number) => object) {
+    const made: { url: string; auth: string | null; prefer: string | null; body: any }[] = []
+    const polls: Record<string, object[]> = {}
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url.startsWith('https://replicate.delivery/')) return new Response(new Uint8Array(png(30, 20)))
+      if (!url.startsWith(API)) return real(input, init)
+      const headers = new Headers(init.headers)
+      if (url === `${API}/models/someone/pixel-art`) return Response.json({ owner: 'someone', name: 'pixel-art', latest_version: { id: 'v1' } })
+      if (url === `${API}/models/someone/gone`) return Response.json({ detail: 'Not found.' }, { status: 404 })
+      if (init.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        made.push({ url, auth: headers.get('authorization'), prefer: headers.get('prefer'), body })
+        const answer = predict(body, made.length - 1) as { id: string; later?: object[] }
+        if (answer.later) polls[answer.id] = answer.later
+        return Response.json({ ...answer, later: undefined, urls: { get: `${API}/predictions/${answer.id}` } }, { status: 201 })
+      }
+      const id = url.split('/').at(-1)!
+      return Response.json(polls[id]!.shift()!)
+    })
+    return made
+  }
+
+  it('sets up its models with its token, any owner/name besides, waits on a prediction or looks again, and says on the frame why one failed', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const made = replicate((body, i) => i === 0 ? { id: 'p1', status: 'succeeded', output: ['https://replicate.delivery/a.png'] }
+      : i === 1 ? { id: 'p2', status: 'starting', later: [{ id: 'p2', status: 'processing' }, { id: 'p2', status: 'succeeded', output: 'https://replicate.delivery/b.png' }] }
+      : { id: `p${i + 1}`, status: 'starting', later: [{ id: `p${i + 1}`, status: 'failed', error: 'NSFW content detected.' }] })
+    daemon = await testDaemon({ extensions: [canvasExtension({ retry: { delays: [] }, poll: { every: 0 } })], loginEnv: async () => ({ env: {} }) })
+    const thread = await daemon.thread('Pixels')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ models: [], providers: { replicate: { ready: false, why: expect.stringContaining('REPLICATE_API_TOKEN') } } })
+    await expect(daemon.call('canvas.replicateModel', { model: 'someone/pixel-art' })).rejects.toThrow('Replicate needs an API token')
+
+    // Its token in Settings → Providers, Canvas's own provider's: its recommended set up.
+    await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'canvas.replicate': { type: 'api_key', key: 'r8-key' } }))
+    expect(await daemon.call('canvas.images', {})).toMatchObject({
+      default: 'replicate/black-forest-labs/flux-1.1-pro',
+      models: [{ id: 'replicate/black-forest-labs/flux-1.1-pro', label: 'FLUX 1.1 Pro', ready: true }, { id: 'replicate/ideogram-ai/ideogram-v3-turbo', label: 'Ideogram 3 Turbo' }],
+    })
+    // Any model there, by its owner/name or its page: checked to be there.
+    expect(await daemon.call('canvas.replicateModel', { model: 'https://replicate.com/someone/pixel-art' })).toEqual({ id: 'replicate/someone/pixel-art' })
+    await expect(daemon.call('canvas.replicateModel', { model: 'someone/gone' })).rejects.toThrow('Replicate has no model someone/gone.')
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['replicate/black-forest-labs/flux-1.1-pro', 'replicate/someone/pixel-art'] })
+
+    // FLUX, as its inputs say, answered within the wait.
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A castle', width: 1536, height: 1024 })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+    expect(made[0]).toMatchObject({ url: `${API}/models/black-forest-labs/flux-1.1-pro/predictions`, auth: 'Bearer r8-key', prefer: 'wait', body: { input: { prompt: 'A castle', aspect_ratio: '3:2', output_format: 'png' } } })
+
+    // One it doesn't know: its prompt alone; not done in the wait, looked at again until it is.
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A knight', model: 'replicate/someone/pixel-art' })
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot && !c.rounds[1].prompt!.running))
+    expect(made[1]!.body).toEqual({ input: { prompt: 'A knight' } })
+    expect(canvas.value!.rounds[1]!.frames[0]!.model).toBe('replicate/someone/pixel-art')
+
+    // Failed: said on the frame, and the prompt.
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p' })
+    await canvas.until((c) => Boolean(c.rounds[1]!.prompt!.error))
+    expect(canvas.value!.rounds[1]!.frames[1]).toMatchObject({ error: "Replicate's prediction failed: NSFW content detected." })
+    expect(canvas.value!.rounds[1]!.prompt!.error).toBe("None of its images could be made: Replicate's prediction failed: NSFW content detected.")
   })
 })
 

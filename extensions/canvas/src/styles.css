@@ -339,3 +339,8 @@
 .sc-pnode :is(button, textarea):focus-visible { outline: 2px solid var(--sc-sel); outline-offset: 1px; }
 .sc.is-dragging .sc-pnode { cursor: grabbing; }
 .sc-noquality { display: inline-flex; align-items: center; min-height: 26px; padding: 0 8px; white-space: nowrap; cursor: help; }
+
+/* Settings → Image models: any Replicate model, by its owner/name. */
+.canvas-settings__replicate { margin-top: 8px; }
+.canvas-settings__replicate form { display: flex; gap: 8px; max-width: 520px; }
+.canvas-settings__replicate form > :first-child { flex: 1; min-width: 0; }

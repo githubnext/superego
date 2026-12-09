@@ -34,6 +34,7 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await signIn('groq', 'gsk-look')
   await signIn('mistral', 'mistral-look')
   await signIn('google', 'gm-look')
+  await signIn('canvas.replicate', 'r8-look')
   await run(`window.superego.call('local', 'providers.save', { name: 'Ollama', baseUrl: 'http://localhost:11434/v1', models: ['llama3.1:8b', 'qwen3:32b', 'gpt-oss:20b'] })`)
   await run(`window.superego.call('local', 'settings.set', { key: 'agent.favourites', value: ['openai/gpt-6.1-sol', 'ollama/qwen3:32b', 'mistral/mistral-large-latest', 'anthropic/claude-opus-5-5'] })`)
 
@@ -43,9 +44,10 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await until(`!!document.querySelector('.providers__find')`, 'Providers')
   const providers = `document.querySelector('.providers').closest('section, .settings-section')?.scrollIntoView() ?? document.querySelector('.providers').scrollIntoView()`
   await t.both('favourites', `document.querySelector('.favourites').scrollIntoView({ block: 'center' })`)
-  // Canvas's image models, beside them: OpenAI's and Google's recommended (both signed in), the default among them.
+  // Canvas's image models, beside them: OpenAI's, Google's and Replicate's recommended (all signed in), the default
+  // among them, and Replicate's field for any of its models.
   const images = `document.querySelector('[data-section="canvas"]')`
-  await until(`${images}?.querySelectorAll('.favourite').length === 3`, 'the image models')
+  await until(`${images}?.querySelectorAll('.favourite').length === 5 && !!${images}.querySelector('.canvas-settings__replicate')`, 'the image models')
   await t.both('image-models', `${images}.scrollIntoView({ block: 'center' })`)
   await t.click('[data-section="canvas"] .favourites__add .model-picker__button')
   await until(`document.querySelectorAll('.model-picker__item').length > 5`, 'the image models to add')
