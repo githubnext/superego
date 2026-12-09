@@ -224,6 +224,16 @@ it('runs a prompt again after what it made, from its settings as they are then; 
   expect([counted.n, counted.variants]).toEqual([3, undefined])
   expect(() => addRun(editPrompt(variants.canvas, id, { text: '', n: 3 }), id, 'm')).toThrow(/says nothing to make/)
 
+  // Alternatives: the words as written, each image labelled by its place in the run; picking them drops exact variants,
+  // and picking variants again takes the mode off.
+  const alt = editPrompt(variants.canvas, id, { mode: 'alternatives', text: 'Icons', n: 3 })
+  expect(alt.rounds.at(-1)!.prompt).toMatchObject({ mode: 'alternatives', n: 3 })
+  expect(alt.rounds.at(-1)!.prompt!.variants).toBeUndefined()
+  expect(addRun(alt, id, 'm').frames.map((f) => [f.label, f.prompt])).toEqual([['1/3', 'Icons'], ['2/3', 'Icons'], ['3/3', 'Icons']])
+  expect(editPrompt(alt, id, { mode: 'variants' }).rounds.at(-1)!.prompt!.mode).toBeUndefined()
+  expect(editPrompt(variants.canvas, id, { mode: 'variants' }).rounds.at(-1)!.prompt!.variants).toHaveLength(2)
+  expect(duplicatePrompt(alt, id).round.prompt).toMatchObject({ mode: 'alternatives', n: 3 })
+
   // Past Z, two letters.
   expect([0, 25, 26, 27, 52].map(letterAt)).toEqual(['A', 'Z', 'AA', 'AB', 'BA'])
 })

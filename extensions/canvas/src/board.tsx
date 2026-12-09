@@ -5,7 +5,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
-import { IMAGE_MODELS, IMAGE_PROVIDERS, IMAGE_SIZES, modelLabel, pending, providerOf, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
+import { IMAGE_MODELS, IMAGE_PROVIDERS, IMAGE_SIZES, modelLabel, pending, providerOf, plural, RUN_MODES, type RunMode, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
@@ -16,7 +16,7 @@ import { wheelOwner, type WheelGesture } from './wheel.ts'
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
 
-export type PromptOptions = { n: number; size: Viewport; quality: 'low' | 'medium' | 'high'; model?: string }
+export type PromptOptions = { n: number; size: Viewport; quality: 'low' | 'medium' | 'high'; model?: string; mode?: RunMode }
 export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptions; centre: { x: number; y: number } }
 /** What "Generate more" makes: pages, by the agent, or images, by the image model. */
 export type GenerateMode = 'pages' | 'images'
@@ -57,7 +57,7 @@ export type BoardProps = {
   onPrompt?(ask: PromptAsk): void
   /** Ask the agent for a round of pages from a prompt and the selected frames. */
   onAsk?(ask: PagesAsk): void
-  /** What "Generate more" makes now (pages, if it can ask for them), and where a change goes. */
+  /** What "Generate more" makes, as the user last switched it on this canvas (else as its frames suggest), and where a switch goes. */
   mode?: GenerateMode
   onMode?(mode: GenerateMode): void
   /** The image model a prompt makes images with when it doesn't say (Settings' default). */
@@ -133,6 +133,8 @@ const QUALITY_OPTIONS = [{ value: 'low' as const, label: 'Draft', hint: 'fast' }
 /** The image models to pick from, the one picked among them even if it isn't one offered. */
 const modelOptions = (now: string) => [...IMAGE_MODELS, ...(IMAGE_MODELS.some((m) => m.id === now) ? [] : [{ id: now, label: now, provider: providerOf(now) }])]
   .map((m) => ({ value: m.id, label: m.label, hint: IMAGE_PROVIDERS[m.provider].name }))
+/** How several images are made from the prompt: rewritten into directions, or as written. */
+const RUN_MODE_OPTIONS = (Object.keys(RUN_MODES) as RunMode[]).map((value) => ({ value, label: RUN_MODES[value].label, hint: RUN_MODES[value].about }))
 /** Whether a model's images come in qualities: Nano Banana's don't. */
 const hasQuality = (model: string) => IMAGE_PROVIDERS[providerOf(model)].quality
 /** In place of the quality, for a model without: why there's none to pick. */
@@ -712,6 +714,12 @@ export function Board(props: BoardProps) {
 
   const frames = a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame')
   const selectedFrames = frames.filter((f) => selected.has(f.key))
+  // "Generate more…" with no mode the user picked on this canvas: images where the selection is images, or, with none
+  // selected, where most of the canvas's frames are; pages otherwise.
+  const imageCount = (list: typeof frames) => list.filter((f) => f.frame.kind === 'image').length
+  const guessMode: GenerateMode = selectedFrames.length
+    ? imageCount(selectedFrames) === selectedFrames.length ? 'images' : 'pages'
+    : frames.length && imageCount(frames) * 2 > frames.length ? 'images' : 'pages'
   const selectedPrompts = a.items.filter((i) => i.kind === 'prompt' && selected.has(i.key)).map((i) => i.id)
   /** The selected frames a prompt can be made from: those with a picture. */
   const references = selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id)
@@ -1120,7 +1128,7 @@ export function Board(props: BoardProps) {
       {(props.onPrompt || props.onAsk) && (
         <PromptBar inputs={selectedFrames.map((f) => f.frame)} srcOf={srcOf} Choice={props.Choice} Send={props.Send}
           modes={[...(props.onAsk ? ['pages' as const] : []), ...(props.onPrompt ? ['images' as const] : [])]}
-          mode={props.mode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
+          mode={props.mode} guess={guessMode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
           onDrop={(id) => setSelected((s) => { const n = new Set(s); n.delete(keyOf.frame(id)); return n })}
           onPages={(prompt, n) => props.onAsk?.({ prompt, inputs: selectedFrames.map((f) => f.id), n })}
           onImages={(prompt, options) => {
@@ -1438,6 +1446,10 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
         {onEdit ? <>
           <Choice label="How many" value={count} onChange={(v) => onEdit({ n: Number(v) })}
             options={[...new Set([1, 2, 3, 4, count])].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: p.variants?.length && k === count ? `${k} variants` : `×${k}` }))} />
+          {count > 1 && (
+            <Choice label="Several images" value={p.variants?.length ? 'variants' : p.mode ?? 'variants'} onChange={(v) => onEdit({ mode: v as RunMode })}
+              options={RUN_MODE_OPTIONS} />
+          )}
           <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SHAPES[Number(v)]!.size })}
             options={SHAPE_OPTIONS} />
           {defaultModel && <Choice label="Model" value={model} onChange={(v) => onEdit({ model: v })} options={modelOptions(model)} />}
@@ -1550,16 +1562,17 @@ const MODES: Record<GenerateMode, { label: string; about: string }> = {
  * "Generate more…": a prompt and the selected frames, as pages the agent makes (a message to the thread) or images the
  * image model makes; which is a switch in its head. Images say why they can't be made, when they can't.
  */
-function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, onMode, imagesBlocked, defaultModel, Choice = PillChoice, Send = PlainSend }: {
+function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, guess, onMode, imagesBlocked, defaultModel, Choice = PillChoice, Send = PlainSend }: {
   inputs: Frame[]; srcOf(f: Frame): string | undefined; onDrop(id: string): void
   onPages(prompt: string, n: number): void; onImages(prompt: string, options: PromptOptions): void
-  modes: GenerateMode[]; mode?: GenerateMode; onMode?(mode: GenerateMode): void; imagesBlocked?(model: string | undefined): ReactNode
+  /** What it makes: as the user last switched it (`mode`), else as the canvas suggests (`guess`). */
+  modes: GenerateMode[]; mode?: GenerateMode; guess?: GenerateMode; onMode?(mode: GenerateMode): void; imagesBlocked?(model: string | undefined): ReactNode
   /** The model images are made with until another's picked: Settings'. */
   defaultModel?: string
   Choice?: ChoiceComponent; Send?: SendComponent
 }) {
-  const [own, setOwn] = useState<GenerateMode>(modes[0]!)
-  const want = asked ?? own
+  const [own, setOwn] = useState<GenerateMode | undefined>()
+  const want = own ?? asked ?? guess ?? modes[0]!
   const mode = modes.includes(want) ? want : modes[0]!
   const pick = (m: GenerateMode) => { setOwn(m); onMode?.(m) }
   const [text, setText] = useState('')
@@ -1567,6 +1580,7 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
   const [n, setN] = useState(1)
   const [size, setSize] = useState(0)
   const [quality, setQuality] = useState<PromptOptions['quality']>('low')
+  const [runMode, setRunMode] = useState<RunMode>('variants')
   // Picked here, the model's the user's; until then, the default (which follows Settings).
   const [picked, setPicked] = useState<string | undefined>()
   const model = picked ?? defaultModel ?? IMAGE_MODELS[0]!.id
@@ -1575,7 +1589,7 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
   const submit = () => {
     if (!text.trim() || blocked) return
     if (mode === 'pages') onPages(text.trim(), variants)
-    else onImages(text.trim(), { n, size: SHAPES[size]!.size, quality, ...(picked ? { model: picked } : {}) })
+    else onImages(text.trim(), { n, size: SHAPES[size]!.size, quality, ...(picked ? { model: picked } : {}), ...(n > 1 ? { mode: runMode } : {}) })
     setText('')
   }
   const them = usable.length === 1 ? 'it' : `these ${usable.length}`
@@ -1619,6 +1633,7 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
           ) : <>
             <Choice label="How many" value={n} onChange={(v) => setN(Number(v))}
               options={[1, 2, 3, 4].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: `×${k}` }))} />
+            {n > 1 && <Choice label="Several images" value={runMode} onChange={(v) => setRunMode(v as RunMode)} options={RUN_MODE_OPTIONS} />}
             <Choice label="Shape" value={size} onChange={(v) => setSize(Number(v))}
               options={SHAPE_OPTIONS} />
             {defaultModel && <Choice label="Model" value={model} onChange={(v) => setPicked(v)} options={modelOptions(model)} />}

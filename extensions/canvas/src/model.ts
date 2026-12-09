@@ -2,7 +2,7 @@
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
 import {
-  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Viewport,
+  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Viewport,
 } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -1342,7 +1342,7 @@ export const letterAt = (k: number): string => k < LETTERS.length ? LETTERS[k]! 
 const letterIndex = (letter: string) => [...letter.toUpperCase()].reduce((n, c) => n * LETTERS.length + LETTERS.indexOf(c) + 1, 0) - 1
 
 /** What a prompt's settings may be changed to. */
-export type PromptChange = { text?: string; inputs?: string[]; n?: number; size?: Viewport; quality?: Quality; model?: string }
+export type PromptChange = { text?: string; inputs?: string[]; n?: number; size?: Viewport; quality?: Quality; model?: string; mode?: RunMode }
 
 export type PromptSpec = {
   text: string
@@ -1354,6 +1354,8 @@ export type PromptSpec = {
   quality: Quality
   /** The image model it makes images with; without one, its first run takes the default. */
   model?: string
+  /** Several images: fanned out (variants, without one) or as written (alternatives). */
+  mode?: RunMode
   /** Where it goes without references: about here (moved down past what's there). */
   centre: { x: number; y: number }
 }
@@ -1365,6 +1367,7 @@ export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canva
   return withPromptRound(canvas, n, {
     id: promptId(`r${n}`), text: spec.text.trim(), inputs: [...new Set(spec.inputs)], n: spec.n, size: spec.size, quality: spec.quality,
     ...(spec.model ? { model: spec.model } : {}),
+    ...(spec.mode === 'alternatives' && !spec.variants?.length ? { mode: spec.mode } : {}),
     ...(spec.variants?.length ? { variants: spec.variants.map((v) => ({ ...(v.label?.trim() ? { label: v.label.trim() } : {}), prompt: v.prompt.trim() })) } : {}),
     pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W },
   })
@@ -1386,15 +1389,18 @@ export function editPrompt(canvas: Canvas, id: string, change: PromptChange): Ca
       const text = change.text?.trim()
       const said = text !== undefined && text !== p.text
       const counted = change.n !== undefined && change.n !== (variants?.length ?? p.n)
+      const { mode: _, ...rest } = p
+      const mode = change.mode ?? p.mode
       const next: PromptNode = {
-        ...p,
+        ...rest,
+        ...(mode === 'alternatives' ? { mode } : {}),
         ...(said ? { text } : {}),
         ...(change.n !== undefined ? { n: change.n } : {}),
         ...(change.inputs ? { inputs: [...new Set(change.inputs)] } : {}),
         ...(change.size ? { size: change.size } : {}),
         ...(change.quality ? { quality: change.quality } : {}),
         ...(change.model ? { model: change.model } : {}),
-        ...(variants && !said && !counted ? { variants } : {}),
+        ...(variants && !said && !counted && mode !== 'alternatives' ? { variants } : {}),
       }
       return { ...r, prompt: next }
     }),
@@ -1419,10 +1425,12 @@ export function addRun(canvas: Canvas, id: string, model: string): { canvas: Can
   const b = before.length ? boundsOf(before) : undefined
   const at = b ? clearOf(a, { x: b.x, y: b.y + b.h + LABEL + GAP }, total, 'down') : clearOf(a, { x: node.x + node.w + BESIDE, y: node.y }, total, 'right')
   const first = p.made ?? round.frames.length
+  // Alternatives are told apart by their place in the run, not by a direction's title.
+  const alternatives = !p.variants?.length && p.mode === 'alternatives' && variants.length > 1
   const frames = variants.map((v, k): Frame => {
     const letter = letterAt(first + k)
     return {
-      id: `${round.id}${letter.toLowerCase()}`, letter, label: v.label ?? '', url: '', kind: 'image',
+      id: `${round.id}${letter.toLowerCase()}`, letter, label: alternatives ? `${k + 1}/${variants.length}` : v.label ?? '', url: '', kind: 'image',
       viewport: p.size, scheme: 'light', prompt: v.prompt, inputs: p.inputs, model, capturing: true,
       pos: { x: Math.round(at.x + k * (w + IMAGE_GAP)), y: Math.round(at.y), w },
     }

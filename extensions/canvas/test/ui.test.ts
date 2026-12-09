@@ -352,3 +352,38 @@ it("doesn't draw a canvas from a machine whose Canvas is older than its own", as
   await window.until(() => page.text().includes("Canvas is older than this window's: update or restart Superego there to open it."), 'the word')
   expect(document.querySelector('.sc')).toBeNull()
 })
+
+it('opens "Generate more…" on Images on a canvas of images, and remembers a switch per canvas', async () => {
+  daemon = await testDaemon({ extensions: [canvasExtension({ generate: async () => [Buffer.from(png(30, 30))] })], model: [say('Here.'), say('There.')] })
+  const birds = await daemon.thread('Birds')
+  const fish = await daemon.thread('Fish')
+  for (const thread of [birds, fish]) {
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: PNG, name: 'one.png' }] })
+    await daemon.dispatch('canvas.open', { thread: thread.id })
+  }
+  const modeNow = () => [...document.querySelectorAll('.sc-gen__modes button')].find((b) => b.getAttribute('aria-checked') === 'true')?.textContent
+  const open = async (thread: { id: string }) => {
+    window = await mountUi({ window: true, extensions: [ui], machines: [daemon!], select: { thread: thread.id } })
+    await window.until(() => Boolean(document.querySelector('.sc-gen__modes')), 'the bar')
+  }
+  /** What's kept for a canvas's bar in the window, if anything. */
+  const kept = (thread: string) => {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)!
+      if (key.endsWith(`canvas.generate-mode.${thread}`)) return JSON.parse(localStorage.getItem(key)!)
+    }
+    return undefined
+  }
+
+  await open(birds)
+  expect(modeNow()).toBe('Images')
+  expect(kept(birds.id)).toBeUndefined()
+  ;[...document.querySelectorAll<HTMLButtonElement>('.sc-gen__modes button')].find((b) => b.textContent === 'Pages')!.click()
+  await window!.until(() => modeNow() === 'Pages', 'switched to pages')
+  // Kept for this canvas only; another canvas of images still opens on Images.
+  expect(kept(birds.id)).toBe('pages')
+  expect(kept(fish.id)).toBeUndefined()
+  await window!.unmount()
+  await open(fish)
+  expect(modeNow()).toBe('Images')
+})

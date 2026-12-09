@@ -1150,3 +1150,108 @@ describe("Google's Nano Banana, in a daemon", () => {
     expect(gen.asked[0]).toMatchObject({ model: 'gpt-image-2', auth: { key: 'sk-test' } })
   })
 })
+
+describe('several images: variants or alternatives', () => {
+  /** OpenAI's Images API and Gemini's endpoint stood in for: the prompt each request asked, by provider. */
+  function both() {
+    const asked: { provider: 'openai' | 'google'; prompt: string; n: number }[] = []
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url === 'https://api.openai.com/v1/images/generations') {
+        const body = JSON.parse(String(init.body))
+        asked.push({ provider: 'openai', prompt: body.prompt, n: body.n })
+        return Response.json({ data: [{ b64_json: b64(png(30, 20)) }] })
+      }
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        const body = JSON.parse(String(init.body))
+        asked.push({ provider: 'google', prompt: body.contents[0].parts[0].text, n: 1 })
+        return Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: b64(png(30, 20)) } }] } }] })
+      }
+      return real(input, init)
+    })
+    return asked
+  }
+
+  it('fans the prompt out for variants, and sends it as written for alternatives, with either provider; a run again keeps its mode', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    const asked = both()
+    const fanned: string[] = []
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ diversify: async (req) => { fanned.push(req.prompt); return Array.from({ length: req.n }, (_, i) => ({ label: `Direction ${i + 1}`, prompt: `${req.prompt}, direction ${i + 1}` })) } })],
+      loginEnv: async () => ({ env: {} }),
+    })
+    await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ openai: { type: 'api_key', key: 'sk-test' }, google: { type: 'api_key', key: 'gm-key' } }))
+    const thread = await daemon.thread('Owls')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    const runOf = async (round: string, count: number) => {
+      await canvas.until((c) => {
+        const r = c.rounds.find((x) => x.id === round)
+        return Boolean(r && r.frames.length === count && r.frames.every((f) => f.snapshot) && !r.prompt!.running)
+      })
+      return canvas.value!.rounds.find((x) => x.id === round)!
+    }
+
+    for (const model of ['gpt-image-2', 'gemini-nano-banana-3']) {
+      const provider = model.startsWith('gemini') ? 'google' : 'openai'
+      asked.length = 0
+      fanned.length = 0
+      // Variants (the default): rewritten into directions, each its own request.
+      const v = await daemon.dispatch<{ round: string }>('canvas.generate', { thread: thread.id, prompt: 'An owl', n: 2, model })
+      const variants = await runOf(v.round, 2)
+      expect(fanned).toEqual(['An owl'])
+      expect(asked).toEqual([
+        { provider, prompt: 'An owl, direction 1', n: 1 }, { provider, prompt: 'An owl, direction 2', n: 1 },
+      ])
+      expect(variants.frames.map((f) => f.label)).toEqual(['Direction 1', 'Direction 2'])
+      expect(variants.prompt!.mode).toBeUndefined()
+
+      // Alternatives: the words exactly as written, every time; labelled by their place in the run.
+      asked.length = 0
+      const a = await daemon.dispatch<{ round: string }>('canvas.generate', { thread: thread.id, prompt: 'An owl', n: 3, model, mode: 'alternatives' })
+      const alternatives = await runOf(a.round, 3)
+      expect(fanned).toEqual(['An owl'])
+      expect(asked).toEqual(Array.from({ length: 3 }, () => ({ provider, prompt: 'An owl', n: 1 })))
+      expect(alternatives.frames.map((f) => [f.label, f.prompt])).toEqual([['1/3', 'An owl'], ['2/3', 'An owl'], ['3/3', 'An owl']])
+      expect(alternatives.prompt).toMatchObject({ mode: 'alternatives' })
+
+      // Run again: alternatives still, after the ones before.
+      asked.length = 0
+      await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: `${a.round}-p`, n: 2 })
+      const again = await runOf(a.round, 5)
+      expect(asked).toEqual([{ provider, prompt: 'An owl', n: 1 }, { provider, prompt: 'An owl', n: 1 }])
+      expect(again.frames.slice(3).map((f) => f.label)).toEqual(['1/2', '2/2'])
+      expect(fanned).toEqual(['An owl'])
+
+      // Switched back to variants: fanned out once more.
+      await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: `${a.round}-p`, mode: 'variants' })
+      await runOf(a.round, 7)
+      expect(fanned).toEqual(['An owl', 'An owl'])
+      expect(canvas.value!.rounds.find((r) => r.id === a.round)!.prompt!.mode).toBeUndefined()
+    }
+  })
+
+  it('takes the mode from the agent, alternatives refused with exact variants, and says it reading the canvas', async () => {
+    const gen = generator()
+    const fanned: string[] = []
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: gen.generate, diversify: async (req) => { fanned.push(req.prompt); return Array.from({ length: req.n }, (_, i) => ({ label: `D${i}`, prompt: `${req.prompt} ${i}` })) } })],
+      model: [
+        callTool('canvas_generate', { prompt: 'A heron', n: 2, mode: 'alternatives' }),
+        callTool('canvas_generate', { prompt: 'A heron', variants: [{ prompt: 'Ink heron' }], mode: 'alternatives' }),
+        callTool('canvas_read', {}),
+        say('Two herons.'),
+      ],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('Herons')
+    await daemon.idle(thread)
+    expect(gen.asked.map((a) => a.prompt)).toEqual(['A heron', 'A heron'])
+    expect(fanned).toEqual([])
+    const calls = await daemon.toolCalls(thread)
+    expect(calls.filter((c) => c.name === 'canvas_generate')[1]!.result).toMatchObject({ isError: true, text: expect.stringContaining('`variants` are exact prompts') })
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('Prompt r1-p: "A heron", 2 images, alternatives (as written), 1024x1024')
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('- r1a A image "A heron"')
+  })
+})

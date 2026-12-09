@@ -155,7 +155,8 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
   // Open: the frames selected as Send was pressed.
   const [sending, setSending] = useState<string[] | null>(null)
-  const [mode, setMode] = useLocalState<GenerateMode>('canvas.generate-mode', 'pages')
+  // What "Generate more…" makes, as last switched on this canvas; never switched, the board guesses from its frames.
+  const [mode, setMode] = useLocalState<GenerateMode | null>(`canvas.generate-mode.${thread.id}`, null)
   // Snap and Show grid are the window's, for every canvas: how the user likes to work, not something of a canvas's.
   const [snap, setSnap] = useLocalState('canvas.snap', true)
   const [grid, setGrid] = useLocalState('canvas.grid', true)
@@ -182,11 +183,11 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onAddImages={(files, place) => void addImages(files, place)}
         onPrompt={(ask: PromptAsk) => void act('canvas.generate', {
           prompt: ask.prompt, from: ask.inputs, n: ask.options.n, width: ask.options.size.width, height: ask.options.size.height,
-          quality: ask.options.quality, ...(ask.options.model ? { model: ask.options.model } : {}), centre: ask.centre,
+          quality: ask.options.quality, ...(ask.options.model ? { model: ask.options.model } : {}), ...(ask.options.mode ? { mode: ask.options.mode } : {}), centre: ask.centre,
         })}
         onAsk={(ask: PagesAsk) => void act('canvas.ask', { prompt: ask.prompt, from: ask.inputs, n: ask.n })
           .then((done) => { if (done !== undefined) setToast(`Asked ${thread.title || 'the thread'} for ${ask.n} variant${ask.n === 1 ? '' : 's'}`) })}
-        mode={mode}
+        mode={mode ?? undefined}
         onMode={setMode}
         snap={snap}
         onSnap={setSnap}

@@ -18,7 +18,7 @@ import {
 import {
   about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODELS, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_MODELS,
   IMAGE_PROVIDERS, IMAGE_SIZES, type ImagesState, KEY_SETTING, lastRound, modelLabel, MODEL_SETTING, nextRound, noteOf, outbox, PANE, payloadBlock, pending, pictureName, promptOf, providerOf,
-  type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type Scheme, type Shape,
+  type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Scheme, type Shape,
 } from './shared.ts'
 import { googleProvider, openaiProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage } from './images.ts'
 import { createThumbnails } from './thumbnails.ts'
@@ -230,6 +230,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     size: { width: number; height: number }
     quality: Quality
     model?: string
+    mode?: RunMode
     centre?: { x: number; y: number }
   }
 
@@ -300,9 +301,9 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       const problems: string[] = []
       try {
         // Each frame's label and prompt as the run gave it (its variant's, else the prompt's words), several of the
-        // same words fanned out into distinct directions first.
+        // same words fanned out into distinct directions first, unless they're alternatives: the words as written, each.
         let variants: Variant[] = frames.map((f) => ({ label: f.label, prompt: f.prompt ?? prompt.text }))
-        if (!prompt.variants?.length && frames.length > 1) {
+        if (!prompt.variants?.length && frames.length > 1 && prompt.mode !== 'alternatives') {
           try {
             const fanned = await fanOut({ prompt: prompt.text, n: frames.length, hasInputs: inputs.length > 0, thread }, superego.signal)
             if (fanned.length === frames.length) variants = fanned
@@ -379,7 +380,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       for (const id of spec.from) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
       const made = addPromptNode(canvas, {
         text: spec.prompt, variants: spec.variants, inputs: spec.from, n: spec.n, size: spec.size, quality: spec.quality,
-        ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.model ? { model: spec.model } : {}), ...(spec.mode ? { mode: spec.mode } : {}),
         centre: spec.centre ?? underAll(arrange(canvas)),
       })
       prompt = made.round.prompt!.id
@@ -542,6 +543,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     obj({ kind: lit('note'), x: num(), y: num() }),
   ])
   const quality = oneOf(['low', 'medium', 'high'] as const, { description: "OpenAI's: low (fast), medium or high (slow). Nano Banana has none: it's kept, not sent" })
+  const runMode = oneOf(['variants', 'alternatives'] as const, { description: `how several images are made: ${Object.entries(RUN_MODES).map(([k, m]) => `${k}, ${m.about}`).join('; ')} (variants by default)` })
   const model = str({ minLength: 1, description: `the image model: ${IMAGE_MODELS.map((m) => `${m.id} (${m.label}, ${IMAGE_PROVIDERS[m.provider].name})`).join(', ')}, or another of OpenAI's or Google's (gemini-…); default Settings → Canvas's` })
 
   // A frame's picture: whole (to save, copy or send it), or at about `size` px along its longest edge (sizes.ts), as the
@@ -645,11 +647,11 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     id: 'canvas.generate', title: 'Make images from a prompt', expose: ['ui', 'cli'],
     params: obj({
       thread, prompt: str({ minLength: 1 }), from: opt(arr(str())), n: opt(int({ minimum: 1, maximum: 4 })),
-      width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model), centre: opt(obj({ x: num(), y: num() })),
+      width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model), mode: opt(runMode), centre: opt(obj({ x: num(), y: num() })),
     }),
-    async run({ thread, prompt, from, n, width, height, quality, model, centre }) {
+    async run({ thread, prompt, from, n, width, height, quality, model, mode, centre }) {
       const { round, frames } = await generate(thread, {
-        prompt, from: from ?? [], n: n ?? 1, quality: quality ?? 'low', ...(model ? { model } : {}),
+        prompt, from: from ?? [], n: n ?? 1, quality: quality ?? 'low', ...(model ? { model } : {}), ...(mode ? { mode } : {}),
         size: { width: width ?? IMAGE_SIZES[0].width, height: height ?? IMAGE_SIZES[0].height }, ...(centre ? { centre } : {}),
       })
       return { round: round.id, prompt: round.prompt!.id, frames: frames.map((f) => f.id) }
@@ -660,12 +662,12 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     text: opt(str({ description: 'what to make (drops its variants)' })),
     inputs: opt(arr(str(), { maxItems: 16, description: 'the frames it is made from, by id: all of them, replacing those it had' })),
     n: opt(int({ minimum: 1, maximum: 4, description: 'how many images a run makes (drops its variants)' })),
-    width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model),
+    width: opt(int()), height: opt(int()), quality: opt(quality), model: opt(model), mode: opt(runMode),
   }
-  type PromptParams = { text?: string; inputs?: string[]; n?: number; width?: number; height?: number; quality?: Quality; model?: string }
-  const changeOf = ({ text, inputs, n, width, height, quality, model }: PromptParams): PromptChange | undefined => {
+  type PromptParams = { text?: string; inputs?: string[]; n?: number; width?: number; height?: number; quality?: Quality; model?: string; mode?: RunMode }
+  const changeOf = ({ text, inputs, n, width, height, quality, model, mode }: PromptParams): PromptChange | undefined => {
     const change: PromptChange = {
-      ...(text !== undefined ? { text } : {}), ...(inputs ? { inputs } : {}), ...(n ? { n } : {}), ...(quality ? { quality } : {}), ...(model ? { model } : {}),
+      ...(text !== undefined ? { text } : {}), ...(inputs ? { inputs } : {}), ...(n ? { n } : {}), ...(quality ? { quality } : {}), ...(model ? { model } : {}), ...(mode ? { mode } : {}),
       ...(width && height ? { size: { width, height } } : {}),
     }
     return Object.keys(change).length ? change : undefined
@@ -823,7 +825,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       }),
       defineTool({
         name: 'canvas_generate',
-        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: the prompt goes on the canvas as a round of its own (r3-p), joined from its references and to its images. When `n > 1` without `variants`, distinct visual directions are fanned out automatically; pass `variants` (1–4 items) to specify exact per-frame labels and prompts directly. To run a prompt already on the canvas again (more images after its earlier ones), pass its id as `rerun`, with any of prompt, from, n, shape, quality and model to change first. Images are made by OpenAI (gpt-image-…) or Google's Nano Banana (gemini-…), as `model` says, else as Settings → Canvas does. It answers once they're made, with their ids.",
+        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: the prompt goes on the canvas as a round of its own (r3-p), joined from its references and to its images. When `n > 1` without `variants`, `mode` says how: `variants` (the default) fans the prompt out into distinct visual directions; `alternatives` makes each image from the prompt exactly as written, only the model's randomness between them. Pass `variants` (1–4 items) to specify exact per-frame labels and prompts directly. To run a prompt already on the canvas again (more images after its earlier ones), pass its id as `rerun`, with any of prompt, from, n, shape, quality, model and mode to change first. Images are made by OpenAI (gpt-image-…) or Google's Nano Banana (gemini-…), as `model` says, else as Settings → Canvas does. It answers once they're made, with their ids.",
         parameters: obj({
           rerun: opt(str({ description: 'a prompt on the canvas to run again, by id: r3-p' })),
           prompt: opt(str({ description: 'what to make, or what to change about the frames it starts from (also the round brief when `variants` is given); required unless `rerun`' })),
@@ -836,18 +838,20 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
           shape: opt(oneOf(['square', 'landscape', 'portrait'] as const, { description: 'square (1024²), landscape (1536×1024) or portrait (1024×1536)' })),
           quality: opt(quality),
           model: opt(model),
+          mode: opt(runMode),
         }),
-        async execute({ rerun, prompt, variants, from, n, shape, quality, model }, api) {
+        async execute({ rerun, prompt, variants, from, n, shape, quality, model, mode }, api) {
           const id = threadOf(api)
           const sized = IMAGE_SIZES[shape === 'landscape' ? 1 : shape === 'portrait' ? 2 : 0]
           const size = { width: sized.width, height: sized.height }
           if (rerun) {
             if (variants) throw new Error('A prompt run again keeps its own variants, or fans its words out: leave `variants` out with `rerun`.')
-            const change = changeOf({ text: prompt, inputs: from, n, quality, model, ...(shape ? size : {}) })
+            const change = changeOf({ text: prompt, inputs: from, n, quality, model, mode, ...(shape ? size : {}) })
             if (change) await changePrompt(id, rerun, change)
           } else if (!prompt?.trim()) throw new Error('Say what to make (`prompt`), or which prompt to run again (`rerun`).')
+          if (variants && mode === 'alternatives') throw new Error('`variants` are exact prompts, one image each: leave `mode` out with them, or pass `alternatives` with `n` instead.')
           const { round, frames, done } = rerun ? await runPrompt(id, rerun)
-            : await generate(id, { prompt: prompt!, ...(variants ? { variants } : {}), from: from ?? [], n: variants?.length ?? n ?? 1, size, quality: quality ?? 'medium', ...(model ? { model } : {}) })
+            : await generate(id, { prompt: prompt!, ...(variants ? { variants } : {}), from: from ?? [], n: variants?.length ?? n ?? 1, size, quality: quality ?? 'medium', ...(model ? { model } : {}), ...(mode ? { mode } : {}) })
           void show(id)
           api.output(`making ${frames.length} image${frames.length === 1 ? '' : 's'}…\n`)
           const problems = await done
@@ -896,7 +900,8 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
 /** A prompt in words, for the agent: what it says, from what, how, and how its last run went. */
 function describePrompt(p: PromptNode): string {
   const said = p.text ? JSON.stringify(p.text) : '(its words not kept)'
-  const how = p.variants?.length ? `${p.variants.length} variants: ${p.variants.map((v) => JSON.stringify(v.label || v.prompt)).join(', ')}` : `${p.n} image${p.n === 1 ? '' : 's'}`
+  const how = p.variants?.length ? `${p.variants.length} variants: ${p.variants.map((v) => JSON.stringify(v.label || v.prompt)).join(', ')}`
+    : `${p.n} image${p.n === 1 ? '' : 's'}${p.n > 1 ? `, ${p.mode === 'alternatives' ? 'alternatives (as written)' : 'variants (fanned out)'}` : ''}`
   const state = p.running ? ', making images' : p.error ? `, last run: ${p.error}` : ''
   const by = p.model ? `, ${p.model}` : ''
   const quality = !p.model || IMAGE_PROVIDERS[providerOf(p.model)].quality ? `, ${p.quality}` : ''

@@ -5,6 +5,8 @@
 ### Extensions
 
 - **Canvas makes images with Google's Nano Banana too.** Pick the model on each prompt (or the default in Settings → Canvas); Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
+- **Canvas variants or alternatives.** A prompt making several images can rewrite itself into distinct directions (Variants, as before) or use your words exactly for each (Alternatives); pick it beside ×n on the prompt or in Generate more, and Run again keeps it.
+- Fix Generate more opening on Pages on a canvas of images: it opens on Images there, and remembers the mode you switch to for each canvas.
 
 ## 0.15.0
 

@@ -50,6 +50,15 @@ export const IMAGE_SIZES = [
   { label: 'Portrait', width: 1024, height: 1536 },
 ] as const
 export type Quality = 'low' | 'medium' | 'high'
+/**
+ * How a run of several images treats its prompt: `variants`, rewritten by the quick model into as many distinct
+ * directions; `alternatives`, the prompt as written for each, only the image model's own randomness between them.
+ */
+export type RunMode = 'variants' | 'alternatives'
+export const RUN_MODES: Record<RunMode, { label: string; about: string }> = {
+  variants: { label: 'Variants', about: 'rewritten into distinct directions' },
+  alternatives: { label: 'Alternatives', about: 'the prompt as written, each' },
+}
 
 /** The pictures the user can drop or paste onto the canvas, by type, and the file each is kept as. */
 export const ADDED_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as const
@@ -130,7 +139,9 @@ export type PromptNode = {
   quality: Quality
   /** The image model it makes images with: picked on it, else the one its first run took (the default then). */
   model?: string
-  /** Exact prompts, one image each, instead of fanning `text` out into `n` directions. Changing `text` or `n` drops them. */
+  /** How several images are made from `text`: fanned out into directions (variants, without one) or as written. */
+  mode?: RunMode
+  /** Exact prompts, one image each, instead of fanning `text` out into `n` directions. Changing `text` or `n`, or picking alternatives, drops them. */
   variants?: { label?: string; prompt: string }[]
   pos?: Pos
   /** How many frames its runs have made: the next one's letter. */

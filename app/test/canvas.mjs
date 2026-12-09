@@ -154,8 +154,8 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   await t.shot('canvas-generate-pages', `document.querySelector('.sc-gen')`)
   await t.shot('canvas-tools', `document.querySelector('.sc__tools')`)
 
-  // A prompt made with Nano Banana, no Gemini key here: its card says no quality to pick, and how to add a key.
-  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: { thread: '${id}', prompt: 'A hero image, warm light', model: 'gemini-nano-banana-3' } }).catch(() => null)`)
+  // Three alternatives with Nano Banana, no Gemini key here: its card says no quality to pick, and how to add a key.
+  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: { thread: '${id}', prompt: 'A hero image, warm light', n: 3, mode: 'alternatives', model: 'gemini-nano-banana-3' } }).catch(() => null)`)
   await until(`Boolean(document.querySelector('.sc-pnode .sc-noquality')) && document.querySelector('.sc-pnode').textContent.includes('Gemini API key')`, 'the Nano Banana prompt')
   const prompt = await run(`document.querySelector('.sc-pnode').dataset.scItem`)
   await reopenAt(prompt, 0.4)
