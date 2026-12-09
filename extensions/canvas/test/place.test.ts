@@ -208,7 +208,7 @@ it('switches Snap and Show grid by their buttons and keys, telling the host', ()
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`.sc__zoom [aria-label="${label}"]`)!
   // Both on to begin with: the dots drawn.
   expect([button('Snap').getAttribute('aria-pressed'), button('Show grid').getAttribute('aria-pressed')]).toEqual(['true', 'true'])
-  expect(document.querySelector('.sc__grid .sc__dots')).not.toBeNull()
+  expect(document.querySelector('.sc__grid .sc__dots.is-coarse')).not.toBeNull()
   act(() => { board().dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true })) })
   expect(document.querySelector('.sc__grid')).toBeNull()
   act(() => button('Snap').click())

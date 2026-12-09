@@ -24,15 +24,14 @@
 .sc.is-comment .sc__world, .sc.is-ellipse .sc__world, .sc.is-pen .sc__world { cursor: crosshair; }
 .sc.is-dragging .sc-frame { cursor: grabbing; }
 
+/* Show grid: a dot on each of Snap's grid crossings, on the screen under the world; a coarser grid of five times it
+   over it, the finer fading as the view zooms out (board.tsx, Dots). Quiet: the board's muted colour, faint. */
+.sc__grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sc__dots.is-fine { fill: color-mix(in oklab, var(--superego-muted) 30%, transparent); }
+.sc__dots.is-coarse { fill: color-mix(in oklab, var(--superego-muted) 50%, transparent); }
 /* The world is its own layer for good: panning moves its tiles as they are, and zooming in draws them again, sharp, in
    place. Made a layer only while it moved, every pan built it (and every frame on it) anew and dropped it at rest, each
    time drawn from nothing, so the frames blinked out as it went. */
-/* Show grid: a dot on each of Snap's grid crossings, on the screen under the world; a coarser grid of five times it
-   over it, the finer fading as the view zooms out (board.tsx, Dots). */
-.sc__grid { position: absolute; inset: 0; pointer-events: none; }
-.sc__dots { position: absolute; inset: 0; }
-.sc__dots.is-fine { background-image: radial-gradient(circle, color-mix(in oklab, var(--sc-ink) 22%, transparent) 0 1px, transparent 1.25px); }
-.sc__dots.is-coarse { background-image: radial-gradient(circle, color-mix(in oklab, var(--sc-ink) 30%, transparent) 0 1.1px, transparent 1.4px); }
 .sc__world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .sc__edges, .sc__ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 /* Lines keep their width on the screen at any zoom: the world is scaled by CSS, which non-scaling-stroke doesn't undo,

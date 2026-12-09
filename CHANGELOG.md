@@ -5,6 +5,7 @@
 ### Core
 
 - Fix the shortcut hints staying up after ⌘⇥ to the app switcher and back: they go at the next move of the pointer or key pressed without ⌘.
+- Fix an extension installed on several machines drawing its header chip once per machine in every thread: each thread gets its own machine's, once.
 
 ### Extensions
 
@@ -12,6 +13,7 @@
 - Canvas: lines that share a gutter run side by side instead of on top of each other, and several lines into one side of a frame or prompt arrive at points of their own instead of merging at its middle; a line that has to go around leaves from the corner it turns at.
 - Canvas: Snap and Show grid, beside the zoom (S and G). Things you drag or resize snap to the grid and in line with what's near them, with guides; hold ⌘ (Ctrl off macOS) to drag freely. The board shows a dot grid.
 - Canvas: lines' corners are rounded evenly, with no kinks, and zooming no longer moves where lines end: a line into a frame runs under its label.
+- Canvas: the dot grid is quieter, and no longer shows doubled dots that part and meet as you pan.
 
 ## 0.14.0
 

@@ -147,6 +147,29 @@ describe('optional and required extensions', () => {
     expect(toolView(registry, 'find_order', { machine: 'local', thread: thread(true) })).toBe(Order)
     expect(toolView(registry, 'find_order', { machine: 'local', thread: thread(false) })).toBe(Order)
     expect(toolView(registry, 'find_order', { machine: 'local', thread: { ...thread(true), without: ['orders'] } })).toBeUndefined()
+    expect(toolView(registry, 'find_order', { machine: 'box', thread: thread(true) })).toBeUndefined()
+  })
+
+  it('draws an extension installed on several machines once in a thread: its own machine\'s', () => {
+    const Chip = () => null
+    const chips = (component = Chip, Tool = Order) => defineUiExtension({
+      name: 'orders', setup(superego) { superego.slot('header.chips', component); superego.tool('find_order', Tool); superego.pane('order', { title: 'Order', component: Tool }) },
+    })
+    const registry = createRegistry(app, [], () => {})
+    const installed = { scope: 'user' as const, name: 'orders', dir: '/home/me/.superego/extensions/orders', extension: true as const }
+    const BoxChip = () => null
+    registry.installProfile('local', installed, [chips()], { installed: true })
+    registry.installProfile('box', installed, [chips(BoxChip, Other)], { installed: true })
+    registry.installProfile('far', installed, [chips()], { installed: true })
+    // Set up again (its files changed, the window refocused): still one.
+    registry.installProfile('box', installed, [chips(BoxChip, Other)], { installed: true })
+    const on = (machine: string) => ({ machine, thread: thread(false) })
+    expect(seenIn(registry.slots['header.chips'], on('box')).map((s) => s.component)).toEqual([BoxChip])
+    expect(seenIn(registry.slots['header.chips'], on('local')).map((s) => s.component)).toEqual([Chip])
+    expect(toolView(registry, 'find_order', on('box'))).toBe(Other)
+    expect(toolView(registry, 'find_order', on('local'))).toBe(Order)
+    expect(paneKind(registry, 'order', on('box'))?.component).toBe(Other)
+    expect(seenIn(registry.slots['header.chips'], on('elsewhere'))).toEqual([])
   })
 
   it("hides the open panes of an optional extension a thread goes without, keeping the core's and unknown kinds", () => {

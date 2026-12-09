@@ -35,7 +35,8 @@ export type Owner = {
   extension: string; optional: boolean; profile?: string; data?: true; speaks?(machine: string): boolean
   /**
    * An installed extension's UI, by its scope (`profileScope`, of its folder on its machine): the app's, and optional
-   * as a bundled one's, but taken down with it.
+   * as a bundled one's, but taken down with it, and drawn for its machine's threads only (`drawsFor`). Installed on
+   * several machines, it's set up once for each, each drawing for its own: one header chip, not one per machine.
    */
   installed?: string
   /**
@@ -291,6 +292,14 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     const installed = reach === 'installed'
     const project = typeof reach === 'object' ? reach : undefined
     const profile = installed ? undefined : scope
+    // An installed one's machine: what it registers is for that machine's threads, beside the same from another's.
+    const home = installed && scope ? scope.slice(0, scope.indexOf('\u0000')) : undefined
+    /**
+     * Whether `other` holds what this one would register: in the same scope, and for an installed one's, for the same
+     * machine's threads (`perMachine`; the window's own, as its views and themes, are one for every machine).
+     */
+    const rivals = (other: Owner, perMachine = true) =>
+      other.profile === profile && !(perMachine && home && other.installed && !scopeIsOn(other.installed, home))
     if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw new Error(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
     // One whose versions don't read, or that needs an extension API this window isn't, is refused before it runs.
     const problem = contractProblem(extension)
@@ -333,9 +342,9 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       throw new Error(`Extension ${extension.name} must name its ${what} "${extension.name}.<name>", not "${name}"`)
     }
     /** One of a kind per scope: a second registration of the same name is refused (the first stays), with a warning. */
-    const unique = <T extends Record<K, string>, K extends keyof T>(list: Owned<T>[], key: K, item: T, what: string, by: Owner = owner) => {
+    const unique = <T extends Record<K, string>, K extends keyof T>(list: Owned<T>[], key: K, item: T, what: string, by: Owner = owner, perMachine = true) => {
       life.live(`the ${what} ${item[key]}`)
-      const taken = list.find((e) => e[key] === item[key] && e.owner.profile === profile)
+      const taken = list.find((e) => e[key] === item[key] && rivals(e.owner, perMachine))
       if (taken) return console.warn(`Extension ${extension.name}: ${what} ${item[key]} is already drawn by ${taken.owner.extension}; keeping that one`)
       add(list, item, by)
     }
@@ -362,9 +371,10 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       const fits = profile ? there.filter((place) => THREAD_PLACES.includes(place)) : there
       if (!fits.length) return console.warn(`${profile ? 'Profile extension' : 'Extension'} ${extension.name}: view ${id} fits no place ${profile ? "a profile's UI draws in" : 'there is'}`)
       // An installed extension's window view is told the machine it's installed on.
-      const on = installed && scope && view.context === 'window' ? scope.slice(0, scope.indexOf('\u0000')) : undefined
+      const windowed = view.context === 'window'
+      const on = windowed ? home : undefined
       const component = on ? onMachine(on, view.component as ComponentType<ViewProps>) : view.component
-      unique(registry.views, 'id', { ...view, fits, id, component }, 'view')
+      unique(registry.views, 'id', { ...view, fits, id, component }, 'view', owner, !windowed)
     }
     /**
      * Say what was refused on its row in Settings, for as long as it's set up: the extension's, or for a profile's own
@@ -428,7 +438,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         if (!list.length || list.some((l) => !l || /\s/.test(l))) return console.warn(`Extension ${extension.name}: codeBlock needs language tags, not ${JSON.stringify(languages)}`)
         // One drawer per language in each scope, as with tools: the first keeps it.
         life.live('a code block')
-        const taken = registry.codeBlocks.find((c) => c.owner.profile === profile && c.languages.some((l) => list.includes(l)))
+        const taken = registry.codeBlocks.find((c) => rivals(c.owner) && c.languages.some((l) => list.includes(l)))
         if (taken) return console.warn(`Extension ${extension.name}: ${list.join(', ')} code blocks are already drawn by ${taken.owner.extension}; keeping that one`)
         add(registry.codeBlocks, { languages: list, component })
       },
@@ -455,7 +465,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       newThreadField(field) {
         // The dialog has no thread yet: a profile's UI has nowhere to draw.
         if (profile) return console.warn(`Profile extension ${extension.name}: New thread fields from a profile's UI aren't supported yet`)
-        unique(registry.newThreadFields, 'name', { ...field, name: extension.name }, 'New thread field')
+        unique(registry.newThreadFields, 'name', { ...field, name: extension.name }, 'New thread field', owner, false)
       },
       style(css) {
         life.live('a style')
@@ -467,7 +477,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       theme(theme) {
         const checked = checkTheme(theme, `${profile ? 'Profile extension' : 'Extension'} ${extension.name}'s theme`)
         own(checked.id, 'themes')
-        unique(registry.themes, 'id', { ...checked }, 'theme')
+        unique(registry.themes, 'id', { ...checked }, 'theme', owner, false)
       },
       dispatch: (id, params, options) => registry.router.dispatch(id, params, { source: extension.name, ...options }),
       action(action) {
@@ -644,10 +654,11 @@ export const seenIn = <T,>(list: Owned<T>[], where: Where | undefined, project: 
 
 /**
  * Whether an app's extension draws for a thread on `machine` (unknown here: as far as the machine says): not when the
- * thread goes without it, nor when the machine runs it at a major its UI half doesn't speak.
+ * thread goes without it, nor when the machine runs it at a major its UI half doesn't speak, nor an installed one's
+ * for another machine's threads (that machine's own draws there).
  */
 export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; thread: ThreadInfo | undefined }) =>
-  !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
+  !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
 
 /**
  * The mention sources the composer has on `machine`, in `thread` (none: a thread yet to start): its profile's and its

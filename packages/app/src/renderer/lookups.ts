@@ -270,7 +270,8 @@ export const settingsView = (registry: Registry, ui: string, target: string) => 
 
 /** The settings section's registration that `settingsView` draws, with its owner. */
 export function settingsEntry(registry: Registry, ui: string, target: string) {
-  const here = (s: Registry['settings'][number]) => s.owner.profile ? scopeIsOn(s.owner.profile, target) : s.owner.speaks?.(target) !== false
+  const here = (s: Registry['settings'][number]) => s.owner.profile ? scopeIsOn(s.owner.profile, target)
+    : s.owner.installed ? scopeIsOn(s.owner.installed, target) : s.owner.speaks?.(target) !== false
   return preferProfile(registry.settings.filter((s) => s.ui === ui && here(s)))
 }
 

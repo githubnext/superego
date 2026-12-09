@@ -1137,13 +1137,27 @@ export function Board(props: BoardProps) {
 /**
  * The dot grid under the world, on the screen: Snap's grid at this zoom, and five times it; the finer fades out as its
  * dots crowd (snap.ts, gridLevels). A dot sits on each of the grid's crossings.
+ *
+ * One SVG pattern, a tile of the coarser step with its dot in the middle and the finer ones around it, placed by the
+ * same view as the world's transform, in the same render. Not a CSS background per level: Chromium snaps a tile's size
+ * to whole pixels, so at most zooms (17.6px, at 44%) the finer level drifted off the coarser one, each coarse dot beside
+ * a fine one, the pair parting and meeting again as the board panned.
  */
 function Dots({ view }: { view: View }) {
+  const id = useId()
   const { fine, coarse, fade } = gridLevels(view.z)
-  const layer = (step: number, opacity: number, as: string) => opacity > 0 && (
-    <div className={`sc__dots is-${as}`} style={{ opacity, backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.x - step / 2}px ${view.y - step / 2}px` }} />
+  const mid = coarse / 2
+  const around: ReactNode[] = []
+  if (fade > 0) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) around.push(<circle key={`${i},${j}`} cx={mid + i * fine} cy={mid + j * fine} r={0.9} />)
+  return (
+    <svg className="sc__grid" aria-hidden>
+      <pattern id={id} patternUnits="userSpaceOnUse" x={view.x - mid} y={view.y - mid} width={coarse} height={coarse}>
+        <g className="sc__dots is-fine" opacity={fade}>{around}</g>
+        <circle className="sc__dots is-coarse" cx={mid} cy={mid} r={1.1} />
+      </pattern>
+      <rect width="100%" height="100%" fill={`url(#${id})`} />
+    </svg>
   )
-  return <div className="sc__grid" aria-hidden>{layer(fine, fade, 'fine')}{layer(coarse, 1, 'coarse')}</div>
 }
 
 const norm = (g: { x0: number; y0: number; x1: number; y1: number }): Rect =>

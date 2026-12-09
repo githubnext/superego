@@ -181,5 +181,38 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   for (let i = 0; i < 5; i++) await run(`document.querySelector('.sc [aria-label="Zoom out"]').click()`)
   await t.settled()
   await t.shot('canvas-lines-closer')
+
+  step('Show grid at 44%, 100% and 25%, light and dark; at 44% panned by bits of a pixel, the dots one grid with the board')
+  await run(`document.querySelector('.sc__zoom [aria-label="Show grid"]').click()`)
+  const world = `document.querySelector('.sc__world').style.transform`
+  const zoomTo = (z) => run(`(() => {
+    const sc = document.querySelector('.sc'), r = sc.getBoundingClientRect(), now = Number(/scale\\(([^)]+)\\)/.exec(${world})[1])
+    sc.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, deltaY: -Math.log(${z} / now) / 0.012 }))
+  })()`)
+  const pan = (dx, dy) => run(`document.querySelector('.sc').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: ${dx}, deltaY: ${dy} }))`)
+  // One grid, placed by the world's own view: the pattern's tile centred on the world's origin, whatever the pan (to
+  // what the transform's text keeps of it).
+  const oneGrid = async (what) => {
+    const got = await run(`(() => {
+      const p = document.querySelectorAll('.sc__grid pattern'), [, x, y] = /translate\\(([-\\d.e]+)px, ([-\\d.e]+)px\\)/.exec(${world}).map(Number)
+      const w = p[0] && Number(p[0].getAttribute('width'))
+      return { grids: document.querySelectorAll('.sc__grid').length, patterns: p.length, dx: p[0] && Number(p[0].getAttribute('x')) + w / 2 - x, dy: p[0] && Number(p[0].getAttribute('y')) + w / 2 - y }
+    })()`)
+    if (got.grids !== 1 || got.patterns !== 1 || Math.abs(got.dx) > 0.01 || Math.abs(got.dy) > 0.01) t.fail(`${what}: ${JSON.stringify(got)}`)
+  }
+  for (const z of [0.44, 1, 0.25]) {
+    await zoomTo(z)
+    await t.settled()
+    await oneGrid(`at ${z * 100}%`)
+    await t.both(`canvas-grid-${Math.round(z * 100)}`)
+  }
+  await zoomTo(0.44)
+  await t.theme('dark')
+  for (let i = 1; i <= 3; i++) {
+    await pan(7.3, 3.7)
+    await t.settled()
+    await oneGrid(`panned ${i}`)
+    await t.shot(`canvas-grid-pan-${i}`)
+  }
   server.close()
 })
