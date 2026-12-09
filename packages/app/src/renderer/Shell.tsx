@@ -32,6 +32,7 @@ import { Palette } from './Palette.tsx'
 import { AllThreads } from './AllThreads.tsx'
 import { PanePicker } from './pane-picker.tsx'
 import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
+import { HotkeyHints } from './hotkey-hints.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
@@ -264,6 +265,7 @@ export function Shell() {
       <UnsavedFiles />
       <LayoutViews />
       <LayoutEditor />
+      <HotkeyHints />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
       {log && <ActionLog router={registry.router.router} onClose={() => setLog(false)} />}
       {newThread.start && <NewThreadDialog start={newThread.start} projects={model.all} onClose={newThread.close} />}

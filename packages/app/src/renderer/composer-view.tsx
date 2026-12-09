@@ -12,6 +12,7 @@ import { Slot } from './placement.tsx'
 import { Answering } from './asks.tsx'
 import { NoModel } from './Setup.tsx'
 import { choiceDigit, keyLabel } from '../shared/shortcuts.ts'
+import { useShortcut } from './keys.ts'
 import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
@@ -165,6 +166,7 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
 
 /** A thread's composer, docked under its transcript; `onJump`, offered while scrolled away from the end, goes back down. */
 export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; onJump?: () => void }) {
+  const promptKeys = useShortcut('focus.prompt')
   const dispatch = useRegistry().router.dispatch
   const [claims, setClaims] = useState<ComposerClaim[]>([])
   const register = useMemo(() => (claim: ComposerClaim) => {
@@ -394,7 +396,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     <ClaimContext.Provider value={register}>
     <ComposerContext.Provider value={composer}>
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
-    <ComposerBox className="dock" where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
+    <ComposerBox className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}

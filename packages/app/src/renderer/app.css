@@ -2065,6 +2065,17 @@ a.pane-header__url:hover { color: var(--superego-link); }
 
 .titlebar__action.is-on { color: var(--superego-accent); }
 
+/* Hotkey hints (hotkey-hints.tsx): a keycap at each control's corner while ⌘ (Ctrl) is held. */
+.hotkey-hints { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2000; pointer-events: none; }
+.hotkey-hint {
+  position: fixed; left: 0; top: 0; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px;
+  font: 500 var(--superego-text-xs)/1 var(--superego-font); white-space: nowrap; color: var(--superego-text);
+  background: var(--superego-raised); box-shadow: var(--superego-control-edge); visibility: hidden; transform-origin: top left;
+}
+.hotkey-hint.is-placed { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) { .hotkey-hint.is-placed { animation: hotkey-hint-in .12s ease-out; } }
+@keyframes hotkey-hint-in { from { opacity: 0; transform: scale(.85); } }
+
 /* Inspect mode (inspect.tsx): an outline per view, slot and pane in its extension's colour (--ins-hue), the one
    under the pointer lit and the rest stepped back; its sheet beside it, the pill that says so at the corner. */
 .inspect-layer { position: fixed; inset: 0; z-index: 2000; -webkit-app-region: no-drag; cursor: default; }

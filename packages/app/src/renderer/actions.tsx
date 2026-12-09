@@ -24,6 +24,7 @@ import { matchesMedia, NARROW } from './media.ts'
 import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
+import { toggleHotkeyHints } from './hotkey-hints.tsx'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -336,6 +337,8 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       await window.superego.call(APP, 'app.updateMachine', { machine: id })
     },
   }),
+  // What holding ⌘ (Ctrl) shows, kept up without holding it: for whoever can't hold a key, or wants them to stay.
+  defineWindowAction({ id: 'app.hotkeys', title: 'Show shortcuts on controls', run: () => toggleHotkeyHints() }),
   defineWindowAction({ id: 'app.inspect', title: 'Inspect views', keys: 'mod+shift+i', run: (_p, c) => c.toggleInspect() }),
   defineWindowAction({ id: 'app.log', title: 'Show action log', run: (_p, c) => c.showLog() }),
   // First-run setup again, where it shows: with nothing selected.

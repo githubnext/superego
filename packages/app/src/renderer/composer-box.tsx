@@ -6,7 +6,7 @@
 // box's leading edge instead, the box a capsule.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment } from '@superego/protocol'
-import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, TextArea } from '@superego/ui'
+import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, shortcutAttributes, TextArea } from '@superego/ui'
 import type { HeldItem } from './composer-items.ts'
 import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
@@ -56,9 +56,11 @@ export type ComposerBoxProps = {
   children?: ReactNode
   'aria-label'?: string
   autoFocus?: boolean
+  /** The shortcut that focuses it (⌃I under a thread), as its label: for the hotkey hints and assistive tech. */
+  shortcut?: string | undefined
 }
 
-export function ComposerBox({ where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, ...aria }: ComposerBoxProps) {
+export function ComposerBox({ where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
   const registry = useRegistry()
   const input = useRef<HTMLTextAreaElement | null>(null)
   const setInput = (node: HTMLTextAreaElement | null) => {
@@ -193,7 +195,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
         </div>
       )}
       <div className="composer" ref={composer}>
-        <TextArea ref={setInput} rows={1} value={text} disabled={disabled} aria-label={aria['aria-label']} autoFocus={autoFocus} autoComplete="off"
+        <TextArea ref={setInput} {...shortcutAttributes(shortcut)} rows={1} value={text} disabled={disabled} aria-label={aria['aria-label']} autoFocus={autoFocus} autoComplete="off"
           onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { if (open && e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
           placeholder={placeholder} />

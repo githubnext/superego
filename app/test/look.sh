@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' Appearance, Workspace, Notifications, a machine's Models & Providers, a search and Shortcuts (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -68,6 +68,8 @@
 #   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings.
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).
+# - `hotkeys`: the header's scene with the command key held: every control's shortcut at its corner, none overlapping;
+#   light and dark.
 # - `processes`: a thread woken by its tests done, its build failing and its watcher dying (each report a folded line: a
 #   task's, a server's with its Restart; the build's opened; the chip, the row's mark), the Processes pane on the build's
 #   output and on a process gone with a restart of the machine, the chip's menu, and a phone's reports, sheet and pane.
@@ -155,7 +157,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -238,8 +240,8 @@ if [ "$2" = browser-drive ]; then
   node test/showcase/browser-drive-setup.mjs "$SUPEREGO_HOME/browser-drive-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/browser-drive-turns.jsonl"
 fi
-# `header`: its scene's turns.
-if [ "$2" = header ]; then
+# `header` (and `hotkeys`, over the same scene): its scene's turns.
+if [ "$2" = header ] || [ "$2" = hotkeys ]; then
   node test/showcase/header.mjs "$SUPEREGO_HOME/header-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/header-turns.jsonl"
 fi

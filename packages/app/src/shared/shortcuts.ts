@@ -35,6 +35,9 @@ export function shortcutOf(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlK
   return normalize([...parts, key].join('+'))
 }
 
+/** The command key's name as a key press reports it (`KeyboardEvent.key`): Meta (⌘) on macOS, Control elsewhere. */
+export const commandKey = () => mac() ? 'Meta' : 'Control'
+
 /** The choice key for `n` (1–9): ⌃n on macOS, Alt+n elsewhere (see the top of this file), with `mod` too for `beside`. */
 export const choiceKeys = (n: number, { beside = false }: { beside?: boolean } = {}) => normalize(`${beside ? 'mod+' : ''}choice+${n}`)
 

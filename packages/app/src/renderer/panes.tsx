@@ -715,6 +715,7 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow
   const slot = useContext(StripSlot)
   const layout = (next: PaneLayout) => void dispatch('pane.layout', { layout: next }, { source: 'strip' }).catch((error) => console.error(error))
   const keep = () => void dispatch('pane.keepThread', { keep: !kept }, { source: 'strip' }).catch((error) => console.error(error))
+  const layoutKeys = useShortcut('pane.layout')
   // In the title bar, short of room, its parts give way (overflow.tsx): the map, then the switch, then the other tabs.
   const inBar = Boolean(slot)
   const paneIds = tabs.flatMap((tab) => tab.id ?? [])
@@ -745,7 +746,7 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow
           <OverflowBox id="strip:layout" priority={PRIORITY.layout} className="strip__layout-item"
             row={<OverflowRow icon={stacked ? ColumnsPlusRightIcon : CardsIcon}>{stacked ? 'Scroll panes' : 'Stack panes'}</OverflowRow>}
             select={() => layout(stacked ? 'scroll' : 'stack')}>
-            <SegmentedControl label="Pane layout" className="strip__layout" options={LAYOUTS} value={stacked ? 'stack' : 'scroll'} onChange={layout} />
+            <SegmentedControl label="Pane layout" keys={layoutKeys} className="strip__layout" options={LAYOUTS} value={stacked ? 'stack' : 'scroll'} onChange={layout} />
           </OverflowBox>
         </>
       )}

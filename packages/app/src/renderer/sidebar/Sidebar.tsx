@@ -38,7 +38,7 @@ import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, t
 import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
 import { has, useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -269,9 +269,11 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }, [])
   const narrowing = useNarrowing()
+  // ⌃T comes here from wherever the keyboard is.
+  const focusKeys = useShortcut('focus.sidebar')
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
-    <div className={`psb ${ready ? 'is-ready' : ''}`} data-focus-scope onKeyDown={(event) => {
+    <div className={`psb ${ready ? 'is-ready' : ''}`} data-focus-scope {...shortcutAttributes(focusKeys)} onKeyDown={(event) => {
       if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       setFocus(null)
@@ -284,12 +286,12 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {top.map((row) => (
-            <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
+            <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} />
           ))}
           {sectioned && (
             <Inactive count={model.inactive} folded={folded.has(INACTIVE)}>
               {rows.filter(inactive).map((row) => (
-                <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
+                <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} />
               ))}
             </Inactive>
           )}
@@ -367,8 +369,8 @@ function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sor
   )
 }
 
-/** `folds`: everything folded (the row's, its threads'); `folded`, the row is. */
-type RowProps = { row: ProjectRow; folds: Folded; folded: boolean; failed(doing: string): (error: unknown) => void }
+/** `folds`: everything folded (the row's, its threads'); `folded`, the row is; `index`, its place among the rows (⌘1–⌘9). */
+type RowProps = { row: ProjectRow; index: number; folds: Folded; folded: boolean; failed(doing: string): (error: unknown) => void }
 
 /**
  * A project's row: its word from its threads' unread and what waits on you in them (`rowWord`), the most pressing
@@ -437,7 +439,9 @@ export const ThreadRow = memo(function ThreadRow({ line, seat, chip, lane, after
  * The two lines, and under them a line per machine's lead where it runs on several, then its other threads; folded,
  * the row alone (and the thread shown, if it's one of those).
  */
-function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { word: Word }) {
+function ProjectLines({ row: given, index, folds, folded, word, failed }: RowProps & { word: Word }) {
+  // ⌘1–⌘9 go to the first nine, in this order (`project.goto1`…).
+  const gotoKeys = useShortcut(index >= 0 && index < 9 ? `project.goto${index + 1}` : '')
   const { select } = useSelection()
   const { selection } = useLit()
   const narrow = useNarrow()
@@ -460,7 +464,7 @@ function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { 
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
         <RowMenu row={row} failed={failed} onLead={(seat) => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))}>
-          <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
+          <ListItem data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}

@@ -7,7 +7,7 @@
 // Archive), those it started under it, a step in. With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
 // takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
+import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, shortcutAttributes, SuperegoMark } from '@superego/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
 import { useApp, useRegistry } from '../registry.tsx'
@@ -105,7 +105,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
         )}
         <List className="psb-foot__rows">
           {agent ? (
-            <ListItem className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={Boolean(shown) && isSuperego(thread)} onClick={openSuperego}
+            <ListItem {...shortcutAttributes(superegoKeys)} className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={Boolean(shown) && isSuperego(thread)} onClick={openSuperego}
               {...(count ? { 'aria-expanded': open } : {})} onKeyDown={foldKeys}
               title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark className="psb-superego__mark" />}>
               <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
@@ -126,7 +126,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
               {unreadWord}
             </ListItem>
           )}
-          <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
+          <ListItem {...shortcutAttributes(settingsKeys)} className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
             leading={<GearSixIcon size={15} aria-hidden />}
             trailing={onCommands && (
               <IconButton label="Commands" keys={commandsKeys} className="psb-commands" onClick={(event) => { event.stopPropagation(); onCommands() }}>

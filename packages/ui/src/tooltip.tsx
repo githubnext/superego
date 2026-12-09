@@ -32,7 +32,7 @@ export function Tooltip({ content, keys, kind = 'label', children, side = 'right
   const [open, setOpen] = useState(false)
   return (
     <Base.Root open={open} onOpenChange={(next, { reason }) => { if (!next || reason !== 'trigger-focus' || tabbing) setOpen(next) }}>
-      <Base.Trigger render={children} delay={TOOLTIP_DELAY[kind]} />
+      <Base.Trigger render={children} delay={TOOLTIP_DELAY[kind]} {...shortcutAttributes(keys)} />
       <Base.Portal>
         <Base.Positioner {...marked} className="superego-layer" side={side} sideOffset={8}>
           <Base.Popup className={`superego-tooltip superego-tooltip--${kind}`}>
@@ -47,6 +47,26 @@ export function Tooltip({ content, keys, kind = 'label', children, side = 'right
 /** A shortcut's keys, a cap each: "⌘⇧E" as ⌘ ⇧ E, "Ctrl+Shift+E" as Ctrl Shift E. */
 export function Keycaps({ keys }: { keys: string }) {
   return <span className="superego-keycaps" aria-label={keys}>{keyParts(keys).map((key, i) => <kbd key={i} className="superego-keycap">{key}</kbd>)}</span>
+}
+
+/**
+ * What marks a control as one a shortcut reaches, by that shortcut's label (⌘⇧E, Ctrl+Shift+E): `aria-keyshortcuts` for
+ * assistive tech, and `data-shortcut`, which the window's hotkey hints (holding ⌘, or Ctrl) draw at its corner. Nothing
+ * without one. A Tooltip with `keys` (an IconButton's) puts them on its control itself.
+ */
+export function shortcutAttributes(keys: string | undefined): { 'data-shortcut'?: string; 'aria-keyshortcuts'?: string } {
+  return keys ? { 'data-shortcut': keys, 'aria-keyshortcuts': ariaKeyShortcuts(keys) } : {}
+}
+
+const ARIA_KEYS: Record<string, string> = {
+  '⌘': 'Meta', '⌃': 'Control', '⌥': 'Alt', '⇧': 'Shift', Ctrl: 'Control', Super: 'Meta', Win: 'Meta',
+  '↩': 'Enter', '⌫': 'Backspace', '⌦': 'Delete', '⇥': 'Tab', Esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight',
+  'Page Up': 'PageUp', 'Page Down': 'PageDown',
+}
+
+/** A shortcut's label as `aria-keyshortcuts` spells it: ⌘⇧E as Meta+Shift+E, Ctrl+Shift+Enter as Control+Shift+Enter. */
+export function ariaKeyShortcuts(keys: string): string {
+  return keyParts(keys).map((key) => ARIA_KEYS[key] ?? (key === '+' ? 'Plus' : key)).join('+')
 }
 
 /** A shortcut's label split into its keys: the modifiers' glyphs one by one, then the key; or its +-joined words. */
