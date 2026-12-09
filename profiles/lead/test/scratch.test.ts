@@ -3,7 +3,7 @@
 // registration of it) cleared as the next daemon half starts (`clearStaleScratch`) and lands (pruned). And a land that
 // rebased but couldn't say its branch merged says so in `problem`, for the board's row, as well as in its text.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -13,7 +13,7 @@ import { clearStaleScratch, lander, rebased, scratchIn, type LaneAt } from '../l
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
 const made: string[] = []
 afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-const fresh = (prefix: string) => { const dir = mkdtempSync(join(tmpdir(), prefix)); made.push(dir); return dir }
+const fresh = (prefix: string) => { const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix))); made.push(dir); return dir }
 const commit = (cwd: string, file: string) => {
   writeFileSync(join(cwd, file), `${file}\n`)
   git(cwd, 'add', file)
