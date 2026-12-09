@@ -297,6 +297,68 @@ it('says a report that says the tests pass when it ran none', () => {
   expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck')], 'Added a test for it.').unrun).toBeUndefined()
 })
 
+it("doesn't take a check a report says wasn't run or needed for one it claims ran", () => {
+  const unrun = (answer: string) => proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test:related a.ts')], answer).unrun
+  for (const answer of [
+    "Tests pass. Lint isn't needed here.", 'Tests pass; no smoke: nothing in the app changed.', "Tests pass, but I didn't run smoke or look.sh.",
+    'Tests pass, smoke skipped (no app change), typecheck not needed.', 'Tests pass. Smoke: not needed.',
+  ]) expect(unrun(answer), answer).toBeUndefined()
+  // A claim beside a negation still counts.
+  expect(unrun('No failures: typecheck and the tests pass.')).toEqual(['typecheck'])
+  expect(unrun("Tests pass and smoke passes, though lint isn't set up.")).toEqual(['smoke'])
+})
+
+// check:diff's output: each step's own, then a line for each.
+const CHECK_DIFF = (steps: [string, number][], between = '') => [
+  'check:diff: 3 files changed since main (ed3da008): app/src/a.ts, packages/x/src/b.ts, packages/x/test/b.test.ts',
+  ...steps.flatMap(([step, exit]) => [`check:diff: $ ${step}`, between, `check:diff: ${exit ? `FAIL ${step} (exit ${exit})` : `pass ${step}`} (12s)`]),
+  ...steps.map(([step, exit]) => `check:diff: ${exit ? `FAIL ${step} (exit ${exit})` : `pass ${step}`}`),
+  steps.some(([, exit]) => exit) ? `check:diff: ${steps.filter(([, exit]) => exit).length} of ${steps.length} failed` : 'check:diff: all passed',
+].join('\n')
+
+it('reads a check that runs others (check:diff) as the checks it ran', () => {
+  const all: [string, number][] = [['pnpm typecheck', 0], ['pnpm test packages/x/test/b.test.ts', 0], ['pnpm smoke panes', 0]]
+  // Passed: it covers its typecheck, tests and smoke, so the earlier runs of each stand down, and the report names none
+  // it never ran.
+  const passed = proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('pnpm smoke panes', { error: true, output: 'smoke: panes failed' }),
+    ...ran('edit', { path: 'a.ts' }), ...bash('pnpm check:diff 2>&1 | tail -20', { output: CHECK_DIFF(all) }),
+  ], 'Typecheck, tests and smoke passed via check:diff.')
+  expect(passed.checks).toEqual([expect.objectContaining({ command: 'pnpm check:diff', ok: true })])
+  expect(passed.checks[0]!.unknown).toBeUndefined()
+  expect(shortOf(passed)).toEqual([])
+  // Failed: what failed, by its line, piped or not; the ones that passed still count as run.
+  const failing: [string, number][] = [['pnpm typecheck', 0], ['pnpm test packages/x/test/b.test.ts', 0], ['pnpm smoke panes', 1]]
+  for (const command of ['set -o pipefail; pnpm check:diff | tail -20', 'pnpm check:diff | tail -20']) {
+    const failed = proofOf([...ran('edit', { path: 'a.ts' }), ...bash(command, { error: command.includes('pipefail'), output: CHECK_DIFF(failing, ' FAIL  something') })], 'Typecheck and smoke ran.')
+    expect(failed.checks, command).toEqual([expect.objectContaining({ command: 'pnpm check:diff', ok: false, last: 'check:diff: FAIL pnpm smoke panes (exit 1)' })])
+    expect(shortOf(failed), command).toEqual(['`pnpm check:diff` failed the last time it ran'])
+  }
+  // And stands down for a later pass of what failed.
+  expect(shortOf(proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash('pnpm check:diff', { error: true, output: CHECK_DIFF(failing) }), ...bash('pnpm smoke panes'),
+  ]))).toEqual([])
+  // A pass doesn't cover what it didn't run: an earlier lint before the last edit is still stale.
+  expect(shortOf(proofOf([
+    ...bash('pnpm lint'), ...ran('edit', { path: 'a.ts' }), ...bash('pnpm check:diff', { output: CHECK_DIFF(all) }),
+  ], 'Smoke passed.'))).toEqual(['`pnpm lint` ran before its last edit'])
+  // Its report names smoke where check:diff ran none.
+  expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm check:diff', { output: CHECK_DIFF(all.slice(0, 2)) })], 'Smoke passed via check:diff.').unrun).toEqual(['smoke'])
+})
+
+it('counts a check that passed already (the same changes, rebased since) as passed, piped or not', () => {
+  const already = (step: string) => `${step}: passed already at 1a2b3c4d (3m ago, the same changes, rebased onto main since); --force to run it again`
+  const steps: [string, number][] = [['pnpm typecheck', 0], ['pnpm test packages/x/test/b.test.ts', 0]]
+  for (const [command, output] of [
+    ['pnpm check:diff 2>&1 | tail -20', CHECK_DIFF(steps, already('pnpm typecheck'))],
+    ['pnpm test packages/x/test/b.test.ts 2>&1 | tail -5', already('pnpm test packages/x/test/b.test.ts')],
+  ]) {
+    const proof = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('git rebase main', { output: 'Successfully rebased' }), ...bash(command!, { output })])
+    expect(proof.checks, command).toEqual([expect.objectContaining({ ok: true })])
+    expect(shortOf(proof), command).toEqual([])
+  }
+})
+
 it('counts what a report says is worth knowing: the list under a line that says so', () => {
   expect(toKnow('Done.\n\n**Worth knowing**\n- one\n- two\n\nThat is all.')).toBe(2)
   expect(toKnow('Some things you might not expect:\n1. a\n2. b\n3. c')).toBe(3)

@@ -20,6 +20,11 @@
 // the wide ones once at the end, a check that ran before the last edit stands down for one of its kind (`kindOf`:
 // tests, typecheck, smoke, look, lint) that passed after it.
 //
+// A check that runs others and says so, a line for each (`check:diff: pass pnpm typecheck`, `check:diff: FAIL pnpm
+// smoke panes (exit 1)`: `stepsOf`), is the checks it ran: passed, it covers each of them; failed, it's the ones that
+// failed (and says which), and how it ended is read off those lines where a pipe hides its exit status. A step that
+// passed already (a pass remembered through a clean rebase) passed.
+//
 // An edit is an edit tool's call, or a shell command that changes files or the branch: a cherry-pick, `sed -i`, a
 // redirection into a file (`> src/a.ts`; not into /dev or /tmp), a rebase it resolved conflicts in. Not one that only
 // changes prose (`isProse`: Markdown and text, a changelog, a licence, what's under docs/): no check is about those. Nor
@@ -60,6 +65,7 @@ export const isProse = (path: string): boolean =>
  * ran is said (`unrun`).
  */
 const NAMED: { name: string; said: RegExp; ran: RegExp }[] = [
+  // Each where the report claims it, not where it says it wasn't needed or didn't run (`negated`).
   { name: 'typecheck', said: /\btype ?check(s|ed|ing)?\b|\btsc\b/i, ran: /\btypecheck\b|\btsc\b/ },
   { name: 'smoke', said: /\bsmoke\b/i, ran: /\bsmoke\b/ },
   { name: 'look.sh', said: /\blook\.sh\b/i, ran: /\blook\.sh\b/ },
@@ -73,7 +79,7 @@ const NAMED: { name: string; said: RegExp; ran: RegExp }[] = [
 
 /** What a check's output says when it failed, and when it passed: read only where its exit status can't be (a pipe). */
 const FAILED = /\b[1-9]\d* (failed|failing|errors?)\b|\bFAIL(ED)?\b|\berror TS\d+|\bERR_PNPM_|\bCommand failed\b|\bnpm ERR!|^\s*(✗|×|✘)\s/m
-const PASSED = /\bpassed\b|\bpassing\b|\b0 (errors|failed)\b|^\s*(✓|✔)\s/im
+const PASSED = /\bpassed( already)?\b|\bpassing\b|\b0 (errors|failed)\b|^\s*(✓|✔)\s/im
 
 /** What says a check got going: its runner's tally, a test marked passed or failed, a type error. */
 const STARTED = /\bTest Files\b|^\s*Tests:?\s+\d|^Test Suites:|\b\d+ (passed|failed|passing|failing|errors?)\b|\b\d+ examples?, \d+ failures?|\b\d+ runs?, \d+ assertions|^\s*(✓|✔|✗|×|✘)\s|^\s*FAIL\s|^FAILED\s|\berror TS\d+/m
@@ -413,7 +419,7 @@ function coversPart(passed: Part, failed: Part) {
 }
 
 /** A check run, as the transcript has it; `key`, the check it is (its label, in the folder it ran in). */
-type Run = ProofCheck & { key: string; parts: Part[]; failedFiles?: string[] }
+type Run = ProofCheck & { key: string; parts: Part[]; failedFiles?: string[]; steps?: string[] }
 
 /**
  * The test files a run's output says failed, where it says which all of them are: vitest's and jest's `FAIL` lines as
@@ -447,6 +453,37 @@ function notRun(output: string, parts: Part[]) {
   if (NOT_STARTED.test(output)) return true
   return parts.every((p) => p.kind !== 'smoke' && p.kind !== 'look') && (RUNNER_NOT_STARTED.test(output) || NOT_INSTALLED.test(output))
 }
+
+/**
+ * The checks a check that runs others says it ran, each by its line (`<name>: pass <command>`, `<name>: FAIL <command>
+ * (exit N)`), as it last said so: `ok`, and `line`, what it said. None where it runs no others, or doesn't say.
+ */
+export function stepsOf(output: string): { command: string; ok: boolean; line: string }[] {
+  const steps = new Map<string, { command: string; ok: boolean; line: string }>()
+  for (const match of output.matchAll(STEP)) {
+    const label = checkLabel(match[3]!)
+    if (!label) continue
+    steps.delete(label)
+    steps.set(label, { command: label, ok: match[2] === 'pass', line: `${match[1]}${match[2]} ${match[3]}${match[4] ?? ''}` })
+  }
+  return [...steps.values()]
+}
+/** A step's line: its runner's name, pass or FAIL, the command, its exit status, how long it took. */
+const STEP = /^([\w.:-]+:\s+)(pass|FAIL)\s+(.+?)(\s+\(exit \d+[^)\n]*\))?(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm
+
+/**
+ * Where a report names a check only to say it wasn't run or needed (`lint isn't needed`, `didn't run smoke`, `no smoke:
+ * nothing in the app changed`): a negation a few words before it, or after it, in the same clause.
+ */
+function negated(text: string, at: number, length: number) {
+  const before = text.slice(0, at).split(/[.;!?\n,:(]|\bbut\b/).at(-1)!.trim().split(/\s+/).slice(-4).join(' ')
+  const after = text.slice(at + length).split(/[.;!?\n,(]|\bbut\b/)[0]!.trim().split(/\s+/).slice(0, 4).join(' ')
+  return NEGATION.test(before) || NEGATION.test(after)
+}
+const NEGATION = /\b(no|not|never|without|nor|skip(s|ped|ping)?|unneeded|unnecessary|needless)\b|n't\b/i
+/** Whether a report claims a check, by its `said`: a mention that isn't `negated`. */
+const claims = (answer: string, said: RegExp) =>
+  [...answer.matchAll(new RegExp(said.source, `${said.flags.replace('g', '')}g`))].some((m) => !negated(answer, m.index, m[0].length))
 
 /** The exit status an `echo $?` after a check printed (`exit=0`, `EXIT 1`), where it printed one. */
 function echoedStatus(output: string) {
@@ -513,16 +550,27 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
       const parts = found.flatMap((c) => partsOf(c.label, c.cwd))
       const blind = !KEEPS_STATUS.test(command) && found.some((c) => c.piped)
       const echoed = found.every((c) => c.echoed) ? echoedStatus(output) : undefined
+      const steps = stepsOf(output)
       const ended: Pick<ProofCheck, 'ok' | 'unknown'> = echoed !== undefined ? { ok: echoed === 0 }
         : message.isError ? { ok: false }
         : !blind ? { ok: true }
+        : steps.length ? { ok: steps.every((s) => s.ok) }
         : FAILED.test(output) ? { ok: false }
         : PASSED.test(output) ? { ok: true }
         : { ok: true, unknown: true }
-      if ((!ended.ok || ended.unknown) && notRun(output, parts)) continue
-      const failed = !ended.ok && parts.length === 1 ? failedFiles(output) : undefined
+      if ((!ended.ok || ended.unknown) && !steps.length && notRun(output, parts)) continue
+      // A check that ran others is those it ran: all of them where it passed, those that failed where it didn't (each
+      // in the folder it ran in, as check:diff runs them from the checkout's root).
+      const failedSteps = steps.filter((s) => !s.ok)
+      const stepParts = (ended.ok ? steps : failedSteps).flatMap((s) => partsOf(s.command))
+      const covers = stepParts.length ? stepParts : parts
+      const failed = !ended.ok && covers.length === 1 ? failedFiles(output) : undefined
       const key = found.map((c) => `${c.cwd ?? ''}:${c.label}`).join('; ')
-      runs.push({ command: label, key, ...ended, at, ...(!ended.ok ? { last: lastLine(output) } : {}), parts, ...(failed ? { failedFiles: failed } : {}) })
+      const last = failedSteps.length ? clipped(failedSteps.map((s) => s.line).join('; ')) : lastLine(output)
+      runs.push({
+        command: label, key, ...ended, at, ...(!ended.ok ? { last } : {}), parts: covers,
+        ...(steps.length ? { steps: steps.map((s) => s.command) } : {}), ...(failed ? { failedFiles: failed } : {}),
+      })
     }
   }
   // Each check as it last ended; a failure standing down for a later pass that covers it, or for each file it failed
@@ -540,9 +588,10 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
   // iterating, `pnpm test:related` at the end).
   const kindsOf = (r: Run) => new Set(r.parts.map((p) => p.kind))
   const passed = new Set(marked.filter((c) => c.ok && !c.stale && !c.unknown).flatMap((c) => [...kindsOf(c)]))
-  const list = marked.filter((c) => !c.stale || ![...kindsOf(c)].every((kind) => passed.has(kind)))
-    .map(({ key: _key, parts: _parts, failedFiles: _files, ...check }): ProofCheck => check)
-  const unrun = NAMED.filter(({ said, ran }) => said.test(answer) && !list.some((c) => ran.test(c.command))).map(({ name }) => name)
+  const kept = marked.filter((c) => !c.stale || ![...kindsOf(c)].every((kind) => passed.has(kind)))
+  const list = kept.map(({ key: _key, parts: _parts, failedFiles: _files, steps: _steps, ...check }): ProofCheck => check)
+  const unrun = NAMED.filter(({ said, ran }) => claims(answer, said) && !kept.some((c) => [c.command, ...c.steps ?? []].some((command) => ran.test(command))))
+    .map(({ name }) => name)
   return {
     checks: list,
     shots: shots.slice(-SHOTS),
@@ -554,8 +603,9 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
 /** A failed check's last line that says something (where it failed). */
 function lastLine(output: string) {
   const line = output.split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => !/^Command exited with code \d+$/.test(l)).at(-1)
-  return line && line.length > 160 ? `${line.slice(0, 159)}…` : line
+  return line && clipped(line)
 }
+const clipped = (line: string) => line.length > 160 ? `${line.slice(0, 159)}…` : line
 
 /** What's short of a lane whose proof can't be read (its transcript, here or on its machine). */
 export const UNREADABLE = "its proof couldn't be read"

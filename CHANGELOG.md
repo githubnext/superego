@@ -6,6 +6,7 @@
 - Agents' commands no longer hang a thread for hours: a command given no timeout is stopped after 15 minutes (with everything it started), one that looks like a server or watcher is pointed to process_start, ssh and git fail instead of waiting on a prompt, and Browser's navigate and wait give up after a minute.
 - Hold ⌘ (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on controls (⌘K) keeps them up without holding.
 - Agents wait on a long job's end (Processes, Schedules, a lane's report) instead of sleeping and checking, and lanes no longer end their turn to wait, which reported them done early.
+- Lead: landing reads a lane's `pnpm check:diff` as the typecheck, tests and smoke it ran (and names the one that failed), and no longer says a report names a check it never ran where it says that check wasn't needed.
 - Lead: landing no longer refuses a lane for a check that never ran (refused by the project, not installed, stopped), one a later run of the same or wider check or of its failed files passed, prose edits after the checks, or a clean rebase.
 - Agents report their tasks without spending turns on it: a task starts beside its first step and ends when the next starts or the agent answers.
 - Agents can ask you to dial in a look: lengths with units and token stops, colours from swatches or freely, a live preview that redraws as you drag, options as previews side by side, with ↺, Reset all and Hold for original; answered, the transcript shows what changed.
