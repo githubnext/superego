@@ -29,15 +29,15 @@ type Favourite = NonNullable<ModelCatalog['favourites']>[number]
  * `placed`: the favourites as they were when the list opened, which say where each row goes (the favourites' group, or
  * its provider's), while its star says whether it's starred now: a star never moves a row while the list is open.
  */
-export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, placed = catalog.favourites ?? [] }: {
-  nullLabel?: string | undefined; agents?: 'all' | { only: string } | undefined; where?: string | undefined; placed?: readonly Favourite[]
+export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, placed = catalog.favourites ?? [], starred: heading = 'Favourites' }: {
+  nullLabel?: string | undefined; agents?: 'all' | { only: string } | undefined; where?: string | undefined; placed?: readonly Favourite[]; starred?: string | undefined
 }): Group[] {
   const starred = new Set((catalog.favourites ?? []).map((f) => f.value))
   const atTop = new Set(placed.map((f) => f.value))
   const out: Group[] = []
   if (nullLabel !== undefined) out.push({ group: '', items: [{ value: null, label: nullLabel, group: '', starred: false }] })
   const only = agents && agents !== 'all' ? agents.only : undefined
-  if (!only && placed.length) out.push({ group: 'Favourites', items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
+  if (!only && placed.length) out.push({ group: heading, items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
   // Other kinds of agent next: few, and a choice of their own.
   for (const menu of agents ? catalog.agents ?? [] : []) {
     if (only && menu.kind !== only) continue
@@ -62,8 +62,10 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
  * given. `onStar` stars or unstars a model (the new favourites, in order); without it, there are no stars. `agents`:
  * other kinds of agent's models too (`ModelCatalog.agents`, never starred), each kind's group said to run `where`
  * ("on this Mac"): all of them (`all`), or one kind's alone, without the providers' (a profile of that kind's picked).
+ * `starred`: what the favourites' group is called ("Favourites"). `trigger`: its button's own class, in place of a
+ * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room).
  */
-export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown }: {
+export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom' }: {
   catalog: ModelCatalog | undefined
   value: string | null
   onChange(value: string | null): void
@@ -79,6 +81,9 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   chip?: boolean
   /** What the button says for `nullLabel`'s pick, where that's shorter (the default model's name alone). */
   nullShown?: string | undefined
+  starred?: string
+  trigger?: string
+  side?: 'top' | 'bottom'
 }) {
   const marked = usePortalAttributes()
   const popup = useRef<HTMLDivElement>(null)
@@ -88,8 +93,8 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
 
   // The favourites as the list opened (none while it's shut): where the rows go until it's opened again.
   const [placed, setPlaced] = useState<readonly Favourite[]>()
-  const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, ...(placed ? { placed } : {}) }) : [],
-    [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed])
+  const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, ...(placed ? { placed } : {}) }) : [],
+    [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed, starred])
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -115,11 +120,11 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       itemToStringLabel={(row) => row.label} itemToStringValue={(row) => row.value ?? ''}
       inputValue={query} onInputValueChange={setQuery} onOpenChange={(open) => { if (!open) setQuery(''); setPlaced(open ? favourites : undefined) }}
       onItemHighlighted={(row) => { highlighted.current = row }} disabled={disabled || !catalog}>
-      <Combobox.Trigger className={chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button'} aria-label={label}>
-        {chip ? <><span className="start-chip__text">{shownLabel}</span><CaretDownIcon size={9} aria-hidden /></> : shownLabel}
+      <Combobox.Trigger className={trigger ?? (chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button')} aria-label={label} title={trigger ? label : undefined}>
+        {chip || trigger ? <><span className="start-chip__text">{shownLabel}</span><CaretDownIcon size={9} aria-hidden /></> : shownLabel}
       </Combobox.Trigger>
       <Combobox.Portal>
-        <Combobox.Positioner {...marked} className="superego-layer" side="bottom" align="start" sideOffset={6}>
+        <Combobox.Positioner {...marked} className="superego-layer" side={side} align="start" sideOffset={6}>
           <Combobox.Popup ref={popup} className="superego-popover model-picker__popover" initialFocus={popupFocus(popup)}>
             <Combobox.Input className="superego-field" placeholder="Search models" aria-label={`Search ${label}`}
               onKeyDown={(e) => {
@@ -143,7 +148,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
                         <span className="model-picker__label">
                           {row.label}
                           {row.unavailable && !row.kind ? <span className="model-picker__why">{row.unavailable}</span>
-                            : group.group === 'Favourites' && row.group && <span className="model-picker__why">{row.group}</span>}
+                            : group.group === (starred ?? 'Favourites') && row.group && <span className="model-picker__why">{row.group}</span>}
                         </span>
                         {onStar && row.value !== null && !row.kind && (
                           <button type="button" tabIndex={-1} className={`model-picker__star ${row.starred ? 'is-on' : ''}`}

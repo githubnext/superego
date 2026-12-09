@@ -1,10 +1,17 @@
 // The image providers, their HTTP stood in for: Google's Nano Banana asked as the Gemini API's `generateContent` takes
 // it (the prompt, each picture inline, the nearest aspect ratio, no quality), an image a call; its answers read (the
-// image part, not its thoughts; why there's none); 429s retried; where each provider finds its key, and why it can't.
+// image part, not its thoughts; why there's none); OpenRouter's Images API, its models listed with what each takes and
+// asked within it; 429s retried; where each provider finds its key, and why it can't. And the catalog keeping lists.
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jpeg, png } from '@superego/daemon/image-fixtures'
-import { aspectRatioOf, GEMINI_API, googleProvider, NO_GOOGLE, openaiProvider, type GenerateRequest } from '../src/images.ts'
-import { DEFAULT_MODELS, IMAGE_MODELS, providerOf } from '../src/shared.ts'
+import { createCatalog, LIST_TTL, RETRY_AFTER } from '../src/catalog.ts'
+import {
+  aspectRatioOf, GEMINI_API, GOOGLE_MODELS, googleProvider, NO_GOOGLE, NO_OPENROUTER, OPENAI_MODELS, openaiProvider, OPENROUTER_API, openrouterCaps, openrouterProvider, type GenerateRequest,
+} from '../src/images.ts'
+import { modelRef, qualify, referencesProblem, shapesOf, type ImageCaps } from '../src/shared.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -12,11 +19,11 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = Buffer.from(png(30, 20))
 
 /** Where keys are found, stood in for: `google` the key Settings → Providers or GEMINI_API_KEY gives, if any. */
-function keys({ google, openai, shell = true }: { google?: string; openai?: string; shell?: boolean } = {}) {
+function keys({ google, openai, openrouter, shell = true }: { google?: string; openai?: string; openrouter?: string; shell?: boolean } = {}) {
   return {
     secrets: { get: async () => undefined },
     loginEnv: async () => shell ? { env: {} } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
-    providerKey: async (provider: string) => provider === 'google' ? google : provider === 'openai' ? openai : undefined,
+    providerKey: async (provider: string) => ({ google, openai, openrouter } as Record<string, string | undefined>)[provider],
     providerSignIn: async () => undefined,
   } as never
 }
@@ -33,18 +40,37 @@ function gemini(answer: (body: any, i: number) => Response) {
 }
 const imagePart = (bytes: Uint8Array, mimeType = 'image/png') => ({ inlineData: { mimeType, data: b64(bytes) } })
 const answer = (...parts: object[]) => Response.json({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] })
+const GEMINI_CAPS = GOOGLE_MODELS[0]!.caps
 const request = (over: Partial<GenerateRequest> = {}): GenerateRequest => ({
-  prompt: 'A cat', inputs: [], n: 1, size: { width: 1024, height: 1024 }, quality: 'high', model: 'gemini-nano-banana-3', auth: { key: 'gm-key' }, ...over,
+  prompt: 'A cat', inputs: [], n: 1, size: { width: 1024, height: 1024 }, quality: 'high', model: 'gemini-nano-banana-3', caps: GEMINI_CAPS, auth: { key: 'gm-key' }, ...over,
 })
 const never = new AbortController().signal
 
 describe('models', () => {
-  it("knows whose each model is; OpenAI's unless it's a Gemini one", () => {
-    expect(providerOf('gpt-image-2')).toBe('openai')
-    expect(providerOf('gpt-image-1')).toBe('openai')
-    expect(providerOf('gemini-2.5-flash-image')).toBe('google')
-    expect(providerOf('models/gemini-3-pro-image')).toBe('google')
-    expect(IMAGE_MODELS.filter((m) => m.provider === 'google').map((m) => m.id)).toContain(DEFAULT_MODELS.google)
+  it('names a model as provider/model; one named as before is given its provider: Gemini ones Google, the rest OpenAI', () => {
+    expect(modelRef('openai/gpt-image-2')).toEqual({ provider: 'openai', model: 'gpt-image-2' })
+    expect(modelRef('openrouter/black-forest-labs/flux-3-image')).toEqual({ provider: 'openrouter', model: 'black-forest-labs/flux-3-image' })
+    expect(modelRef('gpt-image-2')).toBeUndefined()
+    expect(modelRef('replicate/flux')).toBeUndefined()
+    expect(qualify('gpt-image-1')).toBe('openai/gpt-image-1')
+    expect(qualify('gemini-2.5-flash-image')).toBe('google/gemini-2.5-flash-image')
+    expect(qualify('models/gemini-3-pro-image')).toBe('google/gemini-3-pro-image')
+    expect(qualify('openrouter/google/gemini-nano-banana-3')).toBe('openrouter/google/gemini-nano-banana-3')
+  })
+
+  it('offers the shapes a model has a ratio near, and says when its references are too many or too few', () => {
+    const caps = (ratios: string[], references = { min: 0, max: 4 }): ImageCaps => ({ ratios, qualities: [], references })
+    expect(shapesOf(caps(['1:1', '3:2', '2:3']))).toEqual([0, 1, 2])
+    // A 4:3 does for landscape where there's no 3:2; a 5:4 isn't square (it's nearer landscape), `auto` no shape at all.
+    expect(shapesOf(caps(['4:3', '9:16']))).toEqual([1, 2])
+    expect(shapesOf(caps(['5:4', 'auto']))).toEqual([1])
+    expect(shapesOf(caps(['auto']))).toEqual([])
+    expect(shapesOf(caps([]))).toEqual([])
+    const model = (references: { min: number; max: number }) => ({ label: 'Flux', caps: caps([], references) })
+    expect(referencesProblem(model({ min: 0, max: 4 }), 4)).toBeUndefined()
+    expect(referencesProblem(model({ min: 0, max: 1 }), 3)).toBe('Flux takes at most 1 reference image: take 2 out.')
+    expect(referencesProblem(model({ min: 0, max: 0 }), 1)).toBe('Flux makes images from words alone: take the references out, or pick another model.')
+    expect(referencesProblem(model({ min: 1, max: 8 }), 0)).toBe('Flux edits a picture: select one to make it from.')
   })
 
   it("takes the nearest of Gemini's aspect ratios for each shape", () => {
@@ -151,8 +177,136 @@ describe("OpenAI's", () => {
     })
     const provider = openaiProvider(keys({ openai: 'sk-test' }), 'canvas.openai-key')
     expect(await provider.auth()).toEqual({ auth: { key: 'sk-test' } })
-    await provider.generate(request({ model: 'gpt-image-2', auth: { key: 'sk-test' }, size: { width: 1536, height: 1024 } }), never)
+    await provider.generate(request({ model: 'gpt-image-2', caps: OPENAI_MODELS[0]!.caps, auth: { key: 'sk-test' }, size: { width: 1536, height: 1024 } }), never)
     expect(heard).toEqual([{ url: 'https://api.openai.com/v1/images/generations', body: { model: 'gpt-image-2', prompt: 'A cat', n: 1, size: '1536x1024', quality: 'high' } }])
     expect(provider.concurrency({ key: 'sk-test' })).toBe(4)
+  })
+})
+
+/** A model as OpenRouter's `images/models` lists it. */
+const listed = (id: string, params: Record<string, object> = {}) => ({ id, name: id, supported_parameters: params })
+const FLUX = listed('black-forest-labs/flux-3-image', {
+  aspect_ratio: { type: 'enum', values: ['21:9', '16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16', 'auto'] },
+  quality: { type: 'enum', values: ['low', 'high'] },
+  n: { type: 'range', min: 1, max: 1 },
+  input_references: { type: 'range', min: 0, max: 10 },
+})
+
+describe("OpenRouter's", () => {
+  /** OpenRouter stood in for: its model list, and its Images API answered by `answer`; each request heard. */
+  function openrouter(answer: (body: any, i: number) => Response, models: object[] = [FLUX]) {
+    const heard: { url: string; method: string; headers: Record<string, string>; body: any }[] = []
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input)
+      const body = init.body ? JSON.parse(String(init.body)) : undefined
+      heard.push({ url, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers).entries()), body })
+      if (url === `${OPENROUTER_API}/images/models`) return Response.json({ data: models })
+      if (url === 'https://files.openrouter.ai/signed/cat.png') return new Response(new Uint8Array(png(30, 20)))
+      return answer(body, heard.filter((h) => h.method === 'POST').length - 1)
+    })
+    return heard
+  }
+
+  it('lists its image models with what each takes: ratios, the qualities of ours it has, how many references; batch ones left out', async () => {
+    const heard = openrouter(() => new Response(), [
+      FLUX,
+      listed('recraft/recraft-v4', { aspect_ratio: { type: 'enum', values: ['1:1', 'auto'] }, n: { type: 'range', min: 1, max: 6 } }),
+      listed('krea/k3-edit', { input_references: { type: 'range', min: 1, max: 8 } }),
+      listed('openai/gpt-image-2:batch'),
+      { id: 'google/gemini-nano-banana-3', name: 'Google: Nano Banana 3', supported_parameters: { quality: { type: 'enum', values: ['auto', 'low', 'medium', 'high', 'xhigh'] } } },
+    ])
+    const models = await openrouterProvider(keys()).list!({ key: 'or-key' }, never)
+    expect(heard[0]).toMatchObject({ url: `${OPENROUTER_API}/images/models`, method: 'GET', headers: { authorization: 'Bearer or-key' } })
+    expect(models).toEqual([
+      { model: 'black-forest-labs/flux-3-image', label: 'black-forest-labs/flux-3-image', caps: { ratios: ['21:9', '16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16'], qualities: ['low', 'high'], references: { min: 0, max: 10 } } },
+      { model: 'recraft/recraft-v4', label: 'recraft/recraft-v4', caps: { ratios: ['1:1'], qualities: [], references: { min: 0, max: 0 } } },
+      { model: 'krea/k3-edit', label: 'krea/k3-edit', caps: { ratios: [], qualities: [], references: { min: 1, max: 8 } } },
+      { model: 'google/gemini-nano-banana-3', label: 'Google: Nano Banana 3', caps: { ratios: [], qualities: ['low', 'medium', 'high'], references: { min: 0, max: 0 } } },
+    ])
+    expect(shapesOf(models[1]!.caps)).toEqual([0])
+  })
+
+  it('asks its Images API: the prompt, the nearest of its ratios, a quality it has, each picture as a data URL; reads the image inline or from its URL', async () => {
+    const heard = openrouter((_body, i) => Response.json({ data: [i ? { url: 'https://files.openrouter.ai/signed/cat.png', media_type: 'image/png' } : { b64_json: b64(jpeg(40, 30)), media_type: 'image/jpeg' }] }))
+    const provider = openrouterProvider(keys({ openrouter: 'or-key' }))
+    expect(await provider.auth()).toEqual({ auth: { key: 'or-key' } })
+    const caps = openrouterCaps(FLUX)
+    const inputs = [{ data: Buffer.from(png(8, 8)), mimeType: 'image/png' }]
+    const first = await provider.generate(request({ model: FLUX.id, caps, auth: { key: 'or-key' }, size: { width: 1536, height: 1024 }, quality: 'high', inputs }), never)
+    expect(first[0]!.equals(Buffer.from(jpeg(40, 30)))).toBe(true)
+    expect(heard[0]).toMatchObject({ url: `${OPENROUTER_API}/images`, method: 'POST', headers: { authorization: 'Bearer or-key', 'content-type': 'application/json' } })
+    expect(heard[0]!.body).toEqual({
+      model: 'black-forest-labs/flux-3-image', prompt: 'A cat', aspect_ratio: '3:2', quality: 'high',
+      input_references: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${b64(png(8, 8))}` } }],
+    })
+    // Medium it hasn't, so none's sent; a model without ratios is sent none; its image fetched from the URL it gave.
+    const second = await provider.generate(request({ model: 'krea/k3-edit', caps: { ratios: [], qualities: ['low', 'high'], references: { min: 1, max: 8 } }, auth: { key: 'or-key' }, quality: 'medium' }), never)
+    expect(second[0]!.equals(PNG)).toBe(true)
+    expect(heard[1]!.body).toEqual({ model: 'krea/k3-edit', prompt: 'A cat' })
+    expect(heard[2]!.url).toBe('https://files.openrouter.ai/signed/cat.png')
+  })
+
+  it("says what went wrong in OpenRouter's words; retries a 429; without a key, says where to put it", async () => {
+    const said = [
+      Response.json({ error: { code: 402, message: 'Insufficient credits.' } }, { status: 402 }),
+      Response.json({ error: { message: 'Rate limited.' } }, { status: 429 }),
+      Response.json({ data: [{ b64_json: b64(png(30, 20)) }] }),
+      Response.json({ data: [] }),
+    ]
+    openrouter(() => said.shift()!)
+    const provider = openrouterProvider(keys(), { delays: [0] })
+    const make = () => provider.generate(request({ model: FLUX.id, caps: openrouterCaps(FLUX), auth: { key: 'or-key' } }), never)
+    await expect(make()).rejects.toThrow('Insufficient credits.')
+    expect((await make())[0]!.equals(PNG)).toBe(true)
+    await expect(make()).rejects.toThrow('OpenRouter made no image.')
+    expect(await provider.auth()).toEqual({ why: NO_OPENROUTER })
+    expect(NO_OPENROUTER).toMatch(/Settings → Providers.*OPENROUTER_API_KEY/)
+  })
+})
+
+describe('the catalog', () => {
+  it("keeps a provider's list, beside the snapshots too, asks again once it's old, and keeps the last when asking fails", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'canvas-catalog-'))
+    try {
+      const file = join(dir, 'image-models.json')
+      let now = 1_000
+      let answer: () => Response = () => Response.json({ data: [FLUX] })
+      let asked = 0
+      vi.stubGlobal('fetch', async () => { asked++; return answer() })
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const providers = new Map([['openrouter' as const, openrouterProvider(keys())], ['google' as const, googleProvider(keys())]])
+      const catalog = createCatalog({ providers, file, now: () => now })
+      const offered = () => catalog.offered(providers.get('openrouter')!, { key: 'or-key' }, never)
+      expect((await offered()).models.map((m) => m.model)).toEqual([FLUX.id])
+      expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })] })
+      expect(asked).toBe(1)
+      // Google's are known, not asked.
+      expect((await catalog.offered(providers.get('google')!, { key: 'gm-key' }, never)).models).toBe(GOOGLE_MODELS)
+      expect(asked).toBe(1)
+      expect(catalog.info(`openrouter/${FLUX.id}`)).toEqual({ id: `openrouter/${FLUX.id}`, label: FLUX.id, caps: openrouterCaps(FLUX) })
+      expect(catalog.info('openrouter/someone/new')).toEqual({ id: 'openrouter/someone/new', label: 'someone/new', caps: providers.get('openrouter')!.caps('someone/new') })
+      expect(catalog.info('google/gemini-2.5-flash-image')!.caps.references.max).toBe(3)
+
+      // Kept on disk: a daemon started again has it before asking.
+      expect(JSON.parse(await readFile(file, 'utf8')).openrouter.models).toHaveLength(1)
+      const again = createCatalog({ providers, file, now: () => now })
+      await again.loaded
+      expect(again.info(`openrouter/${FLUX.id}`)!.caps.qualities).toEqual(['low', 'high'])
+
+      // Old, it's asked again; failing, the last list stays, and why's said.
+      now += LIST_TTL + 1
+      answer = () => Response.json({ error: { message: 'Down for maintenance.' } }, { status: 503 })
+      expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })], error: "Couldn't list its models: Down for maintenance." })
+      expect(asked).toBe(2)
+      // Not asked again at once; a minute on, it is, and its new list kept.
+      expect((await offered()).error).toBe("Couldn't list its models: Down for maintenance.")
+      expect(asked).toBe(2)
+      now += RETRY_AFTER
+      answer = () => Response.json({ data: [FLUX, listed('recraft/recraft-v4')] })
+      expect((await offered())).toEqual({ models: [expect.objectContaining({ model: FLUX.id }), expect.objectContaining({ model: 'recraft/recraft-v4' })] })
+      expect(asked).toBe(3)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

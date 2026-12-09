@@ -219,6 +219,11 @@
   color: var(--sc-muted); font: 500 12.5px var(--sc-font); cursor: pointer; }
 .sc-pill:hover, .sc-pill.is-open { background: color-mix(in oklab, var(--sc-ink) 6%, transparent); color: var(--sc-ink); }
 .sc-pill svg:last-child { opacity: .6; }
+/* The model's menu (Superego's model picker): a pill like the others (no caret), a long name cut short; open, as one pressed. */
+.sc-pill.canvas-model { max-width: 220px; }
+.sc-pill.canvas-model .start-chip__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sc-pill.canvas-model > svg { display: none; }
+.sc-pill.canvas-model[data-popup-open] { background: color-mix(in oklab, var(--sc-ink) 6%, transparent); color: var(--sc-ink); }
 .sc-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 150px; padding: 4px;
   border-radius: 10px; background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 12px 30px -10px rgb(0 0 0 / .3); }
 .sc-menu__label { padding: 4px 8px 4px 28px; font-size: 11px; color: var(--sc-muted); }

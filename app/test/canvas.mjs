@@ -2,7 +2,7 @@
 // round on its canvas; the pane it opens beside the thread draws the cards and the frames' pictures, fitted into view.
 // Closed and opened again on a view that shows none of it, it's fitted again. Then the merge round's card at 100% and
 // 60%, read in the drawer (a wide pane, words of it picked and commented on) and over the board (a narrow one), a pen stroke at 400% (checked as thin as at 100%), "Generate more…" on Pages and on Images with no key, the
-// tools with their keys, a prompt made with Nano Banana and no Gemini key, a picture dragged over the board and dropped on it, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
+// tools with their keys, a prompt made with Nano Banana and no Gemini key (its model menu open), a picture dragged over the board and dropped on it, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT, VARIANTS } from './showcase/canvas-setup.mjs'
@@ -154,8 +154,9 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   await t.shot('canvas-generate-pages', `document.querySelector('.sc-gen')`)
   await t.shot('canvas-tools', `document.querySelector('.sc__tools')`)
 
-  // Three alternatives with Nano Banana, no Gemini key here: its card says no quality to pick, and how to add a key.
-  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: { thread: '${id}', prompt: 'A hero image, warm light', n: 3, mode: 'alternatives', model: 'gemini-nano-banana-3' } }).catch(() => null)`)
+  // Three alternatives with Nano Banana, set up with no Gemini key here: its card says no quality to pick, and how to add a key.
+  await call('settings.set', { key: 'canvas.image-models', value: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'google/gemini-3-pro-image'] })
+  await run(`window.superego.call('local', 'action.run', { id: 'canvas.generate', params: { thread: '${id}', prompt: 'A hero image, warm light', n: 3, mode: 'alternatives', model: 'google/gemini-nano-banana-3' } }).catch(() => null)`)
   await until(`Boolean(document.querySelector('.sc-pnode .sc-noquality')) && document.querySelector('.sc-pnode').textContent.includes('Gemini API key')`, 'the Nano Banana prompt')
   const prompt = await run(`document.querySelector('.sc-pnode').dataset.scItem`)
   await reopenAt(prompt, 0.4)
@@ -164,6 +165,13 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   const spill = await run(`[...document.querySelectorAll('.sc-pnode > *')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)`)
   if (spill.length) t.fail(`the Nano Banana prompt's ${spill.join(', ')} spill out of it`)
   await t.shot('canvas-prompt-nano-banana', `document.querySelector('.sc-pnode')`)
+  // Its model menu: the models set up, by provider, to search.
+  await run(`document.querySelector('.sc-pnode .canvas-model').click()`)
+  await until(`document.querySelectorAll('.model-picker__item').length === 3`, 'the image models')
+  await t.settled()
+  await t.shot('canvas-model-picker')
+  t.key('Escape', [])
+  await until(`!document.querySelector('.model-picker__popover')`, 'the menu closed')
 
   // A picture dragged over the board from outside: a drop zone; dropped, a frame where it landed, named by its file.
   await run(`(async () => {

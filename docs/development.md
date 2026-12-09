@@ -65,7 +65,7 @@ Extensions) or per profile (`without`).
 | `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |
 | `files` | the file tree beside the editor and quick open (`⌘P`) |
 | `images` | `show_images`, and the images in the thread |
-| `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (OpenAI's Images API or Google's Nano Banana, per prompt, behind one provider seam in `images.ts`; the prompt on the board between its references and its images, to edit and run again) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
+| `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (the image models the user sets up in Settings → Models & Providers → Image models, as `provider/model`: OpenAI's Images API or ChatGPT plan, Google's Nano Banana, OpenRouter's Images API; each provider behind one seam in `images.ts`, with what each model takes, its shapes, qualities and references, and OpenRouter's list kept by `catalog.ts`; picked per prompt; the prompt on the board between its references and its images, to edit and run again) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
 | `unread` | `⌘U` and `⌘.`: what agents have for you that you haven't seen (UI) |
 | `focus` | focus mode (`⌘⇧F`): the sidebar narrowed to the threads you focus (`⌘⌥F`) and what needs you (UI) |
 | `links` | `⌃O`: the links in the thread (UI) |

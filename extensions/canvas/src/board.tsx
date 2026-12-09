@@ -5,7 +5,10 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
-import { IMAGE_MODELS, IMAGE_PROVIDERS, IMAGE_SIZES, modelLabel, pending, providerOf, plural, RUN_MODES, type RunMode, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
+import {
+  bareName, IMAGE_PROVIDERS, IMAGE_SIZES, modelRef, pending, plural, referencesProblem, RUN_MODES, shapesOf, type ImageModelEntry, type Quality, type RunMode, type Canvas, type Card, type Frame, type Mark, type Pos,
+  type Round, type Shape, type Viewport,
+} from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
@@ -16,7 +19,7 @@ import { wheelOwner, type WheelGesture } from './wheel.ts'
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
 
-export type PromptOptions = { n: number; size: Viewport; quality: 'low' | 'medium' | 'high'; model?: string; mode?: RunMode }
+export type PromptOptions = { n: number; size: Viewport; quality: Quality; model?: string; mode?: RunMode }
 export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptions; centre: { x: number; y: number } }
 /** What "Generate more" makes: pages, by the agent, or images, by the image model. */
 export type GenerateMode = 'pages' | 'images'
@@ -60,6 +63,11 @@ export type BoardProps = {
   /** What "Generate more" makes, as the user last switched it on this canvas (else as its frames suggest), and where a switch goes. */
   mode?: GenerateMode
   onMode?(mode: GenerateMode): void
+  /**
+   * The image models set up, in order, then any the canvas's prompts have that aren't (`listed` false): what a prompt
+   * picks from, and what each takes. Unknown yet, no model is picked, and every option's offered.
+   */
+  imageModels?: ImageModelEntry[]
   /** The image model a prompt makes images with when it doesn't say (Settings' default). */
   imageModel?: string
   /** Why a model's images can't be made here (no key for its provider, say), when they can't. */
@@ -96,6 +104,8 @@ export type BoardProps = {
   onOpenUrl?(url: string): void
   /** A picker of one of a few options (the prompt's count, shape, quality): the host's own, else a pill with a menu. */
   Choice?: ChoiceComponent
+  /** The picker of a prompt's image model: the host's own (one that searches a long list), else a Choice of them. */
+  ModelChoice?: ModelChoiceComponent
   /** The prompt's send button: the host's own (its composer's arrow), else a plain one. */
   Send?: SendComponent
 }
@@ -104,6 +114,15 @@ export type ChoiceOption<T> = { value: T; label: string; short?: string; hint?: 
 export type ChoiceProps<T> = { label: string; value: T; options: ChoiceOption<T>[]; onChange(value: T): void }
 export type ChoiceComponent = <T extends string | number>(props: ChoiceProps<T>) => ReactNode
 export type SendComponent = (props: { label: string; disabled?: boolean; onClick(): void }) => ReactNode
+export type ModelChoiceProps = { label: string; value: string; models: ImageModelEntry[]; onChange(model: string): void; Choice?: ChoiceComponent }
+export type ModelChoiceComponent = (props: ModelChoiceProps) => ReactNode
+
+/** The image models as a Choice: those set up, each with its provider's name, and the one picked even if it isn't. */
+function PlainModelChoice({ label, value, models, onChange, Choice = PillChoice }: ModelChoiceProps) {
+  const options = [...models, ...(models.some((m) => m.id === value) ? [] : [modelInfo(models, value)])]
+    .map((m) => ({ value: m.id, label: m.label, hint: IMAGE_PROVIDERS[m.provider]?.name ?? m.provider }))
+  return <Choice label={label} value={value} onChange={onChange} options={options} />
+}
 
 function PlainSend({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick(): void }) {
   return <button type="button" className="sc-send" disabled={disabled} onClick={onClick} aria-label={label}>↑</button>
@@ -130,16 +149,39 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000
 const SHAPES: { label: string; size: Viewport }[] = IMAGE_SIZES.map(({ label, width, height }) => ({ label, size: { width, height } }))
 const SHAPE_OPTIONS = SHAPES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))
 const QUALITY_OPTIONS = [{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]
-/** The image models to pick from, the one picked among them even if it isn't one offered. */
-const modelOptions = (now: string) => [...IMAGE_MODELS, ...(IMAGE_MODELS.some((m) => m.id === now) ? [] : [{ id: now, label: now, provider: providerOf(now) }])]
-  .map((m) => ({ value: m.id, label: m.label, hint: IMAGE_PROVIDERS[m.provider].name }))
+/** What a model takes when it isn't known yet (the models not heard of): everything, so nothing's hidden that shouldn't be. */
+const UNKNOWN: ImageModelEntry['caps'] = { ratios: IMAGE_SIZES.map((s) => s.ratio), qualities: QUALITY_OPTIONS.map((q) => q.value), references: { min: 0, max: 16 } }
+/** A model as the board knows it: set up (or asked about), else its id alone, taking anything. */
+const modelInfo = (models: ImageModelEntry[] | undefined, id: string): ImageModelEntry => models?.find((m) => m.id === id)
+  ?? { id, label: bareName(id), provider: modelRef(id)?.provider ?? 'openai', caps: UNKNOWN, ready: true, listed: false }
+/**
+ * What a prompt picks with a model: the shapes it makes and the qualities it has (as options), why it can't be made from
+ * these references, and a change picking it makes (its shape and quality, where the model has neither).
+ */
+function fitTo(info: ImageModelEntry | undefined, now: { size: number; quality: Quality; references: number }) {
+  const shapes = info ? shapesOf(info.caps) : [0, 1, 2]
+  const qualities = info ? info.caps.qualities : UNKNOWN.qualities
+  return {
+    shapes: SHAPE_OPTIONS.filter((o) => shapes.includes(o.value)),
+    qualities: QUALITY_OPTIONS.filter((q) => qualities.includes(q.value)),
+    references: info && referencesProblem(info, now.references),
+    /** The shape (an index of SHAPES) and quality picking `next` takes: as now, where it has them. */
+    picking(next: ImageModelEntry) {
+      const s = shapesOf(next.caps)
+      const q = next.caps.qualities
+      return { size: s.length && !s.includes(now.size) ? s[0]! : now.size, quality: q.length && !q.includes(now.quality) ? q.at(-1)! : now.quality }
+    },
+  }
+}
 /** How several images are made from the prompt: rewritten into directions, or as written. */
 const RUN_MODE_OPTIONS = (Object.keys(RUN_MODES) as RunMode[]).map((value) => ({ value, label: RUN_MODES[value].label, hint: RUN_MODES[value].about }))
-/** Whether a model's images come in qualities: Nano Banana's don't. */
-const hasQuality = (model: string) => IMAGE_PROVIDERS[providerOf(model)].quality
 /** In place of the quality, for a model without: why there's none to pick. */
-const NoQuality = ({ model }: { model: string }) => (
-  <span className="sc-pnode__hint sc-noquality" title={`${modelLabel(model)} has no quality setting: Draft, Good and Best are OpenAI's.`}>No quality setting</span>
+const NoQuality = ({ label }: { label: string }) => (
+  <span className="sc-pnode__hint sc-noquality" title={`${label} makes its images in one quality.`}>No quality setting</span>
+)
+/** In place of the shape, for a model that picks its own. */
+const OwnShape = ({ label }: { label: string }) => (
+  <span className="sc-pnode__hint sc-noquality" title={`${label} picks the shape of its images itself.`}>Its own shape</span>
 )
 
 /** Where pictures put on the board go: dropped `at` a world point, or pasted in the view's `centre`. */
@@ -978,7 +1020,8 @@ export function Board(props: BoardProps) {
               )
               if (i.kind === 'prompt') return (
                 <PromptView key={i.key} item={i} style={style} measure={measure(i.key)} frameOf={(id) => frameById.get(id)} srcOf={srcOf}
-                  references={references} Choice={props.Choice} blocked={props.imagesBlocked?.(i.prompt.model)} defaultModel={props.imageModel}
+                  references={references} Choice={props.Choice} ModelChoice={props.ModelChoice} blocked={props.imagesBlocked?.(i.prompt.model)}
+                  models={props.imageModels} defaultModel={props.imageModel}
                   onEdit={props.onEditPrompt && ((change) => props.onEditPrompt!(i.id, change))}
                   onRun={props.onRunPrompt && ((change) => props.onRunPrompt!(i.id, change))}
                   onDuplicate={props.onDuplicatePrompt && (() => props.onDuplicatePrompt!(i.id))}
@@ -1126,7 +1169,7 @@ export function Board(props: BoardProps) {
       </div>
 
       {(props.onPrompt || props.onAsk) && (
-        <PromptBar inputs={selectedFrames.map((f) => f.frame)} srcOf={srcOf} Choice={props.Choice} Send={props.Send}
+        <PromptBar inputs={selectedFrames.map((f) => f.frame)} srcOf={srcOf} Choice={props.Choice} ModelChoice={props.ModelChoice} Send={props.Send} models={props.imageModels}
           modes={[...(props.onAsk ? ['pages' as const] : []), ...(props.onPrompt ? ['images' as const] : [])]}
           mode={props.mode} guess={guessMode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
           onDrop={(id) => setSelected((s) => { const n = new Set(s); n.delete(keyOf.frame(id)); return n })}
@@ -1378,12 +1421,14 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
  * after what it made before. Its controls are its own; the rest of it moves and selects it as any item. Making images,
  * it says so; a run that couldn't start, or made nothing, says why.
  */
-function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, blocked, defaultModel, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
+function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, ModelChoice = PlainModelChoice, blocked, models, defaultModel, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
   item: Extract<Item, { kind: 'prompt' }>; style: React.CSSProperties; measure: (el: HTMLElement | null) => void
   frameOf(id: string): Frame | undefined; srcOf(f: Frame): string | undefined
   /** The selected images, to make it from instead. */
-  references: string[]; Choice?: ChoiceComponent; blocked?: ReactNode
-  /** The model it runs with when it doesn't say; unknown (a machine's Canvas from before models were picked), none's picked. */
+  references: string[]; Choice?: ChoiceComponent; ModelChoice?: ModelChoiceComponent; blocked?: ReactNode
+  /** The models it picks from; unknown yet, none's picked. */
+  models?: ImageModelEntry[]
+  /** The model it runs with when it doesn't say (none: none set up). */
   defaultModel?: string
   onEdit?(change: PromptChange): void; onRun?(change?: PromptChange): Promise<unknown> | void
   onDuplicate?(): void; onRemove?(): void; onCopy?(): void
@@ -1399,15 +1444,23 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
   const runnable = Boolean(said || (p.variants?.length && !changed))
   const busy = Boolean(p.running) || starting
   const commit = () => { typing.current = false; if (changed && onEdit) onEdit({ text: said }) }
+  const count = p.variants?.length ?? p.n
+  const model = p.model ?? defaultModel
+  const info = model ? modelInfo(models, model) : undefined
+  const size = Math.max(0, SHAPES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
+  const fit = fitTo(info, { size, quality: p.quality, references: p.inputs.length })
+  // Why it can't run: its provider's (no key), else its references' (more than its model takes, or none it needs).
+  const stop = blocked ?? fit.references
+  const pickModel = (id: string) => {
+    const next = fit.picking(modelInfo(models, id))
+    onEdit?.({ model: id, ...(next.size !== size ? { size: SHAPES[next.size]!.size } : {}), ...(next.quality !== p.quality ? { quality: next.quality } : {}) })
+  }
   const run = () => {
-    if (!onRun || !runnable || busy || blocked) return
+    if (!onRun || !runnable || busy || stop) return
     typing.current = false
     setStarting(true)
     void Promise.resolve(onRun(changed ? { text: said } : undefined)).finally(() => setStarting(false))
   }
-  const count = p.variants?.length ?? p.n
-  const model = p.model ?? defaultModel ?? IMAGE_MODELS[0]!.id
-  const size = Math.max(0, SHAPES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
   const swap = onEdit && references.length > 0 && references.join() !== p.inputs.join()
   return (
     <section className={`sc-pnode${busy ? ' is-busy' : ''}`} style={style} ref={measure} data-sc-item={item.key} aria-label={`Prompt ${p.id}`}
@@ -1450,20 +1503,21 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
             <Choice label="Several images" value={p.variants?.length ? 'variants' : p.mode ?? 'variants'} onChange={(v) => onEdit({ mode: v as RunMode })}
               options={RUN_MODE_OPTIONS} />
           )}
-          <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SHAPES[Number(v)]!.size })}
-            options={SHAPE_OPTIONS} />
-          {defaultModel && <Choice label="Model" value={model} onChange={(v) => onEdit({ model: v })} options={modelOptions(model)} />}
-          {hasQuality(model)
-            ? <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as PromptOptions['quality'] })} options={QUALITY_OPTIONS} />
-            : <NoQuality model={model} />}
-        </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}{hasQuality(model) ? `, ${p.quality}` : ''}, {modelLabel(model)}</span>}
+          {fit.shapes.length
+            ? <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SHAPES[Number(v)]!.size })} options={fit.shapes} />
+            : <OwnShape label={info!.label} />}
+          {models && model && <ModelChoice label="Model" value={model} models={models} onChange={pickModel} Choice={Choice} />}
+          {fit.qualities.length
+            ? <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as Quality })} options={fit.qualities} />
+            : <NoQuality label={info!.label} />}
+        </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}{fit.qualities.length ? `, ${p.quality}` : ''}{info ? `, ${info.label}` : ''}</span>}
       </div>
       {p.error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{p.error}</p>}
       {/* Why it can't run here, unless its last run said so already. */}
-      {blocked && !p.error && <p className="sc-pnode__hint">{blocked}</p>}
+      {stop && !p.error && <p className="sc-pnode__hint">{stop}</p>}
       <div className="sc-pnode__foot" data-sc-stop>
         {onRun && (
-          <button type="button" className="sc-btn is-primary" disabled={!runnable || busy || Boolean(blocked)} onClick={run}
+          <button type="button" className="sc-btn is-primary" disabled={!runnable || busy || Boolean(stop)} onClick={run}
             title={`${p.made ? 'Make more after its images' : 'Make its images'} (${keyLabel('mod+enter')})`}>
             {p.made ? 'Run again' : 'Run'}
           </button>
@@ -1562,14 +1616,15 @@ const MODES: Record<GenerateMode, { label: string; about: string }> = {
  * "Generate more…": a prompt and the selected frames, as pages the agent makes (a message to the thread) or images the
  * image model makes; which is a switch in its head. Images say why they can't be made, when they can't.
  */
-function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, guess, onMode, imagesBlocked, defaultModel, Choice = PillChoice, Send = PlainSend }: {
+function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, guess, onMode, imagesBlocked, models, defaultModel, Choice = PillChoice, ModelChoice = PlainModelChoice, Send = PlainSend }: {
   inputs: Frame[]; srcOf(f: Frame): string | undefined; onDrop(id: string): void
   onPages(prompt: string, n: number): void; onImages(prompt: string, options: PromptOptions): void
   /** What it makes: as the user last switched it (`mode`), else as the canvas suggests (`guess`). */
   modes: GenerateMode[]; mode?: GenerateMode; guess?: GenerateMode; onMode?(mode: GenerateMode): void; imagesBlocked?(model: string | undefined): ReactNode
-  /** The model images are made with until another's picked: Settings'. */
+  /** The models to pick from (unknown yet: none's picked), and the one images are made with until another's picked: Settings'. */
+  models?: ImageModelEntry[]
   defaultModel?: string
-  Choice?: ChoiceComponent; Send?: SendComponent
+  Choice?: ChoiceComponent; ModelChoice?: ModelChoiceComponent; Send?: SendComponent
 }) {
   const [own, setOwn] = useState<GenerateMode | undefined>()
   const want = own ?? asked ?? guess ?? modes[0]!
@@ -1579,13 +1634,21 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
   const [variants, setVariants] = useState(3)
   const [n, setN] = useState(1)
   const [size, setSize] = useState(0)
-  const [quality, setQuality] = useState<PromptOptions['quality']>('low')
+  const [quality, setQuality] = useState<Quality>('low')
   const [runMode, setRunMode] = useState<RunMode>('variants')
   // Picked here, the model's the user's; until then, the default (which follows Settings).
   const [picked, setPicked] = useState<string | undefined>()
-  const model = picked ?? defaultModel ?? IMAGE_MODELS[0]!.id
+  const model = picked ?? defaultModel
+  const info = model ? modelInfo(models, model) : undefined
   const usable = inputs.filter((f) => !f.capturing)
-  const blocked = mode === 'images' ? imagesBlocked?.(picked) : undefined
+  const fit = fitTo(info, { size, quality, references: usable.length })
+  const pickModel = (id: string) => {
+    const next = fit.picking(modelInfo(models, id))
+    setPicked(id)
+    setSize(next.size)
+    setQuality(next.quality)
+  }
+  const blocked = mode === 'images' ? imagesBlocked?.(picked) ?? fit.references : undefined
   const submit = () => {
     if (!text.trim() || blocked) return
     if (mode === 'pages') onPages(text.trim(), variants)
@@ -1634,12 +1697,13 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
             <Choice label="How many" value={n} onChange={(v) => setN(Number(v))}
               options={[1, 2, 3, 4].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: `×${k}` }))} />
             {n > 1 && <Choice label="Several images" value={runMode} onChange={(v) => setRunMode(v as RunMode)} options={RUN_MODE_OPTIONS} />}
-            <Choice label="Shape" value={size} onChange={(v) => setSize(Number(v))}
-              options={SHAPE_OPTIONS} />
-            {defaultModel && <Choice label="Model" value={model} onChange={(v) => setPicked(v)} options={modelOptions(model)} />}
-            {hasQuality(model)
-              ? <Choice label="Quality" value={quality} onChange={(v) => setQuality(v as PromptOptions['quality'])} options={QUALITY_OPTIONS} />
-              : <NoQuality model={model} />}
+            {fit.shapes.length
+              ? <Choice label="Shape" value={size} onChange={(v) => setSize(Number(v))} options={fit.shapes} />
+              : <OwnShape label={info!.label} />}
+            {models && model && <ModelChoice label="Model" value={model} models={models} onChange={pickModel} Choice={Choice} />}
+            {fit.qualities.length
+              ? <Choice label="Quality" value={quality} onChange={(v) => setQuality(v as Quality)} options={fit.qualities} />
+              : <NoQuality label={info!.label} />}
           </>}
           <span className="sc-prompt__hint">{usable.length ? 'From the selection' : 'Select frames to use them'}</span>
           <Send label="Generate" disabled={!text.trim() || Boolean(blocked)} onClick={submit} />

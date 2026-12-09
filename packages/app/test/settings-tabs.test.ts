@@ -29,9 +29,9 @@ it('puts a machine’s sections on its four pages, any it doesn’t know on Exte
   const pages = Object.fromEntries(['model', 'model.favourites', 'providers', 'profiles', 'claude-agent', 'antigravity-agent', 'outside', 'extensions', 'mcp-servers', 'github', 'schedules', 'canvas', 'web', 'clients', 'machine', 'storage', 'someones-extension']
     .map((id) => [id, sectionPage({ id })]))
   expect(pages).toEqual({
-    model: 'models', 'model.favourites': 'models', providers: 'models',
+    model: 'models', 'model.favourites': 'models', canvas: 'models', providers: 'models',
     profiles: 'agents', 'claude-agent': 'agents', 'antigravity-agent': 'agents', outside: 'agents',
-    extensions: 'extensions', 'mcp-servers': 'extensions', github: 'extensions', schedules: 'extensions', canvas: 'extensions', 'someones-extension': 'extensions',
+    extensions: 'extensions', 'mcp-servers': 'extensions', github: 'extensions', schedules: 'extensions', 'someones-extension': 'extensions',
     web: 'remote', clients: 'remote', machine: 'remote', storage: 'remote',
   })
 })

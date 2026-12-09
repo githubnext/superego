@@ -4,7 +4,9 @@
 
 ### Extensions
 
-- **Canvas makes images with Google's Nano Banana too.** Pick the model on each prompt (or the default in Settings → Canvas); Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
+- **Canvas makes images with Google's Nano Banana too.** Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
+- **Canvas image models are set up like your favourite models.** Settings → Models & Providers → Image models lists the ones to pick from (OpenAI's, Google's and OpenRouter's, each provider's key in Providers), in your order, with a default; each prompt and Generate more pick from them in a searchable menu, offering only the shapes, qualities and references the model takes.
+- **Canvas makes images with OpenRouter's image models** (FLUX, Seedream, Recraft, GPT Image, Nano Banana and the rest), with your OpenRouter key.
 - **Canvas variants or alternatives.** A prompt making several images can rewrite itself into distinct directions (Variants, as before) or use your words exactly for each (Alternatives); pick it beside ×n on the prompt or in Generate more, and Run again keeps it.
 - Fix Generate more opening on Pages on a canvas of images: it opens on Images there, and remembers the mode you switch to for each canvas.
 

@@ -4,12 +4,12 @@
 // the agent; and things moved and taken off the canvas.
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { checkAdded, describeCanvas, canvasExtension, INTERRUPTED, type GenerateRequest } from '../src/daemon.ts'
 import { googleProvider, NO_GOOGLE, openaiProvider } from '../src/images.ts'
-import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, MODEL_SETTING, outbox, payloadBlock, type Canvas, type Mark, type Payload } from '../src/shared.ts'
+import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, MODEL_SETTING, MODELS_SETTING, outbox, payloadBlock, type Canvas, type ImageCatalog, type ImagesState, type Mark, type Payload } from '../src/shared.ts'
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = b64(png(64, 40))
@@ -37,6 +37,8 @@ async function lastSent(thread: string) {
   return { text, images, payload }
 }
 
+// No OpenRouter key from the machine the tests run on: its models would be listed from the real API.
+beforeEach(() => { vi.stubEnv('OPENROUTER_API_KEY', '') })
 afterEach(async () => { await daemon?.close(); daemon = undefined; vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 /** An app that takes stills: each asked recorded; an address on port 9 doesn't load, as the app would say. */
@@ -352,7 +354,7 @@ describe('the canvas, in a daemon', () => {
     expect(made).toEqual({ round: 'r2', prompt: 'r2-p', frames: ['r2a'] })
     await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r2')?.frames[0]?.snapshot))
     const cat = canvas.value!.rounds.find((r) => r.id === 'r2')!
-    expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'gpt-image-2' }] })
+    expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'openai/gpt-image-2' }] })
     expect(cat.frames[0]!.capturing).toBeUndefined()
     expect(cat.frames[0]!.pos).toMatchObject({ w: 1024 })
     expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, auth: { key: 'sk-test' }, model: 'gpt-image-2' })
@@ -372,6 +374,8 @@ describe('the canvas, in a daemon', () => {
     const calls = await daemon.toolCalls(thread)
     expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made r3a, r3b in round 3, from prompt r3-p.')
     expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('- r3a A image "Make it a pencil sketch" from r1a 30x20, picture')
+    // Reading the canvas, the agent's told the models set up, by the ids it names them with.
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain("Image models set up (canvas_generate's `model`): openai/gpt-image-2 (GPT Image 2, the default).")
 
     // Moved by hand, and taken off.
     await daemon.dispatch('canvas.place', { thread: thread.id, items: [{ key: 'f:r1a', x: 10, y: 20, w: 500 }] })
@@ -396,7 +400,7 @@ describe('the canvas, in a daemon', () => {
       ],
     })
     const thread = await daemon.thread('Lighter cards')
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: false })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ models: [], providers: { openai: { ready: false } } })
     await expect(daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser', from: ['r9z'] })).rejects.toThrow(/No frame r9z/)
     await daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser, with the picture smaller', from: ['r1a'], n: 2 })
     await daemon.until(async () => (await daemon!.transcript(thread)).includes('Making two.'))
@@ -406,7 +410,9 @@ describe('the canvas, in a daemon', () => {
     expect(transcript).toContain('Make 2 variants as a new round of pages with canvas_add (a frame each, its own URL), building on r1a (its `from`).')
 
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2' })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({
+      default: 'openai/gpt-image-2', models: [{ id: 'openai/gpt-image-2', label: 'GPT Image 2', provider: 'openai', ready: true, listed: true }], providers: { openai: { ready: true } },
+    })
   })
 
   it("makes images with Canvas's key, else Settings → Providers' OpenAI key, else the environment's, else the Codex sign-in; not with ChatGPT's", async () => {
@@ -425,13 +431,14 @@ describe('the canvas, in a daemon', () => {
     // A ChatGPT sign-in is no key the Images API takes, and doesn't reach the plan's images.
     await providers({ openai: { type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 } })
     expect(await daemon.call('canvas.images', {})).toMatchObject({
-      ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.',
+      providers: { openai: { ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.' } },
     })
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Sign in with Codex in Settings → Providers/)
 
     // Signed in with Codex: the plan, the daemon making the request (no token handed over).
     await providers({ 'openai-codex': CODEX })
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ providers: { openai: { ready: true } } })
     const codex = await make('A cat')
     expect(Object.keys(codex)).toEqual(['codex'])
     expect(JSON.stringify(codex)).not.toContain(CODEX.access)
@@ -453,13 +460,14 @@ describe('the canvas, in a daemon', () => {
       loginEnv: async () => shell.answers ? { env: { OPENAI_API_KEY: 'sk-shell' } } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
     })
     const thread = await daemon.thread('Cats')
-    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, Sign in with Codex there, or try again."
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: false, why })
+    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers, Sign in with Codex there, or try again."
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ providers: { openai: { ready: false, why } } })
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(why)
 
     // A failed read is tried again by the next to ask.
     shell.answers = true
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ providers: { openai: { ready: true } } })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
     await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
     expect(gen.asked[0]).toMatchObject({ auth: { key: 'sk-shell' } })
@@ -767,7 +775,7 @@ describe('prompts on the canvas', () => {
 
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'], n: 2 })
     await canvas.until(() => round().frames.length === 2 && round().frames.every((f) => f.snapshot) && !round().prompt!.running)
-    expect(round().prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, made: 2, model: 'gpt-image-2' })
+    expect(round().prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, made: 2, model: 'openai/gpt-image-2' })
 
     // References and words changed: the next run's; what was made keeps what it was made from. Run, it goes on after them.
     await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', inputs: ['r1b', 'r1a'], n: 1 })
@@ -806,9 +814,14 @@ describe('prompts on the canvas', () => {
     })
     const thread = await daemon.thread('Retry')
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Images need an OpenAI API key/)
+    // Nothing signed in, so no models set up: it says what to do.
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Providers/)
     await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
-    expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', error: expect.stringContaining('Images need an OpenAI API key') } })
+    expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', error: expect.stringContaining('No image models are set up here') } })
+    // Set up, but its provider not signed in: why not, on the prompt.
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
+    await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })).rejects.toThrow(/Images need an OpenAI API key/)
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error?.startsWith('Images need')))
 
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
@@ -1062,16 +1075,17 @@ describe("Google's Nano Banana, in a daemon", () => {
     const thread = await daemon.thread('Cats')
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     expect(await daemon.call('canvas.images', {})).toMatchObject({
-      ready: true, model: 'gemini-nano-banana-3', providers: { google: { ready: true }, openai: { ready: false, why: expect.stringContaining('OpenAI API key') } },
+      default: 'google/gemini-nano-banana-3', models: [{ id: 'google/gemini-nano-banana-3', label: 'Nano Banana 3' }, { id: 'google/gemini-3-pro-image', label: 'Nano Banana Pro' }],
+      providers: { google: { ready: true }, openai: { ready: false, why: expect.stringContaining('OpenAI API key') } },
     })
 
     await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(png(64, 40)), name: 'cat.png' }] })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'As a sketch', from: ['r1a'], n: 2, width: 1536, height: 1024, quality: 'high' })
     const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')
     await canvas.until(() => Boolean(round()?.frames.length === 2 && round()!.frames.every((f) => f.snapshot) && !round()!.prompt!.running))
-    expect(round()!.prompt).toMatchObject({ model: 'gemini-nano-banana-3', quality: 'high' })
+    expect(round()!.prompt).toMatchObject({ model: 'google/gemini-nano-banana-3', quality: 'high' })
     expect(round()!.frames.map((f) => [f.model, f.viewport, /\.jpg$/.test(f.snapshot!)])).toEqual([
-      ['gemini-nano-banana-3', { width: 40, height: 30 }, true], ['gemini-nano-banana-3', { width: 40, height: 30 }, true],
+      ['google/gemini-nano-banana-3', { width: 40, height: 30 }, true], ['google/gemini-nano-banana-3', { width: 40, height: 30 }, true],
     ])
     expect(heard).toHaveLength(2)
     for (const req of heard) {
@@ -1104,16 +1118,19 @@ describe("Google's Nano Banana, in a daemon", () => {
     const thread = await daemon.thread('Animals')
     await daemon.idle(thread)
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2' })
+    // Both signed in, neither picked: each one's recommended, OpenAI's first, so the default.
+    expect(await daemon.call('canvas.images', {})).toMatchObject({
+      default: 'openai/gpt-image-2', models: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'google/gemini-3-pro-image'].map((id) => ({ id, listed: true, ready: true })),
+    })
 
-    // Without a model: OpenAI's. Picked on the prompt: Google's, from its next run on.
+    // Without a model: OpenAI's. Picked on the prompt (by its id at Google, as before): Google's, from its next run on.
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
     await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot && !c.rounds[0].prompt!.running))
     expect(gen.asked.map((a) => a.model)).toEqual(['gpt-image-2'])
-    expect(canvas.value!.rounds[0]!.prompt!.model).toBe('gpt-image-2')
+    expect(canvas.value!.rounds[0]!.prompt!.model).toBe('openai/gpt-image-2')
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'gemini-nano-banana-3' })
     await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot && !c.rounds[0]!.prompt!.running))
-    expect(canvas.value!.rounds[0]!.frames.map((f) => f.model)).toEqual(['gpt-image-2', 'gemini-nano-banana-3'])
+    expect(canvas.value!.rounds[0]!.frames.map((f) => f.model)).toEqual(['openai/gpt-image-2', 'google/gemini-nano-banana-3'])
     expect(heard.map((h) => h.url)).toEqual(['https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'])
 
     // The agent names a model; reading the canvas, a Nano Banana prompt says its model and no quality.
@@ -1122,13 +1139,38 @@ describe("Google's Nano Banana, in a daemon", () => {
     expect(heard.at(-1)!.url).toContain('/models/gemini-3-pro-image:generateContent')
     expect(heard.at(-1)!.body.generationConfig.imageConfig).toEqual({ aspectRatio: '2:3' })
     const calls = await daemon.toolCalls(thread)
-    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('Prompt r2-p: "A fox", 1 image, 1024x1536, gemini-3-pro-image')
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('Prompt r2-p: "A fox", 1 image, 1024x1536, google/gemini-3-pro-image')
 
-    // Settings → Canvas → Image model: the default for prompts that don't say.
-    await daemon.call('settings.set', { key: MODEL_SETTING, value: 'gemini-3.1-flash-lite-image' })
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gemini-3.1-flash-lite-image' })
+    // A model not set up is refused, naming those that are; one a prompt has already may stay.
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird', model: 'google/gemini-3.1-flash-lite-image' }))
+      .rejects.toThrow('google/gemini-3.1-flash-lite-image isn\'t an image model set up here. Set up: openai/gpt-image-2 (GPT Image 2), google/gemini-nano-banana-3 (Nano Banana 3), google/gemini-3-pro-image (Nano Banana Pro).')
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird', model: 'replicate/flux' })).rejects.toThrow("replicate/flux isn't an image model set up here.")
+
+    // Settings: the list as the user has it, and the default among it, for prompts that don't say.
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['google/gemini-3.1-flash-lite-image', 'openai/gpt-image-2'] })
+    expect(await daemon.call('canvas.images', { also: ['google/gemini-3-pro-image'] })).toMatchObject({
+      default: 'google/gemini-3.1-flash-lite-image',
+      models: [{ id: 'google/gemini-3.1-flash-lite-image', listed: true }, { id: 'openai/gpt-image-2', listed: true }, { id: 'google/gemini-3-pro-image', label: 'Nano Banana Pro', listed: false }],
+    })
+    await daemon.call('settings.set', { key: MODEL_SETTING, value: 'openai/gpt-image-2' })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ default: 'openai/gpt-image-2' })
+    await expect(daemon.call('settings.set', { key: MODEL_SETTING, value: 'gpt-image-2' })).rejects.toThrow('unknown choice "gpt-image-2"')
+    await daemon.call('settings.set', { key: MODEL_SETTING, value: null })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A bird' })
     await daemon.until(() => heard.at(-1)!.url.includes('gemini-3.1-flash-lite-image'), 'the bird asked of Google')
+    // The fox's prompt keeps its model, set up or not: run again, it's made with it.
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p', model: 'google/gemini-3-pro-image' })
+    await daemon.until(() => heard.at(-1)!.url.includes('gemini-3-pro-image'), 'the fox again')
+  })
+
+  it('brings a default image model named as before (`gemini-3-pro-image`) to provider/model', async () => {
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: generator().generate })] })
+    await daemon.restart({ whileStopped: async () => {
+      const file = join(daemon!.dataDir, 'settings.json')
+      const kept = JSON.parse(await readFile(file, 'utf8').catch(() => '{}'))
+      await writeFile(file, JSON.stringify({ ...kept, [MODEL_SETTING]: 'gemini-3-pro-image' }))
+    } })
+    await daemon.until(async () => JSON.parse(await readFile(join(daemon!.dataDir, 'settings.json'), 'utf8'))[MODEL_SETTING] === 'google/gemini-3-pro-image', 'the setting kept anew')
   })
 
   it("says Google's key is missing on the prompt, and how to add it; OpenAI's images still made", async () => {
@@ -1139,15 +1181,100 @@ describe("Google's Nano Banana, in a daemon", () => {
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
     const thread = await daemon.thread('Cats')
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
-    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: true, model: 'gpt-image-2', providers: { google: { ready: false, why: NO_GOOGLE } } })
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', model: 'gemini-nano-banana-3' })).rejects.toThrow(NO_GOOGLE)
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ default: 'openai/gpt-image-2', providers: { google: { ready: false, why: NO_GOOGLE } } })
+    // Not signed in to Google, its models aren't set up until the user adds them; then they say why they can't run.
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', model: 'gemini-nano-banana-3' })).rejects.toThrow("gemini-nano-banana-3 isn't an image model set up here. Set up: openai/gpt-image-2 (GPT Image 2).")
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2', 'google/gemini-nano-banana-3'] })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ models: [{ ready: true }, { id: 'google/gemini-nano-banana-3', ready: false, why: NO_GOOGLE }] })
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', model: 'google/gemini-nano-banana-3' })).rejects.toThrow(NO_GOOGLE)
     await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
-    expect(canvas.value!.rounds[0]!.prompt).toMatchObject({ model: 'gemini-nano-banana-3', error: NO_GOOGLE })
+    expect(canvas.value!.rounds[0]!.prompt).toMatchObject({ model: 'google/gemini-nano-banana-3', error: NO_GOOGLE })
     expect(gen.asked).toEqual([])
     // Switched to OpenAI's, it runs.
-    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'gpt-image-2' })
+    await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'openai/gpt-image-2' })
     await daemon.until(() => gen.asked.length === 1, 'the cat asked of OpenAI')
     expect(gen.asked[0]).toMatchObject({ model: 'gpt-image-2', auth: { key: 'sk-test' } })
+  })
+})
+
+describe("OpenRouter's image models, in a daemon", () => {
+  const model = (id: string, params: object) => ({ id, name: id, supported_parameters: params })
+  const MODELS = [
+    model('google/gemini-nano-banana-3', { aspect_ratio: { type: 'enum', values: ['1:1', '2:3', '3:2', '16:9'] }, input_references: { type: 'range', min: 0, max: 14 } }),
+    model('black-forest-labs/flux-3-image', { aspect_ratio: { type: 'enum', values: ['16:9', '4:3', '1:1', '3:4'] }, quality: { type: 'enum', values: ['low', 'high'] }, input_references: { type: 'range', min: 0, max: 10 } }),
+    model('recraft/recraft-v4', { aspect_ratio: { type: 'enum', values: ['1:1'] } }),
+    model('krea/k3-edit', { input_references: { type: 'range', min: 1, max: 8 } }),
+  ]
+  /** OpenRouter stood in for: its model list (asked how often), and its Images API (each request's body), answering a PNG. */
+  function openrouter() {
+    const heard: { url: string; auth: string | null; body: any }[] = []
+    let listed = 0
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (!url.startsWith('https://openrouter.ai/')) return real(input, init)
+      if (url.endsWith('/images/models')) { listed++; return Response.json({ data: MODELS }) }
+      heard.push({ url, auth: new Headers(init.headers).get('authorization'), body: JSON.parse(String(init.body)) })
+      return Response.json({ data: [{ b64_json: b64(png(30, 20)), media_type: 'image/png' }] })
+    })
+    return { heard, listed: () => listed }
+  }
+
+  it('sets up its recommended models once its key is in, makes images with one as each takes them, and refuses what a model can\'t take', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    const or = openrouter()
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ retry: { delays: [] }, diversify: async ({ n }) => Array.from({ length: n }, (_, i) => ({ label: `V${i + 1}`, prompt: `Variant ${i + 1}` })) })],
+      loginEnv: async () => ({ env: {} }),
+    })
+    await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ openrouter: { type: 'api_key', key: 'or-key' } }))
+    const thread = await daemon.thread('Posters')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+
+    // Its recommended ones that it lists, its first the default; what each takes, from its list.
+    const state = await daemon.call<ImagesState>('canvas.images', {})
+    expect(state).toMatchObject({
+      default: 'openrouter/google/gemini-nano-banana-3',
+      models: [
+        { id: 'openrouter/google/gemini-nano-banana-3', provider: 'openrouter', ready: true, caps: { ratios: ['1:1', '2:3', '3:2', '16:9'], qualities: [] } },
+        { id: 'openrouter/black-forest-labs/flux-3-image', caps: { qualities: ['low', 'high'], references: { min: 0, max: 10 } } },
+      ],
+      providers: { openrouter: { ready: true }, openai: { ready: false }, google: { ready: false } },
+    })
+    // Settings sees every model it offers, and why the others' can't be had.
+    const catalog = await daemon.call<ImageCatalog>('canvas.imageCatalog', {})
+    expect(catalog.providers.map((p) => [p.id, p.ready, p.models.length])).toEqual([['openai', false, 0], ['google', false, 0], ['openrouter', true, 4]])
+    expect(catalog).toMatchObject({ recommended: true, chosen: null, default: 'openrouter/google/gemini-nano-banana-3' })
+    expect(or.listed()).toBe(1)
+
+    // Two from a reference, landscape, with FLUX: its nearest ratio, its quality, the picture as a data URL; an image a request.
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(png(64, 40)), name: 'ref.png' }] })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A poster', from: ['r1a'], n: 2, width: 1536, height: 1024, quality: 'high', model: 'openrouter/black-forest-labs/flux-3-image' })
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames.length === 2 && c.rounds[1].frames.every((f) => f.snapshot) && !c.rounds[1].prompt!.running))
+    expect(canvas.value!.rounds[1]!.frames.map((f) => f.model)).toEqual(['openrouter/black-forest-labs/flux-3-image', 'openrouter/black-forest-labs/flux-3-image'])
+    expect(or.heard.map((h) => [h.url, h.auth, h.body.prompt])).toEqual([
+      ['https://openrouter.ai/api/v1/images', 'Bearer or-key', 'Variant 1'], ['https://openrouter.ai/api/v1/images', 'Bearer or-key', 'Variant 2'],
+    ])
+    expect(or.heard[0]!.body).toEqual({
+      model: 'black-forest-labs/flux-3-image', prompt: 'Variant 1', aspect_ratio: '4:3', quality: 'high',
+      input_references: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${b64(png(64, 40))}` } }],
+    })
+    // Its list kept: not asked again.
+    expect(or.listed()).toBe(1)
+
+    // Set up by the user: one that makes from words alone, and an edit model, each refused what it can't take, before any request.
+    await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openrouter/recraft/recraft-v4', 'openrouter/krea/k3-edit'] })
+    const before = or.heard.length
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A poster', from: ['r1a'], model: 'recraft/recraft-v4' }))
+      .rejects.toThrow('recraft/recraft-v4 makes images from words alone: take the references out, or pick another model.')
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A poster', model: 'openrouter/krea/k3-edit' }))
+      .rejects.toThrow('krea/k3-edit edits a picture: select one to make it from.')
+    expect(or.heard).toHaveLength(before)
+    // Made from words, the recraft one: square, no quality it hasn't.
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A badge', model: 'openrouter/recraft/recraft-v4', quality: 'medium' })
+    await daemon.until(() => or.heard.length === before + 1, 'the badge asked for')
+    expect(or.heard.at(-1)!.body).toEqual({ model: 'recraft/recraft-v4', prompt: 'A badge', aspect_ratio: '1:1' })
   })
 })
 

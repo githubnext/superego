@@ -1,6 +1,6 @@
 // Screenshots of providers and models (run by test/look.sh <dir> providers): Settings → Providers with some signed in,
 // one added, an installed extension's own (Replicate, its key's field open), the rest searched, OpenAI's two (Codex's
-// sign-in beside OpenAI's own); that extension asking
+// sign-in beside OpenAI's own), Canvas's image models and adding one; that extension asking
 // for the OpenAI key at the sidebar's foot, the ask on its row in Settings → Extensions, then allowed there and on
 // OpenAI's row; Settings → Favourite models; ⌘N's model menu, its favourites first, one starred and one signed out.
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -33,6 +33,7 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await signIn('openai', 'sk-look')
   await signIn('groq', 'gsk-look')
   await signIn('mistral', 'mistral-look')
+  await signIn('google', 'gm-look')
   await run(`window.superego.call('local', 'providers.save', { name: 'Ollama', baseUrl: 'http://localhost:11434/v1', models: ['llama3.1:8b', 'qwen3:32b', 'gpt-oss:20b'] })`)
   await run(`window.superego.call('local', 'settings.set', { key: 'agent.favourites', value: ['openai/gpt-6.1-sol', 'ollama/qwen3:32b', 'mistral/mistral-large-latest', 'anthropic/claude-opus-5-5'] })`)
 
@@ -42,6 +43,14 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await until(`!!document.querySelector('.providers__find')`, 'Providers')
   const providers = `document.querySelector('.providers').closest('section, .settings-section')?.scrollIntoView() ?? document.querySelector('.providers').scrollIntoView()`
   await t.both('favourites', `document.querySelector('.favourites').scrollIntoView({ block: 'center' })`)
+  // Canvas's image models, beside them: OpenAI's and Google's recommended (both signed in), the default among them.
+  const images = `document.querySelector('[data-section="canvas"]')`
+  await until(`${images}?.querySelectorAll('.favourite').length === 3`, 'the image models')
+  await t.both('image-models', `${images}.scrollIntoView({ block: 'center' })`)
+  await t.click('[data-section="canvas"] .favourites__add .model-picker__button')
+  await until(`document.querySelectorAll('.model-picker__item').length > 5`, 'the image models to add')
+  await t.both('image-models-add')
+  t.key('Escape', [])
   await t.both('providers', providers)
   await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'goo'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await until(`document.querySelectorAll('.provider.is-compact').length < 5`, 'searched')

@@ -8,47 +8,113 @@ export const CANVAS = 'canvas.board'
 export const PANE = 'canvas'
 
 export const about = {
-  name: 'canvas', version: '1.3.0', api: '^5.75', title: 'Canvas', group: 'beside',
+  name: 'canvas', version: '1.4.0', api: '^5.75', title: 'Canvas', group: 'beside',
   description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
   panes: { [PANE]: "the thread's canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
 } satisfies ExtensionAbout
 
-/** Its settings: the image model, and the OpenAI key it's asked with (else Settings → Providers' OpenAI key, else OPENAI_API_KEY from the user's login shell). */
-export const KEY_SETTING = 'canvas.openai-key'
+/**
+ * Its settings: the image models set up (`provider/model`, in the user's order; null until set: those recommended for
+ * each provider that's signed in), the default among them (null: the first whose provider is signed in), and an OpenAI
+ * key of Canvas's own from before keys lived in Settings → Providers (still read, no longer shown).
+ */
+export const MODELS_SETTING = 'canvas.image-models'
 export const MODEL_SETTING = 'canvas.image-model'
+export const KEY_SETTING = 'canvas.openai-key'
+/** Its section in Settings (Models & Providers), drawn by the UI half. */
+export const SECTION = 'canvas'
+/** The image models' settings as they are (`{ list, chosen }`), published so the pane asks `canvas.images` again as they change. */
+export const IMAGE_SETTINGS = 'canvas.imageSettings'
 
-/** Who makes a model's images: OpenAI (its Images API, or the ChatGPT plan) or Google (the Gemini API's Nano Banana). */
-export type ImageProviderId = 'openai' | 'google'
-/** Each, for people: its name, the key it needs, and whether its images come in qualities (Google's don't). */
-export const IMAGE_PROVIDERS: Record<ImageProviderId, { name: string; quality: boolean }> = {
-  openai: { name: 'OpenAI', quality: true },
-  google: { name: 'Google', quality: false },
+/** Who makes a model's images: OpenAI (its Images API, or the ChatGPT plan), Google (the Gemini API's Nano Banana), or OpenRouter (its Images API). */
+export const IMAGE_PROVIDER_IDS = ['openai', 'google', 'openrouter'] as const
+export type ImageProviderId = typeof IMAGE_PROVIDER_IDS[number]
+export const IMAGE_PROVIDERS: Record<ImageProviderId, { name: string }> = {
+  openai: { name: 'OpenAI' },
+  google: { name: 'Google' },
+  openrouter: { name: 'OpenRouter' },
 }
-/** The image models offered: on a prompt, in the prompt box and in Settings. Others can be named (`canvas_generate`'s `model`). */
-export const IMAGE_MODELS: { id: string; label: string; provider: ImageProviderId }[] = [
-  { id: 'gpt-image-2', label: 'GPT Image 2', provider: 'openai' },
-  { id: 'gemini-nano-banana-3', label: 'Nano Banana 3', provider: 'google' },
-  { id: 'gemini-3-pro-image', label: 'Nano Banana Pro', provider: 'google' },
-  { id: 'gemini-3.1-flash-lite-image', label: 'Nano Banana 2 Lite', provider: 'google' },
-]
-/** Each provider's model, when the setting doesn't say: OpenAI's unless only a Google key is set. */
-export const DEFAULT_MODELS: Record<ImageProviderId, string> = { openai: 'gpt-image-2', google: 'gemini-nano-banana-3' }
-export const DEFAULT_MODEL = DEFAULT_MODELS.openai
+
+/**
+ * What a model takes: the aspect ratios it makes (none: it picks its own shape), the qualities it offers of Canvas's
+ * three (none: it has one), and how many reference images (`min` 1: an edit model, which needs one).
+ */
+export type ImageCaps = { ratios: string[]; qualities: Quality[]; references: { min: number; max: number } }
+/** An image model, as `provider/model` (`openai/gpt-image-2`, `openrouter/black-forest-labs/flux-3-image`), its name and what it takes. */
+export type ImageModel = { id: string; label: string; caps: ImageCaps }
+/** One as the pane picks from: whose, and whether its images can be made here (its provider signed in), and why not. */
+export type ImageModelEntry = ImageModel & { provider: ImageProviderId; ready: boolean; why?: string; listed: boolean }
 /** Whether a provider's images can be made here, and why not. */
 export type Readiness = { ready: boolean; why?: string }
-/** What `canvas.images` says: whether the default model's images can be made (and why not), it, and each provider's. */
-export type ImagesState = Readiness & { model: string; providers: Partial<Record<ImageProviderId, Readiness>> }
-/** Whose a model is: Google's Gemini ones by their names, else OpenAI's. */
-export const providerOf = (model: string): ImageProviderId => IMAGE_MODELS.find((m) => m.id === model)?.provider ?? (/^(models\/)?gemini-/.test(model) ? 'google' : 'openai')
-/** A model for people: its name, else its id. */
-export const modelLabel = (model: string) => IMAGE_MODELS.find((m) => m.id === model)?.label ?? model
+/**
+ * What `canvas.images` says: the models set up, in order (then any others asked about, `listed` false), the default
+ * among them, and each provider's readiness.
+ */
+export type ImagesState = { models: ImageModelEntry[]; default?: string; providers: Record<ImageProviderId, Readiness> }
+/** What `canvas.imageCatalog` says, for Settings: each provider, signed in or not, with the models it offers; the list and default as set. */
+export type ImageCatalog = {
+  providers: (Readiness & { id: ImageProviderId; name: string; models: ImageModel[]; error?: string })[]
+  /** The models set up: as set, else those recommended (`recommended`). */
+  list: string[]
+  recommended: boolean
+  /** The default as set (null: the first of the list whose provider is signed in), and the one that is. */
+  chosen: string | null
+  default?: string
+}
 
-/** The shapes a prompt's images come in, as OpenAI's Images API takes them. */
+/** A model's provider and its id there, or undefined for one that doesn't name a provider Canvas has. */
+export function modelRef(id: string): { provider: ImageProviderId; model: string } | undefined {
+  const at = id.indexOf('/')
+  const provider = id.slice(0, at) as ImageProviderId
+  return at > 0 && at < id.length - 1 && IMAGE_PROVIDER_IDS.includes(provider) ? { provider, model: id.slice(at + 1) } : undefined
+}
+
+/**
+ * A model named as before models were `provider/model` (a prompt's, a frame's, the default setting's): Google's Gemini
+ * ones by their names (`gemini-…`, `models/gemini-…`), the rest OpenAI's. One that names its provider already is as it is.
+ */
+export function qualify(model: string): string {
+  if (modelRef(model)) return model
+  const bare = model.replace(/^models\//, '')
+  return /^gemini-/.test(bare) ? `google/${bare}` : `openai/${model}`
+}
+
+/** A model for people, when it isn't listed: its id at its provider. */
+export const bareName = (id: string) => modelRef(id)?.model ?? id
+
+/** The shapes a prompt's images come in, as OpenAI's Images API takes them, and the aspect ratio each is. */
 export const IMAGE_SIZES = [
-  { label: 'Square', width: 1024, height: 1024 },
-  { label: 'Landscape', width: 1536, height: 1024 },
-  { label: 'Portrait', width: 1024, height: 1536 },
+  { label: 'Square', width: 1024, height: 1024, ratio: '1:1' },
+  { label: 'Landscape', width: 1536, height: 1024, ratio: '3:2' },
+  { label: 'Portrait', width: 1024, height: 1536, ratio: '2:3' },
 ] as const
+
+/** How far apart two shapes are: 0 the same, ln 2 one twice as wide for its height as the other. */
+const skew = (a: number, b: number) => Math.abs(Math.log(a) - Math.log(b))
+const ratioOf = (ratio: string) => { const [w, h] = ratio.split(':').map(Number) as [number, number]; return w > 0 && h > 0 ? w / h : NaN }
+
+/** Of `ratios` (`3:2`, `16:9`; `auto` and the like skipped), the nearest a size's: undefined when there's none. */
+export function nearestRatio(ratios: readonly string[], { width, height }: { width: number; height: number }): string | undefined {
+  const want = width / height
+  return ratios.filter((r) => Number.isFinite(ratioOf(r))).reduce<string | undefined>((best, r) => !best || skew(ratioOf(r), want) < skew(ratioOf(best), want) ? r : best, undefined)
+}
+
+/**
+ * The shapes (indices of IMAGE_SIZES) a model makes: those it has a ratio near (a 4:3 for landscape where it has no
+ * 3:2, not a 5:4 for square). None for a model that picks its own shape.
+ */
+export const shapesOf = (caps: ImageCaps): number[] => IMAGE_SIZES.flatMap((s, i) => {
+  const near = nearestRatio(caps.ratios, s)
+  return near && skew(ratioOf(near), s.width / s.height) < 0.2 ? [i] : []
+})
+
+/** Why a model can't be made from these many references, if it can't. */
+export function referencesProblem(model: Pick<ImageModel, 'label' | 'caps'>, count: number): string | undefined {
+  const { min, max } = model.caps.references
+  if (count < min) return `${model.label} edits a picture: select ${min === 1 ? 'one' : `at least ${min}`} to make it from.`
+  if (count > max) return max ? `${model.label} takes at most ${plural(max, 'reference image')}: take ${count - max} out.` : `${model.label} makes images from words alone: take the references out, or pick another model.`
+  return undefined
+}
 export type Quality = 'low' | 'medium' | 'high'
 /**
  * How a run of several images treats its prompt: `variants`, rewritten by the quick model into as many distinct
@@ -137,7 +203,7 @@ export type PromptNode = {
   n: number
   size: Viewport
   quality: Quality
-  /** The image model it makes images with: picked on it, else the one its first run took (the default then). */
+  /** The image model it makes images with (`provider/model`): picked on it, else the one its first run took (the default then). */
   model?: string
   /** How several images are made from `text`: fanned out into directions (variants, without one) or as written. */
   mode?: RunMode
@@ -218,13 +284,14 @@ export type Canvas = {
 
 /**
  * 2: world units are a page's CSS pixels (they were a 1280-wide page drawn 400 wide). 3: a mark is `on` a frame or a note
- * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again. A new shape is a new minor of
+ * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again. 5: a prompt's and an image's
+ * model is `provider/model` (it was the model's id alone, its provider guessed from it). A new shape is a new minor of
  * `about.version`, and the pane draws only a machine's Canvas at it or later (SHAPED): the pane brings a canvas up to its
  * shape as the daemon would, so a daemon on an older shape keeps what the pane draws from it, and the two disagree.
  */
-export const CANVAS_V = 4
+export const CANVAS_V = 5
 /** The Canvas a machine runs for the pane to draw its canvases: the version that brought CANVAS_V. */
-export const SHAPED = 'ext:canvas@^1.2'
+export const SHAPED = 'ext:canvas@^1.4'
 export const EMPTY: Canvas = { v: CANVAS_V, title: '', rounds: [], marks: [], seq: 0 }
 
 export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 }

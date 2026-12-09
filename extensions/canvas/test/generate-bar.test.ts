@@ -1,13 +1,22 @@
 // @vitest-environment happy-dom
 // "Generate more…" and a prompt's card, on the board: the bar makes pages or images as the user last switched it on
 // this canvas, else as its frames suggest (images where the selection, or most of the canvas, is images); several
-// images are variants (the prompt fanned out) or alternatives (as written), asked for from the bar and kept on a prompt.
+// images are variants (the prompt fanned out) or alternatives (as written), asked for from the bar and kept on a prompt;
+// and each offers only what its image model takes: its shapes, its qualities, as many references as it takes.
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { Board, type BoardProps, type GenerateMode, type PromptAsk } from '../src/board.tsx'
 import type { PromptChange } from '../src/model.ts'
-import { EMPTY, type Canvas, type Frame, type PromptNode } from '../src/shared.ts'
+import { EMPTY, type Canvas, type Frame, type ImageModelEntry, type PromptNode } from '../src/shared.ts'
+
+/** The models set up: GPT Image 2; FLUX (landscape as 4:3, square, no portrait; low or high; up to 2 references); an edit model; one that picks its own shape. */
+const entry = (id: string, label: string, caps: ImageModelEntry['caps']): ImageModelEntry => ({ id, label, caps, provider: id.startsWith('openai/') ? 'openai' : 'openrouter', ready: true, listed: true })
+const MODELS = [
+  entry('openai/gpt-image-2', 'GPT Image 2', { ratios: ['1:1', '3:2', '2:3'], qualities: ['low', 'medium', 'high'], references: { min: 0, max: 16 } }),
+  entry('openrouter/black-forest-labs/flux-3-image', 'FLUX 3', { ratios: ['1:1', '4:3', '16:9'], qualities: ['low', 'high'], references: { min: 0, max: 2 } }),
+  entry('openrouter/krea/k3-edit', 'K3 Edit', { ratios: [], qualities: [], references: { min: 1, max: 8 } }),
+]
 
 const page = (id: string, x: number): Frame => ({
   id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1000, height: 1000 }, scheme: 'light',
@@ -44,7 +53,7 @@ function mount(canvas: Canvas, props: Partial<BoardProps> = {}) {
     canvas, view: { x: 0, y: 0, z: 0.1 }, srcOf: () => undefined, onPlace: () => {}, onMark: () => undefined, onEditMark() {}, onUnmark() {},
     markdown: (text) => createElement('div', null, text),
     onAsk: () => {}, onPrompt: (ask) => { asked.push(ask) }, onMode: (m) => { switched.push(m) },
-    onEditPrompt: (id, change) => { edits.push([id, change]) }, onRunPrompt: () => {}, imageModel: 'gpt-image-2',
+    onEditPrompt: (id, change) => { edits.push([id, change]) }, onRunPrompt: () => {}, imageModel: 'openai/gpt-image-2', imageModels: MODELS,
     ...props,
   })))
 }
@@ -141,4 +150,49 @@ it("shows a prompt's mode beside its count when it makes several, and changes it
   host!.remove()
   mount(canvasOf([image('r1a', 0)], { ...prompt, n: 1 }))
   expect(pills(card()).some((p) => p.startsWith('Several images'))).toBe(false)
+})
+
+it("offers only what the model takes; picking another, a shape and quality it has; refuses references it can't take", async () => {
+  mount(canvasOf([image('r1a', 0), image('r1b', 2000)]))
+  const options = async (label: string) => {
+    await act(async () => { bar().querySelector<HTMLButtonElement>(`.sc-pill[aria-label="${label}"]`)!.click() })
+    const all = [...bar().querySelectorAll('.sc-menu button span:not(.sc-menu__check)')].map((s) => s.textContent)
+    await act(async () => { bar().querySelector<HTMLButtonElement>(`.sc-pill[aria-label="${label}"]`)!.click() })
+    return all
+  }
+  expect(await options('Shape')).toEqual(['Square', 'Landscape', 'Portrait'])
+  await pick(bar(), 'Shape', 'Portrait')
+  await pick(bar(), 'Quality', 'Good')
+  // FLUX: no portrait (square then), low or high (its best, for Good).
+  await pick(bar(), 'Model', 'FLUX 3')
+  expect(pills(bar())).toEqual(['How many: ×1', 'Shape: Square', 'Model: FLUX 3', 'Quality: Best'])
+  expect(await options('Shape')).toEqual(['Square', 'Landscape'])
+  expect(await options('Quality')).toEqual(['Draft', 'Best'])
+  // An edit model with nothing selected: it says what it needs, and won't send; nor shape nor quality to pick.
+  await pick(bar(), 'Model', 'K3 Edit')
+  expect(pills(bar())).toEqual(['How many: ×1', 'Model: K3 Edit'])
+  expect(bar().textContent).toContain('Its own shape')
+  expect(bar().textContent).toContain('No quality setting')
+  expect(bar().querySelector('.sc-gen__note')!.textContent).toBe('K3 Edit edits a picture: select one to make it from.')
+  expect(bar().querySelector<HTMLButtonElement>('.sc-send')!.disabled).toBe(true)
+})
+
+it("says on a prompt's card what its model can't take, and won't run it", async () => {
+  const prompt: PromptNode = {
+    id: 'r1-p', text: 'An owl', inputs: ['r1a', 'r1b', 'r1c'], n: 1, size: { width: 1024, height: 1536 }, quality: 'medium', pos: { x: 0, y: 6000, w: 750 },
+    model: 'openrouter/black-forest-labs/flux-3-image',
+  }
+  mount(canvasOf([image('r1a', 0), image('r1b', 2000), image('r1c', 4000)], prompt))
+  const card = () => document.querySelector<HTMLElement>('[data-sc-item="p:r1-p"]')!
+  expect(card().textContent).toContain('FLUX 3 takes at most 2 reference images: take 1 out.')
+  expect([...card().querySelectorAll<HTMLButtonElement>('.sc-btn.is-primary')].map((b) => [b.textContent, b.disabled])).toEqual([['Run', true]])
+  // Picked back to GPT Image 2: its shape and quality as they were (it has both).
+  await pick(card(), 'Model', 'GPT Image 2')
+  expect(edits).toEqual([['r1-p', { model: 'openai/gpt-image-2' }]])
+  // Picked FLUX from GPT Image 2's portrait and medium: a shape and quality FLUX has.
+  act(() => root!.unmount())
+  host!.remove()
+  mount(canvasOf([image('r1a', 0)], { ...prompt, inputs: ['r1a'], model: 'openai/gpt-image-2' }))
+  await pick(card(), 'Model', 'FLUX 3')
+  expect(edits.at(-1)).toEqual(['r1-p', { model: 'openrouter/black-forest-labs/flux-3-image', size: { width: 1024, height: 1024 }, quality: 'high' }])
 })

@@ -2,7 +2,7 @@
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
 import {
-  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Viewport,
+  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, qualify, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Viewport,
 } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -89,6 +89,11 @@ export function migrate(canvas: Canvas): Canvas {
     }) }
   }
   if (v < 4) next = withPrompts(next)
+  if (v < 5) {
+    // A model was its id alone (`gpt-image-2`, `gemini-3-pro-image`): now `provider/model`.
+    const of = <T extends { model?: string }>(x: T): T => x.model ? { ...x, model: qualify(x.model) } : x
+    next = { ...next, rounds: next.rounds.map((r) => ({ ...r, frames: r.frames.map(of), ...(r.prompt ? { prompt: of(r.prompt) } : {}) })) }
+  }
   return next
 }
 

@@ -6,7 +6,7 @@ import { png } from '@superego/daemon/image-fixtures'
 import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { NO_GOOGLE } from '../src/images.ts'
-import { CANVAS, KEY_SETTING, type Canvas } from '../src/shared.ts'
+import { CANVAS, KEY_SETTING, MODELS_SETTING, type Canvas } from '../src/shared.ts'
 import ui from '../src/ui.tsx'
 
 const PNG = Buffer.from(png(64, 40)).toString('base64')
@@ -311,9 +311,21 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   expect(canvas.value!.rounds.find((r) => r.id === 'r3')).toMatchObject({ frames: [], prompt: { id: 'r3-p', text: 'Ink', inputs: [] } })
   await window.until(() => Boolean(document.querySelector('[data-sc-item="p:r3-p"]')), 'the copy')
 
-  // The copy made with Nano Banana: no quality to pick, and no Google key here, so it says how to add one and won't run.
-  await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r3-p', model: 'gemini-nano-banana-3' })
+  // The copy made with Nano Banana, set up though there's no Google key here: picked from the model menu, searched.
+  await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2', 'google/gemini-3-pro-image', 'google/gemini-nano-banana-3'] })
   const copy = () => document.querySelector<HTMLElement>('[data-sc-item="p:r3-p"]')!
+  // The pane asks again as they're changed: the models set up since.
+  const menu = () => copy().querySelector<HTMLElement>('.canvas-model')!
+  await window.until(() => Boolean(menu()), 'its model menu')
+  menu().click()
+  await window.until(() => Boolean(document.querySelector('.model-picker__popover input')), 'the menu open')
+  const headings = () => [...document.querySelectorAll('.model-picker__heading')].map((h) => h.textContent)
+  await window.until(() => headings().join() === 'OpenAI,Google', 'the models set up since, by provider')
+  await window.type('.model-picker__popover input', 'banana-3')
+  await window.until(() => document.querySelectorAll('.model-picker__item').length === 1, 'the one found')
+  ;(document.querySelector('.model-picker__item') as HTMLElement).click()
+  await canvas.until((c) => c.rounds.find((r) => r.id === 'r3')?.prompt?.model === 'google/gemini-nano-banana-3')
+  // No quality to pick, and no Google key here, so it says how to add one and won't run.
   await window.until(() => pills(copy()).includes('Model: Nano Banana 3'), 'its model')
   expect(pills(copy())).toEqual(['How many: ×1', 'Shape: Square', 'Model: Nano Banana 3'])
   expect(copy().querySelector('.sc-noquality')!.textContent).toBe('No quality setting')

@@ -135,7 +135,7 @@ it('says on a frame that its picture could not be read', async () => {
   expect(document.querySelector('[data-sc-item="f:r1c"]')!.textContent).toBe("Couldn't load its picture: r1c's picture is gone: capture, make or add it again.")
 })
 
-it('says Images need a key, without one; takes the tools\' keys back on the board; keeps lines as wide on the screen at any zoom', async () => {
+it('says Images need a key and a model, without one; takes the tools\' keys back on the board; keeps lines as wide on the screen at any zoom', async () => {
   const { daemon, thread } = await filled([ROUND, say('Five directions.')])
   await daemon.send(thread, 'Try five hero directions.')
   window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
@@ -143,7 +143,7 @@ it('says Images need a key, without one; takes the tools\' keys back on the boar
   const send = () => document.querySelector<HTMLButtonElement>('.sc-gen .composer__send')!
   ;[...document.querySelectorAll<HTMLButtonElement>('.sc-gen__modes button')].find((b) => b.textContent === 'Images')!.click()
   await window.until(() => Boolean(document.querySelector('.sc-gen__note')), 'why not')
-  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.')
+  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Providers, then pick models in Settings → Models & Providers → Image models.')
   await window.type('.sc-prompt textarea', 'A cat')
   expect(send().disabled).toBe(true)
   // Pages need no key.

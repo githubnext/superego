@@ -281,13 +281,13 @@ it("gives a prompt's images kept before prompts were things their prompt, nothin
   expect(now.v).toBe(CANVAS_V)
   const [, sketch, fanned, added] = now.rounds
   expect(sketch!.prompt).toEqual({
-    id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, size: { width: 1536, height: 1024 }, quality: 'low', model: 'gpt-image-1', made: 3,
+    id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, size: { width: 1536, height: 1024 }, quality: 'low', model: 'openai/gpt-image-1', made: 3,
     pos: { x: 4000 - 320 - PROMPT_W, y: 2000, w: PROMPT_W },
   })
   expect(fanned!.prompt).toMatchObject({ id: 'r3-p', text: '', inputs: [], n: 2, variants: [{ label: 'Warm', prompt: 'Warm ink' }, { label: 'Cold', prompt: 'Cold ink' }] })
   expect(added!.prompt).toBeUndefined()
-  // Every frame where it was.
-  expect(now.rounds.flatMap((r) => r.frames)).toEqual(old.rounds.flatMap((r) => r.frames))
+  // Every frame where it was, its model named with its provider.
+  expect(now.rounds.flatMap((r) => r.frames)).toEqual(old.rounds.flatMap((r) => r.frames).map((f) => f.model ? { ...f, model: `openai/${f.model}` } : f))
   expect(edges(now).some((e) => e.ids.join() === 'r2-p,r2a,r2c')).toBe(true)
   // A run of the old one goes on after its letters; the fanned-out one runs its variants.
   expect(addRun(now, 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2d', 'r2e'])
@@ -299,6 +299,27 @@ it("gives a prompt's images kept before prompts were things their prompt, nothin
   const capped = migrate(six).rounds[0]!.prompt!
   expect([capped.n, capped.variants!.map((v) => v.prompt), capped.made]).toEqual([4, ['Way 1', 'Way 2', 'Way 3', 'Way 4'], 6])
   expect(addRun(migrate(six), 'r2-p', 'm').frames.map((f) => f.id)).toEqual(['r2g', 'r2h', 'r2i', 'r2j'])
+})
+
+it("names a prompt's and an image's model with its provider, as models were named before: Gemini's Google's, the rest OpenAI's", () => {
+  const img = (id: string, model?: string): Frame => ({ id, letter: 'A', label: '', url: '', kind: 'image', viewport: { width: 1024, height: 1024 }, scheme: 'light', prompt: 'Cat', inputs: [], ...(model ? { model } : {}) })
+  const prompt = (id: string, model?: string) => ({ id, text: 'Cat', inputs: [], n: 1, size: { width: 1024, height: 1024 }, quality: 'low' as const, ...(model ? { model } : {}) })
+  const old: Canvas = {
+    ...canvas, v: 4,
+    rounds: [
+      ...canvas.rounds,
+      { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], frames: [img('r2a', 'gpt-image-2'), img('r2b', 'gemini-nano-banana-3')], prompt: prompt('r2-p', 'models/gemini-3-pro-image') },
+      { id: 'r3', n: 3, kind: 'Prompt', at: 0, cards: [], frames: [img('r3a')], prompt: prompt('r3-p') },
+    ],
+  }
+  const now = migrate(old)
+  expect(now.v).toBe(CANVAS_V)
+  expect(now.rounds[1]!.prompt!.model).toBe('google/gemini-3-pro-image')
+  expect(now.rounds[1]!.frames.map((f) => f.model)).toEqual(['openai/gpt-image-2', 'google/gemini-nano-banana-3'])
+  // Without one, it takes the default as it runs, as before.
+  expect(now.rounds[2]!.prompt!.model).toBeUndefined()
+  expect(now.rounds[2]!.frames[0]!.model).toBeUndefined()
+  expect(migrate(now)).toBe(now)
 })
 
 it('numbers a new round past every round there was, taken off or not', () => {

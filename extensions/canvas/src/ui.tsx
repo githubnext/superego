@@ -3,17 +3,19 @@
 // needed; Send previews what the agent reads, draws the picture of the marks (compose.ts) and sends it all as one message.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
-  call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
+  call, copyText, defineUiExtension, has, Markdown, Menu, ModelPicker, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
+import type { ModelCatalog } from '@superego/protocol'
 import { ShapesIcon, Switch } from '@superego/ui'
-import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
+import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
 import { frameTitle, migrate, type PromptChange } from './model.ts'
 import { Pictures } from './pictures.ts'
 import { sizeFor, WHOLE } from './sizes.ts'
-import { about, CANVAS, frameOf, IMAGE_PROVIDERS, type ImagesState, PANE, pending, plural, providerOf, SHAPED, type Canvas, type Frame } from './shared.ts'
+import { about, CANVAS, frameOf, IMAGE_PROVIDERS, IMAGE_SETTINGS, type ImagesState, modelRef, PANE, pending, plural, SECTION, SHAPED, type Canvas, type Frame } from './shared.ts'
+import { ImageModelsSettings } from './settings.tsx'
 import './styles.css'
 
 export default defineUiExtension({
@@ -21,6 +23,7 @@ export default defineUiExtension({
   setup(superego) {
     superego.pane(PANE, { title: 'Canvas', icon: ShapesIcon, component: CanvasPane, menu: true, defaultWidth: (room: number) => Math.round(room * 0.6) })
     superego.slot('details.section', CanvasDetails)
+    superego.settings(SECTION, ImageModelsSettings)
   },
 })
 
@@ -160,9 +163,11 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   // Snap and Show grid are the window's, for every canvas: how the user likes to work, not something of a canvas's.
   const [snap, setSnap] = useLocalState('canvas.snap', true)
   const [grid, setGrid] = useLocalState('canvas.grid', true)
-  // Asked again as Images is picked: a key set in Settings since shows at once.
-  // A machine's Canvas from before Google's images says only whether OpenAI's can be made.
-  const images = useMethod<ImagesState | Pick<ImagesState, 'ready' | 'why'>>(machine.id, 'canvas.images', {}, { refresh: mode })
+  // The models set up, and those the canvas's prompts have besides: asked again as they're changed in Settings, and as
+  // Images is picked, so a key added since shows at once.
+  const also = useMemo(() => [...new Set(canvas.rounds.flatMap((r) => r.prompt?.model ? [r.prompt.model] : []))].sort(), [canvas])
+  const settings = useValue<{ list: string[] | null; chosen: string | null }>(machine, IMAGE_SETTINGS)
+  const images = useMethod<ImagesState>(machine.id, 'canvas.images', { also }, { refresh: `${mode} ${JSON.stringify(settings ?? null)}` })
   if (images.error) console.error('canvas: whether images can be made:', images.error)
 
   return (
@@ -193,15 +198,19 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onSnap={setSnap}
         grid={grid}
         onGrid={setGrid}
-        imageModel={images.data && 'model' in images.data ? images.data.model : undefined}
+        imageModels={images.data?.models}
+        imageModel={images.data?.default}
         imagesBlocked={(model) => {
           const state = images.data
           if (!state) return undefined
-          const provider = providerOf(model ?? ('model' in state ? state.model : 'gpt-image-2'))
-          const ready = 'providers' in state ? state.providers[provider] : provider === 'openai' ? state : undefined
-          if (!ready) return `Canvas on this machine doesn't make ${IMAGE_PROVIDERS[provider].name}'s images: update Superego there.`
+          const id = model ?? state.default
+          if (!id) return 'No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Providers, then pick models in Settings → Models & Providers → Image models.'
+          const provider = modelRef(id)?.provider
+          const ready = provider && state.providers[provider]
+          if (!ready) return `Canvas on this machine makes no images with ${id}: update Superego there, or pick another model.`
           return ready.ready ? undefined : ready.why ?? `${IMAGE_PROVIDERS[provider].name}'s images can't be made here.`
         }}
+        ModelChoice={ModelMenu}
         onSend={setSending}
         sendPanel={sending ? (
           // Opened again for other frames, Include selection's on again.
@@ -267,6 +276,19 @@ function MenuChoice<T extends string | number>({ label, value, options, onChange
       </Menu.Popup>
     </Menu.Root>
   )
+}
+
+/**
+ * A prompt's image model as Superego's model menu (searchable, by provider): the models set up, then any the canvas's
+ * prompts have besides, each that can't be made here saying why.
+ */
+function ModelMenu({ label, value, models, onChange }: ModelChoiceProps) {
+  const catalog = useMemo<ModelCatalog>(() => ({
+    models: [...models, ...(models.some((m) => m.id === value) ? [] : [{ id: value, label: value, provider: modelRef(value)?.provider ?? 'openai', ready: true, listed: false }])]
+      .map((m) => ({ value: m.id, label: m.label, group: m.listed ? IMAGE_PROVIDERS[m.provider].name : 'Not set up', thinking: [] })),
+    default: { thinking: null },
+  }), [models, value])
+  return <ModelPicker label={label} catalog={catalog} value={value} onChange={(v) => { if (v) onChange(v) }} trigger="sc-pill canvas-model" side="top" />
 }
 
 /** What a send takes, in words: "2 notes and 1 frame", "2 frames", "1 note". */

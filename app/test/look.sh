@@ -52,7 +52,7 @@
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),
 #   beside it (the page itself, with the focus), maximized, and in front of a stack: the page an inset, rounded sheet in
 #   its column.
-# - `providers`: Settings → Providers (signed in, added, searched, the add form), Favourite models, ⌘N's model menu.
+# - `providers`: Settings → Providers (signed in, added, searched, the add form), Favourite models, Canvas's image models (and adding one), ⌘N's model menu.
 # - `setup`: first-run setup on a fresh home with no model: what it finds (a stand-in Ollama and `claude`), a key's
 #   field, a composer's card when sending failed, a model saying hi, Claude Code used.
 # - `extensions`: first-run setup's extensions: Core and Full as cards (Claude Agent's switch apart), Full's whole
@@ -126,7 +126,7 @@
 #   view; opened again on a kept view that shows none of them, fitted again; the merge round's note (a long read, a
 #   wide table) at 40% and 25%, read in full in the drawer (a wide pane; words of it picked and commented on) and over
 #   the board (a narrow one); a pen stroke at 100% and 400%, checked thin; "Generate more…" on Pages and on Images with
-#   no key; the tools with their keys; a prompt made with Nano Banana and no Gemini key; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
+#   no key; the tools with their keys; a prompt made with Nano Banana and no Gemini key, and its model menu; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
 # - `canvas-lines`: the lines between what was made from what: a brief, two pages, two made from both, one from the
 #   second and three variants of it, with notes, in rows, moved beside what they're made from, dragged up, and dragged
 #   left of and above them; checked that no line passes through a frame, a prompt, a note or a head; then a prompt from
@@ -163,7 +163,7 @@ fi
 node scripts/build.ts
 OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
-unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
+unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
 export SUPEREGO_SHOWCASE_PROJECT="$SUPEREGO_HOME/hamster-farm"
 node test/showcase/setup.mjs "$SUPEREGO_SHOWCASE_PROJECT" "$SUPEREGO_HOME/turns.jsonl"

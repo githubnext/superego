@@ -26,7 +26,7 @@ if has author; then bash test/author-test.sh > "$BESIDE/author-test" 2>&1 & AUTH
 if has oauth; then bash test/oauth.sh > "$BESIDE/oauth" 2>&1 & OAUTH=$!; fi
 # What runs beside, passed or failed: its output, and whether it passed.
 beside() { wait "$2" && cat "$BESIDE/$1" || { echo "$1 failed:"; cat "$BESIDE/$1"; return 1; }; }
-unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
+unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_MODEL=faux SUPEREGO_HEADLESS=1
 # Threads start in the home folder (made a project as the smoke starts: the sidebar lists a project's threads); those
 # outside any project, Superego's at the sidebar's foot, start in a folder of their own (smoke/outside.mjs).
