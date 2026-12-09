@@ -2,7 +2,8 @@
 // from both, one from the second of those and three variants of it, with the agent's notes, as the canvas puts them (each
 // round in a row under the one before), then moved beside what they're made from (where a prompt's images go) and
 // dragged up; checked that no line passes through a frame, a prompt, a note, the brief or a head. Then a prompt from the
-// two pages, kept with why it couldn't run, zoomed to and duplicated, and another from two of the variants: the busy
+// two pages, kept with why it couldn't run, zoomed to (a real wheel's pan begun beside it carrying on over its
+// field being edited, and a wheel begun on that field scrolling it, not the board) and duplicated, and another from two of the variants: the busy
 // board; a variant dragged out of its row by the pointer, alone (the rest of its row, the rows below and the heads
 // where they were), kept where it was let go (the command key held: unsnapped); then dragged to 3px off in line with
 // the one it was beside, snapped there with its guides drawn mid-drag (canvas-snap-guides), and Show grid and Snap
@@ -107,6 +108,40 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   // No key here: Run can't be pressed.
   if (!(await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Run').disabled`))) t.fail('Run pressable with no key')
   await t.shot('canvas-lines-prompt-card')
+  step('a pan over the prompt being edited carries on; begun on its field, the field scrolls')
+  {
+    const field = `${node}.querySelector('.sc-pnode__text')`
+    const said = await run(`${field}.value`)
+    await t.type('[data-sc-item="p:r5-p"] .sc-pnode__text', Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of a long prompt`).join('\n'))
+    await t.settled()
+    const at = await run(`(() => { const r = ${field}.getBoundingClientRect(); return { x: r.left + r.width / 2, above: r.top - 120, scroll: ${field}.scrollHeight - ${field}.clientHeight } })()`)
+    if (at.scroll < 50) t.fail(`the long prompt doesn't overflow its field (${at.scroll}px)`)
+    const view = () => run(`document.querySelector('.sc__world').style.transform`)
+    const was = await view()
+    // Begun beside the card, then over the field as the board slides it under the pointer.
+    const middle = () => run(`(() => { const r = ${field}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+    t.wheel(at.x, at.above, { deltaY: -30 })
+    t.wheel(at.x, at.above, { deltaY: -30 })
+    const over = await middle()
+    if (!(await run(`document.elementFromPoint(${over.x}, ${over.y}) === ${field}`))) t.fail('the field isn\'t under the pointer')
+    for (let i = 0; i < 4; i++) t.wheel(over.x, over.y, { deltaY: 30 })
+    await t.settled()
+    // As long as a wheel's scroll of the field would take to show; and the gesture at rest after.
+    await new Promise((done) => setTimeout(done, 400))
+    if ((await view()) === was) t.fail('the pan begun beside the prompt did nothing')
+    if (await run(`${field}.scrollTop`)) t.fail('the prompt\'s field took a pan begun beside it')
+    if (!(await run(`document.activeElement === ${field}`))) t.fail('the prompt\'s field lost the focus')
+    // Rested: a wheel begun on the field being edited scrolls it, and the board stays.
+    const panned = await view()
+    const on = await middle()
+    for (let i = 0; i < 3; i++) t.wheel(on.x, on.y, { deltaY: 40 })
+    await t.settled()
+    // A wheel's scroll is animated: it gets there in a while.
+    await until(`${field}.scrollTop > 0`, 'the edited field scrolled by a wheel begun on it')
+    if ((await view()) !== panned) t.fail('a wheel begun on the edited field panned the board')
+    await t.type('[data-sc-item="p:r5-p"] .sc-pnode__text', said)
+    await run(`${field}.blur()`)
+  }
   step('duplicated: a prompt of its own, nothing made')
   await run(`[...${node}.querySelectorAll('button')].find((b) => b.textContent === 'Duplicate').click()`)
   await until(`Boolean(document.querySelector('[data-sc-item="p:r6-p"]'))`, 'the copy')

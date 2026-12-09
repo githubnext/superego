@@ -11,6 +11,7 @@ import {
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
 import { GRID, gridLevels, snapMove, snapResize, type Guide } from './snap.ts'
+import { wheelOwner, type WheelGesture } from './wheel.ts'
 
 export type View = { x: number; y: number; z: number }
 export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
@@ -380,12 +381,15 @@ export function Board(props: BoardProps) {
   }
   const toScreen = (x: number, y: number): [number, number] => [x * view.z + view.x, y * view.z + view.y]
 
-  // Wheel: pan; pinch or ⌘/⌃: zoom about the pointer.
+  // Wheel: pan; pinch or ⌘/⌃: zoom about the pointer. Unless the gesture is a field's or a pane's (wheel.ts).
   useEffect(() => {
     const el = box.current
     if (!el) return
+    let last: WheelGesture | undefined
     const wheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement).closest('[data-sc-scroll]')) return
+      const now = performance.now()
+      last = { owner: wheelOwner(e, el, last, now), at: now }
+      if (last.owner !== 'board') return
       e.preventDefault()
       const r = el.getBoundingClientRect()
       const px = e.clientX - r.left
@@ -397,12 +401,13 @@ export function Board(props: BoardProps) {
         })
       } else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
     }
-    el.addEventListener('wheel', wheel, { passive: false })
+    // Caught on the way down, so nothing over the board takes a gesture that's the board's.
+    el.addEventListener('wheel', wheel, { passive: false, capture: true })
     // Safari's own pinch (gesturestart/change) zooms the whole page: on the board, two fingers are the board's.
     const gesture = (e: Event) => e.preventDefault()
     for (const type of ['gesturestart', 'gesturechange', 'gestureend']) el.addEventListener(type, gesture, { passive: false })
     return () => {
-      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('wheel', wheel, { capture: true })
       for (const type of ['gesturestart', 'gesturechange', 'gestureend']) el.removeEventListener(type, gesture)
     }
   }, [setView])

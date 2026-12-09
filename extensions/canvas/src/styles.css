@@ -17,7 +17,8 @@
   /* Fingers are the board's: no grey flash on a tap, no press-and-hold menu over a picture. Its size is what narrow asks. */
   -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; container: sc / inline-size;
 }
-/* What scrolls inside the board (the drawer, a focused frame) scrolls under a finger; a pinch there is still nobody's. */
+/* What scrolls inside the board (the drawer, a focused frame, a prompt's field) scrolls under a finger; a pinch there is still
+   nobody's. A wheel's is whose its gesture began on (wheel.ts). */
 .sc [data-sc-scroll] { touch-action: pan-x pan-y; -webkit-touch-callout: default; overscroll-behavior: contain; }
 .sc.is-hand, .sc.is-hand * { cursor: grab; }
 .sc.is-panning, .sc.is-panning * { cursor: grabbing !important; }

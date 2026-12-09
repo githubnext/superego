@@ -199,6 +199,10 @@ function driver(contentsOf, name, shotsDir) {
       contents().sendInputEvent({ type: 'mouseMove', x: at.x - 4, y: at.y })
       contents().sendInputEvent({ type: 'mouseMove', ...at })
     },
+    /** A real wheel turned at a point in the page (`deltaY` as the DOM's: more than 0 scrolls down): Chromium's own wheel events. */
+    wheel(x, y, { deltaX = 0, deltaY = 0 } = {}) {
+      contents().sendInputEvent({ type: 'mouseWheel', x: Math.round(x), y: Math.round(y), deltaX: -deltaX, deltaY: -deltaY, canScroll: true })
+    },
     /** Type into a field as React hears it (its native setter, then an input event); `enter` presses Enter after. */
     type(selector, value, { enter = false } = {}) {
       return run(`(() => {

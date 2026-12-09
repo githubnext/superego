@@ -130,7 +130,8 @@
 # - `canvas-lines`: the lines between what was made from what: a brief, two pages, two made from both, one from the
 #   second and three variants of it, with notes, in rows, moved beside what they're made from, dragged up, and dragged
 #   left of and above them; checked that no line passes through a frame, a prompt, a note or a head; then a prompt from
-#   both pages (kept with why it couldn't run, no key here), zoomed to, and duplicated, and another from two variants:
+#   both pages (kept with why it couldn't run, no key here), zoomed to (a wheel's pan carrying on over its field being
+#   edited, a wheel begun on the field scrolling it), and duplicated, and another from two variants:
 #   the busy board; a variant dragged out of its row, nothing else on the board moved; then snapped in line with
 #   another, its guides drawn mid-drag, and Show grid and Snap off; closer, about the first round (canvas-lines.mjs).
 # - `canvas-big`: what fifty 6000×4000 photos on a canvas cost: time to draw, frame times zooming and panning,

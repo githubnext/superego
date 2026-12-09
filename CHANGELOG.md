@@ -14,6 +14,7 @@
 - Canvas: Snap and Show grid, beside the zoom (S and G). Things you drag or resize snap to the grid and in line with what's near them, with guides; hold ⌘ (Ctrl off macOS) to drag freely. The board shows a dot grid.
 - Canvas: lines' corners are rounded evenly, with no kinks, and zooming no longer moves where lines end: a line into a frame runs under its label.
 - Canvas: the dot grid is quieter, and no longer shows doubled dots that part and meet as you pan.
+- Fix panning the Canvas with a trackpad or wheel stopping when a prompt's text box passed under the pointer: a scroll keeps panning to its end, and scrolls a text box only when it starts in one you're editing.
 
 ## 0.14.0
 
