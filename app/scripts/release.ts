@@ -1,5 +1,5 @@
-// `pnpm release <version>`: build Superego <version> and publish it as a GitHub release: on a Mac, the release itself;
-// then on Linux, the Linux packages added to it.
+// `pnpm release <version>`: build Superego <version> and publish it as a GitHub release: on a Mac, the release itself,
+// which sees its Linux packages through GitHub Actions; on Linux (what Actions runs), the Linux packages added to it.
 //
 // By hand, from any checkout or worktree of the repository. What it builds is a commit, in a worktree of its own (a
 // fresh `pnpm install`, `pnpm typecheck`, which stops it on a commit that doesn't type-check, then the package), so the
@@ -13,10 +13,19 @@
 // feed the released app updates from (the app config's `updateFeed` is the newest release's): it names this version
 // and its zip, with the same notes.
 //
-// On Linux, after that, it builds the tag's commit into an AppImage and a tar.gz for this machine's architecture, and
-// uploads them to the release: once on an x64 machine and once on an arm64 one (the native modules are the machine's
-// own; nothing is cross-built), as .github/workflows/release-linux.yml does on GitHub Actions once the release is
-// published. The tag and the release must be there already. After them goes the architecture's
+// Publishing it starts the Linux packages' build on GitHub Actions (release-linux.yml), unsigned: the update signing key
+// never goes to GitHub. The release then finds that run (by the tag's commit), watches it to the end, downloads its
+// packages, has each AppImage signed on the machine with the key (SUPEREGO_SIGN_HOST, default workbox, over ssh:
+// remoteSignArgs), checks the signature here by the key the commit's app trusts, writes each architecture's feed and
+// uploads them all, then checks the release has every Linux file; failing, and saying what, if any of it does. It
+// checks ssh reaches that machine, and the key is there, before building. `--no-wait-linux` leaves the run once it's
+// found, and says how to publish its packages later (`--linux-run <id>`). `--linux-only [--arch both|x64|arm64]` does
+// only the Linux packages, for a release there already: it dispatches the workflow (as Actions → Run workflow does),
+// or takes the run `--linux-run` names, then the same.
+//
+// On Linux, it builds the tag's commit into an AppImage and a tar.gz for this machine's architecture, and
+// uploads them to the release (the native modules are the machine's own; nothing is cross-built). The tag and the
+// release must be there already. After them goes the architecture's
 // feed, latest-linux.yml (x64) or latest-linux-arm64.yml, which the released AppImage updates from: the package's feed
 // is the folder of the app config's `updateFeed`, the newest release's files. Until it's there, a Linux app finds no
 // update (a missing feed is no update), so the Mac's release needn't wait for it. The AppImage is signed with
@@ -27,13 +36,15 @@
 // Where it all goes is the app config's `updateFeed`'s repository (`releaseRepo`): origin must be it.
 //
 // `--no-publish` stops before anything is uploaded or tagged: the package, to try out. On Linux it builds the tag if
-// there is one, else main, and signs it if it has the key.
+// there is one, else main, and signs it if it has the key; `--out <dir>` copies the packages there (what GitHub
+// Actions does, without the key, for the Mac to sign and publish).
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superego/app/package'
-import { linuxSigningKey, linuxUploads, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls } from '@superego/app/release'
+import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superego/app/release'
 import { parseSecretKey, signFile, verifyFile } from '@superego/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
@@ -55,10 +66,17 @@ const fail = (message: string): never => {
 }
 
 const latest = read('git', ['tag', '--list', 'v*', '--sort=-v:refname']).split('\n')[0] || 'none yet'
-const { version, publish, signingKeyFile } = releaseArgs(process.argv.slice(2))
-if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) fail(`usage: pnpm release <version> [--no-publish] [--signing-key <file>]   (e.g. 0.1.0; the latest is ${latest})`)
+const usage = `usage: pnpm release <version> [--no-publish] [--signing-key <file>] [--out <dir>] [--no-wait-linux | --linux-only [--arch both|x64|arm64] [--linux-run <id>]]   (e.g. 0.1.0; the latest is ${latest})`
+let args: ReturnType<typeof releaseArgs> | undefined
+try {
+  args = releaseArgs(process.argv.slice(2))
+} catch (error) {
+  fail(`${(error as Error).message}\n${usage}`)
+}
+const { version, publish, signingKeyFile, linux, arch, linuxRun, out } = args!
+if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) fail(usage)
 const tag = `v${version}`
-if (process.platform !== 'darwin' && process.platform !== 'linux') fail(`Releasing is on macOS (the release) and Linux (its Linux packages), not ${process.platform}.`)
+if (linux !== 'only' && process.platform !== 'darwin' && process.platform !== 'linux') fail(`Releasing is on macOS (the release) and Linux (its Linux packages), not ${process.platform}.`)
 let repo = ''
 try {
   repo = releaseRepo(app.updateFeed)
@@ -71,6 +89,118 @@ function checkOrigin() {
   run('gh', ['auth', 'status'])
   const origin = read('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
   if (origin !== repo) fail(`This checkout's GitHub repository is ${origin}, but the app updates from ${repo}'s releases (superego.config.ts's updateFeed): release from ${repo}, or change updateFeed.`)
+}
+
+/** The public key the app at `commit` checks Linux updates against (its update-key.ts). */
+function appPublicKey(commit: string): string {
+  if (!succeeds('git', ['cat-file', '-e', `${commit}:packages/app/src/update-key.ts`])) throw new Error(`${commit.slice(0, 8)} has no packages/app/src/update-key.ts: it's from before Linux updates were signed.`)
+  return publicKeyInSource(read('git', ['show', `${commit}:packages/app/src/update-key.ts`]))
+}
+
+/**
+ * `appImage`'s signature, by `sign` (the `.sig`'s text), written beside it as `<AppImage>.sig` after it's checked as
+ * the app will, by the key it trusts (`publicKey`): its path.
+ */
+function signAppImage(appImage: string, sign: (appImage: string) => string, publicKey: string): string {
+  const signature = sign(appImage)
+  verifyFile(appImage, signature, publicKey)
+  writeFileSync(`${appImage}.sig`, signature)
+  return `${appImage}.sig`
+}
+
+/**
+ * The architecture's feed (latest-linux*.yml), written beside `appImage`: its path. It names this release's AppImage by
+ * its tag, not the newest release's: a release published meanwhile can't pair this feed with another AppImage.
+ */
+function writeLinuxFeed(arch: string, appImage: string): string {
+  const feed = join(dirname(appImage), linuxUpdateFeedName(arch))
+  writeFileSync(feed, linuxUpdateFeed({ version, appImage, url: urls.file(basename(appImage)) }))
+  return feed
+}
+
+/** The packages, then their feed, uploaded to the release (linuxUploads); if it fails, how to finish by hand. */
+function uploadLinux(packages: string[], feed: string, cleanup: string) {
+  const uploads = linuxUploads({ repo, tag, packages, feed })
+  try {
+    for (const upload of uploads) run('gh', upload)
+  } catch (error) {
+    console.error(`\nUploading failed. The packages are kept; fix what's wrong above, then by hand, in order:`)
+    for (const upload of uploads) console.error(`  gh ${upload.join(' ')}`)
+    console.error(`  ${cleanup}`)
+    throw error
+  }
+}
+
+// The machine that signs the Linux packages built on GitHub Actions: the one with the update signing key (never
+// GitHub). docs/releasing.md, The update signing key.
+const signHost = process.env.SUPEREGO_SIGN_HOST || 'workbox'
+const signKeyFile = process.env.SUPEREGO_SIGN_KEY || '~/.config/superego/update-signing.key'
+const signRepo = process.env.SUPEREGO_SIGN_REPO || 'dev/superego'
+
+/** ssh reaches the signing machine without a prompt, and the key is there: before anything is built or published. */
+function checkSignHost() {
+  const keyPath = signKeyFile.replace(/^~\//, '')
+  try {
+    execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', signHost, `test -r ${keyPath.startsWith('/') ? '' : '"$HOME"/'}'${keyPath}'`], { stdio: 'inherit', timeout: 60_000 })
+  } catch {
+    fail(`The Linux packages are signed on ${signHost} (SUPEREGO_SIGN_HOST), with the key at ${signKeyFile} there (SUPEREGO_SIGN_KEY): ssh can't reach it without a prompt, or the key isn't there.`)
+  }
+}
+
+/** `appImage`'s signature, made on the signing machine (remoteSignArgs): the AppImage goes there, its .sig comes back. */
+function signRemotely(appImage: string): string {
+  const updateSignature = fileURLToPath(import.meta.resolve('@superego/app/update-signature'))
+  const sources = { updateSignature: readFileSync(updateSignature, 'utf8'), signUpdate: readFileSync(join(dirname(updateSignature), 'sign-update.ts'), 'utf8') }
+  console.log(`Signing ${basename(appImage)} on ${signHost}`)
+  try {
+    return execFileSync('ssh', remoteSignArgs({ host: signHost, keyFile: signKeyFile, repoDir: signRepo, name: basename(appImage), sources }), {
+      stdio: [openSync(appImage, 'r'), 'pipe', 'inherit'], encoding: 'utf8', timeout: 15 * 60_000,
+    })
+  } catch {
+    throw new Error(`Signing ${basename(appImage)} on ${signHost} failed (see above).`)
+  }
+}
+
+/**
+ * The Linux packages of the release, built unsigned by GitHub Actions (release-linux.yml): its run found (the one the
+ * release's publishing started, by its commit), dispatched (`--linux-only`) or given (`--linux-run`), watched to the
+ * end (unless `--no-wait-linux`), its packages downloaded, each AppImage signed on the signing machine, its feed
+ * written, all uploaded, and the release checked for them. Exits non-zero, saying what failed, if any of it does.
+ */
+async function linuxPackages(start: { published: string } | 'dispatch' | { run: string }, commit: string) {
+  const gh = {
+    read: (args: string[]) => read('gh', args),
+    stream: (args: string[]) => { run('gh', args) },
+  }
+  const downloads = mkdtempSync(join(tmpdir(), `superego-release-${tag}-linux-`))
+  try {
+    const publicKey = appPublicKey(commit)
+    await driveLinuxRun({
+      gh, repo, tag, app, arch: typeof start === 'object' && 'published' in start ? 'both' : arch, start, wait: linux !== 'no-wait', downloads,
+      publish: (linuxArch: LinuxArch, files: string[]) => {
+        for (const file of files) if (!existsSync(file)) throw new Error(`The run's ${linuxArch} packages have no ${basename(file)}.`)
+        const [appImage, ...rest] = files as [string, ...string[]]
+        const signature = signAppImage(appImage, signRemotely, publicKey)
+        uploadLinux([appImage, signature, ...rest], writeLinuxFeed(linuxArch, appImage), `rm -rf ${downloads}`)
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), log: (line) => console.log(line),
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    fail(`\n${typeof start === 'object' && 'published' in start ? `${tag} is released, but its Linux packages aren't: ` : ''}${message}\nThe packages downloaded, if any: ${downloads}\nOnce it's fixed: pnpm release ${version} --linux-only [--arch x64|arm64]`)
+  }
+  rmSync(downloads, { recursive: true, force: true })
+}
+
+if (linux === 'only') {
+  // Only the Linux packages, for a release there already: built again by GitHub Actions for `--arch` (or taken from
+  // the run `--linux-run` names), then signed and uploaded from here.
+  checkOrigin()
+  run('git', ['fetch', '--quiet', 'origin', '--tags'])
+  if (!succeeds('gh', ['release', 'view', tag, '--repo', repo])) fail(`There's no GitHub release for ${tag}: release it first (pnpm release ${version}).`)
+  checkSignHost()
+  await linuxPackages(linuxRun ? { run: linuxRun } : 'dispatch', read('git', ['rev-parse', `${tag}^{commit}`]))
+  process.exit(0)
 }
 
 /**
@@ -116,10 +246,7 @@ if (process.platform === 'linux') {
   try {
     signingKey = linuxSigningKey({
       file: signingKeyFile, env: process.env, readFile: (path) => readFileSync(path, 'utf8'), parse: parseSecretKey,
-      appPublicKey: (() => {
-        if (!succeeds('git', ['cat-file', '-e', `${commit}:packages/app/src/update-key.ts`])) throw new Error(`${commit.slice(0, 8)} has no packages/app/src/update-key.ts: it's from before Linux updates were signed.`)
-        return publicKeyInSource(read('git', ['show', `${commit}:packages/app/src/update-key.ts`]))
-      })(),
+      appPublicKey: appPublicKey(commit),
     })
   } catch (error) {
     if (publish || signingKeyFile !== undefined) fail((error as Error).message)
@@ -130,36 +257,28 @@ if (process.platform === 'linux') {
   const { tree, files: packages } = build(commit, ['--update-feed', urls.feedFolder], (dist) => {
     const files = ['AppImage', 'tar.gz'].map((ext) => join(dist, linuxArtifactName(app, version, process.arch, ext)))
     for (const file of files) if (!existsSync(file)) throw new Error(`No ${basename(file)} in ${dist}`)
-    // The feed names this release's AppImage by its tag, not the newest release's: a release published meanwhile
-    // can't pair this feed with another AppImage.
     const appImage = files[0]!
     // Its signature, beside it: checked here as the app will, by the key it trusts.
-    if (signingKey) {
-      writeFileSync(`${appImage}.sig`, signFile(appImage, signingKey))
-      verifyFile(appImage, readFileSync(`${appImage}.sig`, 'utf8'), parseSecretKey(signingKey).publicKey)
-      files.push(`${appImage}.sig`)
-    }
+    if (signingKey) files.push(signAppImage(appImage, (file) => signFile(file, signingKey), parseSecretKey(signingKey).publicKey))
     // Windows' installer (WSL), with the x64 AppImage it installs: `irm <release>/latest/download/install-wsl.ps1 | iex`.
     const windowsInstaller = join(dist, '..', 'scripts', 'windows', 'install-wsl.ps1')
     if (process.arch === 'x64' && existsSync(windowsInstaller)) files.push(windowsInstaller)
-    const feed = join(dist, linuxUpdateFeedName(process.arch))
-    writeFileSync(feed, linuxUpdateFeed({ version, appImage, url: urls.file(basename(appImage)) }))
-    return [...files, feed]
+    return [...files, writeLinuxFeed(process.arch, appImage)]
   })
   const feed = packages.pop()!
   if (!publish) {
+    // `--out`: the packages copied out of the worktree (as GitHub Actions takes them, unsigned, for the Mac to publish).
+    if (out) {
+      mkdirSync(out, { recursive: true })
+      for (const file of packages) copyFileSync(file, join(out, basename(file)))
+      run('git', ['worktree', 'remove', '--force', tree])
+      console.log(`\nBuilt, not published, into ${out}:\n  ${packages.map((file) => basename(file)).join('\n  ')}`)
+      process.exit(0)
+    }
     console.log(`\nBuilt, not published:\n  ${[...packages, feed].join('\n  ')}\n(remove it with: git worktree remove --force ${tree})`)
     process.exit(0)
   }
-  const uploads = linuxUploads({ repo, tag, packages, feed })
-  try {
-    for (const upload of uploads) run('gh', upload)
-  } catch (error) {
-    console.error(`\nUploading failed. The packages are kept; fix what's wrong above, then by hand, in order:`)
-    for (const upload of uploads) console.error(`  gh ${upload.join(' ')}`)
-    console.error(`  git worktree remove --force ${tree}`)
-    throw error
-  }
+  uploadLinux(packages, feed, `git worktree remove --force ${tree}`)
   run('git', ['worktree', 'remove', '--force', tree])
   console.log(`\nAdded ${[...packages, feed].map((file) => basename(file)).join(', ')} to ${tag}: ${read('gh', ['release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'])}`)
   process.exit(0)
@@ -171,6 +290,7 @@ run('git', ['fetch', '--quiet', 'origin', 'main', '--tags'])
 if (succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])) fail(`${tag} is already tagged.`)
 if (!succeeds('git', ['merge-base', '--is-ancestor', 'origin/main', 'main'])) fail('origin/main has commits main doesn\'t: bring them into main first.')
 checkOrigin()
+if (publish && linux === 'wait') checkSignHost()
 // The release's notes: the version's section of main's CHANGELOG.md, written as Unreleased and moved under its version.
 const changelog = read('git', ['show', 'main:CHANGELOG.md'])
 const section = changelog.split(/^## /m).find((part) => part.split('\n')[0]!.trim() === version)
@@ -212,4 +332,5 @@ try {
 }
 run('git', ['worktree', 'remove', '--force', tree])
 console.log(`\nReleased ${tag}: ${read('gh', ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
-console.log(`Now its Linux packages: GitHub Actions builds them (Release Linux, once its run is approved: gh run list --workflow release-linux.yml).`)
+// Publishing it started its Linux packages' run on GitHub Actions.
+await linuxPackages({ published: commit }, commit)

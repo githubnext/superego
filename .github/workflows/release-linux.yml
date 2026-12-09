@@ -1,12 +1,14 @@
-# The Linux packages of a release, built and uploaded here once the Mac has published it (`pnpm release <version>` on
-# a Mac makes the tag and the GitHub release): `pnpm release <version>` on an x64 runner and on an arm64 one, as a
-# person would on Linux (docs/releasing.md, Linux packages). Each builds the tag's commit for its own architecture
-# (nothing is cross-built) and adds its AppImage, signature, tar.gz and feed to the release; x64 adds Windows' installer.
+# The Linux packages of a release, built here once the Mac has published it (`pnpm release <version>` on a Mac makes
+# the tag and the GitHub release): `pnpm release <version> --no-publish` on an x64 runner and on an arm64 one, each
+# building the tag's commit for its own architecture (nothing is cross-built). They're unsigned: the update signing key
+# never comes to GitHub. Each architecture's AppImage and tar.gz (and x64's Windows installer) go up as an artifact,
+# superego-linux-<arch>, which `pnpm release` on the Mac downloads, has signed on the machine with the key, and
+# uploads to the release with the feeds (docs/releasing.md).
 #
-# The update signing key is a secret of the `release` environment, which waits for the maintainer's approval: anyone
-# with it can ship code to every Linux user. Run it by hand (Actions → Release Linux → Run workflow) to build an
-# existing release again, one architecture or both: `--clobber` replaces what's there.
+# Run it by hand (Actions → Release Linux → Run workflow, or `pnpm release <version> --linux-only`) to build an
+# existing release again, one architecture or both.
 name: Release Linux
+run-name: Release Linux ${{ inputs.version || github.event.release.tag_name }}${{ inputs.arch && format(' ({0})', inputs.arch) || '' }}
 
 on:
   release:
@@ -14,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The release to build, e.g. 0.13.0 (its tag and GitHub release must exist)
+        description: The release to build, e.g. 0.13.0 (its tag must exist)
         required: true
         type: string
       arch:
@@ -36,12 +38,6 @@ jobs:
         arch: ${{ fromJSON(inputs.arch == 'x64' && '["x64"]' || inputs.arch == 'arm64' && '["arm64"]' || '["x64","arm64"]') }}
     name: linux-${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    environment: release
-    permissions:
-      contents: write
-    concurrency:
-      group: release-linux-${{ inputs.version || github.event.release.tag_name }}-${{ matrix.arch }}
-      cancel-in-progress: false
     timeout-minutes: 45
     steps:
       # All of history and the tags: the release builds the tag's commit in a worktree of its own.
@@ -57,8 +53,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: pnpm release "$VERSION"
+      # The tag's commit (--no-publish builds main where there's no tag: never what's released).
+      - run: |
+          git rev-parse --verify --quiet "refs/tags/v${VERSION#v}" >/dev/null || { echo "There's no tag v${VERSION#v}."; exit 1; }
+          pnpm release "$VERSION" --no-publish --out "$RUNNER_TEMP/packages"
         env:
           VERSION: ${{ inputs.version || github.event.release.tag_name }}
-          GH_TOKEN: ${{ github.token }}
-          SUPEREGO_UPDATE_SIGNING_KEY: ${{ secrets.SUPEREGO_UPDATE_SIGNING_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superego-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packages/
+          if-no-files-found: error
+          # AppImages and tar.gz are compressed already.
+          compression-level: 0
+          retention-days: 14

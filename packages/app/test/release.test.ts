@@ -1,7 +1,11 @@
 // What `pnpm release` publishes where: one repository for every URL, and the Linux feed only after its packages.
 import { describe, expect, it } from 'vitest'
-import { linuxSigningKey, linuxUploads, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls } from '../src/release.ts'
-import { generateUpdateKey, parseSecretKey } from '../src/update-signature.ts'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { driveLinuxRun, findLinuxRun, type Gh, linuxSigningKey, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { generateUpdateKey, parseSecretKey, verifyFile } from '../src/update-signature.ts'
 
 describe('releaseRepo', () => {
   it("is the repository of the app config's updateFeed", () => {
@@ -46,9 +50,23 @@ describe('linuxUploads', () => {
 
 describe('releaseArgs', () => {
   it('takes the version, --no-publish and --signing-key <file> in any order', () => {
-    expect(releaseArgs(['v0.3.0'])).toEqual({ version: '0.3.0', publish: true })
-    expect(releaseArgs(['--signing-key', '/keys/update.key', '0.3.0', '--no-publish'])).toEqual({ version: '0.3.0', publish: false, signingKeyFile: '/keys/update.key' })
-    expect(releaseArgs(['0.3.0', '--signing-key=/keys/update.key'])).toEqual({ version: '0.3.0', publish: true, signingKeyFile: '/keys/update.key' })
+    expect(releaseArgs(['v0.3.0'])).toEqual({ version: '0.3.0', publish: true, linux: 'wait', arch: 'both' })
+    expect(releaseArgs(['--signing-key', '/keys/update.key', '0.3.0', '--no-publish'])).toEqual({ version: '0.3.0', publish: false, signingKeyFile: '/keys/update.key', linux: 'wait', arch: 'both' })
+    expect(releaseArgs(['0.3.0', '--signing-key=/keys/update.key'])).toEqual({ version: '0.3.0', publish: true, signingKeyFile: '/keys/update.key', linux: 'wait', arch: 'both' })
+  })
+
+  it('takes --no-wait-linux, and --linux-only with --arch', () => {
+    expect(releaseArgs(['0.3.0', '--no-wait-linux'])).toMatchObject({ linux: 'no-wait', arch: 'both' })
+    expect(releaseArgs(['0.13.0', '--linux-only', '--arch', 'arm64'])).toMatchObject({ version: '0.13.0', linux: 'only', arch: 'arm64' })
+    expect(releaseArgs(['--arch=x64', '--linux-only', '--no-wait-linux', '0.13.0'])).toMatchObject({ linux: 'only', arch: 'x64' })
+    expect(releaseArgs(['0.13.0', '--linux-run', '123'])).toMatchObject({ linux: 'only', linuxRun: '123' })
+    expect(releaseArgs(['0.13.0', '--no-publish', '--out', '/tmp/packages'])).toMatchObject({ publish: false, out: '/tmp/packages' })
+  })
+
+  it('refuses an unknown option or architecture', () => {
+    expect(() => releaseArgs(['0.3.0', '--no-wait'])).toThrow('Unknown option --no-wait.')
+    expect(() => releaseArgs(['0.3.0', '--linux-only', '--arch', 'riscv'])).toThrow('--arch is both, x64 or arm64, not riscv.')
+    expect(() => releaseArgs(['0.3.0', '--linux-run', 'latest'])).toThrow("--linux-run is a run's id, not latest.")
   })
 })
 
@@ -74,5 +92,136 @@ describe('linuxSigningKey', () => {
 
   it('reads the app\'s key from update-key.ts as the commit has it', () => {
     expect(publicKeyInSource(`// …\nexport const UPDATE_PUBLIC_KEY = \`${key.publicKey}\`\n`)).toBe(key.publicKey)
+  })
+})
+
+
+const run = (id: number, fields: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  databaseId: id, event: 'release', headSha: 'abc', status: 'queued', createdAt: `2026-01-01T00:00:${String(id).padStart(2, '0')}Z`, ...fields,
+})
+
+describe('findLinuxRun', () => {
+  it("is the newest run of the release's commit from its publishing", () => {
+    const runs = [run(1, { headSha: 'old' }), run(2), run(3, { event: 'workflow_dispatch' }), run(4)]
+    expect(findLinuxRun(runs, { event: 'release', headSha: 'abc' })?.databaseId).toBe(4)
+    expect(findLinuxRun(runs, { event: 'release', headSha: 'new' })).toBeUndefined()
+  })
+
+  it('is the dispatched run that was not there before', () => {
+    const runs = [run(1, { event: 'workflow_dispatch' }), run(2, { event: 'workflow_dispatch' }), run(3)]
+    expect(findLinuxRun(runs, { event: 'workflow_dispatch', exclude: [1] })?.databaseId).toBe(2)
+    expect(findLinuxRun(runs, { event: 'workflow_dispatch', exclude: [1, 2] })).toBeUndefined()
+  })
+})
+
+const app = { name: 'Superego' } as Parameters<typeof missingLinuxAssets>[0]['app']
+const x64 = ['Superego-linux-x64.AppImage', 'Superego-linux-x64.AppImage.sig', 'Superego-0.13.0-linux-x64.tar.gz', 'install-wsl.ps1', 'latest-linux.yml']
+const arm64 = ['Superego-linux-arm64.AppImage', 'Superego-linux-arm64.AppImage.sig', 'Superego-0.13.0-linux-arm64.tar.gz', 'latest-linux-arm64.yml']
+
+describe('missingLinuxAssets', () => {
+  it("is what the architectures' packages lack", () => {
+    expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['x64', 'arm64'], assets: ['update.json', ...x64, ...arm64] })).toEqual([])
+    expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['x64', 'arm64'], assets: x64 })).toEqual(arm64)
+    expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['arm64'], assets: arm64 })).toEqual([])
+    expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['x64'], assets: x64.slice(0, 3) })).toEqual(['install-wsl.ps1', 'latest-linux.yml'])
+  })
+})
+
+describe('driveLinuxRun', () => {
+  /** gh, mocked: each call recorded, answered by `answer` (by its args joined); `stream` fails for what `fails` names. */
+  function mockGh(answer: (args: string) => string, fails: string[] = []) {
+    const calls: string[] = []
+    const gh: Gh = {
+      read: (args) => { calls.push(args.join(' ')); return answer(args.join(' ')) },
+      stream: (args) => { calls.push(args.join(' ')); if (fails.includes(args[1]!)) throw new Error('exit 1') },
+    }
+    return { gh, calls }
+  }
+  const options = { repo: 'o/r', tag: 'v0.13.0', app, downloads: '/dl', sleep: async () => {}, log: () => {}, interval: 0 }
+  const answer = (runs: () => WorkflowRun[], assets: string[] = [...x64, ...arm64]) => (args: string) => {
+    if (args.startsWith('run list')) return JSON.stringify(runs())
+    if (args.startsWith('workflow run')) return ''
+    if (args.startsWith('release view')) return assets.join('\n')
+    throw new Error(`unexpected gh ${args}`)
+  }
+
+  it("finds the published run, watches it, downloads its packages, publishes each architecture's and checks the release", async () => {
+    let listed = 0
+    const { gh, calls } = mockGh(answer(() => ++listed < 3 ? [] : [run(42, { headSha: 'abc', url: 'https://run/42' })]))
+    const published: [string, string[]][] = []
+    await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: (arch, files) => published.push([arch, files]) })
+    expect(calls.filter((call) => !call.startsWith('run list'))).toEqual([
+      'run watch 42 --repo o/r --exit-status',
+      'run download 42 --repo o/r --dir /dl --name superego-linux-x64 --name superego-linux-arm64',
+      'release view v0.13.0 --repo o/r --json assets --jq .assets[].name',
+    ])
+    expect(published).toEqual([
+      ['x64', ['/dl/superego-linux-x64/Superego-linux-x64.AppImage', '/dl/superego-linux-x64/Superego-0.13.0-linux-x64.tar.gz', '/dl/superego-linux-x64/install-wsl.ps1']],
+      ['arm64', ['/dl/superego-linux-arm64/Superego-linux-arm64.AppImage', '/dl/superego-linux-arm64/Superego-0.13.0-linux-arm64.tar.gz']],
+    ])
+  })
+
+  it('dispatches a run for --linux-only, for its architecture, and takes the one that was not there before', async () => {
+    let dispatched = false
+    const { gh, calls } = mockGh((args) => {
+      if (args.startsWith('workflow run')) dispatched = true
+      return answer(() => [run(5, { event: 'workflow_dispatch' }), ...(dispatched ? [run(6, { event: 'workflow_dispatch' })] : [])], arm64)(args)
+    })
+    const published: string[] = []
+    await driveLinuxRun({ ...options, gh, arch: 'arm64', start: 'dispatch', wait: true, publish: (arch) => published.push(arch) })
+    expect(calls).toContain('workflow run release-linux.yml --repo o/r -f version=0.13.0 -f arch=arm64')
+    expect(calls).toContain('run watch 6 --repo o/r --exit-status')
+    expect(calls).toContain('run download 6 --repo o/r --dir /dl --name superego-linux-arm64')
+    expect(published).toEqual(['arm64'])
+  })
+
+  it('takes the run --linux-run names', async () => {
+    const { gh, calls } = mockGh(answer(() => []))
+    await driveLinuxRun({ ...options, gh, arch: 'both', start: { run: '77' }, wait: true, publish: () => {} })
+    expect(calls[0]).toBe('run watch 77 --repo o/r --exit-status')
+  })
+
+  it('leaves the run with --no-wait-linux', async () => {
+    const lines: string[] = []
+    const { gh, calls } = mockGh(answer(() => [run(42)]))
+    await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: false, publish: () => { throw new Error('published') }, log: (line) => lines.push(line) })
+    expect(calls.every((call) => call.startsWith('run list'))).toBe(true)
+    expect(lines.at(-1)).toMatch(/pnpm release 0.13.0 --linux-run 42$/)
+  })
+
+  it('says what failed: no run, a failed run, its download, publishing, or packages missing', async () => {
+    const drive = (gh: Gh, publish = () => {}) => driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, findAttempts: 3, publish })
+    const runs = () => [run(42, { url: 'https://run/42' })]
+    await expect(drive(mockGh(answer(() => [])).gh)).rejects.toThrow('No Release Linux run for v0.13.0 showed up')
+    await expect(drive(mockGh(answer(runs), ['watch']).gh)).rejects.toThrow('Release Linux failed for v0.13.0: https://run/42 (gh run view 42 --repo o/r --log-failed).')
+    await expect(drive(mockGh(answer(runs), ['download']).gh)).rejects.toThrow("Downloading Release Linux's packages failed (superego-linux-x64, superego-linux-arm64 of https://run/42).")
+    await expect(drive(mockGh(answer(runs)).gh, () => { throw new Error('Signing failed.') })).rejects.toThrow('Signing failed.')
+    await expect(drive(mockGh(answer(runs, x64)).gh)).rejects.toThrow('v0.13.0 lacks Superego-linux-arm64.AppImage, Superego-linux-arm64.AppImage.sig, Superego-0.13.0-linux-arm64.tar.gz, latest-linux-arm64.yml after uploading its Linux packages: https://run/42')
+  })
+})
+
+describe('remoteSignArgs', () => {
+  it("signs what it's given on its stdin with the key there, by this checkout's code, whatever the names' quotes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sign it's-"))
+    const key = generateUpdateKey()
+    writeFileSync(join(dir, 'update.key'), key.secretKey)
+    const appImage = join(dir, 'Superego-linux-x64.AppImage')
+    writeFileSync(appImage, Buffer.from('an AppImage, as far as signing goes'))
+    const src = new URL('../src/', import.meta.url)
+    const args = remoteSignArgs({
+      host: 'workbox', keyFile: join(dir, 'update.key'), repoDir: new URL('../../..', import.meta.url).pathname, name: 'Superego-linux-x64.AppImage',
+      sources: { updateSignature: readFileSync(new URL('update-signature.ts', src), 'utf8'), signUpdate: readFileSync(new URL('sign-update.ts', src), 'utf8') },
+    })
+    expect(args.slice(0, 3)).toEqual(['-o', 'BatchMode=yes', 'workbox'])
+    // What ssh runs there, run here by a shell as sshd would.
+    const signature = execFileSync('sh', ['-c', args[3]!], { stdio: [openSync(appImage, 'r'), 'pipe', 'inherit'], encoding: 'utf8' })
+    expect(() => verifyFile(appImage, signature, key.publicKey)).not.toThrow()
+    expect(signature).toContain('file:Superego-linux-x64.AppImage')
+  })
+
+  it('reads a key under ~ from the home folder there', () => {
+    const args = remoteSignArgs({ host: 'h', keyFile: '~/.config/superego/update-signing.key', repoDir: 'dev/superego', name: 'a', sources: { updateSignature: '', signUpdate: '' } })
+    expect(args[3]).toContain("'~/.config/superego/update-signing.key'")
+    expect(args[3]).toContain('key=$HOME/${key#"~/"}')
   })
 })

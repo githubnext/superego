@@ -1,5 +1,8 @@
 // What `pnpm release` (app/scripts/release.ts) publishes where, apart from running it: the GitHub repository the app
-// updates from, the addresses of its release's files, and the order the Linux packages go up in.
+// updates from, the addresses of its release's files, the order the Linux packages go up in, and how the Mac sees the
+// Linux packages built on GitHub Actions through (driveLinuxRun).
+import type { AppConfig } from '@superego/protocol'
+import { linuxArtifactName, linuxUpdateFeedName } from './package.ts'
 
 /**
  * The GitHub repository whose newest release the app updates from: the one source of where a release goes, read from
@@ -38,19 +41,62 @@ export function linuxUploads({ repo, tag, packages, feed }: { repo: string; tag:
   return [upload(packages), upload([feed])]
 }
 
-/** `pnpm release`'s arguments: `<version> [--no-publish] [--signing-key <file>]`, in any order. */
-export function releaseArgs(argv: string[]): { version: string; publish: boolean; signingKeyFile?: string } {
+/** Which Linux packages a run of release-linux.yml builds: both (as a release does), or one. */
+export type LinuxArchChoice = 'both' | 'x64' | 'arm64'
+
+/** What `pnpm release` on a Mac does about the Linux packages: see them published, leave them, or do only that. */
+export type LinuxMode = 'wait' | 'no-wait' | 'only'
+
+/** `pnpm release`'s arguments. */
+export interface ReleaseArgs {
+  version: string
+  publish: boolean
+  signingKeyFile?: string
+  linux: LinuxMode
+  arch: LinuxArchChoice
+  /** `--linux-run <id>`: the Release Linux run whose packages to publish (only them), rather than a new one. */
+  linuxRun?: string
+  /** `--out <dir>` (Linux, `--no-publish`): where the packages built are copied. */
+  out?: string
+}
+
+/**
+ * `pnpm release`'s arguments: `<version> [--no-publish] [--signing-key <file>] [--out <dir>] [--no-wait-linux |
+ * --linux-only [--arch both|x64|arm64] [--linux-run <id>]]`, in any order. Throws for an argument it doesn't know, or
+ * an arch that isn't one.
+ */
+export function releaseArgs(argv: string[]): ReleaseArgs {
   let version = ''
   let publish = true
   let signingKeyFile: string | undefined
+  let linux: LinuxMode = 'wait'
+  let arch: string = 'both'
+  let linuxRun: string | undefined
+  let out: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     if (arg === '--no-publish') publish = false
     else if (arg === '--signing-key') signingKeyFile = argv[++i] ?? ''
     else if (arg.startsWith('--signing-key=')) signingKeyFile = arg.slice('--signing-key='.length)
-    else if (!arg.startsWith('--')) version ||= arg.replace(/^v/, '')
+    else if (arg === '--no-wait-linux') linux = linux === 'only' ? 'only' : 'no-wait'
+    else if (arg === '--linux-only') linux = 'only'
+    else if (arg === '--arch') arch = argv[++i] ?? ''
+    else if (arg.startsWith('--arch=')) arch = arg.slice('--arch='.length)
+    else if (arg === '--linux-run') linuxRun = argv[++i] ?? ''
+    else if (arg.startsWith('--linux-run=')) linuxRun = arg.slice('--linux-run='.length)
+    else if (arg === '--out') out = argv[++i] ?? ''
+    else if (arg.startsWith('--out=')) out = arg.slice('--out='.length)
+    else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}.`)
+    else version ||= arg.replace(/^v/, '')
   }
-  return { version, publish, ...(signingKeyFile !== undefined ? { signingKeyFile } : {}) }
+  if (arch !== 'both' && arch !== 'x64' && arch !== 'arm64') throw new Error(`--arch is both, x64 or arm64, not ${arch || 'nothing'}.`)
+  if (linuxRun !== undefined && !/^\d+$/.test(linuxRun)) throw new Error(`--linux-run is a run's id, not ${linuxRun || 'nothing'}.`)
+  if (out === '') throw new Error('--out needs a folder.')
+  if (linuxRun !== undefined) linux = 'only'
+  return {
+    version, publish, linux, arch,
+    ...(signingKeyFile !== undefined ? { signingKeyFile } : {}), ...(linuxRun !== undefined ? { linuxRun } : {}), ...(out !== undefined ? { out } : {}),
+  }
 }
 
 /** Where Linux releases read the secret key they sign updates with, unless `--signing-key <file>` says. */
@@ -102,3 +148,154 @@ export function publicKeyInSource(source: string): string {
   if (!match) throw new Error('packages/app/src/update-key.ts has no UPDATE_PUBLIC_KEY')
   return match[1]!
 }
+
+/** The workflow that builds a release's Linux packages, unsigned, as an artifact per architecture (linuxArtifact). */
+export const LINUX_WORKFLOW = 'release-linux.yml'
+export const linuxArtifact = (arch: string) => `superego-linux-${arch}`
+
+/** A run of release-linux.yml, as `gh run list --json` has it. */
+export interface WorkflowRun {
+  databaseId: number
+  event: string
+  headSha: string
+  status: string
+  conclusion?: string
+  createdAt: string
+  url?: string
+}
+export const RUN_FIELDS = 'databaseId,event,headSha,status,conclusion,createdAt,url'
+
+/**
+ * The run of release-linux.yml a release started: the newest of `runs` from `event`, on `headSha` if given (a
+ * published release's runs are on its tag's commit), and none of `exclude` (the runs there were before a dispatch:
+ * workflow_dispatch's are on main, whatever they build).
+ */
+export function findLinuxRun(runs: WorkflowRun[], { event, headSha, exclude = [] }: { event: 'release' | 'workflow_dispatch'; headSha?: string; exclude?: number[] }): WorkflowRun | undefined {
+  return runs
+    .filter((run) => run.event === event && (headSha === undefined || run.headSha === headSha) && !exclude.includes(run.databaseId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+}
+
+export type LinuxArch = 'x64' | 'arm64'
+
+/** The packages an architecture's run builds, AppImage first (unsigned: no `.sig`, and no feed, which go up from the Mac). */
+export function linuxPackageNames(app: AppConfig, version: string, arch: LinuxArch): string[] {
+  return [linuxArtifactName(app, version, arch, 'AppImage'), linuxArtifactName(app, version, arch, 'tar.gz'), ...(arch === 'x64' ? ['install-wsl.ps1'] : [])]
+}
+
+/** The files a release's Linux packages for `arches` add to it: what's missing of them in `assets` (its files' names). */
+export function missingLinuxAssets({ app, version, arches, assets }: { app: AppConfig; version: string; arches: LinuxArch[]; assets: string[] }): string[] {
+  const expected = arches.flatMap((arch) => {
+    const [appImage, ...rest] = linuxPackageNames(app, version, arch)
+    return [appImage!, `${appImage}.sig`, ...rest, linuxUpdateFeedName(arch)]
+  })
+  return expected.filter((name) => !assets.includes(name))
+}
+
+/** The architectures an arch choice builds. */
+export const linuxArches = (arch: LinuxArchChoice): LinuxArch[] => arch === 'both' ? ['x64', 'arm64'] : [arch]
+
+/** gh, as driveLinuxRun uses it: `read` returns what it prints, `stream` shows it as it goes; both throw if it fails. */
+export interface Gh {
+  read(args: string[]): string
+  stream(args: string[]): void
+}
+
+/**
+ * The Linux packages of the release `tag` of `repo`, built on GitHub Actions and published from here: finds the run of
+ * release-linux.yml the release started (`start`: published, by the tag's commit), dispatches one (workflow_dispatch,
+ * for `arch`), or takes the one given; then, if `wait`, watches it to the end, downloads its artifacts into
+ * `downloads`, has `publish` sign, feed and upload each architecture's (`dir`: its artifact's folder, `files`: its
+ * packages there, AppImage first), and checks the release has them all. Throws, saying what failed, when any of it does.
+ */
+export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, downloads, publish, sleep, log, findAttempts = 24, interval = 5000 }: {
+  gh: Gh
+  repo: string
+  tag: string
+  app: AppConfig
+  arch: LinuxArchChoice
+  start: { published: string } | 'dispatch' | { run: string }
+  wait: boolean
+  downloads: string
+  publish(arch: LinuxArch, files: string[]): void
+  sleep(ms: number): Promise<void>
+  log(line: string): void
+  findAttempts?: number
+  interval?: number
+}): Promise<void> {
+  const version = tag.replace(/^v/, '')
+  let id: string
+  let url: string
+  if (typeof start === 'object' && 'run' in start) {
+    id = start.run
+    url = `https://github.com/${repo}/actions/runs/${id}`
+  } else {
+    const event = start === 'dispatch' ? 'workflow_dispatch' : 'release'
+    const list = (): WorkflowRun[] => JSON.parse(gh.read(['run', 'list', '--repo', repo, '--workflow', LINUX_WORKFLOW, '--event', event, '--limit', '50', '--json', RUN_FIELDS]) || '[]')
+    let exclude: number[] = []
+    if (start === 'dispatch') {
+      exclude = list().map((run) => run.databaseId)
+      gh.read(['workflow', 'run', LINUX_WORKFLOW, '--repo', repo, '-f', `version=${version}`, '-f', `arch=${arch}`])
+      log(`Started Release Linux for ${tag} (${arch}).`)
+    }
+    let run: WorkflowRun | undefined
+    for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
+      if (attempt) await sleep(interval)
+      run = findLinuxRun(list(), { event, ...(start === 'dispatch' ? { exclude } : { headSha: start.published }) })
+    }
+    if (!run) throw new Error(`No Release Linux run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${LINUX_WORKFLOW}).`)
+    id = String(run.databaseId)
+    url = run.url ?? `https://github.com/${repo}/actions/runs/${id}`
+  }
+  log(`Release Linux for ${tag}: ${url}`)
+  if (!wait) {
+    log(`Not waiting for it (--no-wait-linux). Once it's done, publish its packages: pnpm release ${version} --linux-run ${id}${arch === 'both' ? '' : ` --arch ${arch}`}`)
+    return
+  }
+
+  try {
+    gh.stream(['run', 'watch', id, '--repo', repo, '--exit-status'])
+  } catch {
+    throw new Error(`Release Linux failed for ${tag}: ${url} (gh run view ${id} --repo ${repo} --log-failed).`)
+  }
+  const arches = linuxArches(arch)
+  try {
+    gh.stream(['run', 'download', id, '--repo', repo, '--dir', downloads, ...arches.flatMap((a) => ['--name', linuxArtifact(a)])])
+  } catch {
+    throw new Error(`Downloading Release Linux's packages failed (${arches.map(linuxArtifact).join(', ')} of ${url}).`)
+  }
+  for (const a of arches) {
+    const dir = `${downloads}/${linuxArtifact(a)}`
+    publish(a, linuxPackageNames(app, version, a).map((name) => `${dir}/${name}`))
+  }
+  const assets = gh.read(['release', 'view', tag, '--repo', repo, '--json', 'assets', '--jq', '.assets[].name']).split('\n').filter(Boolean)
+  const missing = missingLinuxAssets({ app, version, arches, assets })
+  if (missing.length) throw new Error(`${tag} lacks ${missing.join(', ')} after uploading its Linux packages: ${url}`)
+  log(`${tag} has its Linux packages (${arches.join(', ')}).`)
+}
+
+/**
+ * The `ssh` arguments that sign an AppImage on `host` (the machine with the update signing key, at `keyFile` there):
+ * update-signature.ts and sign-update.ts (`sources`, as this checkout has them) written to a folder there, the AppImage
+ * read from ssh's stdin into it by its own `name` (the signature names it), and its signature printed. Node there is
+ * the one mise gives the checkout at `repoDir` (the repository's mise.toml), or the PATH's.
+ */
+export function remoteSignArgs({ host, keyFile, repoDir, name, sources }: { host: string; keyFile: string; repoDir: string; name: string; sources: { updateSignature: string; signUpdate: string } }): string[] {
+  const script = [
+    'set -euo pipefail',
+    'd=$(mktemp -d); trap \'rm -rf "$d"\' EXIT',
+    'printf %s "$1" | base64 -d > "$d/update-signature.ts"',
+    'printf %s "$2" | base64 -d > "$d/sign-update.ts"',
+    'cat > "$d/$3"',
+    'key=$4; case $key in "~/"*) key=$HOME/${key#"~/"};; esac',
+    'cd "$HOME/$5" 2>/dev/null || cd "$5" 2>/dev/null || cd',
+    'if command -v mise >/dev/null; then m=mise; elif [ -x "$HOME/.local/bin/mise" ]; then m=$HOME/.local/bin/mise; else m=; fi',
+    'if [ -n "$m" ]; then "$m" exec -- node "$d/sign-update.ts" "$d/$3" "$key"; else node "$d/sign-update.ts" "$d/$3" "$key"; fi',
+  ].join('\n')
+  const b64 = (text: string) => Buffer.from(text).toString('base64')
+  const command = ['bash', '-c', script, 'sign', b64(sources.updateSignature), b64(sources.signUpdate), name, keyFile, repoDir].map(shellQuote).join(' ')
+  return ['-o', 'BatchMode=yes', host, command]
+}
+
+/** `text` as one word to a POSIX shell. */
+export const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`

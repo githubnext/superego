@@ -9,30 +9,48 @@ each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself
 **Versions:** each release raises the minor version by one (0.2.0, 0.3.0, 0.4.0…; no patch releases, and no holding back).
 Early days: a release is whatever is on `main` and green, not a milestone.
 
-The release itself is by hand, on a Mac that can sign and notarize (for now, the one that has the Developer ID and the
-`TunaNotary` profile): no CI builds the Mac's app. Its Linux packages build on GitHub Actions as it's published.
+A release is one command, on a Mac that can sign and notarize (for now, the one that has the Developer ID and the
+`TunaNotary` profile), Linux included: no CI builds the Mac's app, GitHub Actions builds the Linux packages unsigned,
+and the Mac signs them (on workbox, which has the key) and publishes them. An agent can run it unattended.
 
 ```sh
-pnpm release 0.3.0               # main, built, notarized, tagged v0.3.0 and published
-pnpm release 0.3.0 --no-publish  # the same up to the notarized zip; nothing is tagged or leaves this Mac
-pnpm bundle                      # this checkout as it is, notarized into app/dist (the version in app/package.json)
+pnpm release 0.3.0                  # main, built, notarized, tagged v0.3.0 and published; then its Linux packages
+pnpm release 0.3.0 --no-wait-linux  # the same, leaving the Linux packages' run to publish later (--linux-run)
+pnpm release 0.3.0 --no-publish     # the same up to the notarized zip; nothing is tagged or leaves this Mac
+pnpm release 0.3.0 --linux-only --arch arm64   # only the Linux packages, built again (arch: both, the default, x64 or arm64)
+pnpm release 0.3.0 --linux-only --linux-run <id>   # only the Linux packages, from a run there already
+pnpm bundle                         # this checkout as it is, notarized into app/dist (the version in app/package.json)
 ```
 
-Then the Linux packages: publishing the release starts [Release Linux](../.github/workflows/release-linux.yml) on
-GitHub Actions, which waits for the maintainer's approval (the `release` environment: it has the
-[signing key](#the-update-signing-key)), then runs `pnpm release 0.3.0` on an x64 runner and on an arm64 one
-([Linux packages](#linux-packages)). A failed run says so by GitHub's mail. To build a release's packages again (one
-that failed, or an architecture it has none for), run it by hand, one architecture or both; it replaces what's there:
+The Linux packages: publishing the release starts [Release Linux](../.github/workflows/release-linux.yml) on GitHub
+Actions, which runs `pnpm release 0.3.0 --no-publish` on an x64 runner and on an arm64 one
+([Linux packages](#linux-packages)) and keeps each architecture's AppImage and tar.gz (and x64's `install-wsl.ps1`) as
+an artifact, unsigned: the [signing key](#the-update-signing-key) never goes to GitHub. `pnpm release` on the Mac:
+
+1. finds that run (by the tag's commit) and watches it to the end (`gh run watch`);
+2. downloads its artifacts (`gh run download`);
+3. has each AppImage signed on the machine with the key: workbox by default (`SUPEREGO_SIGN_HOST`; the key at
+   `SUPEREGO_SIGN_KEY` there, default `~/.config/superego/update-signing.key`). The AppImage goes there over ssh with
+   this checkout's signing code ([sign-update.ts](../packages/app/src/sign-update.ts) and update-signature.ts, run by
+   the Node mise gives `~/dev/superego` there, `SUPEREGO_SIGN_REPO`), and its `.sig` comes back. Nothing else is needed
+   there: no checkout at the release, no install. The Mac checks the signature by the key the tag's app trusts;
+4. writes each architecture's feed (`latest-linux.yml`, `latest-linux-arm64.yml`), and uploads the packages, then the
+   feed ([below](#linux-packages));
+5. checks the release has every Linux file: both AppImages with their `.sig`, both tar.gz, both feeds and
+   `install-wsl.ps1`.
+
+It checks ssh reaches the signing machine without a prompt, and the key is there, before it builds anything. If any
+of it fails, it exits non-zero saying what; the Mac's release is out by then, so finish with `--linux-only`. That
+builds an existing release's packages again (one that failed, or an architecture it has none for), one architecture
+or both, replacing what's there: it dispatches the workflow (as `gh workflow run release-linux.yml -f version=0.3.0
+-f arch=arm64` does), then the same steps. `--linux-run <id>` takes a run there already instead (one
+`--no-wait-linux` left; its artifacts are kept 14 days).
+
+Or on a Linux machine of that architecture with the key (workbox), all of it by hand:
 
 ```sh
-gh workflow run release-linux.yml -f version=0.3.0 -f arch=arm64   # arch: both (the default), x64 or arm64
-```
-
-Or on a Linux machine of that architecture, as the workflow does:
-
-```sh
-pnpm release 0.3.0               # v0.3.0 built for this machine, its AppImage, tar.gz and feed added to the release
-pnpm release 0.3.0 --no-publish  # the same, uploading nothing (main, before the tag is made)
+pnpm release 0.3.0 --signing-key ~/.config/superego/update-signing.key   # v0.3.0 built for this machine, signed, added to the release
+pnpm release 0.3.0 --no-publish  # the same, uploading nothing (main, before the tag is made); --out <dir> copies the packages there
 pnpm --filter superego package   # this checkout as it is, into app/dist
 ```
 
@@ -143,9 +161,10 @@ the new app restarts it. Afterwards: `superego daemon stop` with `SUPEREGO_HOME=
 
 `pnpm package` on Linux makes `app/dist/Superego-linux-<arch>.AppImage` and `Superego-<version>-linux-<arch>.tar.gz` (the same
 `packageApp`, [packages/app/src/package.ts](../packages/app/src/package.ts), with electron-builder's Linux targets):
-about 150 MB each, a few minutes. `pnpm release <version>` on Linux (on GitHub Actions, [above](#releasing-superego)) builds the tag's commit in a
-worktree, as on the Mac, and uploads both to the existing GitHub release with `gh release upload`, then the feed in a call of its own, so
-it's never live before the AppImage it names (`linuxUploads` in
+about 150 MB each, a few minutes. `pnpm release <version>` on Linux builds the tag's commit in a worktree, as on the
+Mac (on GitHub Actions with `--no-publish`, [above](#releasing-superego), which stops there). Publishing, it, or the
+Mac with GitHub Actions' packages, uploads both to the existing GitHub release with `gh release upload`, then the
+feed in a call of its own, so it's never live before the AppImage it names (`linuxUploads` in
 [packages/app/src/release.ts](../packages/app/src/release.ts); `--clobber`, so a rerun replaces a partial upload). It
 stops if the tag or the release isn't there yet. The repository is the app config's `updateFeed`'s (`releaseRepo`), the
 one source of every URL the feeds name; this checkout's GitHub repository must be it.
@@ -193,22 +212,19 @@ To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d)
 
 `pnpm update-key <file>` makes a key pair: the secret key goes to `<file>` (mode 600; it won't overwrite one), and it
 prints the public key, which goes into `UPDATE_PUBLIC_KEY` in
-[packages/app/src/update-key.ts](../packages/app/src/update-key.ts). The current key's secret half is in three places:
+[packages/app/src/update-key.ts](../packages/app/src/update-key.ts). The current key's secret half is in two places:
 
-- **The `release` environment's secret** `SUPEREGO_UPDATE_SIGNING_KEY`, what the workflow signs with. The environment
-  has the maintainer as its required reviewer, so no run gets the key without their approval. Never a repository
-  secret: every workflow could read that, on any branch. Set it again (after changing the key) from workbox:
-  `gh secret set SUPEREGO_UPDATE_SIGNING_KEY --env release < ~/.config/superego/update-signing.key`.
-- **`~/.config/superego/update-signing.key` on workbox**, mode 600, to release from by hand if Actions can't.
+- **`~/.config/superego/update-signing.key` on workbox**, mode 600: where `pnpm release` on the Mac signs the
+  Linux packages (over ssh), and where they can be released from by hand.
 - **A backup somewhere offline** (a password manager will do).
 
-Nowhere else: no repository, no other machine. Anyone with it can ship code to every Linux user; without it, nobody
+Nowhere else: never GitHub (no repository or environment secret, no workflow), no other machine. Anyone with it can ship code to every Linux user; without it, nobody
 can update them.
 - **Releasing** reads it from `--signing-key <file>` (`pnpm release 0.3.0 --signing-key ~/.config/superego/update-signing.key`)
   or the key itself in `SUPEREGO_UPDATE_SIGNING_KEY`, and stops before building without it, or with a key that isn't
   the one the commit's `update-key.ts` names. `--no-publish` builds without it (unsigned) if there's none.
 - **Changing the key** (lost, or leaked): a new pair, its public key into `update-key.ts`, the secret half into the
-  three places above, released. Apps built
+  two places above, released. Apps built
   before trust only the old key: they can't update to a release signed by the new one, and need downloading again by
   hand. A leaked key means saying so to users.
 
@@ -279,7 +295,8 @@ Signing and notarizing need two things in the keychain. `pnpm bundle` says which
    [scripts/notarytool-setup.sh](../scripts/notarytool-setup.sh) to store them as a profile.
    `xcrun notarytool history --keychain-profile TunaNotary` checks it.
 
-`pnpm release` also needs `gh` signed in (`gh auth status`) with push access to the repository.
+`pnpm release` also needs `gh` signed in (`gh auth status`) with push access to the repository, and ssh to workbox (or `SUPEREGO_SIGN_HOST`)
+without a prompt, where the [update signing key](#the-update-signing-key) is, to sign the Linux packages.
 
 ## What `pnpm bundle` does
 
@@ -314,6 +331,10 @@ local `main` as it is when it starts, so merge first.
    `## <version>` section of `CHANGELOG.md` on main. `update.json` names this version and its zip
    (`https://github.com/<repo>/releases/download/v<version>/Superego-<version>-arm64.zip`) with the same notes; as the
    newest release's, it's what every released app finds at its feed. Then it removes the worktree.
+6. The Linux packages ([above](#releasing-superego)): it finds the Release Linux run the release started (polling a
+   couple of minutes for it to show), `gh run watch`es it, downloads its packages, has each AppImage signed on
+   workbox, writes the feeds, uploads them all, and checks the release has every Linux file. `--no-wait-linux` leaves
+   the run once it's found.
 
 The build has the app config's `updateFeed` in it (`--update-feed`). `--no-publish` builds the same, and uploads
 nothing: the feed still names the release before.
@@ -377,6 +398,10 @@ sg extension new foo && sg extension test foo && sg extension new bar --ui && sg
   something unsigned, or signed without the hardened runtime or a timestamp).
 - **It failed publishing** (pushing, or at `gh release create`): the zip is notarized and the tag made. It prints the
   commands that finish it by hand, with the zip's and `update.json`'s paths; run those rather than releasing again.
+- **The Linux packages failed** (no run showed up, the run failed, signing on workbox failed, an upload failed, or
+  files are missing): the Mac's release is out. Fix what it says (`gh run view <id> --log-failed` for a failed run),
+  then `pnpm release <version> --linux-only` (with `--arch` for just the one that failed), or `--linux-run <id>` to
+  publish a run that built fine without building again.
 - **A released app doesn't update:** Settings → About shows the last check's error; the app's console has each
   failure (`Updating the app (check|download|install): …`). `curl -L <updateFeed>` shows what it read. A signature
   error means the new build isn't signed by the same Developer ID as the running one; on Linux, that the release's
