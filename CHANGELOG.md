@@ -2,32 +2,34 @@
 
 ## Unreleased
 
-- Fix the agent's pointer and outline in a Browser pane drawing unstyled on pages with a strict Content-Security-Policy.
-- Restarting the app no longer shows a "This computer is not connected" error.
-- Agents' commands no longer hang a thread for hours: a command given no timeout is stopped after 15 minutes (with everything it started), one that looks like a server or watcher is pointed to process_start, ssh and git fail instead of waiting on a prompt, and Browser's navigate and wait give up after a minute.
-- Hold ⌘ (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on controls (⌘K) keeps them up without holding.
-- Agents wait on a long job's end (Processes, Schedules, a lane's report) instead of sleeping and checking, and lanes no longer end their turn to wait, which reported them done early.
-- Lead: landing reads a lane's `pnpm check:diff` as the typecheck, tests and smoke it ran (and names the one that failed), and no longer says a report names a check it never ran where it says that check wasn't needed.
-- Lead: landing no longer refuses a lane for a check that never ran (refused by the project, not installed, stopped), one a later run of the same or wider check or of its failed files passed, prose edits after the checks, or a clean rebase.
-- Agents report their tasks without spending turns on it: a task starts beside its first step and ends when the next starts or the agent answers.
-- Agents can ask you to dial in a look: lengths with units and token stops, colours from swatches or freely, a live preview that redraws as you drag, options as previews side by side, with ↺, Reset all and Hold for original; answered, the transcript shows what changed.
-- The Canvas lays its rounds out on one grid: a row's frames all as tall as a page, from one top line, starting at the same place in every row; rows move along past what you put by hand instead of landing on it, and a prompt and its images go beside what they're made from, else under it. Lines run down the gutters as smooth curves, never through a picture, prompt, note or label, a group's lines together until they part.
-- The Canvas reads large pictures at about the size they're drawn, and only near the view: a board of big photos opens in a moment and pans and zooms smoothly, sharpening as you zoom in; saving or copying one still gives the original.
-- Settings → Model's Thinking applies to Claude Agent's (and Antigravity's) models: it offers their effort levels, and their threads run at it unless they picked their own (a level the model lacks at the nearest it has).
-- Fix Settings → Model showing OpenAI's Fast mode, and applying it to OpenAI turns, while the model chosen is another provider's or Claude Agent's: it shows, and applies, only with an OpenAI model.
-- Canvas prompts are things on the board: joined from their reference images to the images they made, edited in place, run again for more, given other references, duplicated or deleted (older canvases' prompts come back too).
-- Canvas multi-image generation now fans out distinct labeled variants, fills frames in progressively with isolated errors, caps concurrency on Codex, and retries 429 rate limits.
+## 0.13.0
 
-- Fix Browser's Select element not working on pages with a strict Content-Security-Policy (such as `default-src 'self'`).
-- Fix resizing scroll panes (including Browser panes) past the window edge and with Keep thread in view enabled, with smoother edge-scrolling.
-- Turn off Auto-save files (Settings → Workspace) to save file panes with Save or ⌘S; unsaved panes show a dot, and closing or quitting asks first.
-- The @ mention list tells threads apart: each shows its project's icon and name, whether it's a lane, its machine and how long ago; a project's conversation shows as the project with its own title, and threads are found by project, machine or title, the best match and what needs you first.
-- Fix saving an image from the Canvas in the app: it now uses the system's save dialog, for threads on other machines too.
-- Fix the Canvas's images blinking out, or drawing in pieces, while panning or zooming the board.
-- Fix things moved or resized on the Canvas flashing back to where they were for a frame when let go.
-- Fix Claude Agent sometimes starting a thread on a Claude Code that had just signed out, when its last check ran long.
-- Fix Lead's board sometimes missing the proof (checks and shots) of a lane on another machine once it reported, until something else changed.
-- A stalled lane on Lead's board can be ignored or put off (Remind me in 15 min or 1 hour) from its chip, which also clears the project's "needs you"; a lane is only called stalled once its last step, not its run, is older than the setting, and one in a long call says it's been running that long.
+### Core
+
+- **Hotkey hints.** Hold ⌘ (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on controls (⌘K) keeps them up.
+- **Dial in a look.** Agents can ask you to tune lengths and colours against a live preview, or pick between looks side by side.
+- Turn off Auto-save files (Settings → Workspace) to save file panes yourself with ⌘S; unsaved panes show a dot, and closing asks first.
+- The @ mention list tells threads apart by project, machine, lane and age, and finds them by any of those.
+- Settings → Model's Thinking applies to Claude Agent's and Antigravity's models too.
+- Agents' commands no longer hang a thread: a command with no timeout stops after 15 minutes, and ssh and git fail instead of waiting on a prompt.
+- Agents wait for a long job to end instead of sleeping and checking, and report their tasks without spending turns on it.
+- Fix Restart showing a "This computer is not connected" error.
+- Fix Settings → Model showing OpenAI's Fast mode while another provider's model is chosen.
+- Fix resizing scroll panes past the window edge.
+- Fix Claude Agent sometimes starting a thread on a Claude Code that had just signed out.
+
+### Extensions
+
+- **Canvas prompts on the board.** A prompt sits between its reference images and the images it made: edit it, run it again, give it other references.
+- Canvas: asking for several images makes distinct variants, filled in as they finish, and retries when rate-limited.
+- Canvas: rounds line up on one grid, with lines running between the pictures, never through them.
+- Canvas: boards of large pictures open fast and pan and zoom smoothly.
+- Fix Canvas images blinking out while panning, things flashing back when let go, and saving an image from the app.
+- Lead: put off or ignore a stalled lane from its chip on the board.
+- Lead: landing no longer refuses a lane over a check that never really ran or a later run fixed.
+- Fix Lead's board sometimes missing a remote lane's checks and screenshots.
+- Fix Browser's Select element and the agent's pointer on pages with a strict Content-Security-Policy.
+- **API note:** extension API 5.80: `superego.window.projects` and a completion's detail and end (5.79), `WorkRun.answered` (5.80). See the superego skill's docs.
 
 ## 0.12.0
 
