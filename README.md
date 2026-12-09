@@ -15,7 +15,8 @@ pnpm install
 pnpm dev          # the app from source; its daemon lives in ~/.superego
 pnpm typecheck
 pnpm test
-pnpm smoke        # the app end to end, headless
+pnpm check:diff   # what your branch's diff needs: typecheck, its tests, its smoke areas
+pnpm smoke        # the app end to end, headless (pnpm smoke:remote: on workbox)
 ```
 
 [AGENTS.md](AGENTS.md) has the house rules and which checks to run when. [docs/development.md](docs/development.md)

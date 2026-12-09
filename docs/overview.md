@@ -55,7 +55,8 @@ machine    this computer, or one reached over ssh
 
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named
   to the agent by its path. Hold ⌥ while dropping files or folders to type their paths (on this computer) instead.
-- `@` names a thread or a file. `$name` sends a [skill](#skills-and-agentsmd).
+- `@` names a thread (found by its title, project, machine or lane) or a file. `$name` sends a
+  [skill](#skills-and-agentsmd).
 - Files named in a thread (`[[Note]]`, a relative link, `` `src/app.ts` ``) open beside it. `⌘P` opens any file in the
   thread's folder.
 - An agent can ask you something (`ask_user`), show a form (`ask_ui`) or draw [blocks](blocks.md). A question waits
@@ -79,6 +80,9 @@ pane's edge back to where it fills the rest; a double click on a gap puts it bac
 | File editor (Markdown in live preview, or source), another thread | built in |
 | Changes (git's diff), Browser, Terminal, Processes, file tree | bundled extensions |
 
+Files save as you type. Turn off Auto-save files (Settings → Workspace) to save them with `⌘S`: an unsaved pane
+shows a dot on its tab, and closing it asks first.
+
 **Browser.** A web page or an HTML file the agent wrote. A `localhost` page on another machine is forwarded here
 ([Machines](machines.md#localhost-on-another-machine)). A page beyond this computer and its network that the agent
 opened waits for you to press Open page. Pages ask for camera, microphone, notifications and local network as a browser
@@ -88,7 +92,8 @@ does; Settings → Site permissions forgets your answers.
 agent (`process_start`) or by an extension for its folder: each with its state, and the selected one's output, live.
 They run on through Superego's updates and restarts; the thread is woken with the last lines when a build ends or a
 server fails. The chip in the title bar says how they stand. Archiving a thread stops its own, and its folder's with
-the last thread there.
+the last thread there. An agent waits on a job's end (`process_wait`) rather than sleeping and checking; a command it
+runs with no timeout stops after 15 minutes.
 
 **Layout.** Where views sit (the title bar, beside the thread, the pane menu, the header) is
 `~/.superego/layout.json`: Edit layout… in `⌘K` opens it, and it applies as you save. Or right-click a view to move it.
@@ -159,6 +164,9 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 | `⌘W` | Close the focused pane |
 | `⌘⇧W` | Close the window (Superego keeps running) |
 | `⌘,` | Settings |
+
+Hold `⌘` (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on
+controls (`⌘K`) keeps them up.
 
 Every key runs an action: change them in Settings → Shortcuts, find them in `⌘K`, run one from a shell with
 `superego do <id>`.

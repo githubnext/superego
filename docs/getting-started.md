@@ -14,6 +14,10 @@ An AppImage doesn't add itself to your desktop's app launcher. To launch it from
 windows under its icon), add it with [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) or
 [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever).
 
+One Superego runs a computer's daemon. If another (a checkout, another copy of the app) runs it, its service or the
+`superego` command, the sidebar's foot says so: Use this app switches them over (asking first while agents work),
+Leave it keeps them.
+
 ### Superego on Windows (WSL)
 
 On Windows, Superego runs as the Linux app inside WSL, its windows on your desktop. One command sets it all up: open

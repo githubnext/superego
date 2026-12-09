@@ -253,14 +253,19 @@ Tailscale as you may skip pairing, once approved. Devices unused for 90 days are
 ## The daemon
 
 ```sh
-superego daemon status            # running? on the installed build? another install's, or failing?
+superego daemon status            # running? on the installed build? another install's, or failing? (--json)
 superego daemon restart [--now]   # onto the installed code; --now interrupts working agents (they resume)
 superego daemon stop
-superego daemon install           # as a service; --replace another install's
+superego daemon install           # as a service; --replace another install's (--now even while agents work in it)
+superego daemon uninstall         # remove the service, stopping its daemon
 superego daemon                   # run it in the foreground
 ```
 
-Data in `~/.superego` (`SUPEREGO_HOME`), log in `~/.superego/daemon.log`.
+Data in `~/.superego` (`SUPEREGO_HOME`), log in `~/.superego/daemon.log`. One daemon per data folder: a second one
+started there leaves at once, naming the one already running.
+
+One install (the app, a checkout) owns a computer's daemon, its service and `~/.local/bin/superego`. `daemon status`
+says when another has any of them, and what switches it over.
 
 ## Environment
 

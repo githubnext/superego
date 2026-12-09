@@ -11,7 +11,10 @@ pnpm dev                # the app; its daemon lives in ~/.superego
 pnpm dev --fresh        # the app as it comes: a new, empty data dir (or --home <dir> for one of your own)
 pnpm typecheck          # tsc -b (TypeScript 7, native), incremental
 pnpm test               # unit + daemon/CLI end to end, with scripted models
-pnpm smoke              # the app end to end, headless: nothing reaches the screen
+pnpm check:diff         # what the branch's diff needs, once: typecheck, the tests near a change, its smoke areas
+pnpm smoke <area…>      # the app end to end, headless (nothing reaches the screen); an area alone, or all of them
+pnpm smoke:remote [ref] # the full smoke of a commit, on workbox (SUPEREGO_SMOKE_HOST), its output here
+pnpm test:perf          # the performance tests
 pnpm --filter superego showcase /tmp/shots   # scripted threads, screenshotted
 pnpm --filter superego package               # Superego.app in app/dist, signed ad hoc for this Mac
 pnpm bundle             # …signed with a Developer ID and notarized (see releasing.md)
@@ -25,7 +28,8 @@ Tests, typecheck, smoke and showcase take turns across the machine (two at a tim
 and showcase build the app only when its sources changed.
 
 GitHub Actions runs `pnpm typecheck`, `pnpm test` and the site's build on every push to `main` and every pull request
-to it, on Linux ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Not smoke: that stays a check run by hand.
+to it, on Linux ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Not smoke: that's `pnpm smoke:remote`,
+before a push.
 
 After changing daemon code, `superego daemon restart` runs it (the dev app offers the same).
 
@@ -61,7 +65,7 @@ Extensions) or per profile (`without`).
 | `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |
 | `files` | the file tree beside the editor and quick open (`⌘P`) |
 | `images` | `show_images`, and the images in the thread |
-| `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (OpenAI's Images API) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
+| `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (OpenAI's Images API; the prompt on the board between its references and its images, to edit and run again) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
 | `unread` | `⌘U` and `⌘.`: what agents have for you that you haven't seen (UI) |
 | `focus` | focus mode (`⌘⇧F`): the sidebar narrowed to the threads you focus (`⌘⌥F`) and what needs you (UI) |
 | `links` | `⌃O`: the links in the thread (UI) |

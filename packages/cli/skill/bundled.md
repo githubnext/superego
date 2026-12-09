@@ -119,7 +119,7 @@ Bundled extensions get more than a profile's:
   its head is the `sidebar.heading` slot; a narrowing of its threads, `superego.sidebarFilter`. The user's layout
   decides in the end: read where it is with `usePlacement(id, place)`, never keep a setting of your own for it. And
   **`superego.work(divide)`** to group a run of
-  work in the transcript (as `tasks` does).
+  work in the transcript (as `tasks` does); a run's `answered` (API ^5.80) says the agent answered after it.
 - **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
   in the app that shows it, on this computer or another (API ^5.39: another machine's `localhost` forwarded there, every
   address said back in the thread's machine's terms); none showing it, the most recently active app opens it where no

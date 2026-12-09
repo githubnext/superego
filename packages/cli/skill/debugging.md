@@ -38,7 +38,7 @@ an empty thread; archive it). `SUPEREGO_MODEL=faux` in the daemon's environment 
 ## Looking around
 
 ```sh
-superego daemon status         # running, and on the installed build?
+superego daemon status         # running, on the installed build, and this install's?
 superego threads --json        # each thread's status, profile and folder
 superego read <thread> --wait  # a thread's state and last answer, once it stops working
 superego actions --all         # every action registered, extensions' included
