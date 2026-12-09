@@ -65,7 +65,8 @@ export function placeThreads({ machine, here, machines, threads, projects = {} }
     return far ? keyOf(far, thread.parentAt!.thread) : undefined
   }
   const hereKey = here ? keyOf(machine, here) : undefined
-  const hereParent = here && byKey.get(hereKey!) ? parentOf(machine, byKey.get(hereKey!)!.thread) : undefined
+  const hereAt = hereKey ? byKey.get(hereKey) : undefined
+  const hereParent = hereAt ? parentOf(machine, hereAt.thread) : undefined
   return all.filter((at) => keyOf(at.machine.id, at.thread.id) !== hereKey).map(({ machine: m, thread }): ThreadPlace => {
     const key = keyOf(m.id, thread.id)
     const parent = parentOf(m.id, thread)
@@ -215,12 +216,11 @@ export function offers({ query, machine, here, machines, threads, projects, file
   const sorted = found.flatMap((list, group) => list.map((r, index) => ({ ...r, group, index })))
     .sort((a, b) => b.rank - a.rank || a.group - b.group || a.index - b.index)
     .map(({ offer }): Offer => offer)
-  const cut = (room: number) => sorted.slice(0, room)
   const left = (offered: Offer[]) => matched - offered.filter((o) => o.kind === 'thread').length
-  let named = cut(scope === 'thread' ? THREADS_ALONE : MAX_MENTIONS)
+  let named = sorted.slice(0, scope === 'thread' ? THREADS_ALONE : MAX_MENTIONS)
   // The threads left out, after the last one offered (the menu a row shorter for it): taken, they're offered alone.
   if (left(named) > 0) {
-    named = cut(MAX_MENTIONS - 1)
+    named = sorted.slice(0, MAX_MENTIONS - 1)
     const last = named.findLastIndex((o) => o.kind === 'thread')
     named.splice(last < 0 ? named.length : last + 1, 0, { kind: 'more', count: left(named), insert: `@thread:${q}` })
   }

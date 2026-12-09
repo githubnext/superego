@@ -490,9 +490,12 @@ const cssColor = (value: string) => value.startsWith('--') ? `var(${value})` : v
 /** How a swatch is drawn: its own `color` where it gives one (the window may not know its property). */
 export const swatchColor = (swatch: Swatch) => cssColor(typeof swatch === 'string' ? swatch : swatch.color ?? swatch.value)
 
+/** An `{{id}}` in a preview's template. */
+const TEMPLATE_NAME = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g
+
 /** The `{{id}}`s a template names. */
 function templateNames(template: string): string[] {
-  return [...new Set([...template.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g)].map((m) => m[1]!))]
+  return [...new Set([...template.matchAll(TEMPLATE_NAME)].map((m) => m[1]!))]
 }
 
 /** A value as a preview's template and custom properties hold it: CSS-ready, a colour's property as `var(--x)`. */
@@ -515,7 +518,7 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.char
 export function fillPreview(template: string, values: Record<string, Value>): { html: string; vars: Record<string, string> } {
   const vars: Record<string, string> = {}
   for (const [id, value] of Object.entries(values)) vars[previewVar(id)] = previewText(value)
-  const html = template.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (_, id: string) => escapeHtml(previewText(values[id])))
+  const html = template.replace(TEMPLATE_NAME, (_, id: string) => escapeHtml(previewText(values[id])))
   return { html, vars }
 }
 

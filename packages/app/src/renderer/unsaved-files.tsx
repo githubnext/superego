@@ -46,10 +46,11 @@ let snapshot: Unsaved[] = []
 const changed = () => { snapshot = [...buffers.values()]; for (const listener of listeners) listener() }
 
 export const unsavedKey = (machine: string, thread: string, path: string) => `${machine}\n${thread}\n${path}`
+const keyOf = (entry: Unsaved) => unsavedKey(entry.machine, entry.thread, entry.path)
 
 /** `entry`'s edits wait to be saved (their text, or who shows them, changed). */
 export function keepUnsaved(entry: Unsaved) {
-  buffers.set(unsavedKey(entry.machine, entry.thread, entry.path), entry)
+  buffers.set(keyOf(entry), entry)
   changed()
 }
 
@@ -70,13 +71,13 @@ export function releaseUnsaved(key: string, owner: UnsavedOwner) {
 }
 
 /** Every file with edits not yet saved in this window. */
-export const allUnsaved = () => snapshot
+const allUnsaved = () => snapshot
 
 /** Those last shown in a pane of a thread's. */
 export const unsavedInPane = (machine: string, thread: string, pane: string) =>
   snapshot.filter((u) => u.machine === machine && u.thread === thread && u.pane === pane)
 
-export function useAllUnsaved(): Unsaved[] {
+function useAllUnsaved(): Unsaved[] {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, allUnsaved)
 }
 
@@ -85,16 +86,15 @@ export function useAllUnsaved(): Unsaved[] {
  * were made, too; without, one not shown waits (to be chosen about where it's opened again).
  */
 export async function saveUnsaved(entry: Unsaved, { over = false } = {}): Promise<void> {
-  const key = unsavedKey(entry.machine, entry.thread, entry.path)
   if (entry.owner) return entry.owner.save({ over })
   if (!over && await entry.read() !== entry.disk) throw new Error(`${entry.path} changed on disk`)
   await entry.write(entry.text)
-  if (buffers.get(key)?.text === entry.text) dropUnsaved(key)
+  if (buffers.get(keyOf(entry))?.text === entry.text) dropUnsaved(keyOf(entry))
 }
 
 export function discardUnsaved(entry: Unsaved) {
   if (entry.owner) entry.owner.discard()
-  else dropUnsaved(unsavedKey(entry.machine, entry.thread, entry.path))
+  else dropUnsaved(keyOf(entry))
 }
 
 /** Whether files save as they're edited, as the window's `UnsavedFiles` last read the setting. */
@@ -120,12 +120,15 @@ export async function leaveUnsaved(entries: Unsaved[]): Promise<boolean> {
   return new Promise((resolve) => setAsking({ entries: left, answer: (go) => { setAsking(undefined); resolve(go) } }))
 }
 
-/** Save every file waiting, over changes on disk too (the user said Save as the window goes). Answers whether all were. */
-export async function saveAllUnsaved(): Promise<boolean> {
+/** Save every file waiting, over changes on disk too (the user said Save as the window goes). */
+async function saveAllUnsaved() {
   const results = await Promise.allSettled(allUnsaved().map((entry) => saveUnsaved(entry, { over: true })))
   for (const result of results) if (result.status === 'rejected') console.error('Saving a file as the window goes:', result.reason)
-  return results.every((r) => r.status === 'fulfilled')
 }
+
+/** Tell the desktop what's unsaved here now, for it to ask about as the window closes or the app quits. */
+const tellApp = () => void window.superego.call(APP, 'app.unsaved', { files: allUnsaved().map((e) => e.path) })
+  .catch((error: unknown) => console.error('Telling the app what is unsaved:', error))
 
 const fileName = (path: string) => path.split('/').at(-1) ?? path
 
@@ -149,17 +152,12 @@ export function UnsavedFiles() {
     }
   }, [on])
 
-  // What's unsaved here, for the desktop to ask about as the window closes or the app quits; it asks for it saved.
+  // What's unsaved here, for the desktop to ask about as the window closes or the app quits; it asks for it saved, and
+  // hears what's left after.
   const names = entries.map((e) => e.path).join('\n')
-  useEffect(() => {
-    if (window.superego.web) return
-    void window.superego.call(APP, 'app.unsaved', { files: names ? names.split('\n') : [] }).catch((error: unknown) => console.error('Telling the app what is unsaved:', error))
-  }, [names])
+  useEffect(() => { if (!window.superego.web) tellApp() }, [names])
   useEffect(() => window.superego.web ? undefined : window.superego.onEvent((event) => {
-    if (event.machine !== APP || event.method !== 'app.saveUnsaved') return
-    void saveAllUnsaved().finally(() => {
-      void window.superego.call(APP, 'app.unsaved', { files: allUnsaved().map((e) => e.path) }).catch((error: unknown) => console.error('Telling the app what is unsaved:', error))
-    })
+    if (event.machine === APP && event.method === 'app.saveUnsaved') void saveAllUnsaved().then(tellApp)
   }), [])
   // In a browser, the page's own question as it's left.
   const any = entries.length > 0
@@ -184,7 +182,7 @@ export function UnsavedFiles() {
         answer(true)
       }}
       onClose={() => { if (asking === question) answer(false) }}>
-      {asked.length > 1 && <ul className="unsaved-files__list">{asked.map((e) => <li key={unsavedKey(e.machine, e.thread, e.path)}>{e.path}</li>)}</ul>}
+      {asked.length > 1 && <ul className="unsaved-files__list">{asked.map((e) => <li key={keyOf(e)}>{e.path}</li>)}</ul>}
     </ConfirmDialog>
   )
 }

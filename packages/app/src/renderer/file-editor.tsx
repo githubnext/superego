@@ -128,17 +128,15 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   }
   const storeRef = useRef(store)
   storeRef.current = store
-  // Already shown: a failed write in the pane's note, a change on disk in its bar.
-  const save = () => store().catch(() => {})
-  const saveRef = useRef(save)
-  saveRef.current = save
+  // Already shown: a failed write in the pane's note, a change on disk in its bar. The latest store, from any closure.
+  const save = () => storeRef.current().catch(() => {})
   const typed = (text: string) => {
     mine.current = text
     sync()
     clearTimeout(timer.current)
     if (!autoSaveRef.current) return setNote(undefined)
     setNote({ text: 'Edited' })
-    timer.current = setTimeout(() => void saveRef.current(), 600)
+    timer.current = setTimeout(() => void save(), 600)
   }
 
   // Where its links are: a file it names is looked for beside it first, as a link in it means, else as a message's
@@ -204,7 +202,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
       running = false
       clearTimeout(timer.current)
       const unsaved = mine.current !== undefined && disk.current !== undefined && mine.current !== disk.current
-      if (unsaved && autoSaveRef.current && conflictRef.current === undefined) void saveRef.current()
+      if (unsaved && autoSaveRef.current && conflictRef.current === undefined) void save()
       alive.current = false
       releaseUnsaved(key, mineNow)
     }
@@ -300,7 +298,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
         <Slot name="editor.side" props={slot} />
         {shown
           ? <TextEditor value={shown.text} revision={shown.rev} onChange={typed} markdown={isMarkdown} mode={mode} path={path} {...(line ? { line } : {})}
-              place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void saveRef.current()}
+              place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
               onProblem={(problem) => setNote({ text: problem, error: true })}>{children}</TextEditor>
           : <div className="file-editor__scroll" />}
       </div>

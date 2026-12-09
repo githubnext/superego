@@ -18,37 +18,38 @@ export const OVERLAY_SCRIPT = String.raw`(() => {
   host.setAttribute('aria-hidden', 'true')
   host.style.cssText = 'all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647; contain: strict;'
   const root = host.attachShadow({ mode: 'closed' })
-  root.innerHTML = '<style>'
-    + ':host { all: initial }'
-    + '.pointer { position: fixed; left: 0; top: 0; width: 22px; height: 22px; transform: translate(-100px, -100px); transition: transform 320ms cubic-bezier(.2,.8,.2,1), opacity 400ms; opacity: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }'
-    + '.pointer.on { opacity: 1 }'
-    + '.ring { position: fixed; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 2px solid ' + ACCENT + '; opacity: .9; animation: ring 520ms ease-out forwards; }'
-    + '@keyframes ring { from { transform: scale(.4); opacity: .95 } to { transform: scale(1.6); opacity: 0 } }'
-    + '.outline { position: fixed; border-radius: 6px; box-shadow: 0 0 0 2px ' + ACCENT + ', 0 0 0 5px rgba(47,124,246,.22); transition: opacity 300ms; opacity: 0 }'
-    + '.outline.on { opacity: 1 }'
-    + '@media (prefers-reduced-motion: reduce) { .pointer { transition: opacity 200ms } .ring { animation-duration: 1ms } }'
-    + '</style>'
-    + '<div class="outline"></div>'
-    + '<svg class="pointer" viewBox="0 0 22 22"><path d="M3 2 L3 17 L7.2 13.2 L10 19.5 L12.6 18.4 L9.9 12.2 L15.5 12.2 Z" fill="' + ACCENT + '" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg>'
-  const pointer = root.querySelector('.pointer')
-  const outline = root.querySelector('.outline')
+  // Built with DOM APIs and CSSOM, no markup or style element, so a page's strict CSP or Trusted Types can't block it (as picker.ts).
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  const glide = () => reduced() ? 'opacity 200ms' : 'transform 320ms cubic-bezier(.2,.8,.2,1), opacity 400ms'
+  const outline = document.createElement('div')
+  outline.style.cssText = 'position: fixed; border-radius: 6px; box-shadow: 0 0 0 2px ' + ACCENT + ', 0 0 0 5px rgba(47,124,246,.22); transition: opacity 300ms; opacity: 0'
+  const SVG = 'http://www.w3.org/2000/svg'
+  const pointer = document.createElementNS(SVG, 'svg')
+  pointer.setAttribute('viewBox', '0 0 22 22')
+  pointer.style.cssText = 'position: fixed; left: 0; top: 0; width: 22px; height: 22px; transform: translate(-100px, -100px); opacity: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35))'
+  pointer.style.transition = glide()
+  const arrow = document.createElementNS(SVG, 'path')
+  for (const [name, value] of [['d', 'M3 2 L3 17 L7.2 13.2 L10 19.5 L12.6 18.4 L9.9 12.2 L15.5 12.2 Z'], ['fill', ACCENT], ['stroke', 'white'], ['stroke-width', '1.5'], ['stroke-linejoin', 'round']]) arrow.setAttribute(name, value)
+  pointer.append(arrow)
+  root.append(outline, pointer)
+  let pointing = false
   let fade
   const attach = () => { if (!host.isConnected) (document.body || document.documentElement).append(host) }
   let idle
   const later = () => {
     clearTimeout(fade)
-    fade = setTimeout(() => outline.classList.remove('on'), 2000)
+    fade = setTimeout(() => { outline.style.opacity = '0' }, 2000)
     clearTimeout(idle)
-    idle = setTimeout(() => pointer.classList.remove('on'), 300000)
+    idle = setTimeout(() => { pointing = false; pointer.style.opacity = '0' }, 300000)
   }
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   globalThis.__superegoAgent = {
     /** Glide to (x, y): resolves once it's there. */
     point(x, y) {
       attach()
-      const first = !pointer.classList.contains('on')
-      if (first) { pointer.style.transition = 'none'; pointer.style.transform = 'translate(' + (x + 40) + 'px,' + (y + 40) + 'px)'; pointer.getBoundingClientRect(); pointer.style.transition = '' }
-      pointer.classList.add('on')
+      if (!pointing) { pointer.style.transition = 'none'; pointer.style.transform = 'translate(' + (x + 40) + 'px,' + (y + 40) + 'px)'; pointer.getBoundingClientRect() }
+      pointer.style.transition = glide()
+      pointing = true
+      pointer.style.opacity = '1'
       pointer.style.transform = 'translate(' + (x - 3) + 'px,' + (y - 2) + 'px)'
       later()
       return new Promise((resolve) => setTimeout(resolve, reduced() ? 0 : 340))
@@ -56,22 +57,23 @@ export const OVERLAY_SCRIPT = String.raw`(() => {
     ring(x, y) {
       attach()
       const ring = document.createElement('div')
-      ring.className = 'ring'
+      ring.style.cssText = 'position: fixed; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 2px solid ' + ACCENT + '; opacity: .9'
       ring.style.left = x + 'px'
       ring.style.top = y + 'px'
       root.append(ring)
+      ring.animate([{ transform: 'scale(.4)', opacity: .95 }, { transform: 'scale(1.6)', opacity: 0 }], { duration: reduced() ? 1 : 520, easing: 'ease-out', fill: 'forwards' })
       setTimeout(() => ring.remove(), 600)
       later()
     },
     outline(box) {
       attach()
-      if (!box) { outline.classList.remove('on'); return }
+      if (!box) { outline.style.opacity = '0'; return }
       const pad = 3
       outline.style.left = (box.x - pad) + 'px'
       outline.style.top = (box.y - pad) + 'px'
       outline.style.width = (box.width + pad * 2) + 'px'
       outline.style.height = (box.height + pad * 2) + 'px'
-      outline.classList.add('on')
+      outline.style.opacity = '1'
       later()
     },
     /** Out of sight (for a screenshot), or back. */

@@ -18,24 +18,26 @@ export type UnsavedChoice = 'save' | 'discard' | 'cancel'
 /** `ask`: the question, about `files` (of these windows). */
 export function createUnsavedGuard<W extends UnsavedHolder>(ask: (files: string[], of: W[]) => Promise<UnsavedChoice>) {
   let asking: Promise<boolean> | undefined
+  /** Those of `of` holding edits not yet saved that they haven't been said may go. */
+  const holding = (of: W[]) => of.filter((w) => w.unsaved.length > 0 && !w.leaving)
   return {
     /** Whether any of `of` holds edits not yet saved that it hasn't been said may go. */
-    holds: (of: W[]) => of.some((w) => w.unsaved.length > 0 && !w.leaving),
+    holds: (of: W[]) => holding(of).length > 0,
     /**
      * Whether `of` may go: what they hold not yet saved asked about first (Save, Don't save, Cancel), and saved if the
      * user says. Asked again meanwhile, the question already asked answers.
      */
     leave(of: W[]): Promise<boolean> {
-      const holding = of.filter((w) => w.unsaved.length > 0 && !w.leaving)
-      if (!holding.length) return Promise.resolve(true)
+      const held = holding(of)
+      if (!held.length) return Promise.resolve(true)
       asking ??= (async () => {
-        const choice = await ask(holding.flatMap((w) => w.unsaved), holding)
+        const choice = await ask(held.flatMap((w) => w.unsaved), held)
         if (choice === 'cancel') return false
         if (choice === 'save') {
-          const saved = await Promise.all(holding.map((w) => w.saveUnsaved()))
+          const saved = await Promise.all(held.map((w) => w.saveUnsaved()))
           if (!saved.every(Boolean)) return false
         }
-        for (const w of holding) w.leaving = true
+        for (const w of held) w.leaving = true
         return true
       })().finally(() => { asking = undefined })
       return asking

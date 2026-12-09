@@ -4,14 +4,8 @@ import { APP } from '../shared/app-settings.ts'
 type SavePicker = (options: { suggestedName: string }) =>
   Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }>
 
-/** `bytes` as base64, as the bridge carries them. */
-async function base64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer()) as Uint8Array & { toBase64?(): string }
-  if (bytes.toBase64) return bytes.toBase64()
-  let text = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(text)
-}
+/** `blob` as base64, as the bridge carries it (the desktop's Chromium has `toBase64`). */
+const base64 = async (blob: Blob) => (new Uint8Array(await blob.arrayBuffer()) as Uint8Array & { toBase64(): string }).toBase64()
 
 /**
  * `read`'s file saved where the user picks, `name` suggested: false if they cancel. On the desktop, read (from whichever

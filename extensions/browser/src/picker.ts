@@ -131,51 +131,20 @@ export function pick(win: Window, options: PickOptions): Promise<Picked | null> 
   // The layer: over the whole page, taking the pointer, so nothing under it hears it; drawn in a closed shadow root.
   // Built via DOM APIs and CSSOM (no `style` attribute, `<style>` element, or `innerHTML`) so strict CSP (`default-src 'self'`) and Trusted Types don't block it.
   const host = doc.createElement('superego-picker')
-  const hostStyles: [string, string][] = [
-    ['all', 'initial'],
-    ['display', 'block'],
-    ['position', 'fixed'],
-    ['inset', '0'],
-    ['z-index', '2147483647'],
-    ['cursor', 'crosshair'],
-    ['pointer-events', 'auto'],
-  ]
-  for (const [prop, value] of hostStyles) host.style.setProperty(prop, value, 'important')
+  host.style.cssText = 'all: initial !important; display: block !important; position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; cursor: crosshair !important; pointer-events: auto !important'
   const root = host.attachShadow({ mode: 'closed' })
   const accent = /^[#\w(),.%\s/-]+$/.test(options.accent) ? options.accent : '#6e56cf'
-  const box = doc.createElement('div')
-  box.className = 'box'
-  Object.assign(box.style, {
-    position: 'fixed',
-    display: 'none',
-    boxSizing: 'border-box',
-    border: `2px solid ${accent}`,
-    borderRadius: '2px',
-    background: `color-mix(in srgb, ${accent} 14%, transparent)`,
-    pointerEvents: 'none',
-  })
-  const label = doc.createElement('div')
-  label.className = 'label'
-  Object.assign(label.style, {
-    position: 'fixed',
-    display: 'none',
-    maxWidth: 'calc(100vw - 8px)',
-    boxSizing: 'border-box',
-    padding: '2px 6px',
-    borderRadius: '4px',
-    background: '#1d1d21',
-    color: '#f4f4f5',
-    font: '11px/16px ui-monospace, SFMono-Regular, Menlo, monospace',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    pointerEvents: 'none',
-  })
-  const name = doc.createElement('span')
-  name.className = 'name'
-  const size = doc.createElement('span')
-  size.className = 'size'
-  Object.assign(size.style, { color: '#a1a1aa', marginLeft: '6px' })
+  const part = (tag: 'div' | 'span', className: string, css: string) => {
+    const el = doc.createElement(tag)
+    el.className = className
+    el.style.cssText = css
+    return el
+  }
+  const box = part('div', 'box', `position: fixed; display: none; box-sizing: border-box; border: 2px solid ${accent}; border-radius: 2px; background: color-mix(in srgb, ${accent} 14%, transparent); pointer-events: none`)
+  const label = part('div', 'label', 'position: fixed; display: none; max-width: calc(100vw - 8px); box-sizing: border-box; padding: 2px 6px; border-radius: 4px; background: #1d1d21; color: #f4f4f5; '
+    + 'font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none')
+  const name = part('span', 'name', '')
+  const size = part('span', 'size', 'color: #a1a1aa; margin-left: 6px')
   label.append(name, size)
   root.append(box, label)
   doc.documentElement.append(host)

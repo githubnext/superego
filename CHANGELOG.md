@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the agent's pointer and outline in a Browser pane drawing unstyled on pages with a strict Content-Security-Policy.
 - Restarting the app no longer shows a "This computer is not connected" error.
 - Agents' commands no longer hang a thread for hours: a command given no timeout is stopped after 15 minutes (with everything it started), one that looks like a server or watcher is pointed to process_start, ssh and git fail instead of waiting on a prompt, and Browser's navigate and wait give up after a minute.
 - Hold ⌘ (Ctrl on Linux and Windows) for half a second to see each control's shortcut at its corner; Show shortcuts on controls (⌘K) keeps them up without holding.
