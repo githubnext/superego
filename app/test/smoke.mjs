@@ -7,6 +7,7 @@
 // instead, and restarts it. Run by test/smoke.sh.
 import { app } from 'electron'
 import { openApp } from './harness.mjs'
+import { AREAS, resolveAreas } from './smoke/areas.mjs'
 import { notice, openNotice } from './smoke/common.mjs'
 
 // A camera and microphone of Chromium's own, so a page asking for them is asked about (permissions.mjs) on a machine
@@ -14,7 +15,9 @@ import { notice, openNotice } from './smoke/common.mjs'
 app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 
 const phase = process.env.SUPEREGO_SMOKE_PHASE ?? 'first'
-const first = ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote', 'outside']
+// The areas smoke.sh was asked for, with what they need (smoke/areas.mjs): all of them, unless named.
+const asked = process.env.SUPEREGO_SMOKE_AREAS?.split(' ').filter(Boolean) ?? []
+const first = resolveAreas(asked).filter((name) => AREAS.find((area) => area.name === name).phase === 'first')
 const areas = Object.fromEntries(await Promise.all((phase === 'first' ? first : phase === 'reopen' ? ['reopen'] : []).map(async (name) =>
   [name, (await import(`./smoke/${name}.mjs`)).default])))
 

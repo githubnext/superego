@@ -9,6 +9,7 @@
     "typecheck": "node scripts/check.ts --inputs typecheck tsc -b",
     "test": "node scripts/check.ts --inputs tests vitest run",
     "test:related": "node scripts/check.ts --inputs tests vitest related --run",
+    "check:diff": "node scripts/check-diff.ts",
     "test:perf": "node scripts/check.ts --inputs tests vitest run --config vitest.perf.config.ts",
     "profile:daemon": "node scripts/profile-daemon.ts",
     "dev": "pnpm --filter superego dev",

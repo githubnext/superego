@@ -3,8 +3,13 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { defineConfig } from 'vitest/config'
-import { profileImport } from './packages/daemon/src/module-graph.ts'
-import { builtins, keyShape } from './packages/daemon/src/providers.ts'
+
+// The daemon's modules this needs, loaded by URL rather than imported: what the config imports from the repository is
+// its dependencies to Vitest, and a change to any of them runs every test file (`vitest related`, `pnpm check:diff`).
+// These four (and what they import) are tested by their own tests like any other module.
+const daemon = (name: string) => import(new URL(`./packages/daemon/src/${name}.ts`, import.meta.url).href)
+const { profileImport } = await daemon('module-graph') as typeof import('./packages/daemon/src/module-graph.ts')
+const { builtins, keyShape } = await daemon('providers') as typeof import('./packages/daemon/src/providers.ts')
 
 // Run through `pnpm test` or `pnpm test:related` (scripts/check.ts), which wait for a check slot this machine shares
 // across worktrees, rather than `pnpm vitest` straight.

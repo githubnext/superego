@@ -162,4 +162,6 @@ export default async function threads(t, s) {
   await t.until(`!document.querySelector('.ask') && !document.querySelector('.answering') && document.querySelector('.agent-ui-asked')?.textContent.includes('blue') && document.querySelector('.transcript').textContent.includes('Blue it is.')`, 'answered, agent carried on')
   await t.until(`(() => { const text = document.querySelector('.transcript').textContent; return text.includes('make it bold') && text.indexOf('make it bold') < text.indexOf('Blue it is.') })()`, 'the one sent now went in after the step, before the answer')
   await t.until(`!document.querySelector('.queued-row') && document.querySelector('.transcript').textContent.includes('then paint it') && document.querySelector('.transcript').textContent.includes('Noted for later.') && !document.querySelector('.transcript').textContent.includes('never mind this')`, 'queued follow-up went in, the one taken back not')
+  // Left on the scripted model, as found: what runs after answers with it (images replays the agent's next turns itself).
+  await t.call('settings.set', { key: 'agent.model', value: 'faux/faux-1' })
 }

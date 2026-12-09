@@ -14,6 +14,8 @@ export default async function images(t, s) {
   draw('tall', 400, 3000, 160); draw('panorama', 3000, 400, 90)
   draw('a', 640, 480, 200); draw('b', 640, 480, 120); draw('gone', 480, 640, 10)
   for (const n of [1, 2, 3, 4, 5, 6]) draw(String(n), 900 - n * 40, 600, n * 37)
+  // The recorded agent's turns after the asking one's (smoke.sh), which threads.mjs replayed.
+  await t.call('settings.set', { key: 'agent.model', value: 'replay/replay' })
   s.showing = (await t.call('thread.start', { cwd: shots })).id
   await t.call('thread.send', { thread: s.showing, text: 'show me the screens' })
   await t.until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${s.showing}')?.status.state === 'done')`, 'images shown by the agent')

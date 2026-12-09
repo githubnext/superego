@@ -1,6 +1,7 @@
 #!/bin/bash
 # Two app processes against one daemon, which must outlive the first; then a third against a daemon of another protocol
-# generation, which it restarts. Cleans up the daemon afterwards.
+# generation, which it restarts. Cleans up the daemon afterwards. `test/smoke.sh [area…]` runs only those areas and what
+# they need (smoke/areas.mjs), the lot without: `pnpm check:diff` picks them by what a change touched.
 set -e
 cd "$(dirname "$0")/.."
 # A heavy check: it waits for a slot (../scripts/check.ts), is stopped after 8 minutes (SUPEREGO_SMOKE_TIMEOUT, in
@@ -12,15 +13,17 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   command -v xvfb-run >/dev/null || { echo "smoke: no display, and no xvfb-run to make one" >&2; exit 1; }
   exec env SUPEREGO_XVFB=1 xvfb-run -a bash "$0" "$@"
 fi
+AREAS=$(node test/smoke/areas.mjs "$@") || exit 2
+has() { [[ " $AREAS " == *" $1 "* ]]; }
+[ $# = 0 ] || echo "smoke: areas $AREAS"
 node scripts/build.ts
 # Beside the app's runs, needing nothing of them nor they of it, each with a data folder of its own: `superego extension
 # new` and `test` with only what the build carries, out of the repo's reach; and the providers' OAuth flows, which pi
 # loads by a path the bundle can't follow, loading in the build. Their results are checked once the app's runs pass.
 BESIDE=$(mktemp -d)
-bash test/author-test.sh > "$BESIDE/author-test" 2>&1 &
-AUTHOR_TEST=$!
-bash test/oauth.sh > "$BESIDE/oauth" 2>&1 &
-OAUTH=$!
+AUTHOR_TEST= OAUTH=
+if has author; then bash test/author-test.sh > "$BESIDE/author-test" 2>&1 & AUTHOR_TEST=$!; fi
+if has oauth; then bash test/oauth.sh > "$BESIDE/oauth" 2>&1 & OAUTH=$!; fi
 # What runs beside, passed or failed: its output, and whether it passed.
 beside() { wait "$2" && cat "$BESIDE/$1" || { echo "$1 failed:"; cat "$BESIDE/$1"; return 1; }; }
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
@@ -113,8 +116,7 @@ TURNS
 . test/run-app.sh
 cleanup() {
   # What runs beside, if the app's runs ended first (it stops what it started as it ends).
-  kill "$AUTHOR_TEST" "$OAUTH" 2>/dev/null || true
-  wait "$AUTHOR_TEST" "$OAUTH" 2>/dev/null || true
+  [ -z "$AUTHOR_TEST$OAUTH" ] || { kill $AUTHOR_TEST $OAUTH 2>/dev/null || true; wait $AUTHOR_TEST $OAUTH 2>/dev/null || true; }
   rm -rf "$BESIDE"
   stop_started
   rm -rf "$SUPEREGO_HOME"
@@ -126,19 +128,25 @@ cleanup() {
 }
 trap cleanup EXIT
 ELECTRON=node_modules/.bin/electron
-run_app env SUPEREGO_SMOKE_PHASE=first $ELECTRON test/smoke.mjs
-kill -0 "$(cat "$SUPEREGO_HOME/daemon.pid" 2>/dev/null)" 2>/dev/null || { echo "daemon did not outlive the app"; exit 1; }
-run_app env SUPEREGO_SMOKE_PHASE=reopen $ELECTRON test/smoke.mjs
+export SUPEREGO_SMOKE_AREAS="$AREAS"
+# The app's runs: every area of theirs needs the first thread (smoke/areas.mjs), so none without it.
+if has threads; then
+  run_app env SUPEREGO_SMOKE_PHASE=first $ELECTRON test/smoke.mjs
+  kill -0 "$(cat "$SUPEREGO_HOME/daemon.pid" 2>/dev/null)" 2>/dev/null || { echo "daemon did not outlive the app"; exit 1; }
+fi
+if has reopen; then run_app env SUPEREGO_SMOKE_PHASE=reopen $ELECTRON test/smoke.mjs; fi
 # A daemon of another protocol generation in its place: it refuses the app, which offers to restart it all the same.
-pid=$(cat "$SUPEREGO_HOME/daemon.pid")
-kill "$pid"
-i=0
-while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-export SUPEREGO_SOCKET="$SUPEREGO_HOME/generation.sock"
-rm -f "$SUPEREGO_HOME/daemon.pid"
-node test/old-generation.mjs "$SUPEREGO_SOCKET" "$SUPEREGO_HOME/daemon.pid" &
-i=0
-while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-run_app env SUPEREGO_SMOKE_PHASE=generation $ELECTRON test/smoke.mjs
-beside author-test $AUTHOR_TEST
-beside oauth $OAUTH
+if has generation; then
+  pid=$(cat "$SUPEREGO_HOME/daemon.pid")
+  kill "$pid"
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+  export SUPEREGO_SOCKET="$SUPEREGO_HOME/generation.sock"
+  rm -f "$SUPEREGO_HOME/daemon.pid"
+  node test/old-generation.mjs "$SUPEREGO_SOCKET" "$SUPEREGO_HOME/daemon.pid" &
+  i=0
+  while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  run_app env SUPEREGO_SMOKE_PHASE=generation $ELECTRON test/smoke.mjs
+fi
+[ -z "$AUTHOR_TEST" ] || beside author-test $AUTHOR_TEST
+[ -z "$OAUTH" ] || beside oauth $OAUTH

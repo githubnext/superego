@@ -16,8 +16,10 @@
 //
 // `--inputs <kind>` (tests, smoke: see INPUTS) remembers a pass: by a hash of what that kind of check reads (the files
 // as they are now, committed or not, the installed packages, Node, the command and its arguments). Run again on the
-// same inputs, in any worktree, it says it passed already and exits 0 without waiting for a slot. `--force` (anywhere
-// in the arguments) or SUPEREGO_CHECK_FORCE=1 runs it all the same.
+// same inputs, in any worktree, it says it passed already and exits 0 without waiting for a slot. So it does after a
+// clean rebase: on the same changes (the diff from where the branch leaves main, and its new files) onto a newer main, as
+// AGENTS.md has it, that needs no checks again (main's own are the lead's). `--force` (anywhere in the arguments) or
+// SUPEREGO_CHECK_FORCE=1 runs it all the same.
 import { spawnSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
@@ -71,10 +73,16 @@ if (!nested && process.env.SUPEREGO_THREAD && process.env.SUPEREGO_ALLOW_MAIN_CH
 }
 
 const key = inputs ? inputsKey(inputs) : undefined
+const changes = inputs ? changesKey(inputs) : undefined
 if (key && !force) {
   const passed = readPass(key)
   if (passed) {
     console.error(`${label}: passed already at ${passed.commit} (${ago(passed.at)}, same ${inputs} inputs); --force to run it again`)
+    process.exit(0)
+  }
+  const rebased = changes && readPass(changes)
+  if (rebased) {
+    console.error(`${label}: passed already at ${rebased.commit} (${ago(rebased.at)}, the same changes, rebased onto main since); --force to run it again`)
     process.exit(0)
   }
 }
@@ -235,6 +243,31 @@ function inputsKey(kind: string): string {
   return hash.digest('hex')
 }
 
+/**
+ * The key of a check of `kind` by its changes alone: a hash of the diff of its inputs from where this branch leaves main
+ * (context lines and all, so a change of main's next to the branch's is a change), the content of its new files, and
+ * what's installed, Node, where it runs and the command. None for a checkout with no changes of its own, or no main.
+ */
+function changesKey(kind: string): string | undefined {
+  const specs = INPUTS[kind]!
+  const base = spawnSync('git', ['merge-base', 'main', 'HEAD'], { cwd: checkout, encoding: 'utf8' })
+  if (base.status !== 0) return undefined
+  const diff = git('diff', '--binary', '--full-index', '--no-renames', base.stdout.trim(), '--', ...specs)
+  const added = git('ls-files', '--others', '--exclude-standard', '-z', '--', ...specs).split('\0').filter(Boolean).sort()
+  if (!diff && !added.length) return undefined
+  const hash = createHash('sha256')
+  const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
+  hash.update(JSON.stringify(['changes', kind, label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
+    existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']))
+  hash.update(diff)
+  for (const path of added) {
+    const file = join(checkout, path)
+    hash.update(`\0${path}\0`)
+    if (existsSync(file) && statSync(file).isFile()) hash.update(readFileSync(file))
+  }
+  return hash.digest('hex')
+}
+
 type Pass = { command: string; commit: string; at: number; cwd: string }
 
 function readPass(key: string): Pass | undefined {
@@ -256,7 +289,10 @@ function remember(key: string) {
   const head = git('rev-parse', '--short', 'HEAD').trim()
   const dirty = git('--no-optional-locks', 'status', '--porcelain', '--', ...INPUTS[inputs!]!).trim() !== ''
   mkdirSync(passes, { recursive: true })
-  writeFileSync(join(passes, key), JSON.stringify({ command: label, commit: dirty ? `${head} with uncommitted changes` : head, at: Date.now(), cwd: process.cwd() } satisfies Pass))
+  const pass = JSON.stringify({ command: label, commit: dirty ? `${head} with uncommitted changes` : head, at: Date.now(), cwd: process.cwd() } satisfies Pass)
+  writeFileSync(join(passes, key), pass)
+  // By its changes too, for the same changes rebased.
+  if (changes) writeFileSync(join(passes, changes), pass)
   // Passes older than two weeks are of trees long gone.
   for (const name of readdirSync(passes)) {
     // Gone already: another run pruned it.
