@@ -16,7 +16,7 @@ export type Value = Json
 export type ChoiceOption = { value?: string; label: string; description?: string; preview?: Block }
 export type SelectOption = { value?: string; label: string }
 /** The units a `length` can be in. */
-export const LENGTH_UNITS = ['px', 'rem', 'em', '%', 'vh', 'vw', 'pt', 'ms', 's', 'deg'] as const
+const LENGTH_UNITS = ['px', 'rem', 'em', '%', 'vh', 'vw', 'pt', 'ms', 's', 'deg'] as const
 export type LengthUnit = (typeof LENGTH_UNITS)[number]
 /** A stop on a length's slider: a number, or a number with what the code calls it (a token: `space-4`). */
 export type LengthStop = number | { value: number; label: string }
@@ -266,8 +266,6 @@ export function blockErrors(blocks: unknown, use: BlocksUse): string[] {
     seen.add(key)
   }
   const inputs = new Set(inputsOf(all).map((input) => input.id))
-  const templates = new Map<string, string>()
-  everyBlock(all, (block) => { if (block.type === 'preview' && block.id && block.html !== undefined) templates.set(block.id, block.html) })
   errors.push(...tunablesErrors(all))
   everyBlock(all, (block, path) => {
     if ('id' in block && block.id) unique(block.id, `${path}.id`)
@@ -275,11 +273,11 @@ export function blockErrors(blocks: unknown, use: BlocksUse): string[] {
     if (block.type === 'length') errors.push(...lengthErrors(block, path))
     if (block.type === 'color') errors.push(...colorErrors(block, path))
     if (block.type === 'preview') {
+      const template = previewTemplate(block, all)
       if ((block.html === undefined) === (block.of === undefined)) errors.push(`${path}: a preview has html (its template) or of (another preview's id), one of them`)
-      else if (block.of !== undefined && !templates.has(block.of)) errors.push(`${path}.of: no preview with html has the id "${block.of}"`)
+      else if (template === undefined) errors.push(`${path}.of: no preview with html has the id "${block.of}"`)
       if (block.values) { const e = paramsError(block.values, `${path}.values`); if (e) errors.push(e) }
-      const template = block.html ?? templates.get(block.of ?? '')
-      for (const name of template === undefined ? [] : templateNames(template)) {
+      for (const name of templateNames(template ?? '')) {
         if (!inputs.has(name) && !(block.values && name in block.values)) errors.push(`${path}: {{${name}}} is no input's id${block.values ? ' or in its values' : ''}`)
       }
     }
@@ -316,10 +314,10 @@ export function blockErrors(blocks: unknown, use: BlocksUse): string[] {
 function lengthErrors(block: Extract<Block, { type: 'length' }>, path: string): string[] {
   const errors: string[] = []
   if (block.max === undefined && !block.stops) return [`${path}: a length needs max, or stops`]
-  const { min, max } = lengthRange(block)
+  const { unit, min, max } = lengthOf(block)
   if (min >= max) errors.push(`${path}.max: must be more than min`)
-  if (typeof block.default === 'string' && parseLength(block.default, block.unit ?? 'px') === undefined) {
-    errors.push(`${path}.default: "${block.default}" isn't a number in ${block.unit ?? 'px'} (write it as ${min}${block.unit ?? 'px'}, or a number)`)
+  if (typeof block.default === 'string' && parseLength(block.default, unit) === undefined) {
+    errors.push(`${path}.default: "${block.default}" isn't a number in ${unit} (write it as ${min}${unit}, or a number)`)
   }
   return errors
 }
@@ -408,7 +406,7 @@ export function initialValues(blocks: Block[]): Record<string, Value> {
       case 'text': case 'textarea': values[input.id] = input.default ?? ''; break
       case 'number': values[input.id] = input.default ?? null; break
       case 'slider': values[input.id] = input.default ?? input.min; break
-      case 'length': values[input.id] = lengthValue(input, typeof input.default === 'string' ? parseLength(input.default, input.unit ?? 'px') ?? 0 : input.default ?? firstStop(input) ?? lengthRange(input).min); break
+      case 'length': { const { unit, stops, min } = lengthOf(input); values[input.id] = lengthValue(input, parseLength(input.default, unit) ?? stops[0] ?? min); break }
       case 'color': values[input.id] = input.default ?? (input.swatches?.[0] !== undefined ? swatchValue(input.swatches[0]) : '#808080'); break
     }
   }
@@ -440,24 +438,20 @@ export function needsSubmit(blocks: Block[]): boolean {
 
 // ── Lengths, colours and previews ───────────────────────────────────────────────────────────────────────────────────
 
-const HEX = /^#[0-9a-fA-F]{6}$/
+/** A colour the free picker takes: `#rrggbb`. */
+export const HEX = /^#[0-9a-fA-F]{6}$/
 /** How finely a unit moves when a length gives no step. */
 const UNIT_STEP: Record<LengthUnit, number> = { px: 1, rem: 0.125, em: 0.125, '%': 1, vh: 1, vw: 1, pt: 1, ms: 10, s: 0.05, deg: 1 }
 
-export const stopValue = (stop: LengthStop) => typeof stop === 'number' ? stop : stop.value
-const firstStop = (input: Extract<Block, { type: 'length' }>) => input.stops ? stopValue(input.stops[0]!) : undefined
 export const swatchValue = (swatch: Swatch) => typeof swatch === 'string' ? swatch : swatch.value
 /** Whether a colour may be picked freely: said so, or with no swatches to pick from. */
 export const colorIsFree = (input: Extract<Block, { type: 'color' }>) => input.free ?? !input.swatches
 
-/** A length's range and step: given, or its stops' (min 0, max its largest stop). */
-export function lengthRange(input: Extract<Block, { type: 'length' }>): { min: number; max: number; step: number } {
-  const stops = (input.stops ?? []).map(stopValue)
-  return {
-    min: input.min ?? Math.min(0, ...stops),
-    max: input.max ?? Math.max(0, ...stops),
-    step: input.step ?? UNIT_STEP[input.unit ?? 'px'],
-  }
+/** A length as drawn: its unit, its stops' values, its range and step (given, or its stops': min 0, max the largest). */
+export function lengthOf(input: Extract<Block, { type: 'length' }>): { unit: LengthUnit; stops: number[]; min: number; max: number; step: number } {
+  const unit = input.unit ?? 'px'
+  const stops = (input.stops ?? []).map((stop) => typeof stop === 'number' ? stop : stop.value)
+  return { unit, stops, min: input.min ?? Math.min(0, ...stops), max: input.max ?? Math.max(0, ...stops), step: input.step ?? UNIT_STEP[unit] }
 }
 
 /** The number in a length's value (`"20px"` → 20), if it's in `unit`. */
@@ -471,8 +465,9 @@ export function parseLength(value: Value | undefined, unit: LengthUnit): number 
 
 /** A number as a length's value, CSS-ready: `20px`, rounded to its step's decimals so steps don't drift (0.30000004). */
 export function lengthValue(input: Extract<Block, { type: 'length' }>, n: number): string {
-  const decimals = Math.min(6, (String(lengthRange(input).step).split('.')[1] ?? '').length)
-  return `${Number(n.toFixed(decimals))}${input.unit ?? 'px'}`
+  const { unit, step } = lengthOf(input)
+  const decimals = Math.min(6, (String(step).split('.')[1] ?? '').length)
+  return `${Number(n.toFixed(decimals))}${unit}`
 }
 
 /** What a value is called in the code: the label of a length's stop it sits on, a colour's swatch's. */
@@ -480,28 +475,28 @@ export function tokenOf(input: InputBlock, value: Value | undefined): string | u
   if (input.type === 'length') {
     const n = parseLength(value, input.unit ?? 'px')
     const stop = input.stops?.find((s) => typeof s !== 'number' && s.value === n)
-    return stop && typeof stop !== 'number' ? stop.label : undefined
+    return typeof stop === 'object' ? stop.label : undefined
   }
   if (input.type === 'color') {
     const swatch = input.swatches?.find((s) => swatchValue(s) === value)
-    return swatch && typeof swatch !== 'string' ? swatch.label : undefined
+    return typeof swatch === 'object' ? swatch.label : undefined
   }
   return undefined
 }
 
 /** A colour's value as CSS: a custom property's name as `var(--x)`. */
-export const cssColor = (value: string) => value.startsWith('--') ? `var(${value})` : value
+const cssColor = (value: string) => value.startsWith('--') ? `var(${value})` : value
 
 /** How a swatch is drawn: its own `color` where it gives one (the window may not know its property). */
-export const swatchColor = (swatch: Swatch) => typeof swatch === 'string' ? cssColor(swatch) : cssColor(swatch.color ?? swatch.value)
+export const swatchColor = (swatch: Swatch) => cssColor(typeof swatch === 'string' ? swatch : swatch.color ?? swatch.value)
 
 /** The `{{id}}`s a template names. */
-export function templateNames(template: string): string[] {
+function templateNames(template: string): string[] {
   return [...new Set([...template.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g)].map((m) => m[1]!))]
 }
 
 /** A value as a preview's template and custom properties hold it: CSS-ready, a colour's property as `var(--x)`. */
-export function previewText(value: Value | undefined): string {
+function previewText(value: Value | undefined): string {
   if (value === null || value === undefined) return ''
   if (Array.isArray(value)) return value.map(previewText).join(' ')
   if (typeof value === 'string') return cssColor(value)
@@ -509,7 +504,7 @@ export function previewText(value: Value | undefined): string {
 }
 
 /** An input's id as a custom property's name: `--` and what CSS takes of it. */
-export const previewVar = (id: string) => `--${id.replace(/[^A-Za-z0-9_-]/g, '-')}`
+const previewVar = (id: string) => `--${id.replace(/[^A-Za-z0-9_-]/g, '-')}`
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
@@ -524,13 +519,16 @@ export function fillPreview(template: string, values: Record<string, Value>): { 
   return { html, vars }
 }
 
-/** A preview's template: its own, or the one it borrows (`of`). */
-export function previewTemplate(block: Extract<Block, { type: 'preview' }>, blocks: Block[]): string {
-  if (block.html !== undefined) return block.html
-  let found = ''
-  everyBlock(blocks, (b) => { if (!found && b.type === 'preview' && b.id === block.of && b.html !== undefined) found = b.html })
+/** A preview's template: its own, or the one it borrows (`of`), if there is one. */
+export function previewTemplate(block: Extract<Block, { type: 'preview' }>, blocks: Block[]): string | undefined {
+  if (block.html !== undefined || block.of === undefined) return block.html
+  let found: string | undefined
+  everyBlock(blocks, (b) => { if (b.type === 'preview' && b.id === block.of) found ??= b.html })
   return found
 }
+
+/** Whether two values are the same, a missing one as null. */
+export const sameValue = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** Whether blocks tune something: lengths, colours, a preview or options side by side. Their answer says what changed. */
 export function tunes(blocks: Block[]): boolean {
@@ -548,7 +546,7 @@ export function answerOf(blocks: Block[], reply: Reply): { values: Record<string
   if (!tunes(blocks)) return answer
   const start = initialValues(blocks)
   const inputs = inputsOf(blocks)
-  const changed = inputs.filter((input) => input.id in reply.values && JSON.stringify(reply.values[input.id]) !== JSON.stringify(start[input.id])).map((input) => input.id)
+  const changed = inputs.filter((input) => input.id in reply.values && !sameValue(reply.values[input.id], start[input.id])).map((input) => input.id)
   const tokens: Record<string, string> = {}
   for (const input of inputs) { const token = tokenOf(input, reply.values[input.id]); if (token) tokens[input.id] = token }
   return { ...answer, changed, ...(Object.keys(tokens).length ? { tokens } : {}) }

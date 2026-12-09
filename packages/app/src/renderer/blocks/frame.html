@@ -58,7 +58,6 @@
   addEventListener('load', resize)
 })()<\/script>`
   let page
-  let preview = false
   addEventListener('message', (event) => {
     const data = event.data
     if (!data || !data.superego) return
@@ -66,16 +65,15 @@
     if (page && event.source === page.contentWindow) return void post({ kind: data.kind, value: data.value, text: data.text, height: data.height })
     if (event.source !== parent) return
     if (data.kind === 'theme') page?.contentWindow?.postMessage({ superego: true, kind: 'theme', css: theme(data.css) }, '*')
-    if (data.kind === 'update' && preview) page?.contentWindow?.postMessage({ superego: true, kind: 'update', html: String(data.html), vars: data.vars }, '*')
+    if (data.kind === 'update') page?.contentWindow?.postMessage({ superego: true, kind: 'update', html: String(data.html), vars: data.vars }, '*')
     if (data.kind === 'render' && !page) {
       // The theme first, so the agent's own styles win and its scripts can read the variables.
       const html = String(data.html).replace(/^\s*<!doctype[^>]*>/i, '')
-      preview = data.preview === true
       page = document.createElement('iframe')
       page.setAttribute('sandbox', 'allow-scripts')
       page.title = document.title
-      const body = preview ? `<div id="superego-preview">${html}</div>` : html
-      page.srcdoc = `<!doctype html><style id="superego-theme">${theme(data.css)}</style>${helpers(data.replies !== false, preview ? data.vars : undefined)}${body}`
+      const body = data.preview === true ? `<div id="superego-preview">${html}</div>` : html
+      page.srcdoc = `<!doctype html><style id="superego-theme">${theme(data.css)}</style>${helpers(data.replies !== false, data.vars)}${body}`
       document.body.append(page)
     }
   })

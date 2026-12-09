@@ -5,8 +5,8 @@
 // in a sandboxed frame, with no way to the network (see frame.html).
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
-  blockErrors, colorIsFree, fillPreview, initialValues, inputsOf, keptValues, lengthRange, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
-  previewTemplate, showHtmlValue, showValue, stopValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
+  blockErrors, colorIsFree, fillPreview, HEX, initialValues, inputsOf, keptValues, lengthOf, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
+  previewTemplate, sameValue, showHtmlValue, showValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
   type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type InputBlock, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
 } from '@superego/protocol'
 import {
@@ -40,11 +40,6 @@ export type BlocksProps = {
   answer?: Reply | undefined
   /** The submit button's label, where an agent's inputs need one. */
   submitLabel?: string | undefined
-  /**
-   * With an `answer`: what was tuned, compactly (the previews at the answer, and each value, struck through where it
-   * changed), rather than the whole form again.
-   */
-  compact?: boolean | undefined
 }
 
 /** What the check allows of blocks drawn for `host`, with or without a thread. */
@@ -96,9 +91,7 @@ export function Blocks(props: BlocksProps) {
   return <BlockForm {...props} />
 }
 
-const same = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-
-function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submit', compact = false }: BlocksProps) {
+function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submit' }: BlocksProps) {
   // The inputs' values, kept by id when new blocks come (a view redrawn, as its source changes).
   const [state, setState] = useState(() => ({ blocks, values: { ...initialValues(blocks), ...answer?.values } }))
   let values = state.values
@@ -114,6 +107,7 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
   const agent = host.by === 'agent'
   const locked = Boolean(answer) || (agent && !host.reply)
   const submits = agent && needsSubmit(blocks)
+  const tuning = tunes(blocks)
   const send = (work: () => Promise<unknown>, button: string | undefined) => {
     setBusy(true)
     setError(undefined)
@@ -142,8 +136,9 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
   return (
     <FormContext.Provider value={form}>
       <div className={`blocks ${locked ? 'is-locked' : ''}`}>
-        {answer && compact ? <Tuned answer={answer} /> : <BlockList blocks={blocks} />}
-        {tunes(blocks) && !locked && <TuneBar />}
+        {/* An answered tuning, compactly, rather than the whole form again. */}
+        {answer && tuning ? <Tuned answer={answer} /> : <BlockList blocks={blocks} />}
+        {tuning && !locked && <TuneBar />}
         {submits && (answer ? answer.button === 'submit' : !locked) && (
           <div className="blocks-actions">
             <Button variant="primary" disabled={busy || locked} aria-pressed={answer ? true : undefined} onClick={() => form.act({ button: 'submit' })}>
@@ -563,7 +558,7 @@ function FrameProposal({ text, busy, onSend, onDiscard }: { text: string; busy: 
 /** Back to where an input started: shown once it's moved from there. */
 function ResetValue({ input }: { input: InputBlock }) {
   const form = useForm()
-  if (form.locked || same(form.values[input.id], form.initial[input.id])) return <span className="blocks-reset is-idle" aria-hidden />
+  if (form.locked || sameValue(form.values[input.id], form.initial[input.id])) return <span className="blocks-reset is-idle" aria-hidden />
   const was = showValue(input, form.initial[input.id])
   return (
     <button type="button" className="blocks-reset" title={`Back to ${was}`} aria-label={`${input.label ?? input.id}: back to ${was}`}
@@ -590,21 +585,18 @@ function Labelled({ label, id, children }: { label: string | undefined; id: stri
 function LengthInput({ block }: { block: Extract<Block, { type: 'length' }> }) {
   const form = useForm()
   const labelId = useId()
-  const unit = block.unit ?? 'px'
-  const { min, max, step } = lengthRange(block)
+  const { unit, stops, min, max, step } = lengthOf(block)
   const value = form.values[block.id]
   const n = parseLength(value, unit) ?? min
-  const stops = block.stops?.map(stopValue)
   const set = (next: number) => form.set(block.id, lengthValue(block, next))
   // What's typed, while it's being typed and still says the value: "1." on its way to "1.5" isn't cut back.
   const [draft, setDraft] = useState<string>()
-  const token = tokenOf(block, value)
-  const nearest = stops ? stops.reduce((best, stop, i) => Math.abs(stop - n) < Math.abs(stops[best]! - n) ? i : best, 0) : 0
+  const nearest = stops.reduce((best, stop, i) => Math.abs(stop - n) < Math.abs(stops[best]! - n) ? i : best, 0)
   const name = block.label ?? block.id
   return (
     <Labelled label={block.label} id={labelId}>
       <span className="blocks-length">
-        {stops
+        {stops.length
           ? <Slider label={name} min={0} max={stops.length - 1} step={1} value={nearest} disabled={form.locked}
               valueText={(i) => showValue(block, lengthValue(block, stops[i] ?? 0))} onChange={(i) => set(stops[i] ?? 0)} />
           : <Slider label={name} min={min} max={max} step={step} value={Math.min(max, Math.max(min, n))} disabled={form.locked}
@@ -619,7 +611,7 @@ function LengthInput({ block }: { block: Extract<Block, { type: 'length' }> }) {
             onBlur={() => setDraft(undefined)} />
           <span>{unit}</span>
         </span>
-        <span className="blocks-token">{token}</span>
+        <span className="blocks-token">{tokenOf(block, value)}</span>
         <ResetValue input={block} />
       </span>
     </Labelled>
@@ -650,7 +642,7 @@ function ColorInput({ block }: { block: Extract<Block, { type: 'color' }> }) {
         )}
         {free && (
           <label className={`blocks-swatch blocks-swatch--free ${custom ? 'is-picked' : ''}`} title="Any colour">
-            <input type="color" aria-label={`${name}: any colour`} value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#808080'} disabled={form.locked}
+            <input type="color" aria-label={`${name}: any colour`} value={HEX.test(value) ? value : '#808080'} disabled={form.locked}
               onChange={(e) => form.set(block.id, e.target.value)} />
           </label>
         )}
@@ -667,7 +659,7 @@ function ColorInput({ block }: { block: Extract<Block, { type: 'color' }> }) {
  */
 function PreviewFrame({ block }: { block: Extract<Block, { type: 'preview' }> }) {
   const form = useForm()
-  const template = previewTemplate(block, form.blocks)
+  const template = previewTemplate(block, form.blocks) ?? ''
   const values = { ...(form.holding ? form.initial : form.values), ...block.values }
   const key = JSON.stringify(values)
   // Filled again when what the values say changes, not whenever a new object holds them.
@@ -681,7 +673,7 @@ function PreviewFrame({ block }: { block: Extract<Block, { type: 'preview' }> })
  */
 function TuneBar() {
   const form = useForm()
-  const moved = inputsOf(form.blocks).some((input) => !same(form.values[input.id], form.initial[input.id]))
+  const moved = inputsOf(form.blocks).some((input) => !sameValue(form.values[input.id], form.initial[input.id]))
   if (!moved && !form.holding) return null
   const release = () => form.hold(false)
   return (
@@ -713,7 +705,7 @@ function Tuned({ answer }: { answer: Reply }) {
       {previews.length > 0 && <div className="blocks-tuned__looks">{previews.map((block, i) => <BlockView key={i} block={block} />)}</div>}
       <dl className="blocks-tuned__values">
         {inputs.map((input) => {
-          const changed = !same(answer.values[input.id], form.initial[input.id]) && form.initial[input.id] !== null
+          const changed = !sameValue(answer.values[input.id], form.initial[input.id]) && form.initial[input.id] !== null
           return (
             <div key={input.id}>
               <dt>{input.label ?? input.id}</dt>

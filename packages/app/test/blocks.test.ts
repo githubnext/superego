@@ -310,7 +310,7 @@ describe('tuning', () => {
     container = document.body.appendChild(document.createElement('div'))
     root = createRoot(container)
     const answer: Reply = { button: 'submit', values: { pad: '24px', radius: '12px', accent: '--superego-machine-1' } }
-    await act(async () => root!.render(h(Blocks, { machine, blocks: TUNE, host: { by: 'agent' }, answer, compact: true })))
+    await act(async () => root!.render(h(Blocks, { machine, blocks: TUNE, host: { by: 'agent' }, answer })))
     expect(container.querySelectorAll('input')).toHaveLength(0)
     expect(container.querySelector('iframe')).not.toBeNull()
     const values = [...container.querySelectorAll('.blocks-tuned__values > div')].map((row) => row.textContent)
