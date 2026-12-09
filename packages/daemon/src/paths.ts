@@ -57,6 +57,11 @@ export const daemonStarting = (dataDir: string) => names(pidPath(dataDir))
  */
 export const STARTING = 120_000
 
+/** The pid the pid file names, if any. */
+export function namedPid(dataDir: string): number | undefined {
+  try { return Number(readFileSync(pidPath(dataDir), 'utf8')) || undefined } catch { return undefined }
+}
+
 /** Whether the pid file `file` names a process still on its way: alive, and named in the last `STARTING`. */
 function names(file: string) {
   try {
@@ -110,7 +115,8 @@ function claimStart(dataDir: string): boolean {
  * Start `command`, a daemon for `dataDir`, in the background (logging beside its data), named in the pid file at once
  * (see `daemonStarting`), unless another client is starting one already (see `claimStart`). Returns whether a daemon is
  * still on its way: this one until it exits, or `daemonStarting` gives up on it; the other client's while it is. How long
- * it takes to listen is how long its modules take to load, seconds on a busy machine.
+ * it takes to listen is how long its modules take to load, seconds on a busy machine. One that finds another daemon
+ * starting on the folder already exits, naming that one instead (see serve.ts), which is then waited for.
  */
 export function spawnDaemon(dataDir: string, [program, ...args]: string[], env: NodeJS.ProcessEnv): () => boolean {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -123,5 +129,5 @@ export function spawnDaemon(dataDir: string, [program, ...args]: string[], env: 
   // Not started: the claim goes, so no client waits on it.
   if (!child.pid) rmSync(pidPath(dataDir), { force: true })
   else writeFileSync(pidPath(dataDir), String(child.pid))
-  return () => !exited && daemonStarting(dataDir)
+  return () => daemonStarting(dataDir) && !(exited && namedPid(dataDir) === child.pid)
 }

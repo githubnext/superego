@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { daemonStarting, pidPath, spawnDaemon, STARTING } from '../src/paths.ts'
+import { until } from './until.ts'
 
 let dir: string
 const started: number[] = []
@@ -50,4 +51,16 @@ it('starts one over a pid file naming a process that is gone, or one named too l
   started.push(Number(await readFile(pidPath(dir), 'utf8')))
   await new Promise((resolve) => setTimeout(resolve, 1500))
   expect(await startedPids()).toHaveLength(2)
+})
+
+it('waits on the daemon that owns the folder when the one it started finds it owned and leaves', async () => {
+  // The owner: this test's process, which a daemon that lost to it names in the pid file as it leaves (see serve.ts).
+  const leaves = [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(pidPath(dir))}, '${process.pid}')`]
+  const coming = spawnDaemon(dir, leaves, process.env)
+  await until(() => readFile(pidPath(dir), 'utf8').then((pid) => pid === String(process.pid)), 10_000)
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(coming()).toBe(true)
+  // One that leaves naming no one isn't waited on.
+  const gone = spawnDaemon(join(dir, 'other'), [process.execPath, '-e', ''], process.env)
+  await until(() => !gone(), 10_000)
 })

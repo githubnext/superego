@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix a second daemon on the same data folder (the app's and an installed service's, say) corrupting the running one's threads: it now leaves at once, naming the daemon already there, and a service doesn't start it again.
 - Dragging or resizing something on the Canvas moves only it: the rest of its row stays where it was, as do the rows below and their headings.
 - Fix the Canvas moving a prompt along with an image dragged away from it, and dropped images jumping back, when the canvas's machine ran an older Canvas than the window: the pane now says to update or restart Superego there instead.
 - Lead: a stall ignored or put off on the board, or dismissed by the lead, no longer comes back for up to 30 seconds, nor does an answer or plan change made as the board refreshes.
