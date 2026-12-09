@@ -9,6 +9,9 @@
 import { spawn } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 
+/** Behind a window narrower than the clip: a quiet grey, as BGRA. */
+const BACKDROP = [237, 233, 232, 255]
+
 /** The share of pixels that differ between two frames (any channel by more than a little: scaling's rounding isn't). */
 function changed(a, b) {
   let differ = 0
@@ -28,9 +31,20 @@ export function record(contents, { out, size: [width, height] = [1920, 1080], fp
     ffmpeg.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code} recording ${out}`)))
   })
   // Each frame as raw pixels, scaled where the page's are more (a Retina screen's twice): the master is the clip's size.
+  // A window of another shape (narrowed to a phone's width) is scaled to the clip's height, in the middle of a plain
+  // backdrop.
+  const backdrop = Buffer.alloc(width * height * 4)
+  for (let i = 0; i < backdrop.length; i += 4) backdrop.set(BACKDROP, i)
   const pixels = (image) => {
     const got = image.getSize()
-    return (got.width === width && got.height === height ? image : image.resize({ width, height, quality: 'best' })).toBitmap()
+    if (got.width === width && got.height === height) return image.toBitmap()
+    if (Math.abs(got.width / got.height - width / height) < 0.01) return image.resize({ width, height, quality: 'best' }).toBitmap()
+    const w = Math.min(width, Math.round(got.width * height / got.height))
+    const scaled = image.resize({ width: w, height, quality: 'best' }).toBitmap()
+    const out = Buffer.from(backdrop)
+    const left = Math.floor((width - w) / 2)
+    for (let y = 0; y < height; y++) scaled.copy(out, (y * width + left) * 4, y * w * 4, (y + 1) * w * 4)
+    return out
   }
   const start = performance.now()
   /** Time the timeline stood still (`skip`), and since when it stands now. */

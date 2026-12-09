@@ -146,13 +146,20 @@ export function offerNext(slot, now = Date.now()) {
 The tests pass. Next I can send the offer by email: want me to use the confirmation email's copy once it's settled?`)]),
 ]
 
-/** Harbor's test runner: `node scripts/test.mjs [gate]`, its tests once the gate (in `gates`) is there. */
-const runner = (gates) => `// Runs the tests, once the clip's gate (if one is named) is open.
+/** Harbor's gates: `await gate(name)` waits until the clip opens it (`c.gate(name)`). Its folder baked in as it's written. */
+const gateModule = (gates) => `// Waits until the clip opens a gate (a file in its gates folder).
 import { existsSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 
-const gate = process.argv[2]
-while (gate && !existsSync(${JSON.stringify(gates)} + '/' + gate)) await new Promise((resolve) => setTimeout(resolve, 50))
+export async function gate(name) {
+  while (name && !existsSync(${JSON.stringify(gates)} + '/' + name)) await new Promise((resolve) => setTimeout(resolve, 50))
+}
+`
+/** Harbor's test runner: `node scripts/test.mjs [gate]`, its tests once the gate is open. */
+const RUNNER = `// Runs the tests, once the clip's gate (if one is named) is open.
+import { spawnSync } from 'node:child_process'
+import { gate } from './gate.mjs'
+
+await gate(process.argv[2])
 process.exit(spawnSync(process.execPath, ['--test'], { stdio: 'inherit' }).status ?? 1)
 `
 
@@ -164,7 +171,8 @@ export async function writeHome(home, clip) {
   const own = clip && existsSync(new URL(`./${clip}.turns.mjs`, import.meta.url)) ? await import(`./${clip}.turns.mjs`) : {}
   mkdirSync(join(home, 'gates'), { recursive: true })
   const all = structuredClone(files)
-  all.harbor['scripts/test.mjs'] = runner(join(home, 'gates'))
+  all.harbor['scripts/gate.mjs'] = gateModule(join(home, 'gates'))
+  all.harbor['scripts/test.mjs'] = RUNNER
   for (const [project, list] of Object.entries(own.files ?? {})) all[project] = { ...all[project], ...list }
   for (const [project, list] of Object.entries(all)) {
     for (const [path, content] of Object.entries(list)) {
