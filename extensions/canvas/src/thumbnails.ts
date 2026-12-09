@@ -22,9 +22,9 @@ export type Sized = { data: Buffer; mimeType: string; width?: number; height?: n
 const SCALED = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const LARGEST = SIZES.at(-1)!
 /** How much of a picture's base64 a size may weigh: PNG where it fits that (a page's still stays sharp), else JPEG. */
-export const budget = (size: number) => Math.max(96 * 1024, Math.round(size * size * 0.75))
+const budget = (size: number) => Math.max(96 * 1024, Math.round(size * size * 0.75))
 /** How many are made at once, each on a worker of its own: the machine's cores, some left for everything else. */
-export const AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 2))
+const AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 2))
 
 export type Thumbnails = {
   /** `file` (a picture's path) at `size` (sizes.ts: rounded up to one of SIZES, WHOLE past them). `soon`: wanted now, before what's made ahead. */
@@ -48,11 +48,11 @@ export function createThumbnails({ dir, processor = photonPool(AT_ONCE), atOnce 
   const making = new Map<string, Promise<Sized>>()
   const queue = gate(atOnce)
 
-  async function hashOf(file: string, bytes?: Buffer): Promise<string> {
+  async function hashOf(file: string): Promise<string> {
     const info = await stat(file)
     const known = hashes.get(file)
     if (known && known.mtimeMs === info.mtimeMs && known.size === info.size) return known.hash
-    const hash = createHash('sha256').update(bytes ?? await readFile(file)).digest('hex').slice(0, 24)
+    const hash = createHash('sha256').update(await readFile(file)).digest('hex').slice(0, 24)
     hashes.set(file, { mtimeMs: info.mtimeMs, size: info.size, hash })
     return hash
   }

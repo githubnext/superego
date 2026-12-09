@@ -48,9 +48,6 @@ export function parseVariants(text: string, n: number): Variant[] | undefined {
   return out
 }
 
-const fallbackVariants = (prompt: string, n: number): Variant[] =>
-  Array.from({ length: n }, () => ({ label: '', prompt }))
-
 /**
  * Ask the quick model for `n` mutually-aware, distinct visual directions.
  * Always resolves to `n` variants: falls back to `n` copies of the original prompt if no quick model is configured,
@@ -80,15 +77,12 @@ export async function diversifyPrompt(
     const parsed = parseVariants(reply.text, request.n)
     if (parsed) return parsed
     console.warn(`canvas: quick model returned unparseable variants for ${request.n} images; falling back to original prompt.`)
-    return fallbackVariants(request.prompt, request.n)
   } catch (error) {
     // Expected when no quick model is configured, the daemon is shutting down, or a test uses a scripted model.
-    if (signal.aborted || (error instanceof RpcError && ['cancelled', 'no_model', 'scripted'].includes(error.kind))) {
-      return fallbackVariants(request.prompt, request.n)
-    }
-    console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
-    return fallbackVariants(request.prompt, request.n)
+    const expected = signal.aborted || (error instanceof RpcError && ['cancelled', 'no_model', 'scripted'].includes(error.kind))
+    if (!expected) console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
   }
+  return Array.from({ length: request.n }, () => ({ label: '', prompt: request.prompt }))
 }
 
 /** Run `worker` over `items` with at most `limit` in flight at once. */

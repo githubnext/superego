@@ -5,7 +5,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
-import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
+import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
@@ -114,11 +114,10 @@ const SIZES_EVERY = 150
 const clampZ = (z: number) => Math.min(MAX_Z, Math.max(MIN_Z, z))
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 
-const SIZES: { label: string; size: Viewport }[] = [
-  { label: 'Square', size: { width: 1024, height: 1024 } },
-  { label: 'Landscape', size: { width: 1536, height: 1024 } },
-  { label: 'Portrait', size: { width: 1024, height: 1536 } },
-]
+/** The shapes an image is made in, and its qualities: as the prompt box and a prompt on the board offer them. */
+const SHAPES: { label: string; size: Viewport }[] = IMAGE_SIZES.map(({ label, width, height }) => ({ label, size: { width, height } }))
+const SHAPE_OPTIONS = SHAPES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))
+const QUALITY_OPTIONS = [{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]
 
 /** Where pictures put on the board go: dropped `at` a world point, or pasted in the view's `centre`. */
 export type DropPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } }
@@ -1268,7 +1267,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
     void Promise.resolve(onRun(changed ? { text: said } : undefined)).finally(() => setStarting(false))
   }
   const count = p.variants?.length ?? p.n
-  const size = Math.max(0, SIZES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
+  const size = Math.max(0, SHAPES.findIndex((s) => s.size.width === p.size.width && s.size.height === p.size.height))
   const swap = onEdit && references.length > 0 && references.join() !== p.inputs.join()
   return (
     <section className={`sc-pnode${busy ? ' is-busy' : ''}`} style={style} ref={measure} data-sc-item={item.key} aria-label={`Prompt ${p.id}`}
@@ -1307,11 +1306,11 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
         {onEdit ? <>
           <Choice label="How many" value={count} onChange={(v) => onEdit({ n: Number(v) })}
             options={[...new Set([1, 2, 3, 4, count])].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: p.variants?.length && k === count ? `${k} variants` : `×${k}` }))} />
-          <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SIZES[Number(v)]!.size })}
-            options={SIZES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))} />
+          <Choice label="Shape" value={size} onChange={(v) => onEdit({ size: SHAPES[Number(v)]!.size })}
+            options={SHAPE_OPTIONS} />
           <Choice label="Quality" value={p.quality} onChange={(v) => onEdit({ quality: v as PromptOptions['quality'] })}
-            options={[{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]} />
-        </> : <span className="sc-pnode__hint">{count} × {SIZES[size]!.label.toLowerCase()}, {p.quality}</span>}
+            options={QUALITY_OPTIONS} />
+        </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}, {p.quality}</span>}
       </div>
       {p.error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{p.error}</p>}
       {/* Why it can't run here, unless its last run said so already. */}
@@ -1437,7 +1436,7 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
   const submit = () => {
     if (!text.trim() || blocked) return
     if (mode === 'pages') onPages(text.trim(), variants)
-    else onImages(text.trim(), { n, size: SIZES[size]!.size, quality })
+    else onImages(text.trim(), { n, size: SHAPES[size]!.size, quality })
     setText('')
   }
   const them = usable.length === 1 ? 'it' : `these ${usable.length}`
@@ -1482,9 +1481,9 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
             <Choice label="How many" value={n} onChange={(v) => setN(Number(v))}
               options={[1, 2, 3, 4].map((k) => ({ value: k, label: `${k} image${k > 1 ? 's' : ''}`, short: `×${k}` }))} />
             <Choice label="Shape" value={size} onChange={(v) => setSize(Number(v))}
-              options={SIZES.map((s, i) => ({ value: i, label: s.label, icon: <Aspect size={s.size} /> }))} />
+              options={SHAPE_OPTIONS} />
             <Choice label="Quality" value={quality} onChange={(v) => setQuality(v as PromptOptions['quality'])}
-              options={[{ value: 'low' as const, label: 'Draft', hint: 'fast' }, { value: 'medium' as const, label: 'Good' }, { value: 'high' as const, label: 'Best', hint: 'slow' }]} />
+              options={QUALITY_OPTIONS} />
           </>}
           <span className="sc-prompt__hint">{usable.length ? 'From the selection' : 'Select frames to use them'}</span>
           <Send label="Generate" disabled={!text.trim() || Boolean(blocked)} onClick={submit} />

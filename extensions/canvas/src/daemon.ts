@@ -42,14 +42,12 @@ export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promi
  * images); signed in with Codex, the same two on the ChatGPT plan's route, the inputs as data URLs.
  * Retries HTTP 429 responses with Retry-After / exponential backoff.
  */
-export function openaiGenerator(retry?: RetryOptions): Generator {
+function openaiGenerator(retry?: RetryOptions): Generator {
   return async (request, signal) => {
     const { auth } = request
     return 'key' in auth ? imagesApi(request, auth.key, signal, retry) : codexImages(request, auth.codex, signal, retry)
   }
 }
-
-export const openai: Generator = openaiGenerator()
 
 async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRequest, key: string, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
   const sized = `${size.width}x${size.height}`
@@ -102,6 +100,11 @@ function routeWords(out: Record<string, unknown>, text: string): string | undefi
   return plain && plain.length <= 500 && !plain.startsWith('<') && !plain.startsWith('{') ? plain : undefined
 }
 
+/** What `make` throws, as an RpcError of `kind`: the model's errors are the caller's to fix. */
+function asRpc<T>(kind: 'invalid_params' | 'not_found', make: () => T): T {
+  try { return make() } catch (error) { throw new RpcError(kind, (error as Error).message) }
+}
+
 /** A PNG's size, from its header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
 
@@ -135,7 +138,7 @@ export function checkAdded(file: AddedFile): Checked {
 export type CanvasOptions = { generate?: Generator; diversify?: Diversifier; retry?: RetryOptions }
 
 export function canvasExtension(options: CanvasOptions = {}) {
-  const generator = options.generate ?? (options.retry ? openaiGenerator(options.retry) : openai)
+  const generator = options.generate ?? openaiGenerator(options.retry)
   return defineDaemonExtension({
     ...about,
     // Bundled, it reads the key without asking; declared all the same, so Settings says it does.
@@ -170,11 +173,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     let changed = false
     const rounds = canvas.rounds.map((r) => {
       const stale = r.prompt?.running && !inFlight.has(slotOf(thread, r.prompt.id))
-      const frames = r.frames.map((f) => {
-        if (!f.capturing || f.kind !== 'image' || f.added || making.has(slotOf(thread, f.id))) return f
-        changed = true
-        return { ...settle(f), error: INTERRUPTED }
-      })
+      const frames = r.frames.map((f) => !f.capturing || f.kind !== 'image' || f.added || making.has(slotOf(thread, f.id)) ? f : { ...settle(f), error: INTERRUPTED })
       if (!stale && frames.every((f, i) => f === r.frames[i])) return r
       changed = true
       if (!stale) return { ...r, frames }
@@ -299,21 +298,6 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     return editPrompt(canvas, id, change)
   })
 
-  /** A prompt on the canvas, its round, nothing made yet: the references it names must be frames on it. */
-  async function addPromptTo(thread: string, spec: GenerateSpec): Promise<Round> {
-    let round: Round | undefined
-    await edit(thread, (canvas) => {
-      for (const id of spec.from) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
-      const made = addPromptNode(canvas, {
-        text: spec.prompt, ...(spec.variants?.length ? { variants: spec.variants } : {}), inputs: spec.from, n: spec.n, size: spec.size, quality: spec.quality,
-        centre: spec.centre ?? underAll(arrange(canvas)),
-      })
-      round = made.round
-      return { ...made.canvas, title: canvas.title || 'images' }
-    })
-    return round!
-  }
-
   /**
    * Run a prompt: its images made in the background, after those it made before. It's kept whatever happens: why a run
    * couldn't start (no key, a reference gone) is said on it, and thrown; one that made nothing says so on it too. Its
@@ -326,14 +310,14 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     inFlight.add(slot)
     let run: { round: Round; frames: Frame[]; prompt: PromptNode; inputs: InputImage[]; auth: ImageAuth; model: string }
     try {
-      const found = promptOf(await read(thread), id)
+      const before = await read(thread)
+      const found = promptOf(before, id)
       if (!found) throw new RpcError('not_found', `No prompt ${id} on the canvas.`)
       try {
         const auth = await authOf()
         const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
         // The pictures it's made from, read first: one that's missing, or of a kind OpenAI doesn't take, stops it before any image is begun.
-        const before = await read(thread)
-        const refs = promptOf(before, id)?.prompt.inputs ?? []
+        const refs = found.prompt.inputs
         const inputs = await Promise.all(refs.map(async (ref): Promise<InputImage> => {
           const frame = frameOf(before, ref)?.frame
           if (!frame) throw new RpcError('not_found', `No frame ${ref} on the canvas.`)
@@ -347,7 +331,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
           const now = promptOf(canvas, id)?.prompt
           // Its references changed while their pictures were read: those read aren't what it says now.
           if (now && now.inputs.join() !== refs.join()) throw new RpcError('failed', `${id}'s references changed as it started: run it again.`)
-          try { made = addRun(canvas, id, model) } catch (error) { throw new RpcError('invalid_params', (error as Error).message) }
+          made = asRpc('invalid_params', () => addRun(canvas, id, model))
           // Its images this daemon's to make from the moment they're on the canvas.
           for (const f of made.frames) making.add(slotOf(thread, f.id))
           return made.canvas
@@ -367,20 +351,16 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     const done = (async () => {
       const problems: string[] = []
       try {
-        let variants: Variant[]
-        if (prompt.variants?.length) {
-          variants = prompt.variants.map((v) => ({ label: v.label ?? '', prompt: v.prompt }))
-        } else if (frames.length > 1) {
-          const same = () => Array.from({ length: frames.length }, () => ({ label: '', prompt: prompt.text }))
+        // Each frame's label and prompt as the run gave it (its variant's, else the prompt's words), several of the
+        // same words fanned out into distinct directions first.
+        let variants: Variant[] = frames.map((f) => ({ label: f.label, prompt: f.prompt ?? prompt.text }))
+        if (!prompt.variants?.length && frames.length > 1) {
           try {
-            variants = await fanOut({ prompt: prompt.text, n: frames.length, hasInputs: inputs.length > 0, thread }, superego.signal)
-            if (variants.length !== frames.length) {
-              console.warn(`canvas: diversifier returned ${variants.length} variants for ${frames.length} frames; falling back to original prompt.`)
-              variants = same()
-            }
+            const fanned = await fanOut({ prompt: prompt.text, n: frames.length, hasInputs: inputs.length > 0, thread }, superego.signal)
+            if (fanned.length === frames.length) variants = fanned
+            else console.warn(`canvas: diversifier returned ${fanned.length} variants for ${frames.length} frames; falling back to original prompt.`)
           } catch (error) {
             if (!superego.signal.aborted) console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
-            variants = same()
           }
           // Each frame's label and prompt, as soon as fan-out is done.
           if (!superego.signal.aborted) {
@@ -390,8 +370,6 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
               return v ? { ...f, label: v.label, prompt: v.prompt } : undefined
             })
           }
-        } else {
-          variants = [{ label: '', prompt: prompt.text }]
         }
 
         if (superego.signal.aborted) return []
@@ -441,10 +419,22 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     return { round, frames, done }
   }
 
-  /** A prompt put on the canvas and run: its round, the frames it's making, and a promise of what went wrong. */
+  /**
+   * A prompt put on the canvas (the references it names must be frames on it) and run: its round, the frames it's
+   * making, and a promise of what went wrong.
+   */
   async function generate(thread: string, spec: GenerateSpec): Promise<{ round: Round; frames: Frame[]; done: Promise<string[]> }> {
-    const round = await addPromptTo(thread, spec)
-    return runPrompt(thread, round.prompt!.id)
+    let prompt = ''
+    await edit(thread, (canvas) => {
+      for (const id of spec.from) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
+      const made = addPromptNode(canvas, {
+        text: spec.prompt, variants: spec.variants, inputs: spec.from, n: spec.n, size: spec.size, quality: spec.quality,
+        centre: spec.centre ?? underAll(arrange(canvas)),
+      })
+      prompt = made.round.prompt!.id
+      return { ...made.canvas, title: canvas.title || 'images' }
+    })
+    return runPrompt(thread, prompt)
   }
 
   // ── Adding images ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -457,8 +447,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     const checked = files.map(checkAdded)
     let made: { round: Round; frames: Frame[] } | undefined
     await edit(thread, (canvas) => {
-      let next
-      try { next = addImages(canvas, checked.map((c) => c.image), place) } catch (error) { throw new RpcError('invalid_params', (error as Error).message) }
+      const next = asRpc('invalid_params', () => addImages(canvas, checked.map((c) => c.image), place))
       made = { round: next.round, frames: next.frames }
       return { ...next.canvas, title: canvas.title || 'images' }
     })
@@ -749,7 +738,9 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
     async run({ thread, prompt }) {
       let copy: Round | undefined
       await edit(thread, (canvas) => {
-        try { const made = duplicatePrompt(canvas, prompt); copy = made.round; return made.canvas } catch (error) { throw new RpcError('not_found', (error as Error).message) }
+        const made = asRpc('not_found', () => duplicatePrompt(canvas, prompt))
+        copy = made.round
+        return made.canvas
       })
       return { round: copy!.id, prompt: copy!.prompt!.id }
     },

@@ -7,7 +7,7 @@ export const SIZES = [256, 512, 1024, 2048] as const
 /** Read whole: drawn larger than the largest size, focused, or the picture is no bigger than the size asked for. */
 export const WHOLE = Number.POSITIVE_INFINITY
 /** How far past the board's edges (a share of its size, each side) a frame counts as near enough to read. */
-export const NEAR = 0.5
+const NEAR = 0.5
 
 /** The size to read for a picture drawn `px` device pixels along its longest edge: 0 for none (not drawn). */
 export function sizeFor(px: number): number {

@@ -66,7 +66,7 @@ const V1_UNIT = 1280 / 400
 export function migrate(canvas: Canvas): Canvas {
   const v = canvas.v ?? 1
   if (v >= CANVAS_V) return canvas
-  let next = { ...canvas, v: CANVAS_V }
+  let next: Canvas = { ...canvas, v: CANVAS_V }
   if (v < 2) {
     const scale = (p: Pos): Pos => ({ x: Math.round(p.x * V1_UNIT), y: Math.round(p.y * V1_UNIT), w: Math.round(p.w * V1_UNIT) })
     next = {
@@ -86,12 +86,12 @@ export function migrate(canvas: Canvas): Canvas {
       return frame === undefined ? m : { ...rest, on: frame }
     }) }
   }
-  if (v < 4) next = { ...withPrompts(next), v: CANVAS_V }
+  if (v < 4) next = withPrompts(next)
   return next
 }
 
 /** The most images a run makes: its count, or its variants. */
-export const MAX_RUN = 4
+const MAX_RUN = 4
 
 /** A legacy round of a prompt's images: made from a prompt, before a prompt was a thing on the canvas of its own. */
 const legacyPrompt = (r: Round) => r.kind === 'Prompt' && !r.prompt && r.frames.length > 0 && r.frames.every((f) => f.kind === 'image' && !f.added)
@@ -116,7 +116,8 @@ function withPrompts(canvas: Canvas): Canvas {
       // Variants, as many as a run makes at most: the first images'.
       const variants = said.length > 1 ? frames.slice(0, MAX_RUN).map((f) => ({ ...(f.label ? { label: f.label } : {}), prompt: f.prompt ?? '' })) : undefined
       const vp = frames[0]!.viewport
-      const size = IMAGE_SIZES.reduce((best, s) => Math.abs(Math.log(s.width / s.height) - Math.log(vp.width / vp.height)) < Math.abs(Math.log(best.width / best.height) - Math.log(vp.width / vp.height)) ? s : best, IMAGE_SIZES[0])
+      const skew = (s: Viewport) => Math.abs(Math.log(s.width / s.height) - Math.log(vp.width / vp.height))
+      const size = IMAGE_SIZES.reduce((best, s) => skew(s) < skew(best) ? s : best, IMAGE_SIZES[0])
       const prompt: PromptNode = {
         id: promptId(r.id),
         text: said.length === 1 ? said[0]! : '',
@@ -203,23 +204,15 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
   const rects = new Map<string, Rect>()
   /** What was put by hand, as it takes room: what rows go around. */
   const walls: Rect[] = []
+  const fix = (key: string, rect: Rect, room = rect) => { rects.set(key, rect); walls.push(room) }
+  /** A note or a prompt put by hand: drawn as tall as it is, taking the room its row would keep for it. */
+  const fixNote = (key: string, pos: Pos, most: number) => fix(key, rectOf(pos, height(key, most)), rectOf(pos, keep(key, most)))
   for (const round of canvas.rounds) {
-    const fix = (key: string, rect: Rect, room = rect) => { rects.set(key, rect); walls.push(room) }
-    const ask = keyOf.ask(round.id)
-    if (round.ask !== undefined && round.askPos) {
-      const most = noteHeight(round.ask, true)
-      fix(ask, rectOf(round.askPos, height(ask, most)), rectOf(round.askPos, keep(ask, most)))
-    }
+    if (round.ask !== undefined && round.askPos) fixNote(keyOf.ask(round.id), round.askPos, noteHeight(round.ask, true))
     // A note is as wide as notes are, and a prompt as prompts are, wherever it was put.
-    for (const c of round.cards) {
-      const k = keyOf.card(c.id)
-      if (c.pos) fix(k, rectOf({ ...c.pos, w: CARD_W }, height(k, noteHeight(c.text))), rectOf({ ...c.pos, w: CARD_W }, keep(k, noteHeight(c.text))))
-    }
+    for (const c of round.cards) if (c.pos) fixNote(keyOf.card(c.id), { ...c.pos, w: CARD_W }, noteHeight(c.text))
     const p = round.prompt
-    if (p?.pos) {
-      const k = keyOf.prompt(p.id)
-      fix(k, rectOf({ ...p.pos, w: PROMPT_W }, height(k, promptHeight(p))), rectOf({ ...p.pos, w: PROMPT_W }, keep(k, promptHeight(p))))
-    }
+    if (p?.pos) fixNote(keyOf.prompt(p.id), { ...p.pos, w: PROMPT_W }, promptHeight(p))
     for (const f of round.frames) {
       if (!f.pos) continue
       const r = rectOf(f.pos, frameHeight(f.viewport, f.pos.w))
@@ -864,17 +857,18 @@ export type PromptSpec = {
 
 /** A prompt as a round of its own, nothing made yet: right of its references (past what's in the way), else about `centre`. */
 export function addPromptNode(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; round: Round } {
-  const a = arrange(canvas)
   const n = nextRound(canvas)
-  const id = `r${n}`
-  const count = spec.variants?.length ?? spec.n
-  const at = spotFor(a, spec.inputs, count, spec.size, spec.centre, PROMPT_W + BESIDE)
-  const prompt: PromptNode = {
-    id: promptId(id), text: spec.text.trim(), inputs: [...new Set(spec.inputs)], n: spec.n, size: spec.size, quality: spec.quality,
+  const at = spotFor(arrange(canvas), spec.inputs, spec.variants?.length ?? spec.n, spec.size, spec.centre, PROMPT_W + BESIDE)
+  return withPromptRound(canvas, n, {
+    id: promptId(`r${n}`), text: spec.text.trim(), inputs: [...new Set(spec.inputs)], n: spec.n, size: spec.size, quality: spec.quality,
     ...(spec.variants?.length ? { variants: spec.variants.map((v) => ({ ...(v.label?.trim() ? { label: v.label.trim() } : {}), prompt: v.prompt.trim() })) } : {}),
     pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W },
-  }
-  const round: Round = { id, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(spec.inputs.length ? { from: spec.inputs } : {}) }
+  })
+}
+
+/** A round `n` of its own for a prompt, after the others: built on what the prompt is made from. */
+function withPromptRound(canvas: Canvas, n: number, prompt: PromptNode): { canvas: Canvas; round: Round } {
+  const round: Round = { id: `r${n}`, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(prompt.inputs.length ? { from: prompt.inputs } : {}) }
   return { canvas: { ...canvas, last: n, rounds: [...canvas.rounds, round] }, round }
 }
 
@@ -942,9 +936,7 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
   const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: promptHeight(found) }, 'down')
   const n = nextRound(canvas)
   const { running: _r, error: _e, made: _m, model: _model, pos: _p, ...settings } = found
-  const prompt: PromptNode = { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } }
-  const round: Round = { id: `r${n}`, n, kind: 'Prompt', at: Date.now(), cards: [], frames: [], prompt, ...(found.inputs.length ? { from: found.inputs } : {}) }
-  return { canvas: { ...canvas, last: n, rounds: [...canvas.rounds, round] }, round }
+  return withPromptRound(canvas, n, { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } })
 }
 
 /** Where new things go when no place is asked for: under everything there is. */

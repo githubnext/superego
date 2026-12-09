@@ -26,7 +26,7 @@ export const KEEP_AWAY = 512
 /** How long a picture let go of stays readable, for an image still drawing it to move to the next. */
 const REVOKE_AFTER = 1000
 
-type Held = { size: number; edge: number; whole: boolean; url: string }
+type Held = { size: number; edge: number; url: string }
 type Picture = {
   frame: string
   /** The size wanted now (sizes.ts), 0 away from the view. */
@@ -102,12 +102,6 @@ export class Pictures {
     this.#queue = []
   }
 
-  /** Whether `held` serves a picture wanted at `want`: big enough (or what was asked for that), and not too big. */
-  static serves(held: { size: number; edge: number }, want: number, edge?: number): boolean {
-    if (held.size === want) return true
-    return held.edge >= Math.min(want, edge ?? WHOLE) && held.edge <= 2 * want
-  }
-
   /** What `name` shows, what it keeps, and what it asks for, at the size it's wanted now. Whether what it shows changed. */
   #settle(name: string, picture: Picture): boolean {
     const before = picture.shown
@@ -118,7 +112,7 @@ export class Pictures {
       this.#keepOnly(picture, picture.shown)
       return picture.shown !== before
     }
-    const serving = picture.held.filter((h) => Pictures.serves(h, picture.want, picture.edge)).sort((a, b) => a.edge - b.edge)[0]
+    const serving = picture.held.filter((h) => serves(h, picture.want, picture.edge)).sort((a, b) => a.edge - b.edge)[0]
     if (serving) {
       picture.shown = serving
       this.#keepOnly(picture, serving)
@@ -165,7 +159,7 @@ export class Pictures {
       if (this.#closed || this.#pictures.get(name) !== picture) { this.#url.revoke(url); return }
       picture.asked.delete(size)
       if (loaded.whole) picture.edge = edge
-      picture.held.push({ size, edge, whole: loaded.whole, url })
+      picture.held.push({ size, edge, url })
       if (this.#settle(name, picture)) this.#options.changed()
     } catch (error) {
       if (url) this.#url.revoke(url)
@@ -177,4 +171,9 @@ export class Pictures {
       this.#options.changed()
     }
   }
+}
+
+/** Whether `held` serves a picture wanted at `want`: big enough (or what was asked for that), and not too big. */
+function serves(held: Held, want: number, edge = WHOLE): boolean {
+  return held.size === want || (held.edge >= Math.min(want, edge) && held.edge <= 2 * want)
 }
