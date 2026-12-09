@@ -7,7 +7,7 @@ import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
 
@@ -798,11 +798,14 @@ export function Board(props: BoardProps) {
   const hot = new Set([...selectedFrames.map((f) => f.id), ...selectedPrompts])
 
   // Drawn from where things are now (mid-move too), leaving room above each frame for its label at this zoom, clear of
-  // the notes, the brief and the heads. (liveRects is new each render: what moves them is the memo's.)
+  // the notes, the brief and the heads. (liveRects is new each render: what moves them is the memo's.) Each line kept
+  // as it was drawn last unless what it joins moved or something's now in its way: while something's moved or resized,
+  // the rest stay put; let go, a line takes a much shorter way where one opened.
   const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
+  const routes = useRef<Kept>(new Map())
   const edges = useMemo(() => edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), 26 / view.z, [
     ...a.items.filter((i) => i.kind === 'card' || i.kind === 'ask').map((i) => liveRects.get(i.key)!), ...a.heads,
-  ]), [canvas, a, shaping, view.z])
+  ], { routes: routes.current, moving: Boolean(shaping) }), [canvas, a, shaping, view.z])
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 

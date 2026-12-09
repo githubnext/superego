@@ -4,7 +4,7 @@
 // note or a head), and a group's lines are one path, running together until they part. A prompt on the board is joined
 // the same way: from its references, and into its images.
 import { expect, it } from 'vitest'
-import { addPromptNode, addRun, arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Rect } from '../src/model.ts'
+import { addPromptNode, addRun, arrange, edgesOf, keyOf, placeItems, spotFor, type Edge, type Kept, type Rect } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 import { boxes, enters, points } from './fuzz.ts'
 
@@ -38,12 +38,15 @@ function drag(canvas: Canvas, ids: string[], dx: number, dy: number) {
   })))
 }
 
-/** The canvas's lines as the board draws them, clear of its notes and heads; each group's lines, and the boxes they keep out of. */
-function lines(canvas: Canvas, gap = GAP) {
+/**
+ * The canvas's lines as the board draws them, clear of its notes and heads; each group's lines, and the boxes they keep
+ * out of. `keep`: the routes drawn last, and whether something's being moved now.
+ */
+function lines(canvas: Canvas, gap = GAP, keep?: { routes: Kept; moving: boolean }) {
   const a = arrange(canvas)
   const rect = (id: string) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))!.rect
   const all = boxes(a)
-  const edges = edgesOf(canvas, (id) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))?.rect, gap, all.filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect))
+  const edges = edgesOf(canvas, (id) => (a.byKey.get(keyOf.frame(id)) ?? a.byKey.get(keyOf.prompt(id)))?.rect, gap, all.filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect), keep)
   return { a, rect, edges, paths: edges.flatMap((e) => points(e.d)), all: all.map((b) => b.rect) }
 }
 
@@ -174,4 +177,39 @@ it('joins references into a prompt by its side, and the prompt into its images, 
   clearOfAll(up.paths, up.all)
   const q = up.rect('r2-p')
   expect(up.paths.some((l) => near(l[0]!, sides(r1a).top) && near(l.at(-1)!, [q.x + q.w / 2, q.y + q.h]))).toBe(true)
+})
+
+/** r1a's image r2a far right of it, and r1b (not joined to either) put between them, or `dy` below that. */
+function between3(dy = 0): Canvas {
+  const canvas: Canvas = { ...EMPTY, title: 't', rounds: [round(1, [page('r1a'), page('r1b')]), round(2, [page('r2a')], { from: ['r1a'] })] }
+  return placeItems(canvas, new Map([
+    [keyOf.frame('r1a'), { x: 0, y: 0, w: 1280 }], [keyOf.frame('r1b'), { x: 2000, y: dy, w: 1280 }], [keyOf.frame('r2a'), { x: 4000, y: 0, w: 1280 }],
+  ]))
+}
+
+it('keeps a line as it was while something else is dragged, and takes the shorter way opened once it is let go', () => {
+  const routes: Kept = new Map()
+  const around = lines(between3(), GAP, { routes, moving: false })
+  clearOfAll(around.paths, around.all)
+  // Around r1b, not straight across.
+  expect(around.paths[0]!.length).toBeGreaterThan(2)
+  // r1b dragged up out of the way (away from the line, under it), a step at a time: the line stays as it was.
+  expect(around.paths[0]!.every((p) => p[1] >= 400)).toBe(true)
+  for (const dy of [-300, -1500, -3000]) expect(lines(between3(dy), GAP, { routes, moving: true }).edges).toEqual(around.edges)
+  // Let go: straight across, side to side.
+  const let_go = lines(between3(-3000), GAP, { routes, moving: false })
+  expect(let_go.paths).toEqual([[sides(let_go.rect('r1a')).right, sides(let_go.rect('r2a')).left]])
+  // And kept so: drawn again, the same.
+  expect(lines(between3(-3000), GAP, { routes, moving: false }).edges).toEqual(let_go.edges)
+})
+
+it('moves a line kept while dragging only once what is dragged is in its way', () => {
+  const routes: Kept = new Map()
+  const straight = lines(between3(3000), GAP, { routes, moving: false })
+  expect(straight.paths[0]).toHaveLength(2)
+  // r1b dragged up towards the line: kept while clear of it, around it once it's in the way.
+  expect(lines(between3(1500), GAP, { routes, moving: true }).edges).toEqual(straight.edges)
+  const pushed = lines(between3(0), GAP, { routes, moving: true })
+  expect(pushed.edges).not.toEqual(straight.edges)
+  clearOfAll(pushed.paths, pushed.all)
 })

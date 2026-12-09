@@ -4,7 +4,7 @@
 // added or when something is moved by hand, every link (references → prompt → images too) is drawn, and the same canvas is laid out and drawn the same.
 import { expect, it } from 'vitest'
 import * as model from '../src/model.ts'
-import { play, points, score, story, summary } from './fuzz.ts'
+import { play, points, score, stability, story, summary } from './fuzz.ts'
 
 const SEEDS = 240
 
@@ -26,4 +26,20 @@ it(`lays out ${SEEDS} random canvases without overlaps, lines through things, or
     scores.push(s)
   }
   expect(summary(scores)).toMatchObject({ overlaps: 0, through: 0, 'moved on add': 0, 'moved on move': 0 })
+})
+
+// Dragging a frame a little at a time, as the board redraws its lines at each step: no other line moves unless the
+// frame is in its way, and the frame's own lines keep their shape, changing it seldom and hardly ever back again
+// (3.2% of steps and 7 back again, each routed afresh at every step, as they were).
+it('keeps the lines still while a frame is dragged', () => {
+  const all = { othersSteps: 0, twitched: 0, ownSteps: 0, flips: 0, flipsBack: 0 }
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = stability(model, play(model, story(seed)))
+    if (!s) continue
+    expect(s.twitched, `seed ${seed}: lines not in the way moved`).toBe(0)
+    for (const k of Object.keys(all) as (keyof typeof all)[]) all[k] += s[k]
+  }
+  expect(all.othersSteps).toBeGreaterThan(5000)
+  expect(all.flips / all.ownSteps).toBeLessThan(0.025)
+  expect(all.flipsBack).toBeLessThanOrEqual(3)
 })

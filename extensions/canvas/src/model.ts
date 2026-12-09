@@ -337,8 +337,31 @@ const NARROW = 2 * GAP
 /** Right, left, down, up: `d ^ 1` is the way back. */
 const DIRS: Pt[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
+/** A route kept is taken again (on a drop, or when nothing moves) only for one cheaper by this share at least, and TURN more. */
+const SHORTER = 0.15
+/** A step along the lanes a group's line ran before it was moved costs this share of its length: it keeps its way where it can. */
+const KEPT = 0.4
+/** An end keeps the side it faced until another's gap is this much wider. */
+const STICK = GAP
+
 /** A line's end: a frame (its label's room above it) or a prompt (none). */
 type End = { r: Rect; room: number }
+
+/** A group's line between its `from`-th source and its `to`-th result: its corners, from side to side. */
+export type Line = { pts: Pt[]; from: number; to: number }
+/**
+ * A group's lines as routed, before they're drawn (the label's room, the rounded corners): its ends' boxes then (its
+ * sources', then its results'), the side each faced, the lines.
+ */
+export type Route = { ends: Rect[]; faces: number[]; lines: Line[] }
+/** Routes kept from one drawing to the next, by group (its sources and results): the board keeps them while it's open. */
+export type Kept = Map<string, Route>
+/**
+ * What to keep the lines from: the routes drawn last (edgesOf leaves the ones it draws now there), and whether something
+ * is being moved or resized now. While it is, a group is routed again only where one of its ends moved or its route
+ * now runs through something; else (a drop, nothing moving) also where a much shorter way has opened.
+ */
+export type Keep = { routes: Kept; moving: boolean }
 /** An end with its label's room: what a line keeps out of, and leaves from. */
 const boxOf = (e: End) => labelled(e.r, e.room)
 
@@ -351,14 +374,14 @@ const boxOf = (e: End) => labelled(e.r, e.room)
  * drawn as one path; other groups' keep apart and cross as little as they can. `gap`: room left above a frame for its
  * label (world units); `others`: the notes, stickies and heads to keep clear of.
  */
-export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26, others: Rect[] = []): Edge[] {
+export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26, others: Rect[] = [], keep?: Keep): Edge[] {
   const prompts = new Set(canvas.rounds.flatMap((r) => r.prompt ? [r.prompt.id] : []))
   const end = (id: string): End => ({ r: rectOf(id)!, room: prompts.has(id) ? 0 : LABEL })
-  const groups: { ids: string[]; sources: End[]; targets: End[] }[] = []
+  const groups: Group[] = []
   const group = (from: string[], to: string[]) => {
     const made = to.filter((id) => rectOf(id))
     const sources = from.filter((id) => rectOf(id) && !made.includes(id))
-    if (sources.length && made.length) groups.push({ ids: [...sources, ...made], sources: sources.map(end), targets: made.map(end) })
+    if (sources.length && made.length) groups.push({ key: `${sources.join(',')}>${made.join(',')}`, ids: [...sources, ...made], sources: sources.map(end), targets: made.map(end) })
   }
   canvas.rounds.forEach((round, i) => {
     const p = round.prompt
@@ -377,33 +400,96 @@ export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined
     }
     for (const [k, targets] of byKey) group(k.split(','), targets)
   })
-  if (!groups.length) return []
+  if (!groups.length) { keep?.routes.clear(); return [] }
   const ends = canvas.rounds.flatMap((r) => [...r.frames.map((f) => f.id), ...(r.prompt ? [r.prompt.id] : [])]).flatMap((id) => rectOf(id) ? [end(id)] : [])
   const walls = [...ends.map(boxOf), ...others]
-  const grid = new Grid(walls, ends.map((e) => e.r))
-  return groups.map((g, k) => {
-    const lines = grid.lines(g.sources, g.targets, k)
-    const d = lines.map(({ pts, from, to }) => {
-      // A frame's top is reached over its label as the board draws it now (it's taller zoomed out), short of the turn before.
-      for (const [i, j, e] of [[0, 1, from], [pts.length - 1, pts.length - 2, to]] as const) {
-        const r = e.r
-        if (e.room && Math.abs(pts[i]![1] - (r.y - e.room)) < 0.5) pts[i] = [pts[i]![0], r.y - Math.min(gap, Math.max(e.room, Math.abs(r.y - pts[j]![1]) - MARGIN))]
-      }
-      return smooth(pts, walls)
-    }).join('')
-    return { ids: g.ids, d }
+  const routes = route(new Grid(walls, ends.map((e) => e.r)), groups, walls, keep)
+  if (keep) {
+    keep.routes.clear()
+    groups.forEach((g, k) => keep.routes.set(g.key, routes[k]!))
+  }
+  return groups.map((g, k) => ({ ids: g.ids, d: routes[k]!.lines.map((l) => draw(l, g, gap, walls)).join('') }))
+}
+
+/** Results that share their sources, joined by one path; `key` names it from one drawing to the next. */
+type Group = { key: string; ids: string[]; sources: End[]; targets: End[] }
+
+/**
+ * Each group's route. One kept from before (`keep`) is kept as it is, point for point, while its ends are where they
+ * were and it runs through nothing; on a drop, or with nothing moving, unless a much shorter way has opened for it
+ * (SHORTER). The rest are routed again, one after another, each keeping to the way it ran before where it can (KEPT),
+ * and to the sides its ends faced (STICK): a line being dragged doesn't jump between ways about as good.
+ */
+function route(grid: Grid, groups: Group[], walls: Rect[], keep?: Keep): Route[] {
+  const out: (Route | undefined)[] = groups.map((g) => {
+    const was = keep?.routes.get(g.key)
+    const ends = [...g.sources, ...g.targets].map(boxOf)
+    return was && was.ends.length === ends.length && was.ends.every((r, i) => sameRect(r, ends[i]!)) && was.lines.every((l) => clear(l.pts, walls)) ? was : undefined
   })
+  // What's kept is where it is: the others go around it as they would have.
+  out.forEach((r, k) => { if (r) grid.mark(r.lines, k) })
+  const fresh = (g: Group, k: number, was?: Route): Route => {
+    const { lines, faces } = grid.lines(g.sources, g.targets, k, was)
+    return { ends: [...g.sources, ...g.targets].map(boxOf), faces, lines }
+  }
+  groups.forEach((g, k) => { if (!out[k]) out[k] = fresh(g, k, keep?.routes.get(g.key)) })
+  const routes = out as Route[]
+  if (!keep || keep.moving) return routes
+  // Let go: each kept, against a way found fresh around all the others.
+  groups.forEach((g, k) => {
+    if (routes[k] !== keep.routes.get(g.key)) return
+    grid.unmark()
+    routes.forEach((r, j) => { if (j !== k) grid.mark(r.lines, j) })
+    const now = fresh(g, k)
+    const [a, b] = [price(routes[k]!.lines), price(now.lines)]
+    if (now.lines.length === routes[k]!.lines.length && b < a - Math.max(TURN, SHORTER * a)) routes[k] = now
+  })
+  return routes
+}
+
+/** What a route costs, roughly as the search prices it: its length, and TURN a corner. */
+const price = (lines: Line[]) => lines.reduce((s, { pts }) => s + pts.reduce((t, p, i) => t + (i ? far(pts[i - 1]!, p) : 0), 0) + TURN * Math.max(0, pts.length - 2), 0)
+
+/**
+ * Whether a route kept still runs clear of every wall: its middle well clear (half a MARGIN), its ends' stubs through
+ * nothing but what they leave from (and what that was put on by hand).
+ */
+function clear(pts: Pt[], walls: Rect[]) {
+  const pad = MARGIN / 2
+  const n = pts.length - 1
+  const on = (p: Pt, w: Rect) => p[0] >= w.x && p[0] <= w.x + w.w && p[1] >= w.y && p[1] <= w.y + w.h
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [pts[i]!, pts[i + 1]!]
+    for (const w of walls) {
+      if (i === 0 || i === n - 1) {
+        if (!(i === 0 && on(p, w)) && !(i === n - 1 && on(q, w)) && cuts(p, q, w)) return false
+      } else if (cuts(p, q, { x: w.x - pad, y: w.y - pad, w: w.w + 2 * pad, h: w.h + 2 * pad })) return false
+    }
+  }
+  return true
+}
+
+/** A line as drawn: a frame's top reached over its label as the board draws it now (taller zoomed out), its corners rounded. */
+function draw({ pts: kept, from, to }: Line, g: Group, gap: number, walls: Rect[]) {
+  const pts = [...kept]
+  for (const [i, j, e] of [[0, 1, g.sources[from]!], [pts.length - 1, pts.length - 2, g.targets[to]!]] as const) {
+    const r = e.r
+    // (Short of the turn before.)
+    if (e.room && Math.abs(pts[i]![1] - (r.y - e.room)) < 0.5) pts[i] = [pts[i]![0], r.y - Math.min(gap, Math.max(e.room, Math.abs(r.y - pts[j]![1]) - MARGIN))]
+  }
+  return smooth(pts, walls)
 }
 
 /**
  * The side of an end facing others (right, left, bottom or top: an index into DIRS): the way they lie from it, across
- * the widest gap between it and them.
+ * the widest gap between it and them; the side it faced before (`was`) while that's within STICK of the widest.
  */
-function facing(e: End, others: End[]): number {
+function facing(e: End, others: End[], was?: number): number {
   const s = boxOf(e)
   const t = boundsOf(others.map(boxOf))
   const gaps = [t.x - (s.x + s.w), s.x - (t.x + t.w), t.y - (s.y + s.h), s.y - (t.y + t.h)]
-  return gaps.indexOf(Math.max(...gaps))
+  const widest = Math.max(...gaps)
+  return was !== undefined && gaps[was]! + STICK >= widest ? was : gaps.indexOf(widest)
 }
 
 /** An end's sides, where its lines leave and arrive: right, left, bottom and top (over a frame's label), each at its middle. */
@@ -430,6 +516,9 @@ class Grid {
   stepY: Uint8Array
   ownX: Int32Array
   ownY: Int32Array
+  /** Steps along the way the group being routed ran before (1), which it keeps to where it can. */
+  wasX: Uint8Array
+  wasY: Uint8Array
   /** Dijkstra's costs and ways back, by state (node × heading, and one past for arriving), and the states it touched. */
   dist: Float64Array
   prev: Int32Array
@@ -462,6 +551,8 @@ class Grid {
     this.stepY = new Uint8Array(nx * ny)
     this.ownX = new Int32Array(nx * ny).fill(-1)
     this.ownY = new Int32Array(nx * ny).fill(-1)
+    this.wasX = new Uint8Array(nx * ny)
+    this.wasY = new Uint8Array(nx * ny)
     this.dist = new Float64Array(nx * ny * 4 + 1).fill(Infinity)
     this.prev = new Int32Array(nx * ny * 4 + 1).fill(-1)
     /** The first index whose lane is past `v`. */
@@ -479,6 +570,38 @@ class Grid {
   }
 
   at(n: number): Pt { return [this.xs[n % this.nx]!, this.ys[Math.floor(n / this.nx)]!] }
+
+  /**
+   * The steps along lines routed before (as lanes are now: a stretch off every lane, where things have moved since,
+   * takes none), each as `f` has it.
+   */
+  private along(lines: Line[], f: (a: number, b: number) => void) {
+    const { xs, ys, nx } = this
+    const lane = (vs: number[], v: number) => vs.findIndex((x) => Math.abs(x - v) < 0.5)
+    for (const { pts } of lines) {
+      for (let k = 1; k < pts.length; k++) {
+        const [p, q] = [pts[k - 1]!, pts[k]!]
+        const flat = Math.abs(p[1] - q[1]) < 0.5
+        const j = flat ? lane(ys, p[1]) : lane(xs, p[0])
+        if (j < 0) continue
+        const [lo, hi] = flat ? [Math.min(p[0], q[0]), Math.max(p[0], q[0])] : [Math.min(p[1], q[1]), Math.max(p[1], q[1])]
+        const vs = flat ? xs : ys
+        let last = -1
+        for (let i = 0; i < vs.length; i++) {
+          if (vs[i]! < lo - 0.5 || vs[i]! > hi + 0.5) continue
+          const n = flat ? i + j * nx : j + i * nx
+          if (last >= 0) f(last, n)
+          last = n
+        }
+      }
+    }
+  }
+
+  /** Group `g`'s lines, routed before, as taken by it. */
+  mark(lines: Line[], g: number) { this.along(lines, (a, b) => this.take(a, b, g)) }
+
+  /** No lines taken. */
+  unmark() { this.ownX.fill(-1); this.ownY.fill(-1) }
 
   /** The box around some nodes. */
   private around(ns: number[]): Rect { return boundsOf(ns.map((n) => { const [x, y] = this.at(n); return { x, y, w: 0, h: 0 } })) }
@@ -506,13 +629,18 @@ class Grid {
   }
 
   /**
-   * A group's lines, each end by its side facing the other group where it can. From one source, or to one result: a
-   * line from each source to each result, the cheapest way (along the group's own lines cheaper still, so they run
-   * together until they part). Several to several: one tree, the first source to the first result and then each
-   * other end into it, drawn as the way along the tree from each source to each result, so where lines part or meet
-   * each turns off the other in its own curve. None where there's no way.
+   * A group's lines, each end by its side facing the other group where it can (the side it faced before, `was`, while
+   * that's about as good), and the sides faced. Between two ends, the way with a corner or two from side to side where
+   * nothing's in it (simple); else the cheapest (along the way it ran before cheaper, and along the group's own lines
+   * cheaper still, so they run together until they part). From one source, or to one result: a line from each source to
+   * each result. Several to several: one tree, the first source to the first result and then each other end into it,
+   * drawn as the way along the tree from each source to each result, so where lines part or meet each turns off the
+   * other in its own curve. None where there's no way.
    */
-  lines(sources: End[], targets: End[], g: number): { pts: Pt[]; from: End; to: End }[] {
+  lines(sources: End[], targets: End[], g: number, was?: Route): { lines: Line[]; faces: number[] } {
+    this.wasX.fill(0)
+    this.wasY.fill(0)
+    if (was) this.along(was.lines, (a, b) => { (Math.abs(a - b) === 1 ? this.wasX : this.wasY)[Math.min(a, b)] = 1 })
     /** The tree: its nodes (a grid node, or -1 - k for the k-th end) and where each is. */
     const next = new Map<number, Set<number>>()
     const where = new Map<number, Pt>()
@@ -521,18 +649,16 @@ class Grid {
       if (a >= 0 && b >= 0) this.take(a, b, g)
     }
     const ends = [...sources, ...targets]
+    const faces = ends.map((r, k) => facing(r, k < sources.length ? targets : sources, was?.faces[k]))
     /**
      * Each end's ways out (out of a source, out of a result back towards its sources): from each side it can leave by,
      * the node it reaches and what that costs, the side facing the other ends cheapest.
      */
-    const exits = ends.map((r, k) => {
-      const face = facing(r, k < sources.length ? targets : sources)
-      return portsOf(r).flatMap((port) => {
-        const o = this.leave(r, port)
-        const side = port.dir === face ? 0 : port.dir === (face ^ 1) ? 2 * SIDE : SIDE
-        return o ? [{ n: o.n, d: port.dir, c: o.len + side, port }] : []
-      })
-    })
+    const exits = ends.map((r, k) => portsOf(r).flatMap((port) => {
+      const o = this.leave(r, port)
+      const side = port.dir === faces[k] ? 0 : port.dir === (faces[k]! ^ 1) ? 2 * SIDE : SIDE
+      return o ? [{ n: o.n, d: port.dir, c: o.len + side, port }] : []
+    }))
     /** Which way out of end `k` a line through `nodes` (from it) takes. */
     const join = (k: number, nodes: number[], d: number) => {
       const e = exits[k]!.find((x) => x.n === nodes[0] && x.d === d)!
@@ -540,8 +666,12 @@ class Grid {
       link(-1 - k, nodes[0]!)
       for (let i = 1; i < nodes.length; i++) link(nodes[i - 1]!, nodes[i]!)
     }
-    /** The cheapest line from one end to another: its nodes, and the sides it leaves and arrives by. */
+    /** The line from one end to another: its nodes, and the sides it leaves and arrives by. */
     const line = (from: number, to: number) => {
+      const out = exits[from]!.find((e) => e.d === faces[from])
+      const into = exits[to]!.find((e) => e.d === faces[to])
+      const easy = out && into && this.simple(out, into, g)
+      if (easy) return { nodes: easy, start: out, end: into }
       const found = this.search(exits[from]!, (n, d) => {
         let best: number | undefined
         for (const e of exits[to]!) if (e.n === n && d !== e.d) best = Math.min(best ?? Infinity, e.c + (d === (e.d ^ 1) ? 0 : TURN))
@@ -555,19 +685,19 @@ class Grid {
     const S = sources.length
     // One source or one result: a line from each source to each result, each its own way (sharing the group's where it can).
     if (S === 1 || targets.length === 1) {
-      return sources.flatMap((s, i) => targets.flatMap((t, j) => {
+      const lines = sources.flatMap((_, i) => targets.flatMap((_, j) => {
         const found = line(i, S + j)
         if (!found) return []
         for (let k = 1; k < found.nodes.length; k++) this.take(found.nodes[k - 1]!, found.nodes[k]!, g)
-        return [{ pts: simplify([found.start.port.at, ...found.nodes.map((n) => this.at(n)), found.end.port.at]), from: s, to: t }]
+        return [{ pts: simplify([found.start.port.at, ...found.nodes.map((n) => this.at(n)), found.end.port.at]), from: i, to: j }]
       }))
+      return { lines, faces }
     }
     // Several to several: the first source's line to the first result, then each other end's into the tree.
     const s0 = exits.findIndex((e, k) => e.length && k < S)
     const t0 = exits.findIndex((e, k) => e.length && k >= S)
-    if (s0 < 0 || t0 < 0) return []
-    const first = line(s0, t0)
-    if (!first) return []
+    const first = s0 >= 0 && t0 >= 0 ? line(s0, t0) : undefined
+    if (!first) return { lines: [], faces }
     join(s0, first.nodes, first.start.d)
     join(t0, [...first.nodes].reverse(), first.end.d)
     exits.forEach((e, k) => {
@@ -591,10 +721,81 @@ class Grid {
       while (out.at(-1) !== a) out.push(back.get(out.at(-1)!)!)
       return out.reverse().map((n) => where.get(n)!)
     }
-    return sources.flatMap((s, i) => targets.flatMap((t, j) => {
+    const lines = sources.flatMap((_, i) => targets.flatMap((_, j) => {
       const pts = along(-1 - i, -1 - S - j)
-      return pts ? [{ pts: simplify(pts), from: s, to: t }] : []
+      return pts ? [{ pts: simplify(pts), from: i, to: j }] : []
     }))
+    return { lines, faces }
+  }
+
+  /**
+   * The simplest way from one end's way out to another's way in, as a whiteboard draws an elbow: straight across where
+   * they're in line, else one corner (sides at right angles) or two (facing sides, turning down a lane between them:
+   * the cheapest as the search prices it, along the group's own line or the way it ran before, else the nearest the
+   * middle). Its nodes, or none where each such way passes something.
+   */
+  private simple(out: { n: number; d: number }, into: { n: number; d: number }, g: number): number[] | undefined {
+    const { nx, xs, ys } = this
+    const [ia, ja, ib, jb] = [out.n % nx, Math.floor(out.n / nx), into.n % nx, Math.floor(into.n / nx)]
+    /** Ahead along heading `d`: from a to b (or there already). */
+    const ahead = (d: number, a: number, b: number) => (d === 0 || d === 2 ? b - a : a - b) >= 0
+    const d = out.d
+    const inward = into.d ^ 1
+    const flat = d < 2
+    /** The way through these corners (grid indices): its nodes and what its steps cost; none where one's blocked. */
+    const walk = (corners: [number, number][]) => {
+      const nodes = [corners[0]![0] + corners[0]![1] * nx]
+      let cost = 0
+      for (let k = 1; k < corners.length; k++) {
+        let [i, j] = corners[k - 1]!
+        const [ti, tj] = corners[k]!
+        while (i !== ti || j !== tj) {
+          const n = i + j * nx
+          const along = i !== ti
+          if (along) i += Math.sign(ti - i)
+          else j += Math.sign(tj - j)
+          const m = i + j * nx
+          if (this.blocked[m] || this.cost(n, m, g) === undefined) return undefined
+          cost += this.cost(n, m, g)!
+          nodes.push(m)
+        }
+      }
+      return { nodes, cost }
+    }
+    if (d === inward) {
+      // Facing sides: straight across where in line, else turning down a lane between them.
+      if (flat ? !ahead(d, ia, ib) : !ahead(d, ja, jb)) return undefined
+      if (flat ? ja === jb : ia === ib) return walk([[ia, ja], [ib, jb]])?.nodes
+      const [lo, hi] = flat ? [Math.min(ia, ib), Math.max(ia, ib)] : [Math.min(ja, jb), Math.max(ja, jb)]
+      const vs = flat ? xs : ys
+      const mid = (vs[lo]! + vs[hi]!) / 2
+      let best: { nodes: number[]; cost: number; off: number } | undefined
+      for (let m = lo; m <= hi; m++) {
+        const way = walk(flat ? [[ia, ja], [m, ja], [m, jb], [ib, jb]] : [[ia, ja], [ia, m], [ib, m], [ib, jb]])
+        const off = Math.abs(vs[m]! - mid)
+        if (way && (!best || way.cost < best.cost - 0.5 || (way.cost < best.cost + 0.5 && off < best.off))) best = { ...way, off }
+      }
+      return best?.nodes
+    }
+    if ((d < 2) === (inward < 2)) return undefined
+    // At right angles: one corner, where both run on to it.
+    if (flat ? !ahead(d, ia, ib) || !ahead(inward, ja, jb) : !ahead(d, ja, jb) || !ahead(inward, ia, ib)) return undefined
+    return walk(flat ? [[ia, ja], [ib, ja], [ib, jb]] : [[ia, ja], [ia, jb], [ib, jb]])?.nodes
+  }
+
+  /**
+   * What group `g`'s line pays for the step between neighbouring nodes: its length (dearer along a narrow gap; cheaper
+   * along the group's own line, or the way it ran before), and APART along another group's. None where it's blocked.
+   */
+  private cost(n: number, m: number, g: number): number | undefined {
+    const { nx } = this
+    const flat = Math.abs(m - n) === 1
+    const step = Math.min(n, m)
+    if ((flat ? this.stepX : this.stepY)[step]) return undefined
+    const own = (flat ? this.ownX : this.ownY)[step]!
+    const kept = (flat ? this.wasX : this.wasY)[step]
+    const len = flat ? Math.abs(this.xs[m % nx]! - this.xs[n % nx]!) * this.wy[Math.floor(n / nx)]! : Math.abs(this.ys[Math.floor(m / nx)]! - this.ys[Math.floor(n / nx)]!) * this.wx[n % nx]!
+    return len * (own === g ? SHARE : kept ? KEPT : 1) + (own !== -1 && own !== g ? APART : 0)
   }
 
   /** Dijkstra from `starts` (node, heading, cost so far) to the first node and heading `finish` prices: the nodes on the way, and the headings it starts and ends with. */
@@ -644,11 +845,9 @@ class Grid {
         if (d2 === (d ^ 1)) continue
         const m = d2 === 0 ? (i + 1 < nx ? n + 1 : -1) : d2 === 1 ? (i > 0 ? n - 1 : -1) : d2 === 2 ? (n + nx < N ? n + nx : -1) : (j > 0 ? n - nx : -1)
         if (m < 0 || this.blocked[m]) continue
-        const step = Math.min(n, m)
-        if ((d2 < 2 ? this.stepX : this.stepY)[step]) continue
-        const own = (d2 < 2 ? this.ownX : this.ownY)[step]!
-        const len = d2 < 2 ? Math.abs(this.xs[m % nx]! - this.xs[i]!) * this.wy[j]! : Math.abs(this.ys[Math.floor(m / nx)]! - this.ys[j]!) * this.wx[i]!
-        let cost = c + (own === g ? len * SHARE : len) + (own !== -1 && own !== g ? APART : 0) + (d2 === d ? 0 : TURN)
+        const step = this.cost(n, m, g)
+        if (step === undefined) continue
+        let cost = c + step + (d2 === d ? 0 : TURN)
         // Straight across another group's line.
         if (d2 === d) {
           const across = d2 < 2 ? [this.ownY[n]!, j > 0 ? this.ownY[n - nx]! : -1] : [this.ownX[n]!, i > 0 ? this.ownX[n - 1]! : -1]

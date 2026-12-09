@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Extensions
+
+- Canvas: lines stay put while you drag. Only the lines of what you drag, or of what it's dragged across, move, without jumping between routes; let go, and a line takes a much shorter way if one opened.
+
 ## 0.14.0
 
 ### Core

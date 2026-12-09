@@ -446,6 +446,61 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
   }
 }
 
+export type Stability = {
+  /** Drag steps seen by lines not joined to what's dragged, and those where one moved though what's dragged isn't in its way. */
+  othersSteps: number
+  twitched: number
+  /** Drag steps seen by what's dragged's own lines, those where one turned a different number of times, and of those, back to a shape it had a few steps before. */
+  ownSteps: number
+  flips: number
+  flipsBack: number
+}
+
+/** How far a line is kept from what's dragged before it counts as in its way (world units: a line keeps MARGIN clear, a frame's label above it). */
+const IN_THE_WAY = 60
+
+/**
+ * A frame of a played canvas (the middle one, of three or more) dragged a little at a time, `steps` times, its lines
+ * drawn at each as the board draws them (what was drawn last kept, a drag under way after the first): how the lines
+ * held still. None where there are fewer than three frames.
+ */
+export function stability(m: Model, played: Played, steps = 40, by: Pt = [12, 5]): Stability | undefined {
+  const a = m.arrange(played.canvas, played.heights)
+  const frames = a.items.filter((i) => i.kind === 'frame')
+  if (frames.length < 3) return undefined
+  const moving = frames[Math.floor(frames.length / 2)]!
+  const others = boxes(a).filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect)
+  const base = rectIn(m, a)
+  const routes: ModelModule.Kept = new Map()
+  const out: Stability = { othersSteps: 0, twitched: 0, ownSteps: 0, flips: 0, flipsBack: 0 }
+  const corners = new Map<string, number[]>()
+  let before: ReturnType<Model['edgesOf']> | undefined
+  for (let k = 0; k <= steps; k++) {
+    const at = { ...moving.rect, x: moving.rect.x + k * by[0], y: moving.rect.y + k * by[1] }
+    const edges = m.edgesOf(played.canvas, (id) => id === moving.id ? at : base(id), LABEL_ROOM, others, { routes, moving: k > 0 })
+    // In the way: where it is now, its label's room and a line's clearance about it.
+    const way = { x: at.x - IN_THE_WAY, y: at.y - LABEL_ROOM - IN_THE_WAY, w: at.w + 2 * IN_THE_WAY, h: at.h + LABEL_ROOM + 2 * IN_THE_WAY }
+    for (const e of edges) {
+      const key = e.ids.join()
+      const c = (e.d.match(/C/g) ?? []).length
+      const was = corners.get(key) ?? []
+      const last = before?.find((b) => b.ids.join() === key)
+      if (last) {
+        if (e.ids.includes(moving.id)) {
+          out.ownSteps++
+          if (was.at(-1) !== c) { out.flips++; if (was.slice(-6, -1).includes(c)) out.flipsBack++ }
+        } else {
+          out.othersSteps++
+          if (last.d !== e.d && !points(last.d).some((p) => enters(p, way))) out.twitched++
+        }
+      }
+      corners.set(key, [...was, c])
+    }
+    before = edges
+  }
+  return out
+}
+
 /** Scores over many seeds: sums of the counts, means of the rest. */
 export function summary(scores: Score[]) {
   const sum = (k: keyof Score) => scores.reduce((s, x) => s + x[k], 0)
