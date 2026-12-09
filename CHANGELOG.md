@@ -2,14 +2,21 @@
 
 ## Unreleased
 
-- Fix Canvas images staying blank for good when a few didn't load: one that doesn't come in 15 seconds now says so on its frame, and the rest still load.
-- Fix the title bar's empty room not dragging the window above a long thread scrolled down, and a phone-width window's bar not dragging it at all; double-clicking the thread's title renames it rather than zooming the window.
-- Fix the phone's top bar blurred out at the top of the screen on iOS 26: its title and buttons stay sharp.
-- Fix a second daemon on the same data folder (the app's and an installed service's, say) corrupting the running one's threads: it now leaves at once, naming the daemon already there.
-- The app, `superego daemon status` and `scripts/install-machine.sh` say when another Superego (a checkout, another copy of the app) runs this computer's daemon, service or `superego` command, or the service's last run failed, and switch them over only when asked: Use this app, `superego daemon install --replace`, or `install-machine.sh --checkout`.
-- Dragging or resizing something on the Canvas moves only it: the rest of its row stays where it was, as do the rows below and their headings.
-- Fix the Canvas moving a prompt along with an image dragged away from it, and dropped images jumping back, when the canvas's machine ran an older Canvas than the window: the pane now says to update or restart Superego there instead.
-- Lead: a stall ignored or put off on the board, or dismissed by the lead, no longer comes back for up to 30 seconds, nor does an answer or plan change made as the board refreshes.
+## 0.14.0
+
+### Core
+
+- **One Superego per computer.** The app, `superego daemon status` and the install script say when another Superego (a checkout, another copy of the app) runs this computer's daemon, and switch it over only when you ask: Use this app, `superego daemon install --replace`, or `install-machine.sh --checkout`.
+- Fix a second daemon on the same data folder corrupting the running one's threads: it now leaves at once, naming the daemon already there.
+- Fix the title bar's empty space not dragging the window over a long thread, and a phone-width window's bar not dragging it at all. Double-clicking the thread's title renames it.
+- Fix the phone's top bar blurring out at the top of the screen on iOS 26.
+
+### Extensions
+
+- Canvas: dragging or resizing something moves only it; the rest of its row and the rows below stay put.
+- Fix Canvas images staying blank when a few didn't load: one that doesn't come in 15 seconds says so on its frame, and the rest still load.
+- Fix Canvas moving a prompt along with an image dragged away from it when the canvas's machine runs an older Superego: the pane now says to update it there.
+- Lead: a stall you ignore or put off on the board no longer comes back for up to 30 seconds.
 
 ## 0.13.0
 
