@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dragging or resizing something on the Canvas moves only it: the rest of its row stays where it was, as do the rows below and their headings.
 - Fix the Canvas moving a prompt along with an image dragged away from it, and dropped images jumping back, when the canvas's machine ran an older Canvas than the window: the pane now says to update or restart Superego there instead.
 
 ## 0.13.0

@@ -131,11 +131,46 @@ it("moves an image alone: its prompt, laid out in its row, stays where it's draw
   expect(at('f:r1a')).toEqual([x, y + 2000, w])
   expect(at('p:r1-p')).toEqual(prompt)
   fire(board(), 'pointerup', x / 10 + 50, y / 10 + 250)
-  expect(asked[0]!.want).toEqual(new Map([['f:r1a', { x, y: y + 2000, w }]]))
+  // It, and the rest of its row fixed where it's drawn: the prompt, and the row (its head).
+  expect(asked[0]!.want.get('f:r1a')).toEqual({ x, y: y + 2000, w })
+  expect(asked[0]!.want.get('p:r1-p')).toEqual({ x: prompt[0], y: prompt[1], w: prompt[2]! * 2.5 })
   // The daemon has it there: it stays, and the prompt where it was.
   change(placeItems(rowed, asked[0]!.want))
   await settle(0, true)
   change({ ...placeItems(rowed, asked[0]!.want), title: 'renamed' })
   expect(at('f:r1a')).toEqual([x, y + 2000, w])
   expect(at('p:r1-p')).toEqual(prompt)
+})
+
+it('moves only what was dragged: the rest of its row, the rows below and their heads stay where they are drawn', async () => {
+  const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
+  const long = 'A note of some length, '.repeat(20)
+  const rows: Canvas = { ...EMPTY, title: 't', rounds: [
+    { id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [{ id: 'r1-1', text: long }], frames: [page('r1a'), page('r1b'), page('r1c')] },
+    { id: 'r2', n: 2, kind: 'More', at: 0, cards: [], frames: [page('r2a'), page('r2b')] },
+  ] }
+  mount(rows)
+  const drawn = () => [
+    ...[...document.querySelectorAll<HTMLElement>('[data-sc-item]')].map((el) => [el.dataset.scItem, el.style.left, el.style.top, el.style.width]),
+    ...[...document.querySelectorAll<HTMLElement>('.sc-head')].map((el) => [el.textContent, el.style.left, el.style.top]),
+  ]
+  const others = (keys: string[]) => drawn().filter(([k]) => !keys.includes(k!))
+  const before = others(['f:r1b', 'c:r1-1'])
+  // r1b dragged down onto the row below; then the note, the row's tallest, away.
+  const [x, y] = at('f:r1b')
+  fire(item('f:r1b'), 'pointerdown', x / 10 + 20, y / 10 + 20)
+  fire(board(), 'pointermove', x / 10 + 20, y / 10 + 120)
+  fire(board(), 'pointerup', x / 10 + 20, y / 10 + 120)
+  change(placeItems(rows, asked[0]!.want))
+  await settle(0, true)
+  expect(at('f:r1b').slice(0, 2)).toEqual([x, y + 1000])
+  expect(others(['f:r1b', 'c:r1-1'])).toEqual(before)
+  const [cx, cy] = at('c:r1-1')
+  fire(item('c:r1-1'), 'pointerdown', cx / 10 + 20, cy / 10 + 20)
+  fire(board(), 'pointermove', cx / 10 - 280, cy / 10 + 20)
+  fire(board(), 'pointerup', cx / 10 - 280, cy / 10 + 20)
+  change(placeItems(placeItems(rows, asked[0]!.want), asked[1]!.want))
+  await settle(1, true)
+  expect(at('c:r1-1').slice(0, 2)).toEqual([cx - 3000, cy])
+  expect(others(['f:r1b', 'c:r1-1'])).toEqual(before)
 })

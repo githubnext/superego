@@ -13,8 +13,8 @@ export type Item =
   | { key: string; kind: 'ask'; id: string; round: Round; rect: Rect; ask: string }
   | { key: string; kind: 'prompt'; id: string; round: Round; rect: Rect; prompt: PromptNode }
 
-/** A round's head, its size as drawn (its words' width guessed). */
-export type Head = { round: Round; x: number; y: number; w: number; h: number }
+/** A round's head, its size as drawn (its words' width guessed), and the bottom of its row. */
+export type Head = { round: Round; x: number; y: number; w: number; h: number; bottom: number }
 /** The lines of what was made from what, for a group of results that share their sources: the frames it joins, its path. */
 export type Edge = { ids: string[]; d: string }
 
@@ -53,6 +53,8 @@ export const keyOf = {
   card: (id: string) => `c:${id}`,
   ask: (round: string) => `a:${round}`,
   prompt: (id: string) => `p:${id}`,
+  /** A round's row (its rowPos). */
+  row: (round: string) => `r:${round}`,
 }
 
 export const frameHeight = (vp: Viewport, w: number) => Math.round(w * vp.height / Math.max(vp.width, 1))
@@ -195,7 +197,8 @@ const crowds = (a: Rect, b: Rect) => a.x < b.x + b.w + GAP && b.x < a.x + a.w + 
  * from one top line, a gutter (GAP) apart; frames ROW_H tall (from half to 1¼ their size). A row starts below the rows
  * before it and below every round before it that is all put by hand (a prompt's images, say); along it, each thing
  * moves right past anything put by hand it would crowd, so nothing lands on what was put there. A note takes the room
- * its words take at most (noteHeight), measured or not, so the daemon places things where the board draws them.
+ * its words take at most (noteHeight), measured or not, so the daemon places things where the board draws them. A
+ * round all put by hand whose row was kept (rowPos) keeps its head there, and the rows below below the row's room.
  */
 export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
   /** A note's or a prompt's height as drawn (measured, else the most it takes), and what its row keeps for it (the larger). */
@@ -239,6 +242,13 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
     const frames = round.frames.filter((f) => !f.pos)
     const prompt = round.prompt && !round.prompt.pos ? round.prompt : undefined
     if (!ask && !cards.length && !frames.length && !prompt) {
+      // Its row kept where it was: its head there, and the rows below below its room (not what was moved out of it).
+      if (round.rowPos) {
+        const { x, y: at, h = 0 } = round.rowPos
+        heads.push({ round, x, y: at, ...headSize(round), bottom: at + h })
+        floor = Math.max(floor, at + h + ROW_GAP)
+        continue
+      }
       const keys = [
         ...(round.ask !== undefined ? [keyOf.ask(round.id)] : []), ...(round.prompt ? [keyOf.prompt(round.prompt.id)] : []),
         ...round.cards.map((c) => keyOf.card(c.id)), ...round.frames.map((f) => keyOf.frame(f.id)),
@@ -285,7 +295,7 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
     }
     // The head over the notes' column (clear of the frames' labels), moved right past anything put by hand there.
     const size = headSize(round)
-    heads.push({ round, x: free(0, y, size.w, size.h), y, ...size })
+    heads.push({ round, x: free(0, y, size.w, size.h), y, ...size, bottom })
     y = bottom + ROW_GAP
   }
 
@@ -787,10 +797,12 @@ export function placeItems(canvas: Canvas, want: Map<string, Pos>): Canvas {
     ...canvas,
     rounds: canvas.rounds.map((r) => {
       const ask = want.get(keyOf.ask(r.id))
+      const row = want.get(keyOf.row(r.id))
       const prompt = r.prompt && want.get(keyOf.prompt(r.prompt.id))
       return {
         ...r,
         ...(ask ? { askPos: ask } : {}),
+        ...(row ? { rowPos: row } : {}),
         ...(r.prompt && prompt ? { prompt: { ...r.prompt, pos: prompt } } : {}),
         cards: r.cards.map((c) => { const p = want.get(keyOf.card(c.id)); return p ? { ...c, pos: p } : c }),
         frames: r.frames.map((f) => { const p = want.get(keyOf.frame(f.id)); return p ? { ...f, pos: p } : f }),
@@ -804,6 +816,7 @@ export function placedAt(canvas: Canvas): Map<string, Pos | undefined> {
   const at = new Map<string, Pos | undefined>()
   for (const r of canvas.rounds) {
     at.set(keyOf.ask(r.id), r.askPos)
+    at.set(keyOf.row(r.id), r.rowPos)
     if (r.prompt) at.set(keyOf.prompt(r.prompt.id), r.prompt.pos)
     for (const c of r.cards) at.set(keyOf.card(c.id), c.pos)
     for (const f of r.frames) at.set(keyOf.frame(f.id), f.pos)
@@ -811,9 +824,42 @@ export function placedAt(canvas: Canvas): Map<string, Pos | undefined> {
   return at
 }
 
-/** Fix every item where it is now, so a later change to the rows can't move it. */
-export function pinAll(canvas: Canvas, a: Arranged): Canvas {
-  return placeItems(canvas, new Map(a.items.map((i) => [i.key, { x: Math.round(i.rect.x), y: Math.round(i.rect.y), w: Math.round(i.rect.w) }])))
+/**
+ * What moving or resizing things by hand places (`want`, by key), so nothing else moves: the rest of each row they
+ * leave fixed where it's drawn now, and its row kept (its head, and its room, so the rows below keep their place
+ * wherever what left it goes); and so for any other row they'd move along, or whose head they'd move. `heights`: as
+ * the board measures them.
+ */
+export function placeByHand(canvas: Canvas, heights: Heights, want: Map<string, Pos>): Map<string, Pos> {
+  const a = arrange(canvas, heights)
+  const at = placedAt(canvas)
+  const out = new Map(want)
+  const pinned = new Set<string>()
+  const pin = (round: string) => {
+    if (pinned.has(round)) return
+    pinned.add(round)
+    const head = a.heads.find((h) => h.round.id === round)
+    // (One all put by hand already has nothing that could move.)
+    if (!head) return
+    for (const i of a.items) if (i.round.id === round && !out.has(i.key) && !at.get(i.key)) out.set(i.key, { x: i.rect.x, y: i.rect.y, w: i.rect.w })
+    out.set(keyOf.row(round), { x: head.x, y: head.y, w: head.w, h: head.bottom - head.y })
+  }
+  for (const k of want.keys()) { const r = a.byKey.get(k)?.round.id; if (r) pin(r) }
+  const away = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.abs(p.x - q.x) > 0.5 || Math.abs(p.y - q.y) > 0.5
+  // Each row pinned keeps the rows below where they are; one what was moved lands on would still move along: pinned too.
+  for (let tries = 0; tries <= canvas.rounds.length; tries++) {
+    const b = arrange(placeItems(canvas, out), heights)
+    const moved = new Set<string>()
+    for (const i of a.items) {
+      const r = b.byKey.get(i.key)?.rect
+      if (!want.has(i.key) && r && (away(r, i.rect) || Math.abs(r.w - i.rect.w) > 0.5)) moved.add(i.round.id)
+    }
+    for (const h of a.heads) { const now = b.heads.find((x) => x.round.id === h.round.id); if (!now || away(now, h)) moved.add(h.round.id) }
+    const more = [...moved].filter((r) => !pinned.has(r))
+    if (!more.length) break
+    more.forEach(pin)
+  }
+  return out
 }
 
 /**

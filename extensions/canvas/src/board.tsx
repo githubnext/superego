@@ -7,7 +7,7 @@ import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { IMAGE_SIZES, pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeItems, placedAt, type Arranged, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
 
@@ -198,7 +198,7 @@ function usePlacing(given: Canvas, onPlace: BoardProps['onPlace']) {
     setPlacing((all) => {
       if (!all.size) return all
       const at = placedAt(given)
-      const same = (a: Pos | undefined, b: Pos) => a?.x === b.x && a.y === b.y && a.w === b.w
+      const same = (a: Pos | undefined, b: Pos) => a?.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
       const left = new Map([...all].filter(([k, p]) => at.has(k) && !p.settled && !same(at.get(k), p.pos)))
       return left.size === all.size ? all : left
     })
@@ -568,7 +568,7 @@ export function Board(props: BoardProps) {
         const r = a.byKey.get(key)?.rect
         if (r) want.set(key, { x: Math.round(r.x + g.dx), y: Math.round(r.y + g.dy), w: Math.round(r.w) })
       }
-      place(want)
+      place(placeByHand(canvas, heights, want))
     }
     // A note pressed and let go where it was: read it.
     if (g.kind === 'move' && !g.moved && g.tap.startsWith('c:')) openNote(g.tap.slice(2))
@@ -581,7 +581,7 @@ export function Board(props: BoardProps) {
       if (twice) setFocus(g.tap.slice(2))
     }
     if (g.kind === 'resize') {
-      place(new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]]))
+      place(placeByHand(canvas, heights, new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]])))
     }
     if (g.kind === 'ellipse') {
       const r = norm(g)
@@ -695,7 +695,7 @@ export function Board(props: BoardProps) {
         const r = a.byKey.get(k)?.rect
         if (r) want.set(k, { x: Math.round(r.x + n[0] * step), y: Math.round(r.y + n[1] * step), w: Math.round(r.w) })
       }
-      place(want)
+      place(placeByHand(canvas, heights, want))
       e.preventDefault()
     }
   }

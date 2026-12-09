@@ -3,9 +3,10 @@
 // one path.
 import { expect, it } from 'vitest'
 import {
-  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, noteHeight, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
+  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
+  type Rect,
 } from '../src/model.ts'
-import { CANVAS_V, EMPTY, type Canvas, type Frame } from '../src/shared.ts'
+import { CANVAS_V, EMPTY, type Canvas, type Frame, type Pos } from '../src/shared.ts'
 
 const square = { width: 1024, height: 1024 }
 /** A prompt put on a canvas and run once, its images as yet unmade. */
@@ -87,6 +88,40 @@ it('moves a row along past what was put by hand in its way, and nothing else', (
   // The round it came from closes up; the rows keep their lines.
   expect(b.byKey.get('f:r1b')!.rect.x).toBe(a.byKey.get('f:r1a')!.rect.x)
   expect(b.heads.map((h) => h.y)).toEqual(a.heads.map((h) => h.y))
+})
+
+it('moves only what was moved by hand: the rest of its row, the rows below and their heads stay where they are drawn', () => {
+  const long = 'A note of some length, '.repeat(20)
+  const img = (id: string): Frame => ({ ...page(id), kind: 'image', viewport: square, prompt: 'Sketch', inputs: ['r1a'] })
+  const prompt = { id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 1, size: square, quality: 'low' as const, made: 1 }
+  const start: Canvas = { ...canvas, rounds: [
+    { ...canvas.rounds[0]!, cards: [{ id: 'r1-1', text: long }], frames: [page('r1a'), page('r1b'), page('r1c')] },
+    { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], frames: [img('r2a')], prompt },
+    { id: 'r3', n: 3, kind: 'More', at: 0, cards: [{ id: 'r3-1', text: 'Read' }], frames: [page('r3a'), page('r3b')] },
+  ] }
+  // Measured shorter than they're kept: the note and the prompt.
+  const heights = { 'c:r1-1': noteHeight(long) - 300, 'p:r2-p': 300 }
+  const a = arrange(start, heights)
+  const drawn = (x: typeof a) => [...x.items.map((i) => [i.key, i.rect]), ...x.heads.map((h) => [`h:${h.round.id}`, [h.x, h.y]])]
+  const rect = (key: string) => a.byKey.get(key)!.rect
+  const moves: [string, (r: Rect) => Pos][] = [
+    // Out of its row onto the next row's prompt, into the row below that, and far away.
+    ['f:r1b', () => ({ x: rect('p:r2-p').x + 50, y: rect('p:r2-p').y + 40, w: 1280 })],
+    ['f:r1b', () => ({ x: rect('f:r3a').x + 300, y: rect('f:r3a').y - 200, w: 1280 })],
+    ['f:r1a', (r) => ({ x: r.x + 90000, y: r.y + 4000, w: r.w })],
+    // The row's tallest (its note), away: the row would be shorter.
+    ['c:r1-1', (r) => ({ x: r.x - 3000, y: r.y, w: r.w })],
+    // A nudge down, and a resize.
+    ['f:r1c', (r) => ({ x: r.x, y: r.y + 1, w: r.w })],
+    ['f:r3a', (r) => ({ x: r.x, y: r.y, w: r.w * 2 })],
+    ['f:r2a', (r) => ({ x: r.x + 200, y: r.y + 900, w: r.w })],
+  ]
+  for (const [key, to] of moves) {
+    const want = placeByHand(start, heights, new Map([[key, to(rect(key))]]))
+    const b = arrange(placeItems(start, want), heights)
+    expect(b.byKey.get(key)!.rect).toMatchObject(to(rect(key)))
+    expect(drawn(b).filter(([k]) => k !== key), `${key} moved`).toEqual(drawn(a).filter(([k]) => k !== key))
+  }
 })
 
 it('keeps what is there where it is as frames and rounds are added, and whether or not the notes are measured', () => {

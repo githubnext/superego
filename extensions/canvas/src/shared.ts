@@ -49,8 +49,11 @@ export const addedProblem = {
 export type Viewport = { width: number; height: number }
 export type Scheme = 'light' | 'dark'
 
-/** Where something was put by hand on the canvas, in world units: its top left and width (a frame keeps its aspect). */
-export type Pos = { x: number; y: number; w: number }
+/**
+ * Where something was put by hand on the canvas, in world units: its top left and width (a frame keeps its aspect). A
+ * round's row kept where it was (rowPos): its head's top left and width, and `h`, how tall the row is from there.
+ */
+export type Pos = { x: number; y: number; w: number; h?: number }
 
 export type Frame = {
   /** `r1a`: its round's number and its letter. */
@@ -132,6 +135,11 @@ export type Round = {
   from?: string[]
   /** Where the brief's sticky note was put by hand. */
   askPos?: Pos
+  /**
+   * Where its row was when what was in it was fixed there (as something was moved out of it by hand): its head stays
+   * there, and the rows below keep below its room, wherever what was moved went.
+   */
+  rowPos?: Pos
   /** A prompt's round: the prompt, its frames what its runs made. */
   prompt?: PromptNode
 }

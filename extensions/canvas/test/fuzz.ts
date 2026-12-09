@@ -15,6 +15,8 @@ export type Model = Pick<typeof ModelModule, 'arrange' | 'edgesOf' | 'spotFor' |
   keyOf: Omit<typeof ModelModule.keyOf, 'prompt'> & { prompt?: (id: string) => string }
   addPromptNode?: typeof ModelModule.addPromptNode
   addRun?: typeof ModelModule.addRun
+  /** What a move by hand places (the rest of what would move fixed where it is), where the model has it. */
+  placeByHand?: typeof ModelModule.placeByHand
   addPrompt?: (canvas: Canvas, spec: { prompt: string; inputs: string[]; n: number; size: Viewport; model: string; at: { x: number; y: number } }) => { canvas: Canvas }
 }
 
@@ -142,8 +144,8 @@ export type Played = {
   heights: Record<string, number>
   /** Keys the user put where they are (dragged, dropped at a point): what they overlap is theirs. */
   byHand: Set<string>
-  /** Per step that adds: how many items already there moved; per move: how many of other rounds moved. */
-  moved: { op: Op['kind']; n: number }[]
+  /** Per step that adds: how many items already there moved; per move: how many else moved (of other rounds, where moves don't fix what would). */
+  moved: { op: Op['kind'] | 'drop'; n: number }[]
 }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -218,21 +220,30 @@ export function play(m: Model, ops: Op[]): Played {
       const at = op.how === 'onto' && target ? { x: target.x + op.dx, y: target.y + op.dy }
         : op.how === 'far' ? { x: before.bounds.x + before.bounds.w + 2000 + op.dx * 3, y: before.bounds.y + op.dy * 4 }
         : { x: item.rect.x + op.dx, y: item.rect.y + op.dy }
-      canvas = m.placeItems(canvas, new Map([[op.key, { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(item.rect.w) }]]))
+      const want = new Map([[op.key, { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(item.rect.w) }]])
+      canvas = m.placeItems(canvas, m.placeByHand ? m.placeByHand(canvas, heights, want) : want)
       byHand.add(op.key)
       skip = op.key
     }
     const after = m.arrange(canvas, heights)
     const round = (key: string) => after.byKey.get(key)?.round.id
     let n = 0
+    // (Where moves by hand fix what would move, nothing else may: its row and rounds' heads too.)
+    const strict = op.kind === 'move' && Boolean(m.placeByHand)
     for (const i of before.items) {
       if (i.key === skip) continue
-      if (op.kind === 'move' && round(i.key) === round(skip!)) continue
+      if (op.kind === 'move' && !strict && round(i.key) === round(skip!)) continue
       const now = after.byKey.get(i.key)?.rect
       if (now && (Math.abs(now.x - i.rect.x) > 0.5 || Math.abs(now.y - i.rect.y) > 0.5 || Math.abs(now.w - i.rect.w) > 0.5)) n++
     }
-    // A picture dropped at a point is put there by hand, as a move is.
-    moved.push({ op: op.kind === 'added' && op.near ? 'move' : op.kind, n })
+    if (strict) {
+      for (const h of before.heads) {
+        const now = after.heads.find((x) => x.round.id === h.round.id)
+        if (!now || Math.abs(now.x - h.x) > 0.5 || Math.abs(now.y - h.y) > 0.5) n++
+      }
+    }
+    // A picture dropped at a point is put there by hand: what it pushes along is the user's doing (not an add's), but not a move's.
+    moved.push({ op: op.kind === 'added' && op.near ? 'drop' : op.kind, n })
   }
   return { canvas, heights, byHand, moved }
 }
@@ -340,6 +351,8 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
   const { canvas, heights, byHand } = played
   const a = m.arrange(canvas, heights)
   const placed = new Set(a.items.filter((i) => i.kind === 'frame' ? i.frame.pos : i.kind === 'card' ? i.card.pos : i.kind === 'prompt' ? i.prompt.pos : i.round.askPos).map((i) => i.key))
+  // A row kept where it was: its head too (what's dropped on it, the user put there).
+  for (const r of canvas.rounds) if (r.rowPos) placed.add(`h:${r.id}`)
   const bs = boxes(a)
   const overlaps: string[][] = []
   for (let i = 0; i < bs.length; i++) {
@@ -426,7 +439,7 @@ export function score(m: Model, played: Played): { a: Arranged; edges: ReturnTyp
       overlaps: overlaps.length, through: through.length, crossings: cross,
       ink: links ? ink / links : 0, turns: links ? turns / links : 0, ragged,
       fill: a.bounds.w * a.bounds.h ? area / (a.bounds.w * a.bounds.h) : 1,
-      movedOnAdd: played.moved.filter((x) => x.op !== 'move').reduce((s, x) => s + x.n, 0),
+      movedOnAdd: played.moved.filter((x) => x.op !== 'move' && x.op !== 'drop').reduce((s, x) => s + x.n, 0),
       movedOnMove: played.moved.filter((x) => x.op === 'move').reduce((s, x) => s + x.n, 0),
       links,
     },

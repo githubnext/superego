@@ -3,7 +3,8 @@
 // round in a row under the one before), then moved beside what they're made from (where a prompt's images go) and
 // dragged up; checked that no line passes through a frame, a prompt, a note, the brief or a head. Then a prompt from the
 // two pages, kept with why it couldn't run, zoomed to and duplicated, and another from two of the variants: the busy
-// board; an image dragged by the pointer, alone, kept where it was let go. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
+// board; a variant dragged out of its row by the pointer, alone (the rest of its row, the rows below and the heads
+// where they were), kept where it was let go. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -119,29 +120,30 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   await t.settled()
   await shot('canvas-lines-busy')
 
-  step('an image dragged down by the pointer: it alone moves, and stays where it was let go')
-  const others = ['c:r4-1', 'p:r5-p', 'p:r6-p', 'p:r7-p', 'f:r1a', 'f:r2a']
-  const before = await Promise.all(others.map(rect))
-  const was = await rect('f:r3a')
+  step('a variant dragged down out of its row by the pointer: it alone moves (not the rest of its row, the rows below or a head), and stays where it was let go')
+  /** Where everything on the board is drawn: items by key, heads by their words. */
+  const drawn = () => run(`[...document.querySelectorAll('.sc__world [data-sc-item], .sc-head')].map((el) => [el.dataset.scItem ?? el.textContent, el.style.left, el.style.top, el.style.width].join(' '))`)
+  const before = (await drawn()).filter((d) => !d.startsWith('f:r4b '))
+  const was = await rect('f:r4b')
   const z = await run(`parseFloat(document.querySelector('.sc__pct').textContent) / 100`)
   await run(`(() => {
-    const el = document.querySelector('[data-sc-item="f:r3a"]')
+    const el = document.querySelector('[data-sc-item="f:r4b"]')
     const sc = document.querySelector('.sc')
     const r = el.getBoundingClientRect()
     const at = (dy) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + 20, clientY: r.top + 20 + dy })
     el.dispatchEvent(new PointerEvent('pointerdown', at(0)))
-    sc.dispatchEvent(new PointerEvent('pointermove', at(60)))
-    sc.dispatchEvent(new PointerEvent('pointermove', at(120)))
-    sc.dispatchEvent(new PointerEvent('pointerup', at(120)))
+    sc.dispatchEvent(new PointerEvent('pointermove', at(150)))
+    sc.dispatchEvent(new PointerEvent('pointermove', at(300)))
+    sc.dispatchEvent(new PointerEvent('pointerup', at(300)))
   })()`)
   await t.settled()
   // Where it was let go (the zoom's percent is rounded), and the canvas has it there.
-  const now = await rect('f:r3a')
-  if (now.x !== was.x || Math.abs(now.y - was.y - 120 / z) > 120 / z * 0.03) t.fail(`r3a drawn at ${now.x},${now.y}, let go about ${was.x},${Math.round(was.y + 120 / z)}`)
-  await until(`window.superego.call('local', 'value.watch', { key: 'canvas.board', scope: '${id}' }).then(({ value }) => value.rounds.find((r) => r.id === 'r3').frames[0].pos?.y === ${now.y})`, 'the canvas has it where it was let go')
-  const after = await Promise.all(others.map(rect))
-  const moved = others.filter((_, i) => before[i].x !== after[i].x || before[i].y !== after[i].y)
-  if (moved.length) t.fail(`moved with r3a: ${moved.join(', ')}`)
+  const now = await rect('f:r4b')
+  if (now.x !== was.x || Math.abs(now.y - was.y - 300 / z) > 300 / z * 0.03) t.fail(`r4b drawn at ${now.x},${now.y}, let go about ${was.x},${Math.round(was.y + 300 / z)}`)
+  await until(`window.superego.call('local', 'value.watch', { key: 'canvas.board', scope: '${id}' }).then(({ value }) => value.rounds.find((r) => r.id === 'r4').frames[1].pos?.y === ${now.y})`, 'the canvas has it where it was let go')
+  const after = (await drawn()).filter((d) => !d.startsWith('f:r4b '))
+  const moved = before.filter((d) => !after.includes(d))
+  if (moved.length || after.length !== before.length) t.fail(`moved with r4b: ${moved.join(', ') || 'something drawn or gone'}`)
   await shot('canvas-lines-moved')
   server.close()
 })

@@ -497,6 +497,7 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
           id: 'brief', n: 0, kind: 'The ask', at: old?.at ?? Date.now(), ask: spec.brief.ask,
           cards: spec.brief.read ? [{ id: 'brief-1', text: spec.brief.read }] : old?.cards ?? [], frames: old?.frames ?? [],
           ...(old?.askPos ? { askPos: old.askPos } : {}),
+          ...(old?.rowPos ? { rowPos: old.rowPos } : {}),
         }
         next.rounds = [brief, ...next.rounds.filter((r) => r.n !== 0)]
         done.push(old ? 'changed the brief' : 'added the brief')
@@ -660,9 +661,9 @@ function setup(superego: DaemonApi, generator: Generator, diversify?: Diversifie
 
   superego.action(defineAction({
     id: 'canvas.place', title: 'Move things on the canvas', expose: ['ui', 'cli'],
-    params: obj({ thread, items: arr(obj({ key: str(), x: num(), y: num(), w: num({ exclusiveMinimum: 0 }) }), { minItems: 1, maxItems: 500 }) }),
+    params: obj({ thread, items: arr(obj({ key: str(), x: num(), y: num(), w: num({ exclusiveMinimum: 0 }), h: opt(num({ exclusiveMinimum: 0 })) }), { minItems: 1, maxItems: 500 }) }),
     async run({ thread, items }) {
-      await edit(thread, (canvas) => placeItems(canvas, new Map(items.map((i) => [i.key, { x: i.x, y: i.y, w: i.w } satisfies Pos]))))
+      await edit(thread, (canvas) => placeItems(canvas, new Map(items.map((i) => [i.key, { x: i.x, y: i.y, w: i.w, ...(i.h ? { h: i.h } : {}) } satisfies Pos]))))
       return null
     },
   }))
