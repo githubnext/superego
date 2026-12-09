@@ -16,12 +16,12 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a -s '-screen 0 3840x2160x24' bash "$0" "$@"
 fi
 command -v ffmpeg >/dev/null || { echo "clips: needs ffmpeg" >&2; exit 1; }
-[ $# -gt 0 ] || { echo "usage: pnpm clips <name>…|all (one of: $(cd test/clips && ls [0-9]*.mjs | sed 's/\.mjs$//' | paste -sd' ' -))" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: pnpm clips <name>…|all (one of: $(cd test/clips && ls [0-9]*.mjs | grep -v '\.turns\.mjs$' | sed 's/\.mjs$//' | paste -sd' ' -))" >&2; exit 2; }
 # The clips asked for, by file: a name, or the start of one.
 CLIPS=()
 for arg in "$@"; do
-  if [ "$arg" = all ]; then CLIPS+=($(cd test/clips && ls [0-9]*.mjs | sed 's/\.mjs$//')); continue; fi
-  found=$(cd test/clips && ls | grep -E "^${arg}(-.*)?\.mjs$" || true)
+  if [ "$arg" = all ]; then CLIPS+=($(cd test/clips && ls [0-9]*.mjs | grep -v '\.turns\.mjs$' | sed 's/\.mjs$//')); continue; fi
+  found=$(cd test/clips && ls | grep -E "^${arg}(-.*)?\.mjs$" | grep -v '\.turns\.mjs$' || true)
   [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { echo "clips: no one clip called $arg (${found:-none})" >&2; exit 2; }
   CLIPS+=("${found%.mjs}")
 done
@@ -35,7 +35,7 @@ for name in "${CLIPS[@]}"; do
   # A home of its own for each clip, made up afresh: the projects' files and the turns their threads replay, at once.
   export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
   export SUPEREGO_CLIP_OUT="$OUT" SUPEREGO_AGENTS="$SUPEREGO_HOME/agents"
-  node test/clips/harbor.mjs "$SUPEREGO_HOME"
+  node test/clips/harbor.mjs "$SUPEREGO_HOME" "$name"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/turns.jsonl"
   trap 'stop_started; rm -rf "$SUPEREGO_HOME"' EXIT
   run_app node_modules/.bin/electron "test/clips/$name.mjs"

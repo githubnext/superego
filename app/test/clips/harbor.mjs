@@ -1,22 +1,15 @@
 // The demo home's data: Harbor (a small booking web app), its threads and the turns their agent takes, plus two quiet
 // projects beside it. Made up throughout: no real project, person or machine but the three every clip shows (this
-// computer, mbp, workbox). `node harbor.mjs <home>` writes the projects' files under <home>/dev and the replay file
-// <home>/turns.jsonl (clips.sh runs it before the app starts); scene.mjs makes the projects and threads in the app.
+// computer, mbp, workbox). `node harbor.mjs <home> [clip]` writes the projects' files under <home>/dev and the replay file
+// <home>/turns.jsonl, with the clip's own turns (clips.sh runs it before the app starts); scene.mjs makes the projects and threads in the app.
 //
 // Every turn names its thread (replay.ts's `thread`: text from that thread's first message), so threads take their
 // own turns whichever asks first. Tool calls run for real in the project, so their results look like real ones.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-
-const text = (t) => ({ type: 'text', text: t })
-let ids = 0
-const call = (name, args) => ({ type: 'toolCall', id: `call-${++ids}`, name, arguments: args })
-const turn = (thread, content) => ({ thread, content, stopReason: content.some((b) => b.type === 'toolCall') ? 'toolUse' : 'stop' })
-let task
-const start = (title) => (task = call('task_start', { title }))
-const finish = (outcome) => call('task_finish', { task_id: task.id, status: 'success', outcome })
+import { call, finish, start, text, turn } from './turns.mjs'
 
 /** The projects, by folder (under <home>/dev): name and icon, as the sidebar shows them; made in this order. */
 export const PROJECTS = {
@@ -58,7 +51,7 @@ npm test
     'package.json': `{
   "name": "harbor",
   "type": "module",
-  "scripts": { "start": "node src/server.mjs", "test": "node --test" }
+  "scripts": { "start": "node src/server.mjs", "test": "node scripts/test.mjs" }
 }
 `,
     'src/slots.mjs': `// A day's slots at the ramp: every half hour from 7:00 to 19:00, two boats each.
@@ -153,20 +146,38 @@ export function offerNext(slot, now = Date.now()) {
 The tests pass. Next I can send the offer by email: want me to use the confirmation email's copy once it's settled?`)]),
 ]
 
-/** Write the projects' files under `<home>/dev` and the replay file `<home>/turns.jsonl`. */
-export function writeHome(home) {
-  for (const [project, list] of Object.entries(files)) {
+/** Harbor's test runner: `node scripts/test.mjs [gate]`, its tests once the gate (in `gates`) is there. */
+const runner = (gates) => `// Runs the tests, once the clip's gate (if one is named) is open.
+import { existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+
+const gate = process.argv[2]
+while (gate && !existsSync(${JSON.stringify(gates)} + '/' + gate)) await new Promise((resolve) => setTimeout(resolve, 50))
+process.exit(spawnSync(process.execPath, ['--test'], { stdio: 'inherit' }).status ?? 1)
+`
+
+/**
+ * Write the projects' files under `<home>/dev` and the replay file `<home>/turns.jsonl`: the home's turns, and those of
+ * the clip `clip` (`<clip>.turns.mjs` beside it: its `turns`, and `files` by project, if it has them).
+ */
+export async function writeHome(home, clip) {
+  const own = clip && existsSync(new URL(`./${clip}.turns.mjs`, import.meta.url)) ? await import(`./${clip}.turns.mjs`) : {}
+  mkdirSync(join(home, 'gates'), { recursive: true })
+  const all = structuredClone(files)
+  all.harbor['scripts/test.mjs'] = runner(join(home, 'gates'))
+  for (const [project, list] of Object.entries(own.files ?? {})) all[project] = { ...all[project], ...list }
+  for (const [project, list] of Object.entries(all)) {
     for (const [path, content] of Object.entries(list)) {
       mkdirSync(dirname(join(home, 'dev', project, path)), { recursive: true })
       writeFileSync(join(home, 'dev', project, path), content)
     }
     // Each a repository with a first commit, as a real project is.
     const cwd = join(home, 'dev', project)
-    execFileSync('git', ['init', '-q'], { cwd })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd })
     execFileSync('git', ['add', '-A'], { cwd })
     execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-qm', 'First'], { cwd })
   }
-  writeFileSync(join(home, 'turns.jsonl'), turns.map(({ thread, ...message }) => JSON.stringify({ at: 0, provider: 'demo', model: 'demo', thread, message: { role: 'assistant', ...message } })).join('\n') + '\n')
+  writeFileSync(join(home, 'turns.jsonl'), [...turns, ...own.turns ?? []].map(({ thread, ...message }) => JSON.stringify({ at: 0, provider: 'demo', model: 'demo', thread, message: { role: 'assistant', ...message } })).join('\n') + '\n')
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) writeHome(process.argv[2])
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await writeHome(process.argv[2], process.argv[3])

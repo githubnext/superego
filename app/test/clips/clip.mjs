@@ -13,6 +13,8 @@
 //
 // Run by clips.sh (`pnpm clips <name>`), which sets the home up and makes the MP4 and GIF from the master this writes
 // ($SUPEREGO_CLIP_OUT/<name>.mkv).
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
 // Before the app's main: the other machines are made up on their way to the window.
 import './machines.mjs'
@@ -26,14 +28,17 @@ if (process.platform !== 'darwin') app.commandLine.appendSwitch('force-device-sc
 
 /**
  * Open the app, set the scene and run `body(c)`. Options: `name` (the master's file name), `loop` (true: fails unless
- * the last frame is the first, near enough), `window` ([width, height] in
+ * the last frame is the first, near enough), `fade` (seconds: the end faded into the first frame, for a clip that
+ * doesn't end where it began), `replaySpeed` (the replayed turns' pace in tokens a second: 0, at once, unless given), `window` ([width, height] in
  * CSS px: 1440×810, the clip's 16:9 at a size the app reads well in), `size` (the video's, 1920×1080), `fps` (30),
  * `timeout` (ms). `c` holds `t` (the harness), `scene` (what scene.mjs made), `keys` (keys.mjs, its overlay in the
  * page) and `record()`, which starts the timeline (record.mjs).
  */
-export async function clip({ name, loop = true, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
+export async function clip({ name, loop = true, fade = 0, replaySpeed, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
   const out = process.env.SUPEREGO_CLIP_OUT
   if (!out) throw new Error('clip: no SUPEREGO_CLIP_OUT (run it with clips.sh)')
+  // Before the app starts its daemon, which takes it from here.
+  if (replaySpeed !== undefined) process.env.SUPEREGO_REPLAY_SPEED = String(replaySpeed)
   await openApp({ name, timeout, shots: out }, async (t) => {
     await t.resize(...window)
     await t.theme('light')
@@ -43,10 +48,12 @@ export async function clip({ name, loop = true, window = [1440, 810], size = [19
     const c = {
       t, scene,
       keys: await keys(t),
+      /** Let a turn waiting on the gate `name` go on (harbor.mjs's `gate`): its command ends then. */
+      gate: (gate) => writeFileSync(join(process.env.SUPEREGO_HOME, 'gates', gate), ''),
       /** The page at rest, then the timeline started: `at`, `now`, `stop` (record.mjs). */
       async record() {
         await t.settled()
-        const r = record(t.contents(), { out: `${out}/${name}.mkv`, size, fps })
+        const r = record(t.contents(), { out: `${out}/${name}.mkv`, size, fps, fade })
         const stop = r.stop
         r.stop = async (seconds) => {
           const { frames, slow, changed } = await stop(seconds)
@@ -58,6 +65,12 @@ export async function clip({ name, loop = true, window = [1440, 810], size = [19
         r.at = async (seconds) => {
           if (r.now() > seconds + 0.1) console.warn(`${name}: running ${(r.now() - seconds).toFixed(2)}s late for ${seconds}s`)
           await at(seconds)
+        }
+        const skip = r.skip
+        r.skip = async (label, done, options) => {
+          const at = r.now()
+          const changed = await skip(done, options)
+          console.log(`${name}: skipped ${label} at ${at.toFixed(2)}s, ${(changed * 100).toFixed(2)}% of the window changed meanwhile`)
         }
         return r
       },
