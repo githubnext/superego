@@ -56,7 +56,6 @@ await clip({ name: '2-canvas', images: true, fade: 0.6 }, async (c) => {
   await r.at(5.5)
   // A few pixels below the others' tops: it snaps up in line with them, its guide drawn as it goes.
   await p.drag(grab.x + art.w * 0.45, grab.y + 4, 0.8)
-  await t.shot('2-dragged')
   await r.at(6.7)
   await p.drag(grab.x, grab.y, 0.7)
   // Let go of it (a click on the board), the pointer gone.

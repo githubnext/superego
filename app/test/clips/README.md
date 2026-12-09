@@ -8,6 +8,14 @@ yours shows: the home is made afresh for each clip.
 pnpm clips 5-keystroke     # or `pnpm clips 5`, the start of a clip's name; several at once; or `pnpm clips all`
 ```
 
+| Clip | What it shows |
+| --- | --- |
+| `1-lead` | Harbor's conversation, a Lead: a request typed, a lane each on the board, green, landed on main, the board cleared |
+| `2-canvas` | Generate more: three portrait variants of a jazz poster filling in, ⇧1, one dragged, snapping in line, and back |
+| `3-machines` | Threads at work on three machines; workbox's load test opened, answering live; a phone's width with the drawer |
+| `4-show` | Three looks side by side, one picked; its padding dialled in on a live card; the page in a Browser pane |
+| `5-keystroke` | ⌘ held for the hints; ⌘K "canv" to the canvas; ⌃⇥ and ⌘⇧↩ give it the room; ⌘W back |
+
 Each clip goes to `/tmp/superego-clips/` (`CLIPS_OUT=<absolute dir>` for elsewhere):
 
 | File | What |
@@ -30,13 +38,23 @@ It's a heavy check, like `look.sh` (it waits for a slot, then builds the app if 
 - **The other machines** (`machines.mjs`). mbp and workbox are made up on their way to the window, as
   `projects-sidebar.mjs` makes up its workbox. The sidebar shows them beside *This computer* ("3 machines", their chips).
   Nothing runs there. Their threads open on an empty conversation, and every other call to them answers nothing.
+  `setThreads(machine, list)` changes what they list (`remoteThread` makes one, `status: { state: 'working' }` at work);
+  `mirror(machine, id, localId)` shows a real thread of this computer's as theirs, live, and leaves it out of this
+  computer's lists (clip 3).
 - **The window** (`clip.mjs`). 1440×810 CSS px (16:9, a size the app reads well at), drawn at 2× and scaled to
   1920×1080. Light mode, the macOS frame with its traffic lights drawn in, the focus emulated as a window in front has it.
 - **Keys** (`keys.mjs`). Pressed as the keyboard sends them (Chromium's own events, so shortcuts and hotkey hints run as
   for a person), and drawn by a small overlay at the bottom-right corner in the app's colours. Only clips have it.
+- **The pointer** (`pointer.mjs`). The mouse moved, pressed and dragged as Chromium's events, by the clock, and drawn
+  as macOS's arrow (a capture has no cursor in it).
 - **The recording** (`record.mjs`). Electron's frame subscription hands over each frame the window draws. Frames come only
   when something changes, and each stands until the next, on the clip's clock. They're scaled to 1920×1080 and piped raw
-  to ffmpeg as a lossless master, which `clips.sh` encodes.
+  to ffmpeg as a lossless master, which `clips.sh` encodes. A page in a view of its own over the window (a Browser
+  pane's) is screenshotted a few times a second and drawn in at its place. A window of another shape (narrowed to a
+  phone's width) is put at the clip's height on a plain backdrop.
+- **Images** (`fake-images.mjs`, `fixtures/`). With `images: true`, OpenAI's Images API is answered in the daemon from
+  the fixtures (three jazz posters, their SVGs beside them), each once its gate (`image-1`…) opens, by the words its
+  prompt has. Add a picture there, and its words, for another clip.
 
 ## Adding a clip
 
@@ -66,7 +84,7 @@ await clip({ name: '6-example' }, async (c) => {
   limit. A clip never waits on time it didn't name: what's on screen at 3s is the same every run. A step that runs late
   says so.
 - **Loop.** The last frame must be the first. `r.stop` fails the clip if more than 0.1% of the pixels differ
-  (`loop: false` to allow it). End where you began: the same panes, the same focus, and nothing moving. A working
+  (`loop: false` to allow it; `fade` makes it so). End where you began: the same panes, the same focus, and nothing moving. A working
   thread's spinner, a caret blinking in a field, or the key overlay still fading all break it. The overlay hides itself
   0.9s after a press, so leave a second after the last key.
 - **Keys**: `keys.hold('mod')` / `keys.release('mod')` (⌘ held, for the hints), `keys.press(key, modifiers)` (`mod`,
@@ -76,8 +94,17 @@ await clip({ name: '6-example' }, async (c) => {
 - **More of the home**: threads and turns in `harbor.mjs` (`THREADS`, `turns`, each turn keyed by its thread's first
   message), the other machines' in `REMOTE_THREADS`. Keep it made up: no real names, projects, emails or hosts.
   Something only one clip needs can be set up in its own body, before `c.record()`.
-- **Turns played out on camera**: the home's turns replay at once (`SUPEREGO_REPLAY_SPEED=0`), as the scene is set before
-  recording. For a reply streaming in during the clip, the daemon would need its pace per turn. That isn't there yet.
+- **A clip's own turns** go in `<n>-<name>.turns.mjs` beside it: its `turns` (made with `turns.mjs`: `turn`, `text`,
+  `call`, `start`/`finish` for a task, `side` for a side call such as Canvas's variants) and `files` by project, written
+  with the home's. Its threads are started in its body; their first messages find their turns.
+- **Turns on camera.** A turn that should be at work for a while runs a command that waits for the clip:
+  `gated('name')` (`npm test`, its tests once the gate opens), or a script of the clip's own that awaits
+  `gate('name')` from Harbor's `scripts/gate.mjs`; the clip opens it with `c.gate('name')` at the time it wants.
+  `replaySpeed` (tokens a second) streams text in rather than at once; the home is set up at that pace too.
+- **Waits the clip can't time** (a report's 5s batching, a land): `r.skip(label, done, { blend })` stands the timeline
+  still until `done()` resolves, saying how much changed meanwhile, dissolving into it over `blend` seconds.
+- **A clip that can't end where it began** (a thread that's moved on): `fade` (seconds) fades its end into its first
+  frame.
 
 Under Linux without a display, `clips.sh` runs under xvfb on a 3840×2160 screen and draws at 2× with
 `force-device-scale-factor`. That's untested, and the app's hints read Ctrl there.

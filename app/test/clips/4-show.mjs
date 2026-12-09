@@ -63,7 +63,6 @@ await clip({ name: '4-show', fade: 0.6 }, async (c) => {
   await p.down(); await p.up()
   await p.hide()
   await until(() => t.win().contentView.children.some((v) => v.webContents?.getURL().includes('confirm.html') && !v.webContents.isLoading() && v.getVisible()), 'the page beside the thread', 6_000)
-  await t.shot('4-page')
   await r.stop(8.8)
   server.close()
 })

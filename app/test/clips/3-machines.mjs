@@ -32,7 +32,6 @@ await clip({ name: '3-machines', replaySpeed: 90, fade: 0.6 }, async (c) => {
   const row = (title) => `[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row('Nightly backup check')}) && document.querySelectorAll('.app__sidebar .psb-other').length > 0`, "workbox's threads listed")
   await until(`[...document.querySelectorAll('.app__sidebar .psb-other__title')].filter((el) => el.textContent === ${JSON.stringify(LOAD.title)}).length === 1`, 'the load test listed once, as workbox’s')
-  await t.shot('3-start')
   t.win().setMinimumSize(300, 400)
   const at = await run(`(() => { const r = ${row(LOAD.title)}.getBoundingClientRect(); return { x: r.x + r.width * 0.4, y: r.y + r.height / 2 } })()`)
   const p = await pointer(t, { x: 760, y: 560 })
@@ -55,13 +54,11 @@ await clip({ name: '3-machines', replaySpeed: 90, fade: 0.6 }, async (c) => {
   await r.at(2.0)
   c.gate('load')
   await until(`(document.querySelector('.transcript')?.textContent ?? '').includes('An index on')`, 'its findings in', 6_000)
-  await t.shot('3-live')
   // 4–7s: a phone's width; the drawer, the same threads; closed.
   await r.at(4.2)
   await resize(390)
   await r.at(5.0)
   await keys.press('t', ['ctrl'])
-  await t.shot('3-drawer')
   await r.at(6.4)
   await keys.press('t', ['ctrl'])
   // 7–8s: widened back.
