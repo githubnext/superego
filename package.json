@@ -16,6 +16,7 @@
     "build": "pnpm --filter superego build",
     "link:cli": "ln -sf \"$PWD/app/bin/superego.ts\" \"$HOME/.local/bin/superego\" && echo \"Linked $HOME/.local/bin/superego\"",
     "smoke": "pnpm --filter superego smoke",
+    "smoke:remote": "node scripts/smoke-remote.ts",
     "package": "pnpm --filter superego package",
     "bundle": "pnpm --filter superego bundle",
     "release": "pnpm --filter superego release",

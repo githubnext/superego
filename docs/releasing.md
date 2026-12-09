@@ -320,7 +320,8 @@ app), the bundled extensions (by name), the CLI and skill, the extension API (it
 anything outside the repo that has to follow: the user's own profiles and extensions (`~/.superego/profiles`), and
 machines that must update (`superego machines update`).
 
-Before releasing, run the checks as before any merge: `pnpm test` and `pnpm smoke`. Smoke includes
+Before releasing, run the checks as before any push: `pnpm test` and the full smoke, `pnpm smoke:remote` (the release
+commit, on workbox: [scripts/smoke-remote.ts](../scripts/smoke-remote.ts); `pnpm smoke` runs it here, for long). Smoke includes
 [app/test/oauth.sh](../app/test/oauth.sh): the providers' OAuth flows load in the build (pi loads them by a path the
 bundle can't follow). It takes a packaged app too: `app/test/oauth.sh app/dist/mac-arm64/Superego.app`.
 

@@ -6,7 +6,7 @@
 - `superego-selectable` only where text is read or copied, never on rows, tabs or controls.
 - Orient in a turn or two: independent greps and reads as parallel tool calls in one turn, small files read whole, `rg -n -C3` rather than grep then `sed -n`.
 - Own worktree; never reset, `git stash`, push or touch main. Land: rebase onto `main`, `git -C <main> merge --ff-only <branch>`.
-- Checks: iterate on the narrowest (the test file by path, a smoke area by name: `pnpm smoke panes`); once before reporting, `pnpm check:diff` (typecheck, tests and smoke areas, picked from the branch's diff); `pnpm test:perf` for perf; full `pnpm test`: lead's.
+- Checks: iterate on the narrowest (the test file by path, a smoke area by name: `pnpm smoke panes`); once before reporting, `pnpm check:diff` (typecheck, tests and smoke areas, picked from the branch's diff); `pnpm test:perf` for perf; full `pnpm test`, and the full smoke before a push by `pnpm smoke:remote [ref]` (on workbox, never the full `pnpm smoke` on the Mac): lead's.
 - Rebase once, right before reporting; a clean rebase needs no checks again (after conflicts, the resolved files' tests and typecheck).
 - Checks in the foreground with a timeout, their result in the transcript (`| tail -20`, `set -o pipefail`), not only a file. A flake that isn't yours: rerun that file alone, once.
 - Time out long commands; no `compare -subimage-search`.
