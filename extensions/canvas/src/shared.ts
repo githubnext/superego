@@ -8,7 +8,7 @@ export const CANVAS = 'canvas.board'
 export const PANE = 'canvas'
 
 export const about = {
-  name: 'canvas', version: '1.1.0', api: '^5.75', title: 'Canvas', group: 'beside',
+  name: 'canvas', version: '1.2.0', api: '^5.75', title: 'Canvas', group: 'beside',
   description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
   panes: { [PANE]: "the thread's canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
 } satisfies ExtensionAbout
@@ -174,9 +174,13 @@ export type Canvas = {
 
 /**
  * 2: world units are a page's CSS pixels (they were a 1280-wide page drawn 400 wide). 3: a mark is `on` a frame or a note
- * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again.
+ * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again. A new shape is a new minor of
+ * `about.version`, and the pane draws only a machine's Canvas at it or later (SHAPED): the pane brings a canvas up to its
+ * shape as the daemon would, so a daemon on an older shape keeps what the pane draws from it, and the two disagree.
  */
 export const CANVAS_V = 4
+/** The Canvas a machine runs for the pane to draw its canvases: the version that brought CANVAS_V. */
+export const SHAPED = 'ext:canvas@^1.2'
 export const EMPTY: Canvas = { v: CANVAS_V, title: '', rounds: [], marks: [], seq: 0 }
 
 export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 }

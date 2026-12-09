@@ -32,11 +32,11 @@ afterEach(() => {
   root = host = undefined
 })
 
-function mount() {
+function mount(on = canvas) {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   props = {
-    canvas, view: START, srcOf: () => undefined,
+    canvas: on, view: START, srcOf: () => undefined,
     onPlace: (want) => new Promise<boolean>((settle) => { asked.push({ want, settle }) }),
     onMark: () => undefined, onEditMark() {}, onUnmark() {},
     markdown: (text) => createElement('div', null, text),
@@ -50,7 +50,7 @@ const settle = async (n: number, ok: boolean) => { await act(async () => { asked
 const board = () => document.querySelector<HTMLElement>('.sc')!
 const item = (key: string) => document.querySelector<HTMLElement>(`[data-sc-item="${key}"]`)!
 /** Where an item is drawn now: left, top and width in the world. */
-const at = (key: string) => { const s = item(key).style; return [parseFloat(s.left), parseFloat(s.top), parseFloat(s.width)] }
+const at = (key: string): [number, number, number] => { const s = item(key).style; return [parseFloat(s.left), parseFloat(s.top), parseFloat(s.width)] }
 function fire(target: Element, type: string, x: number, y: number, init: PointerEventInit = {}) {
   act(() => { target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x, clientY: y, ...init })) })
 }
@@ -113,4 +113,29 @@ it('keeps several moved together, a resize and a nudge where they went', async (
   drag(handle, [110, 120], [160, 120])
   expect(asked.at(-1)!.want).toEqual(new Map([['f:r1a', { x: 110, y: 200, w: 1500 }]]))
   expect(at('f:r1a')).toEqual([110, 200, 1500])
+})
+
+it("moves an image alone: its prompt, laid out in its row, stays where it's drawn while it moves and once it's let go", async () => {
+  const vp = { width: 1280, height: 800 }
+  // A prompt kept from before prompts were things: in its round's row, its image beside it, neither put by hand.
+  const rowed: Canvas = { ...EMPTY, title: 't', rounds: [{
+    id: 'r1', n: 1, kind: 'Prompt', at: 0, cards: [],
+    prompt: { id: 'r1-p', text: 'calmer', inputs: [], n: 1, size: vp, quality: 'low', made: 1 },
+    frames: [{ id: 'r1a', letter: 'A', label: '', url: 'http://localhost/r1a', kind: 'image', viewport: vp, scheme: 'light', prompt: 'calmer' }],
+  }] }
+  mount(rowed)
+  const prompt = at('p:r1-p')
+  const [x, y, w] = at('f:r1a')
+  fire(item('f:r1a'), 'pointerdown', x / 10 + 50, y / 10 + 50)
+  fire(board(), 'pointermove', x / 10 + 50, y / 10 + 250)
+  expect(at('f:r1a')).toEqual([x, y + 2000, w])
+  expect(at('p:r1-p')).toEqual(prompt)
+  fire(board(), 'pointerup', x / 10 + 50, y / 10 + 250)
+  expect(asked[0]!.want).toEqual(new Map([['f:r1a', { x, y: y + 2000, w }]]))
+  // The daemon has it there: it stays, and the prompt where it was.
+  change(placeItems(rowed, asked[0]!.want))
+  await settle(0, true)
+  change({ ...placeItems(rowed, asked[0]!.want), title: 'renamed' })
+  expect(at('f:r1a')).toEqual([x, y + 2000, w])
+  expect(at('p:r1-p')).toEqual(prompt)
 })

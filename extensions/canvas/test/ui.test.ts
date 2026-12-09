@@ -316,3 +316,21 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   expect(page.text()).not.toContain("Couldn't")
   expect(asked).toEqual([{ prompt: 'Sketch', inputs: 1 }, { prompt: 'Ink', inputs: 1 }])
 })
+
+// A window newer than the machine's Canvas draws it in a shape the daemon doesn't keep it in: a prompt drawn beside its
+// images is put there again from wherever they are at each change (it went with an image moved), and what's moved is
+// placed apart from what's drawn. So it says to update the machine instead.
+it("doesn't draw a canvas from a machine whose Canvas is older than its own", async () => {
+  daemon = await testDaemon({
+    extensions: [{ ...canvasExtension(), version: '1.1.0' }],
+    pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
+    model: [callTool('canvas_add', { title: 'older', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }] }), say('One.')],
+  })
+  const thread = await daemon.thread('An older Canvas')
+  const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+  await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+  window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
+  const page = window.window!
+  await window.until(() => page.text().includes("Canvas is older than this window's: update or restart Superego there to open it."), 'the word')
+  expect(document.querySelector('.sc')).toBeNull()
+})

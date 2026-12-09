@@ -13,7 +13,7 @@ import { batches, readImages } from './files.ts'
 import { frameTitle, migrate, type PromptChange } from './model.ts'
 import { Pictures } from './pictures.ts'
 import { sizeFor, WHOLE } from './sizes.ts'
-import { about, CANVAS, frameOf, PANE, pending, plural, type Canvas, type Frame } from './shared.ts'
+import { about, CANVAS, frameOf, PANE, pending, plural, SHAPED, type Canvas, type Frame } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -51,6 +51,8 @@ function CanvasPane({ machine, thread }: PaneProps) {
   useTabNote(waiting ? <span className="canvas-tabnote">{waiting}</span> : null, String(waiting))
   if (!has(machine, 'ext:canvas')) return <PaneMessage>Canvas isn't on {machine.label}.</PaneMessage>
   if (machine.state !== 'connected') return <PaneMessage>{machine.label} is offline.</PaneMessage>
+  // One on an older shape keeps its canvas in it: drawn here in today's, what's moved would be laid out apart from it.
+  if (!has(machine, SHAPED)) return <PaneMessage>{machine.label}'s Canvas is older than this window's: update or restart Superego there to open it.</PaneMessage>
   if (!canvas) return <PaneMessage>Loading…</PaneMessage>
   return <CanvasView machine={machine} thread={thread} canvas={canvas} />
 }
@@ -62,19 +64,17 @@ function CanvasPane({ machine, thread }: PaneProps) {
  */
 function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
   const [, changed] = useReducer((n: number) => n + 1, 0)
-  // A machine on a Canvas from before sizes (1.1) reads each whole.
-  const sized = has(machine, 'ext:canvas@^1.1')
   const pictures = useMemo(() => new Pictures({
     async load(frame, size) {
       const shot = await call<{ data: string; mimeType: string; width?: number; height?: number; whole?: boolean }>(machine.id, 'canvas.snapshot', {
-        thread, frame, ...(size === WHOLE || !sized ? {} : { size }),
+        thread, frame, ...(size === WHOLE ? {} : { size }),
       })
       const blob = new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.mimeType })
       return { blob, whole: shot.whole ?? true, ...(shot.width && shot.height ? { edge: Math.max(shot.width, shot.height) } : {}) }
     },
     decode,
     changed: () => changed(),
-  }), [machine.id, thread, sized])
+  }), [machine.id, thread])
   useEffect(() => () => pictures.close(), [pictures])
   // Each change to the canvas tries again those that couldn't be read.
   useEffect(() => pictures.retry(), [pictures, canvas])

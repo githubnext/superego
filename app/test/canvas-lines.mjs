@@ -3,7 +3,7 @@
 // round in a row under the one before), then moved beside what they're made from (where a prompt's images go) and
 // dragged up; checked that no line passes through a frame, a prompt, a note, the brief or a head. Then a prompt from the
 // two pages, kept with why it couldn't run, zoomed to and duplicated, and another from two of the variants: the busy
-// board. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
+// board; an image dragged by the pointer, alone, kept where it was let go. Into $SUPEREGO_SHOWCASE_OUT as canvas-lines-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT } from './showcase/canvas-lines-setup.mjs'
@@ -118,5 +118,30 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   await run(`document.querySelector('.panes__maximize[aria-label^="Maximize Canvas"]').click()`)
   await t.settled()
   await shot('canvas-lines-busy')
+
+  step('an image dragged down by the pointer: it alone moves, and stays where it was let go')
+  const others = ['c:r4-1', 'p:r5-p', 'p:r6-p', 'p:r7-p', 'f:r1a', 'f:r2a']
+  const before = await Promise.all(others.map(rect))
+  const was = await rect('f:r3a')
+  const z = await run(`parseFloat(document.querySelector('.sc__pct').textContent) / 100`)
+  await run(`(() => {
+    const el = document.querySelector('[data-sc-item="f:r3a"]')
+    const sc = document.querySelector('.sc')
+    const r = el.getBoundingClientRect()
+    const at = (dy) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + 20, clientY: r.top + 20 + dy })
+    el.dispatchEvent(new PointerEvent('pointerdown', at(0)))
+    sc.dispatchEvent(new PointerEvent('pointermove', at(60)))
+    sc.dispatchEvent(new PointerEvent('pointermove', at(120)))
+    sc.dispatchEvent(new PointerEvent('pointerup', at(120)))
+  })()`)
+  await t.settled()
+  // Where it was let go (the zoom's percent is rounded), and the canvas has it there.
+  const now = await rect('f:r3a')
+  if (now.x !== was.x || Math.abs(now.y - was.y - 120 / z) > 120 / z * 0.03) t.fail(`r3a drawn at ${now.x},${now.y}, let go about ${was.x},${Math.round(was.y + 120 / z)}`)
+  await until(`window.superego.call('local', 'value.watch', { key: 'canvas.board', scope: '${id}' }).then(({ value }) => value.rounds.find((r) => r.id === 'r3').frames[0].pos?.y === ${now.y})`, 'the canvas has it where it was let go')
+  const after = await Promise.all(others.map(rect))
+  const moved = others.filter((_, i) => before[i].x !== after[i].x || before[i].y !== after[i].y)
+  if (moved.length) t.fail(`moved with r3a: ${moved.join(', ')}`)
+  await shot('canvas-lines-moved')
   server.close()
 })
