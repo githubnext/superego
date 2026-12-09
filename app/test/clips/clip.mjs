@@ -15,6 +15,7 @@
 // ($SUPEREGO_CLIP_OUT/<name>.mkv).
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { app } from 'electron'
 // Before the app's main: the other machines are made up on their way to the window.
 import './machines.mjs'
@@ -29,16 +30,25 @@ if (process.platform !== 'darwin') app.commandLine.appendSwitch('force-device-sc
 /**
  * Open the app, set the scene and run `body(c)`. Options: `name` (the master's file name), `loop` (true: fails unless
  * the last frame is the first, near enough), `fade` (seconds: the end faded into the first frame, for a clip that
- * doesn't end where it began), `replaySpeed` (the replayed turns' pace in tokens a second: 0, at once, unless given), `window` ([width, height] in
+ * doesn't end where it began), `replaySpeed` (the replayed turns' pace in tokens a second: 0, at once, unless given), `images` (OpenAI's image
+ * models answered from fixtures/, each picture once its gate opens: fake-images.mjs), `window` ([width, height] in
  * CSS px: 1440×810, the clip's 16:9 at a size the app reads well in), `size` (the video's, 1920×1080), `fps` (30),
  * `timeout` (ms). `c` holds `t` (the harness), `scene` (what scene.mjs made), `keys` (keys.mjs, its overlay in the
  * page) and `record()`, which starts the timeline (record.mjs).
  */
-export async function clip({ name, loop = true, fade = 0, replaySpeed, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
+export async function clip({ name, loop = true, fade = 0, replaySpeed, images = false, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
   const out = process.env.SUPEREGO_CLIP_OUT
   if (!out) throw new Error('clip: no SUPEREGO_CLIP_OUT (run it with clips.sh)')
   // Before the app starts its daemon, which takes it from here.
   if (replaySpeed !== undefined) process.env.SUPEREGO_REPLAY_SPEED = String(replaySpeed)
+  // Images made from fixtures, each once the clip opens its gate (fake-images.mjs), with a key that's never used.
+  if (images) {
+    Object.assign(process.env, {
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${new URL('./fake-images.mjs', import.meta.url).href}`.trim(),
+      CLIP_IMAGES: fileURLToPath(new URL('./fixtures', import.meta.url)), CLIP_GATES: join(process.env.SUPEREGO_HOME, 'gates'),
+      OPENAI_API_KEY: 'sk-demo-never-used',
+    })
+  }
   await openApp({ name, timeout, shots: out }, async (t) => {
     await t.resize(...window)
     await t.theme('light')

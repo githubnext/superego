@@ -6,6 +6,8 @@ export const text = (t) => ({ type: 'text', text: t })
 let ids = 0
 export const call = (name, args) => ({ type: 'toolCall', id: `call-${++ids}`, name, arguments: args })
 export const turn = (thread, content) => ({ thread, content, stopReason: content.some((b) => b.type === 'toolCall') ? 'toolUse' : 'stop' })
+/** The answer to a side call (`superego.complete`: a canvas's variants) whose prompt holds `prompt` (replay.ts's `side`). */
+export const side = (prompt, content) => ({ ...turn(prompt, content), side: true })
 /** A task the agent reports (extensions/tasks): `finish` names the last one started. */
 let task
 export const start = (title) => (task = call('task_start', { title }))

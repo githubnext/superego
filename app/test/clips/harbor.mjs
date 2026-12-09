@@ -177,7 +177,7 @@ export async function writeHome(home, clip) {
     execFileSync('git', ['add', '-A'], { cwd })
     execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-qm', 'First'], { cwd })
   }
-  writeFileSync(join(home, 'turns.jsonl'), [...turns, ...own.turns ?? []].map(({ thread, ...message }) => JSON.stringify({ at: 0, provider: 'demo', model: 'demo', thread, message: { role: 'assistant', ...message } })).join('\n') + '\n')
+  writeFileSync(join(home, 'turns.jsonl'), [...turns, ...own.turns ?? []].map(({ thread, side, ...message }) => JSON.stringify({ at: 0, provider: 'demo', model: 'demo', thread, ...(side ? { side } : {}), message: { role: 'assistant', ...message } })).join('\n') + '\n')
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await writeHome(process.argv[2], process.argv[3])
