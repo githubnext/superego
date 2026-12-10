@@ -474,6 +474,8 @@ export type MachineInfo = {
    * install from another's by it). Absent from older daemons.
    */
   command?: string[]
+  /** What's wrong with the daemon that doesn't stop it working (its login shell's environment couldn't be read), for Settings. */
+  problems?: string[]
 }
 
 export type Hello = {
@@ -525,6 +527,8 @@ export type MachineEntry = {
   machine?: { id: string; hostname: string }
   /** Whether its daemon will outlive a logout and a reboot, from the last hello. */
   keepsRunning?: KeepsRunning
+  /** What's wrong with its daemon that doesn't stop it working, from the last hello (`MachineInfo.problems`). */
+  problems?: string[]
   features?: string[]
   /** The extensions it offers, each at its version (see `Hello.extensions`). */
   extensions?: ExtensionManifest[]

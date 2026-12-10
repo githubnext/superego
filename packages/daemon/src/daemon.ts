@@ -37,7 +37,7 @@ import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
 import { syncProjects } from './project-sync.ts'
 import { Projects } from './projects.ts'
-import { loginEnvReader, type LoginEnv } from './login-env.ts'
+import { loginEnvReader, withLoginEnv, type LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
 import { Allowances, provideSdk } from './profiles.ts'
 import { ProfileSources } from './profile-sources.ts'
@@ -111,6 +111,14 @@ export type DaemonOptions = {
    * `loginEnv()`. Read once, when first asked. Unset, there's none: the daemon's own environment only.
    */
   loginEnv?: () => Promise<LoginEnv>
+  /**
+   * Take what `loginEnv` reads in as the daemon's own environment, under it (`withLoginEnv`), before anything it starts
+   * could inherit it: agents' commands, processes, MCP servers and extensions' programs then have the user's PATH and
+   * variables however the daemon was started (a service, the Dock). Read as the daemon opens; one that fails is said
+   * (the console, and the machine's `problems` in Settings), and the daemon goes on with its own until it restarts.
+   * The served daemon's (serve.ts); tests leave the process's environment be.
+   */
+  takeLoginEnv?: boolean
   /** The local model servers first-run setup looks for (Ollama's and LM Studio's usual addresses unset). */
   localServers?: LocalServer[]
   /** The service that started it, if one did (see `takeService`). */
@@ -163,8 +171,11 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const settings = new SettingsRegistry(settingsStore, secrets)
   const flows = createAuthFlows()
   const loginEnv = loginEnvReader(options.loginEnv ?? (async () => ({ env: {} })))
+  // Read from now, while the rest opens; taken in before anything is started (below).
+  const ownEnv = { ...process.env }
+  const takingLoginEnv = options.takeLoginEnv ? loginEnv() : undefined
   const agent = await createAgentSettings(settings, options.dataDir, options.app, flows, {
-    loginEnv, ...(options.localServers ? { localServers: options.localServers } : {}),
+    loginEnv, ownEnv, ...(options.localServers ? { localServers: options.localServers } : {}),
   })
   // Profiles and their extensions import from 'superego'; this is what they get.
   provideSdk({ ...sdk })
@@ -247,8 +258,15 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const files = threadFiles({ cwdOf: async (id) => (await threads.get(id)).meta.cwd })
   const images = createWindowImages({ dataDir: options.dataDir, processor: agent.images.processor, file: files.resolve, block: threads.imageBlock })
 
+  // The login shell's environment, under the daemon's own, before any extension starts (and with it an MCP server or a
+  // process) or a thread's shell runs. Not read: said (loginEnvReader said it on the console), and Settings says it too.
+  const problems: string[] = []
+  const takenIn = await takingLoginEnv
+  if (takenIn && 'error' in takenIn) problems.push(`${takenIn.error}. Agents' commands have the daemon's own environment (its PATH, no variables from your shell's startup files) until it restarts.`)
+  else if (takenIn) Object.assign(process.env, withLoginEnv(process.env, takenIn.env, options.app))
   const machine: MachineInfo = {
     ...self, platform: platform(), pid: process.pid, dataDir: options.dataDir,
+    ...(problems.length ? { problems } : {}),
     build: options.build ?? 'dev',
     ...(options.command ? { command: options.command } : {}),
     ...(options.commit === undefined ? readCommit(import.meta.dirname) : options.commit ?? {}),
@@ -275,7 +293,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
   const relay = createRelay(options.reach?.(machine), () => ({
     id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
-    keepsRunning: kept(),
+    keepsRunning: kept(), ...(problems.length ? { problems } : {}),
   }), host.router)
   daemonLife.add(() => relay.close())
   // Renamed: windows hear this machine's new name as they hear the others' changes.

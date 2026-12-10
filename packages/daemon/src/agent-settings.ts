@@ -47,6 +47,11 @@ export type AgentSettingsOptions = {
    * Unset, only the daemon's own.
    */
   loginEnv?: () => Promise<LoginEnv>
+  /**
+   * The daemon's environment as it started, before the login shell's was taken in (daemon.ts): a key there is the
+   * daemon's own, not the shell's. The process's now, unset.
+   */
+  ownEnv?: NodeJS.ProcessEnv
   /** The local model servers setup looks for (`LOCAL_SERVERS` unset). */
   localServers?: LocalServer[]
 }
@@ -803,7 +808,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       for (const provider of models.getProviders()) {
         const source = authed.get(provider.id)?.source
         if (authed.get(provider.id)?.type !== 'api_key' || !source || !shapes.get(provider.id)?.env.includes(source)) continue
-        fromEnv.push({ provider: provider.id, name: provider.name, variable: source, shell: !process.env[source] })
+        fromEnv.push({ provider: provider.id, name: provider.name, variable: source, shell: !(options.ownEnv ?? process.env)[source] })
       }
       const same = (a: string, b: string) => a.replace('//localhost:', '//127.0.0.1:').replace(/\/$/, '') === b.replace('//localhost:', '//127.0.0.1:').replace(/\/$/, '')
       const local = (await Promise.all((options.localServers ?? LOCAL_SERVERS).map(async (server) => {

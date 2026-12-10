@@ -59,7 +59,7 @@ export class Link {
     return {
       id: this.id, label: this.label, state: this.state,
       ...(this.error ? { error: this.error.message, errorKind: this.error.kind } : {}),
-      ...(this.hello ? { machine: { id: this.hello.machine.id, hostname: this.hello.machine.hostname }, features: this.hello.features, extensions: this.hello.extensions, keepsRunning: this.hello.machine.keepsRunning, version: versionOf(this.hello) } : {}),
+      ...(this.hello ? { machine: { id: this.hello.machine.id, hostname: this.hello.machine.hostname }, features: this.hello.features, extensions: this.hello.extensions, keepsRunning: this.hello.machine.keepsRunning, ...(this.hello.machine.problems?.length ? { problems: this.hello.machine.problems } : {}), version: versionOf(this.hello) } : {}),
     }
   }
 

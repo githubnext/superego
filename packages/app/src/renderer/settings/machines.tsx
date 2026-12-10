@@ -181,6 +181,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
       <div className="machine-row__notes">
         {m.error && m.state !== 'connected' && <div className="settings__note machine-row__warning">{m.error}</div>}
         {m.state === 'connected' && <MachineProblems machine={m.id} />}
+        {m.state === 'connected' && m.problems?.map((problem) => <div key={problem} className="settings__note machine-row__warning">{problem}</div>)}
         {m.update?.state === 'failed' && <div className="settings__note machine-row__warning">{drift?.text}</div>}
         {m.update && m.update.state !== 'done' && m.update.log && <pre className="machine-row__log">{m.update.log.trimEnd().split('\n').slice(-12).join('\n')}</pre>}
         {stopsEarly && (

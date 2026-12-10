@@ -277,3 +277,5 @@ says when another has any of them, and what switches it over.
 | `SUPEREGO_AGENTS` | where skills and `AGENTS.md` live (default `~/.agents`) |
 | `SUPEREGO_CLAUDE` | the `claude` Claude Agent threads run (default: the one on the login shell's `PATH`) |
 | `SUPEREGO_SECRETS` | `file`: keep extensions' secrets encrypted in the data folder, not in the keychain |
+
+The daemon reads your login shell's environment as it starts (`$SHELL -ilc`, 5s at most) and gives it to everything it starts (agents' commands, processes, MCP servers), under its own: what the daemon was started with wins, its PATH is the shell's and then the daemon's. While it reads, `SUPEREGO_RESOLVING_ENVIRONMENT=1` is set, so a `~/.zshrc` can skip slow or interactive parts: `[[ -n $SUPEREGO_RESOLVING_ENVIRONMENT ]] && return`. Change your shell's startup files, then `superego daemon restart` to take them in.

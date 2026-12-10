@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix agents' commands missing your shell's environment (PATH, `NPM_CONFIG_REGISTRY` and the like) when the daemon runs as a service: it reads your login shell as it starts, and Settings → Machines says when it couldn't.
+
 ## 0.16.0
 
 ### Core

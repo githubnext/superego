@@ -10,9 +10,9 @@ import { isListening, listen } from './server.ts'
 import { sweepSnapshots } from './snapshot.ts'
 import { appEnv, defaultDataDir, namedPid, pidPath, socketPath } from './paths.ts'
 import { claimOrLeave, leaveUnstarted } from './claim.ts'
-import { readLoginEnv } from './login-env.ts'
+import { readLoginEnv, resolvingMark } from './login-env.ts'
 import { LOCAL_SERVERS } from './agent-settings.ts'
-import type { AppConfig, MachineInfo } from '@superego/protocol'
+import { threadEnv, type AppConfig, type MachineInfo } from '@superego/protocol'
 import type { DaemonExtension } from './extension.ts'
 import type { MachineReach } from './relay.ts'
 
@@ -59,9 +59,13 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   const agentsDir = appEnv(app)('AGENTS')
   // <ID>_LOGIN_ENV=off: only the daemon's own environment (the app's tests, which start without keys). <ID>_OLLAMA and
   // <ID>_LMSTUDIO: where setup looks for them instead of their usual address.
-  const loginEnv = appEnv(app)('LOGIN_ENV') === 'off' ? undefined : () => readLoginEnv()
+  const loginEnv = appEnv(app)('LOGIN_ENV') === 'off' ? undefined : () => readLoginEnv({ mark: resolvingMark(app) })
+  // As it was started, before the login shell's is taken in (`takeLoginEnv`): what a successor is started with, so it
+  // reads the shell afresh, and what the shell no longer sets goes.
+  // Less a thread's mark, which openDaemon takes from it as it does from the process's.
+  const { [threadEnv(app)]: _thread, ...startedEnv } = process.env
   const localServers = LOCAL_SERVERS.map((server) => ({ ...server, baseUrl: appEnv(app)(server.id.toUpperCase()) ?? server.baseUrl }))
-  const daemon = await openDaemon({ app, dataDir, service, command, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
+  const daemon = await openDaemon({ app, dataDir, service, command, localServers, ...(loginEnv ? { loginEnv, takeLoginEnv: true } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
   const server = await listen(daemon, socket)
   await writeFile(pidFile, String(process.pid))
   console.error(`${app.id} daemon ${process.pid} on ${socket}, build ${build}`)
@@ -114,7 +118,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
       const via = restartVia({ app }, service)
       if (via === 'service') { leave(); process.exit(0) }
       takeRestartEnv(dataDir)
-      const successor = spawn(command[0]!, command.slice(1), { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...env } })
+      const successor = spawn(command[0]!, command.slice(1), { detached: true, stdio: ['ignore', 'inherit', 'inherit'], env: { ...startedEnv, ...env } })
       successor.unref()
       await writeFile(pidFile, String(successor.pid))
       process.exit(0)
