@@ -114,7 +114,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
             </ListItem>
           ) : count > 0 && (
             // Without the agent, its threads stay: a plain heading of them folds and unfolds them.
-            <ListItem className={`psb-foot__head ${open ? '' : 'is-folded'}`} aria-expanded={open} onKeyDown={foldKeys} onClick={() => setOpen(!open)}
+            <ListItem className={`psb-foot__head ${open ? '' : 'is-folded'}`} data-drawer-keep aria-expanded={open} onKeyDown={foldKeys} onClick={() => setOpen(!open)}
               leading={<ChatsIcon size={14} aria-hidden />}>
               <span className="psb-foot__name">Threads</span>
               {caret}

@@ -850,7 +850,7 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
   return (
     <section className={`psb-pinned ${folded ? 'is-folded' : ''}`}>
       <List>
-        <ListItem className={`psb-pinned__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
+        <ListItem className={`psb-pinned__head ${folded ? 'is-folded' : ''}`} data-drawer-keep aria-expanded={!folded} onKeyDown={foldKeys}
           leading={<PushPinIcon size={13} aria-hidden />} onClick={() => setFold([PINNED], !folded)}>
           <span className="psb-pinned__name">Pinned</span>
           <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} Pinned`}
@@ -911,7 +911,7 @@ function Inactive({ count, folded, children }: { count: number; folded: boolean;
   return (
     <div className="psb-inactive">
       <List>
-        <ListItem className={`psb-inactive__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
+        <ListItem className={`psb-inactive__head ${folded ? 'is-folded' : ''}`} data-drawer-keep aria-expanded={!folded} onKeyDown={foldKeys}
           trailing={<><span className="psb-inactive__count">{count}</span><CaretRightIcon className="psb-inactive__caret" size={11} aria-hidden /></>}
           onClick={() => setFold([INACTIVE], !folded)}>
           <span className="psb-inactive__name">Inactive</span>

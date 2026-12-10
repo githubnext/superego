@@ -232,7 +232,10 @@ export function Shell() {
                     if (leaving.current) { leaving.current = false; return promptField() ?? back }
                     return back
                   }}
-                  onClick={(event) => { if ((event.target as HTMLElement).closest('.superego-list-item')) { picked.current = true; setDrawer(false) } }}>
+                  onClick={(event) => {
+                    const item = (event.target as HTMLElement).closest('.superego-list-item')
+                    if (item && !item.hasAttribute('data-drawer-keep')) { picked.current = true; setDrawer(false) }
+                  }}>
                   <BaseUI.Drawer.Content className="app__drawer-content">{sidebarBody}</BaseUI.Drawer.Content>
                 </BaseUI.Drawer.Popup>
               </BaseUI.Drawer.Viewport>

@@ -998,3 +998,41 @@ it("nests a lead's lanes on another machine under it, that machine's chip after 
   await ui!.press('mod+shift+[')
   await ui!.until(() => title().includes('Combo mode'), "up to its lead, on this computer")
 })
+
+it('keeps the narrow drawer open when folding Inactive, Pinned, or Threads headings, and closes it on row picks', async () => {
+  agentOn = false
+  ui = await mountUi({ window: true, narrow: true, extensions: [agent, board], machines: [machine(PROJECTS)], select: { thread: 'loose' } })
+  await ui.until(() => Boolean($('.app.is-narrow .app__mobilebar')), 'the narrow bar')
+  await ui.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
+
+  const openDrawer = async () => {
+    $('.app__mobilebar [aria-label="Projects"]')!.click()
+    await ui!.until(() => Boolean($('.app__drawer .psb-inactive__head')) && Boolean($('.app__drawer .psb-pinned__head')) && Boolean($('.app__drawer .psb-foot__head')), 'the drawer open with headings')
+  }
+  await openDrawer()
+
+  // Inactive heading: clicking it folds and unfolds without closing the drawer.
+  expect($('.psb-inactive__head')?.getAttribute('aria-expanded')).toBe('true')
+  $('.psb-inactive__head')!.click()
+  await ui.until(() => $('.psb-inactive__head')?.getAttribute('aria-expanded') === 'false', 'Inactive folded')
+  expect($('.app__drawer .psb')).not.toBeNull()
+  $('.psb-inactive__head')!.click()
+  await ui.until(() => $('.psb-inactive__head')?.getAttribute('aria-expanded') === 'true', 'Inactive unfolded')
+  expect($('.app__drawer .psb')).not.toBeNull()
+
+  // Pinned heading: clicking it folds without closing the drawer.
+  expect($('.psb-pinned__head')?.getAttribute('aria-expanded')).toBe('true')
+  $('.psb-pinned__head')!.click()
+  await ui.until(() => $('.psb-pinned__head')?.getAttribute('aria-expanded') === 'false', 'Pinned folded')
+  expect($('.app__drawer .psb')).not.toBeNull()
+
+  // Threads heading (no Superego agent): clicking it toggles without closing the drawer.
+  expect($('.psb-foot__head')?.getAttribute('aria-expanded')).toBe('false')
+  $('.psb-foot__head')!.click()
+  await ui.until(() => $('.psb-foot__head')?.getAttribute('aria-expanded') === 'true', 'Threads unfolded')
+  expect($('.app__drawer .psb')).not.toBeNull()
+
+  // Clicking a project row closes the drawer.
+  row('site')!.click()
+  await ui.until(() => !$('.app__drawer .psb'), 'drawer closed after picking a project')
+})
