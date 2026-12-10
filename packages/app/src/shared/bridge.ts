@@ -127,6 +127,8 @@ export type WebViewState = {
   error?: { code: number; description: string; url: string }
   /** What the page asks the user for now (a web page's), until they answer (`BridgeWebView.answer`). */
   ask?: PermissionAsk
+  /** A link the page asks to open in an app of this computer's, until the user answers (`BridgeWebView.answerOpen`). */
+  open?: OpenAsk
   /** A dialog of the page's open now (the first, if several frames have one), until it's answered (`BridgeWebView.answerDialog`). */
   dialog?: PageDialog
 }
@@ -155,6 +157,16 @@ export type PermissionAsk = { origin: string; kinds: SitePermission[] }
 export type SiteAnswer = 'granted' | 'denied'
 /** What the user said, by site (origin) and permission. */
 export type SitePermissions = Record<string, Partial<Record<SitePermission, SiteAnswer>>>
+/**
+ * A web page sending the user to a link of a scheme that isn't the web's (`com-okta-authenticator:`, `zoommtg:`,
+ * `mailto:`), to open in the app here that opens those (`app`, by name, when the system says): `origin`, the page's, if it's
+ * a web page's (only then can it be let open them always). `error`: opening it failed, and why.
+ */
+export type OpenAsk = { url: string; scheme: string; origin?: string; app?: string; error?: string }
+/** The user's answer to an `OpenAsk`: open it this once, open such links from that site without asking from now, or not. */
+export type OpenAnswer = 'open' | 'always' | 'cancel'
+/** The schemes (`zoommtg:`) each site (origin) opens in their app without asking, as the user said. */
+export type SiteApps = Record<string, string[]>
 
 /**
  * What a web view tells its pane: where it is now; that it took the keyboard (Return, a click into it); a file it saved (to the
@@ -168,6 +180,11 @@ export type WebViewEvent =
   | { type: 'denied'; permission: string }
   /** The user allowed the site the camera or microphone, but the system doesn't let the app use it. */
   | { type: 'blocked'; permission: 'camera' | 'microphone' }
+  /**
+   * The page wasn't let open a link of `scheme` in an app: one no page opens (`unsafe`), or the page is another
+   * machine's thread's, whose apps are that machine's (`elsewhere`).
+   */
+  | { type: 'refusedOpen'; scheme: string; why: 'unsafe' | 'elsewhere' }
   /** It changed (loaded, was scrolled or typed in) and has been left alone a moment since: a still of it now is up to date. */
   | { type: 'settled' }
   /** Who is using it now, as the agent drives it (`Driving`); null as nobody is. */
@@ -211,6 +228,8 @@ export type BridgeWebView = {
   reveal(path: string): void
   /** The user's answer to what the page asks now (its state's `ask`). */
   answer(allow: boolean): void
+  /** The user's answer to the link it asks to open in an app (its state's `open`). */
+  answerOpen(answer: OpenAnswer): void
   /** The user's answer to the page's dialog `id` (its state's `dialog`): it takes the page from the agent driving it. */
   answerDialog(id: number, answer: PageDialogAnswer): void
   /** The user takes the page from the agent driving it (`take`), or hands it back (`handBack`). */

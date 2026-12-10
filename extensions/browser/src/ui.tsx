@@ -31,7 +31,7 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
@@ -217,7 +217,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
 
   const view = useRef<WebViewHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<{ url: string; loading: boolean; progress?: number; canGoBack: boolean; canGoForward: boolean; ask?: PermissionAsk; dialog?: PageDialog }>()
+  const [state, setState] = useState<{ url: string; loading: boolean; progress?: number; canGoBack: boolean; canGoForward: boolean; ask?: PermissionAsk; open?: OpenAsk; dialog?: PageDialog }>()
   // Sent somewhere from here (Return, Back, Reload): loading from then, until the page says it is, or for STARTING if it
   // never does (where it went was refused, or the pane's still finding it).
   const [starting, setStarting] = useState(0)
@@ -264,6 +264,9 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
       setNotice(event.state === 'completed' ? { text: `Saved ${event.name} to Downloads`, path: event.path } : { text: `${event.name} wasn't saved (${event.state})` })
     }
     if (event.type === 'denied') setNotice({ text: `The page asked for ${PERMISSIONS[event.permission] ?? event.permission}: refused here` })
+    if (event.type === 'refusedOpen') {
+      setNotice({ text: event.why === 'elsewhere' ? `This ${event.scheme} link opens an app on ${machine.label}: open it there` : `The page tried to open a ${event.scheme} link: refused here` })
+    }
     if (event.type === 'blocked') setNotice({ text: `macOS doesn't let ${app.name} use the ${event.permission}: allow it in System Settings → Privacy & Security` })
   }
 
@@ -376,6 +379,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
           })} />
       )}
       {state?.ask && <Ask ask={state.ask} answer={(allow) => view.current?.answer(allow)} />}
+      {state?.open && <OpenBar ask={state.open} answer={(answer) => view.current?.answerOpen(answer)} />}
       {notice && (
         <div className="browser-notice" role="status">
           <span>{notice.text}</span>
@@ -654,6 +658,31 @@ function Ask({ ask, answer }: { ask: PermissionAsk; answer(allow: boolean): void
       <span title={ask.origin}>{text}</span>
       <Button variant="ghost" onClick={() => answer(false)}>Don't allow</Button>
       <Button onClick={() => answer(true)}>Allow</Button>
+    </div>
+  )
+}
+
+/**
+ * A link the page asks to open in an app here, until the user answers (only they can, here): once, always for its
+ * site, or not. Or why opening it failed.
+ */
+function OpenBar({ ask, answer }: { ask: OpenAsk; answer(answer: OpenAnswer): void }) {
+  const what = ask.app ?? `a ${ask.scheme} link`
+  if (ask.error) {
+    return (
+      <div className="browser-ask" role="alert">
+        <span title={ask.url}>Couldn't open {what}: {ask.error}</span>
+        <Button variant="ghost" onClick={() => answer('cancel')}>Dismiss</Button>
+      </div>
+    )
+  }
+  const text = `${ask.origin ? siteName(ask.origin) : 'The page'} wants to open ${what}`
+  return (
+    <div className="browser-ask" role="group" aria-label={text}>
+      <span title={ask.url}>{text}</span>
+      <Button onClick={() => answer('open')}>Open</Button>
+      {ask.origin && <Button variant="ghost" onClick={() => answer('always')}>Always for this site</Button>}
+      <Button variant="ghost" onClick={() => answer('cancel')}>Cancel</Button>
     </div>
   )
 }

@@ -22,6 +22,7 @@ import { profileRenderers } from './profile-renderer.ts'
 import type { Service } from './service.ts'
 import type { Owner } from './owner.ts'
 import type { SitePermissionsHandle } from './site-permissions.ts'
+import type { OutsideAppsHandle } from './outside-apps.ts'
 import { themeActions, type ThemeStore } from '../shared/themes.ts'
 
 /** What the app's actions run for: a window (its own, from its endpoint), or none (the CLI's). */
@@ -131,7 +132,7 @@ export function callApp(router: Router<AppActionContext>, window: AppWindow, met
 }
 
 /** The app's own actions, besides the machines' (machines.ts). */
-export function registerAppActions(router: Router<AppActionContext>, { app: appConfig, dataDir, packaged, windows, settings, cli, service, updates, move, layoutFile, sites, themes, quit, restart, leave }: {
+export function registerAppActions(router: Router<AppActionContext>, { app: appConfig, dataDir, packaged, windows, settings, cli, service, updates, move, layoutFile, sites, apps, themes, quit, restart, leave }: {
   app: AppConfig
   dataDir: string
   /** A packaged app: the developers' actions (profiling) are only for the command line there, not ⌘K. */
@@ -145,6 +146,8 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
    * the agent's sites, by the user's "Always allow" in a window (a consent action).
    */
   sites: Pick<SitePermissionsHandle<unknown>, 'forget' | 'allowAgent' | 'forgetAgent'>
+  /** The apps sites open links in without asking: forgotten from Settings, kept only by the user's answer in a page's pane. */
+  apps: Pick<OutsideAppsHandle<unknown>, 'forget'>
   service: Pick<Service, 'state' | 'act'>
   updates: Pick<AppUpdates, 'state' | 'check' | 'install'>
   /** Move the app to Applications, when macOS runs it from a temporary copy (translocation.ts); unset otherwise. */
@@ -188,6 +191,11 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
     id: 'app.sites.forget', title: 'Forget what a site may use', runs: 'app', expose: ['ui'],
     params: obj({ origin: str() }),
     run({ origin }) { sites.forget(origin); return null },
+  }))
+  router.register(defineAction({
+    id: 'app.sites.forgetApp', title: 'Forget that a site opens links in an app without asking', runs: 'app', expose: ['ui'],
+    params: obj({ origin: str(), scheme: str() }),
+    run({ origin, scheme }) { apps.forget(origin, scheme); return null },
   }))
   router.register(defineAction({
     id: 'app.sites.allowAgent', title: 'Let the agent use a site in every thread of a machine', runs: 'app', expose: ['ui'],

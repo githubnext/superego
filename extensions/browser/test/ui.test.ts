@@ -86,7 +86,7 @@ it('shows a page in a view of its own on the desktop: placed over the pane, its 
     views.push(view)
     const op = (name: string) => (...args: unknown[]) => { view.ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (listener) => { view.listener = listener }, close: () => { view.closed = true },
     }
   }
@@ -150,7 +150,7 @@ it("asks for what the page asks for, under its toolbar, until the user answers; 
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -229,7 +229,7 @@ it('shows a page loading: a line under the toolbar, from a moment in, at its pro
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -301,7 +301,7 @@ it('starts the line at once when sent somewhere from the pane, before the page s
   window.superego.webView = () => {
     const op = () => () => {}
     return {
-      place: op(), load: op(), go: op(), claim: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), answerDialog: op(), drive: op(),
+      place: op(), load: op(), go: op(), claim: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), answerOpen: op(), answerDialog: op(), drive: op(),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -333,7 +333,7 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -355,6 +355,54 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   expect(ops).toContainEqual(['drive', 'handBack'])
   act(() => listener!({ type: 'driving', driving: null }))
   await vi.waitFor(() => expect(pane.text()).not.toContain('You have the page'))
+})
+
+it('asks before the page opens a link in an app: Open, Always for this site, Cancel; why it failed; refused for another machine', async () => {
+  const here = fakeMachine({ threads: [testThread({ id: 't1' })] })
+  const workbox = fakeMachine({ id: 'workbox', label: 'Workbox', threads: [testThread({ id: 't2' })] })
+  ui = await mountUi({ extensions: [browser], machines: [here, workbox] })
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never
+  const listeners: ((event: WebViewEvent) => void)[] = []
+  const ops: unknown[][] = []
+  window.superego.forward = undefined
+  window.superego.webView = () => {
+    const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
+    return {
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
+      snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listeners.push(next) }, close: () => {},
+    }
+  }
+  const pane = await ui.render({ thread: 't1', pane: { id: 'p1', kind: BROWSER, params: { url: 'https://acme.okta.com/signin' } } })
+  await vi.waitFor(() => expect(listeners).toHaveLength(1))
+  const tell = (event: WebViewEvent, to = listeners[0]!) => act(() => to(event))
+  const state = { url: 'https://acme.okta.com/signin', title: 'Sign in', loading: false, canGoBack: false, canGoForward: false }
+  const open = { url: 'com-okta-authenticator://login?t=1', scheme: 'com-okta-authenticator:', origin: 'https://acme.okta.com', app: 'Okta Verify' }
+  tell({ type: 'state', state: { ...state, open } })
+  await vi.waitFor(() => expect(pane.text()).toContain('acme.okta.com wants to open Okta Verify'))
+  await pane.click('Open')
+  expect(ops).toContainEqual(['answerOpen', 'open'])
+  await pane.click('Always for this site')
+  expect(ops).toContainEqual(['answerOpen', 'always'])
+  await pane.click('Cancel')
+  expect(ops).toContainEqual(['answerOpen', 'cancel'])
+  // An app the system doesn't name, from a page without a site: its scheme, and no Always.
+  tell({ type: 'state', state: { ...state, open: { url: 'zoommtg://x', scheme: 'zoommtg:' } } })
+  await vi.waitFor(() => expect(pane.text()).toContain('The page wants to open a zoommtg: link'))
+  expect(pane.text()).not.toContain('Always for this site')
+  // Opening it failed: said, until dismissed.
+  tell({ type: 'state', state: { ...state, open: { ...open, error: 'No application knows how to open it' } } })
+  await vi.waitFor(() => expect(pane.text()).toContain("Couldn't open Okta Verify: No application knows how to open it"))
+  await pane.click('Dismiss')
+  expect(ops.at(-1)).toEqual(['answerOpen', 'cancel'])
+  tell({ type: 'state', state })
+  await vi.waitFor(() => expect(pane.text()).not.toContain('Okta Verify'))
+  tell({ type: 'refusedOpen', scheme: 'file:', why: 'unsafe' })
+  await vi.waitFor(() => expect(pane.text()).toContain('The page tried to open a file: link: refused here'))
+  // Another machine's thread: its app is that machine's.
+  const remote = await ui.render({ machine: 'workbox', thread: 't2', pane: { id: 'p2', kind: BROWSER, params: { url: 'https://acme.okta.com/signin' } } })
+  await vi.waitFor(() => expect(listeners).toHaveLength(2))
+  tell({ type: 'refusedOpen', scheme: 'com-okta-authenticator:', why: 'elsewhere' }, listeners[1])
+  await vi.waitFor(() => expect(remote.text()).toContain('This com-okta-authenticator: link opens an app on Workbox: open it there'))
 })
 
 it("draws the agent's steps on the page as rows: what it acted on, what it read, a filmstrip past three", async () => {
@@ -407,7 +455,7 @@ it("draws the page's dialogs over it in place of native ones, answered by the us
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerOpen: op('answerOpen'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }

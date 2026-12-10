@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { CHANNEL, type WebViewEvent } from '../src/shared/bridge.ts'
 
 const ipcOn = new Map<string, (...args: unknown[]) => void>()
+/** Each session's permission request handler, by its partition, as the web views set it. */
+const permissionHandlers = new Map<string, (...args: unknown[]) => void>()
 let nextContentsId = 100
 let focusedContents: FakeWebContents | undefined
 const createdViews: FakeWebContentsView[] = []
@@ -30,7 +32,8 @@ class FakeWebContents extends EventEmitter {
   getTitle() { return this.title }
   isLoading() { return this.loading }
   getZoomFactor() { return 1 }
-  setWindowOpenHandler() {}
+  windowOpen?: (details: { url: string }) => unknown
+  setWindowOpenHandler(handler: (details: { url: string }) => unknown) { this.windowOpen = handler }
   setBackgroundThrottling() {}
   setAudioMuted() {}
   enableDeviceEmulation() {}
@@ -70,9 +73,9 @@ vi.mock('electron', () => ({
     handle: () => {},
   },
   session: {
-    fromPartition: () => ({
+    fromPartition: (name: string) => ({
       setDevicePermissionHandler: () => {},
-      setPermissionRequestHandler: () => {},
+      setPermissionRequestHandler: (handler: (...args: unknown[]) => void) => { permissionHandlers.set(name, handler) },
       setPermissionCheckHandler: () => {},
       on: () => {},
       protocol: { handle: () => {} },
@@ -87,7 +90,9 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/context-menu.ts', () => ({ attachContextMenu: () => {} }))
 vi.mock('../src/main/artifacts.ts', () => ({ SCHEME: 'superego-artifact', serveArtifacts: () => {} }))
 
-const { browserKey, mayNavigate, opensOutside, savePath, serveWebViews } = await import('../src/main/web-views.ts')
+const { browserKey, mayNavigate, opensInBrowser, savePath, serveWebViews } = await import('../src/main/web-views.ts')
+const { createOutsideApps } = await import('../src/main/outside-apps.ts')
+type OpeningView = import('../src/main/web-views.ts').OpeningView
 
 describe('a web view', () => {
   it('goes to web pages itself, and an artifact to its own files too', () => {
@@ -99,11 +104,11 @@ describe('a web view', () => {
     for (const url of ['file:///etc/passwd', 'mailto:me@example.com', 'javascript:alert(1)', 'chrome://gpu']) expect(mayNavigate('browser', url)).toBe(false)
   })
 
-  it('sends the user to the browser or the mail app, and nowhere else', () => {
-    expect(opensOutside('https://example.com/')).toBe(true)
-    expect(opensOutside('mailto:me@example.com')).toBe(true)
-    expect(opensOutside('file:///Applications/Calculator.app')).toBe(false)
-    expect(opensOutside('superego-artifact://local/t/x.html')).toBe(false)
+  it("opens a new window's web page in the user's browser, and nothing else unasked", () => {
+    expect(opensInBrowser('https://example.com/')).toBe(true)
+    expect(opensInBrowser('mailto:me@example.com')).toBe(false)
+    expect(opensInBrowser('file:///Applications/Calculator.app')).toBe(false)
+    expect(opensInBrowser('superego-artifact://local/t/x.html')).toBe(false)
   })
 
   it('saves a file under its own name, numbered when that is taken, never outside the folder', () => {
@@ -149,6 +154,7 @@ describe('web view focus restoration on cross-document navigation', () => {
       windowOf: (c) => (c === (windowContents as unknown) ? (appWindow as never) : undefined),
       linkOf: () => undefined,
       sites: { request: () => {}, check: () => false, answer: () => {}, drop: () => {} } as never,
+      apps: { request: () => {}, answer: () => {}, drop: () => {} } as never,
       pages: {
         add: () => ({
           placedChanged: () => {},
@@ -372,5 +378,102 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(focusedContents).toBe(view)
     expect(windowContents.focusCalls).toBe(0)
     expect(focusEventsFor('v1')).toHaveLength(1)
+  })
+})
+
+describe('a page opening a link in an app', () => {
+  const VERIFY = 'com-okta-authenticator://login?t=1'
+  function setup() {
+    ipcOn.clear()
+    permissionHandlers.clear()
+    createdViews.length = 0
+    const windowContents = new FakeWebContents()
+    const appWindow = { browser: { isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {} } }, contents: windowContents, views: new Map(), takeKey: () => false }
+    const opened: string[] = []
+    const kept: unknown[] = []
+    const apps = createOutsideApps<OpeningView>({
+      store: { load: () => ({}), save: (value) => { kept.push(value) } },
+      open: async (url) => { opened.push(url) }, appFor: (url) => url.startsWith('com-okta') ? 'Okta Verify' : undefined,
+      asking: (view, ask) => view.opening(ask), refused: (view, scheme, why) => view.refusedOpen(scheme, why),
+    })
+    serveWebViews({
+      windowOf: (c) => (c === (windowContents as unknown) ? (appWindow as never) : undefined),
+      linkOf: () => undefined,
+      sites: { request: () => {}, check: () => false, answer: () => {}, drop: () => {} } as never,
+      apps,
+      pages: { add: () => undefined, capturer: () => {}, opener: () => {}, hold: () => {}, release: () => {} } as never,
+      back: () => undefined,
+    })
+    const openView = (id: string, machine = 'local', url = 'https://acme.okta.com/signin') => {
+      const before = createdViews.length
+      ipcOn.get(CHANNEL.viewOpen)!({ sender: windowContents }, id, url, 'browser', null, machine)
+      const contents = createdViews[before]!.webContents
+      contents.url = url
+      return contents
+    }
+    const sendOp = (id: string, op: string, ...args: unknown[]) => ipcOn.get(CHANNEL.view)!({ sender: windowContents }, id, op, ...args)
+    const events = (id: string) => windowContents.sent.filter((m) => m.channel === CHANNEL.viewEvent)
+      .map((m) => m.payload as { id: string; event: WebViewEvent }).filter((p) => p.id === id).map((p) => p.event)
+    const lastState = (id: string) => events(id).filter((e) => e.type === 'state').at(-1) as Extract<WebViewEvent, { type: 'state' }> | undefined
+    return { openView, sendOp, events, lastState, opened, kept }
+  }
+
+  it('asks in its pane as the page goes there; Open opens it once, Cancel not at all', () => {
+    const { openView, sendOp, lastState, opened } = setup()
+    const page = openView('v')
+    const event = { preventDefault: vi.fn() }
+    page.emit('will-navigate', event, VERIFY)
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(lastState('v')?.state.open).toEqual({ url: VERIFY, scheme: 'com-okta-authenticator:', origin: 'https://acme.okta.com', app: 'Okta Verify' })
+    expect(opened).toEqual([])
+    sendOp('v', 'answerOpen', 'open')
+    sendOp('v', 'answerOpen', 'open')
+    expect(opened).toEqual([VERIFY])
+    expect(lastState('v')?.state.open).toBeUndefined()
+    // A frame going there (Electron's openExternal permission), and a window opened there: asked too, refused to Electron.
+    const callback = vi.fn()
+    permissionHandlers.get('persist:browser')!(page, 'openExternal', callback, { externalURL: 'mailto:help@okta.com', requestingUrl: 'https://login.okta.com/frame' })
+    expect(callback).toHaveBeenCalledWith(false)
+    expect(lastState('v')?.state.open).toEqual({ url: 'mailto:help@okta.com', scheme: 'mailto:', origin: 'https://login.okta.com' })
+    sendOp('v', 'answerOpen', 'cancel')
+    expect(page.windowOpen!({ url: 'zoommtg://zoom.us/j/1' })).toEqual({ action: 'deny' })
+    expect(lastState('v')?.state.open?.scheme).toBe('zoommtg:')
+    sendOp('v', 'answerOpen', 'cancel')
+    expect(opened).toEqual([VERIFY])
+  })
+
+  it('opens it without asking from then on for the site, on Always', () => {
+    const { openView, sendOp, lastState, opened, kept } = setup()
+    const page = openView('v')
+    page.emit('will-navigate', { preventDefault: () => {} }, VERIFY)
+    sendOp('v', 'answerOpen', 'always')
+    expect(kept).toEqual([{ 'https://acme.okta.com': ['com-okta-authenticator:'] }])
+    page.emit('will-navigate', { preventDefault: () => {} }, 'com-okta-authenticator://login?t=2')
+    expect(opened).toEqual([VERIFY, 'com-okta-authenticator://login?t=2'])
+    expect(lastState('v')?.state.open).toBeUndefined()
+  })
+
+  it("refuses a page of another machine's thread, saying it's that machine's app, and what no page opens", () => {
+    const { openView, events, opened } = setup()
+    const page = openView('r', 'workbox')
+    page.emit('will-navigate', { preventDefault: () => {} }, VERIFY)
+    expect(events('r')).toContainEqual({ type: 'refusedOpen', scheme: 'com-okta-authenticator:', why: 'elsewhere' })
+    const here = openView('h')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    here.emit('will-navigate', { preventDefault: () => {} }, 'file:///Applications/Calculator.app')
+    logged.mockRestore()
+    expect(events('h')).toContainEqual({ type: 'refusedOpen', scheme: 'file:', why: 'unsafe' })
+    expect(events('r').some((e) => e.type === 'state' && e.state.open)).toBe(false)
+    expect(opened).toEqual([])
+  })
+
+  it('drops the ask as the page goes elsewhere, not as it goes to the app', () => {
+    const { openView, lastState } = setup()
+    const page = openView('v')
+    page.emit('will-navigate', { preventDefault: () => {} }, VERIFY)
+    page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: VERIFY, initiator: {} })
+    expect(lastState('v')?.state.open?.url).toBe(VERIFY)
+    page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://acme.okta.com/next', initiator: {} })
+    expect(lastState('v')?.state.open).toBeUndefined()
   })
 })

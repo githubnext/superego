@@ -28,6 +28,14 @@ export function openOutside(url: string) {
   })
 }
 
+/** Open `url` in its app (a page's link the user let open: outside-apps.ts); rejects, saying why, when it couldn't. */
+export const openInApp = (url: string) => open(url)
+
+/** The app that opens `url` here, by name (`Okta Verify`, not `Okta Verify.app`); none known. */
+export function appFor(url: string): string | undefined {
+  return app.getApplicationNameForProtocol(url).replace(/\.(app|desktop)$/i, '').trim() || undefined
+}
+
 /** What failed of fitting the app to Windows, said in the windows (the app's settings section `WSLG`). */
 const problems: string[] = []
 let heard = () => {}

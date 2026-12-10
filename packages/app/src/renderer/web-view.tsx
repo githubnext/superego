@@ -22,7 +22,7 @@
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
 import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
 import { Button } from '@superego/ui'
-import type { BridgeWebView, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
+import type { BridgeWebView, OpenAnswer, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
 import { BRING_FORWARD } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { holdWebView, type HeldWebView, type PaneRef, type WebViewAsk } from './kept-web-views.ts'
@@ -35,11 +35,13 @@ export const OVERLAYS = '.superego-layer, .superego-dialog__backdrop, .superego-
 
 /**
  * What a pane does to its page: take it somewhere (where it is already: again), go back and forward, reload it, stop
- * its loading, give it the keyboard, show a file it saved, answer what it asks (its state's `ask`), and its dialogs (its
+ * its loading, give it the keyboard, show a file it saved, answer what it asks (its state's `ask`, and `open`), and its dialogs (its
  * state's `dialog`: the user's answer, which takes the page from the agent driving it).
  */
 export type WebViewHandle = {
   load(url: string): void; go(by: -1 | 1): void; reload(): void; stop(): void; focus(): void; reveal(path: string): void; answer(allow: boolean): void
+  /** The user's answer to the link the page asks to open in an app (its state's `open`). */
+  answerOpen(answer: OpenAnswer): void
   answerDialog(id: number, answer: PageDialogAnswer): void
   /** The user takes the page from the agent driving it, or hands it back (its `driving` events say who has it). */
   drive(op: 'take' | 'handBack'): void
@@ -144,7 +146,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
   // A framed page's own moves aren't seen: going somewhere is going to `src`, as the pane points it there. Nor can its
   // loading be stopped, its document being another origin's: the pane stops waiting for it.
   useImperativeHandle(ref, () => ({
-    load: () => setKey((k) => k + 1), go: () => {}, reload: () => setKey((k) => k + 1), stop: () => loading(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {}, answerDialog: () => {}, drive: () => {},
+    load: () => setKey((k) => k + 1), go: () => {}, reload: () => setKey((k) => k + 1), stop: () => loading(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {}, answerOpen: () => {}, answerDialog: () => {}, drive: () => {},
     // A framed page of this origin is reached directly; another's (or one sandboxed to no origin) throws on its document.
     run: async (fn, ...args) => {
       const page = frame.current?.contentWindow
@@ -243,7 +245,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
   useEffect(() => { held.current?.ask(asked.current) }, [src, revision])
   useImperativeHandle(ref, () => ({
     load: (url) => view()?.load(url), go: (by) => view()?.go(by), reload: () => view()?.reload('user'), stop: () => view()?.stop(), focus: () => enterRef.current(),
-    reveal: (path) => view()?.reveal(path), answer: (allow) => view()?.answer(allow), answerDialog: (id, answer) => view()?.answerDialog(id, answer), drive: (op) => view()?.drive(op),
+    reveal: (path) => view()?.reveal(path), answer: (allow) => view()?.answer(allow), answerOpen: (answer) => view()?.answerOpen(answer), answerDialog: (id, answer) => view()?.answerDialog(id, answer), drive: (op) => view()?.drive(op),
     run: async (fn, ...args) => {
       const page = view()
       if (!page) throw new Error('The page is gone')

@@ -7,7 +7,7 @@ import { createRouter, envName, type AppConfig } from '@superego/protocol'
 import { SettingsRegistry } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
-import type { AgentSites, ThreadRef } from '../shared/bridge.ts'
+import type { AgentSites, SiteApps, ThreadRef } from '../shared/bridge.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
 import { createWindows, setUpSession, type AppWindow } from './app-windows.ts'
 import { askUnsaved, createUnsavedGuard } from './unsaved.ts'
@@ -18,7 +18,8 @@ import { createDesktop } from './desktop.ts'
 import { createLifecycle } from './lifecycle.ts'
 import { createSubRouter, serveIpc } from './ipc.ts'
 import { createForwards } from './forwards.ts'
-import { serveWebViews, type AskingView } from './web-views.ts'
+import { serveWebViews, type AskingView, type OpeningView } from './web-views.ts'
+import { createOutsideApps } from './outside-apps.ts'
 import { createPages } from './pages.ts'
 import { createSitePermissions, fileStore } from './site-permissions.ts'
 import { LayoutFile } from './layout-file.ts'
@@ -31,7 +32,7 @@ import { createAppUpdates } from './app-updates.ts'
 import { appMoveIO } from './app-move.ts'
 import { isTranslocated, moveToApplications, offerMove, type MoveWording } from './translocation.ts'
 import { themeFiles } from './theme-files.ts'
-import { followWindowsTheme, onWslgProblem, startUnderWslg, wslg, wslgInfo, wslgNotifications } from './outside.ts'
+import { appFor, followWindowsTheme, onWslgProblem, openInApp, startUnderWslg, wslg, wslgInfo, wslgNotifications } from './outside.ts'
 import { WSLG } from '../shared/wslg.ts'
 
 /**
@@ -101,15 +102,27 @@ export function startApp(appConfig: AppConfig) {
   const siteStore = fileStore(join(dataDir, 'browser-sites.json'))
   const agentStore = fileStore<AgentSites>(join(dataDir, 'browser-agent-sites.json'))
   const sites = createSitePermissions<AskingView>({ store: siteStore, agentStore, asking: (view, ask) => view.asking(ask), changed: () => settings.invalidate() })
+  // The apps each site opens links in without asking (outside-apps.ts).
+  const appStore = fileStore<SiteApps>(join(dataDir, 'browser-site-apps.json'))
+  const apps = createOutsideApps<OpeningView>({
+    store: appStore, open: openInApp, appFor, asking: (view, ask) => view.opening(ask), refused: (view, scheme, why) => view.refusedOpen(scheme, why),
+    changed: () => settings.invalidate(),
+  })
   settings.register({
     id: 'sites', title: 'Site permissions', order: 75, ui: 'sites', settings: [],
     data: () => {
-      const problem = siteStore.problem ?? agentStore.problem
+      const problem = siteStore.problem ?? agentStore.problem ?? appStore.problem
       // Each machine's grants with its name, where it isn't this computer.
       const agent = Object.entries(sites.agentSites()).flatMap(([machine, list]) => list.map((site) => ({
         machine, site, ...(machine !== 'local' ? { label: machines.entries().find((m) => m.id === machine)?.label ?? machine } : {}),
       })))
-      return { sites: sites.list(), agent, ...(problem ? { problem } : {}) }
+      // Each with the app here that opens its links, by name, where the system says.
+      const opens = Object.entries(apps.list()).flatMap(([origin, schemes]) => schemes.map((scheme) => {
+        let app: string | undefined
+        try { app = appFor(`${scheme}//`) } catch (error) { console.error(`The app for ${scheme} links:`, error) }
+        return { origin, scheme, ...(app ? { app } : {}) }
+      }))
+      return { sites: sites.list(), agent, apps: opens, ...(problem ? { problem } : {}) }
     },
   })
   // Types for profile authors, from this build (out/types) to <dataDir>/types, where profiles link to them: an upgrade
@@ -203,7 +216,7 @@ export function startApp(appConfig: AppConfig) {
   const router = createRouter<AppActionContext>()
   machines.registerActions(router)
   owner.registerActions(router)
-  registerAppActions(router, { app: appConfig, dataDir, packaged: app.isPackaged, windows: () => windows, settings, cli, service, updates, ...(translocated ? { move: moveApp } : {}), layoutFile, sites, themes, quit: () => app.quit(), restart: () => restartApp(devRestart), leave: () => unsaved.leave(windows.all()) })
+  registerAppActions(router, { app: appConfig, dataDir, packaged: app.isPackaged, windows: () => windows, settings, cli, service, updates, ...(translocated ? { move: moveApp } : {}), layoutFile, sites, apps, themes, quit: () => app.quit(), restart: () => restartApp(devRestart), leave: () => unsaved.leave(windows.all()) })
   // What the windows hold edited and not yet saved, asked about before they go (unsaved.ts).
   const unsaved = createUnsavedGuard<AppWindow>((files, of) => askUnsaved(files, { parent: of.length === 1 ? of[0]!.browser : windows.focused()?.browser, headless }))
   const windows = createWindows({
@@ -257,7 +270,7 @@ export function startApp(appConfig: AppConfig) {
       return app.exit(1)
     }
     serveAppSocket(appSocketPath(appConfig, dataDir), router).then((socket) => { appSocket = socket }, (error) => console.error('app socket:', error))
-    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, pages, back: (machine, url) => forwards.back(machine, url) })
+    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, apps, pages, back: (machine, url) => forwards.back(machine, url) })
     desktop.start()
     setUpSession()
     machines.start()

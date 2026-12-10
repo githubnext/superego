@@ -1,7 +1,9 @@
 // A web page in a Browser pane asks, as in a browser: nothing's granted as the agent opens it; asking for notifications shows the ask
 // in its pane, and the user's Allow answers the page; a check of the local network (as Okta FastPass does) is no
-// until it's allowed there, and the page loads again to see it; a refusal is kept and not asked again; Settings lists
-// the site, and Remove forgets it.
+// until it's allowed there, and the page loads again to see it; a refusal is kept and not asked again; a link to an app
+// (a scheme not the web's), as the page or a frame of it goes there, is asked about in the pane, and opens nothing
+// unless the user says (on macOS, where no app opens it: Always, kept, and its failing said on the bar); Settings
+// lists the site, and Remove forgets it.
 import { createServer } from 'node:http'
 import { home, openRow, pageAt } from './common.mjs'
 
@@ -51,10 +53,34 @@ export default async function permissions(t) {
   await t.until(async () => await inPage('window.camera') === 'NotAllowedError', 'refused again at once')
   if (await t.run(ask)) t.fail('asked again after the user refused')
 
+  // A link to an app: asked about, as the page goes there and as a frame of it does (Electron's openExternal); Cancel
+  // opens nothing.
+  const opening = `${site} wants to open a superego-smoke-nothing: link`
+  await inPage(`location.href = 'superego-smoke-nothing://from-page'; 0`)
+  await t.until(`(${ask}).startsWith(${JSON.stringify(opening)})`, 'the pane asks to open the page\'s link to an app')
+  await t.click('.browser-ask button', 'Cancel')
+  await t.until(`!document.querySelector('.browser-ask')`, 'the ask gone')
+  await inPage(`document.body.insertAdjacentHTML('beforeend', '<iframe src="superego-smoke-nothing://from-frame"></iframe>'); 0`)
+  await t.until(`(${ask}).startsWith(${JSON.stringify(opening)})`, 'the pane asks to open the frame\'s link to an app')
+  // Always, on macOS, where nothing opens it (elsewhere xdg-open could start a browser): kept, and the failure said.
+  const darwin = process.platform === 'darwin'
+  if (darwin) {
+    await t.click('.browser-ask button', 'Always for this site')
+    await t.until(`(${ask}).startsWith("Couldn't open a superego-smoke-nothing: link")`, 'opening it failing said on the bar')
+    await t.click('.browser-ask button', 'Dismiss')
+  } else await t.click('.browser-ask button', 'Cancel')
+  await t.until(`!document.querySelector('.browser-ask')`, 'the ask gone')
+
   // Settings lists the site, with what it may use; Remove forgets it.
   await t.click('.app__settings')
   await t.click('.settings__nav button', 'App & CLI')
-  const listed = `[...document.querySelectorAll('.site-permission')].find((row) => row.textContent.includes(${JSON.stringify(site)}))`
+  const listed = `[...document.querySelectorAll('.site-permission')].find((row) => row.textContent.includes(${JSON.stringify(site)}) && !row.textContent.includes('Opening'))`
+  const opens = `[...document.querySelectorAll('.site-permission')].find((row) => row.textContent.includes(${JSON.stringify(site)}) && row.textContent.includes('Opening superego-smoke-nothing: links without asking'))`
+  if (darwin) {
+    await t.until(`Boolean(${opens})`, 'the app it opens without asking in Settings')
+    await t.run(`${opens}.querySelector('button').click()`)
+    await t.until(`!${opens}`, 'the app forgotten')
+  }
   await t.until(`${listed}?.textContent.includes('Allowed: Notifications, Apps on this') && ${listed}.textContent.includes('Blocked: Camera')`, 'the site in Settings')
   await t.run(`${listed}.querySelector('button').click()`)
   await t.until(`!${listed}`, 'the site forgotten')

@@ -18,7 +18,7 @@ const view = (): BridgeWebView => ({
   place: (rect, show) => { placed.push([rect, show]) },
   snapshot: () => new Promise((resolve) => { snapshots.push({ resolve }) }),
   load: () => {}, go: () => {}, claim: () => {}, reload: () => {}, stop: () => {}, focus: () => {}, run: async () => undefined, capture: async () => null,
-  reveal: () => {}, answer: () => {}, answerDialog: () => {}, drive: () => {}, onEvent: () => {}, close: () => {},
+  reveal: () => {}, answer: () => {}, answerOpen: () => {}, answerDialog: () => {}, drive: () => {}, onEvent: () => {}, close: () => {},
 })
 let decoded = 0
 const decode = async () => ({ url: `still-${++decoded}`, width: 400 })

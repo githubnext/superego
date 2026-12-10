@@ -18,14 +18,15 @@
 // after all, is done again. A web page asks the user, in its pane, for the local network, the camera, the microphone and to
 // show notifications, as a browser does, and has them once they allow it (site-permissions.ts); anything else is
 // refused, and its pane says so. An artifact is the agent's file, not a website: it's refused everything.
-// A link that opens a window opens in the user's browser (not while the agent uses the page: pages.ts); a file it
-// saves goes to the Downloads folder. Web pages share
+// A link that opens a window opens in the user's browser (not while the agent uses the page: pages.ts); one to an
+// app (a scheme not the web's: Okta Verify, `mailto:`), however the page goes there, is asked about in its pane
+// (outside-apps.ts); a file it saves goes to the Downloads folder. Web pages share
 // cookies and storage, kept between launches (`persist:browser`); an artifact's are its own, gone as the app quits.
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { app, BaseWindow, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
 import { openOutside } from './outside.ts'
-import { CHANNEL, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
+import { CHANNEL, type OpenAnswer, type OpenAsk, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import { PAGE_DIALOG } from '../shared/page-dialog.ts'
 import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
 import { reachesHere } from './own-hosts.ts'
@@ -34,6 +35,7 @@ import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
 import { frameAddress, type PageHandle, type Pages } from './pages.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
+import type { OpenRefusal, OutsideAppsHandle } from './outside-apps.ts'
 import type { Link } from '@superego/client'
 
 /** The sessions' partitions: web pages' kept on disk, an artifact's in memory. */
@@ -76,8 +78,8 @@ export function mayNavigate(partition: WebViewPartition, url: string): boolean {
   return scheme === 'http:' || scheme === 'https:' || scheme === 'about:' || (partition === 'artifact' && scheme === `${ARTIFACT_SCHEME}:`)
 }
 
-/** Opened outside the app, when a page sends the user there (a link to a new window, `mailto:`): the browser, the mail app. */
-export const opensOutside = (url: string) => /^(https?|mailto):/i.test(url)
+/** Opened in the user's browser, when a page opens a window there (a link to a new window). */
+export const opensInBrowser = (url: string) => /^https?:/i.test(url)
 
 /** A file saved as `name` in `dir`: the name itself, unless that's taken, then `name (1)`, `name (2)`… as a browser does. */
 export function savePath(dir: string, name: string, exists: (path: string) => boolean = existsSync): string {
@@ -96,11 +98,15 @@ export function browserKey(input: Pick<Input, 'type' | 'key' | 'meta' | 'control
 
 /** A view as web pages' permissions know it: told what its page asks the user now. */
 export type AskingView = { asking(ask: PermissionAsk | undefined): void }
+/** A view as pages opening apps know it (outside-apps.ts): told what its page asks to open now, or that it wasn't let. */
+export type OpeningView = { opening(ask: OpenAsk | undefined): void; refusedOpen(scheme: string, why: OpenRefusal): void }
 
-type Held = AskingView & {
+type Held = AskingView & OpeningView & {
   /** The window it's in, as its handle `id` there; none: in no window (driven by the agent where nobody sees it). */
   window?: AppWindow; id?: string
-  partition: WebViewPartition; view: WebContentsView; error?: WebViewState['error']; ask?: PermissionAsk; stillFailed?: boolean
+  partition: WebViewPartition; view: WebContentsView; error?: WebViewState['error']; ask?: PermissionAsk; open?: OpenAsk; stillFailed?: boolean
+  /** A page of this computer's threads (not another machine's): only those open apps here. */
+  here: boolean
   /** Its pane, by `paneKey`: it's the app's one page for that pane (`byPane`). */
   key?: string
   /** Its size where it was last placed, in the window's pixels: drawn at that where no pane draws it. */
@@ -165,6 +171,8 @@ export type WebViewsOptions = {
   linkOf(machine: string): Link | undefined
   /** What web pages may use, as the user said. */
   sites: SitePermissionsHandle<AskingView>
+  /** Pages opening links in apps, as the user said (outside-apps.ts). */
+  apps: OutsideAppsHandle<OpeningView>
   /** The pages the agent may drive: each pane's page is one, and their DevTools attachment is shared through it. */
   pages: Pages
   /**
@@ -176,7 +184,7 @@ export type WebViewsOptions = {
 }
 
 /** Answer the windows' web views (shared/bridge.ts's `webView`; the preload is the other half). Once the app is ready. */
-export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViewsOptions) {
+export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: WebViewsOptions) {
   /** Every view open, by its page's id. */
   const held = new Map<number, Held>()
   /** Each pane's page, by `paneKey`: one for the app, in one window at a time, or in none. */
@@ -225,6 +233,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       canGoBack: contents.navigationHistory.canGoBack(), canGoForward: contents.navigationHistory.canGoForward(),
       ...(view.error ? { error: view.error } : {}),
       ...(view.ask ? { ask: view.ask } : {}),
+      ...(view.open ? { open: view.open } : {}),
       ...(view.dialogs.first() ? { dialog: view.dialogs.first()!.dialog } : {}),
     }
   }
@@ -301,12 +310,35 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     return true
   }
 
+  /**
+   * The page in `view` (a frame of it at `from`) sends the user to `to`, outside the pane: asked about in its pane
+   * (outside-apps.ts), unless the agent has the page (it's told).
+   */
+  function openOutsideApp(view: Held, to: string, from: string | undefined) {
+    if (view.page?.mayOpen(to) ?? true) apps.request(view, to, originOf(from), view.here)
+  }
+
+  /**
+   * A link to an app (Electron's `openExternal` permission, asked as a frame goes to a scheme it doesn't load):
+   * refused to Electron, which would open it unasked, and asked about in the page's pane.
+   */
+  function openExternal(contents: WebContents, details: Electron.PermissionRequest | Electron.FilesystemPermissionRequest | Electron.MediaAccessPermissionRequest | Electron.OpenExternalPermissionRequest) {
+    const view = held.get(contents.id)
+    const to = 'externalURL' in details ? details.externalURL : undefined
+    if (!view || !to) return console.error(`A page asked to open ${to ?? 'a link'} outside the app, with no pane to ask in: refused`)
+    openOutsideApp(view, to, details.requestingUrl)
+  }
+
   function setUpSession(ses: Session, partition: WebViewPartition) {
     ses.setDevicePermissionHandler(() => false)
     if (partition === 'browser') {
       // What the user is asked for (site-permissions.ts), asked in the page's pane; anything else is refused, and said.
       ses.setPermissionRequestHandler((contents, permission, callback, details) => {
         if (GRANTED.has(permission)) return callback(true)
+        if (permission === 'openExternal') {
+          callback(false)
+          return openExternal(contents, details)
+        }
         const view = held.get(contents.id)
         const origin = originOf(('securityOrigin' in details && details.securityOrigin) || details.requestingUrl)
         const kinds = asked(permission, 'mediaTypes' in details ? details.mediaTypes : undefined)
@@ -330,7 +362,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
         return sites.check(origin, kinds, view && checkAsks(permission) ? { view, allowed: () => reload(view) } : undefined)
       })
     } else {
-      ses.setPermissionRequestHandler((contents, permission, callback) => {
+      ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+        if (permission === 'openExternal') {
+          callback(false)
+          return openExternal(contents, details)
+        }
         const granted = GRANTED.has(permission)
         callback(granted)
         const view = held.get(contents.id)
@@ -377,11 +413,16 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     })
     const contents = view.webContents
     const entry: Held = {
-      partition, view,
+      partition, view, here: !machine || machine === HERE,
       asking(ask) {
         entry.ask = ask
         changed()
       },
+      opening(ask) {
+        entry.open = ask
+        changed()
+      },
+      refusedOpen: (scheme, why) => tell(entry, { type: 'refusedOpen', scheme, why }),
       dialogs: createPageDialogs({
         changed() {
           changed()
@@ -415,21 +456,24 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
 
     // Inspect Element always: what's previewed is most often what's being made.
     attachContextMenu(contents, { dev: true, window: () => entry.window?.browser })
-    // A new window (a link to another tab, window.open) opens in the user's browser; an artifact's own file, in its place.
-    // Not while the agent has the page: it's the agent's click, and the user's browser has their sign-ins (it's told).
+    // A new window (a link to another tab, window.open) opens in the user's browser; an artifact's own file, in its place;
+    // a link to an app, asked about. Not while the agent has the page: it's the agent's click, and the user's browser has
+    // their sign-ins (it's told).
     contents.setWindowOpenHandler(({ url: to }) => {
       if (partition === 'artifact' && to.startsWith(`${ARTIFACT_SCHEME}:`)) void contents.loadURL(to)
-      else if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) openOutside(to)
+      else if (!opensInBrowser(to)) openOutsideApp(entry, to, contents.getURL())
+      else if (entry.page?.mayOpen(to) ?? true) openOutside(to)
       return { action: 'deny' }
     })
-    // Where the page goes itself (a link, a script, a redirect): the web; while the agent has it, only local pages.
+    // Where the page goes itself (a link, a script, a redirect): the web; while the agent has it, only local pages. A
+    // link to an app, asked about.
     contents.on('will-navigate', (event, to) => {
       if (mayNavigate(partition, to)) {
         if (!(entry.page?.mayGo(to) ?? true)) event.preventDefault()
         return
       }
       event.preventDefault()
-      if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) openOutside(to)
+      openOutsideApp(entry, to, contents.getURL())
     })
     contents.on('will-redirect', (event) => {
       if (!event.isMainFrame) return
@@ -487,8 +531,9 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       entry.error = undefined
       // A new load, in place of any under way.
       entry.progress = PROGRESS.started
-      // What the page leaving asked for goes with it, unanswered.
+      // What the page leaving asked for goes with it, unanswered (not for its going to an app, which is what it asks).
       sites.drop(entry, false)
+      if (mayNavigate(partition, details.url)) apps.drop(entry)
       changed()
     })
     contents.on('did-start-loading', () => reached(PROGRESS.started))
@@ -573,6 +618,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       stub.window.views.delete(stub.id)
     }
     sites.drop(entry, true)
+    apps.drop(entry, true)
     if (entry.window && !entry.window.browser.isDestroyed()) entry.window.browser.contentView.removeChildView(entry.view)
     outOfAttic(entry)
     if (!contents.isDestroyed()) contents.close()
@@ -875,6 +921,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
         case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
         // The user's click in the pane's ask: only a window's page gets here, never an agent.
         case 'answer': sites.answer(view, args[0] === true); break
+        // The user's click in the pane's bar asking to open a link in an app: theirs alone, as above.
+        case 'answerOpen':
+          if (args[0] === 'open' || args[0] === 'always' || args[0] === 'cancel') apps.answer(view, args[0] satisfies OpenAnswer)
+          else console.error(`Web view answerOpen: no ${String(args[0])}`)
+          break
         // The user's answer to the page's dialog, in its pane: their hand on the page, which takes it from the agent.
         case 'answerDialog': {
           const answer = args[1] as Partial<PageDialogAnswer> | undefined
