@@ -14,9 +14,13 @@ import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
 import { scrollBehavior } from './scroll.ts'
+import { heightHold } from './settle-height.ts'
 
 /** How far from its end a transcript still counts as at its end, and follows what comes in. */
 const PINNED = 80
+/** How much growing at once the transcript glides to its end over (px), rather than jumping; and for how long (ms). */
+const GLIDE_FROM = 48
+const GLIDE_FOR = 400
 /** How long a place shown on asking (a call, a question) stays lit. */
 const LIT_MS = 1_600
 /** Far enough up from the end to be offered the way back down. */
@@ -145,18 +149,51 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     const column = el?.querySelector<HTMLElement>('.thread__column')
     // None, read-only: nothing floats over its end.
     const dock = el?.parentElement?.querySelector<HTMLElement>(':scope > .dock')
-    if (!el || !column) return
-    const observer = new ResizeObserver(() => {
+    const content = column?.querySelector<HTMLElement>(':scope > .thread__content')
+    if (!el || !column || !content) return
+    // What shrinks at its end, kept as room under it until it settles, then let go of gently (settle-height.ts). The
+    // column is held at its height (its min-height) all along, so a shrink never reaches its layout before it's heard
+    // (pulling its end, and the scroll with it, down for a frame); the room is what it's held over its content.
+    let contentHeight = 0
+    const pads = () => { const style = getComputedStyle(column); return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) }
+    const hold = heightHold({
+      holding: () => pinned.current,
+      motion: () => scrollBehavior() === 'smooth',
+      room: (px, glide) => {
+        column.style.transition = glide ? `min-height ${glide}ms ease-out` : ''
+        column.style.minHeight = `${Math.ceil(contentHeight + px)}px`
+      },
+    })
+    const held = () => {
+      // Its padding too: the room kept for the composer over its end changes with it.
+      contentHeight = content.getBoundingClientRect().height + pads()
+      hold.changed(contentHeight)
+    }
+    /** Until when the end is being glided to. */
+    let gliding = 0
+    const observer = new ResizeObserver((seen) => {
       el.parentElement!.style.setProperty('--dock', dock ? `${Math.ceil(el.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)}px` : '0px')
-      if (pinned.current) { el.scrollTop = el.scrollHeight; end.current = el.scrollTop }
+      if (seen.some((entry) => entry.target === content || entry.target === dock)) held()
+      if (pinned.current) {
+        // A lot at once (a card, a reply's whole block): glided to rather than jumped, and kept gliding as more comes
+        // meanwhile; a little (text streaming in) at once.
+        const to = el.scrollHeight - el.clientHeight
+        const smooth = scrollBehavior() === 'smooth' && (to - el.scrollTop > GLIDE_FROM || performance.now() < gliding)
+        if (smooth && to > el.scrollTop) {
+          if (to - el.scrollTop > GLIDE_FROM) gliding = performance.now() + GLIDE_FOR
+          el.scrollTo({ top: to, behavior: 'smooth' })
+        } else el.scrollTop = el.scrollHeight
+        end.current = to
+      }
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
     observer.observe(column)
+    observer.observe(content)
     if (dock) observer.observe(dock)
     // The thread's own height: the keyboard coming up moves the composer without resizing it.
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => { observer.disconnect(); hold.stop(); column.style.minHeight = ''; column.style.transition = '' }
   }, [readOnly])
 
   // Where its Markdown's links are; the transcript's are kept for ⌃O's list.
@@ -220,6 +257,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
           if (el.scrollTop < el.clientHeight) loadOlder()
         }}>
         <div className="thread__column">
+          <div className="thread__content">
           <Slot name="thread.lead" props={{ machine, thread, empty: view ? view.entries.length === 0 : undefined }} />
           <LinkPlace.Provider value={transcriptLinks}>
             <RevealCall.Provider value={call}>
@@ -229,6 +267,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
             <AskHosts board={asks} machine={machine} thread={thread} />
             <AskCards keys={!readOnly} />
           </LinkPlace.Provider>
+          </div>
         </div>
       </div>
       {!readOnly && <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />}

@@ -3,7 +3,7 @@
 // its own actions. `<Blocks>` checks them as they land, keeps the inputs' values (across new blocks too, by id), and
 // hands what the user does to its host; given an `answer`, it shows that, locked. An html block is a page of its own
 // in a sandboxed frame, with no way to the network (see frame.html).
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   blockErrors, colorIsFree, fillPreview, HEX, initialValues, inputsOf, keptValues, lengthOf, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
   previewTemplate, sameValue, showHtmlValue, showValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
@@ -481,6 +481,30 @@ const PROPOSAL_DELAY = 500
  * nothing the frame says shows the user meant it. What it would say is only proposed: shown here, under the frame, in
  * the window's own controls, and sent when the user presses Send.
  */
+/**
+ * The heights frames last drew at, by what they drew, at each width: a frame drawn again (an answered ask's preview,
+ * drawn anew in the transcript, or as the transcript regroups) starts at its height (at the nearest width it drew at,
+ * where not this one) rather than at a guess, so nothing around it moves as it loads. The newest few hundred.
+ */
+const drawnHeights = new Map<string, Map<number, number>>()
+const DRAWN_HEIGHTS = 300
+/** What a frame draws: its page, and a preview's values. */
+export const drawnKey = (html: string, preview: { html: string; vars: Record<string, string> } | undefined) =>
+  `${html}\0${preview ? `${preview.html}\0${JSON.stringify(preview.vars)}` : ''}`
+export function rememberHeight(key: string, width: number, height: number) {
+  const widths = drawnHeights.get(key) ?? new Map<number, number>()
+  drawnHeights.delete(key)
+  drawnHeights.set(key, widths.set(Math.round(width), height))
+  if (drawnHeights.size > DRAWN_HEIGHTS) drawnHeights.delete(drawnHeights.keys().next().value!)
+}
+export function heightDrawn(key: string, width: number): number | undefined {
+  const widths = drawnHeights.get(key)
+  if (!widths) return undefined
+  let best: [number, number] | undefined
+  for (const [w, h] of widths) if (!best || Math.abs(w - width) < Math.abs(best[0] - width)) best = [w, h]
+  return best?.[1]
+}
+
 function HtmlFrame({ block, preview }: {
   block: Extract<Block, { type: 'html' }>
   /** A preview's: its template filled and its custom properties, put in place in the page as they change (no reload). */
@@ -490,6 +514,17 @@ function HtmlFrame({ block, preview }: {
   const frame = useRef<HTMLIFrameElement>(null)
   const css = useThemeCss()
   const [height, setHeight] = useState(block.height ?? 80)
+  // Shown once its page has drawn (until then, its room kept, nothing flashing in it): a frame loads its page anew
+  // each time it's drawn.
+  const [drawn, setDrawn] = useState(false)
+  // Its height as it last drew this, at this width, before it's painted.
+  const width = useRef(0)
+  useLayoutEffect(() => {
+    width.current = frame.current?.clientWidth ?? 0
+    const known = block.height ? undefined : heightDrawn(drawnKey(block.html, preview), width.current)
+    if (known) setHeight(known)
+    setDrawn(false)
+  }, [block.html])
   // The latest proposal, numbered so a new one (even the same words) is shown afresh and waits again.
   const [proposal, setProposal] = useState<Proposal & { n: number; html: string }>()
   // The latest of what messages need, without listening again on every change.
@@ -506,7 +541,13 @@ function HtmlFrame({ block, preview }: {
         frame.current.contentWindow!.postMessage({ superego: true, kind: 'render', css, ...render }, '*')
       }
       else if (data.kind === 'resize') {
-        if (!block.height && typeof data.height === 'number' && Number.isFinite(data.height)) setHeight(Math.min(Math.max(data.height, 20), 2000))
+        if (!block.height && typeof data.height === 'number' && Number.isFinite(data.height)) {
+          const next = Math.min(Math.max(data.height, 20), 2000)
+          setHeight(next)
+          rememberHeight(drawnKey(html, preview), frame.current.clientWidth || width.current, next)
+        }
+        // Drawn: shown from the next frame, at its height.
+        requestAnimationFrame(() => setDrawn(true))
       } else if (form.agent && !form.locked && !preview) {
         const next = proposalOf(data, id)
         if (next) setProposal((now) => ({ ...next, n: (now?.n ?? 0) + 1, html }))
@@ -524,7 +565,7 @@ function HtmlFrame({ block, preview }: {
   return (
     <>
       {/* A new page is a new frame: written once, as it loads. */}
-      <iframe key={block.html} ref={frame} className="blocks-html" src={new URL(frameUrl, document.baseURI).href} sandbox="allow-scripts" title={block.id ?? 'html'} style={{ height }} />
+      <iframe key={block.html} ref={frame} className={`blocks-html ${drawn ? 'is-drawn' : ''}`} src={new URL(frameUrl, document.baseURI).href} sandbox="allow-scripts" title={block.id ?? 'html'} style={{ height }} />
       {shown && (
         <FrameProposal key={shown.n} text={shown.text} busy={form.busy} onDiscard={() => setProposal(undefined)}
           onSend={() => { setProposal(undefined); form.act(shown.reply) }} />
@@ -669,15 +710,17 @@ function PreviewFrame({ block }: { block: Extract<Block, { type: 'preview' }> })
 }
 
 /**
- * Under what's being tuned, once something moved: hold to see it as it started (pointer or Space), or put it all back.
+ * Under what's being tuned, shown once something moved (its room kept before): hold to see it as it started (pointer
+ * or Space), or put it all back.
  */
 function TuneBar() {
   const form = useForm()
   const moved = inputsOf(form.blocks).some((input) => !sameValue(form.values[input.id], form.initial[input.id]))
-  if (!moved && !form.holding) return null
   const release = () => form.hold(false)
+  // Its room kept from the start, so the card doesn't grow under the slider as it first moves: shown once it has.
+  const shown = moved || form.holding
   return (
-    <div className="blocks-tune">
+    <div className={`blocks-tune ${shown ? '' : 'is-idle'}`} aria-hidden={shown ? undefined : true} inert={!shown}>
       <Button variant="ghost" aria-pressed={form.holding} onPointerDown={() => form.hold(true)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onBlur={release}
         onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); form.hold(true) } }}
         onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') release() }}>

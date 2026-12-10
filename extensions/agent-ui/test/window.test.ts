@@ -43,7 +43,7 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   await ui!.until(() => cards().length === 1, 'the question in the transcript')
   const card = cards()[0]!
   // The last thing in the thread, after the transcript, its context and all; nothing over it.
-  expect(card.closest('.thread__column')!.lastElementChild!.lastElementChild).toBe(card)
+  expect(card.closest('.thread__content')!.lastElementChild!.lastElementChild).toBe(card)
   expect(card.textContent).toContain('Paragraph 20 of why it matters')
   expect(card.textContent).toContain('Which export should the importer read first?')
   expect(card.textContent).toContain('The bigger one')

@@ -54,3 +54,12 @@ it('ends a task started in an earlier run by its outcome', () => {
     { title: 'Could not reproduce', status: 'failure', blocks: [] },
   ])
 })
+
+it("leaves a question asked before a task where it was asked, not folded into the task as its preamble", () => {
+  const shown = (tool: string) => tool === 'ask_ui'
+  const blocks = [call('a', 'ask_ui'), call('b', 'ask_ui'), start('s1', 'Styling the page'), call('w', 'bash')]
+  expect(divide({ blocks, active: true, result: () => ({ text: 'ok', isError: false }), shown })).toEqual([
+    { blocks: [call('a', 'ask_ui'), call('b', 'ask_ui')] },
+    { title: 'Styling the page', status: 'running', blocks: [call('w', 'bash')] },
+  ])
+})

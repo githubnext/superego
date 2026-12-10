@@ -154,6 +154,23 @@ describe('an html block speaking for the user', () => {
   const proposal = () => container.querySelector('.blocks-proposal')
   const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)))
 
+  it('keeps its room while its page loads, shows it once drawn, and starts at that height when drawn again', async () => {
+    const { host } = agentReplies()
+    await draw(page(), host)
+    expect(frame().classList.contains('is-drawn')).toBe(false)
+    await post({ kind: 'resize', height: 236 })
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    expect(frame().style.height).toBe('236px')
+    expect(frame().classList.contains('is-drawn')).toBe(true)
+    // Drawn again (an answered ask's, in the transcript): at its height from the first frame, hidden until drawn.
+    await act(async () => root!.unmount())
+    root = undefined
+    container.remove()
+    await draw(page(), host)
+    expect(frame().style.height).toBe('236px')
+    expect(frame().classList.contains('is-drawn')).toBe(false)
+  })
+
   it('sends a message only when the user confirms it, after it has shown a moment', async () => {
     const { replies, host } = agentReplies()
     await draw(page(), host)
@@ -258,7 +275,8 @@ describe('tuning', () => {
   it('picks a colour from its swatches or freely, says what it is called, and puts back one value or all', async () => {
     const { replies, host } = agentReplies()
     await drawTune(TUNE, host)
-    expect(button('Reset all')).toBeUndefined()
+    // Nothing moved yet: Reset all not offered (its room kept, so the card doesn't grow as one moves).
+    expect(container.querySelector('.blocks-tune')!.classList.contains('is-idle')).toBe(true)
     await click(container.querySelector('[aria-label="teal"]')!)
     expect(shown().vars!['--accent']).toBe('var(--superego-machine-1)')
     expect(container.querySelector('.blocks-color')!.textContent).toContain('--superego-machine-1 (teal)')

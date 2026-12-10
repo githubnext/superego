@@ -4,7 +4,7 @@
 // 2. `highlight()` LRU cache hit (returns identical cached Piece[][] without re-parsing).
 // 3. Per-key `known-files` subscription (resolving path A does not notify path B) + 16-thread LRU eviction.
 // 4. Transcript committed items do not re-render when `partial` streams.
-import { act, createElement as h } from 'react'
+import { act, createElement as h, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EntryRecord, LiveState } from '@earendil-works/pi-durable'
@@ -211,5 +211,33 @@ describe('Transcript streaming isolation', () => {
     expect(container.textContent).toContain('chunk 6')
     expect(customEntryDraws).toBe(1)
     expect(customToolDraws).toBe(1)
+  })
+
+  it('keeps a run of work drawn (not mounted again) as more work streams onto it and is committed', async () => {
+    let mounts = 0
+    const Probe = () => {
+      useEffect(() => { mounts++ }, [])
+      return h('div', { className: 'probe-tool' }, 'a form')
+    }
+    const probe = defineUiExtension({ name: 'probe', setup(superego) { superego.tool('probe_tool', Probe, { fold: false }) } })
+    const registry = createRegistry(defineApp({ name: 'test', id: 'transcript-keep-test' }), [probe], registerToolRows)
+    const machine = { id: 'local', label: 'This Mac', state: 'connected', features: [], extensions: [] } as never
+    const thread = { id: '1', title: 'Test', status: { state: 'working' }, activeAt: 1 } as unknown as ThreadInfo
+    const user = { id: 1, kind: MESSAGE_ENTRY, model: [{ role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: 0 }] } as unknown as EntryRecord
+    const asked = { id: 2, kind: 'pi.assistant', model: [{ role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'probe_tool', arguments: {} }] }] } as unknown as EntryRecord
+    const result = { id: 3, kind: 'pi.toolResult', model: [{ role: 'toolResult', toolCallId: 'c1', toolName: 'probe_tool', content: [{ type: 'text', text: 'ok' }], isError: false }] } as unknown as EntryRecord
+    const next = { id: 4, kind: 'pi.assistant', model: [{ role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'ls' } }] }] } as unknown as EntryRecord
+    const streaming: LiveState = { run: { id: 'r1' } as never, generation: { message: { role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'ls' } }] } } as never, tools: [] } as unknown as LiveState
+    const draw = (entries: EntryRecord[], live: LiveState | undefined) => act(async () => {
+      root!.render(h(RegistryProvider, { registry, children: h(Transcript, { machine, thread, view: { entries } as never, live }) }))
+    })
+    container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+    await draw([user, asked, result], { run: { id: 'r1' }, tools: [] } as unknown as LiveState)
+    // The next call streaming onto the same run of work (drawn with what streams), then committed.
+    await draw([user, asked, result], streaming)
+    await draw([user, asked, result, next], { run: { id: 'r1' }, tools: [] } as unknown as LiveState)
+    expect(container.querySelector('.probe-tool')).toBeTruthy()
+    expect(mounts).toBe(1)
   })
 })

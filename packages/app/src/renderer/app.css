@@ -229,6 +229,9 @@
 /* The thread: a crumb, a title and a reading column; the composer floats at the bottom. */
 .thread { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
 .thread__scroll { flex: 1; overflow: auto; scrollbar-gutter: stable; }
+/* Kept at its end by thread-body.tsx (and where it was put, scrolled up): the browser's own anchoring, which moves it
+   when what's above its anchor changes (a turn's work regrouped as it ends), only fights that. */
+.thread__scroll { overflow-anchor: none; }
 /* Room below the end for the composer floating over it (--dock: from its top to the thread's foot, kept by ThreadBody),
    and air: scrolled to the end, the last thing sits that far above the composer, however tall it is. */
 .thread__column { width: var(--superego-column); max-width: calc(100% - 2 * var(--superego-space-6)); margin: 0 auto; padding: var(--superego-space-4) 0 calc(var(--dock, 80px) + var(--superego-space-5)); }

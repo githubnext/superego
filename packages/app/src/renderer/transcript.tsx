@@ -163,25 +163,42 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
   const mergedWork = mergeLastWork ? committed.items.at(-1) as Extract<Item, { type: 'work' }> : undefined
   const historyHasActiveWork = liveRun && !partial && historyItems.at(-1)?.type === 'work'
   const historyRunning = historyHasActiveWork ? running : NO_SLOTS
+  // The streaming tail: the last run of work while more streams onto it, what's streaming, and Working.
+  const waiting = thread.status.msg
+  const tailItems = useMemo(() => {
+    const items: Item[] = []
+    if (mergedWork) items.push({ type: 'work', key: mergedWork.key, blocks: [...mergedWork.blocks] })
+    const allTurn = [...committed.turn]
+    let pendingBoundaries: Item[] = [...committed.boundaries]
+    const pass = () => { if (pendingBoundaries.length) { items.push(...pendingBoundaries); pendingBoundaries = [] } }
+    if (partial) {
+      pass()
+      appendAssistant(items, partial, 'live', true)
+      allTurn.push(...blocks(partial))
+    }
+    if (working) {
+      pass()
+      items.push({ type: 'working', key: 'working', blocks: allTurn, since: committed.since, waiting })
+    }
+    pass()
+    return items
+  }, [mergedWork, committed.boundaries, committed.turn, committed.since, partial, working, waiting])
 
   return (
     <Here.Provider value={here}>
     <div className="transcript">
       {view.before !== undefined && <div className="transcript__more">Loading earlier messages…</div>}
-      <CommittedHistory items={historyItems} results={results} running={historyRunning} liveRun={historyHasActiveWork} opening={opening} />
-      <LiveTail
-        mergedWork={mergedWork}
-        boundaries={committed.boundaries}
-        turn={committed.turn}
-        since={committed.since}
-        partial={partial}
-        working={working}
-        liveRun={liveRun}
-        waiting={thread.status.msg}
-        results={results}
-        running={running}
-        opening={opening}
-      />
+      {/* One list, history and the streaming tail alike: an item moving from one to the other (the last run of work,
+          while more streams onto it) keeps what it drew (a form's previews, loaded once). */}
+      {[
+        ...historyItems.map((item, index) => {
+          const last = index === historyItems.length - 1
+          return <TranscriptItem key={item.key} item={item} last={last} liveRun={last && historyHasActiveWork} results={results} running={last && historyHasActiveWork ? historyRunning : NO_SLOTS} opening={opening} />
+        }),
+        ...tailItems.map((item, index) => (
+          <TranscriptItem key={item.key} item={item} last={index === tailItems.length - 1} liveRun={liveRun} results={results} running={running} opening={opening} />
+        )),
+      ]}
       {waitingForSignIn(thread.status) ? <WaitingForSignIn machine={machine} thread={thread} /> : live?.runFailure && !live.run && live.runFailure.reason !== 'aborted' && (
         <div className="transcript__error">Run failed: {thread.failure?.kind === 'too_large' ? 'request too large' : live.runFailure.reason}{live.runFailure.detail ? ` — ${live.runFailure.detail}` : ''}</div>
       )}
@@ -216,10 +233,17 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
       // Extensions may divide a run into parts (an agent's reported tasks); the last part is the one going on, and a
       // task still running is only ever that one (one left open when its run ends is interrupted).
       const active = last && liveRun
-      const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active, answered: Boolean(item.answered), result })
+      const where = { machine: here.machine.id, thread: here.thread }
+      const parts = divideWork(registry, where, { blocks: item.blocks, active, answered: Boolean(item.answered), result, shown: (tool) => unfoldedTool(registry, tool, where) })
+      // Each part by its first block, not its place: one coming before it (a task started) doesn't draw it anew (a
+      // form's previews loading again).
+      // (A task by its place among the tasks: its blocks come and go as it runs.)
+      const keyOf = (part: WorkPart, i: number) => part.title !== undefined
+        ? `${item.key}:task:${parts.slice(0, i).filter((p) => p.title !== undefined).length}`
+        : `${item.key}:work:${part.blocks[0]?.id ?? i}`
       return parts.map((part, i) => part.title !== undefined
-        ? <Task key={`${item.key}:${i}`} part={part} results={results} running={active ? running : NO_SLOTS} />
-        : part.blocks.length ? <Work key={`${item.key}:${i}`} blocks={part.blocks} results={results} running={active ? running : NO_SLOTS} active={active && i === parts.length - 1} /> : null)
+        ? <Task key={keyOf(part, i)} part={part} results={results} running={active ? running : NO_SLOTS} />
+        : part.blocks.length ? <Work key={keyOf(part, i)} blocks={part.blocks} results={results} running={active ? running : NO_SLOTS} active={active && i === parts.length - 1} /> : null)
     }
     case 'end': {
       const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active: false, result })
@@ -227,64 +251,6 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
     }
     case 'working': return <Working steps={item.blocks.filter((b) => b.type === 'toolCall').length} since={item.since} waiting={item.waiting} />
   }
-})
-
-/** Committed transcript items: isolated from `partial` and `live.tools` streaming updates. */
-const CommittedHistory = memo(function CommittedHistory({ items, results, running, liveRun, opening }: {
-  items: readonly Item[]; results: Results; running: Slots; liveRun: boolean; opening: string | number | undefined
-}) {
-  return (
-    <>
-      {items.map((item, index) => {
-        const last = index === items.length - 1
-        return <TranscriptItem key={item.key} item={item} last={last} liveRun={last && liveRun} results={results} running={last && liveRun ? running : NO_SLOTS} opening={opening} />
-      })}
-    </>
-  )
-})
-
-/** The streaming tail (`partial`, trailing `Working`, or final `TurnEnd`), isolated from committed history. */
-const LiveTail = memo(function LiveTail({ mergedWork, boundaries, turn, since, partial, working, liveRun, waiting, results, running, opening }: {
-  mergedWork: Extract<Item, { type: 'work' }> | undefined
-  boundaries: readonly Item[]
-  turn: readonly Block[]
-  since: number | undefined
-  partial: Message | undefined
-  working: boolean
-  liveRun: boolean
-  waiting: string | undefined
-  results: Results
-  running: Slots
-  opening: string | number | undefined
-}) {
-  const tailItems = useMemo(() => {
-    const items: Item[] = []
-    if (mergedWork) items.push({ type: 'work', key: mergedWork.key, blocks: [...mergedWork.blocks] })
-    const allTurn = [...turn]
-    let pendingBoundaries: Item[] = [...boundaries]
-    const pass = () => { if (pendingBoundaries.length) { items.push(...pendingBoundaries); pendingBoundaries = [] } }
-    if (partial) {
-      pass()
-      appendAssistant(items, partial, 'live', true)
-      allTurn.push(...blocks(partial))
-    }
-    if (working) {
-      pass()
-      items.push({ type: 'working', key: 'working', blocks: allTurn, since, waiting })
-    }
-    pass()
-    return items
-  }, [mergedWork, boundaries, turn, since, partial, working, waiting])
-
-  if (!tailItems.length) return null
-  return (
-    <>
-      {tailItems.map((item, index) => {
-        const last = index === tailItems.length - 1
-        return <TranscriptItem key={item.key} item={item} last={last} liveRun={liveRun} results={results} running={running} opening={opening} />
-      })}
-    </>
-  )
 })
 
 /**
@@ -547,7 +513,7 @@ function appendAssistant(items: Item[], message: Message, key: string, streaming
   })
 }
 
-/** Flatten committed `entries` only, returning trailing open-turn state (`turn`, `since`, `boundaries`) for `LiveTail`. */
+/** Flatten committed `entries` only, returning trailing open-turn state (`turn`, `since`, `boundaries`) for the streaming tail. */
 function flattenEntries(entries: readonly EntryRecord[]): { items: Item[]; turn: Block[]; since: number | undefined; boundaries: Item[] } {
   const items: Item[] = []
   // A turn that did work ends with a line saying what it did: the anchor between one turn and the next.
@@ -902,7 +868,8 @@ const Work = memo(function Work({ blocks: all, results, running, active }: { blo
   // Asked to show a call in it: open, and left open.
   const revealing = useRevealed(blocks)
   useEffect(() => { if (revealing) setOpen(true) }, [revealing])
-  if (!blocks.length) return shown
+  // What it shows unfolded always second, wherever the rest is drawn: what's beside it changing doesn't draw it anew.
+  if (!blocks.length) return <>{null}{shown}</>
   // One step, or only what the agent said beside what it shows: as itself.
   if ((blocks.length === 1 && blocks[0]!.type !== 'text') || (shown && blocks.every((b) => b.type === 'text'))) return <><div className="steps">{steps(blocks, results, running)}</div>{shown}</>
   const calls = blocks.filter((b) => b.type === 'toolCall')

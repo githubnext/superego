@@ -7,7 +7,7 @@ import { ENDINGS, FINISH, START, type Ending } from './shared.ts'
 const args = (block: WorkBlock) => (block.arguments ?? {}) as Record<string, unknown>
 
 /** The run as tasks, with any work outside them as untitled parts; undefined when the agent reported none. */
-export function divide({ blocks, active, answered, result }: WorkRun): WorkPart[] | undefined {
+export function divide({ blocks, active, answered, result, shown = () => false }: WorkRun): WorkPart[] | undefined {
   if (!blocks.some((b) => b.type === 'toolCall' && (b.name === START || b.name === FINISH))) return undefined
   const parts: WorkPart[] = []
   // The task going on; work outside a task, untitled.
@@ -25,8 +25,10 @@ export function divide({ blocks, active, answered, result }: WorkRun): WorkPart[
     const failed = block.id !== undefined && result(block.id)?.isError
     if (block.type === 'toolCall' && block.name === START && !failed && typeof args(block).title === 'string') {
       close('success')
-      // What the agent did just before starting (planning, a look around) belongs to the task it led to.
-      const preamble = loose && parts.at(-1) === loose ? parts.pop()!.blocks : []
+      // What the agent did just before starting (planning, a look around) belongs to the task it led to; not a call
+      // shown to the user (a question, a form), which stays where it was asked.
+      const plain = loose && parts.at(-1) === loose && !loose.blocks.some((b) => b.type === 'toolCall' && b.name !== undefined && shown(b.name))
+      const preamble = plain ? parts.pop()!.blocks : []
       open = { title: args(block).title as string, status: 'running', blocks: preamble }
       if (block.id) byId.set(block.id, open)
       parts.push(open)
