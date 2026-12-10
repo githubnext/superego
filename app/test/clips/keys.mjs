@@ -1,6 +1,6 @@
 // Keys for a clip: each pressed as the keyboard sends it (Chromium's own key events, so the app's shortcuts and hotkey
 // hints run as for a person), and shown in the recording by a small overlay at the window's bottom-right corner, in the
-// app's own colours: keycaps as the app's hotkey hints draw them, a size up to read on a projector. Only in clips: the
+// app's own colours: keycaps as the app's hotkey hints draw them, a size up to read in a video. Only in clips: the
 // overlay is put in the page by `keys(t)`.
 //
 //   const k = await keys(t)

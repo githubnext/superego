@@ -16,7 +16,7 @@ pnpm smoke <area…>      # the app end to end, headless (nothing reaches the sc
 pnpm smoke:remote [ref] # the full smoke of a commit, on workbox (SUPEREGO_SMOKE_HOST), its output here
 pnpm test:perf          # the performance tests
 pnpm --filter superego showcase /tmp/shots   # scripted threads, screenshotted
-pnpm clips 5-keystroke  # a demo clip, recorded as MP4 and GIF into /tmp/superego-clips (app/test/clips/README.md)
+pnpm clips example      # a clip of the app, recorded as MP4 and GIF into /tmp/superego-clips (app/test/clips/README.md)
 pnpm --filter superego package               # Superego.app in app/dist, signed ad hoc for this Mac
 pnpm bundle             # …signed with a Developer ID and notarized (see releasing.md)
 pnpm release 0.4.0      # main, notarized, tagged and published as a GitHub release (releasing.md)

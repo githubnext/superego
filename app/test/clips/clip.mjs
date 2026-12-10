@@ -1,17 +1,18 @@
-// A clip: the app opened on the demo home (scene.mjs), in light mode, at a window of `window` (CSS px) recorded at `size`
+// A clip: the app opened on the demo home (seed.mjs, scene.mjs), in light mode, at a window of `window` (CSS px) recorded at `size`
 // (px; the window's pixels scaled to it), and the clip's body run against it. The body sets up what the clip starts on,
 // then records: everything after `c.record()` is on the clip's timeline, every step at a time it names (`r.at(2)`), and
 // `r.stop(duration)` ends it. A clip loops: its last frame must be its first, near enough (`loop: false` if not).
 //
 //   import { clip } from './clip.mjs'
-//   await clip({ name: 'example', duration: 6 }, async (c) => {
+//   await clip({ name: 'example' }, async (c) => {
 //     const r = await c.record()
 //     await r.at(1); await c.keys.press('k', ['mod'])
 //     await r.at(3); await c.keys.press('Escape')
 //     await r.stop(6)
 //   })
 //
-// Run by clips.sh (`pnpm clips <name>`), which sets the home up and makes the MP4 and GIF from the master this writes
+// A clip is `<name>.clip.mjs`, its own seed and turns in `<name>.turns.mjs` beside it (seed.mjs). Run by clips.sh
+// (`pnpm clips <name>`), which writes the home and makes the MP4 and GIF from the master this writes
 // ($SUPEREGO_CLIP_OUT/<name>.mkv).
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -22,7 +23,8 @@ import './machines.mjs'
 import { openApp } from '../harness.mjs'
 import { keys } from './keys.mjs'
 import { record } from './record.mjs'
-import { harborScene } from './scene.mjs'
+import { seedScene } from './scene.mjs'
+import { seedFor } from './seed.mjs'
 
 // Drawn at twice its size where the screen isn't (Linux under xvfb), as on a Retina Mac: crisp when scaled to the clip.
 if (process.platform !== 'darwin') app.commandLine.appendSwitch('force-device-scale-factor', '2')
@@ -31,34 +33,35 @@ if (process.platform !== 'darwin') app.commandLine.appendSwitch('force-device-sc
  * Open the app, set the scene and run `body(c)`. Options: `name` (the master's file name), `loop` (fails unless the last
  * frame is the first, near enough: off unless asked), `fade` (seconds: the end faded into the first frame, for a clip that
  * doesn't end where it began), `replaySpeed` (the replayed turns' pace in tokens a second: 0, at once, unless given), `images` (OpenAI's image
- * models answered from fixtures/, each picture once its gate opens: fake-images.mjs), `window` ([width, height] in
+ * models answered from fixtures/: a list of `{ file, words, gate? }`, fake-images.mjs), `window` ([width, height] in
  * CSS px: 1440×810, the clip's 16:9 at a size the app reads well in), `size` (the video's, 1920×1080), `fps` (30),
- * `timeout` (ms). `c` holds `t` (the harness), `scene` (what scene.mjs made), `keys` (keys.mjs, its overlay in the
+ * `timeout` (ms). `c` holds `t` (the harness), `scene` (what scene.mjs made: `projects`, `threads`, `shown`), `keys` (keys.mjs, its overlay in the
  * page) and `record()`, which starts the timeline (record.mjs).
  */
-export async function clip({ name, loop = false, fade = 0, replaySpeed, images = false, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
+export async function clip({ name, loop = false, fade = 0, replaySpeed, images = [], window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
   const out = process.env.SUPEREGO_CLIP_OUT
   if (!out) throw new Error('clip: no SUPEREGO_CLIP_OUT (run it with clips.sh)')
   // Before the app starts its daemon, which takes it from here.
   if (replaySpeed !== undefined) process.env.SUPEREGO_REPLAY_SPEED = String(replaySpeed)
   // Images made from fixtures, each once the clip opens its gate (fake-images.mjs), with a key that's never used.
-  if (images) {
+  if (images.length) {
     Object.assign(process.env, {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${new URL('./fake-images.mjs', import.meta.url).href}`.trim(),
       CLIP_IMAGES: fileURLToPath(new URL('./fixtures', import.meta.url)), CLIP_GATES: join(process.env.SUPEREGO_HOME, 'gates'),
+      CLIP_PICTURES: JSON.stringify(images),
       OPENAI_API_KEY: 'sk-demo-never-used',
     })
   }
   await openApp({ name, timeout, shots: out }, async (t) => {
     await t.resize(...window)
     await t.theme('light')
-    const scene = await harborScene(t)
+    const scene = await seedScene(t, await seedFor(name))
     await t.emulateFocus()
     await t.lights()
     const c = {
       t, scene,
       keys: await keys(t),
-      /** Let a turn waiting on the gate `name` go on (harbor.mjs's `gate`): its command ends then. */
+      /** Let a turn waiting on the gate `gate` go on (turns.mjs's `gated`, a fixture's `gate`): its command ends then. */
       gate: (gate) => writeFileSync(join(process.env.SUPEREGO_HOME, 'gates', gate), ''),
       /**
        * The page at rest, then the timeline started: `at`, `now`, `stop` (record.mjs). `phone`: another window's
