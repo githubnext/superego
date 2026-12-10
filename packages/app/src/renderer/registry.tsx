@@ -36,7 +36,8 @@ export type Owner = {
   /**
    * An installed extension's UI, by its scope (`profileScope`, of its folder on its machine): the app's, and optional
    * as a bundled one's, but taken down with it, and drawn for its machine's threads only (`drawsFor`). Installed on
-   * several machines, it's set up once for each, each drawing for its own: one header chip, not one per machine.
+   * several machines, it's set up once for each, each drawing for its own: one header chip, not one per machine. What
+   * is the window's (window views, themes, styles, actions, …) one copy holds for all (`windowWide` in `setUp`).
    */
   installed?: string
   /**
@@ -76,13 +77,15 @@ export type Owned<T> = T & { owner: Owner }
 
 /** A thread as lookups see it: on a machine, maybe with a profile. */
 export type Where = { machine: string; thread: ThreadInfo }
+/** Where something is drawn: in a thread, or on a machine with no thread yet (a draft, its welcome). */
+export type On = Where | { machine: string; thread?: undefined }
 
 /** A profile's UI, as the registry tells profiles apart: by machine and folder (the same path on two machines is two). */
 export const profileScope = (machine: string, profile: Pick<ProfileRef, 'dir'>) => `${machine}\u0000${profile.dir}`
 /** Whether a profile's scope (`profileScope`) is on `machine`. */
 export const scopeIsOn = (scope: string, machine: string) => scope.startsWith(`${machine}\u0000`)
 /** The profile's scope `where` draws in, if its thread has a profile. */
-export const scopeOf = (where: Where | undefined) => where?.thread.profile ? profileScope(where.machine, where.thread.profile) : undefined
+export const scopeOf = (where: On | undefined) => where?.thread?.profile ? profileScope(where.machine, where.thread.profile) : undefined
 
 /** Everything the app's extensions registered, in the order they were listed, each with its owner. */
 export type Registry = {
@@ -250,38 +253,61 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   }
 
   /**
-   * Window actions of profiles' UI, by id: one action in the router per id, however many profiles (or one profile on
-   * several machines) define it, offered while a thread of one of them is shown and run as that profile's.
+   * Window actions defined more than once over, by id: one action in the router per id, run as the definition `pick`
+   * finds for what's shown, offered while there is one. A profile's: however many profiles (or one profile on several
+   * machines) define it, the shown thread's profile's. An installed extension's on several machines: the shown thread's
+   * machine's copy, or with none shown, the first.
    */
-  const profileActions = new Map<string, { entries: { action: WindowAction; scope: string }[]; off: () => void }>()
-  function registerProfileAction(action: WindowAction, scope: string): () => void {
-    const shown = (c: WindowContext) => {
-      const thread = c.selection && c.threadOf(c.selection)
-      return thread?.profile ? profileScope(c.selection!.machine, thread.profile) : undefined
-    }
-    let held = profileActions.get(action.id)
+  type Shared = { entries: { action: WindowAction; key: string }[]; off: () => void }
+  const profileActions = new Map<string, Shared>()
+  const installedActions = new Map<string, Shared>()
+  function registerShared(
+    shared: Map<string, Shared>, action: WindowAction, key: string,
+    pick: (entries: Shared['entries'], c: WindowContext) => Shared['entries'][number] | undefined, none: string,
+  ): () => void {
+    let held = shared.get(action.id)
     if (!held) {
-      const entries: { action: WindowAction; scope: string }[] = []
+      const entries: Shared['entries'] = []
       const { when: _when, run: _run, ...info } = action
-      const own = (c: WindowContext) => entries.find((e) => e.scope === shown(c))
       const off = registry.router.register({
         ...info,
-        when: (c) => { const e = own(c); return Boolean(e) && (e!.action.when?.(c) ?? true) },
+        when: (c) => { const e = pick(entries, c); return Boolean(e) && (e!.action.when?.(c) ?? true) },
         run: (params, c) => {
-          const e = own(c)
-          if (!e) throw new Error(`${action.id} is a profile's: show one of its threads to run it`)
+          const e = pick(entries, c)
+          if (!e) throw new Error(`${action.id} ${none}`)
           return e.action.run(params, c)
         },
       })
-      profileActions.set(action.id, held = { entries, off })
+      shared.set(action.id, held = { entries, off })
     }
-    if (held.entries.some((e) => e.scope === scope)) throw new Error(`Action ${action.id} is already defined`)
-    const entry = { action, scope }
+    if (held.entries.some((e) => e.key === key)) throw new Error(`Action ${action.id} is already defined`)
+    const entry = { action, key }
     held.entries.push(entry)
     const it = held
     return () => {
       it.entries.splice(it.entries.indexOf(entry), 1)
-      if (!it.entries.length) { it.off(); if (profileActions.get(action.id) === it) profileActions.delete(action.id) }
+      if (!it.entries.length) { it.off(); if (shared.get(action.id) === it) shared.delete(action.id) }
+    }
+  }
+  const registerProfileAction = (action: WindowAction, scope: string) => registerShared(profileActions, action, scope, (entries, c) => {
+    const thread = c.selection && c.threadOf(c.selection)
+    const shown = thread?.profile ? profileScope(c.selection!.machine, thread.profile) : undefined
+    return entries.find((e) => e.key === shown)
+  }, "is a profile's: show one of its threads to run it")
+  const registerInstalledAction = (action: WindowAction, machine: string) => registerShared(installedActions, action, machine,
+    (entries, c) => c.selection ? entries.find((e) => e.key === c.selection!.machine) : entries[0],
+    'is installed on other machines: show one of their threads to run it')
+
+  /**
+   * The copies of each installed extension, one per machine it's installed on, by name, the first holding what's the
+   * window's (`held`); the rest keep theirs (`parts`) to take over in turn, as the one holding them goes.
+   */
+  type WindowCopy = { held: boolean; parts: { register: () => (() => void) | void; undo?: (() => void) | void }[] }
+  const windowCopies = new Map<string, WindowCopy[]>()
+  function holdWindow(name: string, copy: WindowCopy) {
+    copy.held = true
+    for (const part of copy.parts) {
+      try { part.undo = part.register() } catch (error) { console.error(`Extension ${name}: taking over its window's part failed`, error) }
     }
   }
 
@@ -326,6 +352,36 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     if (teardowns.has(ownerKey(owner)) || (scope && teardowns.has(`/${extension.name}`))) throw new Error(`An extension named ${extension.name} is already set up`)
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
     const life = new Lifetime(`${scope ? 'Profile extension' : 'Extension'} ${extension.name}`)
+    // An installed one's copy for its machine: the window's part held by the first, the rest's waiting (`windowWide`).
+    // Added first, so run last: the copy going hands its part over once everything of its own is gone.
+    const copy: WindowCopy | undefined = installed ? { held: false, parts: [] } : undefined
+    if (copy) {
+      const copies = windowCopies.get(extension.name) ?? []
+      windowCopies.set(extension.name, copies)
+      copy.held = !copies.length
+      copies.push(copy)
+      life.add(() => {
+        copies.splice(copies.indexOf(copy), 1)
+        if (!copies.length) windowCopies.delete(extension.name)
+        else if (copy.held) holdWindow(extension.name, copies[0]!)
+      })
+    }
+    /**
+     * Register what's the window's, not a machine's threads': an installed one's once however many machines it's on,
+     * by the copy holding the window's part (the rest's when it's their turn). Undone by what it returns.
+     */
+    const windowWide = (register: () => (() => void) | void): (() => void) => {
+      if (!copy) { const undo = register(); return () => undo?.() }
+      const part: WindowCopy['parts'][number] = { register }
+      copy.parts.push(part)
+      if (copy.held) part.undo = register()
+      return () => {
+        const at = copy.parts.indexOf(part)
+        if (at >= 0) copy.parts.splice(at, 1)
+        part.undo?.()
+        part.undo = undefined
+      }
+    }
     const add = <T,>(list: Owned<T>[], item: T, by: Owner = owner) => {
       life.live('anything')
       const entry = { ...item, owner: by } as Owned<T>
@@ -372,9 +428,10 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       if (!fits.length) return console.warn(`${profile ? 'Profile extension' : 'Extension'} ${extension.name}: view ${id} fits no place ${profile ? "a profile's UI draws in" : 'there is'}`)
       // An installed extension's window view is told the machine it's installed on.
       const windowed = view.context === 'window'
-      const on = windowed ? home : undefined
-      const component = on ? onMachine(on, view.component as ComponentType<ViewProps>) : view.component
-      unique(registry.views, 'id', { ...view, fits, id, component }, 'view', owner, !windowed)
+      const component = windowed && home ? onMachine(home, view.component as ComponentType<ViewProps>) : view.component
+      const register = () => unique(registry.views, 'id', { ...view, fits, id, component }, 'view', owner, !windowed)
+      if (windowed) windowWide(register)
+      else register()
     }
     /**
      * Say what was refused on its row in Settings, for as long as it's set up: the extension's, or for a profile's own
@@ -404,12 +461,17 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         // Only a profile's reaches further: the app's draw in every thread already.
         if (options?.children && !profile) console.warn(`Extension ${extension.name}: \`children\` is for a profile's slots; the app's draw in every thread already`)
         const list = registry.slots[slot as BehaviourSlot] as Owned<{ component: ComponentType<never>; order: number; children?: true }>[]
-        add(list, { component: component as never, order: options?.order ?? 100, ...(options?.children && profile ? { children: true as const } : {}) })
-        list.sort((a, b) => a.order - b.order)
+        const register = () => {
+          add(list, { component: component as never, order: options?.order ?? 100, ...(options?.children && profile ? { children: true as const } : {}) })
+          list.sort((a, b) => a.order - b.order)
+        }
+        // The window's own slots, drawn for no machine: once for an installed one's copies.
+        if (WINDOW_SLOTS.includes(slot)) windowWide(register)
+        else register()
       },
       sidebarFilter(use) {
         if (profile) return console.warn(`Profile extension ${extension.name}: narrowing the sidebar from a profile's UI isn't supported`)
-        add(registry.sidebarFilters, { use })
+        windowWide(() => { add(registry.sidebarFilters, { use }) })
       },
       asks(use) {
         add(registry.asks, { use })
@@ -419,8 +481,12 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         registry.paneSuggestions.sort((a, b) => a.order - b.order)
       },
       on(event, listener) {
-        const entry = add(registry.listeners, { event, listener: listener as (event: never) => void })
-        return () => { const at = registry.listeners.indexOf(entry); if (at >= 0) registry.listeners.splice(at, 1) }
+        const register = () => {
+          const entry = add(registry.listeners, { event, listener: listener as (event: never) => void })
+          return () => { const at = registry.listeners.indexOf(entry); if (at >= 0) registry.listeners.splice(at, 1) }
+        }
+        // A thread's status is heard by its machine's copy (`emit`); the window's events once.
+        return event === 'thread.status' ? register() : windowWide(register)
       },
       get window() { return registry.window },
       appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
@@ -465,19 +531,21 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       newThreadField(field) {
         // The dialog has no thread yet: a profile's UI has nowhere to draw.
         if (profile) return console.warn(`Profile extension ${extension.name}: New thread fields from a profile's UI aren't supported yet`)
-        unique(registry.newThreadFields, 'name', { ...field, name: extension.name }, 'New thread field', owner, false)
+        windowWide(() => unique(registry.newThreadFields, 'name', { ...field, name: extension.name }, 'New thread field', owner, false))
       },
       style(css) {
         life.live('a style')
         // A profile's is scoped to what it draws (profile-style.ts); an app's is the window's.
-        const remove = addStyle(css, { extension: extension.name, scope: profile })
-        life.add(remove, 'a style')
-        return remove
+        return windowWide(() => {
+          const remove = addStyle(css, { extension: extension.name, scope: profile })
+          life.add(remove, 'a style')
+          return remove
+        })
       },
       theme(theme) {
         const checked = checkTheme(theme, `${profile ? 'Profile extension' : 'Extension'} ${extension.name}'s theme`)
         own(checked.id, 'themes')
-        unique(registry.themes, 'id', { ...checked }, 'theme', owner, false)
+        windowWide(() => unique(registry.themes, 'id', { ...checked }, 'theme', owner, false))
       },
       dispatch: (id, params, options) => registry.router.dispatch(id, params, { source: extension.name, ...options }),
       action(action) {
@@ -492,12 +560,14 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         const { when } = action
         const has = (c: WindowContext) => !c.selection || drawsFor(owner, { machine: c.selection.machine, thread: c.threadOf(c.selection) })
         life.live(`the action ${action.id}`)
-        life.add(registry.router.register(owner.speaks ? { ...action, when: (c) => has(c) && (when?.(c) ?? true) } : action))
+        const offered = owner.speaks || home ? { ...action, when: (c: WindowContext) => has(c) && (when?.(c) ?? true) } : action
+        // An installed one's on several machines: one in the window, run by the shown thread's machine's copy.
+        life.add(home ? registerInstalledAction(offered, home) : registry.router.register(offered))
       },
       appSettings(section) {
         if (profile) return console.warn(`Profile extension ${extension.name}: app settings from a profile's UI aren't supported yet`)
         for (const setting of section.settings) own(setting.key, 'settings')
-        add(registry.appSettings, section)
+        windowWide(() => { add(registry.appSettings, section) })
       },
       store(key, initial, options) {
         // Its own: `<extension>.<key>`, whether given so or as the bare key.
@@ -587,6 +657,9 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   return registry
 }
 
+/** The slots drawn for the window, for no machine: an installed extension's copies fill them once (`windowWide`). */
+const WINDOW_SLOTS: readonly BehaviourSlot[] = ['overlay', 'sidebar.heading', 'home.section']
+
 /** A component (a function, or `memo`/`forwardRef`'s object) rather than a `ToolRow`. */
 const isComponent = (view: ComponentType<ToolCallProps> | ToolRow): view is ComponentType<ToolCallProps> =>
   typeof view === 'function' || '$$typeof' in view
@@ -625,14 +698,10 @@ export function useRegistryVersion(registry: Registry | undefined): number {
 export const useApp = () => useRegistry().app
 
 /** The project `where`'s thread is in, on its machine. */
-export const projectOf = (where: Where | undefined): InProject | undefined =>
-  where?.thread.project ? { machine: where.machine, root: where.thread.project.root } : undefined
+export const projectOf = (where: On | undefined): InProject | undefined =>
+  where?.thread?.project ? { machine: where.machine, root: where.thread.project.root } : undefined
 
 /**
- * What `where` sees of `list`: the app's, but not those of optional extensions its thread goes without; its own
- * profile's (only that profile's, on that machine); and its project's (`Owner.project`: a project's mention sources),
- * whatever profile it runs. `project`: the project it's in; default, its thread's.
- */
 /**
  * The scope (`profileScope`) of the profile of the thread that started `thread`, a child: on its machine (`parent`), or
  * on another the window reaches (`parentAt`, by that machine's daemon id). None for a thread no thread started, or one
@@ -646,7 +715,13 @@ export function parentScopeOf(where: Where, machines: readonly MachineEntry[], t
   return parent?.profile ? profileScope(machine!, parent.profile) : undefined
 }
 
-export const seenIn = <T,>(list: Owned<T>[], where: Where | undefined, project: InProject | undefined = projectOf(where)) => {
+/**
+ * What `where` sees of `list`: the app's, but not those of optional extensions its thread goes without; its own
+ * profile's (only that profile's, on that machine); and its project's (`Owner.project`: a project's mention sources),
+ * whatever profile it runs. `project`: the project it's in; default, its thread's. On a machine with no thread, the
+ * app's that draw there; for none, all the app's.
+ */
+export const seenIn = <T,>(list: Owned<T>[], where: On | undefined, project: InProject | undefined = projectOf(where)) => {
   const scope = scopeOf(where)
   return list.filter(({ owner }) => owner.project ? sameProject(owner.project, project)
     : owner.profile ? owner.profile === scope : !where || drawsFor(owner, where))
@@ -657,7 +732,7 @@ export const seenIn = <T,>(list: Owned<T>[], where: Where | undefined, project: 
  * thread goes without it, nor when the machine runs it at a major its UI half doesn't speak, nor an installed one's
  * for another machine's threads (that machine's own draws there).
  */
-export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; thread: ThreadInfo | undefined }) =>
+export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; thread?: ThreadInfo | undefined }) =>
   !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
 
 /**
@@ -668,7 +743,7 @@ export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; t
 export function mentionSourcesIn(registry: Registry, { machine, thread }: { machine: string; thread?: ThreadInfo }): Owned<MentionSource>[] {
   const seen = thread
     ? seenIn(registry.mentions, { machine, thread })
-    : registry.mentions.filter(({ owner }) => !owner.profile && !owner.project && owner.speaks?.(machine) !== false)
+    : seenIn(registry.mentions, { machine })
   // One per kind: a profile's (or its project's) before the app's.
   const kinds = [...new Set(seen.map((s) => s.kind))]
   return kinds.map((kind) => preferProfile(seen.filter((s) => s.kind === kind))!)

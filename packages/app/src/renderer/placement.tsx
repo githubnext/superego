@@ -12,7 +12,7 @@ import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
 import { paneKind } from './lookups.ts'
-import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type Owned, type Registry, type Where } from './registry.tsx'
+import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where } from './registry.tsx'
 
 /**
  * Draw every component in `slot` that its thread sees (`seenIn`), with `props`; each in its `frame`, if given, by a key
@@ -31,16 +31,16 @@ export function Slot<S extends BehaviourSlot>(props: SlotDrawn<S>) {
 
 type SlotEntry<S extends BehaviourSlot> = Owned<{ component: ComponentType<SlotProps[S]>; children?: true }>
 type SlotDrawn<S extends BehaviourSlot> = { name: S; props: SlotProps[S]; frame?: (key: string, drawn: ReactNode) => ReactNode }
-const whereOf = (props: object): Where | undefined => {
+const whereOf = (props: object): On | undefined => {
   const { machine, thread } = props as { machine?: MachineEntry; thread?: ThreadInfo }
-  return machine && thread ? { machine: machine.id, thread } : undefined
+  return machine ? { machine: machine.id, ...(thread ? { thread } : {}) } : undefined
 }
 
 /** A child thread's slot: what it sees, and the components of its parent's profile that reach children (`childSees`). */
 function ChildSlot<S extends BehaviourSlot>({ list, ...props }: SlotDrawn<S> & { list: SlotEntry<S>[] }) {
   const machines = useMachines()
   const threads = useAllThreads()
-  const where = whereOf(props.props)!
+  const where = whereOf(props.props) as Where
   return <Drawn {...props} entries={childSees(list, where, parentScopeOf(where, machines, threads))} />
 }
 

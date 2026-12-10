@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { Contained } from '../src/renderer/contained.tsx'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
-import { createRegistry, parentScopeOf, profileScope, seenIn, speaks } from '../src/renderer/registry.tsx'
+import { createRegistry, extensionCommands, parentScopeOf, profileScope, seenIn, speaks } from '../src/renderer/registry.tsx'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { childSees } from '../src/renderer/placement.tsx'
 import { entryView, paneKind, fileKind, settingsView, shownPanes, toolView, urlKind } from '../src/renderer/lookups.ts'
@@ -170,6 +170,71 @@ describe('optional and required extensions', () => {
     expect(toolView(registry, 'find_order', on('local'))).toBe(Order)
     expect(paneKind(registry, 'order', on('box'))?.component).toBe(Other)
     expect(seenIn(registry.slots['header.chips'], on('elsewhere'))).toEqual([])
+  })
+
+  it("sets up what's the window's once for an extension installed on several machines, its actions run by the shown thread's machine's copy", async () => {
+    const ran: string[] = []
+    const heard: string[] = []
+    const Chip = () => null
+    const mail = (machine: string) => defineUiExtension({
+      name: 'mail', setup(superego) {
+        superego.slot('header.chips', Chip)
+        superego.slot('overlay', Chip)
+        superego.action(defineWindowAction({ id: 'mail.show', title: 'Mail', keys: 'mod+shift+m', run: () => { ran.push(machine) } }))
+        superego.composer.command({ name: 'mail', title: 'Mail', run: () => {} } as never)
+        superego.settings('mail', Chip)
+        superego.appSettings({ id: 'mail', title: 'Mail', settings: [{ key: 'mail.account', type: 'string', title: 'Account' }] } as never)
+        superego.view('mail.inbox', { title: 'Inbox', context: 'window', fits: ['pane'], component: Chip } as never)
+        superego.theme({ id: 'mail.dark', name: 'Mail dark', appearance: 'dark' })
+        superego.sidebarFilter(() => undefined)
+        superego.on('select', () => { heard.push(machine) })
+      },
+    })
+    const registry = createRegistry(app, [], () => {})
+    const installed = { scope: 'user' as const, name: 'mail', dir: '/home/me/.superego/extensions/mail' }
+    for (const machine of ['local', 'box', 'far']) expect(registry.installProfile(machine, installed, [mail(machine)], { installed: true })).toEqual([])
+    expect(registry.problems).toEqual({})
+    const once = () => {
+      expect(registry.router.all().filter((a) => a.id === 'mail.show')).toHaveLength(1)
+      expect(registry.slots.overlay).toHaveLength(1)
+      expect(registry.appSettings.filter((s) => s.id === 'mail')).toHaveLength(1)
+      expect(registry.views.filter((v) => v.id === 'mail.inbox')).toHaveLength(1)
+      expect(registry.themes.filter((t) => t.id === 'mail.dark')).toHaveLength(1)
+      expect(registry.sidebarFilters).toHaveLength(1)
+      expect(registry.listeners.filter((l) => l.event === 'select')).toHaveLength(1)
+    }
+    once()
+    const on = (machine: string) => ({ machine, thread: thread(false) })
+    for (const machine of ['local', 'box', 'far']) {
+      expect(seenIn(registry.slots['header.chips'], on(machine))).toHaveLength(1)
+      expect(extensionCommands(registry, machine, thread(false)).filter((c) => c.name === 'mail')).toHaveLength(1)
+      expect(settingsView(registry, 'mail', machine)).toBe(Chip)
+    }
+    // Run by the shown thread's machine's copy; with none shown, the first's; not offered on a machine without it.
+    const shown = (machine: string | undefined) => registry.router.setContext({ selection: machine ? { machine, thread: '1' } : undefined, threadOf: () => thread(false) } as never)
+    shown('box')
+    await registry.router.dispatch('mail.show')
+    shown(undefined)
+    await registry.router.dispatch('mail.show')
+    shown('elsewhere')
+    expect(registry.router.offered('mail.show')).toBe(false)
+    expect(ran).toEqual(['box', 'local'])
+    registry.emit('select', { selection: undefined, before: undefined })
+    expect(heard).toEqual(['local'])
+    // The copy holding the window's part going (uninstalled there), the next takes it over: still once.
+    registry.installProfile('local', installed, [], { installed: true })
+    once()
+    registry.emit('select', { selection: undefined, before: undefined })
+    expect(heard).toEqual(['local', 'box'])
+    shown('local')
+    expect(registry.router.offered('mail.show')).toBe(false)
+    // Set up again (its files changed): still once.
+    registry.installProfile('box', installed, [mail('box')], { installed: true })
+    once()
+    expect(registry.problems).toEqual({})
+    for (const machine of ['local', 'box', 'far']) registry.installProfile(machine, installed, [], { installed: true })
+    expect(registry.router.all().some((a) => a.id === 'mail.show')).toBe(false)
+    expect([registry.slots.overlay, registry.appSettings.filter((s) => s.id === 'mail'), registry.views.filter((v) => v.id === 'mail.inbox'), registry.sidebarFilters]).toEqual([[], [], [], []])
   })
 
   it("hides the open panes of an optional extension a thread goes without, keeping the core's and unknown kinds", () => {

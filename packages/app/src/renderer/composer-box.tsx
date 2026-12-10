@@ -99,7 +99,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
   const [pick, setPick] = useState(0)
   const [dismissed, setDismissed] = useState<number>()
   const { machine, thread, cwd } = where
-  const found = open ? completing(completionsIn(registry, thread ? { machine: machine.id, thread } : undefined), text, caret) : []
+  const found = open ? completing(completionsIn(registry, thread ? { machine: machine.id, thread } : { machine: machine.id }), text, caret) : []
   const word = found[0]?.word
   // What the providers offered for the word, kept while they're asked again as the word grows (see menuFor).
   const [offered, setOffered] = useState<Offered>()

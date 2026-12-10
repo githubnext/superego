@@ -155,7 +155,8 @@ export function ExtensionsSettings({ target }: { target: string; section: Sectio
   const found = extensionsOf(snapshot)
   const extensions = found && { ...found, rows: found.rows.map((row) => {
     const here = [...registry.problems[row.name] ?? [], ...unloaded.filter((u) => u.profile.name === row.name).map((u) => u.problem)]
-    return here.length ? { ...row, problems: [...row.problems ?? [], ...here] } : row
+    // Said once however many machines' copies of an installed one's UI say it.
+    return here.length ? { ...row, problems: [...new Set([...row.problems ?? [], ...here])] } : row
   }) }
   const [error, run] = useFailure()
   const change = useChange(target, 'settings')
