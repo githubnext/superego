@@ -2,25 +2,24 @@
 
 ## Unreleased
 
+## 0.16.0
+
 ### Core
 
-- **New thread: type to filter projects and machines.** With the focus on the projects or the machines, typing narrows them by name (shown beside the row); arrows move among what's left, Enter picks, Backspace widens and Escape clears.
+- **New thread: type to filter projects and machines.** With the focus on the projects or the machines, typing narrows them by name; arrows move among what's left, Enter picks, Escape clears.
+- **Folder panes open in Finder**, and a file the editor can't show (a video, a PDF) offers Open and Reveal in Finder.
+- Smoother agent forms and previews: no more jumping as they come and go, or reloading once answered.
 - Fix New thread showing the last prompt again after starting a thread with it.
-- Fix opening or switching to a thread leaving it scrolled up instead of at its latest message.
-- Fix an agent's forms and pictures jumping as they come and go: a page or preview in a question loads out of sight at the height it last had, Hold for original and Reset all keep their room before anything moves, a form answered stays where it was asked instead of moving under the task that follows, and the thread glides rather than jumps when a lot arrives or an answered card gets smaller.
-- **Folder panes open in Finder**, and a file the editor can't show (a video, a PDF, any binary file) says so and offers Open and Reveal in Finder (File Explorer on Windows), for a thread on this computer.
-- Fix the sidebar's errors ("Opening life: life isn't on a machine this window reaches now") staying forever: one goes once its project is in reach again or opens, and × dismisses it.
+- Fix opening a thread leaving it scrolled up instead of at its latest message.
+- Fix sidebar errors ("isn't on a machine this window reaches") staying forever: they clear once the project is in reach, and × dismisses them.
 
 ### Extensions
 
-- Fix an extension installed on several machines saying "Its UI didn't start: Action … is already defined" (Email, Vault) and losing its UI on all but one machine: what belongs to the window (actions, window views, themes, app settings) is set up once, and an action runs as the shown thread's machine's copy.
-- Lead: a lane the lead lands after main moved past it (rebased) shows landed on the board at once, not still ready to land, and once archived, not "archived, not merged".
-- **Canvas makes images with Google's Nano Banana too.** Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.
-- **Canvas image models are set up like your favourite models.** Settings → Models & Providers → Image models lists the ones to pick from (OpenAI's, Google's, OpenRouter's and Replicate's, each provider's key in Providers), in your order, with a default; each prompt and Generate more pick from them in a searchable menu, offering only the shapes, qualities and references the model takes.
-- **Canvas makes images with OpenRouter's image models** (FLUX, Seedream, Recraft, GPT Image, Nano Banana and the rest), with your OpenRouter key.
-- **Canvas makes images with Replicate's models** too: FLUX, Ideogram, Recraft, Imagen, SDXL and more set up, or add any model by its owner/name in Settings → Image models. Its API token goes in Settings → Providers (or REPLICATE_API_TOKEN).
-- **Canvas variants or alternatives.** A prompt making several images can rewrite itself into distinct directions (Variants, as before) or use your words exactly for each (Alternatives); pick it beside ×n on the prompt or in Generate more, and Run again keeps it.
-- Fix Generate more opening on Pages on a canvas of images: it opens on Images there, and remembers the mode you switch to for each canvas.
+- **More image models on the Canvas.** Set up a list of image models in Settings → Image models, like your favourite models, and pick one per prompt: OpenAI's, Google's Nano Banana, OpenRouter's (FLUX, Seedream, Recraft…) and Replicate's, each with its key in Providers.
+- **Canvas variants or alternatives.** Several images from a prompt can be distinct directions (Variants) or your words exactly for each (Alternatives); pick it beside ×n.
+- Fix Canvas's Generate more opening on Pages on a canvas of images.
+- Fix an extension installed on several machines failing with "Action … is already defined" (Email, Vault) and losing its UI on all but one machine.
+- Lead: a lane landed after main moved on shows landed on the board at once.
 
 ## 0.15.0
 
