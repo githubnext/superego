@@ -4,6 +4,10 @@
 // by styles.css and app.css), the page fits above the keyboard with its composer at the foot, and it's kept at the top.
 // While the keyboard is up (`:root[data-keyboard]`), the page's foot is the keyboard's top, not the screen's edge: no
 // room is kept there for the home indicator (app.css).
+// When the keyboard is down, `--superego-viewport-height` is unset so CSS falls back to `100%` / `100dvh`: on an iOS
+// home-screen app (`viewport-fit=cover`, `black-translucent`), `visualViewport.height` omits the top safe area (~62px
+// on iPhone 16 Pro), so writing it unconditionally shrinks `html, body` short of the screen's foot and lifts the
+// composer up by that strip.
 // iOS reveals a field it focuses by sliding the page, not the box the field scrolls in: that box may not scroll yet,
 // with the keyboard still down. Put back at the top and shrunk, the page can hide the field under its box's new foot
 // (a dialog's prompt), so once it has shrunk the box scrolls to bring the field back into sight.
@@ -25,8 +29,10 @@ export function followViewport() {
     const height = Math.round(viewport.height * viewport.scale)
     if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0 }
     tallest = Math.max(tallest, height)
-    root.style.setProperty('--superego-viewport-height', `${height}px`)
-    root.toggleAttribute('data-keyboard', tallest - height > KEYBOARD)
+    const keyboard = tallest - height > KEYBOARD
+    if (keyboard) root.style.setProperty('--superego-viewport-height', `${height}px`)
+    else root.style.removeProperty('--superego-viewport-height')
+    root.toggleAttribute('data-keyboard', keyboard)
     if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0)
     if (height < last && document.activeElement instanceof HTMLElement) reveal(document.activeElement)
     last = height
@@ -34,6 +40,10 @@ export function followViewport() {
   viewport.addEventListener('resize', follow)
   viewport.addEventListener('scroll', follow)
   follow()
+  return () => {
+    viewport.removeEventListener('resize', follow)
+    viewport.removeEventListener('scroll', follow)
+  }
 }
 
 /** Scrolls the nearest box that scrolls around `field` (if any) just far enough to show it, its top first if it's taller. */

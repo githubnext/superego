@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the phone's composer sitting ~60px too high on an iPhone's home screen when the keyboard is down.
 - Fix folding Inactive, Pinned, or Threads in the narrow sidebar drawer closing the drawer.
 - Fix the New thread folder dropdown rendering behind the Prompt field.
 - Fix agents' commands missing your shell's environment (PATH, `NPM_CONFIG_REGISTRY` and the like) when the daemon runs as a service: it reads your login shell as it starts, and Settings → Machines says when it couldn't.
