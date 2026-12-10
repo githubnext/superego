@@ -79,9 +79,6 @@ export function replaceMentions(text: string, refs: ReadonlySet<string>, swap: (
 /** How a path is written in a mention: bare, or quoted when it has a space or a character that would end it. */
 export const fileRef = (path: string) => mentionRef('file', path)
 
-/** How a thread is written in a mention: by id, and by its machine's name when that isn't the machine the message goes to. */
-export const threadRef = (id: string, machine?: string) => mentionRef('thread', machine ? `${machine}/${id}` : id)
-
 /** The block sent with a message that mentions something: opens with this line. */
 const OPEN = '<mentions>'
 const CLOSE = '</mentions>'

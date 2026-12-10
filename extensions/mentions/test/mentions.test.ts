@@ -2,7 +2,7 @@
 // message's mentions are found, and how a sent message's are drawn as links.
 import { describe, expect, it } from 'vitest'
 import type { MachineEntry, MentionItem, ThreadInfo } from '@superego/app/ui'
-import { mentionHref, mentionRef } from '@superego/protocol'
+import { mentionHref, mentionMachine, mentionRef, threadRef } from '@superego/protocol'
 import { MAX_MENTIONS, mentionAt, offers, placeThreads, rankThreads, scopeOf, threadMatch, threadWords, type Offer, type ThreadPlace } from '../src/complete.ts'
 import { fileRef, mentionLinks, mentionsBlock, mentionsIn, otherLine, sentMentions } from '../src/shared.ts'
 
@@ -160,6 +160,18 @@ describe('mentions in a message', () => {
     expect(mentionLinks('ask @thread:12 and @thread:workbox/7 about @src/a_b.ts, @"my plan.md" and @someone; `@src/a_b.ts`', read.items)).toBe(
       'ask [@thread:12](thread:12) and [@thread:workbox/7](thread:workbox/7) about [@src/a\\_b.ts](<src/a_b.ts>), [@"my plan.md"](<my plan.md>) and @someone; `@src/a_b.ts`',
     )
+  })
+})
+
+describe('a thread, as written', () => {
+  // What the title bar's Copy ref writes too: the mention of it, found again in a message.
+  it('names its machine where it is another, by its name where that is one word, else its id', () => {
+    expect(threadRef('42')).toBe('@thread:42')
+    expect(threadRef('42', mentionMachine({ id: 'm-1', label: 'workbox' }))).toBe('@thread:workbox/42')
+    expect(threadRef('42', mentionMachine({ id: 'm-1', label: 'My Mac' }))).toBe('@thread:m-1/42')
+    const ref = threadRef('42', 'workbox')
+    expect(mentionsIn(`see ${ref}.`)).toEqual([{ ref, kind: 'thread', id: '42', machine: 'workbox' }])
+    expect(mentionsIn(threadRef('abc-1'))).toEqual([{ ref: '@thread:abc-1', kind: 'thread', id: 'abc-1' }])
   })
 })
 

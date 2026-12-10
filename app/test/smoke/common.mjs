@@ -1,6 +1,6 @@
 // What smoke's areas share: the sidebar's rows, its notices, a folder made a project, a pane's web page, and a restart
 // onto new code.
-import { webContents } from 'electron'
+import { clipboard, webContents } from 'electron'
 import { writeBuild } from '../../../packages/daemon/src/build.ts'
 
 export const home = process.env.SUPEREGO_HOME
@@ -38,6 +38,22 @@ export const row = (text) => `(() => {
 })()`
 
 /** The sidebar open (its rows), or collapsed (its column of projects): expressions. */
+/**
+ * The title bar's Copy ref clicked, and what it put on the clipboard once it says it did: as a window in front (a hidden
+ * one's page has no focus, and the clipboard refuses it), the debugger let go after for the profile area's own.
+ */
+export async function copyRef(t) {
+  clipboard.writeText('')
+  await t.emulateFocus()
+  try {
+    await t.mouse('.titlebar__title .thread__copy-ref')
+    await t.until(`Boolean(document.querySelector('.titlebar__title .thread__copy-ref.is-copied'))`, 'Copy ref: a check once copied')
+  } finally {
+    t.contents().debugger.detach()
+  }
+  return clipboard.readText()
+}
+
 export const sidebarOpen = `Boolean(document.querySelector('.app__sidebar .psb'))`
 export const sidebarCollapsed = `Boolean(document.querySelector('.app__sidebar .psb-col'))`
 

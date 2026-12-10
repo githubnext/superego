@@ -4,7 +4,7 @@
 // thread, which are panels, not rows.
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superego/ui'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry } from './registry.tsx'
@@ -94,6 +94,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
               <div className="thread-sheet__group" role="group" aria-label="Actions">
                 {!thread.hidden && <>
                   {!renaming && <SheetItem id="rename" icon={PencilSimpleIcon} onClick={() => startRename(machine.id, thread.id)}>Rename</SheetItem>}
+                  <SheetItem id="copy-ref" icon={AtIcon} onClick={() => run('thread.copyRef', { machine: machine.id, thread: thread.id }, {})}>Copy ref</SheetItem>
                   {!thread.archived && (
                     <SheetItem id="pin" icon={PushPinIcon} onClick={() => run(pinned ? 'thread.unpin' : 'thread.pin', { machine: machine.id, thread: thread.id }, {})}>
                       {pinned ? 'Unpin' : 'Pin'}

@@ -13,6 +13,8 @@ import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
 import { focusBeside, focusColumn, focusPrompt, focusThread } from './focus.ts'
 import { scrollHalfPage } from './scroll.ts'
 import { startRename } from './rename.ts'
+import { threadMention } from './thread-mention.ts'
+import { copyText } from './copy-text.ts'
 import { windowState } from './local-state.ts'
 import { MACHINES } from './settings/tabs.ts'
 import { giveBack } from './returned.ts'
@@ -374,6 +376,23 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'thread.startRename', title: 'Rename thread…', 
     run: (_p, c) => { if (c.selection) startRename(c.selection.machine, c.selection.thread) },
+  }),
+  // The ref an @ mention of the thread writes (`@thread:42`, `@thread:workbox/42`), on the clipboard: `thread` on
+  // `machine`, else the selected thread. Answers the ref.
+  defineWindowAction({
+    id: 'thread.copyRef', title: 'Copy thread ref',
+    description: 'As an @ mention writes it, to paste into another thread',
+    params: obj({ machine: opt(str()), thread: opt(str()) }),
+    when: (c) => Boolean(c.selection),
+    run: async ({ machine, thread }, c) => {
+      const at = machine && thread ? { machine, thread } : c.selection
+      if (!at) throw new Error('No thread to copy the ref of')
+      const entry = c.machines.find((m) => m.id === at.machine)
+      if (!entry) throw new Error(`No machine ${at.machine} in this window`)
+      const ref = threadMention(entry, at.thread)
+      await copyText(ref)
+      return { ref }
+    },
   }),
   // Pins are the app's (see pins.ts): `thread` on `machine`, else the selected thread.
   defineWindowAction({

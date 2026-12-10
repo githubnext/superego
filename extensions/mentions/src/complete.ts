@@ -3,8 +3,8 @@
 // too) and things extensions name (`MentionSource`s), then the files in the thread's folder. What the menu holds is
 // capped here, whatever the sources answer: so many of each, so many in all, and a row for the threads past them.
 import { mentionRef, score, type MachineEntry, type MentionItem, type ThreadInfo } from '@superego/app/ui'
-import type { Project } from '@superego/protocol'
-import { fileRef, threadRef } from './shared.ts'
+import { mentionMachine, threadRef, type Project } from '@superego/protocol'
+import { fileRef } from './shared.ts'
 
 /** The `@word` being typed at the caret, if one is: at the start of a word (not an address's `x@y`). */
 export function mentionAt(text: string, caret: number): { start: number; query: string } | undefined {
@@ -150,9 +150,6 @@ export function scopeOf(query: string, kinds: readonly string[]): { scope?: stri
   return { q: query }
 }
 
-/** A machine as a mention names it: by its name, where that is one word; else by its id. */
-const machineName = (machine: MachineEntry) => /^[\w.-]+$/.test(machine.label) ? machine.label : machine.id
-
 /** A file by its name before its path (as quick open ranks them). */
 const fileScore = (path: string, query: string) => Math.max(score(path.split('/').at(-1)!, query) * 2, score(path, query))
 
@@ -198,7 +195,7 @@ export function offers({ query, machine, here, machines, threads, projects, file
     if (!scope) matched = ranked.length
     found.push(shown.map(({ place, match }) => ({
       rank: asScore(match),
-      offer: { kind: 'thread', place, insert: `${threadRef(place.thread.id, place.machine.id === machine ? undefined : machineName(place.machine))} ` },
+      offer: { kind: 'thread', place, insert: `${threadRef(place.thread.id, place.machine.id === machine ? undefined : mentionMachine(place.machine))} ` },
     })))
   }
   for (const source of sources) {

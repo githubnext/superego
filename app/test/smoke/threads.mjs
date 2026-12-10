@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { asProject, home, openRow, pageAt, row } from './common.mjs'
+import { asProject, copyRef, home, openRow, pageAt, row } from './common.mjs'
 
 /**
  * Files from disk dropped on the message box: with ⌥ held, their paths typed (the preload's `pathForFile`, which only a
@@ -68,6 +68,7 @@ export default async function threads(t, s) {
   // the reopen).
   await t.until(`window.superego.call('local', 'settings.watch', {}).then((r) => r.value.values['onboarding.seen'] === true)`, 'setup done on a fresh home with a model')
   await t.until(`!document.querySelector('.setup') && Boolean(document.querySelector('.app__empty'))`, 'no setup page')
+  await t.check(`!document.querySelector('.thread__copy-ref')`, 'Copy ref in the title bar with no thread open')
   // Threads start in the home folder (smoke.sh): a project, so the sidebar lists them.
   await asProject(t, home)
 
@@ -75,6 +76,8 @@ export default async function threads(t, s) {
   await t.call('thread.send', { thread: s.hello, text: 'hello from smoke' })
   await openRow(t, 'hello from smoke')
   await t.until(`document.querySelector('.transcript')?.textContent.includes('echo: hello from smoke')`, 'answer rendered')
+  // The title bar's @ copies the thread's ref, as an @ mention writes it, with a check for a moment.
+  await t.check(async () => await copyRef(t) === `@thread:${s.hello}`, `Copy ref copies @thread:${s.hello}`)
   // ⌘L: All threads, one flat list over the window, newest first under a day's header, each row ending with where it
   // lives; typing finds one, ⏎ opens it, Escape closes it with the sidebar as it was.
   t.key('l')

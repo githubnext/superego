@@ -152,6 +152,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
     console.log(`menu (${theme}): ${rows.join(' | ')}`)
     if (!rows.some((r) => r.startsWith('MCP: 2 left out'))) failures.push(`the menu has no MCP row: ${rows.join(' | ')}`)
     if (!rows.some((r) => r.startsWith('Profile: lead-for-the'))) failures.push(`the menu has no profile row: ${rows.join(' | ')}`)
+    if (!rows.includes('Copy ref')) failures.push(`the menu has no Copy ref row: ${rows.join(' | ')}`)
     await until(`!document.querySelector('[data-starting-style]')`, 'the menu open')
     await t.settled()
     writeFileSync(join(OUT, `menu-${theme}.png`), (await capture(t.contents(), { x: 300, y: 0, width: 600, height: 460 })).toPNG())

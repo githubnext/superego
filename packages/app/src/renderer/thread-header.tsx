@@ -1,16 +1,16 @@
-// The thread in the window's title bar: where it is and what it's called (renamed in place), its profile's badge, its pin
-// and archive buttons (thread-actions.tsx), and what's said about it at the right (where it runs, extensions' chips, the
+// The thread in the window's title bar: where it is and what it's called (renamed in place), its profile's badge, its
+// copy ref, pin and archive buttons (thread-actions.tsx), and what's said about it at the right (where it runs, extensions' chips, the
 // pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
+import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
 import { hasParent, ParentRef } from './thread-ref.tsx'
-import { ArchiveButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
+import { ArchiveButton, CopyRefButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
 import { ProfileBadge } from './profile-card.tsx'
 import { startRename, stopRename, useRenaming } from './rename.ts'
 import { isPinned } from './pins.ts'
@@ -28,7 +28,7 @@ import { sayFailure } from './sidebar/state.ts'
 /**
  * Where you are, in the window's title bar: the thread's project (and machine, where it isn't this one), then its mark,
  * title and what it's doing in a word (Working, Question, Failed: not Done, which you're looking at), its profile's
- * badge, and buttons to rename it (or the name being edited), to pin it and to archive it (not an extension's own hidden
+ * badge, and buttons to rename it (or the name being edited), to copy its ref (as an @ mention writes it), to pin it and to archive it (not an extension's own hidden
  * thread, which that extension looks after), or, archived, to bring it back. A project's conversation is named as its
  * project (its icon and name; its own title, which its row shows under the name, a tooltip), with no profile badge: it's
  * the project you talk to. Superego's own conversation is Superego, its mark before it.
@@ -80,6 +80,9 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
                 <IconButton label="Rename" className="titlebar__action" onClick={() => startRename(machine.id, thread.id)}>
                   <PencilSimpleIcon size={13} aria-hidden />
                 </IconButton>
+              </OverflowBox>
+              <OverflowBox id="copy-ref" priority={PRIORITY.copyRef} row={<OverflowRow icon={AtIcon}>Copy ref</OverflowRow>}>
+                <CopyRefButton machine={machine} thread={thread} className="titlebar__action" />
               </OverflowBox>
               {!thread.hidden && !thread.archived && (
                 <OverflowBox id="pin" priority={PRIORITY.pin} row={<OverflowRow icon={PushPinIcon}>{pinned ? 'Unpin' : 'Pin'}</OverflowRow>}>

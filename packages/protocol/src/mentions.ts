@@ -39,6 +39,15 @@ export function mentionRef(kind: string, id: string): string {
   return quoted ? `@${kind}:"${id}"` : `@${kind}:${id}`
 }
 
+/** A machine as a thread mention names it: by its name, where that is one word; else by its id. */
+export const mentionMachine = (machine: { id: string; label: string }) => /^[\w.-]+$/.test(machine.label) ? machine.label : machine.id
+
+/**
+ * How a thread is written in a mention (`@thread:42`): by id, and by its machine's name (`mentionMachine`) when that
+ * isn't the machine the mention is read on (`@thread:workbox/42`).
+ */
+export const threadRef = (id: string, machine?: string) => mentionRef('thread', machine ? `${machine}/${id}` : id)
+
 /**
  * Where a sent mention of `id` (of `kind`) links to, unless its source says otherwise: `<kind>:<id>`, the id
  * URI-encoded (`canvas:Fox%20%26%20Rhino`). A space whose `match` is `'<kind>:'` opens it; read the id back with

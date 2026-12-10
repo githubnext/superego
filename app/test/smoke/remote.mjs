@@ -3,7 +3,7 @@
 // here, its width kept there. Then Superego on each machine.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { asProject, home, notice, openNotice, openRow, pageAt } from './common.mjs'
+import { asProject, copyRef, home, notice, openNotice, openRow, pageAt } from './common.mjs'
 
 export default async function remote(t, s) {
   // Its threads start in its home folder too: a project there, so the sidebar lists them.
@@ -13,6 +13,8 @@ export default async function remote(t, s) {
   await t.until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('over on second'))`, 'the remote thread in the sidebar', 30_000)
   await openRow(t, 'over on second')
   await t.until(`document.querySelector('.transcript')?.textContent.includes('echo: over on second')`, 'the remote thread works')
+  // Its ref names its machine: what an @ mention of it from a thread here writes.
+  await t.check(async () => await copyRef(t) === `@thread:Second/${onSecond}`, `Copy ref copies @thread:Second/${onSecond}`)
   // A dev server on the second machine's localhost (this computer's too, here): its port is taken here, so the page is
   // forwarded at another, and loads in the Browser pane's own view through the machine's link.
   const devServer = await new Promise((resolve) => { const server = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>on second</title>') }).listen(0, '127.0.0.1', () => resolve(server)) })

@@ -6,6 +6,7 @@
 - Fix the phone's composer sitting ~60px too high on an iPhone's home screen when the keyboard is down.
 - Fix folding Inactive, Pinned, or Threads in the narrow sidebar drawer closing the drawer.
 - Fix the New thread folder dropdown rendering behind the Prompt field.
+- Copy a thread's ref: the title bar's @ button (or ⌘K → Copy thread ref) copies `@thread:42` (`@thread:workbox/42` on another machine), ready to paste as a mention.
 - Fix agents' commands missing your shell's environment (PATH, `NPM_CONFIG_REGISTRY` and the like) when the daemon runs as a service: it reads your login shell as it starts, and Settings → Machines says when it couldn't.
 
 ## 0.16.0

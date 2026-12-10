@@ -1,7 +1,8 @@
-// Pinning a thread, archiving it and bringing it back, as buttons: in the title bar and the composer of an archived
-// thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
+// Pinning a thread, archiving it and bringing it back, and copying its ref, as buttons: in the title bar and the composer
+// of an archived thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
+import { useEffect, useState } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, Button, IconButton, PushPinIcon } from '@superego/ui'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { useProjects } from './state.tsx'
@@ -40,5 +41,32 @@ export function UnarchiveButton({ machine, thread, className = '' }: { machine: 
     <Button className={`thread__unarchive ${className}`} onClick={() => void dispatch('thread.unarchive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
       <ArrowCounterClockwiseIcon size={14} aria-hidden /> Unarchive
     </Button>
+  )
+}
+
+/**
+ * Puts the thread's ref on the clipboard, as an @ mention writes it (`@thread:42`, `@thread:workbox/42`): a check for a
+ * moment once it's there, or says it couldn't.
+ */
+export function CopyRefButton({ machine, thread, className = '' }: { machine: MachineEntry; thread: ThreadInfo; className?: string }) {
+  const dispatch = useRegistry().router.dispatch
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  // Each click keeps the feedback up for its full time, even mid-way through the last one's.
+  const [click, setClick] = useState(0)
+  useEffect(() => {
+    if (state === 'idle') return
+    const timer = setTimeout(() => setState('idle'), state === 'copied' ? 1200 : 2400)
+    return () => clearTimeout(timer)
+  }, [state, click])
+  const copy = () => {
+    setClick((n) => n + 1)
+    dispatch('thread.copyRef', { machine: machine.id, thread: thread.id }, { source: 'header' })
+      .then(() => setState('copied'), (error: unknown) => { console.error('Copying the thread ref failed', error); setState('failed') })
+  }
+  return (
+    <IconButton label={state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy ref'}
+      className={`thread__copy-ref ${state !== 'idle' ? `is-${state}` : ''} ${className}`} onClick={copy}>
+      {state === 'copied' ? <CheckIcon size={14} weight="bold" aria-hidden /> : <AtIcon size={14} aria-hidden />}
+    </IconButton>
   )
 }
