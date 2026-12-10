@@ -4,6 +4,8 @@
 
 ### Core
 
+- **New thread: type to filter projects and machines.** With the focus on the projects or the machines, typing narrows them by name (shown beside the row); arrows move among what's left, Enter picks, Backspace widens and Escape clears.
+- Fix New thread showing the last prompt again after starting a thread with it.
 - Fix opening or switching to a thread leaving it scrolled up instead of at its latest message.
 - Fix an agent's forms and pictures jumping as they come and go: a page or preview in a question loads out of sight at the height it last had, Hold for original and Reset all keep their room before anything moves, a form answered stays where it was asked instead of moving under the task that follows, and the thread glides rather than jumps when a lot arrives or an answered card gets smaller.
 - **Folder panes open in Finder**, and a file the editor can't show (a video, a PDF, any binary file) says so and offers Open and Reveal in Finder (File Explorer on Windows), for a thread on this computer.

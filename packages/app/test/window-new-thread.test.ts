@@ -110,6 +110,25 @@ it('sends the files picked in the prompt with the first message', async () => {
     .find((e) => e.kind === MESSAGE_ENTRY)!.model![0]!.content
   expect(sent[0]?.text).toBe('read this')
   expect(sent.some((block) => block.text?.startsWith('<attachment name="note.txt"'))).toBe(true)
+
+  // Started, its prompt is gone: the dialog opens empty next time.
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog again')
+  expect($<HTMLTextAreaElement>('.new-thread [aria-label="Prompt"]')!.value).toBe('')
+})
+
+it('keeps the prompt as a draft when closed without starting', async () => {
+  const local = await testDaemon({ model: 'echo' })
+  daemons = [local]
+  ui = await mountUi({ window: true, machines: [local] })
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog')
+  await ui.type('.new-thread [aria-label="Prompt"]', 'half a thought')
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog again')
+  expect($<HTMLTextAreaElement>('.new-thread [aria-label="Prompt"]')!.value).toBe('half a thought')
 })
 
 it('starts beside the thread shown: in its folder, on the prompt', async () => {
@@ -251,4 +270,83 @@ it("opened for a thread's folder: its project picked where it's one's, any folde
   expect(pill('Any folder…')?.getAttribute('aria-checked')).toBe('true')
   expect(folder()).toBe(scratch)
   expect(focused()).toBe('Prompt')
+})
+
+it('narrows the projects and the machines as their names are typed over them', async () => {
+  const [gunk, guide, bigGun, shotgunner, ledger, boxLedger] = await folders('gunk', 'guide', 'big-gun', 'shotgunner', 'ledger', 'box-ledger')
+  const local = await testDaemon({ model: 'echo' })
+  const box = await testDaemon({ model: 'echo' })
+  daemons = [local, box]
+  for (const [path, name] of [[gunk, 'Gunk'], [guide, 'Guide'], [bigGun, 'Big gun'], [shotgunner, 'Shotgunner']] as const) await project(local, { path, name })
+  const made = await project(local, { path: ledger, name: 'Ledger' })
+  const records = await local.call<{ id: string }[]>('action.run', { id: 'project.records', params: {} })
+  await box.call('action.run', { id: 'project.join', params: { project: records.find((r) => r.id === made.id), path: boxLedger } })
+  ui = await mountUi({ window: true, machines: [local, daemonMachine(box, 'box')] })
+  await ui.until(() => $$('.psb-project').length === 5, 'the projects listed')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__projects')), 'the dialog')
+  choose('Ledger')
+  await ui.until(() => path() === ledger, 'Ledger picked')
+
+  const names = () => $$('.new-thread__project').map((p) => p.lastElementChild?.textContent)
+  const filter = () => $('.new-thread .type-filter')?.textContent
+  const at = () => document.activeElement?.textContent?.replace(/^\W+/u, '')
+  const typed = async (text: string) => { for (const c of text) await ui!.key(c) }
+  await ui.key('choice+1')
+  // Typed: those that match, a name's start first, then a word's, then anywhere in it; the best highlighted, none picked.
+  await typed('gun')
+  expect(filter()).toBe('gun')
+  expect(names()).toEqual(['Gunk', 'Big gun', 'Shotgunner', 'Any folder…'])
+  expect(at()).toBe('Gunk')
+  expect(pill('Ledger')).toBeUndefined()
+  // Arrows move the highlight among them, picking nothing.
+  await ui.key('down')
+  expect(at()).toBe('Big gun')
+  expect(path()).toBe(ledger)
+  // Backspace widens it, the best highlighted again (matching as well, in the sidebar's order).
+  await ui.key('backspace')
+  expect(filter()).toBe('gu')
+  expect(names()).toEqual(['Guide', 'Gunk', 'Big gun', 'Shotgunner', 'Any folder…'])
+  expect(at()).toBe('Guide')
+  // Nothing matching: Any folder… alone.
+  await typed('xq')
+  expect(names()).toEqual(['Any folder…'])
+  // Escape clears it, back on the one picked; a second closes the dialog.
+  await ui.key('escape')
+  expect(filter()).toBeUndefined()
+  expect(names()).toHaveLength(6)
+  expect(at()).toBe('Ledger')
+  expect(Boolean($('.new-thread'))).toBe(true)
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+
+  // One match: ⏎ picks it.
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__projects')), 'the dialog again')
+  choose('Gunk')
+  await ui.until(() => path() === gunk, 'Gunk picked')
+  await typed('LEDG')
+  expect(names()).toEqual(['Ledger', 'Any folder…'])
+  await ui.key('enter')
+  await ui.until(() => path() === ledger, 'Ledger picked by ⏎')
+  expect(filter()).toBeUndefined()
+  expect(pill('Ledger')?.getAttribute('aria-checked')).toBe('true')
+  expect(at()).toBe('Ledger')
+
+  // The machines: typed over, narrowed to those that match, the best focused; ⏎ picks it.
+  await ui.key('choice+2')
+  expect(at()).toBe('local')
+  await ui.key('b')
+  expect(machines()).toEqual(['box'])
+  expect(filter()).toBe('b')
+  expect(at()).toBe('box')
+  await ui.key('enter')
+  await ui.until(() => path() === boxLedger, 'on the box')
+  expect(machines()).toEqual(['local', 'box*'])
+  expect(at()).toBe('box')
+  await typed('zz')
+  expect(machines()).toEqual([])
+  await ui.key('escape')
+  expect(machines()).toEqual(['local', 'box*'])
+  expect(Boolean($('.new-thread'))).toBe(true)
 })

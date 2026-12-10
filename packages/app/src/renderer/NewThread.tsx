@@ -2,14 +2,15 @@
 // or any folder: the machine, then a folder on it), then what to work on, in the composer a thread has (files, skills,
 // mentions), then how (the profile, model and thinking; unset, the folder's default profile and that machine's
 // settings), each taken from the thread shown. A thread is named from its prompt, and renamed later.
-// ⌃1–⌃7 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it.
+// ⌃1–⌃7 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it. Typing over the projects or the
+// machines narrows them (type-filter.tsx).
 // A project's profile that isn't allowed yet (it runs that repo's code) can be allowed here, and started. Extensions
 // add fields of their own (worktrees' checkbox), each sent as `options[<extension>]`. Another kind of agent's model
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
 // offers that kind's models alone: a thread runs on one kind for its whole life.
 // A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
 // + <its name> where there's one), the dialog then on that machine, in the clone.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Attachment, Json, ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
@@ -29,6 +30,7 @@ import { FolderField, recentFolders, type FolderFieldHandle } from './folder-fie
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
 import { ProjectIcon } from './project-icon.tsx'
+import { FilterPill, useTypeFilter, type TypeFilter } from './type-filter.tsx'
 import type { ProjectRow } from './sidebar/model.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 
@@ -104,27 +106,90 @@ type Failure = { kind?: string; message: string }
 
 /**
  * The projects as a row of pills, one picked, and Any folder… after them (`null`): a radio group, arrow keys moving
- * along it and picking as they go.
+ * along it and picking as they go. Typed over (`filter`), it narrows to the projects that match, best first, the best
+ * highlighted: arrow keys move the highlight, ⏎ or Space picks it. Any folder… stays, last.
  */
-function ProjectPills({ choices, value, onChange }: { choices: readonly ProjectChoice[]; value: string | null; onChange(id: string | null): void }) {
+function ProjectPills({ choices, value, onChange, filter }: { choices: readonly ProjectChoice[]; value: string | null; onChange(id: string | null): void; filter: TypeFilter }) {
+  const shown = filter.rank(choices, (c) => c.name)
+  const ids = [...shown.map((c) => c.id), null]
+  /** The one arrow keys moved to while filtering (until then the best match). */
+  const [moved, setMoved] = useState<string | null>()
+  const current = !filter.query ? value : moved !== undefined && ids.includes(moved) ? moved : ids[0]!
+  // A key that changed what's shown or highlighted takes the focus there, after it's drawn: what had it may be gone.
+  const group = useRef<HTMLDivElement>(null)
+  const steer = useRef(false)
+  useLayoutEffect(() => {
+    if (!steer.current) return
+    steer.current = false
+    group.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+  })
+  const pick = (id: string | null) => {
+    filter.clear()
+    setMoved(undefined)
+    onChange(id)
+  }
   const pill = (id: string | null, children: ReactNode, className = '') => (
-    <button key={id ?? ''} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1}
-      className={`new-thread__project ${className}`} data-project={id ?? undefined} onClick={() => onChange(id)}>{children}</button>
+    <button key={id ?? ''} type="button" role="radio" aria-checked={value === id} tabIndex={current === id ? 0 : -1}
+      className={`new-thread__project ${className}`} data-project={id ?? undefined} data-highlighted={filter.query && current === id ? '' : undefined}
+      onClick={() => pick(id)}>{children}</button>
   )
   return (
-    <div className="new-thread__projects" role="radiogroup" aria-label="Project" onKeyDown={(event) => {
+    <div ref={group} className="new-thread__projects" role="radiogroup" aria-label="Project" onKeyDown={(event) => {
+      if (filter.onKeyDown(event)) {
+        setMoved(undefined)
+        steer.current = true
+        return
+      }
+      if (filter.query && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault()
+        steer.current = true
+        pick(current)
+        return
+      }
       const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
       if (!step) return
       event.preventDefault()
-      const ids = [...choices.map((c) => c.id), null]
-      const next = ids[(ids.indexOf(value) + step + ids.length) % ids.length]!
-      onChange(next)
-      const group = event.currentTarget
-      requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked=true]')?.focus())
+      const next = ids[(ids.indexOf(current) + step + ids.length) % ids.length]!
+      steer.current = true
+      if (filter.query) setMoved(next)
+      else onChange(next)
     }}>
-      {choices.map((c) => pill(c.id, <><ProjectIcon machine={c.seats[0]!.machine.id} project={c} size={14} /><span>{c.name}</span></>))}
+      {shown.map((c) => pill(c.id, <><ProjectIcon machine={c.seats[0]!.machine.id} project={c} size={14} /><span>{c.name}</span></>))}
       {pill(null, <><FolderSimpleIcon size={14} aria-hidden /><span>Any folder…</span></>, 'new-thread__project--any')}
     </div>
+  )
+}
+
+/**
+ * The machines a project's in, one picked (a segmented control). Typed over (`filter`), it narrows to those that
+ * match, best first, and the best takes the focus: arrow keys move along them, ⏎ or Space picks one.
+ */
+function MachinePick({ seats, value, onChange, filter }: { seats: ProjectChoice['seats']; value: string; onChange(id: string): void; filter: TypeFilter }) {
+  const shown = filter.rank(seats, (s) => s.machine.label)
+  const row = useRef<HTMLSpanElement>(null)
+  const steer = useRef(false)
+  const items = () => [...row.current?.querySelectorAll<HTMLElement>('.superego-segmented__item') ?? []]
+  useLayoutEffect(() => {
+    if (!steer.current) return
+    steer.current = false
+    // None matching, the row itself keeps it, for Backspace and Escape.
+    ;(filter.query ? items()[0] ?? row.current : items().find((item) => item.hasAttribute('data-pressed')))?.focus()
+  })
+  return (
+    <span ref={row} className="new-thread__machine-pick" tabIndex={-1} onKeyDown={(event) => {
+      if (filter.onKeyDown(event)) { steer.current = true; return }
+      if (filter.query && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault()
+        const at = items().indexOf(document.activeElement as HTMLElement)
+        const seat = shown[Math.max(at, 0)]
+        steer.current = true
+        filter.clear()
+        if (seat) onChange(seat.machine.id)
+      }
+    }}>
+      <SegmentedControl label="Machine" className="new-thread__machines" value={value} onChange={(id) => { filter.clear(); onChange(id) }}
+        options={shown.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> }))} />
+    </span>
   )
 }
 
@@ -150,6 +215,9 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // else the last one picked, else the first listed: worked out again as the projects are heard.
   const choices = useProjectChoices(projects, machines)
   const [projectPicked, setProjectPicked] = useState<string | null>()
+  /** What's typed over the projects and over the machines, narrowing each. */
+  const projectFilter = useTypeFilter()
+  const machineFilter = useTypeFilter()
   const auto = () => {
     if (start.cwd) return choices.find((c) => c.seats.some((s) => s.machine.id === start.machine && s.path === start.cwd))?.id ?? null
     if (last.project === null) return null
@@ -246,6 +314,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   /** A project (null: any folder), on the machine it's on already where it has a folder there. */
   const pickProject = (id: string | null) => {
     setProjectPicked(id)
+    machineFilter.clear()
     const next = choices.find((c) => c.id === id)
     if (next && machine && !next.seats.some((s) => s.machine.id === machine.id)) pickMachine(next.seats[0]!.machine.id)
     else if (machine) setMachineId(machine.id)
@@ -306,14 +375,15 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
           {choices.length > 0 && (
             <div className="new-thread__field" data-field="project">
-              <span className="new-thread__label" onClick={() => focus('project')}>Project<kbd>{keyLabel(choiceKeys(KEYS.project))}</kbd></span>
-              <ProjectPills choices={choices} value={project?.id ?? null} onChange={pickProject} />
+              <span className="new-thread__label" onClick={() => focus('project')}>Project<kbd>{keyLabel(choiceKeys(KEYS.project))}</kbd>
+                <FilterPill query={projectFilter.query} none={!projectFilter.rank(choices, (c) => c.name).length} /></span>
+              <ProjectPills choices={choices} value={project?.id ?? null} onChange={pickProject} filter={projectFilter} />
               {seat && (
                 <div className="new-thread__seat" data-field="machine">
                   {project!.seats.length > 1 ? <>
-                    <SegmentedControl label="Machine" className="new-thread__machines" value={seat.machine.id} onChange={pickMachine}
-                      options={project!.seats.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> }))} />
+                    <MachinePick seats={project!.seats} value={seat.machine.id} onChange={pickMachine} filter={machineFilter} />
                     <kbd>{keyLabel(choiceKeys(KEYS.machine))}</kbd>
+                    <FilterPill query={machineFilter.query} none={!machineFilter.rank(project!.seats, (s) => s.machine.label).length} />
                   </> : <MachineName className="new-thread__machine" machine={seat.machine} />}
                   {cloneTargets.length === 1 && (
                     <Button variant="ghost" className="new-thread__clone" title={`Clone ${project!.name} to ${cloneTargets[0]!.label}`}

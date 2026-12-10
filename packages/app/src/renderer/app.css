@@ -946,6 +946,12 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   background: var(--superego-fill); font-size: var(--superego-text-sm); }
 .new-thread__seat > kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__machine { flex: none; padding-left: 6px; font-weight: 500; }
+.new-thread__machine-pick { display: flex; outline: none; }
+/* What's typed over the projects or the machines, narrowing them: a quiet tag beside the row's key; tinted when
+   nothing matches. */
+.type-filter { display: inline-flex; align-self: center; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--superego-hover);
+  font: var(--superego-text-xs) var(--superego-mono); font-weight: 400; color: var(--superego-muted); white-space: pre; }
+.type-filter--none { color: var(--superego-status-error-text); }
 /* Cut short at its start, where it's long: its folder's own name is at its end. */
 .new-thread__path { flex: 1; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__where { display: grid; grid-template-columns: minmax(140px, 1fr) 2.6fr; gap: var(--superego-space-3); }

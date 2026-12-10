@@ -5,7 +5,7 @@
 // The desktop app's windows share one storage, so each keeps its own state under its id (the main process passes it in
 // the window's address, which a reload keeps): which thread it shows, its sidebar, shown or hidden. State
 // every window agrees on (a draft, a notice dismissed) is `shared`. The web app has one window: its state is all one.
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
 import { RENAMED_EXTENSIONS } from '@superego/protocol'
 
 const PREFIX = 'superego.'
@@ -153,13 +153,16 @@ export function useLocalState<T>(key: string, initial: T, { shared = false }: Lo
     current = { key: stored, value: read(stored, initial) }
     setState(current)
   }
+  // The latest value set, to work the next from: kept as it's set, not in a state updater, which React drops (and so
+  // the write with it) when the component goes in the same batch (a dialog's draft emptied as it closes).
+  const latest = useRef(current)
+  latest.current = current
   const set = useCallback((next: T | ((previous: T) => T)) => {
-    setState((s) => {
-      const previous = s.key === stored ? s.value : read(stored, initial)
-      const value = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next
-      write(stored, value, initial)
-      return { key: stored, value }
-    })
+    const previous = latest.current.key === stored ? latest.current.value : read(stored, initial)
+    const value = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next
+    write(stored, value, initial)
+    latest.current = { key: stored, value }
+    setState(latest.current)
   }, [stored])
   return [current.value, set]
 }
