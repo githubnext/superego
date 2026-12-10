@@ -11,7 +11,7 @@ import { useRegistry } from './registry.tsx'
 
 /** A site the agent may use in every thread of a machine (`label`: the machine's name, where it isn't this computer). */
 type AgentSite = { machine: string; site: string; label?: string }
-/** A site that opens `scheme` links without asking, in `app` (its name, where the system says). */
+/** A site that opens `scheme` links without asking, in its app (named, where the system says). */
 type SiteApp = { origin: string; scheme: string; app?: string }
 
 export function SitePermissions({ section }: { target: string; section: SectionInfo }) {
