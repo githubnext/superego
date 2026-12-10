@@ -36,9 +36,13 @@ for name in "${CLIPS[@]}"; do
   export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
   export SUPEREGO_CLIP_OUT="$OUT" SUPEREGO_AGENTS="$SUPEREGO_HOME/agents"
   node test/clips/harbor.mjs "$SUPEREGO_HOME" "$name"
+  # The command line, as the agent's shells find it: this checkout's, on this home's daemon.
+  mkdir -p "$SUPEREGO_HOME/bin"
+  printf '#!/bin/sh\nexec node %s "$@"\n' "$PWD/bin/superego.ts" > "$SUPEREGO_HOME/bin/superego"
+  chmod +x "$SUPEREGO_HOME/bin/superego"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/turns.jsonl"
   trap 'stop_started; rm -rf "$SUPEREGO_HOME"' EXIT
-  run_app node_modules/.bin/electron "test/clips/$name.mjs"
+  PATH="$SUPEREGO_HOME/bin:$PATH" run_app node_modules/.bin/electron "test/clips/$name.mjs"
   stop_started
   master="$SUPEREGO_CLIP_OUT/$name.mkv"
   # The MP4: H.264 at a quality that keeps text sharp, in BT.709 as players expect, playable as it downloads.
