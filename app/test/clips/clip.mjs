@@ -28,15 +28,15 @@ import { harborScene } from './scene.mjs'
 if (process.platform !== 'darwin') app.commandLine.appendSwitch('force-device-scale-factor', '2')
 
 /**
- * Open the app, set the scene and run `body(c)`. Options: `name` (the master's file name), `loop` (true: fails unless
- * the last frame is the first, near enough), `fade` (seconds: the end faded into the first frame, for a clip that
+ * Open the app, set the scene and run `body(c)`. Options: `name` (the master's file name), `loop` (fails unless the last
+ * frame is the first, near enough: off unless asked), `fade` (seconds: the end faded into the first frame, for a clip that
  * doesn't end where it began), `replaySpeed` (the replayed turns' pace in tokens a second: 0, at once, unless given), `images` (OpenAI's image
  * models answered from fixtures/, each picture once its gate opens: fake-images.mjs), `window` ([width, height] in
  * CSS px: 1440×810, the clip's 16:9 at a size the app reads well in), `size` (the video's, 1920×1080), `fps` (30),
  * `timeout` (ms). `c` holds `t` (the harness), `scene` (what scene.mjs made), `keys` (keys.mjs, its overlay in the
  * page) and `record()`, which starts the timeline (record.mjs).
  */
-export async function clip({ name, loop = true, fade = 0, replaySpeed, images = false, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
+export async function clip({ name, loop = false, fade = 0, replaySpeed, images = false, window = [1440, 810], size = [1920, 1080], fps = 30, timeout = 300_000 }, body) {
   const out = process.env.SUPEREGO_CLIP_OUT
   if (!out) throw new Error('clip: no SUPEREGO_CLIP_OUT (run it with clips.sh)')
   // Before the app starts its daemon, which takes it from here.
@@ -60,10 +60,13 @@ export async function clip({ name, loop = true, fade = 0, replaySpeed, images = 
       keys: await keys(t),
       /** Let a turn waiting on the gate `name` go on (harbor.mjs's `gate`): its command ends then. */
       gate: (gate) => writeFileSync(join(process.env.SUPEREGO_HOME, 'gates', gate), ''),
-      /** The page at rest, then the timeline started: `at`, `now`, `stop` (record.mjs). */
-      async record() {
+      /**
+       * The page at rest, then the timeline started: `at`, `now`, `stop` (record.mjs). `phone`: another window's
+       * contents, drawn in a phone's case at `at` ({ contents, at: { x, y } }, the case's top-left, in the clip's px).
+       */
+      async record({ phone } = {}) {
         await t.settled()
-        const r = record(t.contents(), { win: t.win(), out: `${out}/${name}.mkv`, size, fps, fade })
+        const r = record(t.contents(), { win: t.win(), phone, out: `${out}/${name}.mkv`, size, fps, fade })
         const stop = r.stop
         r.stop = async (seconds) => {
           const { frames, slow, changed } = await stop(seconds)

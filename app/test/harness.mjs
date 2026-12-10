@@ -262,7 +262,9 @@ function pastFirstRun(home) {
 export async function openApp(options, body) {
   const { name, timeout = 120_000, size, connected = true, main = new URL('../out/main/main.js', import.meta.url).href } = options
   const shots = 'shots' in options ? options.shots : process.env.SUPEREGO_SHOWCASE_OUT
-  const win = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+  /** The window `pin` held to, where the run opens others (their order isn't the one they were opened in). */
+  let pinned
+  const win = () => pinned && !pinned.isDestroyed() ? pinned : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
   const t = driver(() => win()?.webContents, name, shots)
   let ended = false
   const fail = async (message) => {
@@ -307,6 +309,8 @@ export async function openApp(options, body) {
 
   Object.assign(t, {
     win,
+    /** Hold the run to the window it drives now, whatever other windows open after. */
+    pin: () => { pinned = win() },
     /** The same helpers for another page (a second window, a browser's): `t.on(() => other.webContents, 'browser')`. */
     on: (contentsOf, label = 'page') => driver(contentsOf, `${name} (${label})`, shots),
     /** The step the run is in now, named in a failure: a timeout says where it was stuck. */

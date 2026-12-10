@@ -2,7 +2,7 @@
 # Demo clips of the app, recorded from scripted runs on a made-up home (Harbor): `pnpm clips <name>…` (a clip's file in
 # this folder, `5-keystroke`, or the start of its name, `5`), or `pnpm clips all`. Each into $CLIPS_OUT
 # (/tmp/superego-clips unless set) as <name>.mp4 (H.264, 1920×1080, 30fps), <name>.gif (15fps, $CLIPS_GIF_WIDTH wide,
-# 1280 unless set) and <name>.png (its first frame); with CLIPS_KEEP=1, its
+# 960 unless set) and <name>.png (its first frame); with CLIPS_KEEP=1, its
 # lossless master <name>.mkv too. A failed clip leaves fail.png there. See README.md.
 set -eo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +27,7 @@ for arg in "$@"; do
 done
 node scripts/build.ts
 OUT="${CLIPS_OUT:-/tmp/superego-clips}"
-GIF_WIDTH="${CLIPS_GIF_WIDTH:-1280}"
+GIF_WIDTH="${CLIPS_GIF_WIDTH:-960}"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY ELECTRON_RUN_AS_NODE
 . test/run-app.sh

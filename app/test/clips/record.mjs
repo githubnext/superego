@@ -9,6 +9,7 @@
 // window (`win`'s: a Browser pane's) are drawn in where they are.
 import { spawn } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
+import { fileURLToPath } from 'node:url'
 import { nativeImage } from 'electron'
 
 /** Behind a window narrower than the clip: a quiet grey, as BGRA. */
@@ -23,7 +24,7 @@ function changed(a, b) {
   return differ / (a.length / 4)
 }
 
-export function record(contents, { win, out, size: [width, height] = [1920, 1080], fps = 30, fade = 0 }) {
+export function record(contents, { win, phone, out, size: [width, height] = [1920, 1080], fps = 30, fade = 0 }) {
   const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-',
     // Lossless, and quick enough to keep up: the clip's frames as drawn, for clips.sh to encode from.
@@ -77,9 +78,9 @@ export function record(contents, { win, out, size: [width, height] = [1920, 1080
   const compose = () => {
     const base = pixels(page)
     const [w] = win?.getContentSize() ?? []
-    if (!w || !views.size || Math.abs(page.getSize().width / page.getSize().height - width / height) > 0.01) return base
-    const scale = width / w
-    for (const view of win.contentView.children) {
+    const views_ = w && views.size && Math.abs(page.getSize().width / page.getSize().height - width / height) <= 0.01 ? win.contentView.children : []
+    const scale = width / (w || width)
+    for (const view of views_) {
       const shown = views.get(view.webContents?.id)
       if (!shown?.image || !view.getVisible()) continue
       const b = view.getBounds()
@@ -91,7 +92,39 @@ export function record(contents, { win, out, size: [width, height] = [1920, 1080
         if (to > from) bits.copy(base, ((y + row) * width + x + from) * 4, (row * vw + from) * 4, (row * vw + to) * 4)
       }
     }
+    if (phone && phoneImage) inPhone(base, phoneImage)
     return base
+  }
+  // Another window, a phone's (`phone`: its contents, and where its case's top-left goes), drawn in a phone's case
+  // (fixtures/phone.png) over the clip: its status bar in the app's top colour, the app under it, its home indicator's
+  // room in its bottom one. The window is 390 CSS px wide and 767 tall to fill it.
+  const CASE = { w: 464, h: 884, screen: { x: 52, y: 52, w: 360, h: 780 }, bar: 48, foot: 26 }
+  const caseBits = phone && nativeImage.createFromPath(fileURLToPath(new URL('./fixtures/phone.png', import.meta.url))).toBitmap()
+  let phoneImage
+  const inPhone = (base, image) => {
+    const { x: px, y: py } = phone.at
+    const { screen, bar, foot } = CASE
+    const tall = screen.h - bar - foot
+    const app = image.resize({ width: screen.w, height: tall, quality: 'best' }).toBitmap()
+    const at = (row) => app.subarray((row * screen.w + screen.w / 2) * 4, (row * screen.w + screen.w / 2) * 4 + 4)
+    const fill = (from, rows, colour) => {
+      for (let y = from; y < from + rows; y++) for (let x = 0; x < screen.w; x++) colour.copy(base, ((py + screen.y + y) * width + px + screen.x + x) * 4)
+    }
+    fill(0, bar, at(2))
+    for (let y = 0; y < tall; y++) app.copy(base, ((py + screen.y + bar + y) * width + px + screen.x) * 4, y * screen.w * 4, (y + 1) * screen.w * 4)
+    fill(bar + tall, foot, at(tall - 1))
+    // The case over it, as its alpha says (premultiplied).
+    for (let y = 0; y < CASE.h; y++) {
+      const row = (py + y) * width + px
+      for (let x = 0; x < CASE.w; x++) {
+        const i = (y * CASE.w + x) * 4, a = caseBits[i + 3]
+        if (!a) continue
+        const o = (row + x) * 4, keep = (255 - a) / 255
+        base[o] = caseBits[i] + base[o] * keep
+        base[o + 1] = caseBits[i + 1] + base[o + 1] * keep
+        base[o + 2] = caseBits[i + 2] + base[o + 2] * keep
+      }
+    }
   }
   const drawn = () => {
     if (stopped || !page) return
@@ -103,6 +136,8 @@ export function record(contents, { win, out, size: [width, height] = [1920, 1080
     if (performance.now() - begun > 1000 / fps) slow++
   }
   contents.beginFrameSubscription(false, (image) => { page = image; drawn() })
+  phone?.contents.beginFrameSubscription(false, (image) => { phoneImage = image; drawn() })
+  phone?.contents.invalidate()
   // Each view as it comes, followed till the end: a hidden window's views have no surface of their own to follow, so
   // each is screenshotted as its page draws it (the debugger's), a few times a second.
   const follow = () => {
@@ -167,6 +202,7 @@ export function record(contents, { win, out, size: [width, height] = [1920, 1080
       stopped = true
       clearInterval(watching)
       contents.endFrameSubscription()
+      if (phone && !phone.contents.isDestroyed()) phone.contents.endFrameSubscription()
       if (!last) throw new Error('no frame was drawn while recording')
       until(end)
       // Faded into the first frame: the last is the first, the loop seamless.
