@@ -1,10 +1,10 @@
 // What `pnpm release` publishes where: one repository for every URL, and the Linux feed only after its packages.
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { driveLinuxRun, findLinuxRun, type Gh, linuxSigningKey, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { driveLinuxRun, findLinuxRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
 import { generateUpdateKey, parseSecretKey, verifyFile } from '../src/update-signature.ts'
 
 describe('releaseRepo', () => {
@@ -124,6 +124,73 @@ describe('missingLinuxAssets', () => {
     expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['x64', 'arm64'], assets: x64 })).toEqual(arm64)
     expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['arm64'], assets: arm64 })).toEqual([])
     expect(missingLinuxAssets({ app, version: '0.13.0', arches: ['x64'], assets: x64.slice(0, 3) })).toEqual(['install-wsl.ps1', 'latest-linux.yml'])
+  })
+})
+
+describe('gh reads', () => {
+  /**
+   * A fake gh: prints `output` for any arguments, behind ESC[s (a terminal's save-cursor) the first `prefixed` times,
+   * and writes the environment it ran in to env.txt.
+   */
+  function fakeGh(output: string, prefixed: number) {
+    const dir = mkdtempSync(join(tmpdir(), 'superego-fake-gh-'))
+    const command = join(dir, 'gh')
+    writeFileSync(command, [
+      '#!/bin/sh',
+      `cd ${JSON.stringify(dir)}`,
+      'env > env.txt',
+      'n=$(cat count 2>/dev/null || echo 0); echo $((n + 1)) > count',
+      `if [ "$n" -lt ${prefixed} ]; then printf '\\033[s'; fi`,
+      `printf '%s\\n' '${output}'`,
+    ].join('\n'))
+    chmodSync(command, 0o755)
+    const env = () => Object.fromEntries(readFileSync(join(dir, 'env.txt'), 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+    const count = () => existsSync(join(dir, 'count')) ? Number(readFileSync(join(dir, 'count'), 'utf8')) : 0
+    return { gh: processGh({ cwd: dir, command, env: { PATH: process.env.PATH, GH_FORCE_TTY: '1', CLICOLOR_FORCE: '1' } }), env, count }
+  }
+
+  it('reads gh with nothing but its output asked for: no update notice, prompt, spinner, colour, pager or terminal', () => {
+    const { gh, env } = fakeGh('[]', 0)
+    expect(readGhJson(gh, ['run', 'list', '--json', 'databaseId'])).toEqual([])
+    expect(env()).toMatchObject({ GH_NO_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1', CLICOLOR: '0', GH_PAGER: 'cat' })
+    expect(env()).not.toHaveProperty('GH_FORCE_TTY')
+    expect(env()).not.toHaveProperty('CLICOLOR_FORCE')
+  })
+
+  it('asks again when gh prints an escape sequence before its output once', () => {
+    const { gh, count } = fakeGh('[{"databaseId":42}]', 1)
+    expect(readGhJson(gh, ['run', 'list', '--json', 'databaseId'])).toEqual([{ databaseId: 42 }])
+    expect(count()).toBe(2)
+    const text = fakeGh('o/r', 1)
+    expect(readGhText(text.gh, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])).toBe('o/r')
+    expect(text.count()).toBe(2)
+  })
+
+  it('says what gh printed, escaped, when it does so twice', () => {
+    const json = fakeGh('[]', 2)
+    let message = ''
+    try {
+      readGhJson(json.gh, ['run', 'list', '--json', 'databaseId'])
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toContain("gh run list --json databaseId printed what can't be read, twice:")
+    expect(message).toContain('it printed "\\u001b[s[]"')
+    expect(message).not.toContain('\x1b')
+    expect(json.count()).toBe(2)
+    expect(() => readGhText(fakeGh('o/r', 2).gh, ['repo', 'view', '--jq', '.nameWithOwner'])).toThrow('it printed "\\u001b[so/r"')
+  })
+
+  it('finds the published run though its first listing has an escape sequence before it', async () => {
+    let listed = 0
+    const runs = JSON.stringify([{ databaseId: 42, event: 'release', headSha: 'abc', status: 'completed', createdAt: '2026-01-01T00:00:00Z' }])
+    const lines: string[] = []
+    await driveLinuxRun({
+      gh: { read: () => ++listed === 1 ? `\x1b[s${runs}` : runs, stream: () => {} },
+      repo: 'o/r', tag: 'v0.13.0', app, arch: 'both', start: { published: 'abc' }, wait: false, downloads: '/dl', publish: () => {}, sleep: async () => {}, log: (line) => lines.push(line),
+    })
+    expect(listed).toBe(2)
+    expect(lines.at(-1)).toMatch(/--linux-run 42$/)
   })
 })
 

@@ -44,7 +44,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superego/app/package'
-import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superego/app/release'
+import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superego/app/release'
 import { parseSecretKey, signFile, verifyFile } from '@superego/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
@@ -52,6 +52,8 @@ import { developerId, notaryAuth } from './notary.ts'
 const here = new URL('..', import.meta.url).pathname
 const run = (command: string, args: string[], cwd = here) => execFileSync(command, args, { cwd, stdio: 'inherit' })
 const read = (command: string, args: string[], cwd = here) => execFileSync(command, args, { cwd, encoding: 'utf8' }).trim()
+/** gh, its output read as a machine's (processGh, readGhText). */
+const gh = processGh({ cwd: here })
 const succeeds = (command: string, args: string[]) => {
   try {
     execFileSync(command, args, { cwd: here, stdio: 'ignore' })
@@ -87,7 +89,7 @@ const urls = releaseUrls(repo, tag)
 /** gh works on origin's repository: the one the app updates from, or the release would go where no app looks. */
 function checkOrigin() {
   run('gh', ['auth', 'status'])
-  const origin = read('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
+  const origin = readGhText(gh, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
   if (origin !== repo) fail(`This checkout's GitHub repository is ${origin}, but the app updates from ${repo}'s releases (superego.config.ts's updateFeed): release from ${repo}, or change updateFeed.`)
 }
 
@@ -168,10 +170,6 @@ function signRemotely(appImage: string): string {
  * written, all uploaded, and the release checked for them. Exits non-zero, saying what failed, if any of it does.
  */
 async function linuxPackages(start: { published: string } | 'dispatch' | { run: string }, commit: string) {
-  const gh = {
-    read: (args: string[]) => read('gh', args),
-    stream: (args: string[]) => { run('gh', args) },
-  }
   const downloads = mkdtempSync(join(tmpdir(), `superego-release-${tag}-linux-`))
   try {
     const publicKey = appPublicKey(commit)
@@ -280,7 +278,7 @@ if (process.platform === 'linux') {
   }
   uploadLinux(packages, feed, `git worktree remove --force ${tree}`)
   run('git', ['worktree', 'remove', '--force', tree])
-  console.log(`\nAdded ${[...packages, feed].map((file) => basename(file)).join(', ')} to ${tag}: ${read('gh', ['release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'])}`)
+  console.log(`\nAdded ${[...packages, feed].map((file) => basename(file)).join(', ')} to ${tag}: ${readGhText(gh, ['release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'])}`)
   process.exit(0)
 }
 
@@ -331,6 +329,6 @@ try {
   throw error
 }
 run('git', ['worktree', 'remove', '--force', tree])
-console.log(`\nReleased ${tag}: ${read('gh', ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
+console.log(`\nReleased ${tag}: ${readGhText(gh, ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
 // Publishing it started its Linux packages' run on GitHub Actions.
 await linuxPackages({ published: commit }, commit)

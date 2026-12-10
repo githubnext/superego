@@ -1,6 +1,7 @@
 // What `pnpm release` (app/scripts/release.ts) publishes where, apart from running it: the GitHub repository the app
 // updates from, the addresses of its release's files, the order the Linux packages go up in, and how the Mac sees the
 // Linux packages built on GitHub Actions through (driveLinuxRun).
+import { execFileSync } from 'node:child_process'
 import type { AppConfig } from '@superego/protocol'
 import { linuxArtifactName, linuxUpdateFeedName } from './package.ts'
 
@@ -202,6 +203,58 @@ export interface Gh {
 }
 
 /**
+ * The environment gh's output is read in: nothing on its stdout but what was asked for. No update notice, prompt,
+ * spinner, colour, pager or forced terminal (GH_FORCE_TTY, CLICOLOR_FORCE: colour and escape sequences in a pipe), and
+ * mise quiet, as gh is often its shim.
+ */
+export function ghReadEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { GH_FORCE_TTY: _tty, CLICOLOR_FORCE: _colorForce, FORCE_COLOR: _forceColor, ...rest } = env
+  return { ...rest, GH_NO_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1', CLICOLOR: '0', GH_PAGER: 'cat', MISE_QUIET: '1' }
+}
+
+/**
+ * gh run as `command` in `cwd`: `read` with ghReadEnv, no stdin, its stderr shown rather than read, its stdout trimmed;
+ * `stream` with the terminal's stdio.
+ */
+export function processGh({ cwd, command = 'gh', env = process.env }: { cwd: string; command?: string; env?: NodeJS.ProcessEnv }): Gh {
+  return {
+    read: (args) => execFileSync(command, args, { cwd, env: ghReadEnv(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim(),
+    stream: (args) => { execFileSync(command, args, { cwd, env, stdio: 'inherit' }) },
+  }
+}
+
+/**
+ * What `gh args` prints, as `parse` has it, asked a second time when `parse` refuses the first (gh has printed
+ * something else before its output now and then). Throws, with the start of what it printed, if `parse` refuses both.
+ */
+export function readGh<T>(gh: Pick<Gh, 'read'>, args: string[], parse: (output: string) => T): T {
+  let refused = ''
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const output = gh.read(args)
+    try {
+      return parse(output)
+    } catch (error) {
+      // Escaped: the parse error quotes the output, which a terminal would take escape sequences in as its own.
+      refused = `${escapeControl((error as Error).message)}; it printed ${JSON.stringify(output.slice(0, 200))}${output.length > 200 ? '…' : ''}`
+      if (!attempt) console.warn(`gh ${args.join(' ')} printed what can't be read, asking again: ${refused}`)
+    }
+  }
+  throw new Error(`gh ${args.join(' ')} printed what can't be read, twice: ${refused}`)
+}
+
+const escapeControl = (text: string) => text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, (char) => JSON.stringify(char).slice(1, -1))
+
+/** What `gh args` (a --json read) prints, parsed. */
+export const readGhJson = <T>(gh: Pick<Gh, 'read'>, args: string[]): T => readGh(gh, args, (output) => JSON.parse(output) as T)
+
+/** What `gh args` (a --jq read) prints, as text: refused with a control character in it (an escape sequence, say). */
+export const readGhText = (gh: Pick<Gh, 'read'>, args: string[]): string => readGh(gh, args, (output) => {
+  const control = output.match(/[\x00-\x08\x0b-\x1f\x7f]/)
+  if (control) throw new Error(`Control character ${JSON.stringify(control[0])} at ${control.index}`)
+  return output
+})
+
+/**
  * The Linux packages of the release `tag` of `repo`, built on GitHub Actions and published from here: finds the run of
  * release-linux.yml the release started (`start`: published, by the tag's commit), dispatches one (workflow_dispatch,
  * for `arch`), or takes the one given; then, if `wait`, watches it to the end, downloads its artifacts into
@@ -231,7 +284,7 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
     url = `https://github.com/${repo}/actions/runs/${id}`
   } else {
     const event = start === 'dispatch' ? 'workflow_dispatch' : 'release'
-    const list = (): WorkflowRun[] => JSON.parse(gh.read(['run', 'list', '--repo', repo, '--workflow', LINUX_WORKFLOW, '--event', event, '--limit', '50', '--json', RUN_FIELDS]) || '[]')
+    const list = () => readGhJson<WorkflowRun[]>(gh, ['run', 'list', '--repo', repo, '--workflow', LINUX_WORKFLOW, '--event', event, '--limit', '50', '--json', RUN_FIELDS])
     let exclude: number[] = []
     if (start === 'dispatch') {
       exclude = list().map((run) => run.databaseId)
@@ -272,7 +325,7 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
     const dir = `${downloads}/${linuxArtifact(a)}`
     publish(a, linuxPackageNames(app, version, a).map((name) => `${dir}/${name}`))
   }
-  const assets = gh.read(['release', 'view', tag, '--repo', repo, '--json', 'assets', '--jq', '.assets[].name']).split('\n').filter(Boolean)
+  const assets = readGhText(gh, ['release', 'view', tag, '--repo', repo, '--json', 'assets', '--jq', '.assets[].name']).split('\n').filter(Boolean)
   const missing = missingLinuxAssets({ app, version, arches, assets })
   if (missing.length) throw new Error(`${tag} lacks ${missing.join(', ')} after uploading its Linux packages: ${url}`)
   log(`${tag} has its Linux packages (${arches.join(', ')}).`)
