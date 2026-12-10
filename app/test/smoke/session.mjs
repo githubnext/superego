@@ -338,10 +338,24 @@ export default async function session(t, s) {
   const scroller = `document.querySelector('[data-column="thread"] .thread__scroll')`
   // Opened, it lands at its end: every frame from the one its last message is drawn in shows its end, none of them on
   // the way there from the top (a glide). One frame may be seen before the view's kept it there, never painted so.
+  // Watched for longer than the view takes to land (keep-end.ts's LAND_MAX_MS, 2s), by frames rather than a count of
+  // them: a window off any screen (smoke's, under xvfb) draws about one a second. Its scrolls between frames are
+  // watched too, so a glide shows even where its frames aren't drawn.
   const landing = async (label) => {
-    await t.run(`(() => { const away = window.__landing = []; const tick = () => { const el = ${scroller}; if (document.querySelector('.thread__title')?.textContent === 'long' && el?.querySelector('.transcript')?.textContent.includes('message 29')) away.push(Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)); if (away.length < 40) requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`)
+    await t.run(`(() => {
+      const away = window.__landing = []; let since, done = false
+      const shown = () => { const el = ${scroller}; return document.querySelector('.thread__title')?.textContent === 'long' && el?.querySelector('.transcript')?.textContent.includes('message 29') ? el : undefined }
+      const from = (el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)
+      document.addEventListener('scroll', (event) => { const el = shown(); if (!done && since !== undefined && event.target === el) away.push(from(el)) }, true)
+      const tick = (now) => {
+        const el = shown()
+        if (el) { since ??= now; away.push(from(el)) }
+        if (since !== undefined && now - since > 2_500 && away.length >= 3) { done = true; away.done = true } else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })()`)
     await openRow(t, 'long')
-    const away = await t.until(`window.__landing.length >= 40 && window.__landing`, `${label}: its frames`)
+    const away = await t.until(`window.__landing.done && window.__landing`, `${label}: its frames`)
     if (away.slice(1).some((px) => px >= 40)) t.fail(`${label}: not landed at its end at once, px from it by frame: ${away.join(' ')}`)
   }
   await landing('the long thread opened')
