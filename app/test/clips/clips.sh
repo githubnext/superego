@@ -42,6 +42,8 @@ for name in "${CLIPS[@]}"; do
   chmod +x "$SUPEREGO_HOME/bin/superego"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/turns.jsonl"
   trap 'stop_started; rm -rf "$SUPEREGO_HOME"' EXIT
+  # One that doesn't load would sit on Electron's error dialog: said at once instead.
+  node --check "test/clips/$name.mjs"
   PATH="$SUPEREGO_HOME/bin:$PATH" run_app node_modules/.bin/electron "test/clips/$name.mjs"
   stop_started
   master="$SUPEREGO_CLIP_OUT/$name.mkv"

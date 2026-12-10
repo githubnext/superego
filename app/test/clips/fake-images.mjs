@@ -11,6 +11,8 @@ export const PICTURES = [
   { file: 'jazz-1.jpg', words: 'midnight blue', gate: 'image-1' },
   { file: 'jazz-2.jpg', words: 'retro', gate: 'image-2' },
   { file: 'jazz-3.jpg', words: 'art deco', gate: 'image-3' },
+  { file: 'jazz-4.jpg', words: 'emerald', gate: 'image-4' },
+  { file: 'jazz-5.jpg', words: 'burgundy', gate: 'image-5' },
 ]
 
 const dir = process.env.CLIP_IMAGES
@@ -20,8 +22,10 @@ if (dir && gates && real) {
   globalThis.fetch = async (input, init) => {
     const url = String(input?.url ?? input)
     if (!url.startsWith('https://api.openai.com/v1/images/')) return real(input, init)
-    const { prompt = '' } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}')
-    const picture = PICTURES.find((p) => prompt.toLowerCase().includes(p.words)) ?? PICTURES[0]
+    // Made from a prompt alone (JSON), or from pictures too (a form: an edit).
+    const prompt = String((init?.body instanceof FormData ? init.body.get('prompt') : JSON.parse(typeof init?.body === 'string' ? init.body : '{}').prompt) ?? '')
+    // The words it's made by, the most particular first (an edit's prompt names the picture it starts from too).
+    const picture = [...PICTURES].reverse().find((p) => prompt.toLowerCase().includes(p.words)) ?? PICTURES[0]
     while (!existsSync(join(gates, picture.gate))) {
       if (init?.signal?.aborted) throw init.signal.reason
       await new Promise((resolve) => setTimeout(resolve, 50))
