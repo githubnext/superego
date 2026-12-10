@@ -13,7 +13,7 @@ let task
 export const start = (title) => (task = call('task_start', { title }))
 export const finish = (outcome) => call('task_finish', { task_id: task.id, status: 'success', outcome })
 /** A commit of everything, as a lane makes one. */
-export const commit = (message) => `git add -A && git -c user.name=Harbor -c user.email=dev@harbor.invalid commit -qm ${JSON.stringify(message)} && git log --oneline -1`
+export const commit = (message) => `git add -A && git commit -qm ${JSON.stringify(message)} && git log --oneline -1`
 
 /**
  * A command that waits until the clip lets it go on (`c.gate(name)`), then runs Harbor's tests: what a turn that should

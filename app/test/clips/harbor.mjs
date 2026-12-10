@@ -182,8 +182,11 @@ export async function writeHome(home, clip) {
     // Each a repository with a first commit, as a real project is.
     const cwd = join(home, 'dev', project)
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd })
+    // Its own author, as a project of the user's has: the agents' commits are short to read.
+    execFileSync('git', ['config', 'user.name', 'Demo'], { cwd })
+    execFileSync('git', ['config', 'user.email', 'demo@example.com'], { cwd })
     execFileSync('git', ['add', '-A'], { cwd })
-    execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-qm', 'First'], { cwd })
+    execFileSync('git', ['commit', '-qm', 'First'], { cwd })
   }
   writeFileSync(join(home, 'turns.jsonl'), [...turns, ...own.turns ?? []].map(({ thread, side, ...message }) => JSON.stringify({ at: 0, provider: 'demo', model: 'demo', thread, ...(side ? { side } : {}), message: { role: 'assistant', ...message } })).join('\n') + '\n')
 }

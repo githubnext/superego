@@ -112,7 +112,8 @@ export function record(contents, { win, phone, out, size: [width, height] = [192
     }
     fill(0, bar, at(2))
     for (let y = 0; y < tall; y++) app.copy(base, ((py + screen.y + bar + y) * width + px + screen.x) * 4, y * screen.w * 4, (y + 1) * screen.w * 4)
-    fill(bar + tall, foot, at(tall - 1))
+    // (Its colour above the bottom edge, where a focused column's ring is.)
+    fill(bar + tall, foot, at(tall - 8))
     // The case over it, as its alpha says (premultiplied).
     for (let y = 0; y < CASE.h; y++) {
       const row = (py + y) * width + px
