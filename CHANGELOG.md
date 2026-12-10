@@ -4,6 +4,7 @@
 
 ### Core
 
+- Fix opening or switching to a thread leaving it scrolled up instead of at its latest message.
 - Fix an agent's forms and pictures jumping as they come and go: a page or preview in a question loads out of sight at the height it last had, Hold for original and Reset all keep their room before anything moves, a form answered stays where it was asked instead of moving under the task that follows, and the thread glides rather than jumps when a lot arrives or an answered card gets smaller.
 - **Folder panes open in Finder**, and a file the editor can't show (a video, a PDF, any binary file) says so and offers Open and Reveal in Finder (File Explorer on Windows), for a thread on this computer.
 - Fix the sidebar's errors ("Opening life: life isn't on a machine this window reaches now") staying forever: one goes once its project is in reach again or opens, and × dismisses it.

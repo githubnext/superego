@@ -15,12 +15,8 @@ import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
 import { scrollBehavior } from './scroll.ts'
 import { heightHold } from './settle-height.ts'
+import { endKeeper, type EndKeeper } from './keep-end.ts'
 
-/** How far from its end a transcript still counts as at its end, and follows what comes in. */
-const PINNED = 80
-/** How much growing at once the transcript glides to its end over (px), rather than jumping; and for how long (ms). */
-const GLIDE_FROM = 48
-const GLIDE_FOR = 400
 /** How long a place shown on asking (a call, a question) stays lit. */
 const LIT_MS = 1_600
 /** Far enough up from the end to be offered the way back down. */
@@ -84,17 +80,11 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   useEffect(() => { if (connected) keepThreadWarm(machine.id, thread) }, [machine.id, thread.id, thread.archived, connected])
   const live = watched?.docs['pi.live'] as LiveState | undefined
   const scroller = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  /** Where its end was when last kept there. */
-  const end = useRef(0)
+  // Kept at its end, landing there as it opens (keep-end.ts): made with the scroller, in the effect below.
+  const keeper = useRef<EndKeeper>(undefined)
   // Scrolled up from the end: the composer offers a way back down.
   const [away, setAway] = useState(false)
-  const jumpToEnd = useCallback(() => {
-    const el = scroller.current
-    if (!el) return
-    pinned.current = true
-    el.scrollTo({ top: el.scrollHeight, behavior: scrollBehavior() })
-  }, [])
+  const jumpToEnd = useCallback(() => keeper.current?.toEnd(), [])
 
   // Scrolling back: the watch holds the newest entries; older ones come a page at a time as the top comes near. Every
   // entry seen is kept (the watch's window slides on as the thread grows), so the transcript only ever grows backwards.
@@ -143,7 +133,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   // At the end, the transcript stays at its end as anything changes size: a reply streaming in, a step opening, code
   // laid out, the composer floating over the end growing (suggestions, a question, files; the transcript keeps room for
   // it below its end, --dock: from the composer's top to the thread's foot, its offset from the foot included, as on a
-  // phone over the home indicator or the keyboard). Scrolled up past the dead zone (PINNED), it stays where it was put.
+  // phone over the home indicator or the keyboard). Scrolled up past the dead zone (keep-end.ts), it stays where it was put.
   useLayoutEffect(() => {
     const el = scroller.current
     const column = el?.querySelector<HTMLElement>('.thread__column')
@@ -156,8 +146,10 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     // (pulling its end, and the scroll with it, down for a frame); the room is what it's held over its content.
     let contentHeight = 0
     const pads = () => { const style = getComputedStyle(column); return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) }
+    const keep = keeper.current = endKeeper(el, { motion: () => scrollBehavior() === 'smooth' })
+    // Opening, nothing's held: it lands at its end as it settles.
     const hold = heightHold({
-      holding: () => pinned.current,
+      holding: () => keep.pinned && keep.landed,
       motion: () => scrollBehavior() === 'smooth',
       room: (px, glide) => {
         column.style.transition = glide ? `min-height ${glide}ms ease-out` : ''
@@ -169,22 +161,10 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
       contentHeight = content.getBoundingClientRect().height + pads()
       hold.changed(contentHeight)
     }
-    /** Until when the end is being glided to. */
-    let gliding = 0
     const observer = new ResizeObserver((seen) => {
       el.parentElement!.style.setProperty('--dock', dock ? `${Math.ceil(el.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)}px` : '0px')
       if (seen.some((entry) => entry.target === content || entry.target === dock)) held()
-      if (pinned.current) {
-        // A lot at once (a card, a reply's whole block): glided to rather than jumped, and kept gliding as more comes
-        // meanwhile; a little (text streaming in) at once.
-        const to = el.scrollHeight - el.clientHeight
-        const smooth = scrollBehavior() === 'smooth' && (to - el.scrollTop > GLIDE_FROM || performance.now() < gliding)
-        if (smooth && to > el.scrollTop) {
-          if (to - el.scrollTop > GLIDE_FROM) gliding = performance.now() + GLIDE_FOR
-          el.scrollTo({ top: to, behavior: 'smooth' })
-        } else el.scrollTop = el.scrollHeight
-        end.current = to
-      }
+      keep.resized()
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
@@ -193,8 +173,11 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     if (dock) observer.observe(dock)
     // The thread's own height: the keyboard coming up moves the composer without resizing it.
     observer.observe(el)
-    return () => { observer.disconnect(); hold.stop(); column.style.minHeight = ''; column.style.transition = '' }
+    return () => { observer.disconnect(); hold.stop(); keep.stop(); column.style.minHeight = ''; column.style.transition = '' }
   }, [readOnly])
+  // Its entries drawn: from here, it has landed once its height stays put.
+  const drawn = view !== undefined
+  useLayoutEffect(() => { if (drawn) keeper.current?.drawn() }, [drawn, readOnly])
 
   // Where its Markdown's links are; the transcript's are kept for ⌃O's list.
   const links = useLinkPlace(machine, thread, { source: 'thread' })
@@ -221,7 +204,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
       let box: Element | null | undefined = found
       while (box && !box.getClientRects().length && box.firstElementChild) box = box.firstElementChild
       if (box) {
-        pinned.current = false
+        keeper.current?.release()
         box.scrollIntoView({ block: 'center' })
         box.classList.add('is-revealed')
         const lit = box
@@ -248,10 +231,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
         }}
         onScroll={(e) => {
           const el = e.currentTarget
-          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < PINNED
-          if (atEnd) end.current = el.scrollHeight - el.clientHeight
-          // Not scrolled up from where its end was: the transcript shrinking moves it too, heard only once it's grown back.
-          pinned.current = atEnd || (pinned.current && el.scrollTop >= end.current - PINNED)
+          keeper.current?.scrolled()
           setAway(isAway(el))
           el.parentElement?.classList.toggle('is-scrolled', el.scrollTop > 8)
           if (el.scrollTop < el.clientHeight) loadOlder()

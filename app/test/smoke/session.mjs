@@ -335,11 +335,17 @@ export default async function session(t, s) {
     await t.until(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${long}').status.state === 'done')`, `long thread turn ${i}`)
   }
   await t.call('thread.seen', { thread: long })
-  await openRow(t, 'long')
-  // At its end once the view has kept it there (the frame after its entries are drawn): scrolled before that, the
-  // scroll below moves nothing and the view, rightly, still counts itself at its end.
   const scroller = `document.querySelector('[data-column="thread"] .thread__scroll')`
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'long' && document.querySelector('.transcript')?.textContent.includes('message 29') && (() => { const el = ${scroller}; return el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 40 })()`, 'the long thread, at its end')
+  // Opened, it lands at its end: every frame from the one its last message is drawn in shows its end, none of them on
+  // the way there from the top (a glide). One frame may be seen before the view's kept it there, never painted so.
+  const landing = async (label) => {
+    await t.run(`(() => { const away = window.__landing = []; const tick = () => { const el = ${scroller}; if (document.querySelector('.thread__title')?.textContent === 'long' && el?.querySelector('.transcript')?.textContent.includes('message 29')) away.push(Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)); if (away.length < 40) requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`)
+    await openRow(t, 'long')
+    const away = await t.until(`window.__landing.length >= 40 && window.__landing`, `${label}: its frames`)
+    if (away.slice(1).some((px) => px >= 40)) t.fail(`${label}: not landed at its end at once, px from it by frame: ${away.join(' ')}`)
+  }
+  await landing('the long thread opened')
+  await t.until(`(() => { const el = ${scroller}; return el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 40 })()`, 'the long thread, at its end')
   await t.check(`!document.querySelector('.transcript').textContent.includes('echo: message 0')`, 'the whole long thread came at once')
   // Each try scrolls to the top again: what's paged in above moves it down.
   await t.until(`(() => { const el = ${scroller}; el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); return document.querySelector('.transcript').textContent.includes('echo: message 0') && !document.querySelector('.transcript__more') })()`, 'scrolled back to the first message')
@@ -347,6 +353,11 @@ export default async function session(t, s) {
   await t.until(`Boolean(document.querySelector('[data-column="thread"] .dock__jump'))`, 'jump to bottom offered')
   await t.click('[data-column="thread"] .dock__jump')
   await t.until(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight < 40 && !document.querySelector('.dock__jump') })()`, 'jumped to the bottom')
+  // Scrolled up, away and back again: a thread switched to opens at its end, as it always has.
+  await t.until(`(() => { const el = ${scroller}; el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); return Boolean(document.querySelector('[data-column="thread"] .dock__jump')) })()`, 'scrolled up again')
+  await openRow(t, 'elsewhere')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'away to another thread')
+  await landing('the long thread switched back to')
 
   // Suggestions: numbered over the composer once the agent has answered (the echo model echoes them back from the
   // message). ⌃n (Alt+n off macOS) sends the one with that number, from the thread as from the prompt; a number past them does nothing.
