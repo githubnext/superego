@@ -6,7 +6,7 @@
 // across reloads. Each line is a thread's as under a project: its marks, its right-click (Pin, extensions' items,
 // Archive), those it started under it, a step in. With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
 // takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, shortcutAttributes, SuperegoMark } from '@superego/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
@@ -23,6 +23,7 @@ import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { footLines, footRoom } from './foot-model.ts'
 import { footOf, keyOf, outsideWords, type At } from './model.ts'
 import { ThreadRow, useLit } from './Sidebar.tsx'
+import { ProblemNote, useProblem } from './problem.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 
 /** Where this window keeps whether Superego's threads are unfolded. */
@@ -55,20 +56,13 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const settingsKeys = useShortcut('app.settings')
   const commandsKeys = useShortcut('app.palette')
   const allKeys = useShortcut('app.navigator')
-  const [problem, setProblem] = useState<string>()
+  const { problem, failed, attempt, dismiss } = useProblem()
   const [open, setOpen] = useLocalState<boolean>(OPEN_KEY, false)
   const foot = useRef<HTMLDivElement>(null)
   const room = footRoom(useSidebarHeight(foot))
   const { count, unread, shape } = footOf(outside, selection)
   const { lines, more } = footLines(outside, open, room, selection, under)
-  const failed = useCallback((doing: string) => (error: unknown) => {
-    console.error(`The sidebar: ${doing}`, error)
-    setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }, [])
-  const openSuperego = () => {
-    setProblem(undefined)
-    void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch(failed(`Opening ${app.name}`))
-  }
+  const openSuperego = () => attempt(SUPEREGO_AGENT_OPEN, `Opening ${app.name}`, () => dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }))
   const allThreads = () => void dispatch('app.navigator', {}, { source: 'sidebar' }).catch(failed('Opening All threads'))
   // ← and → on its row: fold its threads, unfold them.
   const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
@@ -89,7 +83,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   return (
     <div className="psb-foot" ref={foot}>
       <div className="psb-foot__notices"><AuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
-      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      <ProblemNote problem={problem} onDismiss={dismiss} />
       <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
         {lines.length > 0 && (
           <List className="psb-foot__threads">

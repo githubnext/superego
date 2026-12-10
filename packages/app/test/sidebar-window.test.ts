@@ -52,7 +52,7 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   values: { projects: projects as never, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
-    'pane.open': () => null,
+    'pane.open': () => { if (paneFails) { paneFails = false; throw new Error('the daemon is busy') } return null },
     // Lead's own UI (its board) isn't under test.
     'profile.ui': () => ({ hash: 'none', entries: [] }),
     'project.create': () => null,
@@ -67,6 +67,8 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   },
 })
 let picked: string | undefined
+/** The next pane.open fails, once. */
+let paneFails = false
 const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
 /**
  * Superego's agent, as superego-agent opens its conversation on ⌘0 and from the row: a hidden thread of its own
@@ -87,7 +89,7 @@ const board = defineUiExtension({
     superego.pane('notes', { title: 'Notes', component: () => null })
   },
 })
-beforeEach(() => { agentOn = true; picked = undefined })
+beforeEach(() => { agentOn = true; picked = undefined; paneFails = false })
 const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = [agent, board]) => {
   ui = await mountUi({ window: true, extensions, machines: [m], select: { thread: 'loose' } })
   await ui.until(() => shownSidebar() === LIST, 'the sidebar')
@@ -643,6 +645,45 @@ it('keeps a machine offline listed, muted, and a project only there greyed, in i
   await ui!.setMachine('workbox', { state: 'connected' })
   await ui!.until(() => row('notes')?.classList.contains('is-stale') === false, 'workbox back')
   expect(names()).toEqual(before)
+})
+
+const problem = () => $('.psb__body > .psb__problem')?.querySelector('.psb__problem-text')?.textContent
+
+it("says a project it can't open is out of reach until it's in reach again, or dismissed", async () => {
+  // Life: only on workbox, no conversation there yet.
+  const box = fakeMachine({
+    id: 'workbox', label: 'workbox', colour: 4, features: [...FEATURES], threads: [],
+    values: { projects: [{ ...project('life', 'Life', 4), paths: ['/home/life'] }] as never },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, machines: [machine(PROJECTS), box], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(row('life')), "Life's row")
+  await ui.setMachine('workbox', { state: 'disconnected' })
+  await ui.until(() => row('life')?.classList.contains('is-stale') === true, 'workbox offline')
+  row('life')!.click()
+  await ui.until(() => problem() === "Opening Life: Life isn't on a machine this window reaches now", 'out of reach')
+  // workbox back: it's in reach, and nothing says otherwise.
+  await ui.setMachine('workbox', { state: 'connected' })
+  await ui.until(() => problem() === undefined, 'in reach again')
+  // Out of reach again, said again; × dismisses it, though it still is.
+  await ui.setMachine('workbox', { state: 'disconnected' })
+  await ui.until(() => row('life')?.classList.contains('is-stale') === true, 'workbox offline again')
+  row('life')!.click()
+  await ui.until(() => problem() !== undefined, 'said again')
+  $('.psb__body > .psb__problem .psb__problem-dismiss')!.click()
+  await ui.until(() => problem() === undefined, 'dismissed')
+  expect(row('life')?.classList.contains('is-stale')).toBe(true)
+})
+
+it("says a project that failed to open until it opens", async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  // Site's board, opened beside its conversation, fails once.
+  paneFails = true
+  row('site')!.click()
+  await ui!.until(() => problem() === 'Opening Site: the daemon is busy', 'the failure')
+  row('site')!.click()
+  await ui!.until(() => problem() === undefined, 'opened')
 })
 
 it("keeps a thread on the conversation profile its machine doesn't name with the others, shown or not", async () => {

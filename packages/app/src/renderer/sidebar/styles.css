@@ -15,7 +15,10 @@
 .psb__actions { flex: none; display: flex; align-items: center; gap: 0; padding: 2px; border-radius: 9px; background: var(--superego-fill); }
 .psb__actions .superego-icon-button { width: 22px; height: 22px; min-height: 22px; border-radius: 7px; box-shadow: none; background: none; color: var(--superego-muted); }
 .psb__actions .superego-icon-button:is(:hover, [data-popup-open]) { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
-.psb__problem { margin: 2px 0 6px; padding: 6px 8px; border-radius: 7px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); background: var(--superego-fill); }
+.psb__problem { display: flex; align-items: flex-start; gap: 4px; margin: 2px 0 6px; padding: 6px 4px 6px 8px; border-radius: 7px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); background: var(--superego-fill); }
+.psb__problem-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.psb__problem .psb__problem-dismiss { flex: none; width: 20px; height: 20px; min-height: 20px; border-radius: 6px; box-shadow: none; background: none; color: inherit; opacity: 0.7; }
+.psb__problem .psb__problem-dismiss:hover { opacity: 1; background: var(--superego-raised); }
 
 /* A project: its icon in the status column, by the first line; its name, then what its lead is doing and its word. */
 .psb-list { display: flex; flex-direction: column; }

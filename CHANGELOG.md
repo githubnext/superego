@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Core
+
+- Fix the sidebar's errors ("Opening life: life isn't on a machine this window reaches now") staying forever: one goes once its project is in reach again or opens, and × dismisses it.
+
 ### Extensions
 
 - **Canvas makes images with Google's Nano Banana too.** Nano Banana uses the Google API key from Settings → Providers, or GEMINI_API_KEY. With only a Gemini key, it's the default.

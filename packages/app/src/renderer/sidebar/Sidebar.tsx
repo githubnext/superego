@@ -68,6 +68,7 @@ import { failure, focusStore, sayFailure, foldStore, PROJECT_PINS, projectFocusA
 import { Foot } from './foot.tsx'
 import { ThreadCard } from './card.tsx'
 import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
+import { ProblemNote, Unreachable, useProblem, type Failed } from './problem.tsx'
 import './styles.css'
 
 /**
@@ -238,7 +239,7 @@ export function useOpenProject() {
       return
     }
     const seat = on ?? (several(row) ? row.machines.find((m) => m.online) : seatOf(row)?.online ? seatOf(row) : undefined)
-    if (!seat) throw new Error(`${row.name} isn't on a machine this window reaches now`)
+    if (!seat) throw new Unreachable(row.id, row.name)
     const draft = leadDraft(seat.id, { name: row.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(row.id, seat.id))
     if (!draft) throw new Error(`${row.name} has no folder on ${seat.label}`)
     draftThread(draft)
@@ -263,11 +264,7 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
     if (focusing && !all.some((row) => row.id === focusing)) setFocus(null)
   }, [heard, all, folded, focusing])
   const sort = sortStore.use()
-  const [problem, setProblem] = useState<string>()
-  const failed = useCallback((doing: string) => (error: unknown) => {
-    console.error(`The sidebar: ${doing}`, error)
-    setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }, [])
+  const { problem, failed, attempt, dismiss } = useProblem(all)
   const narrowing = useNarrowing()
   // ⌃T comes here from wherever the keyboard is.
   const focusKeys = useShortcut('focus.sidebar')
@@ -278,20 +275,20 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       event.preventDefault()
       setFocus(null)
     }}>
-      <Head sort={sort} onSort={(next) => sortStore.set(next)} onProblem={setProblem} title={narrowing?.by.find((n) => n.title)?.title} />
+      <Head sort={sort} onSort={(next) => sortStore.set(next)} failed={failed} title={narrowing?.by.find((n) => n.title)?.title} />
       <div className="psb__body">
-      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      <ProblemNote problem={problem} onDismiss={dismiss} />
       {focusing && <FocusBar row={focus} />}
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {top.map((row) => (
-            <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} />
+            <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} attempt={attempt} />
           ))}
           {sectioned && (
             <Inactive count={model.inactive} folded={folded.has(INACTIVE)}>
               {rows.filter(inactive).map((row) => (
-                <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} />
+                <Row key={row.id} row={row} index={rows.indexOf(row)} folds={folded} folded={folded.has(row.id)} failed={failed} attempt={attempt} />
               ))}
             </Inactive>
           )}
@@ -329,7 +326,7 @@ function FocusBar({ row }: { row: ProjectRow | undefined }) {
 }
 
 /** "Projects" (or what narrows it), extensions' buttons, ⌕ (All threads), the ··· menu (the order, Show pinned) and + (New project). */
-function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sort): void; onProblem(problem: string): void; title?: string | undefined }) {
+function Head({ sort, onSort, failed, title }: { sort: Sort; onSort(sort: Sort): void; failed: Failed; title?: string | undefined }) {
   const { newProject } = useShell()
   const dispatch = useRegistry().router.dispatch
   const findKeys = useShortcut('app.navigator')
@@ -341,7 +338,7 @@ function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sor
       <span className="psb__actions">
         <Slot name="sidebar.heading" props={{}} />
         <IconButton label="All threads" keys={findKeys} className="psb__find"
-          onClick={() => void dispatch('app.navigator', {}, { source: 'sidebar' }).catch((error: unknown) => onProblem(`Couldn’t open All threads: ${error instanceof Error ? error.message : String(error)}`))}>
+          onClick={() => void dispatch('app.navigator', {}, { source: 'sidebar' }).catch(failed('Couldn’t open All threads'))}>
           <MagnifyingGlassIcon size={14} aria-hidden />
         </IconButton>
         <Menu.Root>
@@ -355,10 +352,7 @@ function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sor
               </Menu.RadioGroup>
             </Menu.Group>
             <Menu.Separator />
-            <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch((error: unknown) => {
-              console.error('The sidebar: turning Show pinned', checked ? 'on' : 'off', 'failed', error)
-              onProblem(`Couldn’t ${checked ? 'show' : 'hide'} the pinned: ${error instanceof Error ? error.message : String(error)}`)
-            })}>Show pinned</Menu.CheckboxItem>
+            <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch(failed(`Couldn’t ${checked ? 'show' : 'hide'} the pinned`))}>Show pinned</Menu.CheckboxItem>
           </Menu.Popup>
         </Menu.Root>
         <IconButton label="New project…" className="psb__new" onClick={() => newProject()}>
@@ -369,8 +363,14 @@ function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sor
   )
 }
 
-/** `folds`: everything folded (the row's, its threads'); `folded`, the row is; `index`, its place among the rows (⌘1–⌘9). */
-type RowProps = { row: ProjectRow; index: number; folds: Folded; folded: boolean; failed(doing: string): (error: unknown) => void }
+/**
+ * `folds`: everything folded (the row's, its threads'); `folded`, the row is; `index`, its place among the rows (⌘1–⌘9);
+ * `failed` and `attempt`, the sidebar's problem (`useProblem`).
+ */
+type RowProps = {
+  row: ProjectRow; index: number; folds: Folded; folded: boolean; failed: Failed
+  attempt(of: string, doing: string, run: () => Promise<unknown>): void
+}
 
 /**
  * A project's row: its word from its threads' unread and what waits on you in them (`rowWord`), the most pressing
@@ -439,7 +439,7 @@ export const ThreadRow = memo(function ThreadRow({ line, seat, chip, lane, after
  * The two lines, and under them a line per machine's lead where it runs on several, then its other threads; folded,
  * the row alone (and the thread shown, if it's one of those).
  */
-function ProjectLines({ row: given, index, folds, folded, word, failed }: RowProps & { word: Word }) {
+function ProjectLines({ row: given, index, folds, folded, word, failed, attempt }: RowProps & { word: Word }) {
   // ⌘1–⌘9 go to the first nine, in this order (`project.goto1`…).
   const gotoKeys = useShortcut(index >= 0 && index < 9 ? `project.goto${index + 1}` : '')
   const { select } = useSelection()
@@ -454,6 +454,8 @@ function ProjectLines({ row: given, index, folds, folded, word, failed }: RowPro
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
   const shown = under(row, folds, selection)
   const canFold = foldable(row)
+  // Opening it, anywhere: what failed to open it before goes once it opens.
+  const open = (doing: string, on?: Seat) => attempt(`open:${row.id}`, doing, () => openProject(row, on))
   // ← and → on the row: fold it, unfold it.
   const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
     if (!canFold || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
@@ -463,12 +465,12 @@ function ProjectLines({ row: given, index, folds, folded, word, failed }: RowPro
   return (
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
-        <RowMenu row={row} failed={failed} onLead={(seat) => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))}>
+        <RowMenu row={row} failed={failed} onLead={(seat) => open(`Opening ${row.name} on ${seat.label}`, seat)}>
           <ListItem data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
-            onClick={() => void openProject(row).catch(failed(`Opening ${row.name}`))}>
+            onClick={() => open(`Opening ${row.name}`)}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
               {row.pinned && <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned project" />}
@@ -502,7 +504,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed }: RowPro
                 ? (
                   <ThreadMenu at={line.at} failed={failed}>
                     <LeadLine project={row.id} seat={seat} line={line} selected={lit(line.at)}
-                      onOpen={() => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))} />
+                      onOpen={() => open(`Opening ${row.name} on ${seat.label}`, seat)} />
                   </ThreadMenu>
                 )
                 : <ThreadRow line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
@@ -836,11 +838,7 @@ function lineKeys(event: KeyboardEvent<HTMLLIElement>, line?: Line) {
 function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: readonly ProjectRow[]; folded: boolean }) {
   const { select } = useSelection()
   const { selection } = useLit()
-  const [problem, setProblem] = useState<string>()
-  const failed = useCallback((doing: string) => (error: unknown) => {
-    console.error(`The sidebar: ${doing}`, error)
-    setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }, [])
+  const { problem, failed, dismiss } = useProblem()
   const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), selection)
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const machines = useMachines()
@@ -869,7 +867,7 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
           )
         })}
       </List>
-      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      <ProblemNote problem={problem} onDismiss={dismiss} />
     </section>
   )
 }
