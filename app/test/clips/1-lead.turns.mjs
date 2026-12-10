@@ -1,7 +1,6 @@
 // Clip 1's turns: Harbor's conversation, a Lead, asked for dark mode and a login fix; it starts a lane for each, in a
 // worktree, and opens the board; each lane writes and commits its change, then runs the tests (held until the clip
-// lets them go: `gated`) and reports; the lead lands both on main, runs the tests there (gated too), archives
-// them and clears the board. And the files they work on.
+// lets them go: `gated`) and reports; the lead lands both on main. And the files they work on.
 import { call, commit, gated, text, turn } from './turns.mjs'
 
 export const REQUEST = 'Add dark mode and fix the login bug'
@@ -52,14 +51,7 @@ export const turns = [
   // Their reports: both landed on main, and archived.
   turn(REQUEST, [call('lane_land', { thread: `{{thread:${LANES.dark.title}}}` })]),
   turn(REQUEST, [call('lane_land', { thread: `{{thread:${LANES.login.title}}}` })]),
-  // The tests on main, with both in (held until the clip lets them go on).
-  turn(REQUEST, [call('bash', { command: gated('main') })]),
-  turn(REQUEST, [
-    call('lane_archive', { thread: `{{thread:${LANES.dark.title}}}` }),
-    call('lane_archive', { thread: `{{thread:${LANES.login.title}}}` }),
-  ]),
-  turn(REQUEST, [call('board_clear', {})]),
-  turn(REQUEST, [text('Both landed on main: dark mode follows the system, and an email in any case signs you in. The tests pass.')]),
+  turn(REQUEST, [text('Both landed on main: dark mode follows the system, and an email in any case signs you in. Each with its tests passing.')]),
 
   // ── Dark mode ─────────────────────────────────────────────────────────────────────────────────────────────
   turn(LANES.dark.prompt.slice(0, 40), [call('bash', { command: `cat >> public/style.css <<'EOF'\n${DARK}EOF\n${commit('Dark mode, as the system asks')}` })]),
