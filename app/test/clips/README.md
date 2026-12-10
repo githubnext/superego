@@ -5,23 +5,25 @@ frame from the window and encoded as MP4 and GIF. No model is asked (every agent
 yours shows: the home is made afresh for each clip.
 
 ```sh
-pnpm clips 5-keystroke     # or `pnpm clips 5`, the start of a clip's name; several at once; or `pnpm clips all`
+pnpm clips 5-extension     # or `pnpm clips 5`, the start of a clip's name; several at once; or `pnpm clips all`
 ```
 
 | Clip | What it shows |
 | --- | --- |
-| `1-lead` | Harbor's conversation, a Lead: a request typed, a lane each on the board, green, landed on main, the board cleared |
-| `2-canvas` | Generate more: three portrait variants of a jazz poster filling in, ⇧1, one dragged, snapping in line, and back |
-| `3-machines` | Threads at work on three machines; workbox's load test opened, answering live; a phone's width with the drawer |
+| `1-lead` | Harbor's conversation, a Lead: a request typed, a lane each on the board, one looked into, green, both landed |
+| `2-canvas` | Generate more: three jazz posters filling in; one picked and two more made from it, joining with their lines |
+| `3-everywhere` | The desktop and a phone in its case: a message from each shows on the other as it's sent, answers in both |
 | `4-show` | Three looks side by side, one picked; its padding dialled in on a live card; the page in a Browser pane |
-| `5-keystroke` | ⌘ held for the hints; ⌘K "canv" to the canvas; ⌃⇥ and ⌘⇧↩ give it the room; ⌘W back |
+| `5-extension` | Asked for a pomodoro timer, the agent makes it an extension of your profile; it opens live, and counts down |
+
+Each plays through and holds its last frame (no loop), about 20 seconds.
 
 Each clip goes to `/tmp/superego-clips/` (`CLIPS_OUT=<absolute dir>` for elsewhere):
 
 | File | What |
 | --- | --- |
 | `<name>.mp4` | H.264, 1920×1080, 30fps, BT.709, `+faststart` |
-| `<name>.gif` | 15fps, 1280 wide (`CLIPS_GIF_WIDTH`), its palette made from the clip |
+| `<name>.gif` | 15fps, 960 wide (`CLIPS_GIF_WIDTH`), its palette made from the clip |
 | `<name>.png` | its first frame (a poster; the last is the same) |
 | `<name>.mkv` | the lossless master, with `CLIPS_KEEP=1` |
 | `fail.png` | the window as a failed clip left it |
@@ -40,7 +42,11 @@ It's a heavy check, like `look.sh` (it waits for a slot, then builds the app if 
   Nothing runs there. Their threads open on an empty conversation, and every other call to them answers nothing.
   `setThreads(machine, list)` changes what they list (`remoteThread` makes one, `status: { state: 'working' }` at work);
   `mirror(machine, id, localId)` shows a real thread of this computer's as theirs, live, and leaves it out of this
-  computer's lists (clip 3).
+  computer's lists.
+- **A phone** (`c.record({ phone: { contents, at } })`). Another window of the app (⌘⇧N; `t.pin()` first, so the run
+  keeps to the desktop's), at 390×767 CSS px, is drawn in a phone's case (`fixtures/phone.png`) with its top-left at
+  `at`, its status bar and home indicator's room in the app's colours (clip 3).
+- **The command line.** `superego` is on the agent's PATH, this checkout's, on the clip's daemon (clip 5).
 - **The window** (`clip.mjs`). 1440×810 CSS px (16:9, a size the app reads well at), drawn at 2× and scaled to
   1920×1080. Light mode, the macOS frame with its traffic lights drawn in, the focus emulated as a window in front has it.
 - **Keys** (`keys.mjs`). Pressed as the keyboard sends them (Chromium's own events, so shortcuts and hotkey hints run as
@@ -76,15 +82,17 @@ await clip({ name: '6-example' }, async (c) => {
   await keys.type('canv', 0.09)         // a letter every 90ms
   await r.at(3)
   await keys.press('Escape')
-  await r.stop(4.5)                     // the video ends at 4.5s, its last frame held to then
+  await r.stop(r.now() + 2)             // held 2s, then the video ends
 })
 ```
 
 - **Every step at a time on the timeline** (`r.at(seconds)`), and after it a `t.until` for what it should do, with a short
   limit. A clip never waits on time it didn't name: what's on screen at 3s is the same every run. A step that runs late
   says so.
-- **Loop.** The last frame must be the first. `r.stop` fails the clip if more than 0.1% of the pixels differ
-  (`loop: false` to allow it; `fade` makes it so). End where you began: the same panes, the same focus, and nothing moving. A working
+- **The end.** Hold the last state a moment (`r.stop(r.now() + 2)`). `loop: true` makes a clip fail unless its last
+  frame is its first (`fade` fades into it).
+- **Pace.** Give each beat time to read: `beat(seconds)` (`r.at(r.now() + seconds)`) between steps, and let what takes
+  its own time (a report's batching, a land) take it rather than skipping it, where the clip can hold that long. End where you began: the same panes, the same focus, and nothing moving. A working
   thread's spinner, a caret blinking in a field, or the key overlay still fading all break it. The overlay hides itself
   0.9s after a press, so leave a second after the last key.
 - **Keys**: `keys.hold('mod')` / `keys.release('mod')` (⌘ held, for the hints), `keys.press(key, modifiers)` (`mod`,
