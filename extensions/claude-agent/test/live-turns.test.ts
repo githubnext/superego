@@ -90,6 +90,39 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
     expect(JSON.stringify(api.requests.at(-1)!.messages)).toContain('Say hi')
   }, 60_000)
 
+  it('keeps the threads waiting for sign-in across a restart: those still waiting go on once signed in, no others', async () => {
+    const d = await start({ signedIn: 'file' })
+    const blocked = async (text: string) => {
+      const thread = await d.thread(undefined, { cwd: dir })
+      await d.call('thread.send', { thread: thread.id, text })
+      await d.until(async () => (await d.info(thread)).status.state === 'blocked', `${text}: waiting for sign-in`, 30_000)
+      return thread
+    }
+    const waits = await blocked('Say waited')
+    const archived = await blocked('Say archived')
+    const sentAgain = await blocked('Say sent again')
+    await d.call('thread.archive', { thread: archived.id })
+    await d.restart()
+    // Still waiting, as it was.
+    await d.until(async () => (await d.info(waits)).status.state === 'blocked', 'the thread waiting again', 10_000)
+    expect((await d.info(waits)).status).toEqual({ state: 'blocked', kind: 'auth', msg: SIGN_IN })
+    expect((await d.info(sentAgain)).status).toMatchObject({ state: 'blocked', kind: 'auth' })
+    // The look at Claude Code as it started is over (it found it signed out), before it's signed in.
+    expect(await d.dispatch(CHECK)).toMatchObject({ loggedIn: false })
+    // Signed in, and one is sent to again: it no longer waits, and runs only what it's sent.
+    const before = api.requests.length
+    writeFileSync(join(dir, 'signed-in'), '')
+    expect((await d.send(sentAgain, 'Once more')).status.state).toBe('done')
+    expect(await d.dispatch(CHECK)).toMatchObject({ loggedIn: true })
+    await d.until(async () => (await d.info(waits)).status.state === 'done', 'the thread going on', 30_000)
+    expect((await d.info(waits)).status.msg).toMatch(/^OK \(mock saw \d+ messages\)$/)
+    // Only the waiting thread went on: the archived one didn't, nor the one sent to again (but for what it was sent).
+    expect((await d.idle(sentAgain)).status.state).toBe('done')
+    const asked = (text: string) => api.requests.slice(before).filter((r) => JSON.stringify(r.messages).includes(text)).length
+    expect([asked('Say waited'), asked('Say archived'), asked('Say sent again')]).toEqual([1, 0, 1])
+    expect((await d.watch<boolean>(SIGNED_OUT, { scope: archived.id })).value).toBe(false)
+  }, 120_000)
+
   it("runs a folder's own Claude Code settings (hooks, MCP servers) only once allowed as they are, and says so", async () => {
     // A profile that asks for them all narrows what's allowed, and adds nothing to it.
     const d = await start({ profile: profileOf({ settingSources: ['user', 'project', 'local'] }) })

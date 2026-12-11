@@ -198,15 +198,15 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           checking = undefined
         }
       })()
-      // Looked at as the daemon starts, so the model menus have it.
-      void check().catch((error: unknown) => console.error('Claude Agent: looking at Claude Code here failed:', error))
 
       // ── Threads waiting for Claude Code to be signed in ─────────────────────────────────────────────────────────
       // A turn that failed as Claude Code isn't signed in leaves its thread waiting for it (`kind: 'auth'`), with the
       // way to sign in above its composer. Once a look finds it signed in (Settings, the card's "Check again", or every
-      // half minute while threads wait), each goes on where it failed. Kept in memory: after a restart, such a thread
-      // shows the turn's error instead.
+      // half minute while threads wait), each goes on where it failed. Kept with the thread too (its `signedOut`), so
+      // after a restart it waits again, and goes on once signed in.
       const signedOut = superego.scopedValue<boolean>(SIGNED_OUT, false)
+      const keepWaiting = (thread: string, waits: boolean) => void kept.update(thread, ({ signedOut: _, ...rest } = {}) => waits ? { ...rest, signedOut: true } : rest)
+        .catch((error: unknown) => console.error(`Claude Agent: keeping whether thread ${thread} waits for Claude Code to be signed in failed:`, error))
       let polling: ReturnType<typeof setInterval> | undefined
       const poll = () => {
         if (signedOut.scopes().length && !polling) {
@@ -216,18 +216,22 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       }
       const waitForSignIn = (thread: string) => {
         signedOut.set(thread, true)
+        keepWaiting(thread, true)
         superego.invalidate()
         poll()
       }
       const stopWaiting = (thread: string) => {
         if (!signedOut.get(thread)) return
         signedOut.delete(thread)
+        keepWaiting(thread, false)
         superego.invalidate()
         poll()
       }
       /** Claude Code is signed in now: the threads waiting for it go on. */
       async function signedIn() {
         for (const thread of signedOut.scopes()) {
+          // Sent to meanwhile (or archived), while the one before it was going on: it doesn't wait any more.
+          if (!signedOut.get(thread)) continue
           stopWaiting(thread)
           try {
             await (await superego.threads.conversation(thread)).submit({ type: 'continue' }, BACKGROUND_CONTEXT)
@@ -237,6 +241,23 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         }
       }
       superego.status((thread) => signedOut.get(thread) ? { kind: 'auth', msg: SIGN_IN } : undefined)
+      /**
+       * The threads that waited before the daemon last stopped wait again: those still showing the turn's error (not
+       * archived, nor sent to since). Any other's mark is stale, and goes.
+       */
+      async function waitAgain() {
+        for (const thread of await superego.threads.list()) {
+          if (signedOut.get(thread.id) || !(await kept.get(thread.id))?.signedOut) continue
+          if (thread.status.state === 'error') signedOut.set(thread.id, true)
+          else keepWaiting(thread.id, false)
+        }
+        superego.invalidate()
+        poll()
+      }
+      // Looked at as the daemon starts, so the model menus have it, and the threads waiting since before go on if it's
+      // signed in now.
+      void waitAgain().catch((error: unknown) => console.error('Claude Agent: finding the threads that waited for Claude Code to be signed in failed:', error))
+        .then(() => check()).catch((error: unknown) => console.error('Claude Agent: looking at Claude Code here failed:', error))
 
       // ── The plan's limits, as the user's Claude Code reports them ────────────────────────────────────────────────
       const limit = superego.value<Limit | null>(LIMIT, null)

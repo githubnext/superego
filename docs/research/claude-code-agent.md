@@ -345,8 +345,10 @@ and knows which thread its `superego` calls come from, as a Superego thread does
   assistant message's `authentication_failed`) leaves its thread `blocked`, `kind: 'auth'`, "Claude Code isn't signed
   in: run claude, then /login", with a notice over the composer: Open a terminal (Settings' action, beside this thread)
   and Check again. Once a look finds Claude Code signed in (that button, Settings, or every 30 s while a thread waits),
-  each waiting thread goes on where it failed (a `continue`, as threads waiting on a provider do). Kept in memory: after
-  a restart such a thread shows the turn's error. Looks at Claude Code are one at a time, and one asked for while one
+  each waiting thread goes on where it failed (a `continue`, as threads waiting on a provider do). Kept with the thread
+  (its `claude-agent` state's `signedOut`), so it waits across a restart: as the daemon starts, the threads marked so
+  that still show the turn's error wait again (not those archived or sent to since, whose mark goes), before Claude Code
+  is first looked at. Looks at Claude Code are one at a time, and one asked for while one
   goes on runs after it, so Check again never answers with a look begun before the sign-in.
 - **Plan limits.** `Query.usage()` (experimental) returns the plan's 5-hour and 7-day utilisation; it isn't used.
   Rate-limit errors show when they happen, with Claude Code's reset time.

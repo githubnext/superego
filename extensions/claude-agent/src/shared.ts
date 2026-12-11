@@ -151,6 +151,8 @@ export type Kept = {
   context?: { tokens: number; max: number }
   /** The model its last turn ran on, as Claude Code said ("claude-opus-4-5"). */
   model?: string
+  /** Its last turn failed as Claude Code isn't signed in, and it goes on once it is (kept across restarts). */
+  signedOut?: true
 }
 
 /** A subagent's work, as its Agent call shows it: how it stands, what it said and the tools it called, with their results. */
