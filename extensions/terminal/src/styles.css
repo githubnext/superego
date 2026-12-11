@@ -8,6 +8,13 @@
   min-height: 0;
   background: var(--superego-terminal-bg);
 }
+.terminal-pane__viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .terminal-pane__screen {
   flex: 1;
   min-height: 0;
@@ -17,9 +24,51 @@
   background: var(--superego-terminal-bg);
   font-family: var(--superego-mono);
   font-size: calc(var(--superego-text-mono) + 1px);
+  /* Let horizontal swipes pass to the phone's pane strip; vertical drags scroll the terminal's own scrollback. */
+  touch-action: pan-x;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .terminal-pane__screen:focus,
 .terminal-pane__screen:focus-visible { outline: none; }
+
+/* Touch selection handles: a crisp 2px stem along the selection edge with a teardrop/dot knob and a generous hit area. */
+.terminal-pane__handle {
+  position: absolute;
+  z-index: 3;
+  width: 2px;
+  margin-left: -1px;
+  padding: 0;
+  border: 0;
+  background: var(--superego-accent);
+  touch-action: none;
+  cursor: ew-resize;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Expanded invisible touch target (36px wide) so fingers can grab the handle cleanly. */
+.terminal-pane__handle::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  bottom: -14px;
+  left: -17px;
+  width: 36px;
+}
+/* Visible knob: above the start stem, below the end stem (matching iOS / Android selection loupes). */
+.terminal-pane__handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--superego-accent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+.terminal-pane__handle--start::after { top: -10px; }
+.terminal-pane__handle--end::after { bottom: -10px; }
 .terminal-pane__problem {
   display: flex;
   align-items: center;

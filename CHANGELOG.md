@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Select and copy text in Terminal panes on touch devices: long-press to select a word, drag or adjust the selection handles, and tap Copy in the pane header; vertical drag scrolls scrollback without popping the keyboard.
 - Fix `superego/testing`'s window never running a test daemon's profile UI (and, since the last change, saying it didn't load).
 - A profile's UI file that won't load (listed from outside its folder, missing, not compiling) no longer takes the rest of its UI with it, and says why on its row in Settings → Agents & Profiles and in `superego extensions`; a UI file can import another profile's (`export { default } from '../default/run/ui.tsx'`).
 - Lead's settings moved to where you'd look: Lanes at once and Lanes may run on under Settings → Agents & Profiles → Lanes; Lanes run as and Stalled after in each project's Project settings…, your old values carried over into your projects.
