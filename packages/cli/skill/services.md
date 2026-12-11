@@ -12,7 +12,7 @@ A daemon half can use what the bundled extensions do, through `superego.dispatch
 pane; call it with `superego.dispatch` (actions) and `superego.call` (methods). A process belongs to a thread
 (`{ thread }`, stopped as it's archived), a folder (`{ folder }`, shared by the threads there, stopped with the last
 of them: a folder's dev server, say) or the machine (`{ machine: true }`). Each answers a `ProcessInfo`
-(`@superego/processes/shared`): `id`, `name`, `owner`, `command`, `cwd`, `kind`, `state` (`idle`, `starting`, `running`,
+(Processes' type, not exported from `'superego'`): `id`, `name`, `owner`, `command`, `cwd`, `kind`, `state` (`idle`, `starting`, `running`,
 `stopping`, `exited`, `failed`, `lost`), `pid`, `run` (how many times it ran), `exitCode`, `error`, … The pane shows
 one an extension started by its command, tagged with the extension's name.
 

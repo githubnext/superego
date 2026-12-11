@@ -8,12 +8,13 @@ Each set-up of an extension, in either half, owns everything it registers. Teard
 UI revoked, the daemon stopping) ends all of it at once.
 
 **Teardown** aborts `superego.signal`, runs `setup`'s cleanup, then undoes every registration, last first. Each step
-runs whatever the others do (a throw is logged, the name is freed), so the next version sets up. A second teardown
-does nothing.
+runs whatever the others do (a throw is logged, the name is freed), so the next version sets up. A daemon half's
+cleanup may return a promise: the daemon waits up to 15s for it (and a `jsonFile`'s last save) before it goes on or
+closes. A second teardown does nothing. Start nothing new once the signal has aborted.
 
 **What needs cleaning up:** not registrations, but what isn't one: a timer, a watcher, a fetch, a listener, a process.
 Give it the signal (`setInterval` cleared on `abort`, `watch(path, { signal })`, `fetch(url, { signal })`,
-`addEventListener(…, { signal })`, `spawnGroup(command, args, { signal })`) or return a cleanup that stops it. A signal
+`addEventListener(…, { signal })`, [`spawnGroup(command, args, { signal })`](daemon.md#running-commands)) or return a cleanup that stops it. A signal
 listener that throws is logged as the extension's; the others are still told. (API ^5.18) `signal.reason.why` says why
 it ends: `'stopping'` (the daemon stops or restarts), `'reload'` (its profile changed or went) or `'failed'` (its setup
 failed or took too long). Switching an extension off doesn't tear it down: its threads go without it.
@@ -36,6 +37,8 @@ Retry; the rest of the window carries on.
 `value`, `settings`, …) are never free.
 
 ### Loading and reloading
+
+What an author sees of this: [When changes apply](profiles.md#when-changes-apply).
 
 - A profile's daemon half loads with its first turn, when a window lists one of its threads, or before an interrupted
   run resumes. A project's profile runs only once allowed (`superego profile allow`). Profiles load one at a time:
@@ -111,7 +114,9 @@ superego.thread<{ path: string; branch: string }>({   // the state its starting 
 | `unarchiveAbandoned(thread)` | a later `unarchiving` refused, or it failed | undo (in reverse); it stays archived |
 | `unarchived` | it's back | |
 
-- Hooks run one at a time in set-up order (the core's, bundled, then profiles'). Not for threads that go without the
+- Hooks run one at a time in set-up order (the core's, bundled, then profiles'). So a profile's
+  `archived` runs after Worktrees' has removed the thread's worktree: stop what runs in that folder in `archiving`
+  (which may still be refused by a later hook) or let Processes own it. Not for threads that go without the
   extension; a profile's only for its own threads (loaded first, so they run after a restart too). Facts and
   `agentFor` follow the same rule.
 - Archiving an archived thread, or unarchiving one in use, does nothing: hooks see only real changes.

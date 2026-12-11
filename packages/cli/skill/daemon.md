@@ -44,28 +44,29 @@ export default defineDaemonExtension({
 
 ## Setup and teardown
 
-- `setup` runs when the profile first loads (a thread's first turn, a window listing one of its threads
-  ([ui.md](ui.md#when-the-ui-loads)), or the daemon starting while one of its threads was working), and again after its
-  files change, the previous cleanup first.
-- Everything it registers (tools, actions, methods, values, settings, status, pane kinds) is removed on reload, so
-  register freely. Its name prefixes all of it; a second extension of the same name is refused.
-- Profiles load one at a time. Keep `setup` quick, and don't await anything that loads a profile (starting or reading a
-  thread): it waits on this load. Start such work without awaiting, or do it in a tool, action or hook. A `setup` over
-  15s is torn down and the profile fails to load, saying so.
-- Teardown aborts `superego.signal` first: give it to your timers, watchers and fetches (`watch(path, { signal })`,
-  `fetch(url, { signal })`), or return a cleanup. A cleanup may return a promise; the daemon waits up to 15s before it
-  closes. A cleanup that throws is logged, and the rest still goes. Start nothing new once the signal has aborted.
-- Run commands with `spawnGroup(command, args, { cwd, signal })`, not `spawn`: `stop()` (or the signal) ends the whole
-  process group, SIGTERM then SIGKILL after `grace`, and `exited` resolves once none of it is left. Stopping a shell
-  alone leaves what it started running.
-- (API ^5.18) What should outlive the daemon (it restarts on every update): `spawnGroup(…, { outlive: true })`, its
-  output to a file rather than a pipe, its leader's pid, `(await processTable.lookup(pid)).start` and
-  `await processTable.boot()` kept; after a restart, check the machine hasn't booted since and the pid is still that
-  process, and take it back with `adoptGroup(pid, { grace, start })` (`exited`, `stop()`). At teardown, `release()`
-  it: it runs on for the next daemon. Most extensions want the bundled Processes instead
-  ([Processes](services.md#processes)): it does all of this, and the user sees and stops them.
-- After teardown, registering throws, and a live value's `set` and `update` do nothing.
-- An edit to any local file an extension imports reloads it with the new code; packages load once.
+`setup` runs when its profile loads (a thread's first turn, a window listing one of its threads, or an interrupted run
+resuming) and again after its files change, the previous set-up torn down first. Everything it registers goes at
+teardown, so register freely; keep `setup` quick (15s at most) and never await work that loads a profile in it. The
+whole story, with what to clean up and what stays: [lifecycle](lifecycle.md#lifecycle-and-ownership).
+
+## Running commands
+
+Run commands with `spawnGroup(command, args, { cwd, signal, grace? })` from `'superego'`, not `spawn`: the command and
+everything it starts are one process group. `stop()` (or `signal` aborting) sends the group SIGTERM, then SIGKILL
+after `grace` (5s), and resolves once none of it is left; `exited` resolves with `{ code, stopped }` once the whole
+group is gone. Stopping a shell alone leaves what it started running. On Windows it ends the tree at once
+(`taskkill /T /F`).
+
+Its environment is the daemon's, which has taken in the user's login shell's (their PATH, the keys their `~/.zshrc`
+exports: [cli.md](cli.md#environment)), however the daemon was started. It runs the command itself, not through their
+shell: no aliases or shell functions.
+
+(API ^5.18) What should outlive the daemon (it restarts on every update): `spawnGroup(…, { outlive: true })`, its
+output to a file rather than a pipe, its leader's pid, `(await processTable.lookup(pid)).start` and
+`await processTable.boot()` kept; after a restart, check the machine hasn't booted since and the pid is still that
+process, and take it back with `adoptGroup(pid, { grace, start })` (`exited`, `stop()`). At teardown, `release()` it:
+it runs on for the next daemon. Most extensions want the bundled Processes instead ([Processes](services.md#processes)):
+it does all of this, and the user sees and stops them.
 
 ## The API
 
@@ -78,7 +79,7 @@ export default defineDaemonExtension({
 | `method(name, run, { params? })` | a read `<name>.<method>` that clients `call`; params checked first. Not logged, not in ⌘K or the command line |
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
 | `value(key, initial)` | a live value `<name>.<key>`: `get()`, `set(next)`, `update(fn)`. In memory. UI: `useValue(machine, key)` (null until published) |
-| `scopedValue(key, initial)` | a live value per scope (a thread's id): `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope: thread.id })`, which hears only that scope. Use it for anything per thread |
+| `scopedValue(key, initial)` | a live value per scope: `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope })`, which hears only that scope. Use it for anything per thread. A scope is any non-empty string: a thread's id, or what several threads share, a folder (`thread.cwd`) or a project's id, so threads in one checkout watch one runner. Nothing forgets a scope for you: `delete` it when its last thread is done with it (an `archived` hook). In memory |
 | `view(id, { title, icon?, context, fits, default?, narrow?, order?, value \| method, about? })` | a view drawn from blocks, no UI code: see [Data-only views](window.md#data-only-views) |
 
 ### Threads
@@ -143,7 +144,7 @@ only to its own threads.
 | `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) its JSON state file, `name` in `dir`: [A state file](#a-state-file) |
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |
 | `images.fit(image, limits?)` | (API ^5.12) an image (`{ data, mimeType }`, base64) fitted within `{ maxWidth, maxHeight, maxBytes, jpegQuality }` (unset: 2000×2000, 4.5 MB, 80), as the core fits what it sends a model: as it is when it fits, else scaled down and encoded again (PNG, then JPEG at falling qualities). `{ data, mimeType, resized? }`, or undefined when it can't be. On a worker |
-| `loginEnv()` | (API ^5.11) the user's login shell's environment (`zsh -ilc`: their `~/.zshrc`'s keys, the PATH with mise's, Homebrew's and npm's programs), which a daemon started from the Dock lacks: `{ env }`, or `{ error }` when the shell didn't answer. Read once by the daemon; a failed read is tried again by the next to ask |
+| `loginEnv()` | (API ^5.11) the user's login shell's environment as it read (`$SHELL -ilc`: their `~/.zshrc`'s keys, the PATH with mise's, Homebrew's and npm's programs): `{ env }`, or `{ error }` when the shell didn't answer. The daemon reads it once as it starts and takes it into its own environment, so `process.env` and what `spawnGroup` starts have it already ([cli.md](cli.md#environment)). A failed read is tried again by the next to ask |
 | `providerKey(provider, { ask? })` | (API ^5.75) a provider's API key, to call its API yourself: stored in Settings → Providers, else from the login shell's environment. Your own providers' (`providers`) freely, another's (`providerKeys`) once the user allows it: [keys](keys.md) |
 
 ### Declared settings
@@ -290,7 +291,7 @@ value, and contributes `status` so the thread shows blocked; an action (`<name>.
 ## Mentions
 
 (API ^5.16) `superego.mention(kind, resolve)` says what a mention of yours names, once a message with one is sent
-(`@note:roadmap`, `@canvas:"Fox & Rhino"`: your UI half offers them, `composer.mention`, [ui.md](ui.md#mentions)).
+(`@note:roadmap`, `@canvas:"Fox & Rhino"`: your UI half offers them, `composer.mention`, [composer](composer.md#mentions)).
 The bundled Mentions extension asks `resolve` with `{ ref, kind, id, thread }` (the id unquoted) and tells the agent
 in the block that goes with the message, a line each: `<ref> is a <kind>: <what resolve said>`, or what one is called
 in place of the kind, given `mention(kind, resolve, { noun })` (API ^5.23: `'pull request'`, a few words with no colon,

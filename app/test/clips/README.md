@@ -28,7 +28,8 @@ its traffic lights. `clip({ window, size, fps })` changes them. `clips.sh` does 
 quality or the GIF's frame rate there.
 
 `clips.sh` is a heavy check, like `look.sh`. It waits for a slot, builds the app if its sources changed, and stops
-after 10 minutes. It needs ffmpeg.
+after 10 minutes (`SUPEREGO_CLIPS_TIMEOUT`, in seconds); a clip on its own fails after `clip({ timeout })` ms (5
+minutes). It needs ffmpeg.
 
 **Record on the Mac.** The key overlay draws macOS's glyphs anywhere, but the app's own hotkey hints say Ctrl off a
 Mac. Under Linux without a display, `clips.sh` runs under xvfb on a 3840×2160 screen and draws at 2× with
@@ -101,7 +102,7 @@ await clip({ name: 'notes', replaySpeed: 60 }, async (c) => {
   the home is set up at that pace too.
 - **The end.** `r.stop(seconds)` ends the video there, holding the last frame until then. Hold the last state a
   moment, as in `r.stop(r.now() + 2)`.
-- **Loops.** `loop: true` fails the clip unless its last frame is its first: the same panes, the same focus, nothing
+- **Loops.** A clip doesn't loop unless asked: `loop: true` fails the clip unless its last frame is its first: the same panes, the same focus, nothing
   moving. A spinner, a blinking caret, or the key overlay still fading all break it, so `await keys.hidden()` first.
   `fade: <seconds>` fades the end into the first frame, for a clip that can't end where it began.
 - **Waits the clip can't time** (a report's batching, a build): `r.skip(label, done, { blend })` stands the timeline

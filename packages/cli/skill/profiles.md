@@ -65,8 +65,8 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | Field | |
 |---|---|
 | `prompt` | the agent's instructions, after its extensions' prompt sections. With `extends`, the two are joined |
-| `extensions` | its own files, as paths within the profile's folder (one for every thread is [installed](#installed-extensions) instead). Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
-| `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global. With `extends`, the other's come too, each loaded from its own folder |
+| `extensions` | its own files, as paths from the profile's folder (outside it too; a project's then counts them toward what's [allowed](#allowing)) (one for every thread is [installed](#installed-extensions) instead). Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
+| `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads. Within the profile's folder: a path outside it (`../default/x/ui.tsx`) is refused, and with it the whole of the profile's UI (said only in the window's console); link the folder in instead. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
 | `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
 | `load` | extensions loaded on request ([bundled.md](bundled.md), installed ones too) that its threads have from their first turn, by name: their tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's |
@@ -103,10 +103,12 @@ over `extends`.
 - With `extends`, its own fields over the base's, `commands` merged by command; `false` either side is the own
   value's. Read each turn. Lead sets `commands: { archive: false, clear: false }` and guidance saying its work goes on.
 
-**Imports.** Profile files are TypeScript (types stripped on load) or JavaScript. They may import each other, Node's
-built-ins (`node:fs/promises`) and `'superego'` (and `'superego/ui'`, `'react'` in UI modules). There's no
-`npm install`: a package or a `package.json` `#` alias imported by name is refused, and the profile doesn't load. A
-file imported by path is fine wherever it is (`node_modules` too), and counts toward what's allowed.
+**Imports.** Profile files are TypeScript (types stripped on load) or JavaScript. In a daemon module only types are
+stripped: an `enum`, a `namespace` or a constructor's parameter properties pass the type check but fail as the file
+loads; import types as `import { type Name }`. They may import each other, Node's built-ins (`node:fs/promises`) and
+`'superego'` (and `'superego/ui'`, `'react'` in UI modules). There's no `npm install`: a package or a `package.json`
+`#` alias imported by name is refused, and the profile doesn't load. A file imported by path is fine wherever it is
+(`node_modules` too), and counts toward what's allowed.
 
 ## Superego's own profiles
 
@@ -161,8 +163,11 @@ they said would reach this machine's model.
 
 ## How far a profile's UI reaches
 
-A profile's UI is its threads': views beside them, slots and tool rows in them, panes. What's part of the app (a view
-in the title bar, a button in the sidebar's head) is an [installed extension](#installed-extensions)'s. The sidebar is
+A profile's UI is its threads': views beside them, slots and tool rows in them, panes, window actions while one of
+them is shown. What's part of the app is an [installed extension](#installed-extensions)'s (or a bundled one's): a view
+in the title bar; the `overlay`, `sidebar.heading`, `onboarding` and `welcome` slots; narrowing the sidebar
+(`sidebarFilter`); app settings; New thread fields; dividing work. A profile's UI that tries one is told so in the
+window's console, and the rest of it loads. The sidebar is
 the core's ([window](window.md#the-sidebar)); there are no spaces (API ^5.73): what filled the main area is a pane in a
 thread.
 

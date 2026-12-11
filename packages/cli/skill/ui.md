@@ -78,34 +78,43 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `tool(name, row, { fold? })` | how a tool's calls look: [Tool rows](#tool-rows) |
 | `tool(name, component, { fold? })` | draw a tool's calls yourself: [Tool rows](#tool-rows) |
 | `link({ match, open, render?, target?, scheme? })` | claim links: [Links](window.md#links) |
-| `on(event, listener)` | hear the window, returns an unsubscribe (teardown unsubscribes too): `'thread.status'` `{ machine, thread, before }` (`before` undefined the first time; your profile's threads only), `'select'` `{ selection, before }`, `'focus'` `{ focused }`, `'visibility'` `{ visible }`. `superego.window` is now: `{ focused, visible, selection, thread, machines, threads, projects }` (`threads`: each machine's in use; `projects` (^5.79): each machine's) |
+| `on(event, listener)`, `window` | hear the window, and read it as it is now: [Hearing the window](window.md#hearing-the-window) |
 | `style(css)` | CSS scoped to what this profile draws ([Styling](#styling)); returns a remover |
 | `theme({ id, name, appearance, syntax?, terminal?, ui?, accent? })` | (API ^5.5) a theme ([Themes](#themes)) |
 | `store(key, initial, { persist?, shared? })` | window state: `get()`, `set(next)`, `subscribe`, `use()`. Kept as `<name>.<key>` (`'<name>.<key>'` is the same store). `persist`: across reloads, this window only; `shared`: every window |
-| `composer.complete({ title, word, items })` | complete a word as it's typed. `word(text, caret)` finds it (`{ start, query, … }`) or nothing; the first to find one completes it, with any other that finds one starting at the same place (one menu: `/` opening the message lists the core's `/clear` and `/compact` beside skills). `items(word, { machine, cwd, thread }, { signal, update })` returns (or resolves to) `{ label, detail?, icon?, end?, insert, submit? }[]` (^5.79: `detail` may be drawn, `end` ends the row), best first (no `thread` in New thread). `signal` aborts once the word changes; `update(items)` (API ^5.16) offers again with what came late. `insert` replaces the word (end with a space to keep typing); `submit: true`, a command: ⏎ takes it and sends the message. ↑↓ pick, ⇥ or ⏎ take, esc leaves |
-| `composer.mention({ kind, title, icon?, list \| search, href? })` | (API ^5.16) things of yours `@` offers, written `@<kind>:<id>`: [Mentions](#mentions) |
-| `composer.command({ name, aliases?, detail, takes?, run })` | (API ^5.19) a command, `/<name>` opening a message: [Commands](#commands) |
-| `composer.sentWith({ read, component?, words? })` | draw what `beforeSend` added to sent messages. `read(blocks, origin)` returns `{ items, blocks }`, the indexes of the blocks found, which leave the text; `origin` (API ^5.43) says how the message came ([Messages from elsewhere](#messages-from-elsewhere)). `component` gets `{ machine, thread, items }`, drawn under the message (a `<Chip icon title>` each). `words(text, items, { machine, thread })` rewrites the message's Markdown (`mentions` turns `@thread:42` into a link). Drawn even for threads now without the extension |
+| `action(defineAction({ id, title, keys?, when?, params?, run }))` | a window action: [Window actions](#window-actions) |
+| `composer.complete`, `.mention`, `.command`, `.sentWith` | the message box: completions, `@` mentions, `/` commands, what a send transform added: [composer](composer.md) |
 | `entry(kind, component)` | transcript entries of a kind it writes, and the daemon half's notices of that `kind` (API ^5.17: `entry.data` is the notice's `data`; [Notices](notices.md#notices)) |
 | `codeBlock(languages, component)` | (API ^5.14) draw fenced code blocks of a language yourself: [Code blocks](#code-blocks) |
 | `settings(ui, component)` | drawn below the daemon half's settings section that names `ui` |
 | `appSetting(key)` | an app setting now, outside React (`useAppSetting` in components) |
 | `dispatch(id, params, { machine })` | run an action outside React |
 | `signal` | aborted at teardown (files changed, revoked). `setup` may also return a cleanup. Registering after throws |
+| `sidebarFilter`, `appSettings`, `newThreadField`, `work` | the app's extensions only (bundled or installed): [Narrowing the sidebar](#narrowing-the-sidebar), [bundled](bundled.md) |
 
-### Messages from elsewhere
+Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. What a profile's UI
+can't do (the title bar, the app's slots, narrowing the sidebar, app settings): [How far a profile's UI
+reaches](profiles.md#how-far-a-profiles-ui-reaches).
 
-A message sent by an extension (`threads.send`) or from another thread (`thread_send`, a child's report) shows folded
-to a line saying whose it is, "From *Lane* · finished.", opened to read it whole. The thread is `MessageOrigin.from`,
-the extension `by`. Sent with `from`, the `From [its title](thread:<id>):` it starts with for the agent (as
-`thread_send` signs it) isn't shown. The message a thread was started with shows whole. To draw such messages your own
-way, `composer.sentWith`'s `read(blocks, origin)` (`origin`: `{}` for the user's own) takes every text block: the
-message then shows as your `component` draws it, not folded.
+### Window actions
 
-Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. Window places (the
-title bar) are for bundled and installed extensions; work dividers, app settings and New thread fields for bundled
-extensions only ([bundled](bundled.md)). A window action (`defineAction` with `keys`) is in the
-[cheat sheet](cheatsheet.md).
+`superego.action(defineAction({ id, title, keys?, when?, params?, run }))`, with `defineAction` from `'superego/ui'`:
+an action that runs in the window, `<name>.<action>`. `keys` (`'mod+shift+b'`) binds it, and ⌘K offers it, while
+`when(context)` holds (`(c) => Boolean(c.selection)`); dispatching it from code runs it regardless. A profile's is
+offered only while one of its threads is shown, and runs as that one's. `run(params, context)` gets the window's
+context (`WindowContext`): `selection` and `select`, `machines`, `threadOf(selection)`, `projects`, `appSetting(key)`,
+`dispatch`, and the window's own moves (`newThread`, `draftThread`, `newProject`, `editProject`, `openSettings(at)`,
+`togglePalette`, `toggleSidebar`, `focusSidebar`, `leaveSidebar`, `projectsShown`, `openProject(id)`, `projectShown`,
+`back`, `forward`). `useShortcut(id)` labels its keys.
+
+<!-- check: ui -->
+```ts
+const open = superego.store<boolean>('open', false)
+superego.action(defineAction({
+  id: 'builds.toggle', title: 'Show or hide the build log', keys: 'mod+shift+l', when: (c) => Boolean(c.selection),
+  run: () => open.set(!open.get()),
+}))
+```
 
 ### Tool rows
 
@@ -155,19 +164,19 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `header.chips` | among the chips saying where a thread works (a branch): a `<HeaderChip title menu?>`. `menu` (API ^5.17): `<ThreadMenuItem>` items, a menu from the chip, and on a phone rows of the thread's sheet under the chip's |
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
-| `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
+| `sidebar.heading` | (API ^5.13; the app's extensions only, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](asks.md#asking-the-user)) |
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `home.section`, `thread.lead` | (API ^5.35) Superego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
-| `overlay` | over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
-| `onboarding` | (API ^5.9) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
-| `welcome` | (API ^5.10) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |
+| `overlay` | (the app's extensions only) over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
+| `onboarding` | (API ^5.9; the app's extensions only) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
+| `welcome` | (API ^5.10; the app's extensions only) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |
 
 ### Narrowing the sidebar
 
-(API ^5.13) `superego.sidebarFilter(useFilter)`: `useFilter` is a hook, drawn for as long as the extension is set up,
+(API ^5.13; the app's extensions, bundled or installed, not a profile's) `superego.sidebarFilter(useFilter)`: `useFilter` is a hook, drawn for as long as the extension is set up,
 that returns the narrowing in force now, or `undefined` for none: `{ shows(thread, machine), title?, footer? }`. The
 sidebar shows only the projects' threads each narrowing lets through (of those that have your extension); a project's
 conversation still heads its row, and the thread shown always stays. ⌘⇧[ and ⌘⇧] and ⌃T follow it. Meanwhile the head
@@ -187,11 +196,9 @@ export default defineUiExtension({ name: 'busy', setup: (superego) => superego.s
 ### Keys in the sidebar
 
 (API ^5.62) ⌃T and Esc in the sidebar are the window's (the `focus.sidebar` action): ⌃T puts the keyboard on its
-selected row, and ⌃T or Esc there gives it back to the prompt. A window action's context has `focusSidebar()` (API
-^5.73: no id, there's one sidebar) and `leaveSidebar()`; `projectsShown()` and `openProject(id)` (^5.73) for the
-projects it lists, and `projectShown()` (^5.75) for the one it lists the shown thread under (a lane is its
-conversation's project's). Its `sidebar`, `lastThread` and `fold()` are gone in 5.75: reading one throws, saying what to
-do instead.
+selected row, and ⌃T or Esc there gives it back to the prompt. A window action does the same with its context's
+`focusSidebar()` and `leaveSidebar()`, and reads what the sidebar lists with `projectsShown()`, `openProject(id)` and
+`projectShown()` ([Window actions](#window-actions)).
 
 ### Code blocks
 
@@ -212,79 +219,6 @@ function Csv({ code, streaming }: CodeBlockProps) {
 }
 
 export default defineUiExtension({ name: 'csv', api: '^5.14', setup: (superego) => superego.codeBlock('csv', Csv) })
-```
-
-### Mentions
-
-(API ^5.16) `superego.composer.mention(source)` adds things of yours to what `@` offers in the composer, beside threads
-and files (the bundled Mentions extension draws the menu). Taken, one is written `@<kind>:<id>`, or
-`@<kind>:"<id>"` when the id has a space or punctuation (`mentionRef(kind, id)` writes one; API ^5.23: the Mentions
-extension's own `file`, `folder` and `thread` as `@` writes them, `@src/app.ts`, `@thread:42`). `@<kind>:` offers yours
-alone, up to 10. Give a `list` (a few hundred at most: asked once per `@` word, matched locally as it's typed) or a
-`search` (asked at once for a bare `@`, then 80ms after typing pauses). Each gets a `signal`, aborted as the word
-changes or after 800ms: a slow source offers nothing for that word and never holds up the menu. The menu shows at most
-3 of yours beside threads and files, 10 in all. A `MentionItem` is `{ id, label, detail?, icon?, keywords?, order? }`:
-`keywords` match too (below the label), `order` breaks ties (higher first).
-
-Once sent, your daemon half says what each one names (`superego.mention`, [daemon.md](daemon.md#mentions)), and the
-transcript draws the mentions it named as links: `href(id)`, by default `<kind>:<id>` with the id URI-encoded
-(`mentionHref`), which your `link` opens (a pane, say). `href: false` leaves them as text. A
-mention your daemon half didn't name stays as typed. An app extension's sources (bundled or installed) are offered in
-every thread (not one that goes without it); a project's profile's in that project's threads; any other profile's in
-its own threads.
-
-```tsx
-import { defineUiExtension, type MentionItem } from 'superego/ui'
-
-export default defineUiExtension({
-  name: 'notes', api: '^5.16',
-  setup(superego) {
-    superego.composer.mention({
-      kind: 'note', title: 'Notes',
-      // Small: list them all once per word.
-      async list({ machine }, { signal }) {
-        const notes = await fetch('http://localhost:4000/notes', { signal }).then((r) => r.json() as Promise<{ slug: string; title: string; updated: number }[]>)
-        return notes.map((n): MentionItem => ({ id: n.slug, label: n.title, order: n.updated }))
-      },
-    })
-    superego.composer.mention({
-      kind: 'canvas', title: 'Canvases',
-      // Large: search as it's typed.
-      search: (query, where, { signal }) => fetch(`http://localhost:4000/canvases?q=${encodeURIComponent(query)}`, { signal }).then((r) => r.json() as Promise<MentionItem[]>),
-      // `@canvas:fox` links to canvas:fox, which this opens.
-    })
-    superego.link({ match: 'canvas:', open: (href) => console.log('open', decodeURIComponent(href.slice('canvas:'.length))) })
-  },
-})
-```
-
-### Commands
-
-(API ^5.19) `superego.composer.command({ name, aliases?, detail, takes?, run })` adds `/<name>` to the composer: a `/`
-opening a message offers it beside the core's `/clear` and `/compact` and the skills, `detail` beside it. Sent, the
-message isn't: `run(rest, { machine, thread })` runs with what follows the name, and the box is cleared. Throw to say
-why it couldn't (said under the box, the words back in it). Return `{ send: text }` to send that as the message after
-all, what's attached going with it: a command that can't make sense of `rest` hands it to the agent. `takes(thread)`
-says which threads it's for (default: any not archived). A name is lowercase letters, digits and `-`; the core's own
-(`clear`, `new`, `compact`) can't be taken, and the first extension to take a name keeps it (a profile's goes before
-the app's in its threads). A profile's commands are its threads'.
-
-```tsx
-import { defineUiExtension } from 'superego/ui'
-
-export default defineUiExtension({
-  name: 'standup', api: '^5.19',
-  setup(superego) {
-    superego.composer.command({
-      name: 'standup', detail: 'Post a standup note for this thread',
-      async run(rest, { machine, thread }) {
-        // Nothing said: let the agent write one.
-        if (!rest) return { send: 'Write my standup note from what we did today.' }
-        await superego.dispatch('standup.post', { thread: thread.id, text: rest }, { machine: machine.id })
-      },
-    })
-  },
-})
 ```
 
 ### A mark in the sidebar
@@ -328,7 +262,7 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 message (an @, after what `PaneHeader` puts there, the same place in every pane, desktop and phone): it puts the
 mention in the thread's composer where its caret was left, as `@` would (`@<kind>:<id>`, a space either side), and
 gives the composer the keyboard. `title` says what it is on the button (default: the pane's title). The kind is yours
-([Mentions](#mentions): your daemon half's `superego.mention` tells the agent what it names), or the Mentions
+([Mentions](composer.md#mentions): your daemon half's `superego.mention` tells the agent what it names), or the Mentions
 extension's `file` or `folder` (`id`: its path in the thread's folder, or a whole one in it; outside it, no button)
 or `thread` (its id). Call it on every render, before any early return; outside a pane (a view beside the thread) it does nothing.
 
@@ -404,13 +338,17 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `ProjectIcon` | (API ^5.48) a project's icon, any kind: `<ProjectIcon machine={id} project={project} size={14} />` ([Projects](window.md#projects)) |
 | Phosphor icons | `ArchiveIcon`, … |
 
-**Others:** `useShell()` (API ^5.48: `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53: `editProject({ machine, id })`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts); `showSection` went in 5.73, with the rail); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
-something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
-with the next message; takes the keyboard); `insertInComposer({ machine, thread }, text)` (API ^5.64: words, such as
-`mentionRef(kind, id)`, put in a thread's draft where its caret was, from anywhere: a pane's button; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
-`shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `choiceKeys(n)` (API ^5.68: the key picking the nth of what's offered, ⌃n on macOS and Alt+n elsewhere, for `keyLabel`); `score` (fuzzy matching);
-`transcriptLinks(machine, thread)` (a transcript's links in order: `{ text, href, target, open(beside) }`);
-`factsOf(thread, name)`; `parseWikilink(href)`; `h` (`React.createElement`, without JSX).
+**Others:** `useShell()` (API ^5.48: `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53:
+`editProject({ machine, id })`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts)); `useComposer()`,
+`useComposerClaim`, `addToComposer`, `insertInComposer` (the message box: [composer](composer.md));
+`useLocalState(key, initial, { shared? })` (window state across reloads; `shared`: every window);
+`useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32);
+`choiceKeys(n)` (API ^5.68: the key picking the nth of what's offered, ⌃n on macOS and Alt+n elsewhere, for
+`keyLabel`); `score` (fuzzy matching; from `superego/unstable`); `transcriptLinks(machine, thread)` (a transcript's
+links in order: `{ text, href, target, open(beside) }`); `factsOf(thread, name)`; `parseWikilink(href)` and
+`wikilinkHref(target, heading?)`; `useAppSetting(key)` (`[value, set]`, an app setting); `useNarrow()` (whether the
+window is a phone's width, below 600px); `keyLabel(keys)` (`'mod+k'` as the platform writes it); `useApp()` (the app's
+name and id); `h` (`React.createElement`, without JSX).
 
 ### Dialogs
 
@@ -464,10 +402,21 @@ names can't clash.
   `Dialog`, `Tooltip`, `PaneHeader`.
 - A `<style>` you append to `document.head` styles the whole window, every profile included.
 
-Variables: `--superego-bg`, `--superego-raised`, `--superego-border`, `--superego-muted`, `--superego-faint`,
-`--superego-accent`, `--superego-hover`, `--superego-selected`, `--superego-font`, `--superego-mono`,
-`--superego-radius`, `--superego-radius-lg`, `--superego-space-1` … `--superego-space-7`. Name classes after your
-extension (`board-lane`); get the window's look from its components, not its class names.
+The theme's variables, each following light and dark and the chosen theme:
+
+| | |
+|---|---|
+| surfaces | `--superego-bg` (the sheet: the thread, its panes), `--superego-surface` (wells: code, output), `--superego-raised` (notices, small lists), `--superego-hover`, `--superego-selected` |
+| text | `--superego-text`, `--superego-muted`, `--superego-faint`, `--superego-link`, `--superego-accent` (and `--superego-accent-text` on it) |
+| lines | `--superego-border` (frames: fields, menus), `--superego-line` (rules) |
+| statuses | `--superego-status-working`, `-done` (unseen: the accent's blue, not a green), `-blocked`, `-error`, `-idle`; `--superego-status-blocked-text` and `-error-text` for words beside one; `--superego-status-success`, a green for what went well or is running fine |
+| diffs | `--superego-diff-added`, `--superego-diff-removed` (counts), `-added-bg`, `-removed-bg` (lines) |
+| code and terminal | `--superego-syntax-<role>` and `--superego-terminal-<role>`, the theme's roles ([Themes](#themes)) |
+| machines | `--superego-machine-1` … `-8`, the palette a machine's colour is a slot of |
+| type | `--superego-font`, `--superego-mono`, `--superego-text-xs`, `-sm`, `-ui`, `-body`, `-mono` (sizes, scaled by the user's text size) |
+| shape | `--superego-radius`, `--superego-radius-lg`, `--superego-space-1` … `--superego-space-7` (4px to 52px) |
+
+Name classes after your extension (`board-lane`); get the window's look from its components, not its class names.
 
 A pane can be narrow (a whole screen on a phone): fill the parent with flex, and let it scroll.
 
@@ -493,6 +442,7 @@ superego.theme({
 - `id` (starting with your extension's name), `name` and `appearance` (`'light'` or `'dark'`) are required; a role
   left out keeps Superego's. A theme that doesn't read throws, saying why.
 - Colours: hex (`#rrggbb`, with alpha too) or CSS colour functions (`rgb()`, `oklch()`, `color(display-p3 …)`).
+- `ui`: the window's own, `bg`, `fg`, `link` and `accent-text`; the rest is made from `bg` and `fg`.
 - `syntax`: `keyword`, `string`, `number`, `comment`, `function`, `type`, `tag`, `attribute`, `definition`, `meta`,
   `inserted`, `deleted` (a diff's lines), `invalid`.
 - `terminal`: `fg`, `bg`, `cursor`, `selection`, and `black` … `white`, `bright-black` … `bright-white`.

@@ -26,17 +26,11 @@ superego.view('threads.model', { title: 'Model', icon: SparkleIcon, context: 'th
 | `default` | a place, several, or none (offered only, for the user to place) |
 | `narrow` | where it goes on a phone instead |
 
-(API ^5.73) The places `sidebar`, `rail` and `drawer` are gone, with a view's `railButton`, `useSteps`, `useCovers`,
-`action` and `withoutSidebar`: a view that fits only those is refused, said on its extension's row in Settings →
-Extensions (a profile's own UI's, on the profile's row in Settings → Profiles). Make it a pane (`pane(kind, { menu: true
-})`), or a button in the sidebar's head (`sidebar.heading`). (API ^5.75) What went refuses with a word on what to do
-instead, said on that row too: `superego.space` throws "superego.space is gone in 5.73: make it a pane"; `RailButton`,
-`useRailShortcut`, `useSpaceTitle`, `useSpace` and `useProjectSpaces` are stubs that do so, so a profile's UI importing
-them still loads; a view's gone fields are left out, said; and a UI that fails to load or set up says why there. The
-Threads list's leftovers went in 5.75 the same way: `useProjects()`' `lastThread`, `hold` and `sidebar`, a window
-action's context's `sidebar`, `lastThread` and `fold()`, and `superego/unstable`'s `useFold`, `fold`, `shownRows`,
-`NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` throw as they're read or called ("useFold is gone
-in 5.75: the sidebar folds its own projects").
+(API ^5.73) There are no `sidebar`, `rail` or `drawer` places, nor spaces: make such a view a pane
+(`pane(kind, { menu: true })`) or a button in the sidebar's head (`sidebar.heading`). A view that fits only those is
+refused, and what went in 5.73 and 5.75 (`superego.space`, `RailButton`, `useFold`, `useProjects()`' `lastThread`, a
+window action's context's `sidebar`, …) throws as it's read, saying what to do instead; both said on the extension's
+row in Settings → Extensions (a profile's own UI's, on its row in Settings → Profiles).
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
 a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
@@ -82,8 +76,8 @@ So `default` is only where a view starts:
   threads.
 - `pane(kind, { menu: true })` is a view of the pane menu, of the kind's name, placed there by default.
 
-**Slots** are places behaviour decides, so the layout doesn't move them (a question card sits on its composer). They
-get `{ machine, thread }`; the editor's also `path` and `open(path)`.
+**Slots** are places behaviour decides, so the layout doesn't move them (a question card sits on its composer):
+[Slots](ui.md#slots).
 
 ### Data-only views
 
@@ -109,6 +103,8 @@ superego.action(defineAction({ id: 'orders.ship', title: 'Ship an order', params
 superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window', fits: ['beside'], default: 'beside', value: 'orders.open' })
 ```
 
+- **Icon:** one of `list`, `table`, `folder`, `file`, `bell`, `check`, `gear`, `globe`, `sparkle`, `terminal`,
+  `wrench`, `chats`, `archive`, `columns` (`DATA_ICONS`).
 - **Source:** a live value (`value`) or a method (`method`), read again as the thread moves on and after a button ran.
   A `thread` view's value is a `scopedValue` (each thread's blocks in its scope, or a plain value keyed by thread id,
   of which the window watches one entry); its method gets `{ thread }`. A thread view's buttons name their thread in
@@ -116,9 +112,8 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 - To change it, set the value again. Inputs keep what the user typed, by id.
 - **Places:** `thread` views fit `beside` and `pane` (a pane kind of its id; with `about`, the agent is told it can
   open it); `window` views, `beside`. A profile's show only in its own threads, except a `window` view of one of the
-  user's own profiles, the window's while the profile is loaded (a thread of it in use or starting). (API ^5.73) No
-  view fits `sidebar`, `rail` or `drawer`: (API ^5.75) those are dropped as it's declared, and one that fits only those
-  is refused ("fits only sidebar, gone in 5.73: make it a pane").
+  user's own profiles, the window's while the profile is loaded (a thread of it in use or starting). The places
+  gone in 5.73 (`sidebar`, `rail`, `drawer`) are dropped as it's declared; one that fits only those is refused.
 - A view a machine declares shows that machine's threads only; a `window` view gathers every machine's, each under
   its name. A UI half declaring a view of the same id draws it instead. The window hears of them as each daemon's
   `view.list` value.
@@ -258,7 +253,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
-| `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each. (^5.75) `lastThread`, `hold` and `sidebar` are gone: reading one throws, saying what to do instead |
+| `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each |
 | `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
@@ -383,8 +378,10 @@ superego.on('thread.status', ({ thread, before }) => {
 })
 ```
 
-`superego.window` is the state as the event arrives: `focused`, `visible`, the `selection` and its `thread`, the
-`machines` and each one's `threads` in use (by machine id). The core marks a finished thread seen the same way, on
+Events: `'thread.status'` (`{ machine, thread, before }`; `before` undefined the first time), `'select'` (`{ selection,
+before }`), `'focus'` (`{ focused }`), `'visibility'` (`{ visible }`), and the two below. `superego.on` returns how to
+stop listening. `superego.window` is the state as the event arrives: `focused`, `visible`, the `selection` and its
+`thread`, the `machines`, each one's `threads` in use and (API ^5.79) its `projects`, by machine id. The core marks a finished thread seen the same way, on
 `select`, `focus` and `thread.status`. Notifications and the app icon's count are the app's (Settings →
 Notifications): an extension needn't notify.
 

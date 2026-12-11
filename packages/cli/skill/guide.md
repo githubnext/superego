@@ -38,25 +38,12 @@ A profile's halves import `'superego'` and `'superego/ui'`; a bundled extension'
 
 ## Starting one
 
-```sh
-superego extension new notes              # an agent tool that counts words, in a daemon half
-superego extension new notes --ui         # a pane of the thread it's beside (described in the profile's panes)
-superego extension new notes --badge      # a mark on threads whose last command failed (toolCalls → state → facts → thread.badge)
-superego extension new notes --tool --ui  # a tool that adds to the thread's items, and a pane of them (about.panes)
-superego extension test notes             # check its types and run its tests
-```
-
-`new` makes the extension in its own folder in this project's `default` profile (`-P name` for another, `--user` for
-yours), creating the profile if needed. It writes `version`, `api`, a passing test on [`superego/testing`](#testing), a
-README, and the profile's types (`tsconfig.json`, `node_modules` linked to `~/.superego/types`), so `test` and an
-editor check types.
-
-- Send one of the profile's threads a message and it's there. After an edit, the next turn reloads it;
-  `superego extension reload` reloads now.
-- A project's profile needs the user to allow it again after an edit (`superego profile allow`, or in the window).
-  An agent's allow is refused: ask them.
-- A thread keeps the profile it started with: a profile made after (the first `default`, made by `new`) doesn't reach
-  it. Start a new thread, or move an idle one: `superego do thread.setProfile --thread <thread> --profile <name>`.
+`superego extension new <name>` scaffolds one in the shape of the job (`--ui`, `--badge`, `--tool --ui`: [SKILL.md](SKILL.md#start-an-extension-with-extension-new),
+[cli.md](cli.md#extensions)) in its own folder of this project's `default` profile (`-P name` for another, `--user`
+for yours), making the profile if needed. It writes `version`, `api`, a passing test on [`superego/testing`](#testing),
+a README, and the profile's types (`tsconfig.json`, `node_modules` linked to `~/.superego/types`), so `superego
+extension test` and an editor check types. When an edit reaches which thread, and allowing a project's profile:
+[profiles.md](profiles.md#when-changes-apply).
 
 ## A first extension, end to end
 
@@ -142,14 +129,9 @@ superego.agent(defineExtension({
 }))
 ```
 
-Run builds with **`spawnGroup`**: a build's command starts processes of its own, and stopping only its shell leaves
-them writing to the thread's folder.
-
-- `stop()` sends the group SIGTERM, then SIGKILL after `grace` (5s), and resolves once nothing of it is left. Given
-  `superego.signal`, teardown stops it the same way. On Windows it ends the tree at once (`taskkill /T /F`).
-- `exited` waits for the whole group, and says whether it was `stopped`.
-- Mark a build running before anything is awaited, so two calls can't both start it; say it's cancelled only once it
-  has stopped.
+Run builds with **`spawnGroup`** ([Running commands](daemon.md#running-commands)): a build's command starts processes
+of its own, and stopping only its shell leaves them writing to the thread's folder. Mark a build running before
+anything is awaited, so two calls can't both start it; say it's cancelled only once it has stopped.
 
 <!-- check: daemon; declare const queue: import('superego').ScopedValue<Build[]> -->
 ```ts
@@ -258,6 +240,9 @@ it('queues builds and shows the thread its own', async () => {
 | `dataDir` | run on a folder you made (kept) |
 | `pages` | `{ capture(thread, request) }`: a Superego app that takes stills of pages (`superego.pages.capture`), answering `{ data, mimeType, width, height, url }` for what's asked; without it, there's no app (`no_page`) |
 | `reaches` | `[{ label, daemon }]`: other test daemons it reaches as machines, linked before it answers; `reached(label)` is the link id ([machines](machines.md#testing)) |
+| `onRequest` | keep extensions loaded on request as a thread has them ([bundled.md](bundled.md)); by default a scripted model has every one loaded |
+| `loginEnv` | `async () => ({ env })`: the login shell's environment, as the daemon reads it ([keys](keys.md)) |
+| `profileName`, `setupTimeout`, `mentionLimit`, `agentPartsLimit`, `callbackPort` | the profile's name; the limits, in ms, for tests of them; a sign-in's loopback port |
 
 | Member | |
 |---|---|
@@ -271,7 +256,7 @@ it('queues builds and shows the thread its own', async () => {
 | `extensions`, `features` | manifests of those set up and on, kept current; protocol features only |
 | `app`, `dataDir`, `agentsDir` | its id; its folders (skills go in `agentsDir/skills/`; each extension's `superego.dir` is under `dataDir`) |
 | `peer`, `connect()` | the connection (`Channels.of(daemon.peer)` opens a channel); another client's, as a second window |
-| `profile` | the ref its threads have |
+| `profile`, `profileDir` | the ref its threads have; the copy of the profile it runs |
 | `edit(path, content)`, `reload()` | change a file and load it (a helper alone too) |
 | `restart({ model, whileStopped })` | restart on the same folder (`whileStopped` runs in between); the handle, its watches and a window over it reach the new daemon |
 | `close()` | |
@@ -288,15 +273,18 @@ expect((await daemon.send(thread, 'Still there?')).status.msg).toBe('Still here.
 `isRunning(pid)` says whether a process is still there: the queue examples cancel a build that started a `sleep`, and
 check it's gone.
 
-### `mountUi({ extensions, profile, machines, layout, narrow, select, window })`
+### `mountUi({ extensions, profile, machines, layout, narrow, select, window, desktop })`
 
 | Option | |
 |---|---|
 | `extensions` | set up as the app's |
-| `profile: { extensions, global? }` | set up as that profile's, drawn only in its threads: the test daemon's profile when the machine is one, else the profile `extension test` runs (`ref` for another) |
+| `profile: { extensions, ref?, machine? }` | set up as that profile's, drawn only in its threads, on `machine` (the first unless given): the test daemon's profile when the machine is one, else the profile `extension test` runs (`ref` for another) |
 | `machines` | test daemons (`daemonMachine(daemon, id)`) or fakes (below) |
+| `layout` | the user's layout (`app.layout`) |
+| `select` | `{ machine?, thread }`: the thread shown to start with |
 | `narrow` | a phone: the narrow layout, no title bar |
 | `window: true` | the whole window as the app draws it (the sidebar, the thread, ⌘K, Settings), with the app's own settings |
+| `desktop` | stand-ins for the desktop's own methods by name (`app.saveFile`): what each returns or throws is the call's |
 
 `fakeMachine({ threads, hidden, values, methods, extensions, features })`: by default `local`, connected, this build's
 features, no extensions. `threads.watch` and `thread.list` answer `threads` (none archived; `hidden`, the hidden ones); `value.watch`
@@ -311,7 +299,8 @@ value; `calls` records what the window asked (watches aside).
 | `render({ tool: { name, arguments, state, result }, thread })` | a tool call's row, from your `superego.tool` |
 | `toolRow(name, { thread })`, `describeRun([...names], { thread })`, `mainKind` | a row's description; a run's folded line, and the tool it's shown as |
 | `linkHandler(href, 'link' \| 'code', { thread })`, `urlKind({ thread })` | what claims a link there (no thread: outside any); the pane kind web pages open in |
-| `placed(place, { thread })`, `press(keys)`, `dispatch`, `select`, `until` | |
+| `placed(place, { thread })`, `press(keys)`, `dispatch`, `select`, `until`, `settle()` | `press` answers the action the keys ran |
+| `calls`, `machines`, `registry` | what the window asked of each machine; the machines; the window's registry (unstable) |
 | `setMachine(id, { state: 'disconnected' })`, `installProfile` | |
 | `key(keys)`, `type(selector, text)` | with `window: true`: keys where the focus is; typing into a field |
 | `unmount()` | lets a profile UI still loading land, then tears every extension down (signals abort). Unmount before closing the daemons |
@@ -330,23 +319,8 @@ and a phone (`mountUi({ narrow: true })`).
 
 ## When it doesn't show
 
-```sh
-superego extensions                   # every extension here: its version and the API it needs, where it's from, how it stands
-superego extensions --thread 12       # and what thread 12 goes without, and why
-superego extension reload             # load the profile's changes now
-```
-
-It shows, for each extension:
-
-- where it's from: the core, bundled, a profile and its file, or a window (no daemon half);
-- its state: `set up`, `off`, or `failed`, `refused` or `timed out` with the error;
-- what it registered (methods, actions and keys, values, views and their sources, hooks) and who watches its values;
-- each profile's load (a project's not allowed says so);
-- with `--thread`, why the thread goes without each it lacks: switched off, its profile's `without`, another
-  extension's `agentFor`, or another profile's.
-
-`--json` gives it as data (`extension.inspect`). A UI half that throws says so in its place; the window's console has
-why.
+`superego extensions` says what's set up and what it registered, and `--thread <id>` why a thread goes without one:
+[debugging](debugging.md#what-loaded).
 
 ## Real ones to read
 

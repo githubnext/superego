@@ -282,7 +282,8 @@ Signing and notarizing need two things in the keychain. `pnpm bundle` says which
    has it, or make a new one in Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application
    (signing in to Xcode alone doesn't put one in the keychain). With more than one, pick one with
    `SUPEREGO_SIGN_IDENTITY="Developer ID Application: Mikkel Malmberg (DDB8SQMXS9)"`.
-2. **notarytool's credentials**, the keychain profile `TunaNotary` that Tuna uses too. A profile can't be copied
+2. **notarytool's credentials**, the keychain profile `TunaNotary` that Tuna uses too (`NOTARYTOOL_PROFILE` names
+   another). A profile can't be copied
    between Macs; store it again, in a terminal of its own (it asks for an app-specific password from
    account.apple.com, which `!` in an agent can't answer):
 

@@ -10,12 +10,16 @@ pnpm install
 pnpm dev                # the app; its daemon lives in ~/.superego
 pnpm dev --fresh        # the app as it comes: a new, empty data dir (or --home <dir> for one of your own)
 pnpm typecheck          # tsc -b (TypeScript 7, native), incremental
-pnpm test               # unit + daemon/CLI end to end, with scripted models
-pnpm check:diff         # what the branch's diff needs, once: typecheck, the tests near a change, its smoke areas
-pnpm smoke <area…>      # the app end to end, headless (nothing reaches the screen); an area alone, or all of them
+pnpm test [paths…]      # unit + daemon/CLI end to end, with scripted models; a file or folder alone
+pnpm test:related <file…>   # the tests that import these files
+pnpm check:diff         # what the branch's diff needs, once: typecheck, the tests near a change, its smoke areas (--plan: say which)
+pnpm smoke <area…>      # the app end to end, headless (nothing reaches the screen); an area alone, or all of them; --force: again
 pnpm smoke:remote [ref] # the full smoke of a commit, on workbox (SUPEREGO_SMOKE_HOST), its output here
 pnpm test:perf          # the performance tests
+pnpm profile:daemon <dir> [scenario…]        # the daemon under load, profiled (scripts/profile-daemon.ts)
 pnpm --filter superego showcase /tmp/shots   # scripted threads, screenshotted
+app/test/look.sh /tmp/shots [script…]        # the window in the states the design covers, screenshotted
+pnpm ui:playground      # the component kit's playground (packages/ui)
 pnpm clips example      # a clip of the app, recorded as MP4 and GIF into /tmp/superego-clips (app/test/clips/README.md)
 pnpm --filter superego package               # Superego.app in app/dist, signed ad hoc for this Mac
 pnpm bundle             # …signed with a Developer ID and notarized (see releasing.md)
@@ -25,8 +29,12 @@ pnpm --filter @superego/site dev   # the docs site, with live reload
 pnpm eval               # how well agents extend Superego (evals/README.md)
 ```
 
-Tests, typecheck, smoke and showcase take turns across the machine (two at a time; `SUPEREGO_CHECK_SLOTS`), and smoke
-and showcase build the app only when its sources changed.
+Tests, typecheck, smoke, showcase, look and clips take turns across the machine (two at a time;
+`SUPEREGO_CHECK_SLOTS`), each stopped after a while (smoke and showcase 8 minutes, clips 10: `SUPEREGO_SMOKE_TIMEOUT`
+and the like, in seconds). Tests, typecheck and smoke remember a pass: on the same inputs, in any worktree, they say so and don't run
+again (`--force` to). Smoke and the screenshot scripts
+build the app only when its sources changed. Run tests through `pnpm test`, not `vitest` straight: it refuses, as it
+wouldn't wait for a slot.
 
 GitHub Actions runs `pnpm typecheck`, `pnpm test` and the site's build on every push to `main` and every pull request
 to it, on Linux ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Not smoke: that's `pnpm smoke:remote`,
@@ -93,6 +101,7 @@ Besides the variables in [the command's docs](../packages/cli/skill/cli.md#envir
 | `SUPEREGO_RECORD` | append every real model answer to this JSONL file, for replaying later |
 | `SUPEREGO_REPLAY_SPEED` | replay pace in tokens per second (default 120; 0 is instant) |
 | `SUPEREGO_HEADLESS` | the app shows nothing: no window, Dock icon, notification or focus |
+| `SUPEREGO_LOGIN_ENV` | `off`: the daemon doesn't read the login shell's environment as it starts |
 | `SUPEREGO_UPDATE_FEED` | another update feed for a packaged app ([releasing.md](releasing.md#automatic-updates)) |
 
 ## A machine on main

@@ -8,8 +8,13 @@ pnpm eval --batch m1 --tasks m1-mcp-echo --budget 10 --run-cap 2   # the MCP set
 pnpm eval --batch b2 --tasks l1-weather --runs 1 --budget 5
 pnpm eval --batch dry --tasks l1-weather --models haiku --runs 1 --analysis claude-haiku-5-5 --run-cap 1 --budget 4   # does the harness work? (about $1)
 pnpm eval --batch b2 --recheck <run,run>   # check finished runs again, after fixing a task's acceptance
-pnpm eval --batch b2 --rollup-only         # redo the rolled-up "where it got lost" list and summary
+pnpm eval --batch b2 --rollup-only         # redo the rolled-up "where it got lost" list and summary (--summary-only: the summary)
 ```
+
+Options, with their defaults: `--batch` (today's date), `--budget 60` (dollars), `--tasks` (comma-separated), `--models
+opus` (`opus`, `sonnet`, `haiku`, `sol`), `--routes superego` (`superego`, `thread`), `--runs 5`, `--parallel 3`,
+`--minutes 20` and `--run-cap 6` (a run's time and dollars), `--analysis claude-sonnet-5-5`, `--root /tmp/sge`,
+`--rebuild` (install the build again).
 
 ## Tasks
 

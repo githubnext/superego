@@ -58,11 +58,13 @@ superego actions log                            # the latest runs, from anywhere
 
 | Action | Does |
 |---|---|
-| `thread.start` `cwd? title? prompt? profile? noProfile? model? parent? options?` | start a thread; without `profile`, the folder's default (`noProfile`: none); `options: { worktrees: true }` gives it a worktree |
+| `thread.start` `cwd? title? prompt? profile? noProfile? model? thinking? attachments? parent? options?` | start a thread; without `profile`, the folder's default (`noProfile`: none); `options: { worktrees: true }` gives it a worktree; also `without` (optional extensions it goes without for life), `parentAt` ([machines](machines.md#a-thread-there-for-one-here)) |
 | `thread.send` `thread text whenBusy?=steer\|followUp` | send a message |
 | `thread.stop` `thread` | stop the agent and its queued messages. Answers `{ returned }`: the user's own (each its `content` and `attachments`), to write again; others' are withdrawn, and the transcript says so |
 | `thread.compact` `thread instructions?` | summarize the conversation so far to free its context, `instructions` saying what to keep. Waits until it's done; refused while it's too short to compact |
 | `thread.rename` `thread title`, `thread.archive` `thread`, `thread.unarchive` `thread` | `thread.archive` answers `{ notes }`, what extensions did (removed its worktree, say). The Superego agent is never archived |
+| `thread.setProfile` `thread profile? noProfile?` | move an idle thread onto another profile (refused while it works) |
+| `thread.retry` `thread lean? compact?`, `thread.handoff` `thread`, `thread.fork` `thread before? at?` | run a failed turn again (`lean`: without old images and long output; `compact` first); go on in a fresh thread from a handoff its model writes; branch a thread at a transcript entry. Each of the last two answers the new `thread` |
 | `pane.open` `thread kind title? params?` | open a pane: `editor`, `thread`; `diff` (git); `browser` (`{ url }` or `{ path }`); a profile's own |
 | `pane.close` `thread pane`, `pane.focus` `thread pane?` | |
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
@@ -96,7 +98,7 @@ superego mcp -m <machine>                       # one server per machine
 
 - Each action exposed to `outside` is a tool named for its id with `_` for `.` (`thread_start`), its schema the
   action's. It runs with `exposure: 'outside'` (`superego actions log` shows it so).
-- Exposed: `thread.send`, `thread.stop`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
+- Exposed: `thread.send`, `thread.stop`, `thread.retry`, `thread.handoff`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
   `profile.list`, `profile.default`, `project.list`, `project.get`, `superego-agent.ask`, and `thread.start` once the machine allows it:
   `superego settings set outside.startThreads true` (Settings → Outside agents → Can start threads; off by default).
 - Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; the Superego agent's thread too).
@@ -172,12 +174,13 @@ superego extension new <name>              # an agent tool, in a daemon half, in
 superego extension new <name> --ui         # a pane, UI half only
 superego extension new <name> --badge      # a sidebar mark: a daemon half sets a thread's fact, a UI half draws it
 superego extension new <name> --tool --ui  # an agent tool, and a pane of what it did
-superego extension test [name]             # check the profile's types and run its tests (or one extension's)
+superego extension test [name] [--timeout s]   # check the profile's types and run its tests (or one extension's); a file over 60s stops
 superego extension reload                  # load the profile's changes now
 superego extensions [--thread <thread>]    # every extension here, and what it registered
 ```
 
-Each takes `-P <profile>` (default: `default`) and `--user`. What `new` makes passes `extension test`. See
+Each acts on the profile `-P` names, else the one whose folder you're in, else the folder's default profile (`new`
+makes this project's `default` when there's none); `--user`, yours. What `new` makes passes `extension test`. See
 [the guide](guide.md).
 
 ## Machines
@@ -259,6 +262,8 @@ superego daemon stop
 superego daemon install           # as a service; --replace another install's (--now even while agents work in it)
 superego daemon uninstall         # remove the service, stopping its daemon
 superego daemon                   # run it in the foreground
+superego connect [--start]        # bridge stdio to this computer's daemon (what ssh runs from another machine)
+superego app profile [--seconds 10] [--window <id>] [--no-trace]   # profile the running app's windows; prints the hot spots
 ```
 
 Data in `~/.superego` (`SUPEREGO_HOME`), log in `~/.superego/daemon.log`. One daemon per data folder: a second one
