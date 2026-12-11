@@ -14,10 +14,10 @@ import { realpath } from 'node:fs/promises'
 import { isAbsolute, posix, relative } from 'node:path'
 import {
   arr, bool, defineAction, defineDaemonExtension, defineExtension, defineTool, describeReport, int, lit, obj, opt, RpcError, str, union,
-  type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
+  type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, MENTION, PANE, QUESTIONS, SETTINGS, type Board, type Decision,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, LANES_PROFILE, MENTION, PANE, QUESTIONS, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
   type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
@@ -93,7 +93,7 @@ const STEP_ENTRIES = 5
 export type LeadOptions = {
   /** How often it looks: the watchdog, live activity, held notes, reports and the queue. */
   tickMs?: number
-  /** A working lane with no progress for this long is stalled: the setting (in minutes) unless given. */
+  /** A working lane with no progress for this long is stalled: its project's setting (in minutes) unless given. */
   stallMs?: number
   /** Lanes at once, before lane_start queues: the setting unless given. */
   cap?: number
@@ -161,16 +161,11 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
-    // Declared, so Settings → Extensions & MCP → Projects is there before any project's conversation has run.
+    // Declared, so Settings → Agents & Profiles → Lanes is there before any project's conversation has run.
     settings: [{
-      id: 'lead', title: 'Projects',
+      id: 'lead', title: 'Lanes',
       settings: [
         { key: SETTINGS.cap, title: 'Lanes at once', description: 'On each machine. More wait their turn.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
-        { key: SETTINGS.stalled, title: 'Stalled after', description: "Minutes a lane goes without progress before the project's conversation is told.", default: 15, type: { type: 'number', min: 1, max: 240, step: 1 } },
-        {
-          key: SETTINGS.profile, title: 'Lanes run as', description: "If the folder's default runs lanes itself, lanes run with no profile instead.",
-          default: null, type: { type: 'profile', nullLabel: "The folder's default" },
-        },
         {
           key: SETTINGS.machines, title: 'Lanes may run on',
           description: 'Other machines a project may start lanes on, by name, comma-separated; none for none. Empty: every machine this one reaches.',
@@ -180,7 +175,55 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
     }],
     setup(superego) {
       const capOf = () => cap ?? superego.settings.get<number>(SETTINGS.cap)
-      const stallOf = () => stallMs ?? superego.settings.get<number>(SETTINGS.stalled) * MINUTE
+      /** A lead's project's settings, if it's in one (and it's still here). */
+      const projectOf = (leadThread: ThreadInfo) => {
+        const id = leadThread.project.id
+        if (!id) return undefined
+        try { return superego.projects.get(id) } catch { return undefined }
+      }
+      /** How long a lead's lanes go without progress before they're stalled: its project's setting (Project settings → Stalled after). */
+      const stallOf = (leadThread: ThreadInfo) => {
+        if (stallMs !== undefined) return stallMs
+        const minutes = projectOf(leadThread)?.settings[STALLED_AFTER]
+        return (typeof minutes === 'number' ? minutes : STALLED_DEFAULT) * MINUTE
+      }
+      /** The profile a lead's lanes run as, unless it names one: its project's, this machine's (Project settings → Lanes run as). */
+      const laneProfileOf = (leadThread: ThreadInfo) => {
+        const named = projectOf(leadThread)?.machineSettings?.[superego.machine.id]?.[LANES_PROFILE]
+        return typeof named === 'string' ? named.trim() || undefined : undefined
+      }
+      superego.projectSetting({
+        key: LANES_PROFILE, title: 'Lanes run as', machine: true, profile: { nullLabel: "The folder's default" },
+        description: "The profile this project's lanes started on this machine run as. If the folder's default runs lanes itself, they run with no profile.",
+      })
+      superego.projectSetting({
+        key: STALLED_AFTER, title: 'Stalled after', schema: { type: 'integer', minimum: 1, maximum: 240 },
+        description: `Minutes a lane goes without progress before the project's conversation is told. Not set: ${STALLED_DEFAULT}.`,
+      })
+      void carryOver().catch((error: unknown) => console.error('lead: carrying "Lanes run as" and "Stalled after" over into each project failed; tried again as it next starts:', error))
+
+      /**
+       * "Lanes run as" and "Stalled after" were this machine's settings: carried over once into each of its projects' own
+       * (one a project has already stays), then retired, so none is left behind. A project made later starts unset.
+       */
+      async function carryOver() {
+        const profile = superego.settings.get<Json>(RETIRED.profile) as Json | undefined
+        const stalled = superego.settings.get<Json>(RETIRED.stalled) as Json | undefined
+        if (profile === undefined && stalled === undefined) return
+        const named = typeof profile === 'string' ? profile.trim() : ''
+        const minutes = typeof stalled === 'number' && Number.isInteger(stalled) && stalled >= 1 && stalled <= 240 && stalled !== STALLED_DEFAULT ? stalled : undefined
+        const carried: string[] = []
+        for (const project of superego.projects.list()) {
+          const here = named && project.machineSettings?.[superego.machine.id]?.[LANES_PROFILE] === undefined ? { here: { [LANES_PROFILE]: named } } : {}
+          const settings = minutes !== undefined && project.settings[STALLED_AFTER] === undefined ? { settings: { [STALLED_AFTER]: minutes } } : {}
+          if (!('here' in here) && !('settings' in settings)) continue
+          await superego.projects.update(project.id, { ...here, ...settings })
+          carried.push(project.name)
+        }
+        await superego.settings.retire(RETIRED.profile)
+        await superego.settings.retire(RETIRED.stalled)
+        if (carried.length) console.log(`lead: "Lanes run as" and "Stalled after" are each project's now: carried over into ${carried.join(', ')}`)
+      }
 
       // Each lead's state, its plan read tolerantly as it's read (one a version before kept, as the plan it is now; one
       // that won't read, none, said once on the console): no stored shape reaches the board or the tools as it was.
@@ -429,17 +472,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       /**
-       * Start a lane: as the profile given, else the one the setting names, else the folder's default unless that's a
+       * Start a lane: as the profile given, else the one its project's setting names, else the folder's default unless that's a
        * Lead (then none). A Lead never starts another of itself: one named that is, or extends, a Lead is refused.
        * Without the thread tools, always.
        */
       async function startLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
         const given = profile?.trim()
-        const named = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
+        const named = given || laneProfileOf(leadThread)
         if (named) {
           const found = await superego.profiles.find(cwd, named)
-          const where = given ? '' : ' (Settings → Extensions & MCP → Projects → Lanes run as)'
+          const where = given ? '' : ' (Project settings → Lanes run as)'
           if (!found) throw new Error(`No profile ${named}${where} for ${cwd}`)
           if (found.mine) throw new Error(`Lanes can't run as a Lead, and ${named}${where} is one`)
         }
@@ -535,17 +578,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
       }
       /**
-       * The profile a lane there runs as, as `startLane` picks it here: the one given, else the setting's, else that
+       * The profile a lane there runs as, as `startLane` picks it here: the one given, else its project's setting's, else that
        * folder's default there unless that's a Lead (then none). A Lead is refused.
        */
-      async function remoteProfile(link: MachineEntry, cwd: string, profile: string | undefined) {
+      async function remoteProfile(leadThread: ThreadInfo, link: MachineEntry, cwd: string, profile: string | undefined) {
         type Listed = { name: string; extensions?: string[] }
         const isLead = (p: Listed) => p.name === about.name || Boolean(p.extensions?.includes(about.name))
         const listed = () => remoteCall<Listed[]>(link.id, 'profile.list', { cwd })
         const given = profile?.trim()
-        const name = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
+        const name = given || laneProfileOf(leadThread)
         if (name) {
-          const where = given ? '' : ' (Settings → Extensions & MCP → Projects → Lanes run as)'
+          const where = given ? '' : ' (Project settings → Lanes run as)'
           const found = (await listed()).find((p) => p.name === name)
           if (!found) throw new Error(`No profile ${name}${where} on ${link.label} for ${cwd}`)
           if (isLead(found)) throw new Error(`Lanes can't run as a Lead, and ${name}${where} is one`)
@@ -576,7 +619,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (inside.startsWith('..') || isAbsolute(inside)) throw new Error(`${cwd} isn't in project ${leadThread.project.name}: a lane on ${link.label} works in its checkout there`)
         const main = await mirror(link, project, leadThread.project.root)
         const there = inside ? posix.join(main.path, ...inside.split(/[\\/]/)) : main.path
-        const as = await remoteProfile(link, there, profile)
+        const as = await remoteProfile(leadThread, link, there, profile)
         const prompt = `${args.prompt.trim()}\n\n${landingFooter(main.ref, superego.machine.name)}`
         const lane = await remoteCall<ThreadInfo>(link.id, 'thread.start', {
           prompt, cwd: there, ...(args.title ? { title: args.title } : {}), ...as,
@@ -764,7 +807,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const leadId = leadThread.id
         const before = await state.get(leadId)
         const remote = Object.entries(before?.remote ?? {})
-        const stall = stallOf()
+        const stall = stallOf(leadThread)
         for (const machine of new Set(remote.map(([, r]) => r.machine))) {
           if (superego.signal.aborted) return
           const lanes = remote.filter(([, r]) => r.machine === machine)
@@ -1006,7 +1049,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         // What each working lane is doing, and the watchdog over them.
         const activity: Board['activity'] = {}
         const stalled: Board['stalled'] = {}
-        const stall = stallOf()
+        const stall = stallOf(leadThread)
         const before = await state.get(leadThread.id)
         const told = before?.warned ?? {}
         const warned: Record<string, number> = {}

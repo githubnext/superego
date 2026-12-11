@@ -6,9 +6,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import type { DaemonExtension, Json, ThreadInfo, Worktree } from 'superego'
+import type { DaemonExtension, Json, Project, ThreadInfo, Worktree } from 'superego'
 import { callTool, say, type Turn } from 'superego/testing'
-import { BOARD, LANES, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
+import { BOARD, LANES, LANES_PROFILE, PANE, type Board, type Lane } from '../shared.ts'
 import { git, leadTest, ticks } from './harness.ts'
 
 const t = leadTest()
@@ -118,7 +118,7 @@ it("says on the Now line what the lead itself is at: a check on main, say; not i
   await t.window!.until(() => Boolean(nowMark()?.classList.contains('superego-status--done')), 'Now mark stops spinning when idle')
 }, 20_000)
 
-it('starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or the setting', async () => {
+it("starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or its project's setting", async () => {
   await up({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do A', title: 'A' }), say('Started.'), say('A done.'),
     callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('Started.'), say('B done.'),
@@ -129,7 +129,9 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   mkdirSync(join(t.daemon!.dataDir, 'profiles', 'plain'), { recursive: true })
   writeFileSync(join(t.daemon!.dataDir, 'profiles', 'plain', 'profile.ts'), "export default { description: 'Plain' }\n")
   await t.daemon!.dispatch('settings.set', { key: 'profile.default', value: 'lead' })
-  const lead = await t.daemon!.thread('Start A', { title: 'Lead' })
+  const cwd = t.dir('lead-project-')
+  const project = await t.daemon!.dispatch<Project>('project.create', { path: cwd, name: 'Site' })
+  const lead = await t.daemon!.thread('Start A', { cwd, title: 'Lead' })
   expect(lead.profile?.name).toBe('lead')
   expect(await t.daemon!.transcript(lead.id)).toContain('1 of 4 lanes at work.')
   await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'A started')
@@ -137,7 +139,7 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   expect(a!.profile).toBeUndefined()
   expect(a!.without).toContain('thread-tools')
 
-  await t.daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'plain' })
+  await t.daemon!.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'plain' } })
   await t.daemon!.send(lead.id, 'Start B')
   await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 2, 'B started')
   const b = (await lanesOf(lead.id)).find((t) => t.title === 'B')!
@@ -148,10 +150,10 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   await t.daemon!.send(lead.id, 'Start C as a Lead')
   await t.daemon!.until(async () => (await said(lead.id, 'Refused.')) > 0, 'C refused')
   expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead is one")
-  await t.daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'lead' })
+  await t.daemon!.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'lead' } })
   await t.daemon!.send(lead.id, 'Start D')
   await t.daemon!.until(async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
-  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Settings → Extensions & MCP → Projects → Lanes run as) is one")
+  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Project settings → Lanes run as) is one")
   expect((await lanesOf(lead.id)).map((t) => t.title).sort()).toEqual(['A', 'B'])
 }, 20_000)
 

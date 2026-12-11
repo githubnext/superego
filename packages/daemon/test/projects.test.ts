@@ -269,6 +269,37 @@ it('lets an extension declare a project setting again and withdraw it: an old wi
   await close()
 })
 
+it("offers a profile project setting as a profile's name, and retires a setting of an extension's own once it's moved there", async () => {
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ 'lanes.profile': 'plain', 'lanes.cap': 3 }))
+  let api: DaemonApi | undefined
+  const lanes = defineDaemonExtension({
+    name: 'lanes', version: '1.0.0', api: '^5.81',
+    settings: [{ id: 'lanes', title: 'Lanes', settings: [{ key: 'lanes.cap', title: 'At once', type: { type: 'number' }, default: 4 }] }],
+    setup(superego) {
+      api = superego
+      superego.projectSetting({ key: 'lanesProfile', title: 'Lanes run as', profile: { nullLabel: "The folder's default" } })
+    },
+  })
+  const { peer, close } = await open([lanes])
+  const settings = await peer.call<{ value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
+  expect(settings.value.find((s) => s.key === 'lanesProfile')).toEqual({
+    key: 'lanesProfile', title: 'Lanes run as', extension: 'lanes', profile: { nullLabel: "The folder's default" }, schema: { type: 'string', minLength: 1 },
+  })
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  await expect(run(peer, 'project.update', { id: made.id, settings: { lanesProfile: 3 } })).rejects.toMatchObject({ kind: 'invalid_params' })
+  // Any name: profiles differ from machine to machine.
+  expect((await run<Project>(peer, 'project.update', { id: made.id, settings: { lanesProfile: 'plain' } })).settings).toEqual({ lanesProfile: 'plain' })
+
+  // Its own only, and only one no section declares.
+  await expect(api!.settings.retire('other.profile')).rejects.toThrow(/must name its settings/)
+  await expect(api!.settings.retire('lanes.cap')).rejects.toThrow(/is declared/)
+  expect(await api!.settings.retire('lanes.profile')).toBe('plain')
+  expect(await api!.settings.retire('lanes.profile')).toBeUndefined()
+  expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ 'lanes.cap': 3 })
+  await close()
+})
+
 it("keeps each machine's own settings apart from the shared ones, and says what a folder would be", async () => {
   git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
   let api: DaemonApi | undefined

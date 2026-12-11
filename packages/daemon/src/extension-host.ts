@@ -1024,6 +1024,19 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           undo(settings.register(section), 'settings')
         },
         get: (key) => settings.get(key),
+        async retire(key) {
+          life.live(`retiring the setting ${key}`)
+          ownKey(key)
+          if (settings.spec(key)) throw new Error(`Setting ${key} is declared: only one no section declares is retired`)
+          let was: Json | undefined
+          await settings.migrate((values) => {
+            if (!(key in values)) return undefined
+            const { [key]: value, ...rest } = values
+            was = value
+            return rest
+          })
+          return was
+        },
         // A section drawn from a live value has it as its data here, as it is now.
         snapshot: async () => {
           const snapshot = await settings.snapshot()

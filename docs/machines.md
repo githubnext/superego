@@ -119,7 +119,7 @@ under lanes at work, and no name can clash with a remote of that checkout (`orig
   muted, saying since when.
 - A project can name the machine its lanes run on (Project settings → Lanes run on): the lead starts them there
   unless it names another, or `machine: 'here'`. Once lanes may no longer run on that machine, lanes start here.
-- The lane cap is each machine's. Settings → Extensions & MCP → Projects → Lanes may run on limits which machines take
+- The lane cap is each machine's. Settings → Agents & Profiles → Lanes may run on limits which machines take
   lanes (every machine this one reaches, unless set).
 - Machines reached through a command (`via`) don't take lanes yet: git needs ssh to reach their checkout. An ssh
   target with a port (`ssh://box:2222`) or an IPv6 address works too.

@@ -388,7 +388,7 @@ it("starts a project's lanes on the machine it names for them (Project settings)
   await declared.stop()
 }, 30_000)
 
-it('lets lanes run on the machines Settings → Extensions & MCP → Projects → Lanes may run on names: every one when empty, none for none', () => {
+it('lets lanes run on the machines Settings → Agents & Profiles → Lanes may run on names: every one when empty, none for none', () => {
   const box = { id: 'm1', label: 'Box', state: 'connected', machine: { id: 'd1', hostname: 'box.local' }, features: ['parent-at', 'thread-activity'] } as MachineEntry
   expect(mayRunOn('', box)).toBe(true)
   expect(mayRunOn(null, box)).toBe(true)
@@ -396,7 +396,7 @@ it('lets lanes run on the machines Settings → Extensions & MCP → Projects �
   expect(mayRunOn('workbox, box', box)).toBe(true)
   expect(mayRunOn('box.local', box)).toBe(true)
   expect(mayRunOn('workbox', box)).toBe(false)
-  expect(() => laneMachine([box], 'box', 'workbox')).toThrow('Lanes may not run on Box (Settings → Extensions & MCP → Projects → Lanes may run on)')
+  expect(() => laneMachine([box], 'box', 'workbox')).toThrow('Lanes may not run on Box (Settings → Agents & Profiles → Lanes may run on)')
   expect(() => laneMachine([{ ...box, state: 'disconnected' } as MachineEntry], 'box', '')).toThrow("Box is disconnected: lanes can't start there now")
   expect(() => laneMachine([{ ...box, features: [] }], 'box', '')).toThrow('Box runs a Superego too old for lanes (it lacks parent-at, thread-activity): update it there')
   expect(() => laneMachine([box], 'nowhere', '')).toThrow('No machine nowhere here: Box')

@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.78', title: 'Lead',
+  name: 'lead', api: '^5.81', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -30,15 +30,22 @@ export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: strin
 
 /**
  * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
- * id), each machine's own: one of those it reaches and lanes may run on (Settings → Extensions & MCP → Projects). Unset: the lead's own.
+ * id), each machine's own: one of those it reaches and lanes may run on (Settings → Agents & Profiles → Lanes). Unset: the lead's own.
  */
 export const LANES_MACHINE = 'leadLanesMachine'
+/** The project setting naming the profile its lanes run as, each machine's own (profiles are). Unset: the folder's default. */
+export const LANES_PROFILE = 'leadLanesProfile'
+/** The project setting of minutes a lane goes without progress before it counts as stalled. Unset: `STALLED_DEFAULT`. */
+export const STALLED_AFTER = 'leadStalledAfter'
+export const STALLED_DEFAULT = 15
 
 /**
- * Settings, a section "Lead" (`superego.settings`): lanes at once (on each machine), minutes until a lane counts as
- * stalled, the profile lanes run as, and the other machines lanes may run on.
+ * Settings, a section "Lanes" on Agents & Profiles (`superego.settings`): lanes at once (on each machine), and the other
+ * machines lanes may run on.
  */
-export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile', machines: 'lead.laneMachines' } as const
+export const SETTINGS = { cap: 'lead.cap', machines: 'lead.laneMachines' } as const
+/** The settings that were this machine's and are each project's now: carried over once, then retired. */
+export const RETIRED = { stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
 
 /**
  * A lane's report as the board keeps it until dismissed: how it ended, what it said, and for a lane with a worktree,

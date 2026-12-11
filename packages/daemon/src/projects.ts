@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
-  CONVERSATION_PROFILE_SETTING, normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
+  CONVERSATION_PROFILE_SETTING, normalizeRemote, PROFILE_SETTING_SCHEMA, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo, type ProjectSettingSpec,
 } from '@superego/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -894,14 +894,20 @@ export class Projects {
   onSettingsChange(listener: () => void) { this.#settingsChanged.add(listener); return () => { this.#settingsChanged.delete(listener) } }
 
   /** Declare a project setting, `extension`'s: refused when the key is the core's or another's. Undone by what it returns. */
-  declareSetting(extension: string, { key, title, description, schema, machine }: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void {
+  declareSetting(extension: string, setting: ProjectSettingSpec): () => void {
+    const { key, title, description, machine } = setting
+    const profile = 'profile' in setting ? setting.profile : undefined
+    const schema: JsonSchema = profile ? PROFILE_SETTING_SCHEMA : (setting as { schema: JsonSchema }).schema
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new Error(`Project setting ${key} must be a word in camelCase`)
     // Declared again by its own extension: replaced (its choices as they change).
     const taken = this.#settings.get(key)
     if (CORE_SETTINGS.has(key) || (taken?.extension === 'core' && extension !== 'core')) throw new Error(`Project setting ${key} is the core's own`)
     if (taken && taken.extension !== extension) throw new Error(`Project setting ${key} is ${taken.extension}'s already`)
     const parse = valueChecker(`Project setting ${key}`, schema)
-    const entry: Declared = { key, title, ...(description ? { description } : {}), schema: schema as Json, extension, ...(machine ? { machine: true as const } : {}), parse }
+    const entry: Declared = {
+      key, title, ...(description ? { description } : {}), schema: schema as Json, extension, ...(machine ? { machine: true as const } : {}),
+      ...(profile ? { profile: profile.nullLabel ? { nullLabel: profile.nullLabel } : {} } : {}), parse,
+    }
     this.#settings.set(key, entry)
     for (const listener of this.#settingsChanged) listener()
     return () => {

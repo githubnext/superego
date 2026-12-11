@@ -148,9 +148,10 @@ what waits on you in it (open decisions, stalled or failed lanes) as the thread'
 calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
 `leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.
 
-Its settings are in Settings → Extensions & MCP → Projects: **Lanes at once** (4; more queue), **Stalled after** (15
-minutes without progress before the conversation is told), **Lanes run as** (one of your profiles; unpicked, the
-folder's default, unless that's a Lead). Extended, it keeps the board and its tools; your profile adds to them (a
+Each machine's are in Settings → Agents & Profiles → Lanes: **Lanes at once** (4; more queue) and **Lanes may run on**
+(the other machines a project may start lanes on). Each project's are in its Project settings… (right-click it in the
+sidebar): **Lanes run as** (one of your profiles on that machine; unpicked, the folder's default, unless that's a
+Lead), **Stalled after** (15 minutes without progress before the conversation is told) and **Lanes run on**. Extended, it keeps the board and its tools; your profile adds to them (a
 prompt line on how you land work, your MCP servers, your extensions), and `without: []` gives its threads the thread
 tools back. It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
 it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.

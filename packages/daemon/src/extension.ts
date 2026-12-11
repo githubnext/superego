@@ -12,7 +12,7 @@
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
 import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superego/protocol'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -582,6 +582,11 @@ export type DaemonApi = {
     register(section: SectionSpec): void
     get<T extends Json>(key: string): T
     /**
+     * (API ^5.81) Take a setting of its own that no section declares any longer out of the settings: its value as it was
+     * kept (undefined: none, or the default). For a setting moved elsewhere (a project setting, say), carried over once.
+     */
+    retire(key: string): Promise<Json | undefined>
+    /**
      * Every section with its settings and values, as clients see them; a section drawn from a live value (`value`) with
      * that value, as it is now, as its `data`.
      */
@@ -638,9 +643,11 @@ export type DaemonApi = {
    * others as a project's settings are, so a machine knows every machine's: read from a project's
    * `machineSettings[<machine id>]`, set this machine's with `projects.update(id, { here })`. (API ^5.66) Declared
    * again, it replaces the one before (its choices as they change: an `anyOf` of constants, each shown by its `title`);
-   * what it returns withdraws it.
+   * what it returns withdraws it. (API ^5.81) `profile` rather than `schema`: a profile, by name, picked from those
+   * there are for the project's folder on the machine (unset shown as `nullLabel`); not checked against them, as
+   * another machine's may differ.
    */
-  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void
+  projectSetting(setting: ProjectSettingSpec): () => void
   /**
    * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`), repositories
    * with a committed `.superego/project.json`, and (API ^5.46) another machine's joined by an exact remote

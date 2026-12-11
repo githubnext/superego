@@ -31,7 +31,7 @@ export type MachinePage = 'models' | 'agents' | 'extensions' | 'remote'
 /** A machine's pages, in their order, with the ids of the sections each has; Extensions & MCP has any other. */
 export const MACHINE_PAGES: { page: MachinePage; title: string; sections: string[] }[] = [
   { page: 'models', title: 'Models & Providers', sections: ['model', 'model.favourites', 'canvas', 'providers'] },
-  { page: 'agents', title: 'Agents & Profiles', sections: ['profiles', 'claude-agent', 'antigravity-agent', 'outside'] },
+  { page: 'agents', title: 'Agents & Profiles', sections: ['profiles', 'lead', 'claude-agent', 'antigravity-agent', 'outside'] },
   { page: 'extensions', title: 'Extensions & MCP', sections: ['extensions', 'mcp-servers', 'github', 'schedules'] },
   { page: 'remote', title: 'Remote & Access', sections: ['web', 'clients', 'machine', 'storage'] },
 ]

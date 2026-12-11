@@ -3,6 +3,7 @@
 // projects with a path on its machine (`~/.superego/projects.json`); a thread belongs to the project whose path is its
 // root (the main checkout, or the folder). Threads outside any project work as they always have.
 import type { Json } from './settings.ts'
+import type { JsonSchema } from '@earendil-works/pi-schema'
 
 /**
  * A project as a daemon tells it (`project.list`, the `PROJECTS` value). `id`: random and stable, the same on every
@@ -93,8 +94,19 @@ export type ProjectFile = { id: string; name?: string; icon?: string; settings?:
 /**
  * A project setting an extension declared (`superego.projectSetting`): its key, what it's called, and the JSON schema of
  * its value. `machine`: each machine has its own (`Project.machineSettings`, set with `project.update`'s `here`).
+ * (API ^5.81) `profile`: a profile, by name (its schema a string), picked from those there are for the project's folder
+ * on the machine, unset shown as `nullLabel` ("Not set" unless said).
  */
-export type ProjectSettingInfo = { key: string; title: string; description?: string; schema: Json; extension: string; machine?: true }
+export type ProjectSettingInfo = { key: string; title: string; description?: string; schema: Json; extension: string; machine?: true; profile?: { nullLabel?: string } }
+
+/**
+ * A project setting as an extension declares it (`superego.projectSetting`): the JSON schema its value takes, or a
+ * profile (`profile`), picked from the project's.
+ */
+export type ProjectSettingSpec = { key: string; title: string; description?: string; machine?: boolean } & ({ schema: JsonSchema; profile?: never } | { profile: { nullLabel?: string }; schema?: never })
+
+/** A profile setting's schema (`ProjectSettingInfo.profile`): a profile's name. */
+export const PROFILE_SETTING_SCHEMA = { type: 'string', minLength: 1 } as const
 
 /**
  * What a folder on a machine would be as a project (`project.folder`): its root (its repository's main checkout, else

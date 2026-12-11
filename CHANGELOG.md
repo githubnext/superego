@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead's settings moved to where you'd look: Lanes at once and Lanes may run on under Settings → Agents & Profiles → Lanes; Lanes run as and Stalled after in each project's Project settings…, your old values carried over into your projects.
 - On pi 1.9.1: when a thread's tools or instructions change mid-conversation (an extension loaded, a section updated), the model is sent only what changed instead of the whole prompt again. The threads' database is upgraded once as the daemon starts; an earlier Superego can't open it after.
 - Browser panes ask before a page opens an app (Okta Verify, Zoom, mail): Open, Always for this site (listed in Settings → App & CLI → Site permissions), or Cancel. Pages of another machine's threads say to open it there.
 - Fix the phone's composer sitting ~60px too high on an iPhone's home screen when the keyboard is down.

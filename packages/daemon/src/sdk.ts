@@ -26,6 +26,6 @@ export { WAKES_PER_HOUR, arr, blockErrors, bool, int, lit, mentionHref, mentionR
 export { adoptGroup, processTable, spawnGroup } from './process-group.ts'
 export type { AdoptedExit, AdoptedGroup, GroupExit, ProcessEntry, ProcessTable, SpawnedGroup, SpawnGroupOptions } from './process-group.ts'
 export type {
-  Teardown, TeardownReason, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
+  Teardown, TeardownReason, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, ProjectSettingSpec, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
   Block, BlocksUse, Button, ListItem, Value,
 } from '@superego/protocol'

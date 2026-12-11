@@ -2,7 +2,7 @@
 // extensions declared (`superego.projectSetting`, a machine's PROJECT_SETTINGS value), a minimal form drawn from each
 // one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants, each
 // shown by its `title` where it has one), a
-// field for a string or a number, else its JSON as text. Each is saved on its own (`project.update`), kept in step on
+// field for a string or a number, else its JSON as text; a profile one, a list of the project's profiles there. Each is saved on its own (`project.update`), kept in step on
 // every machine that has the project; Reset unsets it, back to its project file's if it has one.
 import { useEffect, useState } from 'react'
 import { PROJECT_SETTINGS, shipsWithApp, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superego/protocol'
@@ -34,8 +34,43 @@ export function controlOf(schema: unknown): Control {
   }
 }
 
+/** A profile as the project's lists offer it: its name, and whose it is where it isn't the project's. */
+function profileOption(p: ProfileInfo, app: string) {
+  return { value: p.name, label: `${p.name}${p.scope === 'user' ? ' (yours)' : shipsWithApp(p) ? ` (${app}'s)` : ''}` }
+}
+
+/** The profiles there are for `project`'s folder on `machine`, asked as it's drawn (and again by `ask`). */
+function useProjectProfiles(machine: MachineEntry, project: Project, onError: (e: Error) => void) {
+  const dispatch = useDispatch()
+  const [profiles, setProfiles] = useState<ProfileInfo[]>()
+  const cwd = project.paths[0]
+  useEffect(() => {
+    if (!cwd) return
+    dispatch('profile.list', { cwd }, { machine: machine.id, source: 'project settings' }).then((listed) => setProfiles(listed as ProfileInfo[])).catch((e: Error) => {
+      console.error(`Asking ${machine.label} for ${project.name}'s profiles`, e)
+      onError(e)
+    })
+  }, [machine.id, project.id, cwd])
+  return profiles
+}
+
+/** A profile setting's list: the project's profiles there, and the one it names if that isn't among them. */
+function ProfileSettingSelect({ machine, project, setting, value, set, onError }: {
+  machine: MachineEntry; project: Project; setting: ProjectSettingInfo; value: Json | undefined; set(value: string | null): void; onError(e: Error): void
+}) {
+  const app = useApp().name
+  const profiles = useProjectProfiles(machine, project, onError)
+  if (!profiles) return <span className="settings__note">Loading…</span>
+  const named = typeof value === 'string' ? value : null
+  const options = profiles.map((p) => profileOption(p, app))
+  if (named && !options.some((o) => o.value === named)) options.push({ value: named, label: `${named} (not on ${machine.label})` })
+  return <Select aria-label={setting.title} options={options} value={named} nullLabel={setting.profile?.nullLabel ?? 'Not set'} onChange={set} />
+}
+
 /** One setting's row: its control, Reset while it's set, and what went wrong saving it. */
-function ProjectSettingRow({ setting, value, apply }: { setting: ProjectSettingInfo; value: Json | undefined; apply(value: Json | null): Promise<unknown> }) {
+function ProjectSettingRow({ machine, project, setting, value, apply }: {
+  machine: MachineEntry; project: Project; setting: ProjectSettingInfo; value: Json | undefined; apply(value: Json | null): Promise<unknown>
+}) {
   const [error, setError] = useState<string>()
   const set = (next: Json | null) => {
     setError(undefined)
@@ -48,7 +83,8 @@ function ProjectSettingRow({ setting, value, apply }: { setting: ProjectSettingI
   // Fields are keyed by the value they show, so a change from elsewhere (another machine) shows in them.
   const shown = JSON.stringify(value ?? null)
   let field
-  switch (control.kind) {
+  if (setting.profile) field = <ProfileSettingSelect machine={machine} project={project} setting={setting} value={value} set={set} onError={(e) => setError(e.message)} />
+  else switch (control.kind) {
     case 'boolean': field = <Switch label={setting.title} checked={value === true} onChange={set} />; break
     case 'choice': field = <Select aria-label={setting.title} options={control.options} value={typeof value === 'string' ? value : null}
       nullLabel="Not set" onChange={set} />; break
@@ -126,7 +162,7 @@ function DefaultProfileRow({ machine, project }: { machine: MachineEntry; projec
         {said
           ? <Select aria-label="Default profile" nullLabel={unpicked} value={said.now.picked === undefined ? null : said.now.picked ?? NO_PROFILE} onChange={pick}
             options={[
-              ...said.profiles.map((p) => ({ value: p.name, label: `${p.name}${p.scope === 'user' ? ' (yours)' : shipsWithApp(p) ? ` (${app}'s)` : ''}` })),
+              ...said.profiles.map((p) => profileOption(p, app)),
               { value: NO_PROFILE, label: 'None' },
             ]} />
           : !error && <span className="settings__note">Loading…</span>}
@@ -150,7 +186,7 @@ export function ProjectSettingsForm({ machine, project }: { machine: MachineEntr
         // One each machine has its own of: this machine's.
         const own = setting.machine ? project.machineSettings?.[machine.machine?.id ?? '']?.[setting.key] : project.settings[setting.key]
         return (
-          <ProjectSettingRow key={setting.key} setting={setting} value={own}
+          <ProjectSettingRow key={setting.key} machine={machine} project={project} setting={setting} value={own}
             apply={(value) => dispatch('project.update', { id: project.id, [setting.machine ? 'here' : 'settings']: { [setting.key]: value } }, { machine: machine.id, source: 'project settings' })} />
         )
       })}
