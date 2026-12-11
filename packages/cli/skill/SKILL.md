@@ -94,6 +94,7 @@ A profile with a tool needs `profiles` and `tools`; one with a pane, `profiles`,
 - Declarations for an editor and `extension test` are in `~/.superego/types/node_modules` (`superego`, `superego/ui`,
   `superego/testing`, React, Node, vitest), put there as the app starts; `profile new`, `extension new` and
   `profile types` link a profile's `node_modules` to them. To learn the API, read `node_modules/superego/index.d.ts`,
-  `ui.d.ts` and `testing.d.ts`.
+  `ui.d.ts` and `testing.d.ts`. Outside the app (CI), `npm install --save-dev superego@<Superego's version>` has the
+  same, with a runtime ([profiles.md](profiles.md#from-npm)).
 - Names are namespaced: an extension `vault` names its actions and live values `vault.<something>`.
 - Another machine's profile UI runs in this window only once allowed here: `superego profile allow-ui <name> -m <machine>`.

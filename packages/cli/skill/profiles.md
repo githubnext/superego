@@ -196,6 +196,24 @@ The daemon doesn't load packages from `node_modules`. The `tsconfig.json` counts
 test` type-checks with the same tsconfig, or, in a profile with none, with the same options for that run (nothing
 written in it).
 
+### From npm
+
+Where there's no Superego (CI, a repo's own checks, a machine without the app), the same declarations and a runtime
+for them are on npm as `superego`, one version per Superego release. Install the version of the Superego that runs the
+profile (Settings → App & CLI → About; `superego machines` lists each machine's), in the profile's folder or any
+folder above it:
+
+```sh
+npm install --save-dev superego@0.17.0 react @types/react typescript vitest
+npx tsc -p <profile>/tsconfig.json    # type-check, with the tsconfig `profile types` writes
+npx vitest run <profile>              # the tests, on superego/testing's real daemon and test window
+```
+
+A `node_modules` folder of its own is left alone by `profile types` (it links one only where there's none). The
+daemon still gives the profile its own `'superego'`, whatever is installed, and `superego extension test` its own
+too: npm's is for checking and testing outside the app. A thread from a test there names no profile unless given
+one: `testThread({ profile })`, with the same `ref` in `mountUi({ profile: { ref, extensions } })`.
+
 ## What 'superego' exports
 
 ```ts

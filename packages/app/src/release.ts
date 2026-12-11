@@ -154,7 +154,13 @@ export function publicKeyInSource(source: string): string {
 export const LINUX_WORKFLOW = 'release-linux.yml'
 export const linuxArtifact = (arch: string) => `superego-linux-${arch}`
 
-/** A run of release-linux.yml, as `gh run list --json` has it. */
+/**
+ * The workflow that publishes a release's `superego` package to npm (packages/sdk/npm.ts), by trusted publishing: npm
+ * trusts this file of the repository's, by name.
+ */
+export const NPM_WORKFLOW = 'release-npm.yml'
+
+/** A run of a release's workflow (release-linux.yml, release-npm.yml), as `gh run list --json` has it. */
 export interface WorkflowRun {
   databaseId: number
   event: string
@@ -167,11 +173,11 @@ export interface WorkflowRun {
 export const RUN_FIELDS = 'databaseId,event,headSha,status,conclusion,createdAt,url'
 
 /**
- * The run of release-linux.yml a release started: the newest of `runs` from `event`, on `headSha` if given (a
+ * The run of a release's workflow the release started: the newest of `runs` from `event`, on `headSha` if given (a
  * published release's runs are on its tag's commit), and none of `exclude` (the runs there were before a dispatch:
  * workflow_dispatch's are on main, whatever they build).
  */
-export function findLinuxRun(runs: WorkflowRun[], { event, headSha, exclude = [] }: { event: 'release' | 'workflow_dispatch'; headSha?: string; exclude?: number[] }): WorkflowRun | undefined {
+export function findRun(runs: WorkflowRun[], { event, headSha, exclude = [] }: { event: 'release' | 'workflow_dispatch'; headSha?: string; exclude?: number[] }): WorkflowRun | undefined {
   return runs
     .filter((run) => run.event === event && (headSha === undefined || run.headSha === headSha) && !exclude.includes(run.databaseId))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
@@ -294,7 +300,7 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
     let run: WorkflowRun | undefined
     for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
       if (attempt) await sleep(interval)
-      run = findLinuxRun(list(), { event, ...(start === 'dispatch' ? { exclude } : { headSha: start.published }) })
+      run = findRun(list(), { event, ...(start === 'dispatch' ? { exclude } : { headSha: start.published }) })
     }
     if (!run) throw new Error(`No Release Linux run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${LINUX_WORKFLOW}).`)
     id = String(run.databaseId)
@@ -329,6 +335,38 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
   const missing = missingLinuxAssets({ app, version, arches, assets })
   if (missing.length) throw new Error(`${tag} lacks ${missing.join(', ')} after uploading its Linux packages: ${url}`)
   log(`${tag} has its Linux packages (${arches.join(', ')}).`)
+}
+
+/**
+ * The npm package of the release `tag` of `repo` (release-npm.yml, which its publishing started): its run found by the
+ * tag's commit (`published`) and watched to the end. Throws, saying what failed and how to publish it again, when it
+ * doesn't show up or fails.
+ */
+export async function watchNpmRun({ gh, repo, tag, published, sleep, log, findAttempts = 24, interval = 5000 }: {
+  gh: Gh
+  repo: string
+  tag: string
+  published: string
+  sleep(ms: number): Promise<void>
+  log(line: string): void
+  findAttempts?: number
+  interval?: number
+}): Promise<void> {
+  const again = `gh workflow run ${NPM_WORKFLOW} --repo ${repo} -f version=${tag.replace(/^v/, '')}`
+  let run: WorkflowRun | undefined
+  for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
+    if (attempt) await sleep(interval)
+    run = findRun(readGhJson<WorkflowRun[]>(gh, ['run', 'list', '--repo', repo, '--workflow', NPM_WORKFLOW, '--event', 'release', '--limit', '50', '--json', RUN_FIELDS]), { event: 'release', headSha: published })
+  }
+  if (!run) throw new Error(`No Release npm run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${NPM_WORKFLOW}). Publish it: ${again}`)
+  const url = run.url ?? `https://github.com/${repo}/actions/runs/${run.databaseId}`
+  log(`Release npm for ${tag}: ${url}`)
+  try {
+    gh.stream(['run', 'watch', String(run.databaseId), '--repo', repo, '--exit-status'])
+  } catch {
+    throw new Error(`Release npm failed for ${tag}: ${url} (gh run view ${run.databaseId} --repo ${repo} --log-failed). Once it's fixed: ${again}`)
+  }
+  log(`${tag} is on npm.`)
 }
 
 /**

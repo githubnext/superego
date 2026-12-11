@@ -4,7 +4,8 @@ A release is a signed, notarized `Superego.app` for Apple Silicon, zipped and at
 `githubnext/superego`, with `update.json` beside it: the feed the released app updates itself from (see
 [Automatic updates](#automatic-updates)). The first install is by hand: download the zip and open the app. Beside them
 go the [Linux packages](#linux-packages), an AppImage and a tar.gz for x64 and for arm64, and the AppImage's feed for
-each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself too.
+each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself too. And the SDK goes to npm as
+[`superego`](#npm), at the release's version, for profiles and extensions written outside the app.
 
 **Versions:** each release raises the minor version by one (0.2.0, 0.3.0, 0.4.0…; no patch releases, and no holding back).
 Early days: a release is whatever is on `main` and green, not a milestone.
@@ -260,6 +261,60 @@ the new build (`superego daemon status`, with the same `HOME` and `SUPEREGO_HOME
 starting the app again restarts the daemon onto the new build. Afterwards: `superego daemon stop`, and stop the
 server.
 
+## npm
+
+Each release publishes one package to npm, **`superego`**, at exactly the release's version (0.17.0's is
+`superego@0.17.0`): what an author outside this repo installs (`npm install --save-dev superego`) for `'superego'`,
+`'superego/ui'`, `'superego/unstable'` and `'superego/testing'`, types and runtime. Inside the app nothing changes: the
+daemon and the window give a profile's `import … from 'superego'` their own, whatever is installed.
+
+- **What's in it** ([packages/sdk/npm.ts](../packages/sdk/npm.ts)): the author types (one `.d.ts` per entry, as
+  `out/types` has them: [types.ts](../packages/sdk/types.ts)), and each entry's runtime bundled by Vite into `dist/`
+  with all of the workspace's own packages and the outside ones it patches (pi-durable, Base UI, ghostty-web: npm
+  would install them unpatched). Every other outside package it imports is a dependency at the exact version built
+  against; React is a peer. The workspace's packages (`@superegotools/*`) aren't published: nothing outside imports
+  them, and their APIs change with every commit. The scope is the org's on npm, held for them.
+- **Where:** [Release npm](../.github/workflows/release-npm.yml), started by publishing the release, as Release Linux
+  is: the tag's commit, `pnpm install`, then `node packages/sdk/npm.ts publish <version>`, which builds the package,
+  packs it, installs the tarball into an empty project outside the repo with npm (React, TypeScript, vitest beside it),
+  type-checks a profile with an extension of both halves there and runs their tests (a real daemon, a test window),
+  then `npm publish --provenance`. No npm token: npm trusts the workflow ([trusted
+  publishing](https://docs.npmjs.com/trusted-publishers), GitHub's OIDC token, `id-token: write`). A failed step fails
+  the run, and `pnpm release` with it. A version on npm already is left alone (said so), so a run again is harmless.
+- **By hand:** Actions → Release npm → Run workflow, or `gh workflow run release-npm.yml -f version=0.17.0`, to publish
+  a release's package again; `-f dry_run=true` builds and tests it and runs `npm publish --dry-run`, publishing
+  nothing. Here: `node packages/sdk/npm.ts build 0.17.0` makes it in `packages/sdk/.npm/superego`, `test 0.17.0`
+  also installs and tests it as above (it needs the registry), `publish 0.17.0 --dry-run` all but publishes it.
+  `packages/sdk/test/npm.test.ts` checks what it makes on every `pnpm test` (its manifest and what its files import).
+
+### Once: npm's side
+
+npm lets a workflow publish a package by trusted publishing only once the package exists, so the first one is
+published by hand, from your machine, with the release that first has Release npm (0.17.0). Its Release npm run fails
+(npm doesn't trust it yet), and `pnpm release` says so at the end; then:
+
+1. **The org.** On npmjs.com, signed in with 2FA: your avatar → Add Organization → `superegotools`, the free plan
+   (public packages). Nothing is published in it yet; it holds the scope the workspace's packages are named in.
+2. **The first publish**, from the release's tag (an account with 2FA; `npm login` asks in the browser):
+
+   ```sh
+   git worktree add --detach /tmp/superego-npm v0.17.0 && cd /tmp/superego-npm
+   pnpm install --frozen-lockfile
+   npm login
+   node packages/sdk/npm.ts publish 0.17.0      # builds, installs and tests it, then publishes it as you
+   cd - && git worktree remove --force /tmp/superego-npm
+   ```
+
+3. **Trust the workflow.** npmjs.com → `superego` → Settings → Trusted Publisher → GitHub Actions: organization or user
+   `githubnext`, repository `superego`, workflow filename `release-npm.yml`, no environment. Save.
+4. **No tokens.** On the same page, Publishing access → "Require two-factor authentication and disallow tokens":
+   trusted publishing still works, and a leaked token can't publish.
+5. **Check it:** `gh workflow run release-npm.yml -f version=0.17.0 -f dry_run=true` goes green (it builds, tests and
+   says 0.17.0 is there already).
+
+From 0.18.0 on, the release publishes it. A package published alongside one day (`@superegotools/<name>`) needs steps 2
+and 3 for itself, and its own `npm publish` in npm.ts.
+
 ## Machines on releases
 
 [`scripts/install-machine.sh --release [version]`](../scripts/install-machine.sh) puts a machine on a release (the
@@ -332,7 +387,9 @@ local `main` as it is when it starts, so merge first.
    `## <version>` section of `CHANGELOG.md` on main. `update.json` names this version and its zip
    (`https://github.com/<repo>/releases/download/v<version>/Superego-<version>-arm64.zip`) with the same notes; as the
    newest release's, it's what every released app finds at its feed. Then it removes the worktree.
-6. The Linux packages ([above](#releasing-superego)): it finds the Release Linux run the release started (polling a
+6. The npm package ([below](#npm)): it finds the Release npm run the release started and `gh run watch`es it. If it
+   fails, it says so and goes on, and fails at the end, after the Linux packages.
+7. The Linux packages ([above](#releasing-superego)): it finds the Release Linux run the release started (polling a
    couple of minutes for it to show), `gh run watch`es it, downloads its packages, has each AppImage signed on
    workbox, writes the feeds, uploads them all, and checks the release has every Linux file. `--no-wait-linux` leaves
    the run once it's found.
@@ -403,6 +460,11 @@ sg extension new foo && sg extension test foo && sg extension new bar --ui && sg
   files are missing): the Mac's release is out. Fix what it says (`gh run view <id> --log-failed` for a failed run),
   then `pnpm release <version> --linux-only` (with `--arch` for just the one that failed), or `--linux-run <id>` to
   publish a run that built fine without building again.
+- **The npm package failed** (Release npm's run): the app's release is out. `gh run view <id> --log-failed` says which
+  step; a type error or failing test in the project it installs is the package's (try it here: `node
+  packages/sdk/npm.ts test <version>`). `npm error code E404`/`ENEEDAUTH` at publishing means npm doesn't trust the
+  workflow: check the package's Trusted Publisher names `githubnext`, `superego` and `release-npm.yml`
+  ([Once: npm's side](#once-npms-side)). Once it's fixed: `gh workflow run release-npm.yml -f version=<version>`.
 - **A released app doesn't update:** Settings → App & CLI → About shows the last check's error; the app's console has each
   failure (`Updating the app (check|download|install): …`). `curl -L <updateFeed>` shows what it read. A signature
   error means the new build isn't signed by the same Developer ID as the running one; on Linux, that the release's

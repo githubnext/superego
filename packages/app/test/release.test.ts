@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { driveLinuxRun, findLinuxRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { driveLinuxRun, findRun, watchNpmRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
 import { generateUpdateKey, parseSecretKey, verifyFile } from '../src/update-signature.ts'
 
 describe('releaseRepo', () => {
@@ -100,17 +100,37 @@ const run = (id: number, fields: Partial<WorkflowRun> = {}): WorkflowRun => ({
   databaseId: id, event: 'release', headSha: 'abc', status: 'queued', createdAt: `2026-01-01T00:00:${String(id).padStart(2, '0')}Z`, ...fields,
 })
 
-describe('findLinuxRun', () => {
+describe('findRun', () => {
   it("is the newest run of the release's commit from its publishing", () => {
     const runs = [run(1, { headSha: 'old' }), run(2), run(3, { event: 'workflow_dispatch' }), run(4)]
-    expect(findLinuxRun(runs, { event: 'release', headSha: 'abc' })?.databaseId).toBe(4)
-    expect(findLinuxRun(runs, { event: 'release', headSha: 'new' })).toBeUndefined()
+    expect(findRun(runs, { event: 'release', headSha: 'abc' })?.databaseId).toBe(4)
+    expect(findRun(runs, { event: 'release', headSha: 'new' })).toBeUndefined()
   })
 
   it('is the dispatched run that was not there before', () => {
     const runs = [run(1, { event: 'workflow_dispatch' }), run(2, { event: 'workflow_dispatch' }), run(3)]
-    expect(findLinuxRun(runs, { event: 'workflow_dispatch', exclude: [1] })?.databaseId).toBe(2)
-    expect(findLinuxRun(runs, { event: 'workflow_dispatch', exclude: [1, 2] })).toBeUndefined()
+    expect(findRun(runs, { event: 'workflow_dispatch', exclude: [1] })?.databaseId).toBe(2)
+    expect(findRun(runs, { event: 'workflow_dispatch', exclude: [1, 2] })).toBeUndefined()
+  })
+})
+
+describe('watchNpmRun', () => {
+  const runs = JSON.stringify([run(7, { headSha: 'old' }), run(8, { url: 'https://github.com/o/r/actions/runs/8' })])
+  const lines: string[] = []
+  const options = { repo: 'o/r', tag: 'v0.13.0', published: 'abc', sleep: async () => {}, log: (line: string) => lines.push(line), findAttempts: 2 }
+
+  it("watches the release's run to its end", async () => {
+    const watched: string[][] = []
+    await watchNpmRun({ ...options, gh: { read: () => runs, stream: (args) => { watched.push(args) } } })
+    expect(watched).toEqual([['run', 'watch', '8', '--repo', 'o/r', '--exit-status']])
+    expect(lines).toEqual(['Release npm for v0.13.0: https://github.com/o/r/actions/runs/8', 'v0.13.0 is on npm.'])
+  })
+
+  it('fails saying where, and how to publish it again', async () => {
+    await expect(watchNpmRun({ ...options, gh: { read: () => runs, stream: () => { throw new Error('exit 1') } } }))
+      .rejects.toThrow('Release npm failed for v0.13.0: https://github.com/o/r/actions/runs/8 (gh run view 8 --repo o/r --log-failed). Once it\'s fixed: gh workflow run release-npm.yml --repo o/r -f version=0.13.0')
+    await expect(watchNpmRun({ ...options, published: 'new', gh: { read: () => runs, stream: () => {} } }))
+      .rejects.toThrow('No Release npm run for v0.13.0 showed up in 10s')
   })
 })
 

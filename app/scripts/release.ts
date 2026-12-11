@@ -13,6 +13,9 @@
 // feed the released app updates from (the app config's `updateFeed` is the newest release's): it names this version
 // and its zip, with the same notes.
 //
+// Publishing it also starts release-npm.yml, which publishes the `superego` package at the version to npm
+// (packages/sdk/npm.ts); the release watches that run first, and fails at the end if it did.
+//
 // Publishing it starts the Linux packages' build on GitHub Actions (release-linux.yml), unsigned: the update signing key
 // never goes to GitHub. The release then finds that run (by the tag's commit), watches it to the end, downloads its
 // packages, has each AppImage signed on the machine with the key (SUPEREGO_SIGN_HOST, default workbox, over ssh:
@@ -44,7 +47,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superegotools/app/package'
-import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
+import { driveLinuxRun, type LinuxArch, watchNpmRun, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
 import { parseSecretKey, signFile, verifyFile } from '@superegotools/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
@@ -330,5 +333,14 @@ try {
 }
 run('git', ['worktree', 'remove', '--force', tree])
 console.log(`\nReleased ${tag}: ${readGhText(gh, ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
-// Publishing it started its Linux packages' run on GitHub Actions.
+// Publishing it started its npm package's run and its Linux packages' on GitHub Actions: the package first (minutes),
+// its failure said again at the end, as the Linux packages go on without it.
+let npmFailed: string | undefined
+try {
+  await watchNpmRun({ gh, repo, tag, published: commit, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), log: (line) => console.log(line) })
+} catch (error) {
+  npmFailed = (error as Error).message
+  console.error(`\n${tag} isn't on npm: ${npmFailed}\n`)
+}
 await linuxPackages({ published: commit }, commit)
+if (npmFailed) fail(`\n${tag} is released, but its npm package isn't: ${npmFailed}`)

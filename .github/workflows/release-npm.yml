@@ -1,0 +1,68 @@
+# The `superego` package on npm, at a release's version: the SDK's types and runtime, for profiles and extensions
+# outside the app (packages/sdk/npm.ts). Published once the Mac has published the release (`pnpm release <version>`
+# makes the tag and the GitHub release), from the tag's commit: built, packed and installed into an empty project, its
+# types checked and a tiny extension's tests run there, then `npm publish --provenance`.
+#
+# Trusted publishing: npm trusts this workflow (githubnext/superego, release-npm.yml) to publish `superego`, by GitHub's
+# OIDC token (`id-token: write`); there's no npm token anywhere. The one-time setup on npm is in docs/releasing.md
+# ("npm"). `pnpm release` watches this run and fails if it does.
+#
+# Run it by hand (Actions → Release npm → Run workflow, or `gh workflow run release-npm.yml -f version=0.17.0`) to
+# publish a release's package again, or with dry_run to try it without publishing (`npm publish --dry-run`).
+name: Release npm
+run-name: Release npm ${{ inputs.version || github.event.release.tag_name }}${{ inputs.dry_run && ' (dry run)' || '' }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to publish, e.g. 0.17.0 (its tag must exist)
+        required: true
+        type: string
+      dry_run:
+        description: Build and test it, and run npm publish --dry-run, without publishing
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  # Trusted publishing's OIDC token, which is also what signs the provenance.
+  id-token: write
+
+concurrency:
+  group: release-npm-${{ inputs.version || github.event.release.tag_name }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: The release's version and tag
+        id: version
+        run: |
+          version="${VERSION#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+      # The tag's commit: what was released, whichever ref started the run.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v${{ steps.version.outputs.version }}
+      - uses: pnpm/action-setup@v4
+      # Node 26's npm is 11.x: trusted publishing needs 11.5.1 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      # No Electron binary: nothing here runs the app.
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: node packages/sdk/npm.ts publish "$VERSION" ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
