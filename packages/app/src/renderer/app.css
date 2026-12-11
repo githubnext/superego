@@ -799,7 +799,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .model-picker__item[data-highlighted] .model-picker__star.is-on { color: inherit; }
 .model-picker__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); padding: 4px 8px; }
 .model-picker__note:empty { display: none; }
-/* Settings → Model's favourites, dragged into their order. */
+/* Settings → Models & Providers → Favourite models, dragged into their order. */
 .favourites { margin: 8px 0 0; }
 .favourite { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--superego-border); }
 .favourite.is-unavailable .favourite__name { color: var(--superego-faint); }
@@ -1108,7 +1108,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .web-pair__actions { display: flex; gap: 6px; }
 .web-device { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--superego-border); }
 .web-device__actions { display: flex; gap: 6px; flex: none; }
-/* Settings → a machine → Storage (settings/storage.tsx): when it was measured and Refresh over a card of rows, a
+/* Settings → Remote & Access → Storage (settings/storage.tsx): when it was measured and Refresh over a card of rows, a
    leftover worktree's under Worktrees, set in; what a cleanup freed under its row. */
 .storage__head { display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; margin-top: 6px; }
 .storage__row--nested { padding-left: 14px; }

@@ -1,4 +1,4 @@
-// Settings → a machine → Providers: signing in and out of each, adding OpenAI-compatible ones of the user's own, and
+// Settings → Models & Providers: signing in and out of each, adding OpenAI-compatible ones of the user's own, and
 // what's waiting on one that turned the machine away. Those signed in come first; the rest (some forty) after a search
 // field, a line each. An extension's providers (a key for it to use) are among the first, and on any provider's row,
 // the extensions that read its key, each to allow or revoke.

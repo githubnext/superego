@@ -1,7 +1,7 @@
 // A web page in a Browser pane opening a link in an app of this computer's (a scheme that isn't the web's: Okta
 // Verify's `com-okta-authenticator:`, `zoommtg:`, `mailto:`, `tel:`), as a browser does: the pane asks "Open <app>?",
-// and the user opens it once, always for that site (by origin and scheme, kept until they remove it in Settings → Site
-// permissions), or not. Asked in the page's pane and answered there by the user alone, over the IPC; no action grants it.
+// and the user opens it once, always for that site (by origin and scheme, kept until they remove it in Settings → App & CLI →
+// Site permissions), or not. Asked in the page's pane and answered there by the user alone, over the IPC; no action grants it.
 // Schemes no page should open (`file:`, `javascript:`, the browser's own) are refused outright, and a page of another
 // machine's thread is refused too, as the app is that machine's to open, not this computer's: each said in the pane.
 // Opening it failing (no app for it) is said on the pane's bar.

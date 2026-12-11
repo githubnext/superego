@@ -1,4 +1,4 @@
-// Screenshots of Settings → a machine → Remote & Access → Storage (run by `test/look.sh <dir> storage`): what the data
+// Screenshots of Settings → Remote & Access → Storage (run by `test/look.sh <dir> storage`): what the data
 // folder holds (an archived thread's attachments and canvas images, a folder of no thread, a leftover worktree clean and
 // one with uncommitted changes), a worktree's removal confirmed, and what removing old threads' files freed (the folder of
 // no thread's: the archived thread's is too new);

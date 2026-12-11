@@ -1,4 +1,4 @@
-// Settings → Providers' form, and setup's: an OpenAI-compatible provider of the user's own, added or changed.
+// Settings → Models & Providers' form, and setup's: an OpenAI-compatible provider of the user's own, added or changed.
 import { useState } from 'react'
 import type { ProviderAuthInfo } from '@superego/protocol'
 import { Button, TextArea, TextField } from '@superego/ui'

@@ -18,7 +18,7 @@ export type MachineEntry = Base & {
 
 export type MachineUpdate = { state: 'running' | 'done' | 'failed'; log: string; error?: string }
 
-/** The app's command on the PATH, as Settings → Command line shows it (see main/command-line.ts). */
+/** The app's command on the PATH, as Settings → App & CLI → Command line shows it (see main/command-line.ts). */
 export type CommandLineInfo = {
   /** Where it goes. */
   path: string

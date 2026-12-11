@@ -3,7 +3,7 @@
 // captured (`superego.pages.capture`, at 2× so it stays sharp zoomed in) or an image generated from a prompt and the
 // frames it's made from, by an image provider (images.ts): OpenAI's (the Images API with the user's key, else their
 // ChatGPT plan through Sign in with Codex), Google's Nano Banana (the Gemini API with their key) or OpenRouter's (its
-// Images API), as its model (`provider/model`) says: one of those the user set up (Settings → Image models, catalog.ts).
+// Images API), as its model (`provider/model`) says: one of those the user set up (Settings → Models & Providers → Image models, catalog.ts).
 // The agent adds pages (`canvas_add`), makes images (`canvas_generate`), reads the canvas (`canvas_read`) and resolves
 // the user's marks (`canvas_resolve`); the pane moves things, marks frames, prompts, and sends the marks to the thread
 // (`threads.send`): the words, a picture with the marks drawn on, and the payload for the agent alone.
@@ -84,7 +84,7 @@ export function canvasExtension(options: CanvasOptions = {}) {
     // Bundled, it reads the keys without asking; declared all the same, so Settings says it does.
     // Codex's sign-in isn't a key: requests are made with it by the daemon (`providerSignIn`), bundled extensions' only.
     providerKeys: ['openai', 'google', 'openrouter'],
-    // Replicate runs no chat models: its token is Canvas's own provider's, kept with the others in Settings → Providers.
+    // Replicate runs no chat models: its token is Canvas's own provider's, kept with the others in Settings → Models & Providers.
     providers: [{ id: REPLICATE_KEY, name: 'Replicate', url: 'https://replicate.com/account/api-tokens', env: 'REPLICATE_API_TOKEN' }],
     setup: (superego) => setup(superego, providersOf(superego), options.diversify),
   })
@@ -257,7 +257,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   const infoOf = (id: string): ImageModel => catalog.info(id) ?? { id, label: id, caps: { ratios: [], qualities: [], references: { min: 0, max: 0 } } }
 
   /** Why images can't be made at all, with none set up: what to do. */
-  const NONE_SET_UP = 'No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Providers, then pick models in Settings → Models & Providers → Image models.'
+  const NONE_SET_UP = 'No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers, then pick models in Settings → Models & Providers → Image models.'
   const setUpWords = (list: string[]) => list.map((id) => `${id} (${infoOf(id).label})`).join(', ')
 
   /**

@@ -415,7 +415,7 @@ describe('the canvas, in a daemon', () => {
     })
   })
 
-  it("makes images with Canvas's key, else Settings → Providers' OpenAI key, else the environment's, else the Codex sign-in; not with ChatGPT's", async () => {
+  it("makes images with Canvas's key, else Settings → Models & Providers' OpenAI key, else the environment's, else the Codex sign-in; not with ChatGPT's", async () => {
     const gen = generator()
     vi.stubEnv('OPENAI_API_KEY', '')
     daemon = await testDaemon({ extensions: [canvasExtension({ generate: gen.generate })], loginEnv: async () => ({ env: {} }) })
@@ -431,10 +431,10 @@ describe('the canvas, in a daemon', () => {
     // A ChatGPT sign-in is no key the Images API takes, and doesn't reach the plan's images.
     await providers({ openai: { type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 } })
     expect(await daemon.call('canvas.images', {})).toMatchObject({
-      providers: { openai: { ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.' } },
+      providers: { openai: { ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Models & Providers, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Models & Providers.' } },
     })
     await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Sign in with Codex in Settings → Providers/)
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Sign in with Codex in Settings → Models & Providers/)
 
     // Signed in with Codex: the plan, the daemon making the request (no token handed over).
     await providers({ 'openai-codex': CODEX })
@@ -443,7 +443,7 @@ describe('the canvas, in a daemon', () => {
     expect(Object.keys(codex)).toEqual(['codex'])
     expect(JSON.stringify(codex)).not.toContain(CODEX.access)
 
-    // Any OpenAI key wins over it: the environment's, then Settings → Providers', then Canvas's own.
+    // Any OpenAI key wins over it: the environment's, then Settings → Models & Providers', then Canvas's own.
     vi.stubEnv('OPENAI_API_KEY', 'sk-env')
     expect(await make('A bird')).toEqual({ key: 'sk-env' })
     await providers({ openai: { type: 'api_key', key: 'sk-provider' }, 'openai-codex': CODEX })
@@ -460,7 +460,7 @@ describe('the canvas, in a daemon', () => {
       loginEnv: async () => shell.answers ? { env: { OPENAI_API_KEY: 'sk-shell' } } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
     })
     const thread = await daemon.thread('Cats')
-    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers, Sign in with Codex there, or try again."
+    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Models & Providers, Sign in with Codex there, or try again."
     expect(await daemon.call('canvas.images', {})).toMatchObject({ providers: { openai: { ready: false, why } } })
     await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(why)
@@ -740,7 +740,7 @@ describe('the canvas, in a daemon', () => {
       const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
       await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
       await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
-      expect(canvas.value!.rounds[0]!.frames[0]!.error).toMatch(/^Codex \(ChatGPT plan\)'s sign-in couldn't be renewed \(.*invalid_grant.*\): sign in again in Settings → Providers$/)
+      expect(canvas.value!.rounds[0]!.frames[0]!.error).toMatch(/^Codex \(ChatGPT plan\)'s sign-in couldn't be renewed \(.*invalid_grant.*\): sign in again in Settings → Models & Providers$/)
     })
   })
 })
@@ -815,7 +815,7 @@ describe('prompts on the canvas', () => {
     const thread = await daemon.thread('Retry')
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     // Nothing signed in, so no models set up: it says what to do.
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Providers/)
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers/)
     await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
     expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', error: expect.stringContaining('No image models are set up here') } })
     // Set up, but its provider not signed in: why not, on the prompt.
@@ -1318,7 +1318,7 @@ describe("Replicate's image models, in a daemon", () => {
     expect(await daemon.call('canvas.images', {})).toMatchObject({ models: [], providers: { replicate: { ready: false, why: expect.stringContaining('REPLICATE_API_TOKEN') } } })
     await expect(daemon.call('canvas.replicateModel', { model: 'someone/pixel-art' })).rejects.toThrow('Replicate needs an API token')
 
-    // Its token in Settings → Providers, Canvas's own provider's: its recommended set up.
+    // Its token in Settings → Models & Providers, Canvas's own provider's: its recommended set up.
     await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'canvas.replicate': { type: 'api_key', key: 'r8-key' } }))
     expect(await daemon.call('canvas.images', {})).toMatchObject({
       default: 'replicate/black-forest-labs/flux-1.1-pro',

@@ -1,5 +1,5 @@
-// Screenshots of the default profile (run by `test/look.sh <dir> default-profile`): Settings → This computer →
-// Profiles with yours picked; New thread starting on it; a folder used made a project from the sidebar, then its row's
+// Screenshots of the default profile (run by `test/look.sh <dir> default-profile`): Settings → Agents & Profiles
+// with yours picked; New thread starting on it; a folder used made a project from the sidebar, then its row's
 // right-click and Project settings… picking the project's own default profile; New thread there; light and dark. Into
 // $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -26,7 +26,7 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   const folder = (name) => `[...document.querySelectorAll('.psb-folder')].find((f) => f.querySelector('.psb-folder__name')?.textContent === ${JSON.stringify(name)})`
   await until(`Boolean(${folder('hamster-farm')}) && Boolean(${folder('site')})`, 'the folders used')
 
-  // Settings → This computer → Profiles: yours picked.
+  // Settings → Agents & Profiles: yours picked.
   await t.click('.app__settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Agents & Profiles')`, 'Settings')
   await t.click('.settings__nav button', 'Agents & Profiles')

@@ -64,7 +64,7 @@ export type DaemonExtension = ExtensionAbout & {
    */
   settings?: SettingsSection[]
   /**
-   * (API ^5.75) Providers of its own, whose API keys the user keeps in Settings → Providers beside the model providers'
+   * (API ^5.75) Providers of its own, whose API keys the user keeps in Settings → Models & Providers beside the model providers'
    * (auth.json), for it to read with `superego.providerKey(id)` without asking. Each id is its name, or `<name>.<what>`
    * for a second one, and no model provider's. Declared as its `settings` are: listed while it's set up, a profile's
    * from the daemon's start.
@@ -72,7 +72,7 @@ export type DaemonExtension = ExtensionAbout & {
   providers?: ExtensionProvider[]
   /**
    * (API ^5.75) The other providers whose API keys it reads (`'openai'`, `'openrouter'`, another extension's): each the
-   * user allows once, on its row in Settings → Extensions, or as its first `providerKey` call asks in the window. A
+   * user allows once, on its row in Settings → Extensions & MCP, or as its first `providerKey` call asks in the window. A
    * bundled extension reads any without asking; declaring them still says so.
    */
   providerKeys?: string[]
@@ -81,7 +81,7 @@ export type DaemonExtension = ExtensionAbout & {
 /** (API ^5.75) A sign-in to make requests with (`providerSignIn`): the response as the provider gave it. */
 export type ProviderSignIn = { fetch(path: string, init?: RequestInit): Promise<Response> }
 
-/** (API ^5.75) A provider an extension declares (`providers`): a key the user gives it in Settings → Providers. */
+/** (API ^5.75) A provider an extension declares (`providers`): a key the user gives it in Settings → Models & Providers. */
 export type ExtensionProvider = {
   /** Its id, where its key is kept: the extension's name, or `<name>.<what>`. */
   id: string
@@ -365,7 +365,7 @@ export type AgentPartsThread = {
   model?: string
   /**
    * Its own thinking, as it was started with it. On another kind's model, what it runs with: its own, else this
-   * machine's (Settings → Thinking), moved to the nearest level the model has; none for a model with none.
+   * machine's (Settings → Models & Providers → Model → Thinking), moved to the nearest level the model has; none for a model with none.
    */
   thinking?: string
 }
@@ -436,7 +436,7 @@ export type AgentKindDescription = {
 /** An extension of the app's here (the core's, a bundled one or a window's; not a profile's), as `extensions()` lists it. */
 export type ExtensionEntry = {
   name: string; title?: string; description?: string; version?: string
-  /** It has a switch in Settings → Extensions, and a profile can go without it. */
+  /** It has a switch in Settings → Extensions & MCP, and a profile can go without it. */
   optional: boolean
   /** Not switched off on this machine. */
   on: boolean
@@ -454,7 +454,7 @@ export type DaemonApi = {
   /**
    * (API ^5.54) This machine: its daemon's id, stable (kept in the data folder), as every client and machine knows it
    * (`MachineInfo.id`, a project's `machineSettings` keys), and its hostname. (API ^5.66) `name`: what it calls itself to
-   * the others, as it is now (Settings → This machine → Name; unset, its hostname's first label).
+   * the others, as it is now (Settings → Remote & Access → This machine → Name; unset, its hostname's first label).
    */
   machine: { id: string; hostname: string; readonly name: string }
   /** This machine's data folder (`~/.superego`): where the app keeps its own files. */
@@ -499,7 +499,7 @@ export type DaemonApi = {
    */
   loginEnv(): Promise<LoginEnv>
   /**
-   * (API ^5.75) A provider's API key, for calling its API yourself: the one the user keeps in Settings → Providers, else
+   * (API ^5.75) A provider's API key, for calling its API yourself: the one the user keeps in Settings → Models & Providers, else
    * its variable in their login shell's environment, then the daemon's (`OPENAI_API_KEY`; a provider of yours, its
    * `env`). Undefined when there's none. An API key only: never an OAuth sign-in's token (a ChatGPT or Claude
    * subscription), but for a sign-in that mints a key (OpenRouter's).
@@ -772,7 +772,7 @@ export type DaemonApi = {
    * (once) and counts as no answer.
    */
   agentFor<T extends Json = Json>(choose: (thread: { id?: string; state: T | undefined; profile?: ProfileRef }) => AgentChoice | undefined): void
-  /** The app's extensions on this machine (not profiles'), as Settings → Extensions has them: switched on or off, now. */
+  /** The app's extensions on this machine (not profiles'), as Settings → Extensions & MCP has them: switched on or off, now. */
   extensions(): ExtensionEntry[]
   threads: {
     /**
@@ -941,12 +941,12 @@ export type DaemonApi = {
     watchThreads(machine: string, listener: (threads: ThreadInfo[] | null) => void): () => void
   }
   /**
-   * (API ^5.26) Ask a model once, outside any turn: `system` and `prompt` in, its answer's text out (`Completion`: the
+   * (API ^5.33) Ask a model once, outside any turn: `system` and `prompt` in, its answer's text out (`Completion`: the
    * text, trimmed; the model that wrote it, `provider/model`; whether it ran out of tokens). For a side task the
    * window or a hook wants done (suggestions, a summary, grouping a diff's changes), not for talking to the thread's
    * agent: the thread sees nothing of it.
    *
-   * `tier` picks the model: `quick` (the default), the Quick model the user set in Settings → Model, else a light model
+   * `tier` picks the model: `quick` (the default), the Quick model the user set in Settings → Models & Providers → Model, else a light model
    * (Haiku, Flash, mini) of the thread's provider, else the thread's own; `thread`, the thread's own model. `thread`:
    * the thread it's for, whose model the pick starts from; none, this machine's default. (API ^5.58) `fallback: false`:
    * a `quick` one never falls back to the thread's own model, rejecting `no_model` instead. A replayed model (a test's
@@ -958,7 +958,7 @@ export type DaemonApi = {
    */
   complete(request: CompletionRequest): Promise<Completion>
   /**
-   * (API ^5.24; bundled extensions only) The page of a thread's Browser pane, in the app on this computer that shows it,
+   * (API ^5.24; any extension but a profile's) The page of a thread's Browser pane, in the app on this computer that shows it,
    * to drive with DevTools commands (`PAGE_COMMANDS`; script in worlds the session makes, or for a value in the page's
    * own, on a page on this computer or its network). The app holds the rules: local pages, and the sites the user let
    * the agent use (a page or frame of another is refused, `site_not_allowed` with `{ site }`: ask the user, then
@@ -987,7 +987,7 @@ export type DaemonApi = {
     /**
      * (API ^5.25) The user let the agent use `site` in `thread`. Only ever what the user answered, in a way only they
      * can (a question in the thread a window or phone answers). In that thread alone: "Always allow" is said to the app
-     * in its window (kept in Settings → Site permissions, for that machine's threads), never by a daemon.
+     * in its window (kept in Settings → App & CLI → Site permissions, for that machine's threads), never by a daemon.
      */
     allow(thread: string, site: string): Promise<void>
     /**

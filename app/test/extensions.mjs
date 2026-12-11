@@ -2,7 +2,7 @@
 // first-run setup's two cards with Full picked (Mikkel's byline under it, Claude Agent's experimental switch apart
 // under them), Core picked, Full's whole list, GitHub
 // switched off making it Custom ("Full without GitHub"), a phone's stacked cards with Full and with Custom; then
-// Settings → Extensions starting from Full, and from Custom with GitHub's switch marked. Light and dark, into
+// Settings → Extensions & MCP starting from Full, and from Custom with GitHub's switch marked. Light and dark, into
 // $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 
@@ -48,13 +48,13 @@ await openApp({ name: 'extensions', timeout: 180_000, firstRun: true }, async (t
   await t.zoom(1)
   await t.resize(1100, 860)
 
-  // Settings → This computer → Extensions: from Custom (GitHub off, marked), then from Full again.
+  // Settings → Extensions & MCP: from Custom (GitHub off, marked), then from Full again.
   await t.click('.setup__foot button', 'Done')
   await until(`!document.querySelector('.setup')`, 'setup done')
   await t.click('.app__settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Extensions & MCP')`, 'Settings')
   await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Extensions & MCP').click()`)
-  await until(`Boolean(document.querySelector('.extensions__start'))`, 'Settings → Extensions')
+  await until(`Boolean(document.querySelector('.extensions__start'))`, 'Settings → Extensions & MCP')
   const section = `document.querySelector('.extensions__start').closest('.settings-section').scrollIntoView({ block: 'start' }); 0`
   await until(`document.querySelector('[data-extension="github"]')?.classList.contains('is-changed')`, 'GitHub marked')
   await run(section)

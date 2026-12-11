@@ -58,7 +58,7 @@
   --superego-status-error-text: light-dark(#d70015, #ff6961);
   --superego-status-success: light-dark(#117e32, #30d158);
 
-  /* Machines: the palette each machine's colour is a slot of (Settings → Machines), for its name and its dot. Calm, and
+  /* Machines: the palette each machine's colour is a slot of (Settings → Manage machines…), for its name and its dot. Calm, and
      dark (light) enough to read as small text on the sidebar's glass. */
   --superego-machine-1: light-dark(#0a7882, #5ccbd2);   /* teal */
   --superego-machine-2: light-dark(#7a4cc2, #b89cf6);   /* violet */

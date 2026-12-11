@@ -204,7 +204,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
           const state = images.data
           if (!state) return undefined
           const id = model ?? state.default
-          if (!id) return 'No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Providers, then pick models in Settings → Models & Providers → Image models.'
+          if (!id) return 'No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers, then pick models in Settings → Models & Providers → Image models.'
           const provider = modelRef(id)?.provider
           const ready = provider && state.providers[provider]
           if (!ready) return `Canvas on this machine makes no images with ${id}: update Superego there, or pick another model.`

@@ -88,7 +88,7 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
   await ui.until(() => !$('.profile-ui-notice')?.textContent?.includes('board'), 'board no longer asked about')
   expect($('.profile-ui-notice')?.firstElementChild?.textContent).toBe('Box’s extension clock has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
 
-  // Settings → Machines: the one waiting, to allow there too.
+  // Settings → Manage machines…: the one waiting, to allow there too.
   ui.registry.router.register(defineWindowAction({ id: 'test.machines', title: 'Machines', run: (_p, c) => c.openSettings('$machines') }))
   await ui.dispatch('test.machines')
   await ui.until(() => Boolean($('.machine-row[data-machine="box"] .machine-row__ui-summary')), 'its UIs on its row')

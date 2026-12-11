@@ -9,7 +9,7 @@
 //
 // Sites: a page beyond this computer and its network is used only once the user says so, for its site (`github.com`),
 // once per thread: asked as the thread's question (the thread shows as waiting; a window or a phone answers): Allow
-// (this thread), Always allow (kept in Settings → Site permissions), Don't allow (not asked again in the thread), or
+// (this thread), Always allow (kept in Settings → App & CLI → Site permissions), Don't allow (not asked again in the thread), or
 // words typed instead (no, this once: the agent gets them, and asks again if it comes back to the site). Asked
 // before the agent's first step there, even on a page the user opened themselves; a frame of another site in a page is
 // its own. A page the agent opened there in a new pane waits for the same answer (the pane shows the question too, as

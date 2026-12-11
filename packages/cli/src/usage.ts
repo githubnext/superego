@@ -133,7 +133,7 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
         options: [['    --seconds <n>', 'How long (default 10)'], ['    --window <id>', 'Only this window'], ['    --no-trace', 'Without the trace']],
         examples: [`${id} app profile --seconds 15`],
       },
-      { use: 'providers', does: 'List providers and how they are signed in (Settings → Providers), signed-in ones first' },
+      { use: 'providers', does: 'List providers and how they are signed in (Settings → Models & Providers), signed-in ones first' },
       { use: 'providers key <provider>', does: 'Sign in with an API key (prompted, or read from stdin); a provider that\nasks more (a region, an account) asks it here' },
       { use: 'providers sign-out <provider>', does: 'Remove a stored credential' },
       { use: 'providers retry [provider]', does: 'Retry the threads waiting for sign-in now (they retry by themselves when the credentials change)' },

@@ -1,5 +1,5 @@
 // One of the app's extensions failing to set up (its setup throwing, at once or later) isn't the daemon's end: it's
-// logged, reported (`superego extensions`, its row in Settings → Extensions, its threads' agents), the rest work, and
+// logged, reported (`superego extensions`, its row in Settings → Extensions & MCP, its threads' agents), the rest work, and
 // it's tried again from its row or as its switch is turned on.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

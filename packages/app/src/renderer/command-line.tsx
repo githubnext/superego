@@ -1,4 +1,4 @@
-// Settings → Command line: the app's command on the PATH, installed (a packaged app) or linked (a checkout).
+// Settings → App & CLI → Command line: the app's command on the PATH, installed (a packaged app) or linked (a checkout).
 import { useState } from 'react'
 import type { SectionInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'

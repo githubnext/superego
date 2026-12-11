@@ -1,6 +1,6 @@
 // First-run setup, in the main column: a model to think with, on this computer or another machine. It shows at once on
 // a fresh data folder, in the app's first window with nothing selected, and counts as done once a model has answered
-// (or it's put away with Done or Skip); and again when asked (Set up models…: Settings → Providers, ⌘K, a composer or
+// (or it's put away with Done or Skip); and again when asked (Set up models…: Settings → Models & Providers, ⌘K, a composer or
 // ⌘N that couldn't send for lack of a model) until it's done, skipped, or a thread is picked. A default that can run
 // already (a key in the environment, Claude Code signed in) opens it on that, tried there: one that doesn't answer (a
 // revoked key) says so.
@@ -13,7 +13,7 @@
 //
 // After the model, what extensions say of themselves (the `welcome` slot: the Superego agent's word on asking it for things), and the
 // machine's extensions to start with: Core or Full (the machine's `extensions.preset`), or every switch of Settings →
-// Extensions on asking, Custom once one differs (extensions-view.tsx). In every state, so a first run that finds a model
+// Extensions & MCP on asking, Custom once one differs (extensions-view.tsx). In every state, so a first run that finds a model
 // already still shows them. Not when it was opened from a thread that couldn't send: that wants a model, nothing else.
 // Using what an extension found (Claude Code) turns that extension on, if it was turned off.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'

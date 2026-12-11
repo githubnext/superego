@@ -370,7 +370,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
        */
       function refuseOff() {
         if (superego.settings.get('extensions.processes') === false) {
-          throw new RpcError('unavailable', 'Processes is switched off on this machine: turn it on in Settings → Extensions.')
+          throw new RpcError('unavailable', 'Processes is switched off on this machine: turn it on in Settings → Extensions & MCP.')
         }
       }
       /** Start one; a live one of its name: an error, kept as it is, or restarted, as `ifRunning` says. */

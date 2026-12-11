@@ -1,5 +1,5 @@
 // Antigravity Agent's UI half in a window: what Antigravity waits on, at the end of the transcript and answered from
-// there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Antigravity over a real
+// there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Agents & Profiles → Antigravity over a real
 // daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
 import { afterEach, expect, it } from 'vitest'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'

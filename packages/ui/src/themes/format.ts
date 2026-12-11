@@ -16,7 +16,7 @@ export type SyntaxRole = Strip<keyof typeof colourTokens.syntax, '--superego-syn
 /** A colour of the terminal's: `fg`, `bg`, `cursor`, `selection`, and the 16 ANSI colours (`black` … `white`, `bright-black` … `bright-white`). */
 export type TerminalRole = Strip<keyof typeof colourTokens.terminal, '--superego-terminal-'>
 /**
- * The window's colours a theme may give, for when the window matches the theme (Settings → Appearance): `bg` the sheet,
+ * The window's colours a theme may give, which the window's own are made from (apply.ts): `bg` the sheet,
  * `fg` text, `link` links, `accent-text` text on its accent. The rest of the window's are derived from these
  * (derive.ts); left out, `bg` and `fg` are the terminal's.
  */

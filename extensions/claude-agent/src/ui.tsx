@@ -1,7 +1,7 @@
 // Claude Agent, UI half: what a thread's Claude Code waits on the user for, as the thread's asks (approval.tsx); above the composer too, a folder's Claude Code settings waiting to be allowed
 // (project-notice.tsx), Claude Code not signed in, and the plan's limit when near (notes.tsx); its own tools' rows in
 // the transcript: a subagent's (Agent) with its steps under it, a plan it proposed, a question it asked; on first-run
-// setup, Claude Code when it's there (setup.tsx); Settings → Claude Agent, Claude Code on each machine (settings.tsx).
+// setup, Claude Code when it's there (setup.tsx); Settings → Agents & Profiles → Claude Agent, Claude Code on each machine (settings.tsx).
 import { defineUiExtension, has, Markdown, Output, ToolSteps, useValue, type ToolRow, type ToolRowCall } from '@superego/app/ui'
 import { useApprovals } from './approval.tsx'
 import { LimitNote, SignInNotice } from './notes.tsx'

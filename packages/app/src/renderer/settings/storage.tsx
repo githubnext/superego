@@ -1,4 +1,4 @@
-// Settings → a machine → Storage: what its data folder holds (`storage.usage`, measured when the page opens and on
+// Settings → Remote & Access → Storage: what its data folder holds (`storage.usage`, measured when the page opens and on
 // Refresh, never with the settings), and the cleanups: archived and orphaned threads' media, leftover worktrees (one
 // with uncommitted changes only once confirmed), the database compacted. Each says what it freed, or what failed.
 // The rows are there from the start, their numbers filled in as they're measured, and kept while measured again.

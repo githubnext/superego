@@ -57,7 +57,7 @@ export function superegoAgent(): DaemonExtension {
         async refuseStart(conversation, callId) {
           if (superego.settings.get(OUTSIDE_THREADS) === true) return undefined
           if (userAsked(await threads.answering(conversation, callId))) return undefined
-          return "This message isn't the user's own: it's from an outside agent, another thread or an extension, and outside agents can't start threads on this machine. The user can allow it in Settings → Outside agents → Can start threads."
+          return "This message isn't the user's own: it's from an outside agent, another thread or an extension, and outside agents can't start threads on this machine. The user can allow it in Settings → Agents & Profiles → Outside agents → Can start threads."
         },
       })
       // An outside agent's message to it says so.
@@ -67,7 +67,7 @@ export function superegoAgent(): DaemonExtension {
       const state = superego.state<true>()
       superego.facts<true>(({ state }) => state === true ? true : undefined)
       // Its agent sets this machine up: other extensions add their setup tools (mcp-servers', say). It tells of this
-      // machine's optional extensions (its switches in Settings → Extensions), as they are at each send.
+      // machine's optional extensions (its switches in Settings → Extensions & MCP), as they are at each send.
       superego.agentFor<true>(({ state }) => state === true ? {
         instructions: agentPrompt({
           name: superego.app.name, ...(superego.app.agent ? { agent: superego.app.agent } : {}), id: superego.app.id, dataDir, agentsDir: superego.agentsDir, hostname: hostname(),

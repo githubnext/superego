@@ -1,4 +1,4 @@
-// The app's command line on the PATH, from Settings → Command line: `~/.local/bin/<id>`. A packaged app writes a script
+// The app's command line on the PATH, from Settings → App & CLI → Command line: `~/.local/bin/<id>`. A packaged app writes a script
 // that runs the CLI built into it (out/main/cli.js) on its own Electron as Node; run from a checkout, it links the app's
 // bin, as `pnpm link:cli` does. Not from an app macOS runs translocated (translocation.ts): the script would run it from
 // a temporary copy, gone after the next restart. From an AppImage, the script runs the CLI from the AppImage file, not

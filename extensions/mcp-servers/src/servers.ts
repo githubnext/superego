@@ -312,18 +312,18 @@ export class Runtime {
   #gate(server: Server): { state: ServerState; why: string } | undefined {
     const { config, name } = server
     if (server.invalid) return { state: 'failed', why: `${name}'s config won't do: ${server.invalid}` }
-    if (config.enabled === false) return { state: 'off', why: `${name} is switched off (Settings → MCP servers)` }
-    if (config.allowed === false && config.command) return { state: 'waiting', why: `${name} hasn't been allowed to run yet: the user allows it in Settings → MCP servers` }
+    if (config.enabled === false) return { state: 'off', why: `${name} is switched off (Settings → Extensions & MCP → MCP servers)` }
+    if (config.allowed === false && config.command) return { state: 'waiting', why: `${name} hasn't been allowed to run yet: the user allows it in Settings → Extensions & MCP → MCP servers` }
     if (!server.profileLoaded && server.from.type === 'profile') {
       return { state: 'stopped', why: `${name} is available after the next turn of a thread with the profile ${server.from.profile} (it hasn't loaded since Superego started)` }
     }
-    if (server.missing.length && oauthResource(config)) return { state: 'needs-sign-in', why: `${name} needs you to sign in (Settings → MCP servers → ${name} → Sign in)` }
+    if (server.missing.length && oauthResource(config)) return { state: 'needs-sign-in', why: `${name} needs you to sign in (Settings → Extensions & MCP → MCP servers → ${name} → Sign in)` }
     if (server.missing.length) {
       const what = config.auth?.type === 'api-key' ? 'its API key' : `its secret${server.missing.length > 1 ? 's' : ''} ${server.missing.join(', ')}`
-      return { state: 'needs-sign-in', why: `${name} needs ${what} set first (Settings → MCP servers → ${name})` }
+      return { state: 'needs-sign-in', why: `${name} needs ${what} set first (Settings → Extensions & MCP → MCP servers → ${name})` }
     }
-    if (server.refused) return { state: 'needs-sign-in', why: `${name} needs you to sign in again (Settings → MCP servers): ${server.refused}` }
-    if (server.failed) return { state: 'failed', why: `${name} has failed and won't start until it's restarted (Settings → MCP servers): ${server.failed}` }
+    if (server.refused) return { state: 'needs-sign-in', why: `${name} needs you to sign in again (Settings → Extensions & MCP → MCP servers): ${server.refused}` }
+    if (server.failed) return { state: 'failed', why: `${name} has failed and won't start until it's restarted (Settings → Extensions & MCP → MCP servers): ${server.failed}` }
     return undefined
   }
 

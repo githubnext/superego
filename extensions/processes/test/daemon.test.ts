@@ -260,7 +260,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const thread = await daemon.thread()
     const defined = await daemon.dispatch<ProcessInfo>('processes.define', { thread: thread.id, name: 'dev', command: 'sleep 30' })
     await daemon.dispatch('settings.set', { key: 'extensions.processes', value: false })
-    const off = 'unavailable: Processes is switched off on this machine: turn it on in Settings → Extensions.'
+    const off = 'unavailable: Processes is switched off on this machine: turn it on in Settings → Extensions & MCP.'
     expect(await daemon.call('caller.try', { id: 'processes.define', params: { thread: thread.id, name: 'dev', command: 'sleep 30' } })).toBe(off)
     expect(await daemon.call('caller.try', { id: 'processes.start', params: { thread: thread.id, command: 'sleep 30' } })).toBe(off)
     expect(await daemon.call('caller.try', { id: 'processes.restart', params: { id: defined.id } })).toBe(off)

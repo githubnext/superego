@@ -1,4 +1,4 @@
-// Settings → a machine → Storage: what this machine's data folder holds, and what can go of it safely.
+// Settings → Remote & Access → Storage: what this machine's data folder holds, and what can go of it safely.
 //
 // `storage.usage` measures it when asked (never as settings are read: a walk of the worktrees takes seconds): the
 // database, the threads' attachments and canvas images, and the worktrees, each split by whose it is: a thread in use

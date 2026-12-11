@@ -19,7 +19,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = Buffer.from(png(30, 20))
 
-/** Where keys are found, stood in for: `google` the key Settings → Providers or GEMINI_API_KEY gives, if any. */
+/** Where keys are found, stood in for: `google` the key Settings → Models & Providers or GEMINI_API_KEY gives, if any. */
 function keys({ google, openai, openrouter, replicate, shell = true }: { google?: string; openai?: string; openrouter?: string; replicate?: string; shell?: boolean } = {}) {
   return {
     secrets: { get: async () => undefined },
@@ -160,9 +160,9 @@ describe("Google's Nano Banana", () => {
   it("is asked with Google's key; without one, says where to put it", async () => {
     expect(await googleProvider(keys({ google: 'gm-key' })).auth()).toEqual({ auth: { key: 'gm-key' } })
     expect(await googleProvider(keys()).auth()).toEqual({ why: NO_GOOGLE })
-    expect(NO_GOOGLE).toMatch(/Settings → Providers.*GEMINI_API_KEY/)
+    expect(NO_GOOGLE).toMatch(/Settings → Models & Providers.*GEMINI_API_KEY/)
     expect(await googleProvider(keys({ shell: false })).auth()).toEqual({
-      why: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so GEMINI_API_KEY couldn't be looked for there. Add Google's API key in Settings → Providers, or try again.",
+      why: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so GEMINI_API_KEY couldn't be looked for there. Add Google's API key in Settings → Models & Providers, or try again.",
     })
     // An OpenAI key is no Gemini key.
     expect(await googleProvider(keys({ openai: 'sk-test' })).auth()).toEqual({ why: NO_GOOGLE })
@@ -262,7 +262,7 @@ describe("OpenRouter's", () => {
     expect((await make())[0]!.equals(PNG)).toBe(true)
     await expect(make()).rejects.toThrow('OpenRouter made no image.')
     expect(await provider.auth()).toEqual({ why: NO_OPENROUTER })
-    expect(NO_OPENROUTER).toMatch(/Settings → Providers.*OPENROUTER_API_KEY/)
+    expect(NO_OPENROUTER).toMatch(/Settings → Models & Providers.*OPENROUTER_API_KEY/)
   })
 })
 
@@ -405,6 +405,6 @@ describe("Replicate's", () => {
     await expect(checkReplicateModel('someone/gone', 'r8-key', never)).rejects.toThrow('Replicate has no model someone/gone.')
     await expect(checkReplicateModel('not a model', 'r8-key', never)).rejects.toThrow("not a model isn't a Replicate model: name it as owner/name")
     expect(await provider.auth()).toEqual({ why: NO_REPLICATE })
-    expect(NO_REPLICATE).toMatch(/Settings → Providers.*REPLICATE_API_TOKEN/)
+    expect(NO_REPLICATE).toMatch(/Settings → Models & Providers.*REPLICATE_API_TOKEN/)
   })
 })

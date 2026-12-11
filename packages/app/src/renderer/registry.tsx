@@ -120,10 +120,10 @@ export type Registry = {
   /**
    * What went wrong with each extension's UI in this window, by its name (the app's, or one installed on a machine): a
    * view refused (it fits only places there aren't), an API that's gone called, its setup thrown. Said on its row in
-   * Settings → Extensions.
+   * Settings → Extensions & MCP.
    */
   problems: Record<string, string[]>
-  /** The same of a profile's own UI, by the profile's scope (`profileScope`): said on its row in Settings → Profiles. */
+  /** The same of a profile's own UI, by the profile's scope (`profileScope`): said on its row in Settings → Agents & Profiles. */
   profileProblems: Record<string, string[]>
   work: Owned<{ divide: (run: WorkRun) => WorkPart[] | undefined }>[]
   settings: Owned<{ ui: string; component: ComponentType<SettingsComponentProps> }>[]

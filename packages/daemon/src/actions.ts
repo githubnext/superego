@@ -55,7 +55,7 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
     run(params, { exposure, from, by }) {
       if (exposure === 'outside' && !outsideMayStart()) {
-        throw new RpcError('not_allowed', "Outside agents can't start threads on this machine", { hint: 'Turn on Settings → Outside agents → Can start threads.' })
+        throw new RpcError('not_allowed', "Outside agents can't start threads on this machine", { hint: 'Turn on Settings → Agents & Profiles → Outside agents → Can start threads.' })
       }
       return threads.startThread({ ...params as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) })
     },

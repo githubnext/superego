@@ -1,5 +1,5 @@
 // What went wrong between this window and a machine while it was connected: telling it the window's extensions,
-// fetching its actions. Said on the console and on the machine's row in Settings → Machines, until the same thing next
+// fetching its actions. Said on the console and on the machine's row in Settings → Manage machines…, until the same thing next
 // goes through.
 import { createStore } from './local-state.ts'
 

@@ -2,7 +2,7 @@
 // the window draws it at the transcript's end with the agent's questions, and above the composer a line about it. And
 // the same question in a pane the agent opened at the site, where its page would load (SiteAskGate). Allow lets the
 // agent use it in this thread, Always allow in every thread of the thread's machine (a deliberate pick): the app keeps
-// that itself, told here by the user's click (`app.sites.allowAgent`, Settings → Site permissions lists it), never by a
+// that itself, told here by the user's click (`app.sites.allowAgent`, Settings → App & CLI → Site permissions lists it), never by a
 // daemon, so it's offered only in the desktop app. Don't allow keeps it from asking again here; what's typed in the
 // composer says no to this ask only, telling the agent why (it asks again if it comes back to the site).
 // Either place answers it, in a window or on a phone. And files the agent would put into a page on another site, asked

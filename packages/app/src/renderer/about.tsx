@@ -1,4 +1,4 @@
-// Settings → About: this app's version and, in a released app, its updates: when it last looked, a check now, and the
+// Settings → App & CLI → About: this app's version and, in a released app, its updates: when it last looked, a check now, and the
 // restart onto an update that's ready; run from a temporary folder (App Translocation), the move to Applications; an
 // AppImage in a folder it can't write to, where to move it.
 import { useState } from 'react'

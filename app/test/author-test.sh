@@ -21,7 +21,7 @@ mkdir -p "$STAGE/app/out" "$HOME_DIR" "$WORK"
 for part in main node_modules skill types; do cp -cR "out/$part" "$STAGE/app/out/" 2>/dev/null || cp -R "out/$part" "$STAGE/app/out/"; done
 cd "$WORK"
 git init -q
-# The app's command line, as the script Settings → Command line installs runs it.
+# The app's command line, as the script Settings → App & CLI → Command line installs runs it.
 sg() { env -i HOME="$HOME_DIR" PATH=/usr/bin:/bin TMPDIR="$STAGE" SUPEREGO_HOME="$HOME_DIR" ELECTRON_RUN_AS_NODE=1 "$ELECTRON" "$STAGE/app/out/main/cli.js" "$@"; }
 # Each shape, by its flags: name and flags, one per line.
 SHAPES='words

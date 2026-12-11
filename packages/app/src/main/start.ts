@@ -61,7 +61,7 @@ export function startApp(appConfig: AppConfig) {
   // kept as it is, it neither updates nor installs its command line.
   const translocated = isTranslocated({ platform: process.platform, execPath: process.execPath, dir: import.meta.dirname })
   const moveIO = appMoveIO(appConfig)
-  // Moved (from Settings → About, or offered from the menu), it quits (its windows come back) for the copy in Applications to start.
+  // Moved (from Settings → App & CLI → About, or offered from the menu), it quits (its windows come back) for the copy in Applications to start.
   const moveApp = async () => { if (await moveToApplications(moveIO)) app.quit() }
   const offerMoveApp = async (wording: MoveWording) => { if (await offerMove(moveIO, wording)) app.quit() }
   // Which build this is, for the windows to compare theirs with; none in a packaged app, whose build never changes.
@@ -186,7 +186,7 @@ export function startApp(appConfig: AppConfig) {
       desktop.refresh()
     },
   })
-  // The released app updating itself; Settings → About shows where that stands.
+  // The released app updating itself; Settings → App & CLI → About shows where that stands.
   const updates = createAppUpdates({
     app: appConfig, headless, translocated, appImage, offerMove: offerMoveApp, service,
     // quitAndInstall closes the windows before `before-quit`: quitting from here, so their closing isn't the user's.

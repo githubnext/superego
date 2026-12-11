@@ -51,7 +51,7 @@ export const agentName = (app: AppConfig) => app.agent ?? app.name
 export const remoteCommand = (app: AppConfig) => `${app.id} connect --start`
 
 /**
- * What an optional extension is for, as Settings → Extensions groups it: `beside` a thread (panes and what fills them),
+ * What an optional extension is for, as Settings → Extensions & MCP groups it: `beside` a thread (panes and what fills them),
  * `agent` (what the agent can do and is told), `thread` (what the transcript and the composer show), `around` (getting
  * around the app: help, what's unread, focus).
  */
@@ -78,7 +78,7 @@ export const onByDefault = (about: Pick<ExtensionAbout, 'core' | 'experimental'>
 
 /**
  * What an extension is, as both its halves declare it (spread into `defineDaemonExtension` and `defineUiExtension`).
- * `required`: part of what the app is. It can't be turned off on a machine (Settings → Extensions lists only the
+ * `required`: part of what the app is. It can't be turned off on a machine (Settings → Extensions & MCP lists only the
  * others), a profile can't do without it, and nothing else decides that. Unset: optional.
  */
 export type ExtensionAbout = {
@@ -88,7 +88,7 @@ export type ExtensionAbout = {
   title?: string
   description?: string
   required?: boolean
-  /** (API ^5.22) What it's for: where Settings → Extensions lists it. Unset: after the groups, on its own. */
+  /** (API ^5.22) What it's for: where Settings → Extensions & MCP lists it. Unset: after the groups, on its own. */
   group?: ExtensionGroup
   /** (API ^5.22) In the Core preset, the few a newcomer starts with, as well as Full. Unset: Full only. */
   core?: boolean

@@ -1,4 +1,4 @@
-// Settings → a machine → Web access, below its settings: where it's served (and how Tailscale is doing), pairing a
+// Settings → Remote & Access → Web access, below its settings: where it's served (and how Tailscale is doing), pairing a
 // device (a link, its QR code, and a code to type), and the devices paired: the user's own on the tailnet among them,
 // approved, or waiting to be, first.
 import { useEffect, useState } from 'react'

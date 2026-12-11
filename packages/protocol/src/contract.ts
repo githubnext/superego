@@ -102,7 +102,7 @@ import type { ExtensionAbout } from './app.ts'
  * and `threads.notice`'s `wake` as a `WakeBudget` (`{ source, most }`), both counted in the thread's wake budget
  * (`WAKES_PER_HOUR`) and answering `Woken` (a held notice shown saying why: `Note.held`); `DaemonContext.by`, the
  * extension that dispatched an action.
- * 5.22: presets of extensions: `ExtensionAbout`'s `group` (where Settings → Extensions lists it), `core` (in the Core
+ * 5.22: presets of extensions: `ExtensionAbout`'s `group` (where Settings → Extensions & MCP lists it), `core` (in the Core
  * preset as well as Full) and `experimental` (apart from both, on unless `'off'`); a machine's preset is
  * `extensions.preset`, and each other switch follows it until the user changes it.
  * 5.23: a pane's mention: the UI half's `usePaneMention({ kind, id, title? })` (`PaneMention`) says what a pane shows,
@@ -273,7 +273,7 @@ import type { ExtensionAbout } from './app.ts'
  * notice's and a message's `failed` (`ThreadNotice.failed`, `threads.send`'s `failed`; `Note.failed`,
  * `MessageData.failed`): a failure, never routine.
  * 5.75: what went in 5.73 refuses with a word on what to do instead ("superego.space is gone in 5.73: make it a pane"),
- * said on its extension's row in Settings (a profile's own UI's on its row in Settings → Profiles), and its exports
+ * said on its extension's row in Settings (a profile's own UI's on its row in Settings → Agents & Profiles), and its exports
  * (`RailButton`, `useRailShortcut`, `useSpaceTitle`, `useSpace`, `useProjectSpaces`) are stubs that do so; a data
  * view's gone places are dropped, the rest taken. `HomeSection`'s `open`: its heading opens the whole of what it shows
  * a part of. Ego is `superego-agent` ("Superego agent"): its actions `superego-agent.open` (⌘0, the sidebar's
@@ -287,7 +287,7 @@ import type { ExtensionAbout } from './app.ts'
  * `NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` (`useProjects().projects`
  * and the protocol's `unreadThreads` instead): each refuses with the word as it's read,
  * called or imported ("useFold is gone in 5.75: the sidebar folds its own projects"). Provider keys: the daemon half's
- * `providers` (its own, listed in Settings → Providers with a key field, `ProviderAuthInfo.extension`) and
+ * `providers` (its own, listed in Settings → Models & Providers with a key field, `ProviderAuthInfo.extension`) and
  * `providerKeys` (others' it reads), and `providerKey(provider, { ask? })`: a provider's API key (stored, else from the
  * login shell's environment; never an OAuth sign-in's token but a key-minting one's), its own freely, another's once
  * the user allows it (`extensions.grantKey`, `KEY_ASKS`, `KeyReader`), any for a bundled one. `providerSignIn(provider)`:

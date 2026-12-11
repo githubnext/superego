@@ -448,7 +448,7 @@ it('has the extensions on a first run that finds a model already', async () => {
   await until(() => pickedCard() === 'Core', 'Core picked')
 })
 
-it('has Settings → Extensions start from a preset: Custom lit only while a switch differs, which is marked', async () => {
+it('has Settings → Extensions & MCP start from a preset: Custom lit only while a switch differs, which is marked', async () => {
   await start()
   await daemon.settings.set(ONBOARDED, true)
   const registry = windowRegistry(app, [])
@@ -476,7 +476,7 @@ it('has Settings → Extensions start from a preset: Custom lit only while a swi
   expect(segment('Custom').hasAttribute('data-disabled')).toBe(true)
 })
 
-it("says on its row in Settings → Extensions why an extension didn't start, and starts it again once it's fixed", async () => {
+it("says on its row in Settings → Extensions & MCP why an extension didn't start, and starts it again once it's fixed", async () => {
   let broken = true
   const flaky = defineDaemonExtension({ name: 'flaky', title: 'Flaky', setup() { if (broken) throw new Error('EPERM: operation not permitted, symlink') } })
   const needed = defineDaemonExtension({ name: 'needed', title: 'Needed', required: true, async setup() { await Promise.resolve(); if (broken) throw new Error('its folder is read-only') } })

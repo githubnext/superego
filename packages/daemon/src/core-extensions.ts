@@ -37,7 +37,7 @@ export function shrunkNote({ provider, bytes, limit }: ShrunkRequest) {
 export function leftOutPrompt(left: readonly { extension: string; why: string }[]) {
   if (!left.length) return undefined
   return [
-    "Extensions this thread doesn't have, and why. If the user wants what one brings, tell them, and how to get it: switch it on in Settings → Extensions, drop it from the profile's without (a profile extending another can set its own, `without: []` for none), or start a thread with a profile that has it.",
+    "Extensions this thread doesn't have, and why. If the user wants what one brings, tell them, and how to get it: switch it on in Settings → Extensions & MCP, drop it from the profile's without (a profile extending another can set its own, `without: []` for none), or start a thread with a profile that has it.",
     ...left.map(({ extension, why }) => `- ${extension}: ${why}`),
   ].join('\n')
 }

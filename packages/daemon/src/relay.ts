@@ -265,7 +265,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     git(machine: string): GitTransport {
       linked(machine)
       const entry = reach!.list().find((m) => m.id === machine)!
-      if (entry.state !== 'connected') throw new RpcError('disconnected', `${entry.label} isn't connected`, { hint: 'Try again once it is (Settings → Machines).' })
+      if (entry.state !== 'connected') throw new RpcError('disconnected', `${entry.label} isn't connected`, { hint: 'Try again once it is (Settings → Manage machines…).' })
       const transport = reach!.git?.(machine)
       if (!transport) {
         throw new RpcError('unsupported', `${entry.label} is reached through a command, not ssh: git can't reach it from here yet`, { hint: 'Reach it with an ssh target (superego machines add <user@host>).' })

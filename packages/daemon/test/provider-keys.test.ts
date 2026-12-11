@@ -1,5 +1,5 @@
 // Provider keys for extensions (`superego.providerKey`, API 5.75): an extension's own providers, listed in Settings →
-// Providers with a key field, read freely, else from the login shell; another provider's key only once the user allows
+// Models & Providers with a key field, read freely, else from the login shell; another provider's key only once the user allows
 // it (on the extension's row, or as its first read asks in the window), until they revoke it; bundled ones read any.
 // An API key only: never an OAuth sign-in's token, but for a sign-in that mints a key (OpenRouter's).
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -61,7 +61,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
-it("lists an extension's own provider in Settings → Providers, and gives it its key: stored there, else from the login shell", async () => {
+it("lists an extension's own provider in Settings → Models & Providers, and gives it its key: stored there, else from the login shell", async () => {
   install('replicate', `providers: [{ id: 'replicate', name: 'Replicate', url: 'https://replicate.com/account/api-tokens', env: 'REPLICATE_API_TOKEN' }],`)
   const shell: { env: Record<string, string> } = { env: {} }
   const { peer, close } = await open({ loginEnv: async () => ({ env: shell.env }) })
@@ -79,7 +79,7 @@ it("lists an extension's own provider in Settings → Providers, and gives it it
   const again = await open({ loginEnv: async () => ({ env: shell.env }) })
   expect(await read(again.peer, 'replicate', 'replicate')).toEqual({ key: 'r8-shell' })
 
-  // A key given in Settings → Providers wins, kept in auth.json as the providers' are.
+  // A key given in Settings → Models & Providers wins, kept in auth.json as the providers' are.
   const events: AuthEvent[] = []
   again.peer.on('auth.event', ({ event }: Notifications['auth.event']) => events.push(event))
   await again.peer.call('auth.signIn', { provider: 'replicate', type: 'api_key', key: 'r8-stored', check: true })
@@ -113,7 +113,7 @@ it("reads another provider's key once the user allows it, as its first read asks
   // Not declared: refused, saying how.
   expect(await read(peer, 'imagegen', 'anthropic')).toEqual({ error: "Extension imagegen reads only the keys it declares: add 'anthropic' to its providerKeys" })
   // A check that mustn't wait fails at once, asking nothing.
-  expect(await read(peer, 'imagegen', 'openai', false)).toEqual({ error: "Imagegen isn't allowed your OpenAI API key yet: allow it in Settings → Extensions, on Imagegen's row" })
+  expect(await read(peer, 'imagegen', 'openai', false)).toEqual({ error: "Imagegen isn't allowed your OpenAI API key yet: allow it in Settings → Extensions & MCP, on Imagegen's row" })
 
   // The first read asks in the window, and waits for the answer.
   const asks = await peer.call<{ sub: string; value: KeyAsk[] }>('value.watch', { key: KEY_ASKS })
@@ -133,13 +133,13 @@ it("reads another provider's key once the user allows it, as its first read asks
 
   // Revoked: refused at once, without asking again, saying where to allow it.
   await peer.call('action.run', { id: 'extensions.grantKey', params: { extension: 'imagegen', provider: 'openai', granted: false } })
-  expect(await read(peer, 'imagegen', 'openai')).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions, on Imagegen's row" })
+  expect(await read(peer, 'imagegen', 'openai')).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions & MCP, on Imagegen's row" })
   expect(asked).toEqual([])
   await close()
 
   // Kept across restarts.
   const again = await open()
-  expect(await read(again.peer, 'imagegen', 'openai')).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions, on Imagegen's row" })
+  expect(await read(again.peer, 'imagegen', 'openai')).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions & MCP, on Imagegen's row" })
   await again.close()
 })
 
@@ -153,7 +153,7 @@ it('refuses the key when the user says no to the ask', async () => {
   const first = read(peer, 'imagegen', 'openai')
   await until(() => asked.length === 1)
   await peer.call('action.run', { id: 'extensions.grantKey', params: { extension: 'imagegen', provider: 'openai', granted: false } })
-  expect(await first).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions, on Imagegen's row" })
+  expect(await first).toEqual({ error: "Imagegen isn't allowed your OpenAI API key: allow it in Settings → Extensions & MCP, on Imagegen's row" })
   expect((await rows(peer)).find((r) => r.name === 'imagegen')?.keys).toEqual([{ provider: 'openai', name: 'OpenAI', granted: false }])
   await close()
 })

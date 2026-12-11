@@ -1,4 +1,4 @@
-// Settings → Antigravity, under its settings: `agy` on this machine as last looked at (where it is, its version, whether
+// Settings → Agents & Profiles → Antigravity, under its settings: `agy` on this machine as last looked at (where it is, its version, whether
 // it's signed in, the models its plan offers and, once a thread has run, the plan's name), looked at again as it's shown.
 // Not signed in, how to: `agy acp --login`, in a terminal beside a thread on that machine (the one shown, else its
 // newest), which Superego opens and leaves to the user. Not installed, how to install it. Superego never signs in for them.

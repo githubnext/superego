@@ -85,7 +85,7 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
     const value = superego.scopedValue<Json>(THREAD_VALUE, [])
     const everything = superego.value<Json>(ALL_VALUE, [])
     const problem = superego.value<string | null>(PROBLEM_VALUE, null)
-    // What's wrong with its file (unread, kept aside, a save that failed) is said in Settings → Schedules.
+    // What's wrong with its file (unread, kept aside, a save that failed) is said in Settings → Extensions & MCP → Schedules.
     const store = superego.jsonFile<Stored>(FILE, {
       empty: { version: 1, schedules: [] },
       check: (data) => Array.isArray((data as Partial<Stored> | null)?.schedules) ? undefined : 'it has no list of schedules',
@@ -267,7 +267,7 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
 /** Processes' failure, said for a schedule's row: that it's off (or missing), plainly. */
 function processesError(error: unknown): never {
   if (error instanceof RpcError && (error.kind === 'unknown_action' || error.kind === 'not_found') && /processes\./.test(error.message)) {
-    throw new RpcError('failed', "Processes isn't on here, and a schedule's command runs as one of its processes (Settings → Extensions).")
+    throw new RpcError('failed', "Processes isn't on here, and a schedule's command runs as one of its processes (Settings → Extensions & MCP).")
   }
   throw error
 }

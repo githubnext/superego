@@ -255,7 +255,7 @@ async function open(port: number, model: Turn[] = []) {
   return { peer: d.peer, events }
 }
 const act = <T = CheckResult>(peer: RpcPeer, id: string, params: object) => peer.call<T>('action.run', { id: `mcp-servers.${id}`, params })
-/** What Settings → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
+/** What Settings → Extensions & MCP → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
 const section = async (peer: RpcPeer) => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   const { sub, value } = await peer.call<{ sub: string; value: SectionData }>('value.watch', { key: SERVERS_VALUE })
@@ -400,7 +400,7 @@ it("answers a remote machine's flow by its manual_code prompt, and puts a refuse
   const thread = await peer.call<ThreadInfo>('thread.start', { prompt: 'go' })
   await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)?.status.state === 'done', 'the thread')
   const [result] = await results(peer, thread.id)
-  expect(result).toMatch(/^error: fx needs you to sign in again \(Settings → MCP servers\): refreshing its sign-in was refused/)
+  expect(result).toMatch(/^error: fx needs you to sign in again \(Settings → Extensions & MCP → MCP servers\): refreshing its sign-in was refused/)
   await until(async () => (await info(peer, 'fx')).state === 'needs-sign-in', 'needs-sign-in')
   expect((await info(peer, 'fx')).oauth).toEqual({ signedIn: false })
 })

@@ -70,7 +70,7 @@ export default defineUiExtension({
       },
     })
     superego.entry(REMINDER, ReminderNotice)
-    // Under Settings → Schedules: what's wrong with the machine's schedules, if anything.
+    // Under Settings → Extensions & MCP → Schedules: what's wrong with the machine's schedules, if anything.
     superego.settings(SECTION, ({ section }: SettingsComponentProps) => typeof section.data === 'string' ? <Problem text={section.data} /> : null)
     // A firing's message: what the agent alone is told with it stays out of the bubble; under it, which schedule and run.
     superego.composer.sentWith({ read: readFirings, component: FiringChip })

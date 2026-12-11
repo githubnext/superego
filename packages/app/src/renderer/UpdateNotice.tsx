@@ -1,6 +1,6 @@
 // "Superego 0.1.9 is ready": an update of the app downloaded (main/updates.ts), and a restart onto it. Never a modal.
 // It shows a download someone asked for too, and a download or an install that failed; a check that failed only says
-// so in Settings → About. At the sidebar's foot. A browser's page has no app to update.
+// so in Settings → App & CLI → About. At the sidebar's foot. A browser's page has no app to update.
 import { useEffect, useState } from 'react'
 import { Button } from '@superego/ui'
 import { useApp, useRegistry } from './registry.tsx'

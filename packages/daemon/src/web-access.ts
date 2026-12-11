@@ -160,7 +160,7 @@ export async function openWebAccess({ options, settings, router, clients, relay,
   })
   // Its devices are its own section's data alone.
   life.add(webDevices.onChange(() => settings.invalidate('web')))
-  const webOn = () => { if (!web) throw new RpcError('web_off', 'Web access is off: turn it on in Settings → Web access.') }
+  const webOn = () => { if (!web) throw new RpcError('web_off', 'Web access is off: turn it on in Settings → Remote & Access → Web access.') }
   router.register(defineAction({
     id: 'web.pair', title: 'Pair a device for web access', expose: ['ui', 'cli'], consent: true, params: obj({}),
     async run() {

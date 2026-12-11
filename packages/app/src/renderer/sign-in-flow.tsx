@@ -1,4 +1,4 @@
-// A sign-in flow as the window draws it: a provider's (Settings → Providers), or an extension's own (`superego.auth.flow`
+// A sign-in flow as the window draws it: a provider's (Settings → Models & Providers), or an extension's own (`superego.auth.flow`
 // in its daemon half, an MCP server's, say). The flow runs on its machine; this follows what it says (`auth.event`),
 // opens the page it gives in the browser, asks what it asks (answered with `auth.respond`), and stops it on Cancel, or
 // once it's taken away unfinished (its row closed): nothing is left waiting on the browser, holding a port. Signed in,

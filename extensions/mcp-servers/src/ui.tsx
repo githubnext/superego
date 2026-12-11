@@ -1,4 +1,4 @@
-// mcp-servers, UI half: Settings → MCP servers (settings.tsx), and in threads:
+// mcp-servers, UI half: Settings → Extensions & MCP → MCP servers (settings.tsx), and in threads:
 // - MCP calls as rows (`mcp__*`): the plug, Called / Calling / Failed (or "Interrupted: may have run"), the server and
 //   tool with the first short argument; open, the arguments (folded), then the result, its images inline (read from
 //   the machine as they're shown, a thumbnail; whole in the lightbox)

@@ -1,5 +1,5 @@
 // mcp-servers, daemon half: the MCP servers agents in threads use (docs/mcp.md). A machine's servers are in
-// `<dataDir>/mcp-servers.json`, changed through this extension's actions (Settings → MCP servers, `superego
+// `<dataDir>/mcp-servers.json`, changed through this extension's actions (Settings → Extensions & MCP → MCP servers, `superego
 // mcp-servers`); their secrets in `mcp-auth.json`. A profile opts in by name and may define its own, both in its
 // `mcpServers` (this extension's key in profiles: `['linear', { docs: { … } }]`; its own run only once the profile is
 // allowed, as the profile isn't loaded before); a thread without a profile
@@ -239,7 +239,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
           const id = superego.threads.of(conversation)
           const owner = id === undefined ? undefined : (await superego.threads.get(id).catch(() => undefined))?.owner
           if (userAsked(await superego.threads.answering(conversation, callId), owner)) return undefined
-          return "This message isn't the user's own: it's from an outside agent, another thread or an extension. Only the user sets up MCP servers, in Settings → MCP servers (or by asking here in the window)."
+          return "This message isn't the user's own: it's from an outside agent, another thread or an extension. Only the user sets up MCP servers, in Settings → Extensions & MCP → MCP servers (or by asking here in the window)."
         },
       })
       superego.agent(setup, { always: false })

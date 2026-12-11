@@ -122,7 +122,7 @@ export const SPLIT_METHOD = 'schedules.split'
 /** What a time in words comes to: how it repeats in words, its next runs, and the zone they're in. */
 export type Understood = { how: string; times: number[]; repeats: boolean; tz: string }
 
-/** Machine settings (Settings → Schedules). */
+/** Machine settings (Settings → Extensions & MCP → Schedules). */
 export const SETTINGS = {
   minInterval: 'schedules.minInterval',
   maxRuns: 'schedules.maxRuns',

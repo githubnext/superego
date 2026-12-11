@@ -1,5 +1,5 @@
 // A machine's extensions, drawn: the preset cards of first-run setup (Core and Full, Custom once something's changed),
-// Settings → Extensions (the section's own component: "Start from" over the switches, each changed one marked), and the
+// Settings → Extensions & MCP (the section's own component: "Start from" over the switches, each changed one marked), and the
 // switches both share, grouped by what each extension is for.
 import { useState, type ReactNode } from 'react'
 import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@superego/protocol'
@@ -141,7 +141,7 @@ export function SetupExtensions({ machine, extensions, open, onOpen }: { machine
 const SEGMENTS: { value: Picked; label: string }[] = [{ value: 'core', label: 'Core' }, { value: 'full', label: 'Full' }, { value: 'custom', label: 'Custom' }]
 
 /**
- * Settings → a machine → Extensions: what it starts from (Core, Full, or Custom while a switch differs), what that turns
+ * Settings → Extensions & MCP: what it starts from (Core, Full, or Custom while a switch differs), what that turns
  * on, and the switches with their ids, each that differs from the preset marked; on each, what's wrong with it, the
  * machine's word and the window's (a view it refused, an API that's gone, its UI's setup: `Registry.problems`; an
  * installed one's UI that didn't load: `useUnloadedUis`).

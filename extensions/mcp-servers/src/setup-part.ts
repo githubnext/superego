@@ -2,7 +2,7 @@
 // does: superego_mcp_servers, to set up this machine's servers, and a word in its prompt on how. The tool lists the servers and the well-known ones,
 // adds one (from the catalogue by name, or a command or a URL), edits, removes, and switches "Use in threads without a
 // profile" (on its own, or as add's `unprofiled`), all through this extension's actions. It never handles a secret:
-// nothing in its schema takes one, a value that looks like one is refused, and the user is sent to Settings → MCP servers
+// nothing in its schema takes one, a value that looks like one is refused, and the user is sent to Settings → Extensions & MCP → MCP servers
 // to sign in or set a key. A command it adds or edits waits for the user's Allow (`allowed: false`), which no agent can
 // give. What it reports says what the Superego agent does next: wait for the user, then list until the server is ready or running
 // before saying it works. It runs for the user's own message alone (`userAsked`).
@@ -23,7 +23,7 @@ export const userAsked = (origin: MessageOrigin | undefined, owner: string | und
   !!origin && !origin.from && origin.exposure !== 'outside' && (!origin.by || origin.by === owner)
 
 /** Where the user does what the Superego agent doesn't. */
-const where = (name: string) => `Settings → MCP servers → ${name}`
+const where = (name: string) => `Settings → Extensions & MCP → MCP servers → ${name}`
 
 /** A name or flag that says it holds a secret. */
 const SECRETISH = /token|secret|passw|api[-_]?key|private[-_]?key|credential|auth/i
@@ -130,7 +130,7 @@ export function configFrom(name: string, fields: Fields, base: ServerConfig = {}
 
 /** What the Superego agent is told of MCP servers, beside its tool. */
 export const superegoAgentSection = (app: Pick<AppConfig, 'id' | 'name'>) => `MCP servers are other people's tools for the agents in threads (Linear, GitHub, Sentry, a browser): a command a
-machine runs or a URL it reaches, set up per machine in Settings → MCP servers. "Outside agents" (\`${app.id} mcp\`)
+machine runs or a URL it reaches, set up per machine in Settings → Extensions & MCP → MCP servers. "Outside agents" (\`${app.id} mcp\`)
 are the other way round: agents outside ${app.name} using this machine.
 
 How a thread gets a server, which you settle with the user before adding one: a thread with a profile has those its
@@ -142,11 +142,11 @@ in that profile.ts.
 
 You set up this machine's MCP servers with superego_mcp_servers (they're kept in ${CONFIG_FILE} in the data folder:
 change them through the tool, not by hand): a well-known one by name (op catalog lists them), else a command or a URL. Say what you'll change first, ask before removing one, and afterwards say where the user sees
-it. A command you add doesn't run until the user allows it (Settings → MCP servers shows the whole command line, with
+it. A command you add doesn't run until the user allows it (Settings → Extensions & MCP → MCP servers shows the whole command line, with
 Allow), and only the user can allow it: say so. When they say they've allowed it (or signed in), list until the server
 is ready or running (or failed: say why) before you tell them it works or start a thread that uses it: "go ahead"
 isn't the server running. Signing in is the user's: never ask for a key, token or password in chat, where it would stay in the
-transcript, and never put one in a server's config. Send them to Settings → MCP servers → <name> → Sign in (OAuth, in
+transcript, and never put one in a server's config. Send them to Settings → Extensions & MCP → MCP servers → <name> → Sign in (OAuth, in
 the browser) or Set key; if they paste one anyway, don't use it, and tell them to set it there (and to revoke it, if it
 matters). Only the user sets up MCP servers: superego_mcp_servers refuses a message from an outside agent, and one
 another thread sent you (From [a thread](thread:…)), since that thread may be passing on an outside agent's words and a
@@ -180,7 +180,7 @@ export function setupPart({ app, data, dispatch, refuse }: {
   }
   const tool = defineTool({
     name: 'superego_mcp_servers',
-    description: "This machine's MCP servers: other people's tools (Linear, GitHub, a browser) for the agents in its threads, as in Settings → MCP servers. " +
+    description: "This machine's MCP servers: other people's tools (Linear, GitHub, a browser) for the agents in its threads, as in Settings → Extensions & MCP → MCP servers. " +
       'op: list (its servers, and those of profiles); catalog (well-known servers to add by name); add (by catalog name, or a command or a URL; unprofiled: true as the user chose); edit; remove; unprofiled (on: threads without a profile use it, machine-wide). ' +
       "It takes no secrets: a server that needs a key or a sign-in tells you what the user does in Settings. A command you add runs only once the user allows it there. " +
       "state: ready or running is usable (ready starts when a thread calls it); waiting, starting and needs-sign-in aren't yet: next says what to do.",

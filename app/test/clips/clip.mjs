@@ -1,7 +1,7 @@
 // A clip: the app opened on the demo home (seed.mjs, scene.mjs), in light mode, at a window of `window` (CSS px) recorded at `size`
 // (px; the window's pixels scaled to it), and the clip's body run against it. The body sets up what the clip starts on,
 // then records: everything after `c.record()` is on the clip's timeline, every step at a time it names (`r.at(2)`), and
-// `r.stop(duration)` ends it. A clip loops: its last frame must be its first, near enough (`loop: false` if not).
+// `r.stop(duration)` ends it. With `loop: true` its last frame must be its first, near enough (it doesn't loop unless asked).
 //
 //   import { clip } from './clip.mjs'
 //   await clip({ name: 'example' }, async (c) => {

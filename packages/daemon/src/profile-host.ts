@@ -1,7 +1,7 @@
 // The profile host: the profiles loaded here, by folder, each as its files are now. A profile's daemon halves are set up
 // through the extension host, once however many profiles have them; its agent parts are installed once by name. A
 // profile that changes is loaded again (not under a thread running it); one that's gone or broken lets go of all of it.
-// Also the `profile.*` actions, the window's reads of a profile's UI, and Settings → Profiles.
+// Also the `profile.*` actions, the window's reads of a profile's UI, and Settings → Agents & Profiles.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -200,7 +200,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const next = new Map<string, () => void>()
       for (const ref of userProfiles(roots)) {
         let loaded: LoadedProfile
-        // One that doesn't load says why in Settings → Profiles, and as a thread starts with it.
+        // One that doesn't load says why in Settings → Agents & Profiles, and as a thread starts with it.
         try { loaded = await loadProfile(ref, roots, allowances, profileKeys) } catch (error) {
           console.error(`Profile ${ref.name}: ${(error as Error).message}`)
           continue
@@ -221,7 +221,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
 
   // The default profile: the project's (its `profile` setting), over the repository's own named `default`, over the
-  // user's (a setting, in Settings → Profiles; else theirs named `default`). See defaultProfile.
+  // user's (a setting, in Settings → Agents & Profiles; else theirs named `default`). See defaultProfile.
   /** What a new thread in `dir` starts with where it names no profile, and whose choice that is. */
   async function defaultFor(dir: string): Promise<ProfileDefault> {
     const root = await projectRootOf(dir)
@@ -321,7 +321,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
       const hash = await allowances.allow(ref)
       await publishAllowed()
-      // Settings → Profiles says whether each may run.
+      // Settings → Agents & Profiles says whether each may run.
       settings.invalidate('profiles')
       return { ...ref, hash }
     },
@@ -434,7 +434,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     try {
       return (await listedFiles(ref, profileSources.roots(), allowances)).has(file)
     } catch {
-      // A profile.ts that doesn't load says so as its threads load, and in Settings → Profiles: here it lists nothing.
+      // A profile.ts that doesn't load says so as its threads load, and in Settings → Agents & Profiles: here it lists nothing.
       return false
     }
   }

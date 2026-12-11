@@ -16,7 +16,7 @@ export const about = {
 /**
  * Its settings: the image models set up (`provider/model`, in the user's order; null until set: those recommended for
  * each provider that's signed in), the default among them (null: the first whose provider is signed in), and an OpenAI
- * key of Canvas's own from before keys lived in Settings → Providers (still read, no longer shown).
+ * key of Canvas's own from before keys lived in Settings → Models & Providers (still read, no longer shown).
  */
 export const MODELS_SETTING = 'canvas.image-models'
 export const MODEL_SETTING = 'canvas.image-model'

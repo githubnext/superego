@@ -1,4 +1,4 @@
-// Settings → Site permissions: what each site in a Browser pane was allowed or not, as the user answered in its pane (and
+// Settings → App & CLI → Site permissions: what each site in a Browser pane was allowed or not, as the user answered in its pane (and
 // those the agent may always use: "Agent use", naming the machine whose threads it's for where that isn't this
 // computer; and the apps a site opens links in without asking), and a way to forget it, so the site (or the agent) asks again.
 import { useState } from 'react'

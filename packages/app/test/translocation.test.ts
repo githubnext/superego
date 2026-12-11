@@ -82,7 +82,7 @@ describe('offerMove', () => {
 })
 
 describe('moveToApplications', () => {
-  it('moves without asking first (Settings → About)', async () => {
+  it('moves without asking first (Settings → App & CLI → About)', async () => {
     const io = mover()
     expect(await moveToApplications(io)).toBe(true)
     expect(io.ask).not.toHaveBeenCalled()

@@ -6,7 +6,7 @@
 //
 // The owner's Tailscale login alone admits nothing: the machines the user runs agents on are usually logged in as them
 // too, and an agent there mustn't reach back. A device of theirs that asks is kept as waiting (`knock`) until the user
-// approves it from somewhere already in (Settings → Web access), or it pairs with a code like any other.
+// approves it from somewhere already in (Settings → Remote & Access → Web access), or it pairs with a code like any other.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

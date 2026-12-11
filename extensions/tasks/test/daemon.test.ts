@@ -1,5 +1,5 @@
 // tasks against a real daemon: the agent's task_start and task_finish, a run's done status from the last outcome, and
-// Settings → Extensions switching it off.
+// Settings → Extensions & MCP switching it off.
 import { expect, it } from 'vitest'
 import type { SettingsSnapshot } from '@superego/protocol'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
@@ -49,7 +49,7 @@ it("recaps a run by its last task's outcome, unless the answer ended that task",
   expect(lastOutcome([call('task_start', { title: 'A' }), finish, call('task_start', { title: 'B' }, true)])).toBe('Fixed')
 })
 
-it('is listed in Settings → Extensions, and switched off there the agent goes without it', async () => {
+it('is listed in Settings → Extensions & MCP, and switched off there the agent goes without it', async () => {
   const daemon = await testDaemon({ extensions: [tasks], model: [callTool('task_start', { title: 'Looking around' }), say('Done.')] })
   const { value: settings } = await daemon.call<{ value: SettingsSnapshot }>('settings.watch')
   const section = settings.sections.find((s) => s.id === 'extensions')!

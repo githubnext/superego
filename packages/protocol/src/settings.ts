@@ -156,7 +156,7 @@ export type CustomProviderInput = { id?: string; name: string; baseUrl: string; 
  */
 export type ProviderRejection = {
   provider: string
-  /** The provider's name, as Settings → Providers shows it. */
+  /** The provider's name, as Settings → Models & Providers shows it. */
   name: string
   /** What happened, in a few words: "Anthropic rejected the API key". */
   summary: string

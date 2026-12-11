@@ -70,7 +70,7 @@ async function toolResults(d: TestDaemon, id: string) {
   const { value } = await d.call<{ value: { entries: { model?: ToolResult[] }[] } }>('thread.watch', { thread: id })
   return value.entries.map((e) => e.model?.[0]).filter((m): m is ToolResult => m?.role === 'toolResult')
 }
-/** What Settings → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
+/** What Settings → Extensions & MCP → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
 const section = async (d: TestDaemon) => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   const { sub, value } = await d.call<{ sub: string; value: SectionData }>('value.watch', { key: SERVERS_VALUE })

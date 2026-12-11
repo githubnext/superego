@@ -295,7 +295,7 @@ export function findDefault(cwd: string, roots: UserRoot[], picked: DefaultProfi
   const found = listProfiles(cwd, roots).find((p) => p.name === picked.name)
   if (found) return found
   throw new RpcError('not_found', `${picked.from === 'project' ? "This project's" : 'Your'} default profile, ${picked.name}, isn't here`, {
-    hint: picked.from === 'project' ? 'Pick another with superego profile default <name>, or another for this thread.' : 'Pick another in Settings → Profiles, or another for this thread.',
+    hint: picked.from === 'project' ? 'Pick another with superego profile default <name>, or another for this thread.' : 'Pick another in Settings → Agents & Profiles, or another for this thread.',
   })
 }
 

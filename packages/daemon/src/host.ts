@@ -141,7 +141,7 @@ export type Host = {
   options: DaemonOptions
   /** This machine, as other machines and clients know it: its daemon's id (kept in the data dir) and its hostname. */
   machine: { id: string; hostname: string }
-  /** What this machine calls itself (Settings → This machine → Name; else its hostname's first label). */
+  /** What this machine calls itself (Settings → Remote & Access → This machine → Name; else its hostname's first label). */
   machineName(): string
   settings: SettingsRegistry
   /** Every intent this daemon answers, its own and its extensions'. Reads and watches are plain methods. */

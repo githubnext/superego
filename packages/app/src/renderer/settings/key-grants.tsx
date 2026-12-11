@@ -1,6 +1,6 @@
 // Which extensions read which providers' API keys (an extension's `providerKeys`), and the user's say on each: a line
-// for each, with Allow or Revoke. Drawn on an extension's row in Settings → Extensions (the keys it reads) and on a
-// provider's row in Settings → Providers (the extensions that read its key). A bundled one reads without asking: said,
+// for each, with Allow or Revoke. Drawn on an extension's row in Settings → Extensions & MCP (the keys it reads) and on a
+// provider's row in Settings → Models & Providers (the extensions that read its key). A bundled one reads without asking: said,
 // with nothing to press.
 import { useState } from 'react'
 import { Button } from '@superego/ui'

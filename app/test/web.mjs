@@ -1,4 +1,4 @@
-// Screenshots of Settings → Web access (run by `test/look.sh <dir> web`): pairing a device, the devices paired, and each
+// Screenshots of Settings → Remote & Access → Web access (run by `test/look.sh <dir> web`): pairing a device, the devices paired, and each
 // state Tailscale can be in (serving: the owner's phone asking through serve, then let in), light and dark. A stub `tailscale` stands in for the real one (test/showcase/tailscale.sh).
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'

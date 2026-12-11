@@ -99,7 +99,7 @@ export type Answer = { choice: Choice }
 
 /** A profile's `antigravityAgent`: how its Antigravity threads run. */
 export type AntigravityAgentOptions = {
-  /** How Antigravity asks before using tools. Unset, Settings → Antigravity's mode, `auto` unless changed there. */
+  /** How Antigravity asks before using tools. Unset, Settings → Agents & Profiles → Antigravity's mode, `auto` unless changed there. */
   mode?: Mode
   /** Run `agy acp --sandbox`: its terminal restricted. */
   sandbox?: boolean

@@ -1,4 +1,4 @@
-// Well-known MCP servers: what Settings → MCP servers → Add server offers to fill in, and what the Superego agent adds by name ("connect
+// Well-known MCP servers: what Settings → Extensions & MCP → MCP servers → Add server offers to fill in, and what the Superego agent adds by name ("connect
 // Linear"). Each is a config as `mcp-servers.json` keeps it, with no secrets: the user signs in, or sets the key, after.
 import type { ServerConfig } from './shared.ts'
 

@@ -1,6 +1,6 @@
 // In a browser that isn't paired with the daemon: a form for a pairing code, over everything. A page added to the home
 // screen (Safari's standalone mode) keeps its own cookies, apart from the browser's, so it is a device of its own, and
-// pairs with the code Settings → Web access shows beside the link. On one of the user's own tailnet devices, which
+// pairs with the code Settings → Remote & Access → Web access shows beside the link. On one of the user's own tailnet devices, which
 // waits to be approved there instead (see the daemon's web-devices.ts), it says which to approve, and goes once it is.
 import { autoFocusOnOpen } from '@superego/ui/touch'
 import './pair-gate.css'
@@ -27,9 +27,9 @@ export function askPairing(pair: (code: string) => Promise<Pairing>, { why, wait
         ${waiting ? `
         <h1 class="pair-gate__title">Approve this device</h1>
         <p class="pair-gate__hint">On <span class="pair-gate__host"></span>, approve <strong class="pair-gate__name"></strong> in
-          Settings → Web access, from the app or a browser that’s in. Or enter a pairing code from there.</p>` : `
+          Settings → Remote & Access → Web access, from the app or a browser that’s in. Or enter a pairing code from there.</p>` : `
         <h1 class="pair-gate__title">Pair this device</h1>
-        <p class="pair-gate__hint">Enter the code from Settings → Web access → Pair a device, on <span class="pair-gate__host"></span>.</p>`}
+        <p class="pair-gate__hint">Enter the code from Settings → Remote & Access → Web access → Pair a device, on <span class="pair-gate__host"></span>.</p>`}
         <input class="superego-field pair-gate__input" name="code" autocomplete="one-time-code" placeholder="ABCD-EFGH"
           autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Pairing code" />
         <p class="pair-gate__error" role="alert"></p>

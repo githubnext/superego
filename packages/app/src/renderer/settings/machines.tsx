@@ -1,4 +1,4 @@
-// Settings → Machines (the machines this app connects to: this computer, and any reached over ssh) and All machines'
+// Settings → Manage machines… (the machines this app connects to: this computer, and any reached over ssh) and All machines'
 // pages (every connected machine's settings at once).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from '@superego/protocol'
@@ -226,7 +226,7 @@ function MachineMenu({ m, web, offerUpdate, update, act, onOpen }: {
   )
 }
 
-/** Settings → Machines: this computer, and any reached over ssh. */
+/** Settings → Manage machines…: this computer, and any reached over ssh. */
 export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpen(id: string): void }) {
   const appConfig = useApp()
   const DEFAULT_REMOTE_COMMAND = remoteCommand(appConfig)
@@ -260,7 +260,7 @@ export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpe
           </> : <>
             <TextField name="target" autoFocus required placeholder="ssh target: user@host, or a Host from ~/.ssh/config" />
             <TextField name="command" placeholder={`Remote command (default: ${DEFAULT_REMOTE_COMMAND})`} />
-            <div className="settings__note">It needs ssh access (keys, or Log in for a password or code) and {appConfig.name} there: on a Mac, the app with its command line (Settings → Command line); on Linux, from a checkout of {appConfig.name} here, <code>ssh &lt;host&gt; 'bash -s -- --release' &lt; scripts/install-machine.sh</code>.</div>
+            <div className="settings__note">It needs ssh access (keys, or Log in for a password or code) and {appConfig.name} there: on a Mac, the app with its command line (Settings → App & CLI → Command line); on Linux, from a checkout of {appConfig.name} here, <code>ssh &lt;host&gt; 'bash -s -- --release' &lt; scripts/install-machine.sh</code>.</div>
           </>}
           <TextField name="label" placeholder="Name (optional)" />
           <div className="provider__actions">

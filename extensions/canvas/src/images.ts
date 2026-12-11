@@ -42,13 +42,13 @@ export type ImageProvider = {
   generate: Generator
 }
 
-/** Where providers' keys are found: Settings → Providers, the login shell (and Canvas's own OpenAI key from before). */
+/** Where providers' keys are found: Settings → Models & Providers, the login shell (and Canvas's own OpenAI key from before). */
 type Keys = Pick<DaemonApi, 'secrets' | 'loginEnv' | 'providerKey' | 'providerSignIn'>
 
-export const NO_OPENAI = 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.'
-export const NO_GOOGLE = "Nano Banana needs a Gemini API key: add Google's in Settings → Providers (from aistudio.google.com/apikey), or set GEMINI_API_KEY in your shell."
-export const NO_OPENROUTER = 'Images need an OpenRouter key: add it in Settings → Providers (from openrouter.ai/keys), or set OPENROUTER_API_KEY in your shell.'
-/** Codex's sign-in, in Settings → Providers: the user's ChatGPT plan. */
+export const NO_OPENAI = 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Models & Providers, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Models & Providers.'
+export const NO_GOOGLE = "Nano Banana needs a Gemini API key: add Google's in Settings → Models & Providers (from aistudio.google.com/apikey), or set GEMINI_API_KEY in your shell."
+export const NO_OPENROUTER = 'Images need an OpenRouter key: add it in Settings → Models & Providers (from openrouter.ai/keys), or set OPENROUTER_API_KEY in your shell.'
+/** Codex's sign-in, in Settings → Models & Providers: the user's ChatGPT plan. */
 const CODEX = 'openai-codex'
 
 const extOf = (mimeType: string) => ADDED_TYPES[mimeType as AddedType] ?? 'png'
@@ -78,7 +78,7 @@ export const OPENAI_MODELS: ProviderModel[] = [
 ].map((m) => ({ ...m, caps: OPENAI_CAPS }))
 
 /**
- * OpenAI's images: with a key (Canvas's own from before, else `providerKey`'s: Settings → Providers', else
+ * OpenAI's images: with a key (Canvas's own from before, else `providerKey`'s: Settings → Models & Providers', else
  * OPENAI_API_KEY from the login shell or the daemon's environment), the Images API; else the ChatGPT plan, signed in
  * with Codex.
  */
@@ -96,7 +96,7 @@ export function openaiProvider(keys: Keys, keySetting: string, retry?: RetryOpti
       if (key) return { auth: { key } }
       const codex = await keys.providerSignIn(CODEX)
       if (codex) return { auth: { codex } }
-      if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers, Sign in with Codex there, or try again.` }
+      if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Models & Providers, Sign in with Codex there, or try again.` }
       return { why: NO_OPENAI }
     },
     // The ChatGPT plan's route 429s in bursts: 2 at once; an API key takes 4.
@@ -182,7 +182,7 @@ export const GOOGLE_MODELS: ProviderModel[] = [
 ].map((m) => ({ caps: GOOGLE_CAPS, ...m }))
 
 /**
- * Google's Nano Banana: a Gemini API key (Settings → Providers' Google key, else GEMINI_API_KEY from the login shell or
+ * Google's Nano Banana: a Gemini API key (Settings → Models & Providers' Google key, else GEMINI_API_KEY from the login shell or
  * the daemon's environment). Its images come in one quality: a prompt's is not sent.
  */
 export function googleProvider(keys: Keys, retry?: RetryOptions): ImageProvider {
@@ -191,7 +191,7 @@ export function googleProvider(keys: Keys, retry?: RetryOptions): ImageProvider 
     known: GOOGLE_MODELS,
     caps: () => GOOGLE_CAPS,
     recommended: ['gemini-nano-banana-3', 'gemini-3-pro-image'],
-    auth: () => keyOf(keys, 'google', 'GEMINI_API_KEY', NO_GOOGLE, "Add Google's API key in Settings → Providers"),
+    auth: () => keyOf(keys, 'google', 'GEMINI_API_KEY', NO_GOOGLE, "Add Google's API key in Settings → Models & Providers"),
     concurrency: () => 4,
     generate: async (request, signal) => {
       if (!('key' in request.auth)) throw new Error('Nano Banana is made with a Gemini API key, not a sign-in.')
@@ -279,7 +279,7 @@ export function openrouterCaps(m: OpenRouterModel): ImageCaps {
 const OPENROUTER_CAPS: ImageCaps = { ratios: ['1:1', '3:2', '2:3'], qualities: [], references: { min: 0, max: 4 } }
 
 /**
- * OpenRouter's image models, through its Images API with its key (Settings → Providers', a sign-in's minted key, or
+ * OpenRouter's image models, through its Images API with its key (Settings → Models & Providers', a sign-in's minted key, or
  * OPENROUTER_API_KEY). Its models are listed with what each takes, kept by the catalog; batch variants (answered
  * later, not as a request waits) left out.
  */
@@ -289,7 +289,7 @@ export function openrouterProvider(keys: Keys, retry?: RetryOptions): ImageProvi
     known: [],
     caps: () => OPENROUTER_CAPS,
     recommended: ['google/gemini-nano-banana-3', 'openai/gpt-image-2', 'black-forest-labs/flux-3-image'],
-    auth: () => keyOf(keys, 'openrouter', 'OPENROUTER_API_KEY', NO_OPENROUTER, "Add OpenRouter's key in Settings → Providers"),
+    auth: () => keyOf(keys, 'openrouter', 'OPENROUTER_API_KEY', NO_OPENROUTER, "Add OpenRouter's key in Settings → Models & Providers"),
     concurrency: () => 4,
     async list(auth, signal) {
       const res = await fetch(`${OPENROUTER_API}/images/models`, { signal, headers: 'key' in auth ? { authorization: `Bearer ${auth.key}` } : {} })
@@ -348,9 +348,9 @@ async function openrouterImage(request: GenerateRequest, key: string, signal: Ab
 // ── Replicate ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const REPLICATE_API = 'https://api.replicate.com/v1'
-/** Replicate's key, in Settings → Providers: a provider of Canvas's own (Replicate runs no chat models). */
+/** Replicate's key, in Settings → Models & Providers: a provider of Canvas's own (Replicate runs no chat models). */
 export const REPLICATE_KEY = 'canvas.replicate'
-export const NO_REPLICATE = 'Replicate needs an API token: add it in Settings → Providers (from replicate.com/account/api-tokens), or set REPLICATE_API_TOKEN in your shell.'
+export const NO_REPLICATE = 'Replicate needs an API token: add it in Settings → Models & Providers (from replicate.com/account/api-tokens), or set REPLICATE_API_TOKEN in your shell.'
 
 /**
  * How a Replicate model is asked, its inputs being its own: where the prompt goes; the shape, as one of its aspect
@@ -412,7 +412,7 @@ type Prediction = { id?: string; status?: string; output?: unknown; error?: unkn
 export type PollOptions = { every?: number; wait?: (ms: number) => Promise<void> }
 
 /**
- * Replicate's image models, with its API token (Settings → Providers' Replicate, or REPLICATE_API_TOKEN): any
+ * Replicate's image models, with its API token (Settings → Models & Providers' Replicate, or REPLICATE_API_TOKEN): any
  * `owner/name`, asked as its inputs say (REPLICATE_MODELS, else its prompt alone). A prediction is made with `Prefer:
  * wait`; not done by then, looked at again (`urls.get`) until it is; its outputs, URLs, downloaded.
  */
@@ -422,7 +422,7 @@ export function replicateProvider(keys: Keys, retry?: RetryOptions, poll: PollOp
     known: REPLICATE_MODELS.map((m) => ({ model: m.model, label: m.label, caps: replicateCaps(m.inputs) })),
     caps: (model) => replicateCaps(replicateInputs(model)),
     recommended: ['black-forest-labs/flux-1.1-pro', 'ideogram-ai/ideogram-v3-turbo'],
-    auth: () => keyOf(keys, REPLICATE_KEY, 'REPLICATE_API_TOKEN', NO_REPLICATE, 'Add a Replicate API token in Settings → Providers'),
+    auth: () => keyOf(keys, REPLICATE_KEY, 'REPLICATE_API_TOKEN', NO_REPLICATE, 'Add a Replicate API token in Settings → Models & Providers'),
     concurrency: () => 4,
     generate: async (request, signal) => {
       if (!('key' in request.auth)) throw new Error('Replicate is asked with its API token, not a sign-in.')

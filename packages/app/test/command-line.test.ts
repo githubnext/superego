@@ -1,4 +1,4 @@
-// Settings → Command line: the app's command put on the PATH (a script from a packaged app, a link from a checkout),
+// Settings → App & CLI → Command line: the app's command put on the PATH (a script from a packaged app, a link from a checkout),
 // told apart from whatever else is there, replaced and removed.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'

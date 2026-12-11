@@ -1015,7 +1015,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const base = request.thread ? await extensions.modelOf(request.thread, (await get(request.thread)).meta) : agent.resolve().model
     const quick = tier === 'quick' ? agent.quick() : undefined
     const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback: request.fallback !== false })
-    if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Model.' })
+    if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Models & Providers → Model.' })
     if (!picked) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
     if (picked.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {

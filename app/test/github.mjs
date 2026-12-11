@@ -7,7 +7,7 @@
 // its conversation); its Files (a diff with a review comment at its line, a folded lockfile and a huge file, then the
 // huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away; its
 // lines wrapped by Wrap lines, the comment still at its line and a drag still selecting whole lines);
-// thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
+// thread details; Settings → Extensions & MCP → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
 // scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json). Then
 // what's next for a thread: merged, its notice, chip, menu and pane offering to archive it; a worktree's branch pushed
 // with no pull request, Open pull request beside its title.
@@ -412,11 +412,11 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   }
   await t.hover('.thread__title')
 
-  // Settings → GitHub: gh signed in.
+  // Settings → Extensions & MCP → GitHub: gh signed in.
   await t.click('.app__settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Extensions & MCP')`, 'Settings')
   await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Extensions & MCP').click()`)
-  await until(`document.querySelector('.github-settings')?.textContent.includes('Signed in as mikker')`, 'Settings → GitHub')
+  await until(`document.querySelector('.github-settings')?.textContent.includes('Signed in as mikker')`, 'Settings → Extensions & MCP → GitHub')
   const section = `document.querySelector('.github-settings').closest('.settings-section')`
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)

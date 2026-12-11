@@ -1,8 +1,8 @@
-// Screenshots of providers and models (run by test/look.sh <dir> providers): Settings → Providers with some signed in,
+// Screenshots of providers and models (run by test/look.sh <dir> providers): Settings → Models & Providers with some signed in,
 // one added, an installed extension's own (Replicate, its key's field open), the rest searched, OpenAI's two (Codex's
 // sign-in beside OpenAI's own), Canvas's image models and adding one; that extension asking
-// for the OpenAI key at the sidebar's foot, the ask on its row in Settings → Extensions, then allowed there and on
-// OpenAI's row; Settings → Favourite models; ⌘N's model menu, its favourites first, one starred and one signed out.
+// for the OpenAI key at the sidebar's foot, the ask on its row in Settings → Extensions & MCP, then allowed there and on
+// OpenAI's row; Settings → Models & Providers → Favourite models; ⌘N's model menu, its favourites first, one starred and one signed out.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
@@ -70,7 +70,7 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await t.both('providers-extension', `${replicateRow}.scrollIntoView({ block: 'center' })`)
   t.key('Escape', [])
 
-  // Its first read of the OpenAI key asks, at the sidebar's foot, and on its row in Settings → Extensions.
+  // Its first read of the OpenAI key asks, at the sidebar's foot, and on its row in Settings → Extensions & MCP.
   void run(`window.superego.call('local', 'action.run', { id: 'replicate.prompt', params: {} }); 0`)
   await until(`!!document.querySelector('.key-ask-notice')`, 'the ask')
   const extensionRow = `document.querySelector('[data-extension="replicate"]')`

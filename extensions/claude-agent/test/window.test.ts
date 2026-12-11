@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Claude Agent in the window, drawn whole over a real daemon with a fake `claude` (never anyone's sign-in): its group in
-// the New thread dialog's model menu, which asks for a thread on it with the claude profile; and Settings → Claude Agent,
+// the New thread dialog's model menu, which asks for a thread on it with the claude profile; and Settings → Agents & Profiles → Claude Agent,
 // saying what Claude Code is there (found and signed in, signed out with a terminal to sign in, not installed).
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

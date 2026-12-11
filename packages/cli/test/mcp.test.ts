@@ -55,7 +55,7 @@ it('starts threads only once the machine lets outside agents', async () => {
   expect(await names()).not.toContain('thread_start')
   const refused = await client.callTool({ name: 'thread_start', arguments: { cwd: home } })
   expect(refused.isError).toBe(true)
-  expect(text(refused)).toMatch(/can't start threads[\s\S]*Settings → Outside agents/)
+  expect(text(refused)).toMatch(/can't start threads[\s\S]*Settings → Agents & Profiles → Outside agents/)
   await direct('action.run', { id: 'thread.start', params: { cwd: home, title: 'from the window' } })
 
   // Turned on: the list changes (told to the client), and it starts one.

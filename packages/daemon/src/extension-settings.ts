@@ -7,7 +7,7 @@ import type { SettingsRegistry } from '@superego/settings'
 import { hashProfile, loadProfile, type Allowances, type ProfileKeys, type ProfileRef, type UserRoot } from './profiles.ts'
 
 /**
- * A provider's key an extension reads (its `providerKeys`), as its row in Settings → Extensions says: `granted` the
+ * A provider's key an extension reads (its `providerKeys`), as its row in Settings → Extensions & MCP says: `granted` the
  * user's say (unset, not asked yet), `always` for a bundled one, which needs none.
  */
 export type ExtensionKey = { provider: string; name: string; granted?: boolean; always?: boolean }

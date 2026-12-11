@@ -143,7 +143,7 @@ it('says Images need a key and a model, without one; takes the tools\' keys back
   const send = () => document.querySelector<HTMLButtonElement>('.sc-gen .composer__send')!
   ;[...document.querySelectorAll<HTMLButtonElement>('.sc-gen__modes button')].find((b) => b.textContent === 'Images')!.click()
   await window.until(() => Boolean(document.querySelector('.sc-gen__note')), 'why not')
-  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Providers, then pick models in Settings → Models & Providers → Image models.')
+  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('No image models are set up: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers, then pick models in Settings → Models & Providers → Image models.')
   await window.type('.sc-prompt textarea', 'A cat')
   expect(send().disabled).toBe(true)
   // Pages need no key.

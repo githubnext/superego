@@ -1,4 +1,4 @@
-// Screenshots of Settings → Machines (run by `test/look.sh <dir> machines`): this computer and two other machines, `mbp`
+// Screenshots of Settings → Manage machines… (run by `test/look.sh <dir> machines`): this computer and two other machines, `mbp`
 // behind this computer's Superego, its daemon with no service, and two of its profiles' UI allowed here; `workbox` as it
 // should be. In light and dark, wide and narrow; then mbp's menu, its colour's swatches, and its profile UIs opened.
 // First, the three machines' projects in the sidebar, each machine's chip in its colour, light and dark: Hamster Farm here,

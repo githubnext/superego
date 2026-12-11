@@ -1,4 +1,4 @@
-// Web access: the daemon serves the same window to a browser, to devices paired from Settings → Web access, by their
+// Web access: the daemon serves the same window to a browser, to devices paired from Settings → Remote & Access → Web access, by their
 // cookie: a phone's layout there, images and artifacts over it, another origin refused, a code typed in, a device revoked.
 import { BrowserWindow } from 'electron'
 import { fitted } from './common.mjs'

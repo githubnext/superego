@@ -1,4 +1,4 @@
-// Settings → MCP servers: a machine's servers, a row each (its state and sign-in, what it runs, Use in threads without a
+// Settings → Extensions & MCP → MCP servers: a machine's servers, a row each (its state and sign-in, what it runs, Use in threads without a
 // profile, and a menu: Edit, Restart, Show log, Client secret, Sign out, Remove), Sign in or Set key where it needs them, Allow for a command
 // someone else added, and Add server. Then From profiles: the servers of profiles seen here, to sign in to, not to edit.
 // Everything goes through the extension's actions on that machine (`target`), so a remote one works the same.

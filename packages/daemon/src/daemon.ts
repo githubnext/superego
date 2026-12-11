@@ -141,10 +141,10 @@ export type Daemon = {
   close(): Promise<void>
 }
 
-/** The setting naming this machine, as it calls itself to the others (Settings → This machine → Name). */
+/** The setting naming this machine, as it calls itself to the others (Settings → Remote & Access → This machine → Name). */
 export const MACHINE_NAME = 'machine.name'
 
-/** The setting of where projects cloned onto this machine go (Settings → This machine → Projects folder; see protocol's projects.ts). */
+/** The setting of where projects cloned onto this machine go (Settings → Remote & Access → This machine → Projects folder; see protocol's projects.ts). */
 export { MACHINE_PROJECTS_DIR }
 
 /**
@@ -233,7 +233,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
   const installed = createInstalledHost(host, extensions)
-  // The threads' database, kept at hand to compact it (Settings → Storage); unless storage was given (a test's memory).
+  // The threads' database, kept at hand to compact it (Settings → Remote & Access → Storage); unless storage was given (a test's memory).
   const databaseFile = join(options.dataDir, `${options.app.id}.sqlite`)
   const database = options.storage ? undefined : await openDatabase(databaseFile)
   const storage = options.storage ?? await SqliteStorage.open(database!.db)

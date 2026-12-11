@@ -1,6 +1,6 @@
 // Screenshots of Antigravity Agent (run by `test/look.sh <dir> antigravity-agent`): a thread waiting on a permission
 // from `agy acp` (the fake ACP server, `SUPEREGO_AGY`), shown above the composer with Allow and Deny; the title bar's
-// model card; a thread waiting for `agy` to be signed in; Settings → Antigravity; and ⌘N's model menu with its group.
+// model card; a thread waiting for `agy` to be signed in; Settings → Agents & Profiles → Antigravity; and ⌘N's model menu with its group.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -53,11 +53,11 @@ await openApp({ name: 'antigravity-agent', timeout: 180_000, size: [1100, 760] }
   await t.click('.antigravity-agent-signin button', 'Check again')
   await until(done(out.id), 'the thread going on once signed in', 60_000)
 
-  // Settings → Antigravity: signed in, showing agy version, plan tier, and models.
+  // Settings → Agents & Profiles → Antigravity: signed in, showing agy version, plan tier, and models.
   await t.click('.psb-settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Agents & Profiles')`, 'Settings')
   await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Agents & Profiles').click()`)
-  await until(`document.querySelector('.antigravity-agent-settings')?.textContent.includes('Signed in')`, 'Settings → Antigravity')
+  await until(`document.querySelector('.antigravity-agent-settings')?.textContent.includes('Signed in')`, 'Settings → Agents & Profiles → Antigravity')
   await t.both('antigravity-agent-settings', `document.querySelector('.antigravity-agent-settings').closest('.settings-section').scrollIntoView({ block: 'center' })`)
   t.key('Escape', [])
 

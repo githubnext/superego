@@ -18,7 +18,7 @@
 //   masked, capped (BODY_CAP); never a request's (a sign-in's carries the password).
 // - Which sites: local pages (`localPage`: this computer and its network), the thread's HTML files, a blank page (one
 //   the page went to itself is its maker's site: `addressOf`), and the sites
-//   (`siteOf`) the user let the agent use, in that thread (`allow`) or always (Settings → Site permissions, `sites`);
+//   (`siteOf`) the user let the agent use, in that thread (`allow`) or always (Settings → App & CLI → Site permissions, `sites`);
 //   and that for each frame a command reaches, not only the page's: a click lands, a key types, a screenshot shows only
 //   in frames of those (a page can frame a site the user is signed in to; a frame of another site is its own). One
 //   not allowed is refused saying which (`site_not_allowed`, `{ site }`), for the daemon to ask the user. While the
@@ -248,7 +248,7 @@ type Box = { x: number; y: number; width: number; height: number }
 export type Pages = ReturnType<typeof createPages>
 
 /**
- * The sites the user let the agent use in every thread of a machine (Settings → Site permissions), kept with the app's:
+ * The sites the user let the agent use in every thread of a machine (Settings → App & CLI → Site permissions), kept with the app's:
  * made only by their "Always allow" in a window here (`app.sites.allowAgent`), never by a daemon.
  */
 export type AlwaysSites = { always(machine: string, site: string): boolean }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings → a machine → Storage: its rows there before anything is measured (no jump as numbers come), sizes as people
+// Settings → Remote & Access → Storage: its rows there before anything is measured (no jump as numbers come), sizes as people
 // read them, a cleanup confirmed before it runs (a worktree with uncommitted changes said so, and removed with them
 // only once confirmed), what it freed said under its row, and a failure said, not swallowed.
 import { act, createElement as h } from 'react'

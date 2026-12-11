@@ -326,7 +326,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     },
   })] : []),
   defineWindowAction({ id: 'app.settings', title: 'Settings', keys: 'mod+,', run: (_p, c) => c.openSettings() }),
-  // Another machine's Superego, updated from its own checkout there. Its progress shows in Settings → Machines.
+  // Another machine's Superego, updated from its own checkout there. Its progress shows in Settings → Manage machines…
   defineWindowAction({
     id: 'machine.update', title: `Update ${app.name} on a machine`,
     params: obj({ machine: opt(str()) }),
@@ -454,7 +454,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
 
 /**
  * The machine Update means without one named: the selected thread's, when it's another machine; else the one machine
- * running an older Superego than this computer. None when that's not one machine: Settings → Machines lists them all.
+ * running an older Superego than this computer. None when that's not one machine: Settings → Manage machines… lists them all.
  */
 function updatable(c: WindowContext): string | undefined {
   const selected = c.machines.find((m) => m.id === c.selection?.machine && m.remote && m.state === 'connected')

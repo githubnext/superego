@@ -38,7 +38,7 @@ export const RESERVED = new Set([
   'outside', 'onboarding',
   // A connection's own (heartbeat, channels), who is connected, and the machines this one reaches.
   'ping', 'ch', 'clients', 'client', 'machine', 'machines', 'relay',
-  // What its data folder holds, and cleaning it up (Settings → Storage).
+  // What its data folder holds, and cleaning it up (Settings → Remote & Access → Storage).
   'storage',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
   'preset',
@@ -741,7 +741,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return [...readers.values()].sort((a, b) => a.title.localeCompare(b.title))
   }
   host.agent.useReaders(readersOf)
-  /** The keys an extension listed in Settings → Extensions reads, each with its provider's name and the user's say. */
+  /** The keys an extension listed in Settings → Extensions & MCP reads, each with its provider's name and the user's say. */
   const keysOf = (name: string) => {
     const record = records.get(name)
     if (!record?.keys?.length) return []
@@ -760,7 +760,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   const declared = new Map<string, { file: string; said: string; holders: number; undo: () => void }>()
   /**
    * Hold `extension`'s declared sections (from `file`) registered, until the returned release; and its providers
-   * (`providers`), listed in Settings → Providers.
+   * (`providers`), listed in Settings → Models & Providers.
    */
   function declareSettings(extension: DaemonExtension, file: string): () => void {
     const { name } = extension
@@ -931,7 +931,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         const title = extension.title ?? extension.name
         const name = host.agent.providerName(provider) ?? provider
         if (!keys.includes(provider)) throw new RpcError('not_allowed', `Extension ${extension.name} reads only the keys it declares: add '${provider}' to its providerKeys`)
-        const where = profiles || from.source === 'profile' ? `Settings → Providers, on ${name}'s row` : `Settings → Extensions, on ${title}'s row`
+        const where = profiles || from.source === 'profile' ? `Settings → Models & Providers, on ${name}'s row` : `Settings → Extensions & MCP, on ${title}'s row`
         const granted = grants.get(extension.name, provider)
         if (granted === true) return host.agent.providerKey(provider)
         if (granted === false) throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key: allow it in ${where}`)
@@ -949,7 +949,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         return {
           async fetch(path, init) {
             const response = await host.agent.signInFetch(provider, path, init)
-            if (!response) throw new RpcError('not_signed_in', `Signed out of ${host.agent.providerName(provider) ?? provider}: sign in again in Settings → Providers`)
+            if (!response) throw new RpcError('not_signed_in', `Signed out of ${host.agent.providerName(provider) ?? provider}: sign in again in Settings → Models & Providers`)
             return response
           },
         }
@@ -1390,7 +1390,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
 
   /**
    * The core's and the bundled daemon halves that didn't set up (their setup threw or took too long, or they were
-   * refused), by name: the daemon carries on without them. Each is said on its row in Settings → Extensions and in
+   * refused), by name: the daemon carries on without them. Each is said on its row in Settings → Extensions & MCP and in
    * `superego extensions`, its threads' agents are told it's left out, and it's tried again from its row
    * (`extensions.retry`) or as its switch is turned on; set up then, `keep` holds its teardown for the daemon's life.
    */
@@ -1425,7 +1425,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   /** The failed halves not set up meanwhile, as Settings lists them: what each is, and what went wrong. */
   const failedAbouts = () => [...failedBuiltins.values()].filter(({ extension }) => !records.has(extension.name)).map(({ extension, error }) => ({ ...aboutOf(extension), failed: error }))
-  /** The extensions Settings → Extensions lists: those set up, and those that failed to. */
+  /** The extensions Settings → Extensions & MCP lists: those set up, and those that failed to. */
   const listed = () => [...switchable(), ...failedAbouts()]
   /** The list changed (one failed, or set up after failing): its rows and switches registered again, clients told. */
   let switchesRegistered = false
@@ -1436,7 +1436,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   router.register(defineAction({
     id: 'extensions.retry', title: "Try setting up an extension that didn't start again", expose: ['ui', 'cli'],
-    description: "Set up again one of the app's extensions that failed to as the daemon started (its error on its row in Settings → Extensions), once what stopped it is fixed.",
+    description: "Set up again one of the app's extensions that failed to as the daemon started (its error on its row in Settings → Extensions & MCP), once what stopped it is fixed.",
     params: obj({ name: str() }),
     async run({ name }) {
       if (!failedBuiltins.has(name)) throw new RpcError('not_found', records.get(name)?.ready ? `Extension ${name} is set up already` : `No extension ${name} failed to set up here`)
@@ -1530,13 +1530,13 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const left: { extension: string; why: string }[] = []
     for (const { name, required } of switchable()) {
       if (required) continue
-      if (settings.get(`extensions.${name}`) === false) left.push({ extension: name, why: 'switched off on this machine (Settings → Extensions)' })
+      if (settings.get(`extensions.${name}`) === false) left.push({ extension: name, why: 'switched off on this machine (Settings → Extensions & MCP)' })
       else if (profile?.spec.without?.includes(name)) left.push({ extension: name, why: `left out by the profile ${profile.withoutFrom ?? `${profile.scope}:${profile.name}`} (its without)` })
       else if (meta.without?.includes(name)) left.push({ extension: name, why: 'left out as this thread started' })
       else if (choice?.without?.includes(name)) left.push({ extension: name, why: `${choice.by} chose an agent without it` })
     }
     for (const { name, failed } of failedAbouts()) {
-      if (isOn(name)) left.push({ extension: name, why: `it failed to start on this machine (${failed}); the user can try it again in Settings → Extensions, on its row` })
+      if (isOn(name)) left.push({ extension: name, why: `it failed to start on this machine (${failed}); the user can try it again in Settings → Extensions & MCP, on its row` })
     }
     for (const [name, { profiles: dirs }] of records) {
       if (!dirs || (meta.profile && dirs.has(meta.profile.dir))) continue

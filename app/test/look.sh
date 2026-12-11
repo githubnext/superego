@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' Appearance, Workspace, Notifications, a machine's Models & Providers, a search and Shortcuts (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -21,8 +21,10 @@
 # - `bubbles`: the user's own bubbles: a long thread mention with a skill's chip under it and without, a long URL and a
 #   long word; checked that each holds what it draws, wide and on a phone; light and dark.
 # - `images`: an agent's images in a thread, the lightbox, a message's own images, on a phone too;
-# - `mcp`: Settings → MCP servers, a thread's MCP calls, its chip and details;
-# - `web`: Settings → Web access, pairing and devices and each Tailscale state (a stub `tailscale` on PATH: the machine's
+# - `big-images`: what opening a thread with very large pasted screenshots costs (bytes, time to draw, main thread blocked,
+#   memory), printed and kept in big-images.json; `SUPEREGO_BIG_IMAGES` names a folder of PNGs to paste instead;
+# - `mcp`: Settings → Extensions & MCP → MCP servers, a thread's MCP calls, its chip and details;
+# - `web`: Settings → Remote & Access → Web access, pairing and devices and each Tailscale state (a stub `tailscale` on PATH: the machine's
 #   own is never touched);
 # - `terminal`: the terminal pane, reloaded, and in a browser;
 # - `terminal-machines`: terminals on this machine and a second one (reached `via` a command), switched between, two
@@ -38,7 +40,7 @@
 # - `states`: every thread state in the sidebar, the rail, the title bar and ⌘U.
 # - `cards`: a thread's card, pointed at in the sidebar (in a worktree, waiting on you, folded) and in the rail.
 # - `dialogs`: the palette, ⌘L (archived threads too), the pane picker and ⌘N's fields.
-# - `machines`: the sidebar with three machines' projects, each named in its colour; Settings → Machines with two other
+# - `machines`: the sidebar with three machines' projects, each named in its colour; Settings → Manage machines… with two other
 #   machines, one behind and needing a service, wide and narrow, a row's menu and its colour's swatches.
 # - `lead`: a thread on Superego's Lead profile at work, its lanes, its board (a gate asking, one not asked yet) and its
 #   question, light and dark (the public site's hero); a lane's report handled without a word, one line in the thread
@@ -52,14 +54,16 @@
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),
 #   beside it (the page itself, with the focus), maximized, and in front of a stack: the page an inset, rounded sheet in
 #   its column.
-# - `providers`: Settings → Providers (signed in, added, searched, the add form), Favourite models, Canvas's image models (and adding one; Replicate's field), ⌘N's model menu.
+# - `providers`: Settings → Models & Providers (signed in, added, searched, the add form), Favourite models, Canvas's image models (and adding one; Replicate's field), ⌘N's model menu.
 # - `setup`: first-run setup on a fresh home with no model: what it finds (a stand-in Ollama and `claude`), a key's
 #   field, a composer's card when sending failed, a model saying hi, Claude Code used.
 # - `extensions`: first-run setup's extensions: Core and Full as cards (Claude Agent's switch apart), Full's whole
-#   list, GitHub switched off making it Custom, a phone's; Settings → Extensions from Custom (the changed switch marked) and from Full; light and dark.
+#   list, GitHub switched off making it Custom, a phone's; Settings → Extensions & MCP from Custom (the changed switch marked) and from Full; light and dark.
 # - `claude-agent`: a Claude Agent thread waiting on a permission, its model card, the plan's limit noted, a thread
-#   waiting for Claude Code to be signed in, Settings → Claude Agent, and ⌘N's model menu with its group (needs `claude`
+#   waiting for Claude Code to be signed in, Settings → Agents & Profiles → Claude Agent, and ⌘N's model menu with its group (needs `claude`
 #   installed; nothing is signed in or spent).
+# - `antigravity-agent`: an Antigravity thread waiting on a permission from the fake `agy acp`, its model card, a thread
+#   waiting for `agy` to be signed in, Settings → Agents & Profiles → Antigravity, and ⌘N's model menu with its group;
 # - `themes`: code in a message, the editor and the terminal under each built-in family, light and dark, and Settings →
 #   Appearance's theme picker.
 # - `theme-ui`: the whole window (sidebar, a thread with a task's tool calls and a code block, the Diff pane, the
@@ -83,7 +87,7 @@
 #   title bar's chip and its menu, a row and its card, the pull-request pane (its header's @ and the mention it puts in
 #   the composer) and its Files (a diff with a comment at its line, a folded lockfile, a huge file; a 10,000-file pull
 #   request scrolled through, its numbers in github-files-numbers.json), a PR link in a message, notices of failed
-#   checks and a review, Settings → GitHub; merged, the notice, chip, menu and pane offering to archive the thread; a
+#   checks and a review, Settings → Extensions & MCP → GitHub; merged, the notice, chip, menu and pane offering to archive the thread; a
 #   worktree's pushed branch with no pull request offering Open pull request; light and dark.
 # - `schedules`: a thread's schedules: the agent's `schedule` row with its next times, the clock chip and its popover, the
 #   sidebar's clock, a firing, a run that went late while Superego wasn't running, a schedule that runs a command (its
@@ -103,7 +107,7 @@
 #   left with uncommitted changes.
 # - `thread-messages`: messages from other threads folded to a line each: a lead's reports from the threads it started
 #   (one opened), and a lane's brief whole with the lead's message to it folded; light and dark.
-# - `default-profile`: Settings → Profiles with your default picked, New thread on it, a folder's heading's right-click
+# - `default-profile`: Settings → Agents & Profiles with your default picked, New thread on it, a folder's heading's right-click
 #   making it a project and picking its own, and New thread there; light and dark.
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
@@ -161,7 +165,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY REPLICATE_API_TOKEN
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen

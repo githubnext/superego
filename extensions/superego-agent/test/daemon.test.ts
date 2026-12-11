@@ -230,7 +230,7 @@ it("starts no thread for an outside agent, unless the machine lets outside agent
   expect(await titles()).toEqual([])
   const [refused] = await results(again, thread.id)
   expect(refused).toMatchObject({ isError: true })
-  expect(refused!.content[0]!.text).toMatch(/outside agents can't start threads on this machine[\s\S]*Settings → Outside agents → Can start threads/)
+  expect(refused!.content[0]!.text).toMatch(/outside agents can't start threads on this machine[\s\S]*Settings → Agents & Profiles → Outside agents → Can start threads/)
   // The agent was told who was asking.
   expect(JSON.stringify((await entries(again, thread.id)).find((e) => (e.model?.[0] as { role?: string } | undefined)?.role === 'user'))).toContain('<outside-agent>')
 

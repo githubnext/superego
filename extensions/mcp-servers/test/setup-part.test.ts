@@ -67,7 +67,7 @@ describe('superego_mcp_servers', () => {
     const tool = toolOf(at)
     const added = await call(tool, { op: 'add', name: 'linear' })
     expect(at.ran).toEqual([{ id: ACTIONS.add, params: { name: 'linear', server: CATALOG.find((e) => e.name === 'linear')!.server } }])
-    expect(added).toMatchObject({ name: 'linear', state: 'needs-sign-in', user: expect.stringContaining('Settings → MCP servers → linear → Sign in') })
+    expect(added).toMatchObject({ name: 'linear', state: 'needs-sign-in', user: expect.stringContaining('Settings → Extensions & MCP → MCP servers → linear → Sign in') })
     expect((await call(tool, { op: 'catalog' }) as unknown as { name: string }[]).map((e) => e.name)).toContain('playwright')
   })
 
@@ -135,7 +135,7 @@ describe('superego_mcp_servers', () => {
     await expect(call(tool, { op: 'add', name: 'a', url: 'https://me:pw@x.dev/mcp' })).rejects.toThrow(/credential/)
     await expect(call(tool, { op: 'add', name: 'a', url: 'https://x.dev/mcp?token=abc' })).rejects.toThrow(/credential/)
     expect(at.ran).toEqual([])
-    expect(userStep({ name: 'gh', state: 'needs-sign-in', config: { url: 'https://x', auth: { type: 'api-key' } } })).toMatch(/Settings → MCP servers → gh → Set key\. Never ask for it in chat/)
+    expect(userStep({ name: 'gh', state: 'needs-sign-in', config: { url: 'https://x', auth: { type: 'api-key' } } })).toMatch(/Settings → Extensions & MCP → MCP servers → gh → Set key\. Never ask for it in chat/)
   })
 
   it('does nothing when told no (an outside agent asked)', async () => {

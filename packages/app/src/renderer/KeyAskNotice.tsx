@@ -1,6 +1,6 @@
 // An extension asking to read a provider's API key (its first `providerKey` call for a provider in its
 // `providerKeys`): one notice each, at the sidebar's foot, to allow it or not. The extension waits on the answer; the
-// answer is kept (Settings → Extensions, on its row, changes it). See the daemon's `extensions.grantKey`.
+// answer is kept (Settings → Extensions & MCP, on its row, changes it). See the daemon's `extensions.grantKey`.
 import { useState } from 'react'
 import { KEY_ASKS, type KeyAsk } from '@superego/protocol'
 import { Button } from '@superego/ui'

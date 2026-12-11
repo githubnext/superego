@@ -1,4 +1,4 @@
-/* Settings → MCP servers: rows like Providers' (the core's .provider), a status dot before the name. */
+/* Settings → Extensions & MCP → MCP servers: rows like Providers' (the core's .provider), a status dot before the name. */
 .mcp-server { padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
 .mcp-server__main { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .mcp-server__name { display: flex; align-items: center; gap: 6px; }

@@ -1,4 +1,4 @@
-// Settings → a machine → Connected: who is using the machine right now (its daemon's client list, `clients.watch`).
+// Settings → Remote & Access → Connected: who is using the machine right now (its daemon's client list, `clients.watch`).
 import { useEffect, useRef, useState } from 'react'
 import type { ClientInfo, SectionInfo } from '@superego/protocol'
 import { useClients } from './client.ts'

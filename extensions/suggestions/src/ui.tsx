@@ -4,7 +4,7 @@
 // its chip does, its description as the tooltip; `/archive` shows as Archive and `/clear` as Start over, with their icons.
 // Under a conversation not started yet (a draft), the same chips say how it might open: asked of the draft's machine
 // as it opens (`suggestions.opening`) with its project's conversations like it there (and on other machines, if the
-// user lets them: Settings → Prompt suggestions), kept a few minutes; nothing shown until they come, a faint line if
+// user lets them: Settings → Workspace → Prompt suggestions), kept a few minutes; nothing shown until they come, a faint line if
 // the ask fails, nothing on a machine whose suggestions are from before openers.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -154,7 +154,7 @@ function Openers({ machine, draft }: { machine: MachineEntry; draft: ThreadDraft
     if (!entry) {
       const ask = async (): Promise<Openers> => {
         const { machines, projects, threads } = known.current
-        // Other machines' conversations go only as the user lets them (Settings → Prompt suggestions): what they last
+        // Other machines' conversations go only as the user lets them (Settings → Workspace → Prompt suggestions): what they last
         // said would reach this machine's model.
         const reachable = machines.filter((m) => m.state === 'connected' && (everywhere || m.id === machine.id))
         const peers = await Promise.all(peersOf({ ...draft, machine: machine.id }, reachable, projects, threads).map(withAnswer))

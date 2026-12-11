@@ -711,9 +711,9 @@ it("takes the without of the nearest profile that says one: a profile extending 
 
 it("tells a thread's agent which extensions it doesn't have, and why", () => {
   expect(leftOutPrompt([])).toBeUndefined()
-  const prompt = leftOutPrompt([{ extension: 'terminal', why: 'switched off on this machine (Settings → Extensions)' }])!
+  const prompt = leftOutPrompt([{ extension: 'terminal', why: 'switched off on this machine (Settings → Extensions & MCP)' }])!
   expect(prompt).toMatch(/^Extensions this thread doesn't have, and why\./)
-  expect(prompt.split('\n').at(-1)).toBe('- terminal: switched off on this machine (Settings → Extensions)')
+  expect(prompt.split('\n').at(-1)).toBe('- terminal: switched off on this machine (Settings → Extensions & MCP)')
 })
 
 /** A daemon half `vault` whose action answers `answer`, and an agent part `notes` of its own. */

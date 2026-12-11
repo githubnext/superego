@@ -1,4 +1,4 @@
-// Settings → Storage's actions: what the data folder holds measured by whose it is (threads in use, archived, none),
+// Settings → Remote & Access → Storage's actions: what the data folder holds measured by whose it is (threads in use, archived, none),
 // and each cleanup removing only what's archived or orphaned, never a thread in use's, saying what it freed.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'

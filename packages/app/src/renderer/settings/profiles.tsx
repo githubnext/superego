@@ -1,4 +1,4 @@
-// Settings → a machine → Profiles.
+// Settings → Agents & Profiles.
 import type { ProfileRef, SectionInfo } from '@superego/protocol'
 import { shipsWithApp } from '@superego/protocol'
 import { useUnloadedUis } from '../profile-ui.ts'
@@ -13,7 +13,7 @@ type ProfileRow = {
 const sourceLabel = (source: string) => source.replace(/^git:[^/]+\//, '')
 
 /**
- * Settings → a machine → Profiles: each one, whose it is, and what it changes about the agent; what's wrong with it, the
+ * Settings → Agents & Profiles: each one, whose it is, and what it changes about the agent; what's wrong with it, the
  * machine's word and the window's (its UI: what it refused or didn't load or start, `Registry.profileProblems`).
  */
 export function Profiles({ target, section }: { target: string; section: SectionInfo }) {

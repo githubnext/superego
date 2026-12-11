@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings → a machine → Connected: initial list shows at once, short-lived connections (CLI polls) don't flash in
+// Settings → Remote & Access → Connected: initial list shows at once, short-lived connections (CLI polls) don't flash in
 // and bounce the layout below, longer-lived arrivals appear once settled, updates/removals of already-shown clients
 // apply immediately, and switching target machines resets settled state cleanly.
 import { act, createElement as h } from 'react'

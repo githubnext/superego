@@ -91,7 +91,7 @@ function sayRejected(rejections: ProviderRejection[], machine: Machine) {
     const since = new Date(r.since).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
     const waiting = r.threads.length === 0 ? 'New turns wait' : `${r.threads.length} thread${r.threads.length === 1 ? ' is' : 's are'} waiting`
     console.log(`\n${r.summary}${machine.config ? ` on ${machine.label}` : ''} (since ${since}). ${waiting} for sign-in, and go on once it's done.`)
-    console.log(`  Sign in again: ${app.id} providers key ${r.provider}${on}, or in the app's Settings → Providers`)
+    console.log(`  Sign in again: ${app.id} providers key ${r.provider}${on}, or in the app's Settings → Models & Providers`)
     console.log(`  Retry now:     ${app.id} providers retry ${r.provider}${on}`)
   }
 }
@@ -539,7 +539,7 @@ async function providersCommand(sub: string | undefined, rest: string[], machine
   // A provider that asks for more than its key (Bedrock's way to sign in, Azure's resource) asks each thing as it goes.
   const key = info.keyFlow ? undefined : await readSecret(`API key for ${provider}: `)
   if (!info.keyFlow && !key) throw new RpcError('usage', 'No key given')
-  if (info.keyFlow && !process.stdin.isTTY) throw new RpcError('usage', `${info.name} asks more than a key as it's signed in to: run this in a terminal, or sign in from the app's Settings → Providers`)
+  if (info.keyFlow && !process.stdin.isTTY) throw new RpcError('usage', `${info.name} asks more than a key as it's signed in to: run this in a terminal, or sign in from the app's Settings → Models & Providers`)
   // Sign in on that machine and wait for it to say how it went.
   const { transport } = await connect(machine)
   try {
@@ -614,7 +614,7 @@ function ownership(hello?: Hello): { install: string | undefined; foreign: Forei
   const replace = `${app.id} daemon install --replace`
   const fixOf = (part: ForeignPart): string => {
     if (part.part === 'command-line') {
-      return packaged() || appImage() ? `${app.name} → Settings → Command line → Install` : `${resolve(appDir(), '..')}/scripts/install-machine.sh --checkout`
+      return packaged() || appImage() ? `${app.name} → Settings → App & CLI → Command line → Install` : `${resolve(appDir(), '..')}/scripts/install-machine.sh --checkout`
     }
     // A daemon another install runs on demand too: stopped alone, that install's next client would start it again.
     return replace
@@ -1039,7 +1039,7 @@ const whoseProfile = (p: ProfileRef) => p.scope === 'project' ? 'project' : p.sc
 
 /** What an agent that made or changed a project's profile tells the user: it runs once they allow it. */
 const waitsForUser = (name: string) =>
-  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. Allowing is theirs to do, not an agent's.`
+  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Agents & Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. Allowing is theirs to do, not an agent's.`
 
 /** A profile `extension …` acts on, and why that one: named with -P, the one whose folder you're in, or the folder's default. */
 type Chosen = ProfileRef & { by: 'name' | 'folder' | 'default' }

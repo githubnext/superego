@@ -1,7 +1,7 @@
 // Installed extensions: the user's own, each a folder of `~/.superego/user-extensions` or of a profile source's
 // `extensions` (`<name>/`), with a daemon half or an agent part in `daemon.ts` and a UI half in `ui.tsx` (either may be
 // left out). Set up for the daemon's life as a bundled extension is: in every thread (loaded on request, unless it says
-// otherwise), switched on or off in Settings → Extensions, left out by a profile's `without`. Its UI is the app's,
+// otherwise), switched on or off in Settings → Extensions & MCP, left out by a profile's `without`. Its UI is the app's,
 // drawn for the threads that have it. Of two of one name, the first root's is used, the other told of as shadowed.
 // Loaded again when its files change: as a thread's turn starts (not under a run), or when asked (`extension.reload`).
 import { existsSync, readdirSync, statSync } from 'node:fs'

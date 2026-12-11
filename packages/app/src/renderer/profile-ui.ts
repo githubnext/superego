@@ -149,7 +149,7 @@ export type UnloadedUi = { machine: string; profile: ProfileRef; problem: string
 let unloaded = new Map<string, UnloadedUi>()
 /** The profile UIs that didn't load, by `profileScope`. */
 export const unloadedUis = (): ReadonlyMap<string, UnloadedUi> => unloaded
-/** The same, kept current: Settings → Extensions (an installed one's) and → Profiles say why. */
+/** The same, kept current: Settings → Extensions & MCP (an installed one's) and → Agents & Profiles say why. */
 export function useUnloadedUis(): ReadonlyMap<string, UnloadedUi> {
   return useSyncExternalStore(subscribe, unloadedUis)
 }

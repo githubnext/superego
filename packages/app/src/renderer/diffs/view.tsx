@@ -57,7 +57,7 @@ export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFil
 
 /**
  * "Wrap lines": a quiet checkbox for the bar over a pane's diffs, at its end. One setting of the app's (Settings →
- * Appearance), so every diff in every window follows it. In a pane's header, short of room, it's among the first to go:
+ * Workspace), so every diff in every window follows it. In a pane's header, short of room, it's among the first to go:
  * a checkbox row of its ···. What failed in changing it goes to `onError` (none: a try again began), for the pane to say
  * where its other failures show, under its bar: the checkbox may be in the ··· by then.
  */

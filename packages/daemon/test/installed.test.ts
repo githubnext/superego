@@ -1,5 +1,5 @@
 // Installed extensions: a folder of ~/.superego/user-extensions or of a profile source's `extensions`, set up as a
-// bundled one is, for every thread, whatever its profile; switched in Settings → Extensions, left out by `without`.
+// bundled one is, for every thread, whatever its profile; switched in Settings → Extensions & MCP, left out by `without`.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

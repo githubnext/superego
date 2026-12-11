@@ -32,7 +32,7 @@ export type OpeningParams = { cwd: string; profile?: string; title?: string; pee
 export type Opened = { prompts: string[] }
 
 /**
- * The app's setting (Settings → Prompt suggestions) letting a draft's openers use what the project's conversations on
+ * The app's setting (Settings → Workspace → Prompt suggestions) letting a draft's openers use what the project's conversations on
  * other machines last said: off, only the draft's own machine's go with the ask.
  */
 export const OTHER_MACHINES = 'suggestions.otherMachines'

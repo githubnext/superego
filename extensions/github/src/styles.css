@@ -74,7 +74,7 @@
 .github-link { white-space: nowrap; }
 .github-link .github-glyph { display: inline-block; vertical-align: -1px; margin-right: 3px; }
 
-/* Settings → GitHub. */
+/* Settings → Extensions & MCP → GitHub. */
 .github-settings__line { margin: 0; }
 .github-settings__line + .github-settings__line { margin-top: 4px; }
 .github-settings__line.is-problem { color: var(--superego-status-error-text); }

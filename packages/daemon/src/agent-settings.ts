@@ -276,7 +276,7 @@ export type AgentSettings = {
   /** A provider's credentials as stored now, as a hash: what a run starting now runs with. */
   credentialOf(provider: string): string
   /**
-   * A provider's API key (`superego.providerKey`): the one stored (Settings → Providers, auth.json), or a sign-in's that
+   * A provider's API key (`superego.providerKey`): the one stored (Settings → Models & Providers, auth.json), or a sign-in's that
    * is a key (OpenRouter's), else its variable in the login shell's environment, then the daemon's (a model provider's
    * `*_API_KEY` ones; an extension's provider, its `env`). Never an OAuth sign-in's token. Undefined without one.
    */
@@ -291,7 +291,7 @@ export type AgentSettings = {
   /** Whether a provider is signed in (an OAuth credential stored), without refreshing it. */
   signedIn(provider: string): Promise<boolean>
   /**
-   * Declare an extension's providers (`DaemonExtension.providers`), listed in Settings → Providers with a key field
+   * Declare an extension's providers (`DaemonExtension.providers`), listed in Settings → Models & Providers with a key field
    * until the returned undo. Refused (thrown) for an id that isn't the extension's name or `<name>.<what>`, or is a
    * model provider's.
    */
@@ -300,7 +300,7 @@ export type AgentSettings = {
   ownerOf(provider: string): string | undefined
   /** How Settings names a provider (a model provider's, an extension's), if it's known here. */
   providerName(provider: string): string | undefined
-  /** Who reads each provider's key, or asks to: given once the extension host is there, for Settings → Providers. */
+  /** Who reads each provider's key, or asks to: given once the extension host is there, for Settings → Models & Providers. */
   useReaders(readers: (provider: string) => KeyReader[]): void
   /** Hear a provider's credentials change: stored or removed here, or auth.json edited by hand. */
   onCredentials(listener: (provider: string) => void): () => void
@@ -907,7 +907,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       const name = models.getProvider(provider)?.name ?? provider
       // Refreshed under the store's lock when it's expired, and kept: what a run would do.
       const found = await models.getAuth(provider, init.signal ? { signal: init.signal } : {}).catch((error: Error) => {
-        throw new RpcError('rejected', `${name}'s sign-in couldn't be renewed (${error.message}): sign in again in Settings → Providers`)
+        throw new RpcError('rejected', `${name}'s sign-in couldn't be renewed (${error.message}): sign in again in Settings → Models & Providers`)
       })
       const credential = await credentials.read(provider)
       const token = found?.auth.apiKey

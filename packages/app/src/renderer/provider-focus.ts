@@ -1,4 +1,4 @@
-// Where Settings → Providers opens to sign in again: a machine's provider, set by "Sign in again" before Settings opens
+// Where Settings → Models & Providers opens to sign in again: a machine's provider, set by "Sign in again" before Settings opens
 // and taken by the Providers section of that machine as it shows.
 
 let focus: { machine: string; provider: string } | undefined

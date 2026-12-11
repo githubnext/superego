@@ -1,4 +1,4 @@
-// `superego mcp-servers`: a machine's MCP servers, as Settings → MCP servers shows them (the live value
+// `superego mcp-servers`: a machine's MCP servers, as Settings → Extensions & MCP → MCP servers shows them (the live value
 // `mcp-servers.servers`), what a thread's last turn had, a server's log, a restart, a secret set, and an OAuth sign-in
 // from the terminal. A command of the app's own (`runCli`'s `commands`; see packages/cli/src/command.ts).
 import { createInterface } from 'node:readline'
@@ -10,7 +10,7 @@ import { ACTIONS, LEFT_OUT, SERVERS_VALUE, type CheckResult, type LogResult, typ
 export const mcpServersCommand: CliCommand = {
   name: 'mcp-servers',
   help: [
-    { use: 'mcp-servers', does: "The MCP servers a machine's agents use (Settings → MCP servers): how each stands" },
+    { use: 'mcp-servers', does: "The MCP servers a machine's agents use (Settings → Extensions & MCP → MCP servers): how each stands" },
     { use: 'mcp-servers --thread <thread>', does: 'The servers its last turn had, and those it was left without, and why', options: [['    --thread <thread>', 'That thread\'s']] },
     { use: 'mcp-servers logs <name> [--lines N]', does: 'Its log: stderr, log messages, connection errors (secrets hidden)', options: [['    --lines <n>', 'How many of its last lines (default: 100)']] },
     { use: 'mcp-servers restart <name>', does: 'Stop it, forget that it failed, and start it again to check it' },
@@ -31,13 +31,13 @@ export const mcpServersCommand: CliCommand = {
       s.runs,
       s.state + (s.tools !== undefined ? ` · ${s.tools} tool${s.tools === 1 ? '' : 's'}${s.deferred ? ', by search' : ''}` : '') + (s.config.unprofiled ? ' · without a profile too' : ''),
     ]
-    /** The machine's servers, as Settings → MCP servers draws them (the extension's live value): null while it's off. */
+    /** The machine's servers, as Settings → Extensions & MCP → MCP servers draws them (the extension's live value): null while it's off. */
     const listed = () => cli.on((call) => call('value.watch', { key: SERVERS_VALUE }).then((r) => r.value as SectionData | null))
     if (!sub) {
       const data = await listed()
-      if (!data) throw new RpcError('not_found', `${machine.label} has no MCP servers: the extension is off (Settings → Extensions)`)
+      if (!data) throw new RpcError('not_found', `${machine.label} has no MCP servers: the extension is off (Settings → Extensions & MCP)`)
       return cli.print(data, () => {
-        if (!data.servers.length && !data.profiles.length) return console.log(`No MCP servers on ${machine.label} yet. Add one in the app's Settings → MCP servers.`)
+        if (!data.servers.length && !data.profiles.length) return console.log(`No MCP servers on ${machine.label} yet. Add one in the app's Settings → Extensions & MCP → MCP servers.`)
         cli.table([...data.servers, ...data.profiles].map(line))
         for (const s of [...data.servers, ...data.profiles]) if (s.error && (s.state === 'failed' || s.state === 'needs-sign-in' || s.state === 'waiting')) console.log(`\n${s.name}: ${s.error}`)
       })

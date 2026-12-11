@@ -1,6 +1,6 @@
 // What a web page in a Browser pane may use, as the user said: per site (its origin), per permission. Asked in the
 // page's pane (the browser extension's), answered there by the user alone, never by an agent: a window's click comes over the IPC, and
-// no action grants anything (Settings → Site permissions only forgets). Nothing is granted until then. And which sites
+// no action grants anything (Settings → App & CLI → Site permissions only forgets). Nothing is granted until then. And which sites
 // the agent may use in every thread of a machine (`agent`, by machine and site: `github.com`), as the user answered the
 // agent's ask "Always allow" in a window of this app (`app.sites.allowAgent`, a consent action: never a daemon's word,
 // so another machine can't give its threads, nor this computer's, a site). A grant for one machine's threads is that

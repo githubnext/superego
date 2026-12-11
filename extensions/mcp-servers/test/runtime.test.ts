@@ -136,7 +136,7 @@ const open = (model: Turn[] = []) => testDaemon({
 })
 const done = (d: TestDaemon, id: string) =>
   d.until(async () => (await d.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === id)?.status.state === 'done', 'the thread to be done', 30_000)
-/** What Settings → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
+/** What Settings → Extensions & MCP → MCP servers draws: the live value it names, once a change just made is told (10ms after it settles). */
 const section = async (d: TestDaemon) => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   const { sub, value } = await d.call<{ sub: string; value: SectionData }>('value.watch', { key: SERVERS_VALUE })

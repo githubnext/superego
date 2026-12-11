@@ -5,7 +5,7 @@
 // is installed: the plan's models, as `agy models` lists them), which starts it with the user's "antigravity" profile
 // (made then), or with any profile that picks it.
 //
-// Settings → Antigravity shows `agy` on each machine (where it is, its version, whether it's signed in, its models),
+// Settings → Agents & Profiles → Antigravity shows `agy` on each machine (where it is, its version, whether it's signed in, its models),
 // with a terminal to sign in with `agy acp --login`; the mode threads start in, and how many of their turns run at once
 // (others wait: parallel.ts).
 //

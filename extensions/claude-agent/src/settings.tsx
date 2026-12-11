@@ -1,4 +1,4 @@
-// Settings → Claude Agent, under its settings: Claude Code on this machine as last looked at (where it is, its version,
+// Settings → Agents & Profiles → Claude Agent, under its settings: Claude Code on this machine as last looked at (where it is, its version,
 // whether it's signed in), looked at again as it's shown. Not signed in, how to: Claude Code's own `/login`, in a
 // terminal beside a thread on that machine (the one shown, else its newest), which Superego opens running `claude` and
 // leaves to the user. Superego never signs in for them.

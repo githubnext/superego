@@ -14,7 +14,7 @@ const folder = join(import.meta.dirname, '..', '..', '..', 'app', 'scripts', 'wi
 const source = readFileSync(join(folder, 'install-wsl.ps1'), 'utf8')
 
 describe('install-wsl.ps1', () => {
-  it('installs the superego command as Settings → Command line does, so the app sees it installed', () => {
+  it('installs the superego command as Settings → App & CLI → Command line does, so the app sees it installed', () => {
     const template = source.match(/<<'SUPEREGO_CLI'\n([\s\S]*?)\nSUPEREGO_CLI\n/)?.[1]
     expect(template).toBeDefined()
     const appImage = '/home/someone/Applications/Superego-linux-x64.AppImage'

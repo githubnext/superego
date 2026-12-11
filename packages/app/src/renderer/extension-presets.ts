@@ -1,4 +1,4 @@
-// A machine's extensions as Settings → Extensions and setup show them: its preset (Core or Full), each optional
+// A machine's extensions as Settings → Extensions & MCP and setup show them: its preset (Core or Full), each optional
 // extension's switch against what the preset says of it, and Custom (a preset and the user's changes) said in a line.
 // Experimental extensions are in no preset: their switches never make it Custom.
 import { EXTENSIONS_PRESET, extensionSwitch, type ExtensionAbout, type ExtensionGroup, type ExtensionPreset, type SettingsSnapshot } from '@superego/protocol'
@@ -63,7 +63,7 @@ export function presetLine(preset: ExtensionPreset, rows: ExtensionRow[]): strin
   return preset === 'full' ? `Adds ${line}` : line
 }
 
-/** Settings → Extensions' groups, in order: the four of `ExtensionGroup`, then those that say none, then the experimental. */
+/** Settings → Extensions & MCP's groups, in order: the four of `ExtensionGroup`, then those that say none, then the experimental. */
 export const GROUPS: { id: ExtensionGroup | 'other' | 'experimental'; title: string }[] = [
   { id: 'beside', title: 'Panes' },
   { id: 'agent', title: 'The agent' },

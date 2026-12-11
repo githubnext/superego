@@ -1,4 +1,4 @@
-// A machine's preset of extensions (Settings → Extensions' "Start from"): Full unless Core is picked, each switch the
+// A machine's preset of extensions (Settings → Extensions & MCP's "Start from"): Full unless Core is picked, each switch the
 // preset's until the user changes it, so a new extension follows the preset; experimental ones apart, on or off by their
 // own word, and left as they are when a preset is picked again.
 import { mkdtemp, rm } from 'node:fs/promises'

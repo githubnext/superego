@@ -1,4 +1,4 @@
-// Screenshots of MCP servers (run by `test/look.sh <dir> mcp`): Settings → MCP servers with a server in each state
+// Screenshots of MCP servers (run by `test/look.sh <dir> mcp`): Settings → Extensions & MCP → MCP servers with a server in each state
 // (running, needing a key, needing sign-in, signed in, switched off, waiting for Allow), an OAuth client's secret, the Add dialog filled from the catalogue,
 // and a thread that called a server's tools: its rows (one open, with its arguments, result and image), its chip's list
 // and thread details. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
@@ -46,7 +46,7 @@ await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   await both('mcp-details')
   await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', ${MOD}: true, bubbles: true }))`)
 
-  // Settings → MCP servers.
+  // Settings → Extensions & MCP → MCP servers.
   await run(`document.querySelector('.app__settings').click()`)
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
   await click('.settings__nav button', 'Extensions & MCP')

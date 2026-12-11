@@ -1,5 +1,5 @@
 // What both halves agree on (and the command line, and the Superego agent's tool): what the extension is, a server's config as
-// `<dataDir>/mcp-servers.json` keeps it, what Settings → MCP servers draws (the live value `mcp-servers.servers`, the
+// `<dataDir>/mcp-servers.json` keeps it, what Settings → Extensions & MCP → MCP servers draws (the live value `mcp-servers.servers`, the
 // section's data), what a thread says of its servers (`thread.facts['mcp-servers']`), and the actions
 // with their params. See docs/mcp.md.
 import { arr, bool, lit, map, num, obj, oneOf, opt, str, union, type Static } from '@earendil-works/pi-schema'
@@ -146,7 +146,7 @@ export type SignInInfo = {
   scope?: string
 }
 
-/** A server, as Settings → MCP servers draws it. */
+/** A server, as Settings → Extensions & MCP → MCP servers draws it. */
 export type ServerInfo = {
   /** Its id: the name for the machine's own, `<profile dir>#<name>` for a profile's. Actions take it as `server`. */
   id: string
