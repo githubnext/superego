@@ -2,7 +2,7 @@
 // to go back into its composer as text to write again. Only this window's stop (the one that pressed it) gives them
 // here; the thread's composer takes them as it shows, at once if it shows already. In memory: they're the window's
 // to fill its composer with, as anything else typed there.
-import type { ReturnedMessage } from '@superego/protocol'
+import type { ReturnedMessage } from '@superegotools/protocol'
 
 const waiting = new Map<string, ReturnedMessage[]>()
 const listeners = new Set<() => void>()

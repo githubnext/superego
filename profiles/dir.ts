@@ -1,7 +1,7 @@
-// The profiles that ship with the app: the `app` scope, after the user's own (see @superego/daemon's profiles.ts). This
+// The profiles that ship with the app: the `app` scope, after the user's own (see @superegotools/daemon's profiles.ts). This
 // folder is laid out as a profile source's, each profile in `<name>/profile.ts`, importing only 'superego',
 // 'superego/ui', react and Node's built-ins, as any user's profile may. A build copies the profiles to out/profiles,
-// beside out/main (@superego/app's vite.ts), and the app's daemon serves them from there.
+// beside out/main (@superegotools/app's vite.ts), and the app's daemon serves them from there.
 import { existsSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'

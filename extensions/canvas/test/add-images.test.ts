@@ -5,7 +5,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { png } from '@superego/daemon/image-fixtures'
+import { png } from '@superegotools/daemon/image-fixtures'
 import { Board, type BoardProps, type View } from '../src/board.tsx'
 import { batches, readImages, type ReadImage } from '../src/files.ts'
 import { EMPTY, MAX_ADDED, MAX_ADDED_BYTES, type Canvas } from '../src/shared.ts'

@@ -1,5 +1,5 @@
 {
-  "name": "@superego/worktrees",
+  "name": "@superegotools/worktrees",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -11,17 +11,17 @@
   },
   "dependencies": {
     "@earendil-works/pi-schema": "1.9.1",
-    "@superego/app": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
-    "@superego/thread-tools": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

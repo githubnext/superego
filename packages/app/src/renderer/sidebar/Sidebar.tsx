@@ -35,11 +35,11 @@
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
 import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
-import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
+import { statusShape, unread, type Project, type ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
   MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, Tooltip, XIcon, type GlyphShape,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import { has, useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
 import { useShortcut } from '../keys.ts'

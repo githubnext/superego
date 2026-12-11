@@ -4,7 +4,7 @@
 // the focus stays inside while it is open and goes back where it was.
 // It reads each image whole, showing its thumbnail (what the thread showed) meanwhile.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { BaseUI, CaretLeftIcon, CaretRightIcon, GlobeIcon, ImageBrokenIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, usePortalAttributes, XIcon } from '@superego/ui'
+import { BaseUI, CaretLeftIcon, CaretRightIcon, GlobeIcon, ImageBrokenIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, usePortalAttributes, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { describeImage, hostOf, imageReadAlready, imageSourceOf, loadWebImages, useImageSource, type ImageItem } from './images.tsx'
 import { CLICK_SCALE, clampPan, FIT, toggleAt, zoomAt, type Bounds, type Point, type View } from './zoom.ts'

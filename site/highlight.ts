@@ -1,6 +1,6 @@
 // Code blocks, coloured at build time with the app's own parsers (Lezer), tagged as the app tags them
 // (packages/app/src/renderer/code-highlight.ts): spans with a class per role (`syntax-keyword`), coloured by
-// @superego/ui's --superego-syntax-<role> tokens (style.css). Shell gets a small tokenizer of its own: comments,
+// @superegotools/ui's --superego-syntax-<role> tokens (style.css). Shell gets a small tokenizer of its own: comments,
 // strings, and the command at a line's start.
 import { parser as js } from '@lezer/javascript'
 import { parser as json } from '@lezer/json'

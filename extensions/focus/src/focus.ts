@@ -2,7 +2,7 @@
 // focused, those it has started are too, and one it starts later joins on its own; unfocused, they leave with it.
 // Focus mode narrows the sidebar to the set, and to every thread that needs you (a question, a permission, a failure),
 // which is never hidden.
-import type { MachineEntry, ThreadInfo } from '@superego/app/ui'
+import type { MachineEntry, ThreadInfo } from '@superegotools/app/ui'
 import type { Focused } from './shared.ts'
 
 /** Every machine's threads in use, by machine id: what the window lists. */

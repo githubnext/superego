@@ -14,7 +14,7 @@
 import { constants, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import { readBuild } from './build.ts'
 import { claimOrLeave, keepClaim } from './claim.ts'
 import { defaultDataDir } from './paths.ts'

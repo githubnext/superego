@@ -7,8 +7,8 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
-import { PROTOCOL_VERSION, RpcError, type ActionInfo, type AppConfig, type Hello, type ThreadInfo } from '@superego/protocol'
-import type { Transport } from '@superego/client'
+import { PROTOCOL_VERSION, RpcError, type ActionInfo, type AppConfig, type Hello, type ThreadInfo } from '@superegotools/protocol'
+import type { Transport } from '@superegotools/client'
 import { brief, readThread } from './read.ts'
 
 export type McpOptions = {

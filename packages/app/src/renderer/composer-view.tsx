@@ -3,8 +3,8 @@
 // can take what's typed (`useComposerClaim`) or put words in it (`useComposer`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { InboxState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type Result, type ThreadInfo } from '@superego/protocol'
-import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superego/ui'
+import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
+import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'

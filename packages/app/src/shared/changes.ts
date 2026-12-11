@@ -1,6 +1,6 @@
 // What changed in each machine's threads and rejected providers, from what was had before: worked out alike by the
 // window (its `superego.on` events, renderer/window-events.ts) and by whatever notifies of it (shared/notifications.ts).
-import type { ProviderRejection, Status, ThreadInfo } from '@superego/protocol'
+import type { ProviderRejection, Status, ThreadInfo } from '@superegotools/protocol'
 
 /** A thread's state changed (`before`: what it was; undefined, first heard). */
 export type StatusChange = { machine: string; thread: ThreadInfo; before: Status['state'] | undefined }

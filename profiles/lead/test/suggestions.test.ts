@@ -2,11 +2,11 @@
 // extends it says the same.
 import { expect, it } from 'vitest'
 import { testDaemon } from 'superego/testing'
-import worktrees from '@superego/worktrees/daemon'
-import agentUi from '@superego/agent-ui/daemon'
-import threadTools from '@superego/thread-tools/daemon'
-import suggestions from '@superego/suggestions/daemon'
-import { NEXT, type Suggested } from '@superego/suggestions/shared'
+import worktrees from '@superegotools/worktrees/daemon'
+import agentUi from '@superegotools/agent-ui/daemon'
+import threadTools from '@superegotools/thread-tools/daemon'
+import suggestions from '@superegotools/suggestions/daemon'
+import { NEXT, type Suggested } from '@superegotools/suggestions/shared'
 
 it('never suggests archiving or starting over a lead, yours extending it too', async () => {
   const daemon = await testDaemon({

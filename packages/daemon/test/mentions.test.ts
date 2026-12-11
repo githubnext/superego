@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { defineDaemonExtension, openDaemon, type DaemonApi } from '../src/index.ts'
 
 let dir: string

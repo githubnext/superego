@@ -4,8 +4,8 @@
 // (the sidebar's foot) and in the file's editor, with the views it names that aren't here now. A browser keeps its
 // layout itself: there, Edit layout… opens it in a dialog.
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { SettingsSnapshot } from '@superego/protocol'
-import { Button, Dialog, TextArea } from '@superego/ui'
+import type { SettingsSnapshot } from '@superegotools/protocol'
+import { Button, Dialog, TextArea } from '@superegotools/ui'
 import { useAppSetting, useSettings, watched } from './client.ts'
 import { APP, LAYOUT } from '../shared/app-settings.ts'
 import { parseLayout, PLACES, type LayoutView } from '../shared/layout.ts'

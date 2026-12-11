@@ -7,9 +7,9 @@ import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { ONBOARDED, type ThreadInfo } from '@superego/protocol'
-import { testDaemon } from '@superego/sdk/testing'
-import worktrees from '@superego/worktrees/daemon'
+import { ONBOARDED, type ThreadInfo } from '@superegotools/protocol'
+import { testDaemon } from '@superegotools/sdk/testing'
+import worktrees from '@superegotools/worktrees/daemon'
 import { mcpServersExtension } from '../src/daemon.ts'
 
 const FIXTURE = join(import.meta.dirname, 'fixture.ts')

@@ -21,7 +21,7 @@
 // The pane takes the focus as other panes do (⌃Tab, a click on its tab or bar), and keeps it: Return passes it into the
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
 import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import type { BridgeWebView, OpenAnswer, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
 import { BRING_FORWARD } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'

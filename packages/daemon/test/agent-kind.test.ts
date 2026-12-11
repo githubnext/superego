@@ -9,7 +9,7 @@ import { expect, it } from 'vitest'
 import { createModels } from '@earendil-works/pi-ai'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { AssistantEntry, createRegistry, defineExtension, defineTask, Harness, InboxDoc, LiveDoc, MemoryStorage, placeSteers, ToolResultEntry, type ConversationId, type EntryId, type PlacedSteer } from '@earendil-works/pi-durable'
-import { defineApp, PROTOCOL_VERSION, type Hello, type ModelCatalog, type SettingsSnapshot, type SetupProbe, type ThreadInfo } from '@superego/protocol'
+import { defineApp, PROTOCOL_VERSION, type Hello, type ModelCatalog, type SettingsSnapshot, type SetupProbe, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 

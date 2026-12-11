@@ -11,10 +11,10 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStor
 import {
   call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useShortcut, useValue,
   type EntryProps, type MachineEntry, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
-} from '@superego/app/ui'
+} from '@superegotools/app/ui'
 import {
   ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
 import {

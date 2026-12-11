@@ -1,7 +1,7 @@
 // What's unread: one rule (protocol's `unread`, listed by `unreadThreads`) for the threads rail, the unread bell and
 // ⌘., the app icon's count, notifications and `<id> unread`.
 import { expect, it } from 'vitest'
-import { unread, unreadThreads, type Status, type ThreadInfo } from '@superego/protocol'
+import { unread, unreadThreads, type Status, type ThreadInfo } from '@superegotools/protocol'
 import { threadNotification } from '../src/shared/notifications.ts'
 
 const thread = (id: string, status: Status, more: Partial<ThreadInfo> = {}): ThreadInfo =>

@@ -15,7 +15,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ActionLogEntry } from '@superego/protocol'
+import type { ActionLogEntry } from '@superegotools/protocol'
 import { nodeCopy, type World } from '../lib/env.ts'
 import { allThreads, entriesOf, toolCalls } from '../lib/transcript.ts'
 import type { Acceptance, Task } from './shared.ts'

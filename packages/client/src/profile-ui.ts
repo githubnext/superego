@@ -1,10 +1,10 @@
 // A profile's UI as a client receives it from a machine: every module its entries need, walked import by import (read
-// as the daemon reads a profile's modules: @superego/protocol's importsOf), and a hash of exactly that. A profile that
+// as the daemon reads a profile's modules: @superegotools/protocol's importsOf), and a hash of exactly that. A profile that
 // `extends` another has the other's UI too: each entry and the modules it imports come from their own profile's folder. A machine other
 // than this computer's own decides nothing about whether its profile's UI runs here: the window (or the CLI) hashes
 // what it received and runs it only once this computer allowed that hash (see ui-allowed.ts). No Node imports: the
 // renderer uses this too.
-import { importsOf, UI_SHARED_MODULES, type ProfileRef, type ProfileUiEntry } from '@superego/protocol'
+import { importsOf, UI_SHARED_MODULES, type ProfileRef, type ProfileUiEntry } from '@superegotools/protocol'
 
 /** A module of a profile's UI as `profile.module` serves it: its path in its folder, and its code. */
 export type ProfileModule = { path: string; code: string }

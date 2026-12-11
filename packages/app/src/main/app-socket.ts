@@ -4,8 +4,8 @@
 import { chmod, mkdir, rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { dirname } from 'node:path'
-import { isPipe } from '@superego/daemon/client'
-import { lineSplitter, RpcPeer, type Router } from '@superego/protocol'
+import { isPipe } from '@superegotools/daemon/client'
+import { lineSplitter, RpcPeer, type Router } from '@superegotools/protocol'
 import type { AppActionContext } from './app-endpoint.ts'
 
 export type AppSocket = { close(): void }

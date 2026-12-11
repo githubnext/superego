@@ -7,9 +7,9 @@ import { useEffect, useMemo } from 'react'
 import {
   defineAction, defineUiExtension, has, ThreadBadge, ThreadMenuItem, useAllThreads, useAppSetting, useDispatch, useMachines, useNarrow, useShortcut,
   type MachineEntry, type SidebarFilter, type ThreadInfo,
-} from '@superego/app/ui'
-import { obj, opt, str } from '@superego/protocol'
-import { IconButton } from '@superego/ui'
+} from '@superegotools/app/ui'
+import { obj, opt, str } from '@superegotools/protocol'
+import { IconButton } from '@superegotools/ui'
 import { focusedOf, isFocused, joined, shows, stillListed, toggle } from './focus.ts'
 import { about, FOCUSED, MODE, ON, THREAD, type Focused } from './shared.ts'
 import './styles.css'

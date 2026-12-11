@@ -6,8 +6,8 @@
 // draws, and nothing spinning while something loads. Starting a thread from there (`useStartThread`) goes where the
 // last one did.
 import { createContext, useContext, type ReactNode } from 'react'
-import type { Attachment, ThreadInfo } from '@superego/protocol'
-import { Popover } from '@superego/ui'
+import type { Attachment, ThreadInfo } from '@superegotools/protocol'
+import { Popover } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useLocalState } from './local-state.ts'
 import { startFrom, startParams } from './NewThread.tsx'

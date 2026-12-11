@@ -10,9 +10,9 @@ import { Fragment, useMemo, type MouseEvent } from 'react'
 import {
   defineAction, defineUiExtension, fileKind, paneKind, paneTitle, shownPanes, Slot, useAllThreads, useDispatch,
   useMachines, usePlacement, useRegistry, useShortcut, useThreadView, type MachineEntry, type WindowContext,
-} from '@superego/app/ui'
-import { threadPaneParams, type ThreadInfo } from '@superego/protocol'
-import { CaretRightIcon, HoverCard, machineColour, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superego/ui'
+} from '@superegotools/app/ui'
+import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
+import { CaretRightIcon, HoverCard, machineColour, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { linkedThread, registerLinks, registerRows } from './rows.tsx'

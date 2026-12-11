@@ -5,8 +5,8 @@
 // Under it, Attach at the left, then what the caller adds beside it, and at the right. On a phone, as Messages has it: Attach a + at the
 // box's leading edge instead, the box a capsule.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import type { Attachment } from '@superego/protocol'
-import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, shortcutAttributes, TextArea } from '@superego/ui'
+import type { Attachment } from '@superegotools/protocol'
+import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, shortcutAttributes, TextArea } from '@superegotools/ui'
 import type { HeldItem } from './composer-items.ts'
 import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'

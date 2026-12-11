@@ -3,8 +3,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
-import type { TestDaemon } from '@superego/sdk/testing'
+import type { ThreadInfo } from '@superegotools/protocol'
+import type { TestDaemon } from '@superegotools/sdk/testing'
 import { api, claude, dir, folder, profileOf, SKILL_DIR, start, useClaudeAgent } from './live.ts'
 
 describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a mock API", () => {

@@ -3,8 +3,8 @@
 // the app it runs from.
 import { readFileSync } from 'node:fs'
 import { app } from 'electron'
-import { pidPath, readBundledBuild } from '@superego/daemon/client'
-import type { AppConfig } from '@superego/protocol'
+import { pidPath, readBundledBuild } from '@superegotools/daemon/client'
+import type { AppConfig } from '@superegotools/protocol'
 import type { ServiceState } from '../shared/service.ts'
 import { agentsAre, confirm } from './dialogs.ts'
 import type { Machines } from './machines.ts'

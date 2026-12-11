@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { FEATURES, type ActionLogEntry, type ModelCatalog, type Project, type ThreadInfo } from '@superego/protocol'
+import { FEATURES, type ActionLogEntry, type ModelCatalog, type Project, type ThreadInfo } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)

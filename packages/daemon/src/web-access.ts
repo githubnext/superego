@@ -4,8 +4,8 @@
 // Where it's reached is worked out (Tailscale's name for the machine, or loopback's) unless `web.host` names it; on a
 // machine with more than one tailscaled, `web.tailscale.socket` says which one serves it.
 import { join } from 'node:path'
-import { Lifetime, obj, RpcError, str, type Router } from '@superego/protocol'
-import type { SettingsRegistry } from '@superego/settings'
+import { Lifetime, obj, RpcError, str, type Router } from '@superegotools/protocol'
+import type { SettingsRegistry } from '@superegotools/settings'
 import type { Clients } from './clients.ts'
 import type { Daemon, DaemonContext, DaemonOptions } from './daemon.ts'
 import { readArtifact } from './artifacts.ts'

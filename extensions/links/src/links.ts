@@ -1,5 +1,5 @@
 // The links in a thread's transcript, as the list offers them: newest first, one per place they go.
-import { score, type TranscriptLink } from '@superego/app/ui'
+import { score, type TranscriptLink } from '@superegotools/app/ui'
 
 /** A link: what it says, where it goes (in a line), and how to follow it (`beside`: in a pane, where it can be). */
 export type Link = Pick<TranscriptLink, 'text' | 'href' | 'target' | 'open'>

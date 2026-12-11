@@ -3,7 +3,7 @@
 // along under it.
 import { afterEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { FEATURES } from '@superego/protocol'
+import { FEATURES } from '@superegotools/protocol'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 

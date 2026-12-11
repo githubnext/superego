@@ -1,8 +1,8 @@
 // Pinning a thread, archiving it and bringing it back, and copying its ref, as buttons: in the title bar and the composer
 // of an archived thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
 import { useEffect, useState } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { useProjects } from './state.tsx'

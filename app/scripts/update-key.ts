@@ -3,7 +3,7 @@
 // packages/app/src/update-key.ts: every app built after that trusts updates signed by the new key only.
 import { existsSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { generateUpdateKey } from '@superego/app/update-signature'
+import { generateUpdateKey } from '@superegotools/app/update-signature'
 
 const file = process.argv[2]
 if (!file) {

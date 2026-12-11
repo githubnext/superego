@@ -3,7 +3,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlin
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import type { MachineConfig } from '../src/shared.ts'
 import { installServiceOn, runUpdate, serviceCommand, updateCommand, updateScript, wrapperOf } from '../src/update.ts'
 

@@ -1,5 +1,5 @@
 // threads: what it is.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * Required. A thread's rows and links name other threads whatever its agent can do, so neither a machine's switch nor

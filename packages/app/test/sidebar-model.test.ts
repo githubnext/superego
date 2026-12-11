@@ -4,7 +4,7 @@
 // state's folders; a row's word, from the project's unread and its boards.
 import { expect, it } from 'vitest'
 import { testThread } from '../../sdk/src/testing.ts'
-import type { Project, Status, ThreadInfo } from '@superego/protocol'
+import type { Project, Status, ThreadInfo } from '@superegotools/protocol'
 import { draftedRow, focusOn, foldable, INACTIVE, inactive, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, shownRows, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */

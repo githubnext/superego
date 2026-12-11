@@ -8,9 +8,9 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineDaemonExtension, type DaemonApi, type DaemonExtension } from '@superego/daemon'
-import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superego/sdk/testing'
-import type { ActionInfo, ThreadInfo } from '@superego/protocol'
+import { defineDaemonExtension, type DaemonApi, type DaemonExtension } from '@superegotools/daemon'
+import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superegotools/sdk/testing'
+import type { ActionInfo, ThreadInfo } from '@superegotools/protocol'
 import { mcpServersExtension, type McpServersOptions } from '../src/daemon.ts'
 import { SERVERS_VALUE, type CallDetails, type CheckResult, type LogResult, type SectionData, type ServerConfig, type ThreadServers } from '../src/shared.ts'
 import { serveHttp } from './fixture.ts'
@@ -366,7 +366,7 @@ it("never lets an agent allow a command: superego do from its thread's shell is 
   // No exposure claimed, but from a thread's shell: still the user's to give.
   const { peer, close } = await d.connect()
   try {
-    await peer.call('hello', { client: 'superego-cli', version: (await import('@superego/protocol')).PROTOCOL_VERSION, from: thread.id })
+    await peer.call('hello', { client: 'superego-cli', version: (await import('@superegotools/protocol')).PROTOCOL_VERSION, from: thread.id })
     await expect(peer.call('action.run', { id: 'mcp-servers.allow', params: { name: 'fx' } })).rejects.toMatchObject({ kind: 'consent' })
     await expect(peer.call('mcp-servers.allow', { name: 'fx' })).rejects.toMatchObject({ kind: 'consent' })
   } finally { close() }

@@ -3,7 +3,7 @@
 import { createElement, memo } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension, type ToolRowCall, type WorkBlock } from '../src/renderer/extension-api.ts'
 import { createRegistry } from '../src/renderer/registry.tsx'
 import { toolRow, toolView, unfoldedTool } from '../src/renderer/lookups.ts'

@@ -1,12 +1,12 @@
 /// <reference path="./env.d.ts" />
-// @superego/app/ui: the renderer side of an app. `mountApp(config, { extensions })` draws the shell; extensions and an app's
+// @superegotools/app/ui: the renderer side of an app. `mountApp(config, { extensions })` draws the shell; extensions and an app's
 // own components use the hooks and components below.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BaseUI, TooltipProvider } from '@superego/ui'
-import '@superego/ui/styles.css'
+import { BaseUI, TooltipProvider } from '@superegotools/ui'
+import '@superegotools/ui/styles.css'
 import './app.css'
-import { bool, obj, opt, str, type AppConfig, type SettingsSnapshot } from '@superego/protocol'
+import { bool, obj, opt, str, type AppConfig, type SettingsSnapshot } from '@superegotools/protocol'
 import { watched } from './client.ts'
 import { INTENTS_MODES, INTENTS_SETTING } from './intents.tsx'
 import type { UiExtension } from './extension-api.ts'

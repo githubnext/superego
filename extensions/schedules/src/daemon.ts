@@ -13,8 +13,8 @@
 // pane shows it and its output, and its thread's archiving stops it.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
-import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superego/protocol'
+import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superegotools/protocol'
 import { scheduler, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
 import {
   about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,

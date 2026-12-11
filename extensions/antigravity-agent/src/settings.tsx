@@ -3,8 +3,8 @@
 // Not signed in, how to: `agy acp --login`, in a terminal beside a thread on that machine (the one shown, else its
 // newest), which Superego opens and leaves to the user. Not installed, how to install it. Superego never signs in for them.
 import { useEffect, useState } from 'react'
-import { useAllThreads, useDispatch, useMachines, useSelection, useValue, type SettingsComponentProps } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import { useAllThreads, useDispatch, useMachines, useSelection, useValue, type SettingsComponentProps } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 import { about, CHECK, KEPT, signedIn, TERMINAL, type AgyCheck, type AgyInstalled, type Kept } from './shared.ts'
 
 export const INSTALL = 'curl -fsSL https://antigravity.google/cli/install.sh | bash'

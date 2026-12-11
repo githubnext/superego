@@ -1,6 +1,6 @@
 // Settings → Remote & Access → Connected: who is using the machine right now (its daemon's client list, `clients.watch`).
 import { useEffect, useRef, useState } from 'react'
-import type { ClientInfo, SectionInfo } from '@superego/protocol'
+import type { ClientInfo, SectionInfo } from '@superegotools/protocol'
 import { useClients } from './client.ts'
 import { useMachines } from './state.tsx'
 import { ago } from './web-access.tsx'

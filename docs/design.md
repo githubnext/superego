@@ -108,7 +108,7 @@ client agrees.
 4. **Chord:** delta ops only (`applyImmutable` in the window), not its facet/plugin system.
 5. **Base UI** for the kit's overlays: portals, positioning, focus and Escape done right, instead of hand-rolled. Only
    `packages/ui` depends on it: its components (`Dialog`, `Switch`, `Slider`, …) wrap Base UI's parts, and the parts
-   themselves, unstyled, are `BaseUI.X` from `@superego/ui`. One copy, so popups nested across packages layer right.
+   themselves, unstyled, are `BaseUI.X` from `@superegotools/ui`. One copy, so popups nested across packages layer right.
 
 ## Open
 
@@ -119,7 +119,7 @@ client agrees.
   environment only: the daemon takes in the login shell's as it opens (`login-env.ts`), and a restart leaves what the
   asking shell added in `restart-env.json` (0600) for the successor. Such a daemon has no `SSH_AUTH_SOCK` unless the
   service manager gives it one: its links that need the agent show "needs login".
-- **Name and package scope.** `@superego/*` for now; publishing decides it.
+- **Name and package scope.** `@superegotools/*` for now; publishing decides it.
 
 ## Next
 

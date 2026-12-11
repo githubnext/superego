@@ -2,8 +2,8 @@
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superego/protocol'
-import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
+import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superegotools/protocol'
+import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'

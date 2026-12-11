@@ -3,4 +3,4 @@
  * does, with no notice in the extension API's version: reach for one only when 'superego/ui' has nothing for it.
  */
 // See packages/app/src/renderer/sdk-unstable.ts.
-export * from '@superego/app/sdk-unstable'
+export * from '@superegotools/app/sdk-unstable'

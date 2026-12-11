@@ -2,7 +2,7 @@
 // watch that fails to open while the link stays up is said and tried again, waiting longer each time; one asked for
 // again while it was opening looks again once that settles; the link going and coming starts the tries over.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { MachineEntry, ThreadInfo } from '@superego/protocol'
+import type { MachineEntry, ThreadInfo } from '@superegotools/protocol'
 import { createRelay, type MachineReach } from '../src/relay.ts'
 
 beforeEach(() => { vi.useFakeTimers() })

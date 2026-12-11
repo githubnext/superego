@@ -8,7 +8,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { DEFAULT_PROFILE_SETTING, defineApp, PROJECTS, PROTOCOL_VERSION, type ProfileDefault, type Project, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { DEFAULT_PROFILE_SETTING, defineApp, PROJECTS, PROTOCOL_VERSION, type ProfileDefault, type Project, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 

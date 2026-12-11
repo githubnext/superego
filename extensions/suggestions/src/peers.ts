@@ -1,6 +1,6 @@
 // A draft's peers, for its openers: the conversations like it in its project, on any machine (a project's leads on the
 // others, for a lead's draft). Like it: on the same profile, top-level, in use. Pure: the window hands what it has here.
-import type { Project, ThreadInfo } from '@superego/protocol'
+import type { Project, ThreadInfo } from '@superegotools/protocol'
 
 /** At most this many peers go with the ask, the most recently active. */
 export const PEERS = 3

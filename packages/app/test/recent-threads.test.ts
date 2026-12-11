@@ -4,7 +4,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
 import { keepThreadWarm, resetClient, preloadThread, RECENT_THREADS, sharedWatch, useHoverPreload, warmThreads } from '../src/renderer/client.ts'
 

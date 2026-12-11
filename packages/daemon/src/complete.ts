@@ -5,7 +5,7 @@
 // as such; a provider's failure is said in its words.
 import type { Models } from '@earendil-works/pi-ai/models'
 import type { ModelRef } from '@earendil-works/pi-durable'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { authFailure, providerWords } from './provider-auth.ts'
 import { lightOf } from './recommended.ts'
 

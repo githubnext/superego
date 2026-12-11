@@ -14,8 +14,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { setUpProfileTypes } from '@superego/client/author-types'
-import { paramsParser } from '@superego/protocol'
+import { setUpProfileTypes } from '@superegotools/client/author-types'
+import { paramsParser } from '@superegotools/protocol'
 import { parseDo } from '../src/cli.ts'
 import { sharedAuthorTypes } from './author-types.ts'
 
@@ -198,7 +198,7 @@ function tableAfter(markdown: string, heading: RegExp): string[][] {
 }
 
 it("gives docs/blocks.md's limits as BLOCK_LIMITS has them, and names every kind of block", async () => {
-  const { BLOCK_LIMITS } = await import('@superego/protocol')
+  const { BLOCK_LIMITS } = await import('@superegotools/protocol')
   const page = await readFile(join(DOCS, 'blocks.md'), 'utf8')
   // Each number in the limits' column, as a count: `16 KB` is 16,000.
   const given = tableAfter(page, /^## Limits/).slice(1).flatMap(([, limit]) =>
@@ -221,7 +221,7 @@ it("lists every bundled extension in docs/development.md's table, and no other",
 
 it("lists everything 'superego' exports in profiles.md", async () => {
   // A name listed that isn't exported fails the type check above; this is the other way round.
-  const exported = Object.keys(await import('@superego/sdk')).sort()
+  const exported = Object.keys(await import('@superegotools/sdk')).sort()
   const page = await readFile(join(SKILL, 'profiles.md'), 'utf8')
   const block = /## What 'superego' exports\n+```ts\nimport \{([\s\S]*?)\} from 'superego'/.exec(page)?.[1]
   expect(block, "profiles.md's import of everything").toBeDefined()

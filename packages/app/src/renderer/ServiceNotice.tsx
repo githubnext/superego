@@ -1,7 +1,7 @@
 // "Restart required": the daemon runs older code than is installed. Outside the transcript and never a
 // modal: restart now, when idle, or later (which leaves a quiet reminder). At the sidebar's foot.
 import { useEffect, useState } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import { useRegistry } from './registry.tsx'
 import type { ServiceAction, ServiceState } from '../shared/service.ts'
 import { APP } from '../shared/app-settings.ts'

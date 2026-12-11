@@ -2,8 +2,8 @@
 // quits (main/unsaved.ts): Save has each window save its own, Don't save lets them go, Cancel keeps everything; and a
 // window's record of them (app-windows.ts), from what its page says.
 import { describe, expect, it, vi } from 'vitest'
-import { createRouter } from '@superego/protocol'
-import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
+import { createRouter } from '@superegotools/protocol'
+import { MemorySettingsStore, SettingsRegistry } from '@superegotools/settings'
 
 vi.mock('electron', () => ({}))
 const { createUnsavedGuard } = await import('../src/main/unsaved.ts')

@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { contractProblem, defineApp, EXTENSION_API, FEATURES, PROTOCOL_VERSION, RELEASED, type ExtensionAbout, type ExtensionManifest, type ExtensionsReport, type Hello, type RpcPeer } from '@superego/protocol'
+import { contractProblem, defineApp, EXTENSION_API, FEATURES, PROTOCOL_VERSION, RELEASED, type ExtensionAbout, type ExtensionManifest, type ExtensionsReport, type Hello, type RpcPeer } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 

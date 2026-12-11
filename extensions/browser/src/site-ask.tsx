@@ -8,9 +8,9 @@
 // Either place answers it, in a window or on a phone. And files the agent would put into a page on another site, asked
 // each time: the files in full, Allow or Don't allow.
 import { useState } from 'react'
-import { hasWebViews, useDispatch, useValue, type Ask, type MachineEntry } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import { hasWebViews, useDispatch, useValue, type Ask, type MachineEntry } from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import { about, ANSWER, ASK_DETAIL, askLine, askQuestion, ASKS, type SiteAnswer, type SiteAsk } from './shared.ts'
 
 /** What the agent asks of `thread` about sites, oldest first (none where the daemon half isn't set up). */

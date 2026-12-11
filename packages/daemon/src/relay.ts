@@ -1,5 +1,5 @@
 // A daemon that reaches the other machines: it keeps a link to each one in `machines.json` on its computer (see
-// @superego/client's hub.ts, which the host gives it), and passes calls on to them for its own clients (a browser on
+// @superegotools/client's hub.ts, which the host gives it), and passes calls on to them for its own clients (a browser on
 // Web access, an agent's thread tools). A client sees the machines with `machines.watch`, calls one with `relay.call`,
 // and hears back from it in `relay.event`: a notification for a watch it opened goes to it alone, anything else to
 // every connection that has called that machine. Watches a connection opened elsewhere end when it goes.
@@ -7,7 +7,7 @@
 // A call goes with who it's for (a thread's shell, an extension: `Caller`), as `relay.as`, so the machine there refuses
 // it the user's consent as this one would. One whose daemon is older and doesn't know `relay.as` would take a plain call
 // as the user's: what could be consent isn't passed on to it for a caller at all (see `older`).
-import { RpcError, type Caller, type MachineEntry, type Router, type ThreadInfo } from '@superego/protocol'
+import { RpcError, type Caller, type MachineEntry, type Router, type ThreadInfo } from '@superegotools/protocol'
 import { RESERVED } from './extension-host.ts'
 
 /** A machine to add: reached with ssh (`target`, running `command` there if not Superego's own), or `via` any command piping stdio to it. */

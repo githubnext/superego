@@ -3,7 +3,7 @@
 // isn't what a data view can be (the wrong shape, too big, another extension's names, a place there isn't) is left
 // out, with a word to the console, and never throws into the shell; one bad view doesn't take the machine's others with
 // it. What a view shows is blocks, checked whole where they're drawn (`<Blocks>`).
-import { DATA_ICONS, DATA_PLACES, withoutGonePlaces, type DataIcon, type DataPlace, type DataView, type DataViewInfo } from '@superego/protocol'
+import { DATA_ICONS, DATA_PLACES, withoutGonePlaces, type DataIcon, type DataPlace, type DataView, type DataViewInfo } from '@superegotools/protocol'
 
 /** How much a machine may declare: past these, the rest is left out. */
 export const LIMITS = {

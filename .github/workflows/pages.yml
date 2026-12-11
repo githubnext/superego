@@ -34,10 +34,10 @@ jobs:
           node-version: 26
           cache: pnpm
       # Only the site's own dependencies: not the app's (Electron and the rest).
-      - run: pnpm install --frozen-lockfile --filter @superego/site
+      - run: pnpm install --frozen-lockfile --filter @superegotools/site
       - id: pages
         uses: actions/configure-pages@v5
-      - run: pnpm --filter @superego/site build
+      - run: pnpm --filter @superegotools/site build
         env:
           SITE_BASE: ${{ steps.pages.outputs.base_path }}/
           SITE_URL: ${{ steps.pages.outputs.base_url }}/

@@ -8,7 +8,7 @@ import { createProvider, type Provider } from '@earendil-works/pi-ai/models'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { lazyApi } from '@earendil-works/pi-ai/api/lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { notForChat } from './recommended.ts'
 import { writeAtomic } from './write-atomic.ts'
 

@@ -7,7 +7,7 @@
 //   _ISSUER_ID).
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { NotaryAuth } from '@superego/app/package'
+import type { NotaryAuth } from '@superegotools/app/package'
 
 const dotenv = new URL('../../.env', import.meta.url).pathname
 if (existsSync(dotenv)) process.loadEnvFile(dotenv)

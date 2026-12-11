@@ -4,7 +4,7 @@
 // screen does: past HIGH bytes unread by any, the PTY is paused until all are below LOW. Its programs may say how to bring
 // them back (OSC 7577: resume.ts), with the token each start of it hands its first process.
 import { createRequire } from 'node:module'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import type { IPty } from '@lydell/node-pty'
 import { ProgramStatus, REPLY } from './osc.ts'
 import { newToken, ProgramResume, TOKEN, type Resume } from './resume.ts'

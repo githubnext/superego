@@ -6,7 +6,7 @@
 //
 // A report replaces its record (by id; none for the root); `clear` removes one (its id and what's under it), or all.
 // The terminal's status is its most pressing record's.
-import { rollup, type BlockedKind, type StatusState } from '@superego/protocol'
+import { rollup, type BlockedKind, type StatusState } from '@superegotools/protocol'
 import type { TerminalStatus } from './shared.ts'
 
 /** What this terminal answers a program asking: the states and kinds it understands. */

@@ -4,7 +4,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoEvent } from '../src/shared/bridge.ts'
 import { RegistryProvider } from '../src/renderer/registry.tsx'
 import { windowRegistry } from '../src/renderer/index.tsx'

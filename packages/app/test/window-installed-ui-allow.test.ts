@@ -5,8 +5,8 @@
 // Allowed, it runs: its pane draws.
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
-import { INSTALLED_UIS, type Json } from '@superego/protocol'
-import type { AllowedUi } from '@superego/client/profile-ui'
+import { INSTALLED_UIS, type Json } from '@superegotools/protocol'
+import type { AllowedUi } from '@superegotools/client/profile-ui'
 import type { SuperegoEvent } from '../src/shared/bridge.ts'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'

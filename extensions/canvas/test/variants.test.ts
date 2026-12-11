@@ -1,7 +1,7 @@
 // Prompt fan-out parsing & fallback, 429 retry with Retry-After/backoff/abort, and bounded concurrency.
 import { describe, expect, it, vi } from 'vitest'
-import type { Completion, CompletionRequest } from '@superego/daemon'
-import { RpcError } from '@superego/protocol'
+import type { Completion, CompletionRequest } from '@superegotools/daemon'
+import { RpcError } from '@superegotools/protocol'
 import { diversifyPrompt, fetchWith429Retry, parseRetryAfter, parseVariants, runWithConcurrency } from '../src/variants.ts'
 
 describe('parseVariants', () => {

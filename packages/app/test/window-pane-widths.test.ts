@@ -4,7 +4,7 @@
 // kind says, and the mat past the panes in a row they leave room in.
 import { afterEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { FEATURES } from '@superego/protocol'
+import { FEATURES } from '@superegotools/protocol'
 import { defineUiExtension, type PaneKind } from '../src/renderer/extension-api.ts'
 import { MAT_END, windowFactor } from '../src/renderer/pane-layout.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'

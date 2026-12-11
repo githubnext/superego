@@ -2,8 +2,8 @@
 // `mcp-servers.servers`), what a thread's last turn had, a server's log, a restart, a secret set, and an OAuth sign-in
 // from the terminal. A command of the app's own (`runCli`'s `commands`; see packages/cli/src/command.ts).
 import { createInterface } from 'node:readline'
-import type { CliCommand, CliContext, Transport } from '@superego/cli'
-import { offers, RpcError, type AuthEvent, type Notifications } from '@superego/protocol'
+import type { CliCommand, CliContext, Transport } from '@superegotools/cli'
+import { offers, RpcError, type AuthEvent, type Notifications } from '@superegotools/protocol'
 import { catchRedirect } from './loopback.ts'
 import { ACTIONS, LEFT_OUT, SERVERS_VALUE, type CheckResult, type LogResult, type SectionData, type ServerInfo, type ThreadServers } from './shared.ts'
 

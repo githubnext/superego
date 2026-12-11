@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pidPath } from '../src/paths.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import {
   installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,

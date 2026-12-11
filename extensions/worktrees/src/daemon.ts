@@ -11,9 +11,9 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, realpath, rename, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superego/daemon'
+import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superegotools/daemon'
 import { obj, str } from '@earendil-works/pi-schema'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { about, MERGED, STATUS, type Worktree, type WorktreeChanges, type WorktreeStatus } from './shared.ts'
 
 /** What a worktree being deleted is renamed with, between its name and a random suffix (see removeWorktree). */

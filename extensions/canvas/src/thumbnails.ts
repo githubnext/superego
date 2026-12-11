@@ -12,7 +12,7 @@ import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
 import type { ImageProcessor } from '@earendil-works/pi-durable/tools'
-import { sniff } from '@superego/daemon'
+import { sniff } from '@superegotools/daemon'
 import { SIZES, WHOLE } from './sizes.ts'
 
 /** A picture as read at a size: its bytes and type, its size in pixels where known, and whether it's the whole of it. */

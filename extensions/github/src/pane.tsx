@@ -10,8 +10,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   factsOf, has, Markdown, PaneAction, PaneHeader, PaneMessage, PaneNote, PaneTabs, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, useSelection, useTabNote,
   type PaneProps, type ThreadInfo,
-} from '@superego/app/ui'
-import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superego/ui'
+} from '@superegotools/app/ui'
+import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superegotools/ui'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'

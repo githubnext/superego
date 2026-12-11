@@ -5,8 +5,8 @@ import { openSync, closeSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
-import { withoutOwnVariables } from '@superego/daemon/own-env'
-import { spawnGroup, type SpawnedGroup } from '@superego/daemon/sdk'
+import { withoutOwnVariables } from '@superegotools/daemon/own-env'
+import { spawnGroup, type SpawnedGroup } from '@superegotools/daemon/sdk'
 
 /** The user's shell. */
 export function userShell(): string {
@@ -65,7 +65,7 @@ export function shellArgs(shell: string, command: string, startup: string): { ar
 }
 
 /**
- * What a process inherits from the daemon, less what is only the daemon's own (@superego/daemon's own-env.ts) and a
+ * What a process inherits from the daemon, less what is only the daemon's own (@superegotools/daemon's own-env.ts) and a
  * terminal's OSC 7577 token, with colour asked for (it has no terminal, so tools would otherwise leave it out), then its own.
  */
 export function processEnv(own: Record<string, string>, env: NodeJS.ProcessEnv = process.env): Record<string, string> {

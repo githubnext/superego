@@ -1,5 +1,5 @@
 {
-  "name": "@superego/terminal",
+  "name": "@superegotools/terminal",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -12,17 +12,17 @@
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
     "@lydell/node-pty": "1.2.0-beta.18",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/app": "workspace:*",
-    "@superego/ui": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/app": "workspace:*",
+    "@superegotools/ui": "workspace:*",
     "ghostty-web": "0.4.0"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

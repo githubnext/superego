@@ -1,6 +1,6 @@
 // What both halves of terminal agree on: what it is, its pane, the channel a pane's bytes go on, and what a terminal says
 // of itself.
-import type { ExtensionAbout, Pane, Status } from '@superego/protocol'
+import type { ExtensionAbout, Pane, Status } from '@superegotools/protocol'
 
 /** The kind of pane: a shell in the thread's folder. Given no params (the thread's terminal) or `{ n }` (another one). */
 export const TERMINAL = 'terminal'

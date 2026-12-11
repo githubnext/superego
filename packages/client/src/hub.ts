@@ -2,8 +2,8 @@
 // as it changes, with the same identity checks. A daemon given this (see the daemon's relay.ts) serves every machine
 // through one door, to a browser or an agent. With no machines in the file it holds no links.
 import { hostname } from 'node:os'
-import { RpcError, type AppConfig, type MachineInfo } from '@superego/protocol'
-import type { MachineReach } from '@superego/daemon'
+import { RpcError, type AppConfig, type MachineInfo } from '@superegotools/protocol'
+import type { MachineReach } from '@superegotools/daemon'
 import { MachineLinks } from './links.ts'
 import { MachineStore } from './machines.ts'
 import { controlPath, gitOverSsh } from './ssh.ts'

@@ -3,7 +3,7 @@
 // The tools only echo; the UI half reads the task boundaries back out of the transcript.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, type RunRecord } from '@superego/daemon'
+import { defineDaemonExtension, type RunRecord } from '@superegotools/daemon'
 import { about, ENDINGS, FINISH, START } from './shared.ts'
 
 /**

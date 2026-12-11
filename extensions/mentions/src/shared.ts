@@ -2,7 +2,7 @@
 // `@path/to/file`, `@"a path with spaces"`, and an extension's things: `@<kind>:<id>`, `@<kind>:"<id with spaces>"`), and
 // the block the daemon half sends with a message that has some, which the UI half finds again to draw the mentions as
 // links.
-import { mentionHref, mentionRef, type ExtensionAbout } from '@superego/protocol'
+import { mentionHref, mentionRef, type ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'mentions', version: '1.2.0', api: '^5.79', title: 'Mentions', group: 'thread',

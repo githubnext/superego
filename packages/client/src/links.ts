@@ -3,7 +3,7 @@
 // later a different one there is refused until the user trusts it; one machine reached two ways is refused too. The
 // app's main process keeps one set, and so does a daemon that reaches the others (see hub.ts).
 import { hostname } from 'node:os'
-import type { AppConfig, RpcPeer } from '@superego/protocol'
+import type { AppConfig, RpcPeer } from '@superegotools/protocol'
 import { checkIdentity, checkNotSelf } from './identity.ts'
 import { Link, type LinkOptions } from './link.ts'
 import type { MachineStore } from './machines.ts'

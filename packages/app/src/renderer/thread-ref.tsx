@@ -2,8 +2,8 @@
 // thread's title, kept current (archived or hidden too: the Superego agent's, as its threads' parent), and opens it: a click shows it, ⌘-click opens it in a pane beside the thread shown;
 // or as `open` says, given one (a link handler's, to open it beside the thread the link is in).
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { threadPaneParams, type ThreadInfo } from '@superego/protocol'
-import { MachineName, StatusGlyph } from '@superego/ui'
+import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
+import { MachineName, StatusGlyph } from '@superegotools/ui'
 import { keyLabel } from './keys.ts'
 import { useRegistry } from './registry.tsx'
 import { useHidden, useMachines, useSelection, useThreads } from './state.tsx'

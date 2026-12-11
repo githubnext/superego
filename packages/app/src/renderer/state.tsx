@@ -2,7 +2,7 @@
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'

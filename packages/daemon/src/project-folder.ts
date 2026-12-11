@@ -3,7 +3,7 @@
 import { mkdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute } from 'node:path'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { shortPath } from './host.ts'
 
 /** What's at `path`: a folder, something else, or nothing. A failure to tell (no permission) is thrown, said plainly. */

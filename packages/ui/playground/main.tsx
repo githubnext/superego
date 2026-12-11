@@ -1,10 +1,10 @@
-// The @superego/ui playground: every component the package has, live, in the window's tokens, with the controls that
+// The @superegotools/ui playground: every component the package has, live, in the window's tokens, with the controls that
 // change how they're drawn (light or dark, a theme, its contrast, the text size) and a phone's width beside a desktop's.
 // For iterating on the components themselves: `pnpm ui:playground`. Its state is in the address (`?scheme=dark&open=
 // confirm-delete`), so a view can be linked to, reloaded, or screenshotted as it is.
 import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Status } from '@superego/protocol'
+import type { Status } from '@superegotools/protocol'
 import '../src/styles.css'
 import './playground.css'
 import {

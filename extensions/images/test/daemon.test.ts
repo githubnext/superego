@@ -4,11 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { Json } from '@superego/protocol'
-import { callTool, say, testDaemon } from '@superego/sdk/testing'
+import type { Json } from '@superegotools/protocol'
+import { callTool, say, testDaemon } from '@superegotools/sdk/testing'
 import images, { MAX_BYTES } from '../src/daemon.ts'
 import type { ShowDetails } from '../src/shared.ts'
-import { png } from '@superego/daemon/image-fixtures'
+import { png } from '@superegotools/daemon/image-fixtures'
 
 let dir: string
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })

@@ -9,7 +9,7 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import { isDefaultInstance, serviceCommand, serviceInstalled, servicePath, type ServiceContext } from './service.ts'
 
 /**

@@ -1,5 +1,5 @@
 {
-  "name": "@superego/daemon",
+  "name": "@superegotools/daemon",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -17,8 +17,8 @@
     "@earendil-works/chord": "1.9.1",
     "@earendil-works/pi-ai": "1.9.1",
     "@earendil-works/pi-durable": "1.9.1",
-    "@superego/protocol": "workspace:*",
-    "@superego/settings": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/settings": "workspace:*",
     "sucrase": "^3.35.1",
     "ws": "8.23.0"
   }

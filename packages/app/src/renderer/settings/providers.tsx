@@ -3,8 +3,8 @@
 // field, a line each. An extension's providers (a key for it to use) are among the first, and on any provider's row,
 // the extensions that read its key, each to allow or revoke.
 import { useEffect, useRef, useState } from 'react'
-import { AUTH_REJECTED, type ProviderAuthInfo, type ProviderRejection, type SectionInfo } from '@superego/protocol'
-import { Button, TextField } from '@superego/ui'
+import { AUTH_REJECTED, type ProviderAuthInfo, type ProviderRejection, type SectionInfo } from '@superegotools/protocol'
+import { Button, TextField } from '@superegotools/ui'
 import { waitingPhrase } from '../../shared/notifications.ts'
 import { useValue } from '../client.ts'
 import { useRegistry } from '../registry.tsx'

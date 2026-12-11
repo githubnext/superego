@@ -2,8 +2,8 @@
 // each by its name with the folder it's in beside it. The list opens when asked for (`open()`: the field's key), on ↓,
 // a click or typing, and narrows as you type; ↑↓ move, ⏎ takes one, esc closes it (a second esc, the dialog).
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { TextField } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { TextField } from '@superegotools/ui'
 import { score } from './score.ts'
 import { shortPath } from './short-path.ts'
 

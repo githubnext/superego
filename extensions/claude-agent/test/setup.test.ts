@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { arr, obj, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { testDaemon, type TestDaemon, type TestDaemonOptions } from '@superego/sdk/testing'
+import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { testDaemon, type TestDaemon, type TestDaemonOptions } from '@superegotools/sdk/testing'
 import { claudeAgent } from '../src/daemon.ts'
-import type { ModelCatalog, SettingsSnapshot } from '@superego/protocol'
+import type { ModelCatalog, SettingsSnapshot } from '@superegotools/protocol'
 import { CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, TERMINAL } from '../src/shared.ts'
 
 let dir: string | undefined

@@ -1,6 +1,6 @@
 // What both halves of git agree on: what it is (its pane described to the agent, so pane_open can show the user the
 // changes), the reads the Changes pane makes, and its kind.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * What the changes are measured from: `uncommitted`, the working tree against HEAD; `staged`, the index against HEAD;

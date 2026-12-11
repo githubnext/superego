@@ -2,9 +2,9 @@
 // [title](thread:<id>), or [title](thread:<machine>/<id>) for one on another machine. Both are the required UI half's,
 // so a thread whose agent goes without the tools (the Superego agent, with a thread_read and a thread_start of its own) still shows
 // them, and a message naming a thread still links to it.
-import { ThreadRef, useMachines, type MachineEntry, type ToolRowCall, type UiApi } from '@superego/app/ui'
-import { machineNamed, threadPaneParams } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, ChatCircleIcon, ChatsCircleIcon } from '@superego/ui'
+import { ThreadRef, useMachines, type MachineEntry, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
+import { machineNamed, threadPaneParams } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowElbowDownRightIcon, ChatCircleIcon, ChatsCircleIcon } from '@superegotools/ui'
 
 const THREAD = 'thread:'
 const n = (k: number, one: string, many: string) => k === 1 ? one : `${k} ${many}`

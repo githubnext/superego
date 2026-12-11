@@ -1,9 +1,9 @@
 // The thread tools: end to end in a daemon with a scripted model, and each tool against a made-up set of threads.
 import { expect, it } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineDaemonExtension } from '@superego/daemon'
-import { linkTo, NOTE_ENTRY, obj, type MachineEntry, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
-import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { linkTo, NOTE_ENTRY, obj, type MachineEntry, type ThreadInfo, type SettingsSnapshot } from '@superegotools/protocol'
+import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import threadTools from '../src/daemon.ts'
 import { listTool, threadTools as tools, type ThreadsHost } from '../src/tools.ts'
 

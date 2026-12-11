@@ -5,7 +5,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { canvasExtension } from '../src/daemon.ts'
 import { NO_OPENROUTER } from '../src/images.ts'
 import { MODEL_SETTING, type ImagesState } from '../src/shared.ts'

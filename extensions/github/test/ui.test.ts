@@ -2,8 +2,8 @@
 // menu, thread details, and the pull request's pane leading with what to fix, from a machine's answer.
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import type { IntentsAnswer } from '@superego/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import type { IntentsAnswer } from '@superegotools/protocol'
 import github from '../src/ui.tsx'
 import { prSize } from '../src/files.tsx'
 import { FILES, INTENTS, PANE, PATCHES, PR, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'

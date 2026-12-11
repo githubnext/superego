@@ -13,8 +13,8 @@
 // conversation, still starts threads.
 import { hostname } from 'node:os'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, OUTSIDE_THREADS, type DaemonExtension } from '@superego/daemon'
-import { agentName, RpcError, type MessageOrigin, type ThreadInfo } from '@superego/protocol'
+import { defineAction, defineDaemonExtension, OUTSIDE_THREADS, type DaemonExtension } from '@superegotools/daemon'
+import { agentName, RpcError, type MessageOrigin, type ThreadInfo } from '@superegotools/protocol'
 import { about, ASK, CLEAR, OUTSIDE } from './shared.ts'
 import { agentPrompt, agentTools } from './tools.ts'
 

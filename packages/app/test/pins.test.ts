@@ -1,6 +1,6 @@
 // Pins (renderer/pins.ts): pinning, unpinning, moving a pin, and a thread no longer listed (archived) leaving them.
 import { expect, it } from 'vitest'
-import type { Status, ThreadInfo } from '@superego/protocol'
+import type { Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { isPinned, pinAt, pinsOf, stillListed, unpin } from '../src/renderer/pins.ts'
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { matchFolders, recentFolders } from '../src/renderer/folder-field.tsx'
 
 const thread = (root: string, activeAt: number) => ({ project: { root }, activeAt, createdAt: 0 }) as unknown as ThreadInfo

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { SettingsRegistry } from '@superego/settings'
+import { SettingsRegistry } from '@superegotools/settings'
 import { createAgentSettings, KEYS, type AgentSettings } from '../src/agent-settings.ts'
 import { createAuthFlows } from '../src/auth-flows.ts'
 

@@ -1,6 +1,6 @@
 // Threads' transcripts from a run's daemon (pi-durable's entries), what they cost, and a condensed text of them for
 // the "where it got lost" pass.
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import type { Rpc } from './rpc.ts'
 
 export type Thread = ThreadInfo

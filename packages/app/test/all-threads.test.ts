@@ -5,7 +5,7 @@
 // ⌘⏎ opening it beside the one shown.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
+import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { dayOf, folderOf } from '../src/renderer/AllThreads.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

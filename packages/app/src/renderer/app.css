@@ -1330,7 +1330,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   }
   .superego-dialog[data-starting-style], .superego-dialog[data-ending-style] { opacity: 1; transform: translateY(100%); }
   .superego-dialog__frame { max-height: none; }
-  /* Swiped down (Base UI's Drawer, see @superego/ui's dialog.tsx), it follows the finger (Base UI moves it); let go,
+  /* Swiped down (Base UI's Drawer, see @superegotools/ui's dialog.tsx), it follows the finger (Base UI moves it); let go,
      it slides the rest of the way as fast as it was flicked, or springs back. The scrim fades and the app behind steps
      forward by how far it's gone (`--drawer-swipe-progress`, 0 at rest, 1 gone). Holding changes (`data-unsaved`), it
      only tugs: it moves a fifth as far, and letting go asks (dialog.tsx's Discard). */
@@ -1928,7 +1928,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
    row is lit in the accent while it has it.
    Narrow, a region fills the screen, with no room around it: its ring is its own border, always there, clear until
    then, so nothing moves, and outside what's in it, which it clips, so nothing paints over it. Nothing inside a region
-   wears a ring of its own, but a small control reached from the keyboard (see @superego/ui's styles).
+   wears a ring of its own, but a small control reached from the keyboard (see @superegotools/ui's styles).
    None of it while a finger works the window (touch.ts, :root[data-finger]): what's tapped is where you are. A mouse
    or a keyboard brings it back, on a phone or an iPad too. */
 :root:not([data-finger]) .panes:not(.panes--narrow) > .panes__column:focus-within { --column-ring: var(--superego-region-ring); }

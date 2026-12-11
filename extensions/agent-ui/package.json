@@ -1,5 +1,5 @@
 {
-  "name": "@superego/agent-ui",
+  "name": "@superegotools/agent-ui",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -11,15 +11,15 @@
   "dependencies": {
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
-    "@superego/app": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

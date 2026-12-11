@@ -2,7 +2,7 @@
 // (score.ts), Backspace widening it and Escape clearing it (a second Escape is the dialog's). Space isn't typed: it
 // picks, as Enter does.
 import { useState, type KeyboardEvent } from 'react'
-import { MagnifyingGlassIcon } from '@superego/ui'
+import { MagnifyingGlassIcon } from '@superegotools/ui'
 import { score } from './score.ts'
 
 export type TypeFilter = {

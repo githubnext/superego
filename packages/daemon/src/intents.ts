@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hunksOfDiff, OTHER_CHANGES, parseDiff, RpcError, type DiffHunk, type Intent, type IntentsAnswer } from '@superego/protocol'
+import { hunksOfDiff, OTHER_CHANGES, parseDiff, RpcError, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
 import type { Completion, CompletionRequest } from './complete.ts'
 
 /** The prompt's version: changing the prompt or how its answer is read changes it, so nothing kept from before is used. */

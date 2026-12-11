@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, expect, it } from 'vitest'
-import { homePath, installService } from '@superego/daemon/client'
+import { homePath, installService } from '@superegotools/daemon/client'
 import app from '../../../app/superego.config.ts'
 import { env, starting, superego, superegoJson, until, useHome } from './harness.ts'
 

@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { isContextOverflow, type AssistantMessage, type ImageContent, type Message, type TextContent } from '@earendil-works/pi-ai'
-import type { ThreadFailure } from '@superego/protocol'
+import type { ThreadFailure } from '@superegotools/protocol'
 import { writeAtomic } from './write-atomic.ts'
 
 /** Where a model's catalog entry doesn't say: Anthropic's limit. */

@@ -2,7 +2,7 @@
 // in pixels in its header. Read as the thread's images are (image-cache.ts, whole), so it follows the file when it changes
 // and shows on a phone or in a browser too; why it can't be read goes in the header.
 import { useEffect, useState, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useImageSource } from './images.tsx'
 import { imageType } from './markdown-html.ts'

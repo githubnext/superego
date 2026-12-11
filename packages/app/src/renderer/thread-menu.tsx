@@ -2,7 +2,7 @@
 // drawn, an item of the row's menu in the sidebar (Base UI's), of a header chip's menu (`HeaderChip`'s `menu`) or, on a
 // phone, a row of the thread's sheet.
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
-import { Menu } from '@superego/ui'
+import { Menu } from '@superegotools/ui'
 import { useShortcut } from './keys.ts'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>

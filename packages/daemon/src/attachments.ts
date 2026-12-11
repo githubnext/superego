@@ -2,7 +2,7 @@
 // to the agent by its path, a small text file inline too, an image also given to the model as an image.
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
-import { obj, RpcError, str, type Attachment } from '@superego/protocol'
+import { obj, RpcError, str, type Attachment } from '@superegotools/protocol'
 import { quote } from './agents-md.ts'
 import { UPLOAD_LIMIT } from './connection.ts'
 import type { MessageBlock } from './extension.ts'

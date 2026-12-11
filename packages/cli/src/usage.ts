@@ -2,7 +2,7 @@
 // `superego help <command>`) the entries of that command, with their options and examples. Both come from here, so
 // they say the same.
 // Commands an app adds (command.ts) have their entries here too, a group of their own each.
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import type { CliCommand, HelpEntry as Entry, HelpOption as Option } from './command.ts'
 
 /** Options that work on every command that talks to a machine. */

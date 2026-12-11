@@ -1,8 +1,8 @@
 // The app's own endpoint (`APP`), kept in the page where there's no main process to keep it: a browser's
 // (web-bridge.ts), and a test's window (superego/testing's `mountUi`). Its settings are the desktop's own
 // (registerAppSettings), kept in `store`; its changes are told through `emit`, as the desktop's main process tells them.
-import { RpcError, type ActionInfo, type Json } from '@superego/protocol'
-import { declaredSpec, MemorySettingsStore, serveSettings, SettingsRegistry, type SettingsStore } from '@superego/settings'
+import { RpcError, type ActionInfo, type Json } from '@superegotools/protocol'
+import { declaredSpec, MemorySettingsStore, serveSettings, SettingsRegistry, type SettingsStore } from '@superegotools/settings'
 import type { BrowserAppHandlers, SuperegoEvent } from '../shared/bridge.ts'
 import { APP, registerAppSettings } from '../shared/app-settings.ts'
 import { storedThemes, themeActions, type ThemeStore } from '../shared/themes.ts'

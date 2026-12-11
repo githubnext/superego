@@ -5,8 +5,8 @@
 // Processes is switched off; what ended removed after a week.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superego/daemon'
-import { RpcError, type NoticeAction, type ThreadInfo } from '@superego/protocol'
+import { defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
+import { RpcError, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
 import { isAbsolute, resolve } from 'node:path'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'

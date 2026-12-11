@@ -3,7 +3,7 @@
 // window action (`client.perform`): the daemon passes on only the navigation in PERFORMABLE; the target checks again
 // and dispatches it.
 import { randomBytes } from 'node:crypto'
-import { PERFORMABLE, RpcError, type ClientInfo, type Json, type RpcPeer } from '@superego/protocol'
+import { PERFORMABLE, RpcError, type ClientInfo, type Json, type RpcPeer } from '@superegotools/protocol'
 
 /**
  * What the transport knows about a connection before it says hello: a browser's device (or tailnet device), and whether

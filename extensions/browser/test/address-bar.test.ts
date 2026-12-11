@@ -4,8 +4,8 @@
 // Opened blank (⌘T, the pane menu), the field waits to be typed in. A web page has the web's cookies and may ask for
 // permissions; an HTML file's page has its own, and is refused them all.
 import { afterEach, expect, it, vi } from 'vitest'
-import type { WebViewEvent } from '@superego/app/ui'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import type { WebViewEvent } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'
 import { SEARCH_ENGINE } from '../src/address.ts'

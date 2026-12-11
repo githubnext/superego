@@ -2,7 +2,7 @@
 // run (`superego.recap`: the tasks extension's last outcome, say), else the first sentence of its answer. Worked out
 // once the run ends, before clients hear it's done.
 import type { EntryRecord } from '@earendil-works/pi-durable'
-import { firstSentence, MESSAGE_ENTRY, NOTE_ENTRY, plainText, shorten, type Json, type MessageData, type Note } from '@superego/protocol'
+import { firstSentence, MESSAGE_ENTRY, NOTE_ENTRY, plainText, shorten, type Json, type MessageData, type Note } from '@superegotools/protocol'
 
 /** A run that ended, as an extension's `recap` sees it: the tool calls it made, in order, and its answer, if any. */
 export type RunRecord = {

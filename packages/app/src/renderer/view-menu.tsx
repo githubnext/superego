@@ -3,8 +3,8 @@
 // that opens panes (an item there: `ViewContextPopup` as its `contextPopup`); the ··· of a view beside the thread. A
 // pane's tab has a menu of its own (panes.tsx), with Move to from here. All of it through `layout.place`, as the user's layout keeps it.
 import type { ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { ContextMenu, DotsThreeIcon, IconButton, Menu } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { ContextMenu, DotsThreeIcon, IconButton, Menu } from '@superegotools/ui'
 import { useRegistry } from './registry.tsx'
 import { placeScope, placingIn, scopedViews, usePlaced } from './placement.tsx'
 import { NARROW_PLACES, PLACES, type Place } from '../shared/layout.ts'

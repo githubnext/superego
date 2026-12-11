@@ -5,7 +5,7 @@
 // the Mentions extension completes them). And what goes with a sent message: an extension finds the blocks it put in one
 // (a skill's instructions, say) and draws them under it, kept out of the message's own text.
 import type { ComponentType, ReactNode } from 'react'
-import type { MessageOrigin, ThreadInfo } from '@superego/protocol'
+import type { MessageOrigin, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The word a provider completes: where it starts (its trigger included) and what to look up. Providers may add their own. */

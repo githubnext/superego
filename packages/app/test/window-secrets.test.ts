@@ -2,7 +2,7 @@
 // A secret in Settings, drawn whole (superego/testing's mountUi) over a real daemon: set from a masked field, shown only
 // as Set (the window never has its value back), replaced, and cleared, each reaching the extension that asked for it.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineDaemonExtension } from '@superego/daemon'
+import { defineDaemonExtension } from '@superegotools/daemon'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

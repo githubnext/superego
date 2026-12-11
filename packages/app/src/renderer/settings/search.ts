@@ -1,5 +1,5 @@
 // Settings' search: the words typed, and what of a section they find.
-import type { SectionInfo, SettingInfo } from '@superego/protocol'
+import type { SectionInfo, SettingInfo } from '@superegotools/protocol'
 
 /** A query's words, lower-cased: none for a blank one. */
 export const searchWords = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean)

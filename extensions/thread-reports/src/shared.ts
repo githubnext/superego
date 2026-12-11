@@ -1,5 +1,5 @@
 // thread-reports: what it is.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * Report-back, optional: a thread started by another tells it when a run ends or it waits on a question. Its own

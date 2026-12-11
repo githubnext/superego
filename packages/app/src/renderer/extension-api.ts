@@ -7,7 +7,7 @@
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
-import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superego/protocol'
+import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection, ThreadDraft } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
@@ -16,7 +16,7 @@ import type { Store } from './local-state.ts'
 import type { Place, Placement } from '../shared/layout.ts'
 import type { CompletionProvider, CompletionWord, ComposerCommand, ComposerWhere, MentionSource, SentWith } from './composer.ts'
 import type { ImageItem } from './images.tsx'
-import type { Theme } from '@superego/ui/themes'
+import type { Theme } from '@superegotools/ui/themes'
 
 /**
  * Where an extension can put UI by itself: places whose occupant behaviour decides, so the layout doesn't move them (a

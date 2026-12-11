@@ -1,17 +1,17 @@
 // The machines, as the app's main process has them: a link to this computer's daemon (started if need be, and
-// outliving the app) and to every enabled machine in `machines.json` (see @superego/client's links.ts); what they say,
+// outliving the app) and to every enabled machine in `machines.json` (see @superegotools/client's links.ts); what they say,
 // passed on; the threads each has, which the app follows whatever the windows show; updating another machine's
 // Superego; the profile UIs from other machines this computer lets run in its windows; and the actions on all of it.
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
-import { appImageCommand, socketPath, startDaemon, withoutOwnVariables } from '@superego/daemon/client'
+import { appImageCommand, socketPath, startDaemon, withoutOwnVariables } from '@superegotools/daemon/client'
 import { forUser } from './outside.ts'
-import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superego/client'
+import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superegotools/client'
 import {
   arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, obj, opt, RpcError, str, union, bool,
   type AppConfig, type Notifications, type ProfileRef, type ProviderRejection, type Router, type RpcPeer, type ThreadInfo,
-} from '@superego/protocol'
+} from '@superegotools/protocol'
 import type { MachineConfig, MachineEntry, MachineUpdate, SuperegoEvent } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import type { AppActionContext } from './app-endpoint.ts'
@@ -47,7 +47,7 @@ export type MachinesOptions = {
   app: AppConfig
   dataDir: string
   headless: boolean
-  /** Run from this AppImage: the daemon starts from the file, mounted for as long as it runs (see @superego/daemon's appimage.ts). */
+  /** Run from this AppImage: the daemon starts from the file, mounted for as long as it runs (see @superegotools/daemon's appimage.ts). */
   appImage?: string
   /** Tell every window. */
   broadcast(event: SuperegoEvent): void

@@ -2,7 +2,7 @@
 // as the word changes, a slow or failing source given up on without holding up the rest, and what the menu shows
 // arriving as it comes, the fast first.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Completion, CompletionAsk, CompletionProvider, ComposerWhere, MachineEntry, MentionItem, MentionSource, ThreadInfo, UiApi } from '@superego/app/ui'
+import type { Completion, CompletionAsk, CompletionProvider, ComposerWhere, MachineEntry, MentionItem, MentionSource, ThreadInfo, UiApi } from '@superegotools/app/ui'
 import { createLookup, MAX_CANDIDATES } from '../src/sources.ts'
 import mentionsUi, { SOFT_WINDOW } from '../src/ui.tsx'
 

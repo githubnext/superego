@@ -1,7 +1,7 @@
 // What ⌘U lists (`unreadList`: the one rule for unread, then what else waits on you), where ⌘. goes (the next of
 // them, in the sidebar's order), and what the list shows and matches.
-import { score, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superego/app/ui'
-import { statusRank, unreadThreads, waitingIn, waitingThreads } from '@superego/protocol'
+import { score, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superegotools/app/ui'
+import { statusRank, unreadThreads, waitingIn, waitingThreads } from '@superegotools/protocol'
 
 /**
  * Every unread thread in the window's `projects` but the one shown (`selection`: it's being seen), the most pressing

@@ -9,7 +9,7 @@
 // same way.
 import { createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Menu, SegmentedControl, Tooltip, usePortalAttributes, type Icon, type SegmentedOption } from '@superego/ui'
+import { Menu, SegmentedControl, Tooltip, usePortalAttributes, type Icon, type SegmentedOption } from '@superegotools/ui'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowMenu, OverflowProvider, OverflowRow, useOverflowItem } from './overflow.tsx'
 

@@ -3,9 +3,9 @@
 // desktop keeps those as files in <dataDir>/themes/<id>.json (main/theme-files.ts), a browser in its own storage; both
 // answer the same two actions, and list them as the Appearance section's data, so the window hears of a change as it
 // hears of settings.
-import { BUILTIN_THEMES, DEFAULT_THEME, THEME_FAMILIES, checkTheme, type ImportedTheme, type Theme } from '@superego/ui/themes'
-import type { Json } from '@superego/protocol'
-import type { SettingSpec, SettingsRegistry } from '@superego/settings'
+import { BUILTIN_THEMES, DEFAULT_THEME, THEME_FAMILIES, checkTheme, type ImportedTheme, type Theme } from '@superegotools/ui/themes'
+import type { Json } from '@superegotools/protocol'
+import type { SettingSpec, SettingsRegistry } from '@superegotools/settings'
 
 /** The window's theme, by id: its whole look, code and the terminal too. */
 export const THEME = 'app.theme'

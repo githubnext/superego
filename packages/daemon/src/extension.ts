@@ -10,10 +10,10 @@
 // stops, or (a profile's) when the profile's files change. Torn down, its `signal` aborts, what it registers after is
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
-import type { Teardown } from '@superego/protocol'
+import type { Teardown } from '@superegotools/protocol'
 import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superego/protocol'
-import type { SectionSpec } from '@superego/settings'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
+import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
 import type { DaemonContext } from './host.ts'

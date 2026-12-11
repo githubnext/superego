@@ -17,11 +17,11 @@
 //   full its context is, as the turn ends, to the thread's facts.
 import type { CanUseTool, Options, PermissionResult, SDKMessage, SDKRateLimitInfo, SettingSource } from '@anthropic-ai/claude-agent-sdk'
 import type { JsonValue } from '@earendil-works/chord/json'
-import { NOTE_ENTRY, type Json } from '@superego/protocol'
+import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
 import type { Context } from '@earendil-works/chord/context'
 import { AssistantEntry, defineDoc, defineTask, InboxDoc, LiveDoc, placeSteers, ToolResultEntry, type EntryId, type EntryRecord, type LiveState, type TaskRuntime, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
 import type { Message, ToolCall } from '@earendil-works/pi-ai'
-import type { ToolCallRecord } from '@superego/daemon'
+import type { ToolCallRecord } from '@superegotools/daemon'
 import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './asks.ts'
 import { explain, NOT_INSTALLED, signedOut } from './claude.ts'
 import { assistantMessage, contentOf, partialAnswer, resultText, toolCall, toolResultMessage, type Block, type StreamEvent } from './messages.ts'

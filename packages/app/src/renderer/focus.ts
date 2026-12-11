@@ -6,7 +6,7 @@
 // (⌃Tab, the navigator) takes the focus with it. A pane at the back of a stack (see panes.tsx) is a region too: going
 // there brings it to the front. Those under a maximized pane aren't, until it's restored (going to one restores it).
 
-import { autoFocusOnOpen } from '@superego/ui'
+import { autoFocusOnOpen } from '@superegotools/ui'
 
 /** Sent to a pane's column at the back of a stack, as the focus goes there: brought to the front, it can take it. */
 export const BRING_FORWARD = 'superego:bring-forward'

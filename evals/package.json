@@ -1,6 +1,6 @@
 {
-  "name": "@superego/evals",
+  "name": "@superegotools/evals",
   "private": true,
   "type": "module",
-  "dependencies": { "@superego/client": "workspace:*", "@superego/protocol": "workspace:*" }
+  "dependencies": { "@superegotools/client": "workspace:*", "@superegotools/protocol": "workspace:*" }
 }

@@ -1,9 +1,9 @@
 {
-  "name": "@superego/settings",
+  "name": "@superegotools/settings",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts", "./file": "./src/file-store.ts" },
-  "dependencies": { "@superego/protocol": "workspace:*" }
+  "dependencies": { "@superegotools/protocol": "workspace:*" }
 }

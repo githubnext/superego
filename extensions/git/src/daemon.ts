@@ -5,8 +5,8 @@
 // the agent (which changes, and how to read them).
 import { execFile } from 'node:child_process'
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, intentGrouper, intentModel } from '@superego/daemon'
-import { RpcError, type IntentsAnswer } from '@superego/protocol'
+import { defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
+import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
 import {
   about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
 } from './shared.ts'

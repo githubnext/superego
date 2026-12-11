@@ -1,5 +1,5 @@
 // agent-ui, UI half: what the agent waits on, as the thread's asks (waiting.tsx); its UI in the transcript (transcript.tsx); and the `ui` pane, drawing the blocks it keeps for it (see daemon.ts), redrawn as it updates them.
-import { Blocks, defineUiExtension, has, PaneMessage, useValue, type PaneProps } from '@superego/app/ui'
+import { Blocks, defineUiExtension, has, PaneMessage, useValue, type PaneProps } from '@superegotools/app/ui'
 import { useReplyToThread } from './reply.ts'
 import { about, ASK, ASK_USER, KIND, OPEN, PANES, SHOW, UPDATE, type ThreadPanes } from './shared.ts'
 import { Asked, AskedUi, Opened, Shown } from './transcript.tsx'

@@ -5,8 +5,8 @@
 // The preload is the other half (preload.ts).
 import { randomUUID } from 'node:crypto'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { RpcError } from '@superego/protocol'
-import type { Link } from '@superego/client'
+import { RpcError } from '@superegotools/protocol'
+import type { Link } from '@superegotools/client'
 import { CHANNEL, type CallResult, type ChannelEvent, type MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import type { AppWindow, HeldChannel } from './app-windows.ts'

@@ -2,7 +2,7 @@
 // Thread details (⌘I), Direction C — Compact Utility Rail: summary block, open panes & extension surfaces,
 // child & referenced threads, and collapsible Files touched / Tools called / Metadata disclosures.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import threads from '../src/ui.tsx'
 import canvas from '../../canvas/src/ui.tsx'
 import processes from '../../processes/src/ui.tsx'

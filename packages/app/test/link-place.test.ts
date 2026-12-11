@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { createRegistry, RegistryProvider, type Registry } from '../src/renderer/registry.tsx'
 import { LinkPlace, registerLinks, useLinkPlace, type LinkPlaceValue } from '../src/renderer/links.tsx'
 import { Markdown } from '../src/renderer/Markdown.tsx'

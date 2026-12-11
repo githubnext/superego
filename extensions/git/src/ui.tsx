@@ -13,8 +13,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
   useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
-} from '@superego/app/ui'
-import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superego/ui'
+} from '@superegotools/app/ui'
+import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superegotools/ui'
 import './styles.css'
 import {
   about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, INTENTS, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,

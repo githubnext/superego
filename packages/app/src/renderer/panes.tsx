@@ -20,8 +20,8 @@
 // page or an HTML file, browser's). A pane of a kind only an extension the thread goes without draws isn't shown.
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, ArrowSquareOutIcon, AtIcon, Button, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, Tooltip, XIcon, type SegmentedOption } from '@superego/ui'
+import { mentionRef, type Pane, type ThreadInfo } from '@superegotools/protocol'
+import { ArrowRightIcon, ArrowSquareOutIcon, AtIcon, Button, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, Tooltip, XIcon, type SegmentedOption } from '@superegotools/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'

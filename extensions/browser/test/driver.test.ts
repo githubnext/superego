@@ -2,8 +2,8 @@
 // element, then clicks its centre and says what changed; typing refuses a password; a ref the page didn't give, or
 // gave before it went elsewhere, says to read it again.
 import { expect, it } from 'vitest'
-import type { Json } from '@superego/protocol'
-import { PAGE_EVENTS, RpcError } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
+import { PAGE_EVENTS, RpcError } from '@superegotools/protocol'
 import { Driver, UNTRUSTED, type DrivenPage } from '../src/driver.ts'
 import type { AXNode } from '../src/snapshot.ts'
 

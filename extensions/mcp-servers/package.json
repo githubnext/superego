@@ -1,5 +1,5 @@
 {
-  "name": "@superego/mcp-servers",
+  "name": "@superegotools/mcp-servers",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -16,20 +16,20 @@
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@superego/app": "workspace:*",
-    "@superego/cli": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/cli": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/superego-agent": "workspace:*",
-    "@superego/sdk": "workspace:*",
-    "@superego/thread-tools": "workspace:*",
-    "@superego/worktrees": "workspace:*",
+    "@superegotools/superego-agent": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
+    "@superegotools/worktrees": "workspace:*",
     "@types/react": "^19",
     "@types/react-dom": "^19.3.0",
     "react": "^19",

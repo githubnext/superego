@@ -78,7 +78,7 @@ it('gives a failed refresh the token endpoint\'s answer, so a run failing on it 
   const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
-  const { SettingsRegistry } = await import('@superego/settings')
+  const { SettingsRegistry } = await import('@superegotools/settings')
   const { createAgentSettings } = await import('../src/agent-settings.ts')
   const { createAuthFlows } = await import('../src/auth-flows.ts')
   const dir = await mkdtemp(join(tmpdir(), 'superego-refresh-'))

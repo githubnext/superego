@@ -2,7 +2,7 @@
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PROTOCOL_VERSION } from '@superego/protocol'
+import { PROTOCOL_VERSION } from '@superegotools/protocol'
 import { ANSWER } from '../src/shared.ts'
 import { CLASSIFIER } from './mock-anthropic.ts'
 import { answerer, api, ask, asking, claude, folder, live, modes, start, useClaudeAgent } from './live.ts'

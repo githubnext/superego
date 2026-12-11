@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { setUpProfileTypes } from '@superego/client/author-types'
-import { builtTypes } from '@superego/sdk/types'
+import { setUpProfileTypes } from '@superegotools/client/author-types'
+import { builtTypes } from '@superegotools/sdk/types'
 
 const CLI = fileURLToPath(new URL('../../../app/bin/superego.ts', import.meta.url))
 const TSC = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc')

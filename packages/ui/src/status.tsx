@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { statusLabel, statusShape, statusWord, type Status, type StatusShape } from '@superego/protocol'
+import { statusLabel, statusShape, statusWord, type Status, type StatusShape } from '@superegotools/protocol'
 
 /**
  * Every mark a thread (or what it's about) shows: its status's shapes (`StatusShape`), and a few more for what isn't a

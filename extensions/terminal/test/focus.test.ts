@@ -3,9 +3,9 @@
 // where a paste lands. The pane's screen takes the focus first (the terminal not there yet), and focusing it again as
 // the terminal took it fired no focus event: the screen kept it, and a paste went nowhere.
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import type { Pane } from '@superego/protocol'
-import { keyLabel } from '@superego/app/ui'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import type { Pane } from '@superegotools/protocol'
+import { keyLabel } from '@superegotools/app/ui'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
 import terminal from '../src/ui.tsx'
 

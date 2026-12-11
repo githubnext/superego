@@ -1,7 +1,7 @@
 // Window lifecycle hooks: what extensions hear through `superego.on`, owned by the extension and gone with it, and the
 // status changes the shell works out from each machine's threads.
 import { describe, expect, it } from 'vitest'
-import { defineApp, type Status, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type Status, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension, type WindowEvents } from '../src/renderer/extension-api.ts'
 import { createRegistry } from '../src/renderer/registry.tsx'
 import { rejectionChanges, statusChanges, type Statuses } from '../src/shared/changes.ts'

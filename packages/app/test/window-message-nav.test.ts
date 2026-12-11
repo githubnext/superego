@@ -4,8 +4,8 @@
 // write again (e, Fork & edit), forked at (f), reused (r, ⏎) or copied; no forking a thread of another kind of agent.
 import { afterEach, expect, it } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineDaemonExtension } from '@superego/daemon'
-import { MESSAGE_ENTRY, obj, type ThreadInfo } from '@superego/protocol'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { MESSAGE_ENTRY, obj, type ThreadInfo } from '@superegotools/protocol'
 import { callTool, fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

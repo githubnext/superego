@@ -1,7 +1,7 @@
 // What extensions add to the composer: the word a provider completes, what taking an item does to the text, what's
 // read out of a sent message, and whose providers and readers a thread sees.
 import { describe, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { askFor, complete, completing, menuFor, readSent, sentWords, type Completion, type CompletionProvider, type CompletionWord, type Offered, type SentWith } from '../src/renderer/composer.ts'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry } from '../src/renderer/registry.tsx'

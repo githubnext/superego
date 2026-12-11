@@ -4,7 +4,7 @@
 // left waiting (its client gone, the browser closed) is given up on after `timeout`, its prompts and its listening with
 // it.
 import { randomUUID } from 'node:crypto'
-import { RpcError, type AuthEvent, type AuthPrompt } from '@superego/protocol'
+import { RpcError, type AuthEvent, type AuthPrompt } from '@superegotools/protocol'
 
 /** What a flow says on its way: everything but its prompts and its end, which the machinery says for it. */
 export type AuthFlowEvent = Exclude<AuthEvent, { type: 'prompt' | 'prompt_closed' | 'done' | 'failed' }>

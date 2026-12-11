@@ -3,8 +3,8 @@
 // Allow, Deny, and "Always allow …" when Antigravity offers to remember it. ⌃1–⌃3 pick them, ↑ from an empty composer
 // highlights Allow (never Always, a deliberate pick). ACP's answer carries no words, so what's typed in the composer
 // denies it and goes to the thread as its next message.
-import { useDispatch, useValue, type Ask, type MachineEntry } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
+import { useDispatch, useValue, type Ask, type MachineEntry } from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { about, ANSWER, WAITING, type Approval, type Choice } from './shared.ts'
 
 type Here = { machine: MachineEntry; thread: ThreadInfo }

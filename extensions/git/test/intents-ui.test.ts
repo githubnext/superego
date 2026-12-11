@@ -2,8 +2,8 @@
 // what grouping does said first, the model asked only on Group by intent, the files as listed shown while it groups.
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import type { IntentsAnswer } from '@superego/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import type { IntentsAnswer } from '@superegotools/protocol'
 import git from '../src/ui.tsx'
 import { CHANGES, DIFF, INTENTS, PATCHES, type Changes, type ChangesParams } from '../src/shared.ts'
 

@@ -25,7 +25,7 @@ pnpm --filter superego package               # Superego.app in app/dist, signed 
 pnpm bundle             # …signed with a Developer ID and notarized (see releasing.md)
 pnpm release 0.4.0      # main, notarized, tagged and published as a GitHub release (releasing.md)
 pnpm link:cli           # `superego` on your PATH (~/.local/bin/superego -> app/bin/superego.ts)
-pnpm --filter @superego/site dev   # the docs site, with live reload
+pnpm --filter @superegotools/site dev   # the docs site, with live reload
 pnpm eval               # how well agents extend Superego (evals/README.md)
 ```
 

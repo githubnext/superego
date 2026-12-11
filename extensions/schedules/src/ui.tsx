@@ -20,8 +20,8 @@ import {
   PencilSimpleIcon, PlusIcon, Popover, Select, TextArea, TextField, ThreadBadge, ThreadMenuItem, useDispatch, useMachines, useMethod, useNarrow,
   useSelection, useThreads, useValue, XIcon,
   type EntryProps, type MachineEntry, type SettingsComponentProps, type SentBlock, type SlotProps, type Store, type ThreadInfo, type ToolRowCall, type ViewProps,
-} from '@superego/app/ui'
-import { SegmentedControl } from '@superego/ui'
+} from '@superegotools/app/ui'
+import { SegmentedControl } from '@superegotools/ui'
 import { ClockFace, PlayGlyph } from './clock.tsx'
 import {
   about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD,

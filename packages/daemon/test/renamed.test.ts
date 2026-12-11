@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { MemorySecretStore, MemorySettingsStore } from '@superego/settings'
+import { MemorySecretStore, MemorySettingsStore } from '@superegotools/settings'
 import type { ThreadMeta } from '../src/host.ts'
 import { moveRenamed, renameIn } from '../src/renamed.ts'
 

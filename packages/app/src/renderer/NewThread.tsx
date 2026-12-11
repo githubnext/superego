@@ -11,10 +11,10 @@
 // A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
 // + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { Attachment, Json, ThreadInfo } from '@superego/protocol'
+import type { Attachment, Json, ThreadInfo } from '@superegotools/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superego/ui'
+import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
 import { CloneProjectDialog } from './CloneProject.tsx'
 import { has, machine as client } from './client.ts'
 import { startMachines } from './machine-pick.tsx'

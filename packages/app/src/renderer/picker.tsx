@@ -4,7 +4,7 @@
 // run under its name; searching, they're one list, best first. On Base UI's Autocomplete: the box is a combobox and
 // the lit row its active descendant, so a screen reader follows along.
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { autoFocusOnOpen, BaseUI, Dialog } from '@superego/ui'
+import { autoFocusOnOpen, BaseUI, Dialog } from '@superegotools/ui'
 import { choiceDigit, choiceKeys, fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
 
 /** An item as a line of the list: a glyph before it, its title, more after it, and its key. */

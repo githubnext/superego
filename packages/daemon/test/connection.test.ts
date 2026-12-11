@@ -3,7 +3,7 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { Channels, FORWARD, lineSplitter, RpcPeer } from '@superego/protocol'
+import { Channels, FORWARD, lineSplitter, RpcPeer } from '@superegotools/protocol'
 import { serveConnection } from '../src/connection.ts'
 
 let dir: string

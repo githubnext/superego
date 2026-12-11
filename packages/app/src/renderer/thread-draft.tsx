@@ -13,8 +13,8 @@
 // and the profile picked carried over (the model and thinking are that machine's to say), and without its opener's
 // note, which spoke of where it was.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Attachment, Project, ThreadInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import type { Attachment, Project, ThreadInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox, SendButton } from './composer-box.tsx'
 import { ComposerProvider, type Composer } from './composer-view.tsx'

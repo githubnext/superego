@@ -2,10 +2,10 @@
 // real time): the agent's tools, a firing that wakes the thread, the user's actions, the sidebar's facts, and catching
 // up on a run missed while Superego wasn't running.
 import { afterEach, expect, it } from 'vitest'
-import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { processesExtension } from '@superego/processes/daemon'
+import { processesExtension } from '@superegotools/processes/daemon'
 import { schedulesExtension, stableLine, type Clock } from '../src/daemon.ts'
 import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'

@@ -2,8 +2,8 @@
 // Full), and a switch for each optional one (the core's own agent parts and the bundled extensions), off for every
 // thread here. Required ones aren't listed: they're part of what the app is. Profiles: each one threads here can start
 // as, what it is and what it changes.
-import { EXTENSIONS_PRESET, extensionSwitch, onByDefault, type ExtensionAbout, type ExtensionPreset, type Json } from '@superego/protocol'
-import type { SettingsRegistry } from '@superego/settings'
+import { EXTENSIONS_PRESET, extensionSwitch, onByDefault, type ExtensionAbout, type ExtensionPreset, type Json } from '@superegotools/protocol'
+import type { SettingsRegistry } from '@superegotools/settings'
 import { hashProfile, loadProfile, type Allowances, type ProfileKeys, type ProfileRef, type UserRoot } from './profiles.ts'
 
 /**

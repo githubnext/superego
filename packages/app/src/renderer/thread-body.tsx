@@ -3,7 +3,7 @@
 // or a question when asked (reveal.ts).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, keepThreadWarm, useThreadView } from './client.ts'
 import { Images, imagesIn } from './Markdown.tsx'

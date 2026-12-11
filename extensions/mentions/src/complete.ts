@@ -2,8 +2,8 @@
 // the window reaches, the machine named where it isn't the composer's; a project's conversation by its project's name
 // too) and things extensions name (`MentionSource`s), then the files in the thread's folder. What the menu holds is
 // capped here, whatever the sources answer: so many of each, so many in all, and a row for the threads past them.
-import { mentionRef, score, type MachineEntry, type MentionItem, type ThreadInfo } from '@superego/app/ui'
-import { mentionMachine, threadRef, type Project } from '@superego/protocol'
+import { mentionRef, score, type MachineEntry, type MentionItem, type ThreadInfo } from '@superegotools/app/ui'
+import { mentionMachine, threadRef, type Project } from '@superegotools/protocol'
 import { fileRef } from './shared.ts'
 
 /** The `@word` being typed at the caret, if one is: at the start of a word (not an address's `x@y`). */

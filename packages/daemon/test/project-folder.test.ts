@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, PROTOCOL_VERSION, type Project, type RpcPeer } from '@superego/protocol'
+import { defineApp, PROTOCOL_VERSION, type Project, type RpcPeer } from '@superegotools/protocol'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 
 const SUPEREGO = defineApp({ name: 'superego', id: 'superego' })

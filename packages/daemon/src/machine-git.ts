@@ -13,7 +13,7 @@
 // A fetched ref is the lander's to drop once it's done. One left by a daemon that ended mid-land is swept from the
 // project's checkouts here before this daemon's first fetch.
 import { randomUUID } from 'node:crypto'
-import { RpcError, type Caller, type Project } from '@superego/protocol'
+import { RpcError, type Caller, type Project } from '@superegotools/protocol'
 import { git } from './git.ts'
 import type { Relay } from './relay.ts'
 

@@ -9,7 +9,7 @@
 import { constants, type Stats } from 'node:fs'
 import { open, readlink, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 
 /** How large a file an artifact is served: as `file.read` reads whole. */
 export const ARTIFACT_LIMIT = 16 * 1024 * 1024

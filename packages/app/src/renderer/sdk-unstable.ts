@@ -31,8 +31,8 @@ export { DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffFilesViewP
 // Changes by intent (the `diff.intents` setting): a diff's hunks grouped by the thread's model, drawn as cards or an outline.
 export { hunkFiles, IntentCards, IntentDiff, IntentOutline, IntentToggle, INTENTS_SETTING, useIntents, useIntentsMode, type DiffView, type HunkFile, type IntentsMode } from './intents.tsx'
 export { ToolSteps } from './transcript.tsx'
-// What's unread: one rule for the bell, notifications and the counts (see @superego/protocol's status.ts).
-export { unread } from '@superego/protocol'
+// What's unread: one rule for the bell, notifications and the counts (see @superegotools/protocol's status.ts).
+export { unread } from '@superegotools/protocol'
 export { HomeBriefing, useStartThread } from './Home.tsx'
 // The model menu and a list of models in the user's order, as Settings → Models & Providers has them (Canvas's image models too).
 export { ModelPicker, modelGroups } from './model-picker.tsx'

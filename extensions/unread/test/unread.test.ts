@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { MachineEntry } from '@superego/app/ui'
-import type { Status, ThreadInfo } from '@superego/protocol'
+import type { MachineEntry } from '@superegotools/app/ui'
+import type { Status, ThreadInfo } from '@superegotools/protocol'
 import { nextUnread, unreadList } from '../src/unread.ts'
 import { projectsOf } from './projects.ts'
 

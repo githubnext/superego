@@ -2,7 +2,7 @@
 // and where it goes by default. The shell has places and knows no extension. The app setting `app.layout` holds what
 // the user changed, as `app.keys` does for shortcuts: resolving puts every view in its places, defaults first, then
 // the user's changes, and on a phone (or a narrow window) the narrow ones.
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 
 /**
  * A kind of place in the window. The sidebar is the core's own (its projects, Superego and Settings), not a place:

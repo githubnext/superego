@@ -2,7 +2,7 @@
 // It shows a download someone asked for too, and a download or an install that failed; a check that failed only says
 // so in Settings → App & CLI → About. At the sidebar's foot. A browser's page has no app to update.
 import { useEffect, useState } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import { useApp, useRegistry } from './registry.tsx'
 import type { UpdateState } from '../shared/updates.ts'
 import { APP } from '../shared/app-settings.ts'

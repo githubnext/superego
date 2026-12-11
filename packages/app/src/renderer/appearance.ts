@@ -1,7 +1,7 @@
 // Whether the window is dark: for what draws itself and can't follow the page's light-dark() (a <picture>'s sources,
 // CodeMirror's own light and dark styles).
 import { useSyncExternalStore } from 'react'
-import { matchesMedia, mediaQuery } from '@superego/ui'
+import { matchesMedia, mediaQuery } from '@superegotools/ui'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 import { MemorySettingsStore, serveSettings, SettingsRegistry } from '../src/index.ts'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve))

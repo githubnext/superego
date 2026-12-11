@@ -1,5 +1,5 @@
 {
-  "name": "@superego/links",
+  "name": "@superegotools/links",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -9,8 +9,8 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@superego/app": "workspace:*",
-    "@superego/protocol": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/protocol": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"

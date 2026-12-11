@@ -3,8 +3,8 @@
 // Claude Agent's models the machine's default: new threads then run on Claude Code, with the user's "claude" profile
 // (made with the first of them).
 import { useEffect, useState } from 'react'
-import { SetupRow, useDispatch, type MachineEntry, type SetupFound } from '@superego/app/ui'
-import { Button, TerminalIcon } from '@superego/ui'
+import { SetupRow, useDispatch, type MachineEntry, type SetupFound } from '@superegotools/app/ui'
+import { Button, TerminalIcon } from '@superegotools/ui'
 import { about, CHECK, signedIn, type ClaudeCheck } from './shared.ts'
 
 export function ClaudeFound({ machine, use }: { machine: MachineEntry; use(found: SetupFound): void }) {

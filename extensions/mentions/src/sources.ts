@@ -3,8 +3,8 @@
 // again; a `search` at once for a bare `@`, then once typing pauses (80ms), the last one aborted as the word changes;
 // each given 800ms, after which it's aborted, logged, and offers nothing for that word; and what each answers cut to
 // `MAX_CANDIDATES`, its items checked. Leaving the word aborts what's still being asked.
-import { mentionable } from '@superego/protocol'
-import type { ComposerWhere, MentionItem, MentionSource } from '@superego/app/ui'
+import { mentionable } from '@superegotools/protocol'
+import type { ComposerWhere, MentionItem, MentionSource } from '@superegotools/app/ui'
 import type { SourceItems } from './complete.ts'
 
 /** How long typing pauses before a source's `search` is asked. */

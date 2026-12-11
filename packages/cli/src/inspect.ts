@@ -1,7 +1,7 @@
 // `superego extensions`: what each extension on a machine is and does, as `extension.inspect` says, for an author
 // finding out why theirs doesn't show: where it's from, how it stands (and why not), what it registered, who watches
 // its values, each profile's load, and with `--thread`, what that thread goes without and why.
-import type { ExtensionReport, ExtensionsReport } from '@superego/protocol'
+import type { ExtensionReport, ExtensionsReport } from '@superegotools/protocol'
 
 const from = (e: ExtensionReport) => e.source === 'profile' ? `profile ${e.profiles?.join(', ') || '(none now)'}${e.file ? ` · ${e.file}` : ''}`
   : e.source === 'installed' ? `installed${e.file ? ` · ${e.file}` : ''}` : e.source === 'window' ? 'a window (no daemon half)' : e.source

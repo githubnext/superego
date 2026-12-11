@@ -1,5 +1,5 @@
 // Machine types and helpers with no Node imports, so a browser renderer can use them too.
-import { MACHINE_COLOURS, remoteCommand, type AppConfig } from '@superego/protocol'
+import { MACHINE_COLOURS, remoteCommand, type AppConfig } from '@superegotools/protocol'
 
 /**
  * A machine a client connects to besides this computer: reached with `ssh <target> <command>`, or with `via`, any shell
@@ -36,7 +36,7 @@ export function withColours<M extends { colour?: number }>(here: number | undefi
 export const routeOf = (config: MachineConfig, app: AppConfig) => config.via ?? `ssh ${config.target} ${config.command ?? remoteCommand(app)}`
 
 export type MachineId = string
-export type { ConnectionState, MachineEntry } from '@superego/protocol'
+export type { ConnectionState, MachineEntry } from '@superegotools/protocol'
 
 /** `promise`, or `error()` after `ms`. What it was waiting on is the caller's to stop: close the transport, say. */
 export function within<T>(promise: Promise<T>, ms: number, error: () => Error): Promise<T> {

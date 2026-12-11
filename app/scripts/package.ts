@@ -5,7 +5,7 @@
 // that needs on this machine. `--version <v>` names the app's version (as `pnpm release` does), else package.json's.
 // `--update-feed <url>` (macOS): where the app looks for updates (a release's: the app config's `updateFeed`); else it never does.
 import { parseArgs } from 'node:util'
-import { packageApp } from '@superego/app/package'
+import { packageApp } from '@superegotools/app/package'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
 

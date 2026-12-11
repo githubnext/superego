@@ -3,8 +3,8 @@
 // this computer), and under its composer how it might open, asked once of its machine with its project's other
 // conversations like it, a click sending one; nothing while that's asked or if it fails, and the draft never waits on it.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import { FEATURES, type Project, type ProfileRef } from '@superego/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import { FEATURES, type Project, type ProfileRef } from '@superegotools/protocol'
 import suggestions from '../src/ui.tsx'
 import { OPENING, OTHER_MACHINES } from '../src/shared.ts'
 

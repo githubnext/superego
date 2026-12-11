@@ -1,6 +1,6 @@
 // Mutually-aware prompt fan-out for multi-image generation, plus bounded-concurrency and 429 retry helpers.
-import type { Completion, CompletionRequest } from '@superego/daemon'
-import { RpcError } from '@superego/protocol'
+import type { Completion, CompletionRequest } from '@superegotools/daemon'
+import { RpcError } from '@superegotools/protocol'
 
 export type Variant = { label: string; prompt: string }
 

@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineDaemonExtension, type DaemonApi } from '@superego/daemon'
-import { obj, str } from '@superego/protocol'
+import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { obj, str } from '@superegotools/protocol'
 import { callTool, mountUi, say, silent, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 

@@ -6,8 +6,8 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { appImageCommand, askLoginShell, withoutOwnVariables } from '@superego/daemon/client'
-import type { AppConfig } from '@superego/protocol'
+import { appImageCommand, askLoginShell, withoutOwnVariables } from '@superegotools/daemon/client'
+import type { AppConfig } from '@superegotools/protocol'
 import type { CommandLineInfo } from '../shared/bridge.ts'
 
 export type CommandLineOptions = {

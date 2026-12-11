@@ -2,8 +2,8 @@
 // own first), and nowhere while the thread goes without browser; a page framed in a browser, and in a view of its own
 // on the desktop, a web page's with the cookies and permissions of the web, an HTML file's with neither.
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineUiExtension, fileKind, type SitePermission, type WebViewEvent } from '@superego/app/ui'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { defineUiExtension, fileKind, type SitePermission, type WebViewEvent } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import { act } from 'react'
 import browser, { FINISH, SHOW_AFTER } from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'

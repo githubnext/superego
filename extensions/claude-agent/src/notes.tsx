@@ -3,8 +3,8 @@
 // and leaves to the user); and, quietly, the plan's limit when Claude Code says one is near or reached. Both only what
 // the user's own Claude Code reports to them.
 import { useState } from 'react'
-import { useDispatch, useValue, type SlotProps } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import { useDispatch, useValue, type SlotProps } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 import { about, CHECK, LIMIT, limitNote, SIGNED_OUT, TERMINAL, type Limit } from './shared.ts'
 
 /**

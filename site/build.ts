@@ -292,7 +292,7 @@ function checkLinks() {
   return html.length
 }
 
-/** @superego/ui's :root block: the app's colours (syntax too), fonts and radius, as the window has them. */
+/** @superegotools/ui's :root block: the app's colours (syntax too), fonts and radius, as the window has them. */
 function appTokens() {
   const css = readFileSync(join(ROOT, 'packages/ui/src/styles.css'), 'utf8')
   const root = /^:root \{\n[\s\S]*?\n\}\n/m.exec(css)?.[0]

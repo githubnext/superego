@@ -9,7 +9,7 @@
 // (`app.unsaved`) and asking for it saved (`app.saveUnsaved`); in a browser, the page's own "Leave site?".
 // Turning auto-save on saves what waits.
 import { useEffect, useSyncExternalStore } from 'react'
-import { ConfirmDialog } from '@superego/ui'
+import { ConfirmDialog } from '@superegotools/ui'
 import { APP, FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { useAppSetting } from './client.ts'
 

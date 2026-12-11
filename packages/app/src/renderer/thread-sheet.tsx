@@ -3,8 +3,8 @@
 // header views), renaming (the title at its top becomes a field), pinning, extensions' actions (`thread.menu`) and archiving, the panes to open beside it; under them, the views the layout puts beside the
 // thread, which are panels, not rows.
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry } from './registry.tsx'

@@ -3,8 +3,8 @@
 // with uncommitted changes only once confirmed), the database compacted. Each says what it freed, or what failed.
 // The rows are there from the start, their numbers filled in as they're measured, and kept while measured again.
 import { useState, type ReactNode } from 'react'
-import type { SectionInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import type { SectionInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import { useMethod, type MethodState } from '../client.ts'
 import { useRegistry } from '../registry.tsx'
 import { useMachines } from '../state.tsx'

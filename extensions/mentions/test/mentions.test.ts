@@ -1,8 +1,8 @@
 // Mentions as text: the `@word` the composer completes, what it offers and in which order, what taking one writes, how a
 // message's mentions are found, and how a sent message's are drawn as links.
 import { describe, expect, it } from 'vitest'
-import type { MachineEntry, MentionItem, ThreadInfo } from '@superego/app/ui'
-import { mentionHref, mentionMachine, mentionRef, threadRef } from '@superego/protocol'
+import type { MachineEntry, MentionItem, ThreadInfo } from '@superegotools/app/ui'
+import { mentionHref, mentionMachine, mentionRef, threadRef } from '@superegotools/protocol'
 import { MAX_MENTIONS, mentionAt, offers, placeThreads, rankThreads, scopeOf, threadMatch, threadWords, type Offer, type ThreadPlace } from '../src/complete.ts'
 import { fileRef, mentionLinks, mentionsBlock, mentionsIn, otherLine, sentMentions } from '../src/shared.ts'
 

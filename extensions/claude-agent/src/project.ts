@@ -28,7 +28,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
-import { trusted } from '@superego/daemon'
+import { trusted } from '@superegotools/daemon'
 import type { ProjectConfig } from './shared.ts'
 
 /** A folder as it really is (symlinks resolved), where it exists. */

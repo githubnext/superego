@@ -2,7 +2,7 @@
 // latest. It stays until × dismisses it, the same thing is tried again and works, or what it was about goes: a project
 // out of reach (`Unreachable`) once a machine with it is reached again.
 import { useCallback, useEffect, useState } from 'react'
-import { IconButton, XIcon } from '@superego/ui'
+import { IconButton, XIcon } from '@superegotools/ui'
 import type { ProjectRow } from './model.ts'
 
 /** A project the window can't open now: on no machine it reaches. */

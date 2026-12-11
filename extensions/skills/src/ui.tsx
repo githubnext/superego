@@ -1,8 +1,8 @@
 // skills, UI half: naming a skill as you type. `$` (or `/skill:`, or `/` opening the message) offers the thread's
 // machine's skills in the composer, and a skill a message named shows as a chip under it (its instructions went along
 // whole, see daemon.ts).
-import { call, Chip, defineUiExtension, type Completion, type ComposerWhere } from '@superego/app/ui'
-import { SparkleIcon } from '@superego/ui'
+import { call, Chip, defineUiExtension, type Completion, type ComposerWhere } from '@superegotools/app/ui'
+import { SparkleIcon } from '@superegotools/ui'
 import { matchSkills, sentSkills, skillAt } from './names.ts'
 import { about, LIST, type SkillInfo } from './shared.ts'
 

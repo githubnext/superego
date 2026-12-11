@@ -1,7 +1,7 @@
 // Live values: what extensions publish (`superego.value`, `superego.scopedValue`) and the core's own (AUTH_REJECTED,
 // DATA_VIEWS), by name, and who watches each (`value.watch`). A name is watched, not a value: a watch on one no
 // extension has set up yet (a profile's, before the profile loads) waits on null, and takes the value when it comes.
-import type { Json, Lifetime } from '@superego/protocol'
+import type { Json, Lifetime } from '@superegotools/protocol'
 import type { LiveValue, ScopedValue } from './extension.ts'
 
 /**

@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { INSTALLED_UIS, RpcError, type Json, type ProfileRef } from '@superego/protocol'
+import { INSTALLED_UIS, RpcError, type Json, type ProfileRef } from '@superegotools/protocol'
 import type { DaemonExtension } from './extension.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { Host } from './host.ts'

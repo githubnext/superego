@@ -4,8 +4,8 @@
 // queued, the composer is left as it was.
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineDaemonExtension, type DaemonApi } from '@superego/daemon'
-import { obj } from '@superego/protocol'
+import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { obj } from '@superegotools/protocol'
 import { callTool, mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

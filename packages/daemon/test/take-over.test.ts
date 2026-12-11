@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import { installService, launchdLabel, serviceCommand, servicePath, type Run } from '../src/service.ts'
 import { isAlive, takeOver } from '../src/take-over.ts'
 

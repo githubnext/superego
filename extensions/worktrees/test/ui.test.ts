@@ -1,7 +1,7 @@
 // worktrees, UI half, in a window: the mark on a thread's row in the sidebar (the `thread.badge` slot), a branch icon
 // named by its branch while the thread has a worktree, nothing without one or once archiving removed it.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import worktrees from '../src/ui.tsx'
 import type { Worktree } from '../src/shared.ts'
 

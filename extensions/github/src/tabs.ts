@@ -1,6 +1,6 @@
 // github, UI half: which of its pane's tabs each pull request shows, Overview or Files, by its URL: the window's own
 // (kept across reloads), so the chip's "Show files changed" can open the pane on its Files.
-import type { Store } from '@superego/app/ui'
+import type { Store } from '@superegotools/app/ui'
 
 export type Tab = 'overview' | 'files'
 let tabs: Store<Record<string, Tab>> | undefined

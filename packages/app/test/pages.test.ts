@@ -4,7 +4,7 @@
 // typing into secret fields wherever the focus really is, none of the clipboard's keys, the page in the user's sight,
 // what the session hears of other sites, and the user's hand on the page winning over the agent's.
 import { describe, expect, it } from 'vitest'
-import { PAGE_EVENTS, RpcError, type PageDrive, type PageOpen, type PageEvent, type RpcPeer } from '@superego/protocol'
+import { PAGE_EVENTS, RpcError, type PageDrive, type PageOpen, type PageEvent, type RpcPeer } from '@superegotools/protocol'
 import { BODY_CAP, createPages, frameAddress, masked, toMachine, type PageAddresses, type PageHandle } from '../src/main/pages.ts'
 import { createPageDialogs } from '../src/main/page-dialogs.ts'
 import type { PageDialog, PageDialogAnswer, WebViewEvent } from '../src/shared/bridge.ts'

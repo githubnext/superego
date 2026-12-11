@@ -2,8 +2,8 @@
 // The Canvas pane over a real daemon: the canvas the agent made drawn as pictures with labels, the notes pinned on them,
 // Send taking a note to go with them and sending it all, and a prompt from the bar making an image from the selection.
 import { afterEach, expect, it, vi } from 'vitest'
-import { png } from '@superego/daemon/image-fixtures'
-import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { png } from '@superegotools/daemon/image-fixtures'
+import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { NO_GOOGLE } from '../src/images.ts'
 import { CANVAS, KEY_SETTING, MODELS_SETTING, type Canvas } from '../src/shared.ts'

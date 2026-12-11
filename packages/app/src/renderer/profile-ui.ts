@@ -20,10 +20,10 @@
 // Revoking it takes out what it registered, but not what its code already did (timers, listeners, globals, requests
 // under way): the window offers a reload for that (RevokedUiNotice).
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ProfileInfo, ProfileRef, ThreadInfo } from '@superego/protocol'
+import type { ProfileInfo, ProfileRef, ThreadInfo } from '@superegotools/protocol'
 import {
   allowedAs, collectProfileUi, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
-} from '@superego/client/profile-ui'
+} from '@superegotools/client/profile-ui'
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import type { UiExtension } from './extension-api.ts'

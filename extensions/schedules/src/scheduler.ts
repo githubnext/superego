@@ -19,7 +19,7 @@
 //
 // Every change is saved at once (`host.save`) and told (`host.changed`), so the window and the facts follow.
 import { createHash } from 'node:crypto'
-import { RpcError, type ThreadInfo } from '@superego/protocol'
+import { RpcError, type ThreadInfo } from '@superegotools/protocol'
 import {
   CAPS, COMMAND_TIMEOUT, REMINDER, runWords, SCHEDULED, WAKE_IFS, wakeIfWords,
   type Action, type Command, type CommandRun, type EndedWhy, type Facts, type Reminder, type Schedule, type WakeIf, type When,

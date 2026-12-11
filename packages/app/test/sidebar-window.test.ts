@@ -10,7 +10,7 @@
 // to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
+import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

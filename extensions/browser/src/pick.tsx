@@ -3,8 +3,8 @@
 // image of it: its selector, its tag and text. From there it's added to the thread's composer, as a chip whose files
 // tell the agent what it is and where (element.ts), or its selector copied.
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { addToComposer, type WebViewHandle } from '@superego/app/ui'
-import { Button, CheckIcon, CopyIcon, CursorClickIcon, IconButton, XIcon } from '@superego/ui'
+import { addToComposer, type WebViewHandle } from '@superegotools/app/ui'
+import { Button, CheckIcon, CopyIcon, CursorClickIcon, IconButton, XIcon } from '@superegotools/ui'
 import { cancelPick, pick, type Picked } from './picker.ts'
 import { base64, elementFiles, HTML_LIMIT, whereOf } from './element.ts'
 

@@ -5,7 +5,7 @@
 // the release's app (no checkout) runs the install script from GitHub, which downloads it, given gh there; else the app
 // updates itself.
 import { spawn } from 'node:child_process'
-import { remoteCommand, RpcError, type AppConfig } from '@superego/protocol'
+import { remoteCommand, RpcError, type AppConfig } from '@superegotools/protocol'
 import type { MachineConfig } from './shared.ts'
 
 /** Where releases and the install script are, for a machine on releases without a checkout. */

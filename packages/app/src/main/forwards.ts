@@ -1,12 +1,12 @@
 // Forwards: another machine's `localhost:<port>` (a dev server an agent started there), reached from this computer.
 // The app listens on this computer's loopback, at the same port when that's free here (so the page's own absolute
 // links and redirects to `localhost:<port>` still work) and on another when it isn't, and carries each connection on
-// a `forward` channel over the machine's link (@superego/protocol's forward.ts) to that port on the machine's own
+// a `forward` channel over the machine's link (@superegotools/protocol's forward.ts) to that port on the machine's own
 // loopback. A forward stays while the app runs: a reload, or the user's browser here, uses it too. A connection made
 // while the machine isn't connected is closed at once.
 import { createServer, type Server, type Socket } from 'node:net'
-import { FORWARD, loopbackOf, pipeForward, RpcError } from '@superego/protocol'
-import type { Link } from '@superego/client'
+import { FORWARD, loopbackOf, pipeForward, RpcError } from '@superegotools/protocol'
+import type { Link } from '@superegotools/client'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ownHost } from './own-hosts.ts'
 

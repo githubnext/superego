@@ -1,7 +1,7 @@
 // The UI registry: what an extension registers is its own, a profile's is scoped to that profile on its machine, and
 // installing a profile again replaces everything it registered before.
 import { describe, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'

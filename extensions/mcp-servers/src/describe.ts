@@ -2,7 +2,7 @@
 // a call is about; and the Add and Edit dialog's form, which the Superego agent's tool makes configs with too (setup-part.ts). Plain
 // functions, apart from React, so they're tested as such.
 import { CLIENT_SECRET, SERVER_NAME, type SecretInfo, type ServerConfig, type ServerInfo, type ServerState, type SignInInfo } from './shared.ts'
-import type { GlyphShape } from '@superego/ui'
+import type { GlyphShape } from '@superegotools/ui'
 
 /** An argument as a shell would need it: bare when it can be, else in single quotes. */
 export const quote = (arg: string) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`
@@ -91,7 +91,7 @@ export function stateText(server: Pick<ServerInfo, 'state' | 'tools' | 'deferred
   }
 }
 
-/** The mark a state is drawn with (@superego/ui's `Glyph`): off a ring, starting the grey dots, running a check. */
+/** The mark a state is drawn with (@superegotools/ui's `Glyph`): off a ring, starting the grey dots, running a check. */
 export const DOT: Record<ServerState, GlyphShape> = {
   off: 'offline', stopped: 'idle', starting: 'connecting', running: 'landed', 'needs-sign-in': 'signin', waiting: 'permission', failed: 'error',
 }

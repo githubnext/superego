@@ -1,5 +1,5 @@
 // What both halves agree on: the tools' names and how a task can end.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const START = 'task_start'
 export const FINISH = 'task_finish'

@@ -6,9 +6,9 @@
 // move a highlight through the options (shown on the card) that ⏎ picks. A thread's body keeps its board of them
 // (`AskBoard`): each extension's hook drawn once for it (`AskHosts`), what they say read by the cards and the line.
 import { createContext, memo, useContext, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { STATUS_WORDS } from '@superego/protocol'
-import { Glyph } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { STATUS_WORDS } from '@superegotools/protocol'
+import { Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Ask, AskOption } from './extension-api.ts'
 import { Contained } from './contained.tsx'

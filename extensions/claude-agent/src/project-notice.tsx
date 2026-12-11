@@ -3,8 +3,8 @@
 // them, with each of their files to open and read first. Put off ("Not now"), it's remembered for those files as they
 // are. Where another user could change them, it says so, with nothing to allow.
 import { useState } from 'react'
-import { factsOf, useDispatch, useLocalState, type SlotProps } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import { factsOf, useDispatch, useLocalState, type SlotProps } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 import { about, ALLOW, type ProjectFacts } from './shared.ts'
 
 export function ProjectNotice({ machine, thread }: SlotProps['composer.above']) {

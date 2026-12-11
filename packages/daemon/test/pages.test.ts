@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { PAGE_EVENTS, type PageDrive } from '@superego/protocol'
+import { PAGE_EVENTS, type PageDrive } from '@superegotools/protocol'
 import type { Clients } from '../src/clients.ts'
 import { Pages } from '../src/pages.ts'
 

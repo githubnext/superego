@@ -22,7 +22,7 @@ Where they come from:
 <picture><source media="(prefers-color-scheme: dark)" srcset="guide/loading-dark.svg"><img src="guide/loading.svg" alt="Bundled extensions are built into the app; profiles in ~/.superego/profiles or a project's .superego/profiles name their extensions and UI modules"></picture>
 
 A profile's halves import `'superego'` and `'superego/ui'`; a bundled extension's import the packages directly
-(`@superego/daemon`, `@superego/app/ui`, …: [bundled.md](bundled.md)).
+(`@superegotools/daemon`, `@superegotools/app/ui`, …: [bundled.md](bundled.md)).
 
 ### What to import
 

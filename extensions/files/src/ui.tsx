@@ -8,9 +8,9 @@ import {
   ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
   useFileManager, usePaneMention, useRegistry, useSelection,
   type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
-} from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
-import { CaretRightIcon, FilePlusIcon, FolderOpenIcon, FolderSimpleIcon, FolderSimplePlusIcon, IconButton } from '@superego/ui'
+} from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { CaretRightIcon, FilePlusIcon, FolderOpenIcon, FolderSimpleIcon, FolderSimplePlusIcon, IconButton } from '@superegotools/ui'
 import './styles.css'
 import { about, ENTRIES, FOLDER, LIST, type FileList, type FolderEntries } from './shared.ts'
 

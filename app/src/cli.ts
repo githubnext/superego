@@ -1,9 +1,9 @@
 // `superego` inside the packaged app: this file, built to out/main/cli.js, run on the app's own Electron as Node by the
 // script Settings → App & CLI → Command line installs. From a checkout, bin/superego.ts runs instead.
 import { join } from 'node:path'
-import { runCli } from '@superego/cli'
-import { leaveAppImage } from '@superego/daemon/client'
-import { mcpServersCommand } from '@superego/mcp-servers/cli'
+import { runCli } from '@superegotools/cli'
+import { leaveAppImage } from '@superegotools/daemon/client'
+import { mcpServersCommand } from '@superegotools/mcp-servers/cli'
 import app from '../superego.config.ts'
 
 const appDir = join(import.meta.dirname, '..', '..')

@@ -7,7 +7,7 @@
 // A request without the `state` the flow's page was given (another page, another process here) is turned away, and the
 // app goes on listening for the real one.
 import { createServer, type Server } from 'node:http'
-import type { AuthEvent } from '@superego/protocol'
+import type { AuthEvent } from '@superegotools/protocol'
 
 /** Answer a machine's flow (`auth.respond`). */
 type Respond = (machine: string, params: { flow: string; prompt: string; value: string }) => Promise<unknown>

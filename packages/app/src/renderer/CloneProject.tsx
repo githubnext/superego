@@ -8,8 +8,8 @@
 // (`machine.projectsDir`), the folder it went into is remembered as that, unless unticked. Opened by the sidebar's
 // Clone to ▸, Edit project's Machines and New thread's + beside its machine.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { MACHINE_PROJECTS_DIR, type Project, type ProjectClone, type ProjectCloneTarget, type ProjectFolder, type ProjectRecord } from '@superego/protocol'
-import { Button, Dialog, machineStyle, TextField } from '@superego/ui'
+import { MACHINE_PROJECTS_DIR, type Project, type ProjectClone, type ProjectCloneTarget, type ProjectFolder, type ProjectRecord } from '@superegotools/protocol'
+import { Button, Dialog, machineStyle, TextField } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import { has } from './client.ts'
 import { ProjectIcon } from './project-icon.tsx'

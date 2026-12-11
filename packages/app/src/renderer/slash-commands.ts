@@ -3,7 +3,7 @@
 // so far, what follows saying what to keep; `/archive` puts the thread away. And extensions' (`superego.composer.command`: `/schedule in 30m …`), run
 // by the extension with what follows. Completed as they're typed, beside the skills a `/` opening the message also
 // names; ⏎ on one runs it (see ComposerBox).
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import type { Completion, CompletionProvider, ComposerCommand } from './composer.ts'
 
 export type CommandName = 'clear' | 'compact' | 'archive'

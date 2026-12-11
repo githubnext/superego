@@ -5,8 +5,8 @@
 // thread sent, folded to a line saying whose; and a header chip with a menu, a menu on the desktop and rows of the phone's sheet.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { obj, num, RpcError } from '@superego/protocol'
-import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
+import { obj, num, RpcError } from '@superegotools/protocol'
+import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension, type EntryProps, type SlotProps } from '../src/renderer/extension-api.ts'
 import { HeaderChip } from '../src/renderer/marks.tsx'

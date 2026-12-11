@@ -2,7 +2,7 @@
 // and `choice` (spelled, never stored: it's `ctrl` or `alt` once normalized) the key that picks among what's offered by
 // number: ⌃ on macOS, Alt elsewhere, where Ctrl+1–9 are mod's (the rail's tabs). And the key as the keyboard reports it (`k`, `,`, `\`, `arrowdown`, `space`, `f5`). Actions carry a default; the app
 // setting `KEYMAP` (shared/app-settings.ts) holds what the user changed, by action id (`null`: no shortcut).
-import type { ActionInfo } from '@superego/protocol'
+import type { ActionInfo } from '@superegotools/protocol'
 
 export type Keymap = Record<string, string | null>
 

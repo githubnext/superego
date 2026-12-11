@@ -7,8 +7,8 @@
 // drawn, and says quietly when it can't be. One much taller than wide (a whole page's screenshot) shows its top, fading
 // out, for the lightbox to show whole.
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { GlobeIcon, ImageBrokenIcon } from '@superego/ui'
-import type { ImageRef, ThreadInfo } from '@superego/protocol'
+import { GlobeIcon, ImageBrokenIcon } from '@superegotools/ui'
+import type { ImageRef, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
 import { cachedImage, onImageChange as onImageChange_, readAlready, recheckImages, type ImageSize } from './image-cache.ts'

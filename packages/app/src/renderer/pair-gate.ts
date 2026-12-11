@@ -2,7 +2,7 @@
 // screen (Safari's standalone mode) keeps its own cookies, apart from the browser's, so it is a device of its own, and
 // pairs with the code Settings → Remote & Access → Web access shows beside the link. On one of the user's own tailnet devices, which
 // waits to be approved there instead (see the daemon's web-devices.ts), it says which to approve, and goes once it is.
-import { autoFocusOnOpen } from '@superego/ui/touch'
+import { autoFocusOnOpen } from '@superegotools/ui/touch'
 import './pair-gate.css'
 
 export type Pairing = 'ok' | 'wrong' | 'limited'

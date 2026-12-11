@@ -2,7 +2,7 @@
 // The agent's pointer and outline in the page it drives (overlay.ts): built with DOM APIs and CSSOM alone, so a page's
 // strict CSP (no inline styles) or Trusted Types can't block it.
 import { afterEach, expect, it, vi } from 'vitest'
-import { AGENT_MARKS } from '@superego/protocol'
+import { AGENT_MARKS } from '@superegotools/protocol'
 import { OVERLAY_SCRIPT, overlayCall } from '../src/overlay.ts'
 
 afterEach(() => {

@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { createRegistry, RegistryProvider, type Registry } from '../src/renderer/registry.tsx'
 import { ThreadPaneBar } from '../src/renderer/panes.tsx'
 import { ThreadBody } from '../src/renderer/thread-body.tsx'

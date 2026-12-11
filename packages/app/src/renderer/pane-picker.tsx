@@ -2,8 +2,8 @@
 // ⏎ opens the one lit beside the thread. A pane pointed at for a moment fetches what it shows (its kind's `preload`), so
 // it opens with it.
 import { useEffect, useRef, type PointerEvent } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { SquareSplitHorizontalIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { SquareSplitHorizontalIcon } from '@superegotools/ui'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, useLayout } from './placement.tsx'
 import { paneKind } from './lookups.ts'

@@ -2,8 +2,8 @@
 // `providerKeys`): one notice each, at the sidebar's foot, to allow it or not. The extension waits on the answer; the
 // answer is kept (Settings → Extensions & MCP, on its row, changes it). See the daemon's `extensions.grantKey`.
 import { useState } from 'react'
-import { KEY_ASKS, type KeyAsk } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import { KEY_ASKS, type KeyAsk } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useValue } from './client.ts'
 import { useRegistry } from './registry.tsx'

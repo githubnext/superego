@@ -36,7 +36,7 @@ import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
 import { frameAddress, type PageHandle, type Pages } from './pages.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
 import type { OpenRefusal, OutsideAppsHandle } from './outside-apps.ts'
-import type { Link } from '@superego/client'
+import type { Link } from '@superegotools/client'
 
 /** The sessions' partitions: web pages' kept on disk, an artifact's in memory. */
 export const PARTITIONS: Record<WebViewPartition, string> = { browser: 'persist:browser', artifact: 'superego-artifact' }

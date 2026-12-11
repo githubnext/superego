@@ -3,7 +3,7 @@
 // it's drawn: the names asked for together go in one `file.locate`, to the thread's machine, and the answers are kept
 // for every place that draws them. Nothing found is asked again after a while: a file an agent names often comes after.
 import { useCallback, useSyncExternalStore } from 'react'
-import type { Result } from '@superego/protocol'
+import type { Result } from '@superegotools/protocol'
 import type { MachineId } from '../shared/bridge.ts'
 import { machine as client } from './client.ts'
 

@@ -7,7 +7,7 @@
 // Plain tools on a host, so the Superego agent's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
-import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
+import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
 type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; options?: Record<string, Json> }

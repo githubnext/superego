@@ -4,7 +4,7 @@
 // the machine's sections of its own (by their ids: any other is an extension's, on Extensions & MCP), then Machines.
 // Which page shows is its target, kept for the window (state.tsx's `useSettingsTarget`), and set by whatever opens
 // Settings somewhere in particular (`useShell`).
-import type { AppSettingsTab, SectionInfo } from '@superego/protocol'
+import type { AppSettingsTab, SectionInfo } from '@superegotools/protocol'
 
 /** This app's pages, in their order. */
 export const APP_TABS: { tab: AppSettingsTab; title: string }[] = [

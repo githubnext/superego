@@ -2,7 +2,7 @@
 // updates from, the addresses of its release's files, the order the Linux packages go up in, and how the Mac sees the
 // Linux packages built on GitHub Actions through (driveLinuxRun).
 import { execFileSync } from 'node:child_process'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import { linuxArtifactName, linuxUpdateFeedName } from './package.ts'
 
 /**

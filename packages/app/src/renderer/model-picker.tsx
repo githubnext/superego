@@ -5,8 +5,8 @@
 // it; so does ⌘D (Ctrl+D) on the highlighted row. The list is laid out as it opens: a model starred or unstarred keeps its
 // place until it's opened again, so a star clicked by mistake is undone where it was.
 import { useMemo, useRef, useState } from 'react'
-import type { ModelCatalog } from '@superego/protocol'
-import { BaseUI, CaretDownIcon, popupFocus, StarIcon, usePortalAttributes } from '@superego/ui'
+import type { ModelCatalog } from '@superegotools/protocol'
+import { BaseUI, CaretDownIcon, popupFocus, StarIcon, usePortalAttributes } from '@superegotools/ui'
 import { keyLabel } from '../shared/shortcuts.ts'
 
 const { Combobox } = BaseUI

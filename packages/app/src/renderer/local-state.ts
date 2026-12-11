@@ -6,7 +6,7 @@
 // the window's address, which a reload keeps): which thread it shows, its sidebar, shown or hidden. State
 // every window agrees on (a draft, a notice dismissed) is `shared`. The web app has one window: its state is all one.
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
-import { RENAMED_EXTENSIONS } from '@superego/protocol'
+import { RENAMED_EXTENSIONS } from '@superegotools/protocol'
 
 const PREFIX = 'superego.'
 

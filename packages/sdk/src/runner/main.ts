@@ -90,7 +90,7 @@ async function uiProblems(): Promise<string[]> {
     return [`doesn't load: ${error instanceof Error ? error.message : String(error)}`]
   }
   if (!Array.isArray(ui)) return []
-  const { uiEntryProblem } = await import('@superego/daemon/module-graph')
+  const { uiEntryProblem } = await import('@superegotools/daemon/module-graph')
   const problems: string[] = []
   for (const path of ui) {
     const problem = typeof path === 'string' ? await uiEntryProblem(dir, path) : `ui: ${JSON.stringify(path)} isn't a path`

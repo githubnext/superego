@@ -5,8 +5,8 @@
 // each mention the daemon half said what it was (its block, which the text leaves out) is drawn as a link: a thread by
 // its title and status, opening it; a file opening beside the thread; an extension's thing as its source says
 // (`<kind>:<id>` by default, for its space or link to open).
-import { ago, call, defineUiExtension, has, mentionHref, ProjectIcon, type Completion, type ComposerWhere, type MentionSource } from '@superego/app/ui'
-import { DotsThreeIcon, FileIcon, StatusGlyph } from '@superego/ui'
+import { ago, call, defineUiExtension, has, mentionHref, ProjectIcon, type Completion, type ComposerWhere, type MentionSource } from '@superegotools/app/ui'
+import { DotsThreeIcon, FileIcon, StatusGlyph } from '@superegotools/ui'
 import { mentionAt, offers, scopeOf, threadWords, type Offer, type SourceItems } from './complete.ts'
 import { createLookup } from './sources.ts'
 import { about, mentionLinks, sentMentions, type SentMention } from './shared.ts'

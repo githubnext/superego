@@ -4,14 +4,14 @@
 // `--home <dir>` runs it on another data dir: its own daemon, settings, keys, machines and window state, beside the one
 // in ~/.superego (the same as SUPEREGO_HOME). `--fresh` does so in a new empty dir, to see the app as it comes.
 //
-// The window's "Restart" (once its code moved on without the main process's: see @superego/app's main-build.ts) quits
+// The window's "Restart" (once its code moved on without the main process's: see @superegotools/app's main-build.ts) quits
 // the app with RESTART: electron-vite runs again, building the main process and preload anew.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { devApp } from '@superego/cli'
-import { envName } from '@superego/protocol'
+import { devApp } from '@superegotools/cli'
+import { envName } from '@superegotools/protocol'
 import app from '../superego.config.ts'
 
 const root = new URL('..', import.meta.url).pathname

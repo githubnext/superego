@@ -1,5 +1,5 @@
 {
-  "name": "@superego/mermaid",
+  "name": "@superegotools/mermaid",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -9,16 +9,16 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@superego/app": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*",
+    "@superegotools/app": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*",
     "pele": "^1.13.0"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "react": "^19",

@@ -3,8 +3,8 @@
 // terminal beside a thread on that machine (the one shown, else its newest), which Superego opens running `claude` and
 // leaves to the user. Superego never signs in for them.
 import { useEffect, useState } from 'react'
-import { useAllThreads, useDispatch, useSelection, type SettingsComponentProps } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import { useAllThreads, useDispatch, useSelection, type SettingsComponentProps } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 import { CHECK, signedIn, TERMINAL, type ClaudeCheck } from './shared.ts'
 
 export function ClaudeSection({ target, section }: SettingsComponentProps) {

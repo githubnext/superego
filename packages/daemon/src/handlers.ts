@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import {
   arr, bool, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
   type MachineInfo, type Methods, type Notifications, type PageEvent, type RpcPeer,
-} from '@superego/protocol'
-import { serveSettings } from '@superego/settings'
+} from '@superegotools/protocol'
+import { serveSettings } from '@superegotools/settings'
 import type { Clients, Via } from './clients.ts'
 import type { Pages } from './pages.ts'
 import { serveConnection, versionMismatch } from './connection.ts'

@@ -1,7 +1,7 @@
 // A machine's extensions as Settings → Extensions & MCP and setup show them: its preset (Core or Full), each optional
 // extension's switch against what the preset says of it, and Custom (a preset and the user's changes) said in a line.
 // Experimental extensions are in no preset: their switches never make it Custom.
-import { EXTENSIONS_PRESET, extensionSwitch, type ExtensionAbout, type ExtensionGroup, type ExtensionPreset, type SettingsSnapshot } from '@superego/protocol'
+import { EXTENSIONS_PRESET, extensionSwitch, type ExtensionAbout, type ExtensionGroup, type ExtensionPreset, type SettingsSnapshot } from '@superegotools/protocol'
 
 /** An optional extension on a machine: what it is (its `about`), whether it's on, and whether its preset turns it on. */
 export type ExtensionRow = Pick<ExtensionAbout, 'name' | 'group' | 'core' | 'experimental' | 'required'> & { title: string; description?: string; on: boolean; preset: boolean; problems?: string[]; keys?: RowKey[]; failed?: string }

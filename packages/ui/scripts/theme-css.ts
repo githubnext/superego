@@ -1,6 +1,6 @@
 // Writes Superego's generated colours (src/themes/derive.ts, from its grounds, accent, code colours and contrast) into styles.css's
 // :root, so the window's first paint has them without a script. Run after changing the generator or its defaults:
-// `pnpm --filter @superego/ui theme:css`. `--check` only says whether styles.css is in step (test/themes.test.ts too).
+// `pnpm --filter @superegotools/ui theme:css`. `--check` only says whether styles.css is in step (test/themes.test.ts too).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { DEFAULTS, GENERATED_TOKENS } from '../src/themes/index.ts'
 
@@ -26,7 +26,7 @@ if (missing.length) throw new Error(`styles.css's :root doesn't declare ${missin
 
 const next = css.slice(0, rootStart) + root + css.slice(rootEnd)
 if (process.argv.includes('--check')) {
-  if (next !== css) { console.error('styles.css is out of step with the generated colours: run `pnpm --filter @superego/ui theme:css`'); process.exit(1) }
+  if (next !== css) { console.error('styles.css is out of step with the generated colours: run `pnpm --filter @superegotools/ui theme:css`'); process.exit(1) }
   console.log('styles.css is in step.')
 } else if (next === css) console.log('styles.css already in step.')
 else { writeFileSync(file, next); console.log(`styles.css: ${wanted.size} colours written.`) }

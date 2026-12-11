@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo } from 'superego'
 import { callTool, say, silent } from 'superego/testing'
-import { threadReports } from '@superego/thread-reports/daemon'
+import { threadReports } from '@superegotools/thread-reports/daemon'
 import { leadTest } from './harness.ts'
 
 const t = leadTest()

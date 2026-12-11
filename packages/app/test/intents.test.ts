@@ -5,7 +5,7 @@
 import { act, createElement as h, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hunksOf, parseDiff, type IntentsAnswer } from '@superego/protocol'
+import { hunksOf, parseDiff, type IntentsAnswer } from '@superegotools/protocol'
 import { hunkFiles, hunkStart, IntentDiff } from '../src/renderer/intents.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

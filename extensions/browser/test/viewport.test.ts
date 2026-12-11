@@ -2,7 +2,7 @@
 // A Browser pane's page at a size: picked from the toolbar's size menu (or typed in), kept in the pane's params, the
 // page's box that wide (scaled down to fit), and Full the pane's width again.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'
 import { fit, parseViewport } from '../src/viewport.ts'

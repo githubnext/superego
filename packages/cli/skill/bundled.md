@@ -20,20 +20,20 @@ A package in `extensions/<name>` with up to two halves, imported by the app at b
 
 ```text
 extensions/orders/
-  package.json        "name": "@superego/orders", "exports": { "./daemon": "./src/daemon.ts", "./ui": "./src/ui.tsx" }
+  package.json        "name": "@superegotools/orders", "exports": { "./daemon": "./src/daemon.ts", "./ui": "./src/ui.tsx" }
   tsconfig.json       { "extends": "../tsconfig.json", "include": ["src", "test"] }
   src/shared.ts       what both halves agree on: `about` (what it is), tool names, value keys, setting keys, action ids, types
-  src/daemon.ts       export default defineDaemonExtension({ … })   from '@superego/daemon'
-  src/ui.tsx          export default defineUiExtension({ … })       from '@superego/app/ui'
+  src/daemon.ts       export default defineDaemonExtension({ … })   from '@superegotools/daemon'
+  src/ui.tsx          export default defineUiExtension({ … })       from '@superegotools/app/ui'
   test/daemon.test.ts
 ```
 
-Bundled code imports packages directly, not `'superego'`. A daemon half takes the daemon's side from `@superego/daemon`
+Bundled code imports packages directly, not `'superego'`. A daemon half takes the daemon's side from `@superegotools/daemon`
 (`defineDaemonExtension`, `defineAction` for machine actions, `RunRecord` and the other daemon types), and what both
-sides speak from `@superego/protocol` (`RpcError`, `ExtensionAbout`, `ThreadInfo`); `defineExtension`, `defineTool`,
+sides speak from `@superegotools/protocol` (`RpcError`, `ExtensionAbout`, `ThreadInfo`); `defineExtension`, `defineTool`,
 `section` from `@earendil-works/pi-durable`; schemas from `@earendil-works/pi-schema`. A UI half takes everything of
-the window from `@superego/app/ui` (`defineAction` for window actions, hooks, components), and icons from
-`@superego/ui`. Copy `extensions/tasks/package.json` for dependencies, and list only what `src` imports.
+the window from `@superegotools/app/ui` (`defineAction` for window actions, hooks, components), and icons from
+`@superegotools/ui`. Copy `extensions/tasks/package.json` for dependencies, and list only what `src` imports.
 
 **Required or optional.** An extension says what it is once, in `src/shared.ts`, and spreads that into both halves:
 
@@ -83,7 +83,7 @@ optional](lifecycle.md#required-and-optional)).
 
 Then wire it in:
 
-1. `app/package.json`: `"@superego/orders": "workspace:*"`, then `pnpm install`.
+1. `app/package.json`: `"@superegotools/orders": "workspace:*"`, then `pnpm install`.
 2. `app/src/daemon.ts`: add the daemon half to `extensions: [...]`; one with none, its `about` (export `./shared` from
    its `package.json`).
 3. `app/src/renderer/main.tsx`: add the UI half to `mountApp(app, { extensions: [...] })`.
@@ -142,8 +142,8 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
   kind, params)` from `superego/unstable`. A channel ends with its connection. `extensions/terminal` does it.
 - **Changes by intent**, for a pane that shows changes: where the `diff.intents` app setting offers it, `IntentToggle`
   (By file / By intent), `useIntentsMode()`, `useIntents(machine.id, method, params, { enabled, refresh })` and
-  `IntentDiff` from `superego/unstable`, over a daemon method answering `IntentsAnswer` (`@superego/protocol`) that
-  groups the whole diff with `intentGrouper` from `@superego/daemon`: on the thread's own model, and only when the user
+  `IntentDiff` from `superego/unstable`, over a daemon method answering `IntentsAnswer` (`@superegotools/protocol`) that
+  groups the whole diff with `intentGrouper` from `@superegotools/daemon`: on the thread's own model, and only when the user
   says to (`group: true`). `extensions/git` (`git.intents`) and `extensions/github` (`github.intents`) do it.
 - **Sign-in requests** (bundled only): `superego.providerSignIn(provider)`, a provider's API with the user's sign-in,
   the token kept by the daemon ([keys](keys.md)).
@@ -152,7 +152,7 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
 
 ## Tests
 
-Use `superego/testing` (`@superego/sdk/testing`; [Testing](guide.md#testing)): `testDaemon({ extensions:
+Use `superego/testing` (`@superegotools/sdk/testing`; [Testing](guide.md#testing)): `testDaemon({ extensions:
 [yours], model: [callTool(…), say(…)] })` runs the daemon half against a real daemon with a scripted model, and
 `mountUi({ extensions: [yours], machines: [fakeMachine({ … }) or daemonMachine(daemon)] })` the UI half in the window's
 own registry and shell. No test opens a daemon by hand: `extensions/tasks/test/daemon.test.ts` is a short one to copy,

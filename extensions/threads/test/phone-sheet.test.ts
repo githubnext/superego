@@ -3,7 +3,7 @@
 // top, drawn in the window (so its styles reach it) with the thread's tools in it; Escape or a tap beside it closes it,
 // the focus back on the title. The swipes are Base UI's Drawer's, which a browser alone can try.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import threads from '../src/ui.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

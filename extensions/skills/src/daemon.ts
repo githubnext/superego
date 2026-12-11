@@ -3,9 +3,9 @@
 // carries its instructions, through a send transform; the composer completes names from `skills.list`; and a data
 // view (`skills.view`) lists them to browse.
 import { defineExtension, section } from '@earendil-works/pi-durable'
-import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
+import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
 import { join } from 'node:path'
-import { BLOCK_LIMITS, type Block, type ListItem } from '@superego/protocol'
+import { BLOCK_LIMITS, type Block, type ListItem } from '@superegotools/protocol'
 import { about, LIST, VIEW, type SkillInfo } from './shared.ts'
 import { listSkills, mentionedSkills, skillBlock, skillsPrompt } from './skills.ts'
 

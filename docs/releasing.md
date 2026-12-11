@@ -124,7 +124,7 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
   `SUPEREGO_UPDATE_KEY=<public key>` makes a build that isn't a release's (`pnpm package`, no `updateFeed` in it)
   trust another key, to try an update signed by a throwaway one; a release's build ignores it.
 - **The daemon and the command line run from the AppImage file, not from the app's mount** (`appImageCommand` in
-  [@superego/daemon's appimage.ts](../packages/daemon/src/appimage.ts)): the mount (`/tmp/.mount_*`) goes once the
+  [@superegotools/daemon's appimage.ts](../packages/daemon/src/appimage.ts)): the mount (`/tmp/.mount_*`) goes once the
   process that made it exits, and an update replaces the file it came from. Each of them mounts the AppImage again for
   as long as it runs, so a daemon restarting (after an update, "Restart when idle") starts its successor from the file,
   on the new code, and the installed `superego` script (`ELECTRON_RUN_AS_NODE=1 exec <AppImage> -e <loader> -- …`)
@@ -141,7 +141,7 @@ T=/tmp/sg-update-test && mkdir -p $T/feed $T/apps $T/home
 cd app && pnpm exec electron-vite build
 # The update. Its daemon code must differ from the first's to see the daemon restart onto it (a changed line will do).
 node scripts/package.ts --version 0.0.2-test && cp dist/Superego-0.0.2-test-arm64.zip $T/feed/
-node --input-type=module -e "import { updateFeedJson } from '@superego/app/package'; process.stdout.write(updateFeedJson({
+node --input-type=module -e "import { updateFeedJson } from '@superegotools/app/package'; process.stdout.write(updateFeedJson({
   version: '0.0.2-test', notes: '- A test', zipUrl: 'http://127.0.0.1:8765/Superego-0.0.2-test-arm64.zip' }))" > $T/feed/update.json
 # The app to update, with the local feed in it.
 node scripts/package.ts --version 0.0.1-test --update-feed http://127.0.0.1:8765/update.json
@@ -240,11 +240,11 @@ that serves several at once (multipart/byteranges) shows the download of only wh
 T=/tmp/sg-update-test && mkdir -p $T/feed $T/apps $T/home $T/userhome
 cd app && pnpm exec electron-vite build && node scripts/package.ts --version 0.0.2
 cp dist/Superego-linux-x64.AppImage $T/feed/
-node --input-type=module -e "import { linuxUpdateFeed } from '@superego/app/package'; process.stdout.write(linuxUpdateFeed({
+node --input-type=module -e "import { linuxUpdateFeed } from '@superegotools/app/package'; process.stdout.write(linuxUpdateFeed({
   version: '0.0.2', appImage: '$T/feed/Superego-linux-x64.AppImage', url: 'Superego-linux-x64.AppImage' }))" > $T/feed/latest-linux.yml
 # A throwaway key, and the update's signature by it.
 pnpm update-key $T/test.key | tail -3 > $T/test.pub
-node --input-type=module -e "import { signFile } from '@superego/app/update-signature'; import { readFileSync } from 'node:fs'
+node --input-type=module -e "import { signFile } from '@superegotools/app/update-signature'; import { readFileSync } from 'node:fs'
   process.stdout.write(signFile('$T/feed/Superego-linux-x64.AppImage', readFileSync('$T/test.key', 'utf8')))" > $T/feed/Superego-linux-x64.AppImage.sig
 # Undo the daemon change, then the app to update.
 pnpm exec electron-vite build && node scripts/package.ts --version 0.0.1 && cp dist/Superego-linux-x64.AppImage $T/apps/

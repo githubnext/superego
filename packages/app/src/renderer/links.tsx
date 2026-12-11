@@ -8,8 +8,8 @@
 // must work in a thread that goes without them (a file opens in the core's editor, a page in the browser).
 // A thread's transcript keeps the links it draws, in order, for ⌃O's list (`transcriptLinks`).
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { SquareSplitHorizontalIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, has } from './client.ts'
 import { knownFile } from './known-files.ts'

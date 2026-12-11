@@ -1,7 +1,7 @@
 // What a turn gives Claude Code: the run's inputs, after the notices extensions gave the thread since its last answer.
 import { expect, it } from 'vitest'
 import type { EntryId } from '@earendil-works/pi-durable'
-import { NOTE_ENTRY } from '@superego/protocol'
+import { NOTE_ENTRY } from '@superegotools/protocol'
 import { inputsOf } from '../src/turn.ts'
 
 const entry = (id: number, role: string, text: string, kind = 'pi.message') => ({ id: id as EntryId, kind, model: [{ role, content: text }] })

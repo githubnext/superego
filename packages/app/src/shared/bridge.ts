@@ -1,7 +1,7 @@
 // The contract between the main process and the renderer, exposed as `window.superego` by the preload.
-import type { ConnectionState, MachineConfig, MachineEntry as Base, MachineId } from '@superego/client/shared'
-import type { AllowedUi } from '@superego/client'
-import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, VersionDrift } from '@superego/protocol'
+import type { ConnectionState, MachineConfig, MachineEntry as Base, MachineId } from '@superegotools/client/shared'
+import type { AllowedUi } from '@superegotools/client'
+import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, VersionDrift } from '@superegotools/protocol'
 import type { OwnerState } from './owner.ts'
 import type { ServiceState } from './service.ts'
 import type { UpdateState } from './updates.ts'

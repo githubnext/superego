@@ -1,7 +1,7 @@
 // Settings → App & CLI → Command line: the app's command on the PATH, installed (a packaged app) or linked (a checkout).
 import { useState } from 'react'
-import type { SectionInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import type { SectionInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import type { CommandLineInfo } from '../shared/bridge.ts'
 import { useApp, useRegistry } from './registry.tsx'
 import { shortPath } from './short-path.ts'

@@ -4,8 +4,8 @@
 // Under them, where there's more than one machine, the machines: those with a folder of it (that folder, quiet), and
 // the connected ones without it yet, each with Clone… (CloneProject.tsx) onto it from the machine it was opened for.
 import { useState, type FormEvent } from 'react'
-import type { MachineEntry, Project } from '@superego/protocol'
-import { Button, Dialog, machineStyle } from '@superego/ui'
+import type { MachineEntry, Project } from '@superegotools/protocol'
+import { Button, Dialog, machineStyle } from '@superegotools/ui'
 import { has } from './client.ts'
 import { CloneProjectDialog } from './CloneProject.tsx'
 import { DeleteProjectDialog } from './DeleteProject.tsx'

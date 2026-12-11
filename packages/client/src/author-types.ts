@@ -1,5 +1,5 @@
 // Types for a profile's author, outside this repo. The declarations of 'superego', 'superego/ui', React and the rest are
-// built from the SDK's sources (@superego/sdk/types.ts) into the app (out/types), or into the checkout's cache. Each
+// built from the SDK's sources (@superegotools/sdk/types.ts) into the app (out/types), or into the checkout's cache. Each
 // computer keeps one copy, `<dataDir>/types`, refreshed whenever the app (or the command line) that starts has others;
 // a profile's folder links its node_modules there and has a tsconfig.json with nothing of this computer in it, so a
 // project's profile can be committed as it is.

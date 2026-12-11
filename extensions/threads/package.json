@@ -1,15 +1,15 @@
 {
-  "name": "@superego/threads",
+  "name": "@superegotools/threads",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "exports": { "./ui": "./src/ui.tsx" },
   "dependencies": {
-    "@superego/app": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": { "react": "^19" },
-  "devDependencies": { "@superego/sdk": "workspace:*", "@types/react": "^19", "@types/react-dom": "^19", "react": "^19", "react-dom": "^19.2.0" }
+  "devDependencies": { "@superegotools/sdk": "workspace:*", "@types/react": "^19", "@types/react-dom": "^19", "react": "^19", "react-dom": "^19.2.0" }
 }

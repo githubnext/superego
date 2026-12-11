@@ -1,6 +1,6 @@
 // Claude Agent: what it is, and what both halves agree on: what a thread's Claude Code waits on the user for (its
 // approvals), how they're answered, and a profile's choices for it.
-import type { ExtensionAbout, Json } from '@superego/protocol'
+import type { ExtensionAbout, Json } from '@superegotools/protocol'
 
 export const about = {
   name: 'claude-agent', version: '0.7.0', api: '^5.30', title: 'Claude Agent', experimental: true,

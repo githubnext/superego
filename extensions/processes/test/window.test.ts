@@ -2,7 +2,7 @@
 // processes in the window drawn whole over a real daemon: a report in the transcript is one quiet line (how it ended, a
 // failure's last line) folded as a tool call's row is, opening to its last lines on a click.
 import { afterEach, describe, expect, it } from 'vitest'
-import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { processesExtension } from '../src/daemon.ts'
 import processesUi from '../src/ui.tsx'
 

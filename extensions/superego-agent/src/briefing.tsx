@@ -1,9 +1,9 @@
 // "Give me a briefing", at the right of Home's composer modes (ui.tsx's `Modes`), empty or talking: it sends the agent
 // the ask below, from the user, answered in its conversation like any message (after its run, when it's busy).
 import { useState } from 'react'
-import { agentName } from '@superego/protocol'
-import { useApp, useDispatch, type MachineEntry } from '@superego/app/ui'
-import { SparkleIcon } from '@superego/ui'
+import { agentName } from '@superegotools/protocol'
+import { useApp, useDispatch, type MachineEntry } from '@superegotools/app/ui'
+import { SparkleIcon } from '@superegotools/ui'
 import { ASK } from './shared.ts'
 
 /** What the button asks. */

@@ -1,5 +1,5 @@
 // What both halves agree on: what it is, and the live value of suggestions, by thread.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** What each thread's user might send next: a scoped value by thread (`Suggested`, null for none). */
 export const NEXT = 'suggestions.next'

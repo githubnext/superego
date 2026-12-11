@@ -43,9 +43,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superego/app/package'
-import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superego/app/release'
-import { parseSecretKey, signFile, verifyFile } from '@superego/app/update-signature'
+import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superegotools/app/package'
+import { driveLinuxRun, type LinuxArch, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
+import { parseSecretKey, signFile, verifyFile } from '@superegotools/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
 
@@ -151,7 +151,7 @@ function checkSignHost() {
 
 /** `appImage`'s signature, made on the signing machine (remoteSignArgs): the AppImage goes there, its .sig comes back. */
 function signRemotely(appImage: string): string {
-  const updateSignature = fileURLToPath(import.meta.resolve('@superego/app/update-signature'))
+  const updateSignature = fileURLToPath(import.meta.resolve('@superegotools/app/update-signature'))
   const sources = { updateSignature: readFileSync(updateSignature, 'utf8'), signUpdate: readFileSync(join(dirname(updateSignature), 'sign-update.ts'), 'utf8') }
   console.log(`Signing ${basename(appImage)} on ${signHost}`)
   try {

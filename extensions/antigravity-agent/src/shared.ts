@@ -1,6 +1,6 @@
 // Antigravity Agent: what it is, and what both halves agree on: the user's `agy` here (its check), what a thread's
 // Antigravity waits on the user for (its approvals), how they're answered, and a profile's choices for it.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'antigravity-agent', version: '0.1.0', api: '^5.74', title: 'Antigravity', experimental: true,

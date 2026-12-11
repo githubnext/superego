@@ -4,10 +4,10 @@
 // remembered on this computer for those sources, and the thread's header says so instead, a click from asking again.
 // See profile-ui.ts.
 import { Fragment, useState, type ReactNode } from 'react'
-import { Button, FileTextIcon } from '@superego/ui'
+import { Button, FileTextIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { Markdown } from './Markdown.tsx'
 import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, type PendingUi } from './profile-ui.ts'
 import { useRegistry } from './registry.tsx'

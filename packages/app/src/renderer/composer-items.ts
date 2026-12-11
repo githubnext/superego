@@ -2,7 +2,7 @@
 // next message: a chip each over the box, beside the files attached there, and their files sent with the message. Kept
 // in the window by thread, as long as it's open (switching threads doesn't lose them), until they're sent or removed.
 import { useSyncExternalStore, type ReactNode } from 'react'
-import type { Attachment } from '@superego/protocol'
+import type { Attachment } from '@superegotools/protocol'
 
 /**
  * Something for a thread's next message, as one chip in its composer: `icon` and `label` on it (no icon: the first image

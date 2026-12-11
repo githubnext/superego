@@ -9,8 +9,8 @@
 // conversation as its row does. ↑↓, ⌃J ⌃K, ⌃D ⌃U and page up and down move. Off macOS, one the window's shortcuts
 // have (Ctrl+K) is theirs (ALL_THREADS_KEYS). The sidebar doesn't change. On a phone, a sheet (the Dialog's).
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArchiveIcon, autoFocusOnOpen, Dialog, FolderSimpleIcon, StatusGlyph } from '@superego/ui'
-import { threadPaneParams, unread, type ThreadInfo } from '@superego/protocol'
+import { ArchiveIcon, autoFocusOnOpen, Dialog, FolderSimpleIcon, StatusGlyph } from '@superegotools/ui'
+import { threadPaneParams, unread, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { archivedWhen, listArchived, search, type ArchivedThreads } from './thread-search.ts'
 import { useRegistry } from './registry.tsx'

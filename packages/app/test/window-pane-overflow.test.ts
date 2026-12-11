@@ -5,7 +5,7 @@
 // (happy-dom lays nothing out): each thing as wide as its words and glyphs, the title squeezed before anything spills.
 import { act, createElement as h, useState } from 'react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon } from '@superego/ui'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon } from '@superegotools/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension, PaneAction, PaneHeader, PaneItem, PaneNote, PaneTabs, usePaneMention, type PaneProps } from '../src/renderer/sdk-ui.ts'
 

@@ -2,9 +2,9 @@
 // thread dialog's "in a worktree of its own" checkbox (sent as `options.worktrees`; a thread started beside one in a
 // worktree starts in one too). On Home, Uncommitted worktrees: threads whose worktree had changes left uncommitted as
 // their last run ended; Commit… asks the Superego agent to have the thread commit them.
-import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type SlotProps } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
-import { GitBranchIcon } from '@superego/ui'
+import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type SlotProps } from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { GitBranchIcon } from '@superegotools/ui'
 import './styles.css'
 import { about, type Worktree } from './shared.ts'
 

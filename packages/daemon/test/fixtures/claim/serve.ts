@@ -2,7 +2,7 @@
 // extensions. CLAIM_CLOSE=hang: an extension whose teardown never ends; CLAIM_CLOSE=reject: closing fails, as the
 // database's last close would on a full disk. Either way the daemon gives closing CLAIM_CLOSE_WITHIN ms.
 import { DatabaseSync } from 'node:sqlite'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import { serveDaemon } from '../../../src/index.ts'
 import type { DaemonExtension } from '../../../src/extension.ts'
 

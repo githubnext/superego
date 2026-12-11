@@ -6,11 +6,11 @@
 // blocks: `<Blocks>`, which draws blocks that fail as their first error), and a view that fails to draw says so in its
 // place, not in the shell's. The registry makes each a view (see `setDataViews`), and the layout places it as any other.
 import type { ComponentType, ReactNode } from 'react'
-import type { Block, DataIcon, DataViewInfo, Json, ThreadInfo } from '@superego/protocol'
+import type { Block, DataIcon, DataViewInfo, Json, ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon, Panel,
   SparkleIcon, TableIcon, TerminalIcon, WrenchIcon,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { Blocks, type BlocksHost } from './blocks/blocks.tsx'
 import { call, useMethod, useValue } from './client.ts'

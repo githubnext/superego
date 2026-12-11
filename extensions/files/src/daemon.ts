@@ -7,8 +7,8 @@ import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension } from '@superego/daemon'
-import { RpcError } from '@superego/protocol'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { RpcError } from '@superegotools/protocol'
 import { about, ENTRIES, LIST, type FileList, type FolderEntries } from './shared.ts'
 
 /** Past this many, the list stops: a folder that big (a home directory) isn't browsed file by file. */

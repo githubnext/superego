@@ -1,5 +1,5 @@
 {
-  "name": "@superego/ui",
+  "name": "@superegotools/ui",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -20,7 +20,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@superego/protocol": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
     "@tanstack/react-virtual": "^3.14.26"
   },
   "peerDependencies": {

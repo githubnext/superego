@@ -2,8 +2,8 @@
 // opt-in checkbox (unchecked by default) to also permanently delete its folder(s) on disk when the machine(s) support
 // `project-delete-folders`. Cleans up sidebar focus and project pins when removed.
 import { useState } from 'react'
-import type { MachineEntry, Project } from '@superego/protocol'
-import { Button, Dialog, machineStyle } from '@superego/ui'
+import type { MachineEntry, Project } from '@superegotools/protocol'
+import { Button, Dialog, machineStyle } from '@superegotools/ui'
 import { has, useAppSetting } from './client.ts'
 import { ProjectIcon } from './project-icon.tsx'
 import { useRegistry } from './registry.tsx'

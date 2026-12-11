@@ -1,5 +1,5 @@
 {
-  "name": "@superego/suggestions",
+  "name": "@superegotools/suggestions",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -13,17 +13,17 @@
   "dependencies": {
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/app": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/app": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
-    "@superego/skills": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/skills": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

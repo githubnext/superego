@@ -6,7 +6,7 @@
 // between each pair, so no extension and no layout needs to know.
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { Pane } from '@superego/protocol'
+import type { Pane } from '@superegotools/protocol'
 import type { Owner, Registry, Where } from './registry.tsx'
 import { paneKind } from './lookups.ts'
 import { useRegistry } from './registry.tsx'

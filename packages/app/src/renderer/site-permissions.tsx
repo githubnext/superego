@@ -2,8 +2,8 @@
 // those the agent may always use: "Agent use", naming the machine whose threads it's for where that isn't this
 // computer; and the apps a site opens links in without asking), and a way to forget it, so the site (or the agent) asks again.
 import { useState } from 'react'
-import type { SectionInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import type { SectionInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import type { SiteAnswer, SitePermission, SitePermissions as Answers } from '../shared/bridge.ts'
 import { permissionName, siteName, thisComputer } from '../shared/site-permissions.ts'

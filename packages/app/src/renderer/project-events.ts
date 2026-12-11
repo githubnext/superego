@@ -2,7 +2,7 @@
 // after the window first heard it, made there by New project, the command line, an agent, or its repository's
 // project file being picked up. One that only came from another of the window's machines (kept in step by id) isn't
 // new. `first`: the first project the window's machines ever had, as every window of the app remembers it.
-import type { Project } from '@superego/protocol'
+import type { Project } from '@superegotools/protocol'
 
 /** What the window has heard of projects: each machine's ids as last heard, and every id heard on any of them. */
 export type HeardProjects = { machines: Map<string, Set<string>>; ids: Set<string> }

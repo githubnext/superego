@@ -7,7 +7,7 @@
 // (agent-settings.ts), and extensions have it as read (`superego.loginEnv()`).
 import { delimiter } from 'node:path'
 import { userInfo } from 'node:os'
-import { envName, type AppConfig } from '@superego/protocol'
+import { envName, type AppConfig } from '@superegotools/protocol'
 import { askLoginShell } from './login-shell.ts'
 import { isOwnVariable, withoutOwnVariables } from './own-env.ts'
 

@@ -4,8 +4,8 @@
 // whole in the lightbox), holding its place (its size is known) until then, and says so when its file is gone. One alone
 // and much taller than wide (a whole page's screenshot) shows its top at the column's width, fading out.
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { defineUiExtension, describeImage, ImageFrame, Lightbox, loadWebImages, TALL, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
-import { CaretLeftIcon, CaretRightIcon, ImageBrokenIcon, matchesMedia } from '@superego/ui'
+import { defineUiExtension, describeImage, ImageFrame, Lightbox, loadWebImages, TALL, type MachineEntry, type ToolCallProps } from '@superegotools/app/ui'
+import { CaretLeftIcon, CaretRightIcon, ImageBrokenIcon, matchesMedia } from '@superegotools/ui'
 import { about, TOOL, type ShowDetails, type Shown } from './shared.ts'
 import './styles.css'
 

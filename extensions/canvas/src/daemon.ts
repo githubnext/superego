@@ -11,8 +11,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superego/daemon'
-import { RpcError, type Json } from '@superego/protocol'
+import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superegotools/daemon'
+import { RpcError, type Json } from '@superegotools/protocol'
 import {
   addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
 } from './model.ts'

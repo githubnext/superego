@@ -12,7 +12,7 @@ import { appEnv, defaultDataDir, namedPid, pidPath, socketPath } from './paths.t
 import { claimOrLeave, leaveUnstarted } from './claim.ts'
 import { readLoginEnv, resolvingMark } from './login-env.ts'
 import { LOCAL_SERVERS } from './agent-settings.ts'
-import { threadEnv, type AppConfig, type MachineInfo } from '@superego/protocol'
+import { threadEnv, type AppConfig, type MachineInfo } from '@superegotools/protocol'
 import type { DaemonExtension } from './extension.ts'
 import type { MachineReach } from './relay.ts'
 

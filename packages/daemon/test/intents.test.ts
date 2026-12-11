@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hunksOfDiff, parseDiff, RpcError } from '@superego/protocol'
+import { hunksOfDiff, parseDiff, RpcError } from '@superegotools/protocol'
 import { checkIntents, HUNK_LINES, IntentCache, intentGrouper, intentModel, intentRequest, PROMPT_CHARS } from '../src/intents.ts'
 import type { Completion, CompletionRequest } from '../src/complete.ts'
 

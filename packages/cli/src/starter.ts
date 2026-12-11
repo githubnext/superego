@@ -5,7 +5,7 @@
 // profile types` gives them (extensions.ts), for `superego extension test` and an editor to check it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { EXTENSION_API, RpcError } from '@superego/protocol'
+import { EXTENSION_API, RpcError } from '@superegotools/protocol'
 
 export type StarterKind = 'tool' | 'ui' | 'badge' | 'tool-ui'
 

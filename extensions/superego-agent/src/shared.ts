@@ -1,5 +1,5 @@
 // What both halves of the Superego agent agree on: what it is, and the actions that open and clear its thread.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** Open the Superego agent's thread (made the first time), with a message if given: its ThreadInfo. */
 export const ASK = 'superego-agent.ask'

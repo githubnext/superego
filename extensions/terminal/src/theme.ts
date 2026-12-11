@@ -1,4 +1,4 @@
-// The terminal's look, from the window's own: its --superego-terminal-* colours (@superego/ui's styles), the monospace
+// The terminal's look, from the window's own: its --superego-terminal-* colours (@superegotools/ui's styles), the monospace
 // font and size (Settings → Appearance). ghostty-web takes colours as hex, so the tokens (any CSS colour: light-dark(),
 // display-p3, with alpha over the terminal's background) are read back as drawn.
 import type { ITheme } from 'ghostty-web'

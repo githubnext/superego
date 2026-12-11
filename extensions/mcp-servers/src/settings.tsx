@@ -3,8 +3,8 @@
 // someone else added, and Add server. Then From profiles: the servers of profiles seen here, to sign in to, not to edit.
 // Everything goes through the extension's actions on that machine (`target`), so a remote one works the same.
 import { useEffect, useState, type ReactNode } from 'react'
-import { SignInFlow, useDispatch, type SettingsComponentProps } from '@superego/app/ui'
-import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, DotsThreeIcon, Glyph, IconButton, Menu, SegmentedControl, Select, Switch, TextField } from '@superego/ui'
+import { SignInFlow, useDispatch, type SettingsComponentProps } from '@superegotools/app/ui'
+import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, DotsThreeIcon, Glyph, IconButton, Menu, SegmentedControl, Select, Switch, TextField } from '@superegotools/ui'
 import { CATALOG } from './catalog.ts'
 import { authMenu, checkText, commandLine, configOf, DOT, emptyForm, formOf, nameFrom, needs, secretLabel, secretPlaceholder, signInDetails, signInText, splitCommandLine, stateText, type ServerForm } from './describe.ts'
 import { ACTIONS, type CheckResult, type LogResult, type SectionData, type ServerInfo } from './shared.ts'

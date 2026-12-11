@@ -1,6 +1,6 @@
 // Moving a translocated app to Applications with Electron (translocation.ts has the logic): its dialogs, and the move.
 import { app, dialog } from 'electron'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import type { MoveIO } from './translocation.ts'
 
 export function appMoveIO(appConfig: AppConfig): MoveIO {

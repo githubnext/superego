@@ -1,8 +1,8 @@
 // Settings → Shortcuts: every action that runs without asking for more, with its shortcut. Click one and press keys to
 // change it; ⌫ removes it, Esc keeps it. What differs from the actions' own is all that is stored (`app.keys`).
 import { useState, type KeyboardEvent } from 'react'
-import type { ActionInfo, Json, SettingInfo } from '@superego/protocol'
-import { Button, IconButton } from '@superego/ui'
+import type { ActionInfo, Json, SettingInfo } from '@superegotools/protocol'
+import { Button, IconButton } from '@superegotools/ui'
 import { runsBare } from './actions.tsx'
 import { bindings, conflicts, keyLabel, modifierLabel, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
 import { useSelectedMachine } from './state.tsx'

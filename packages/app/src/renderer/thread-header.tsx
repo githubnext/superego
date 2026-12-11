@@ -3,8 +3,8 @@
 // pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'

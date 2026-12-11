@@ -1,5 +1,5 @@
 {
-  "name": "@superego/claude-agent",
+  "name": "@superegotools/claude-agent",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -16,17 +16,17 @@
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@superego/agent-ui": "workspace:*",
-    "@superego/app": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/agent-ui": "workspace:*",
+    "@superegotools/app": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "devDependencies": {
-    "@superego/github": "workspace:*",
-    "@superego/sdk": "workspace:*",
-    "@superego/thread-reports": "workspace:*",
-    "@superego/thread-tools": "workspace:*",
+    "@superegotools/github": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/thread-reports": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   },

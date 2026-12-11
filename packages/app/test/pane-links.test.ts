@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider, type Registry } from '../src/renderer/registry.tsx'
 import { linkHandler, linkSchemes } from '../src/renderer/lookups.ts'

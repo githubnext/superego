@@ -2,7 +2,7 @@
 // What went from the UI extension API with the one sidebar (5.73, 5.75), kept as stubs: a profile's UI importing one
 // still links, and what it calls, draws or reads refuses with a word on what to do instead, never undefined.
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineAction, defineUiExtension, h, useProjects } from '@superego/app/ui'
+import { defineAction, defineUiExtension, h, useProjects } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, type TestWindow } from '../../sdk/src/testing.ts'
 import * as stable from '../src/renderer/sdk-ui.ts'
 import * as unstable from '../src/renderer/sdk-unstable.ts'

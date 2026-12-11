@@ -1,10 +1,10 @@
 // The window's widths that change how it's laid out, as media queries, and a hook to follow one. Layout is the width
-// alone: whether a finger, a mouse or a keyboard is in use is @superego/ui's touch.ts. The stylesheets (app.css,
+// alone: whether a finger, a mouse or a keyboard is in use is @superegotools/ui's touch.ts. The stylesheets (app.css,
 // images.css) repeat these widths.
-import { NARROW, matchesMedia, mediaQuery, useMedia, useNarrow } from '@superego/ui'
+import { NARROW, matchesMedia, mediaQuery, useMedia, useNarrow } from '@superegotools/ui'
 
 /**
- * NARROW, a window as narrow as a phone's (@superego/ui's, where a dialog becomes a sheet at that width): no title bar, the
+ * NARROW, a window as narrow as a phone's (@superegotools/ui's, where a dialog becomes a sheet at that width): no title bar, the
  * sidebar a drawer, one column at a time (and nothing to maximize). On a phone (this, under a finger) text also reads 15%
  * bigger: app.css. `useMedia` follows a query as the window's resized; `useNarrow`, this one.
  */

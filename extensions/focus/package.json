@@ -1,5 +1,5 @@
 {
-  "name": "@superego/focus",
+  "name": "@superegotools/focus",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -9,15 +9,15 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@superego/app": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

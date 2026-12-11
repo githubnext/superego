@@ -1,6 +1,6 @@
 // What both halves agree on: what the extension is, the read the composer completes names from, and how a skill sent
 // with a message is tagged (the daemon half writes the tag, the UI half finds it to show the skill's chip).
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = { name: 'skills', version: '2.0.0', api: '^5', title: 'Skills', group: 'agent', description: 'Know the shared skills, use them when they fit, and send one by naming it.' } satisfies ExtensionAbout
 

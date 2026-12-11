@@ -2,8 +2,8 @@
 // device (a link, its QR code, and a code to type), and the devices paired: the user's own on the tailnet among them,
 // approved, or waiting to be, first.
 import { useEffect, useState } from 'react'
-import type { SectionInfo } from '@superego/protocol'
-import { Button, TextField } from '@superego/ui'
+import type { SectionInfo } from '@superegotools/protocol'
+import { Button, TextField } from '@superegotools/ui'
 import { renderSVG } from 'uqr'
 import { useRegistry } from './registry.tsx'
 

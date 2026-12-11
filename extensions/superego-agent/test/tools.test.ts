@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createRouter, defineAction, obj, opt, str, type Router, unknown, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
+import { createRouter, defineAction, obj, opt, str, type Router, unknown, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 import { agentTools, agentPrompt, type AgentMachines, type AgentThreads } from '../src/tools.ts'
 
 type Tool = { name: string; execute(params: unknown, api: unknown, context?: unknown): Promise<{ output: { text: string }[] }> }

@@ -1,7 +1,7 @@
 // Sign-in flows: one left waiting is given up on after its timeout, its prompts put away; one that ends in time isn't.
 // Time is the test's own (fake timers): a flow's timeout passes as the test says.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AuthEvent } from '@superego/protocol'
+import type { AuthEvent } from '@superegotools/protocol'
 import { createAuthFlows } from '../src/auth-flows.ts'
 
 beforeEach(() => { vi.useFakeTimers() })

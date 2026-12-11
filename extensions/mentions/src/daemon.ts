@@ -5,8 +5,8 @@
 // needs. A word that looks like a mention but names nothing there (`@someone`, `@canvas:missing`) is left alone.
 import { stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
-import { defineDaemonExtension, type DaemonApi } from '@superego/daemon'
-import { machineNamed, statusLabel, type ThreadInfo } from '@superego/protocol'
+import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { machineNamed, statusLabel, type ThreadInfo } from '@superegotools/protocol'
 import { about, mentionsBlock, mentionsIn, otherLine, type Mention } from './shared.ts'
 
 /** A string as the agent would pass it to a tool. */

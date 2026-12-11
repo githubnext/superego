@@ -3,8 +3,8 @@ import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { connectSocket, listen, openDaemon } from '@superego/daemon'
-import { defineApp, lineSplitter, PROTOCOL_VERSION, RpcPeer, type Hello, type ThreadInfo } from '@superego/protocol'
+import { connectSocket, listen, openDaemon } from '@superegotools/daemon'
+import { defineApp, lineSplitter, PROTOCOL_VERSION, RpcPeer, type Hello, type ThreadInfo } from '@superegotools/protocol'
 import { Link, openLocal, upload, type Transport } from '../src/index.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]

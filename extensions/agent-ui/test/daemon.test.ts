@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
-import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import type { Json, ThreadInfo } from '@superego/protocol'
+import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import type { Json, ThreadInfo } from '@superegotools/protocol'
 import agentUi from '../src/daemon.ts'
 import { ANSWER, PANES, WAITING, type ThreadPanes, type Waiting } from '../src/shared.ts'
 

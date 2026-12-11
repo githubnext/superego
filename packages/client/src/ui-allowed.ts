@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { watchFiles } from '@superego/daemon/client'
+import { watchFiles } from '@superegotools/daemon/client'
 import { allowedAs, isAllowed, type AllowedUi } from './profile-ui.ts'
 
 const ALLOWED = 'ui-allowed.json'

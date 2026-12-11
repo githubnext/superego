@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineApp, PROTOCOL_VERSION, RpcError, type ThreadInfo } from '@superego/protocol'
+import { defineApp, PROTOCOL_VERSION, RpcError, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
 import { pickModel, runCompletion, type CompletionRequest } from '../src/complete.ts'
 

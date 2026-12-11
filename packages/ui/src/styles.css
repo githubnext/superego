@@ -1,7 +1,7 @@
 /* Superego's design tokens and base components. Extensions style against the same variables.
    Every colour the app draws comes from a --superego-* token below, in light and dark (light-dark()): the app's, code's
    (syntax), the terminal's, a diff's and a status's. tokens.ts lists them with their roles: what a theme fills in.
-   All but the terminal's are generated (src/themes/derive.ts) and written here by `pnpm --filter @superego/ui
+   All but the terminal's are generated (src/themes/derive.ts) and written here by `pnpm --filter @superegotools/ui
    theme:css`: change the generator, not these. */
 :root {
   color-scheme: light dark;

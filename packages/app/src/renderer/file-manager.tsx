@@ -3,7 +3,7 @@
 // app). The app does it (main/app-endpoint.ts: app.revealPath, app.openPath); a browser, or a thread on another
 // machine, has nothing to hand it to, so there's no file manager there.
 import { useState } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { APP } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'

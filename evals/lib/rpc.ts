@@ -1,7 +1,7 @@
-// The harness's connection to a run's daemon: its unix socket, as the CLI opens it (@superego/client), and the
+// The harness's connection to a run's daemon: its unix socket, as the CLI opens it (@superegotools/client), and the
 // protocol's typed calls. Hello says the protocol's generation, so a daemon of another one refuses loudly.
-import { openLocal } from '@superego/client'
-import { PROTOCOL_VERSION, type Hello, type MethodName, type Params, type Result } from '@superego/protocol'
+import { openLocal } from '@superegotools/client'
+import { PROTOCOL_VERSION, type Hello, type MethodName, type Params, type Result } from '@superegotools/protocol'
 
 export type Rpc = {
   call<M extends MethodName>(method: M, params: Params<M>, timeoutMs?: number): Promise<Result<M>>

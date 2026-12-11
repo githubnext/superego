@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Hello } from '@superego/protocol'
+import type { Hello } from '@superegotools/protocol'
 import { checkIdentity, checkNotSelf } from '../src/identity.ts'
 
 const hello = (id: string): Hello => ({ version: 2, features: [], methods: [], extensions: [], api: '2.1.0', client: 'c1', machine: { id, hostname: `host-${id}`, platform: 'linux', pid: 1, dataDir: '/', build: 'b', keepsRunning: { service: null, afterLogout: null } } })

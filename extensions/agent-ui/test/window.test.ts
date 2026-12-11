@@ -3,8 +3,8 @@
 // full at the end of the transcript, a line above the composer saying which one the composer answers; answered by an
 // option, in words, by keys or a form's submit, from the window or elsewhere; several in order; one withdrawn gone.
 import { afterEach, expect, it, vi } from 'vitest'
-import { callTool, callTools, mountUi, say, testDaemon, type TestDaemon, type TestWindow, type Turn } from '@superego/sdk/testing'
-import type { Json, ThreadInfo } from '@superego/protocol'
+import { callTool, callTools, mountUi, say, testDaemon, type TestDaemon, type TestWindow, type Turn } from '@superegotools/sdk/testing'
+import type { Json, ThreadInfo } from '@superegotools/protocol'
 import agentUiDaemon from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { ANSWER, type QuestionDetails } from '../src/shared.ts'

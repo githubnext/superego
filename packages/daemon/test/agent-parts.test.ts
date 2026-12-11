@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { defineApp, obj, PROTOCOL_VERSION, type AuthEvent, type Notifications, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, obj, PROTOCOL_VERSION, type AuthEvent, type Notifications, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineAction, defineDaemonExtension, listen, openDaemon, type AgentPartsThread, type DaemonApi, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 

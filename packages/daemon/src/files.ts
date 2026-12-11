@@ -5,7 +5,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { readArtifact } from './artifacts.ts'
 import { watchFiles } from './watch-files.ts'
 

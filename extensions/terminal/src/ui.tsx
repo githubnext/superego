@@ -5,8 +5,8 @@
 // on the desktop is a later step (Reforge tasks 33–35: https://reforge.build/githubnext/superego/tasks/33, /34, /35).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { call, channel as openChannel, defineAction, defineUiExtension, has, keyLabel, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
-import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superego/ui'
+import { call, channel as openChannel, defineAction, defineUiExtension, has, keyLabel, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superegotools/app/ui'
+import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superegotools/ui'
 import './styles.css'
 import { isReenterKey, isReleaseKey, REENTER_KEYS } from './keys.ts'
 import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'

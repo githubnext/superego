@@ -5,7 +5,7 @@
 // icon, a light tile that reads on either. Without one, the app's glyph is drawn as text (macOS only).
 import { existsSync } from 'node:fs'
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron'
-import { statusWord, unread, type AppConfig, type ThreadInfo } from '@superego/protocol'
+import { statusWord, unread, type AppConfig, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ServiceState } from '../shared/service.ts'
 

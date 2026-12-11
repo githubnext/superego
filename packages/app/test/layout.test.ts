@@ -1,7 +1,7 @@
 // Where views go: the views' defaults, the user's layout (`app.layout`) on top, the narrow layout on a phone; the places
 // that went with the rail dropped from a layout, and a view that fits only those refused; placing and taking out.
 import { describe, expect, it, vi } from 'vitest'
-import { defineApp, type Json, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type Json, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, profileScope } from '../src/renderer/registry.tsx'
 import { paneMenu, placedFor, viewsIn } from '../src/renderer/placement.tsx'

@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { watchFiles } from '@superego/daemon/client'
-import { RpcError } from '@superego/protocol'
+import { watchFiles } from '@superegotools/daemon/client'
+import { RpcError } from '@superegotools/protocol'
 import { isColour, nextColour, withColours, type MachineConfig } from './shared.ts'
 
 /** This computer, as the store keeps it. */

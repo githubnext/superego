@@ -10,7 +10,7 @@ import type { Plugin } from 'vite'
 /** Where the window asks for the restart; the window gets it as `__SUPEREGO_DEV_SERVER__`, defined only in dev. */
 export const RELOAD_PATH = '/__superego/reload-packages'
 
-/** The packages linked in a node_modules folder, scopes opened: `@superego/tasks`, `react`, …, sorted. */
+/** The packages linked in a node_modules folder, scopes opened: `@superegotools/tasks`, `react`, …, sorted. */
 export function linkedPackages(nodeModules: string): string[] {
   const list = (dir: string) => { try { return readdirSync(dir).filter((name) => !name.startsWith('.')) } catch { return [] } }
   return list(nodeModules).flatMap((name) => name.startsWith('@') ? list(join(nodeModules, name)).map((inner) => `${name}/${inner}`) : [name]).sort()

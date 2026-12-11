@@ -2,7 +2,7 @@
 // the providers take, deferred (found with `tool_search`) when there are many, and each call run by the runtime.
 import { createHash } from 'node:crypto'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 import { DEFAULTS, TOOL_PREFIX, type ServerConfig } from './shared.ts'
 
 /** The providers' limit on a tool's name. */

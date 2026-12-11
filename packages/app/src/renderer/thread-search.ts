@@ -1,7 +1,7 @@
 // Searching threads: one way for the window, ⌘L's navigator and the phone's drawer alike. A row is searched by where it
 // sits and what it's called ("superego login": a project's name, then a thread's title, then a pane's); the matches best
 // first (score.ts), by the title alone between equals, the archived after the rest however well they match.
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { call, has } from './client.ts'
 import { score } from './score.ts'
 import type { MachineEntry } from '../shared/bridge.ts'

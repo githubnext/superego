@@ -2,9 +2,9 @@
 // ⌘U: the unread threads, the most pressing first and the one shown left out, narrowed as you type; ⏎ goes to one.
 // With nothing unread it says so instead of listing nothing.
 import { afterEach, expect, it } from 'vitest'
-import type { MachineEntry } from '@superego/app/ui'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import type { Status, ThreadInfo } from '@superego/protocol'
+import type { MachineEntry } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import type { Status, ThreadInfo } from '@superegotools/protocol'
 import unread from '../src/ui.tsx'
 import { filterUnread, shorten, unreadList } from '../src/unread.ts'
 import { projectsOf } from './projects.ts'

@@ -4,11 +4,11 @@
 // what it read; a screenshot shown inline), kept out of the run's fold; a run of more than three becomes a filmstrip of
 // the page after each step (Filmstrip), its rows a click away.
 import { useState, type ReactNode } from 'react'
-import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type Driving, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superego/app/ui'
+import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type Driving, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
 import {
   ArrowsDownUpIcon, Button, CameraIcon, CaretRightIcon, ChatTextIcon, ClockIcon, CodeIcon, CursorClickIcon, CursorIcon, GlobeIcon, HandIcon,
   KeyboardIcon, ListBulletsIcon, ListChecksIcon, PulseIcon, StopIcon, TerminalIcon, UploadSimpleIcon, XIcon,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import { TOOLS, type StepDetails, type StepImage } from './shared.ts'
 
 /** How many steps a run shows as rows before they become a filmstrip. */

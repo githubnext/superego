@@ -1,7 +1,7 @@
 // Superego's own colours for the window, code, the terminal and diffs, light and dark: the defaults styles.css declares, as data,
 // for a theme to fall back on where it leaves a role out. All but the terminal's are generated (derive.ts) from
 // Superego's grounds, its accent and a contrast of .5; the terminal's are its own picks.
-// `pnpm --filter @superego/ui theme:css` writes the generated ones into styles.css, so the first paint needs no script;
+// `pnpm --filter @superegotools/ui theme:css` writes the generated ones into styles.css, so the first paint needs no script;
 // test/themes.test.ts keeps the two in step. The default theme, "Superego", is these and nothing else: choosing it sets
 // nothing on the window's root.
 import type { ColourToken } from '../tokens.ts'

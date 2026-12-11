@@ -2,7 +2,7 @@
 // its own place, and the rest of the window carries on. A profile's is drawn inside its scope's mark, which its styles
 // reach (profile-style.ts), and so is what it portals out through the window's components (a menu, `PaneHeader`).
 import { Component, useMemo, type ErrorInfo, type ReactNode } from 'react'
-import { PortalAttributesContext } from '@superego/ui'
+import { PortalAttributesContext } from '@superegotools/ui'
 import { SCOPE_ATTRIBUTE, scopeMark } from './profile-style.ts'
 
 type Props = {

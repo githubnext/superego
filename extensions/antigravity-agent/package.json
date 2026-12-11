@@ -1,5 +1,5 @@
 {
-  "name": "@superego/antigravity-agent",
+  "name": "@superegotools/antigravity-agent",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -13,13 +13,13 @@
     "@earendil-works/chord": "1.9.1",
     "@earendil-works/pi-ai": "1.9.1",
     "@earendil-works/pi-durable": "1.9.1",
-    "@superego/app": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   },

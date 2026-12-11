@@ -2,7 +2,7 @@
 // somewhere new after going back drops what was ahead; going back or forward moves along without adding a place.
 // Places that are gone by then (a thread archived or deleted) are stepped over.
 
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 
 /**
  * A thread not started yet, open in the main area as an empty conversation: on a machine, in a folder, with what it's

@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 
 const built = fileURLToPath(new URL('../skill/', import.meta.url))
 const unpacked = built.replace(/\.asar([\\/])/, '.asar.unpacked$1')

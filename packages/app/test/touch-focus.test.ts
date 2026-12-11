@@ -4,7 +4,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { autoFocusOnOpen, Dialog, TextField } from '@superego/ui'
+import { autoFocusOnOpen, Dialog, TextField } from '@superegotools/ui'
 import { focusRegion } from '../src/renderer/focus.ts'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

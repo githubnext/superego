@@ -3,7 +3,7 @@
 // is its own kind, the transcript offers the ways on, and starting a fresh thread from it makes one with a handoff,
 // its children moved there.
 import { afterEach, expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { fail, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

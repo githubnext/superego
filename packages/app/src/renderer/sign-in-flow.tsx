@@ -4,8 +4,8 @@
 // once it's taken away unfinished (its row closed): nothing is left waiting on the browser, holding a port. Signed in,
 // its steps give way to one line saying so; failed, they stay, with why under them.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { AuthEvent, AuthPrompt, Notifications } from '@superego/protocol'
-import { autoFocusOnOpen, Button, CheckIcon, TextField } from '@superego/ui'
+import type { AuthEvent, AuthPrompt, Notifications } from '@superegotools/protocol'
+import { autoFocusOnOpen, Button, CheckIcon, TextField } from '@superegotools/ui'
 import { copyText } from './copy-text.ts'
 import { machine as client } from './client.ts'
 import { useRegistry } from './registry.tsx'

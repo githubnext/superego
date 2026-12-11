@@ -7,7 +7,7 @@
 // Archive), those it started under it, a step in. With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
 // takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, shortcutAttributes, SuperegoMark } from '@superego/ui'
+import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, shortcutAttributes, SuperegoMark } from '@superegotools/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
 import { useApp, useRegistry } from '../registry.tsx'

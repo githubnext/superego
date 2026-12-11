@@ -2,9 +2,9 @@
 // A Browser pane as a mention, over a real daemon in a window: its header's @ puts it in the composer as
 // `@browser:<pane>`, and the agent's told which page it is and to use it with its tools, by that pane.
 import { afterEach, expect, it } from 'vitest'
-import { defineDaemonExtension } from '@superego/daemon'
-import type { Pane } from '@superego/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import type { Pane } from '@superegotools/protocol'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import browserDaemon from '../src/daemon.ts'
 import browser from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'

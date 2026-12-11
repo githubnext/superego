@@ -7,8 +7,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { appImageCommand, fuseMissing, leaveAppImage } from '@superego/daemon/client'
-import { defineApp } from '@superego/protocol'
+import { appImageCommand, fuseMissing, leaveAppImage } from '@superegotools/daemon/client'
+import { defineApp } from '@superegotools/protocol'
 import { withoutAppImage } from '../../daemon/src/appimage.ts'
 import { script } from '../src/main/command-line.ts'
 

@@ -3,7 +3,7 @@
 // (`Project.conversations`).
 import { expect, it } from 'vitest'
 import { testThread } from '../../sdk/src/testing.ts'
-import type { Project } from '@superego/protocol'
+import type { Project } from '@superegotools/protocol'
 import { leadDraft, machineName, otherLeads } from '../src/renderer/sidebar/draft.ts'
 
 const project: Pick<Project, 'name' | 'paths' | 'conversations' | 'conversationProfile'> = {

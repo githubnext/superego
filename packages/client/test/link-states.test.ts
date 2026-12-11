@@ -2,9 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { RpcError, RpcPeer } from '@superego/protocol'
-import type { Transport } from '@superego/client'
-import { Link } from '@superego/client'
+import { RpcError, RpcPeer } from '@superegotools/protocol'
+import type { Transport } from '@superegotools/client'
+import { Link } from '@superegotools/client'
 import { openVia } from '../src/transports.ts'
 
 const states = (open: () => Promise<Transport>) => {

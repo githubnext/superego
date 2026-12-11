@@ -2,7 +2,7 @@
 // The thread's header while its agent uses a page no window shows: the chip says so, its menu shows the page, and a
 // failure to show it is said in the chip.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
 
 let ui: TestWindow | undefined

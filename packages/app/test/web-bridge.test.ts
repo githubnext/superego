@@ -1,6 +1,6 @@
 // The browser's bridge (web-bridge.ts) against a fake WebSocket: what the daemon offers follows `features.changed`.
 import { expect, it, vi } from 'vitest'
-import { PROTOCOL_VERSION } from '@superego/protocol'
+import { PROTOCOL_VERSION } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoEvent } from '../src/shared/bridge.ts'
 
 class FakeSocket {

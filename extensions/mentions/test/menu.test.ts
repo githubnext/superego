@@ -4,9 +4,9 @@
 // (a lane), its machine where that's another, and how long ago; a lead found by its project's name and by its own
 // title, a thread by its machine's name; and a row for the threads past the menu's, which offers them alone.
 import { afterEach, expect, it } from 'vitest'
-import { FEATURES, type Project, type ThreadInfo } from '@superego/protocol'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import threads from '@superego/threads/ui'
+import { FEATURES, type Project, type ThreadInfo } from '@superegotools/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import threads from '@superegotools/threads/ui'
 import mentionsUi from '../src/ui.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

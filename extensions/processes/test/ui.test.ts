@@ -4,8 +4,8 @@
 // with its runs set apart, a failure seen once shown, a report's card, and what each offers by its kind: a server its
 // Restart, a task its Stop while it runs and a quiet Run again once it's done.
 import { afterEach, expect, it } from 'vitest'
-import { defineUiExtension, keyLabel } from '@superego/app/ui'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { defineUiExtension, keyLabel } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import processes from '../src/ui.tsx'
 import { LIST, OUTPUT, PANE, READ, REPORT, TROUBLE, type ProcessInfo } from '../src/shared.ts'
 

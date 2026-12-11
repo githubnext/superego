@@ -5,8 +5,8 @@
 // old one (`without`, `load`) isn't rewritten: it's the profile's to say the new name (the changelog's upgrade note).
 import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { RENAMED_EXTENSIONS, type Json } from '@superego/protocol'
-import type { SecretStore, SettingsStore } from '@superego/settings'
+import { RENAMED_EXTENSIONS, type Json } from '@superegotools/protocol'
+import type { SecretStore, SettingsStore } from '@superegotools/settings'
 import type { ThreadMeta } from './host.ts'
 
 /** Old name → new (the protocol's, which the window knows too). */

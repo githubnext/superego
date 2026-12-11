@@ -1,5 +1,5 @@
 {
-  "name": "@superego/profiles",
+  "name": "@superegotools/profiles",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -10,15 +10,15 @@
     "./package.json": "./package.json"
   },
   "devDependencies": {
-    "@superego/agent-ui": "workspace:*",
-    "@superego/mentions": "workspace:*",
-    "@superego/suggestions": "workspace:*",
-    "@superego/thread-reports": "workspace:*",
-    "@superego/thread-tools": "workspace:*",
-    "@superego/worktrees": "workspace:*",
+    "@superegotools/agent-ui": "workspace:*",
+    "@superegotools/mentions": "workspace:*",
+    "@superegotools/suggestions": "workspace:*",
+    "@superegotools/thread-reports": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
+    "@superegotools/worktrees": "workspace:*",
     "@types/node": "^24",
     "@types/react": "^19",
     "react": "^19",
-    "superego": "workspace:@superego/sdk@*"
+    "superego": "workspace:@superegotools/sdk@*"
   }
 }

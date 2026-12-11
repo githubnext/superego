@@ -6,14 +6,14 @@ import { act, useEffect, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
   Channels, defineApp, RELEASED, type ActionInfo, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
-} from '@superego/protocol'
-import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
+} from '@superegotools/protocol'
+import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
   bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
   scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
-} from '@superego/app/internals'
-import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superego/app/ui'
+} from '@superegotools/app/internals'
+import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superegotools/app/ui'
 import { onRestart, type TestDaemon } from './daemon.ts'
 import { useDom } from './dom.ts'
 

@@ -13,9 +13,9 @@ import { useState } from 'react'
 import {
   defineUiExtension, factsOf, ImageFrame, Lightbox, Output, useLocalState, useValue,
   type MachineEntry, type SlotProps, type ToolRowCall, type ViewProps,
-} from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
-import { Button, CaretRightIcon, Glyph, IconButton, MagnifyingGlassIcon, PlugIcon, Popover, XIcon } from '@superego/ui'
+} from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { Button, CaretRightIcon, Glyph, IconButton, MagnifyingGlassIcon, PlugIcon, Popover, XIcon } from '@superegotools/ui'
 import './styles.css'
 import { DOT, firstShortString, needs, stateText } from './describe.ts'
 import { ServersSection, SignInDialog } from './settings.tsx'

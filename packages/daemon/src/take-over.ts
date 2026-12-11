@@ -4,7 +4,7 @@
 // the other's daemon is stopped (by its service, and by a signal when it's known for sure which process it is), waited
 // on, and this install's service started. Nothing blocks: the app's main process runs it.
 import { join } from 'node:path'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import { dataDirOwner } from './claim.ts'
 import { installServiceAsync, serviceJobAsync, startServiceAsync, stopServiceAsync, type ServiceContext, type ServiceInstall, type ServiceOptions } from './service.ts'
 

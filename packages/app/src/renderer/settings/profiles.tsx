@@ -1,6 +1,6 @@
 // Settings → Agents & Profiles.
-import type { ProfileRef, SectionInfo } from '@superego/protocol'
-import { shipsWithApp } from '@superego/protocol'
+import type { ProfileRef, SectionInfo } from '@superegotools/protocol'
+import { shipsWithApp } from '@superegotools/protocol'
 import { useUnloadedUis } from '../profile-ui.ts'
 import { profileScope, useApp, useRegistry, useRegistryVersion } from '../registry.tsx'
 

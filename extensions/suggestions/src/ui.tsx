@@ -10,9 +10,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   call, choiceKeys, defineUiExtension, has, keyLabel, useAllProjects, useAllThreads, useAppSetting, useComposer, useMachines, useValue, type Composer,
   type MachineEntry, type ThreadDraft,
-} from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, ContextMenu, Menu, SparkleIcon } from '@superego/ui'
+} from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ContextMenu, Menu, SparkleIcon } from '@superegotools/ui'
 import { about, ARCHIVE, CLEAR, NEXT, OPENING, OPENING_SINCE, OTHER_MACHINES, type Opened, type OpeningParams, type Peer, type Suggested, type Suggestion } from './shared.ts'
 import { peersOf } from './peers.ts'
 import './styles.css'

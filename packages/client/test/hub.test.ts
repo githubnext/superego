@@ -5,9 +5,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension, type MachineReach } from '@superego/daemon'
+import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension, type MachineReach } from '@superegotools/daemon'
 import threadTools from '../../../extensions/thread-tools/src/daemon.ts'
-import { defineApp, PROTOCOL_VERSION, type ActionLogEntry, type Json, type MachineEntry, type Notifications, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, PROTOCOL_VERSION, type ActionLogEntry, type Json, type MachineEntry, type Notifications, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { machineHub, MachineStore, upload } from '../src/index.ts'
 
 const hubApp = defineApp({ name: 'hub', id: 'hubtest' })

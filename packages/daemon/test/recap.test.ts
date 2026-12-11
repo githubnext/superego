@@ -39,7 +39,7 @@ it("is an extension's recap, as plain text, shortened; else the answer's first s
 })
 
 it("passes over a notice the agent was told mid-run, and says a note that's newest", async () => {
-  const { NOTE_ENTRY } = await import('@superego/protocol')
+  const { NOTE_ENTRY } = await import('@superegotools/protocol')
   const { noteRecap } = await import('../src/recap.ts')
   const notice = { id: ++id, conversationId: 1, kind: NOTE_ENTRY, data: { text: 'Checks **failed**.', by: 'checks' }, model: [{ role: 'user', content: '<notice>' }] } as unknown as EntryRecord
   const transcript = [user('fix it'), call('a', 'read', { path: 'x' }), notice, result('a'), said('Fixed.')]

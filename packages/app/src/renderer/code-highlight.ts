@@ -6,7 +6,7 @@ import { highlightTree, tags } from '@lezer/highlight'
 import { StyleModule } from 'style-mod'
 
 /**
- * Quiet: a few hues on the page's own colours, in light and dark (the --superego-syntax-* tokens in @superego/ui's
+ * Quiet: a few hues on the page's own colours, in light and dark (the --superego-syntax-* tokens in @superegotools/ui's
  * styles). What it doesn't name stays the text's colour. Headings and emphasis are left to the markdown styles.
  */
 const syntax = (role: string) => `var(--superego-syntax-${role})`

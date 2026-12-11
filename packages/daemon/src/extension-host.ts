@@ -9,8 +9,8 @@ import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   bool, lit, obj, parseVersion, RpcError, str, union, UNVERSIONED, DATA_VIEWS, KEY_ASKS, type KeyAsk, type KeyReader, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
   type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
-} from '@superego/protocol'
-import type { SectionSpec, SettingSpec } from '@superego/settings'
+} from '@superegotools/protocol'
+import type { SectionSpec, SettingSpec } from '@superegotools/settings'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
 import type { AgentChoice, AgentKind, AgentKindDescription, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { defineAction } from './extension.ts'

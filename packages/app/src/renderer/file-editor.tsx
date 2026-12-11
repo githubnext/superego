@@ -7,8 +7,8 @@
 // The editor pane is this; a profile's own panes use it too (the obsidian profile's notes). Its links, rendered or in
 // live preview, are followed by the link handlers, as a message's are: a thread's profile can claim them its own way.
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { Button, Menu } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { Button, Menu } from '@superegotools/ui'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
 import type { MachineEntry } from '../shared/bridge.ts'

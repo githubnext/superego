@@ -3,7 +3,7 @@
 // window's focus and visibility. The
 // shell's state feeds it (the changes worked out as shared/changes.ts does); the registry passes it on.
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import type { Project, ProviderRejection, ThreadInfo } from '@superego/protocol'
+import type { Project, ProviderRejection, ThreadInfo } from '@superegotools/protocol'
 import { rejectionChanges, statusChanges, type Rejected, type Statuses } from '../shared/changes.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Registry } from './registry.tsx'

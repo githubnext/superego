@@ -4,8 +4,8 @@
 // folder. Its icon and when it last changed are taken together, from one place: what's given when it says when (a
 // `Project`), else the machine's record of it (PROJECTS): a thread's `project` can still name the icon before last.
 import { useEffect, useState, type ReactElement } from 'react'
-import { PROJECTS, projectIconKind, type Project as ProjectInfo } from '@superego/protocol'
-import { FolderSimpleIcon, NamedIcon } from '@superego/ui'
+import { PROJECTS, projectIconKind, type Project as ProjectInfo } from '@superegotools/protocol'
+import { FolderSimpleIcon, NamedIcon } from '@superegotools/ui'
 import { call, has, useValue } from './client.ts'
 import { useMachines } from './state.tsx'
 

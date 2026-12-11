@@ -1,6 +1,6 @@
 // Threads grouped into projects (what ⌘U, ⌘. and a thread's card walk), nested, and stepping through the sidebar's steps.
 import { expect, it } from 'vitest'
-import type { ThreadInfo, Status } from '@superego/protocol'
+import type { ThreadInfo, Status } from '@superegotools/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { groupProjects, nest, stepBeside } from '../src/renderer/projects.ts'
 

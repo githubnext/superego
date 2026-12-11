@@ -4,8 +4,8 @@
 // provider that isn't says why, and its key goes in Providers, below, as every provider's does. Replicate runs any model
 // there: one Canvas doesn't know is added by its `owner/name`, and asked with its prompt alone.
 import { useState } from 'react'
-import { Button, call, ModelList, ModelPicker, TextField, useDispatch, useMethod, type ListedModel, type SettingsComponentProps } from '@superego/app/ui'
-import type { ModelCatalog } from '@superego/protocol'
+import { Button, call, ModelList, ModelPicker, TextField, useDispatch, useMethod, type ListedModel, type SettingsComponentProps } from '@superegotools/app/ui'
+import type { ModelCatalog } from '@superegotools/protocol'
 import { IMAGE_PROVIDERS, MODEL_SETTING, MODELS_SETTING, bareName, modelRef, type ImageCatalog } from './shared.ts'
 
 export function ImageModelsSettings({ target, section }: SettingsComponentProps) {

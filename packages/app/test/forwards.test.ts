@@ -4,9 +4,9 @@
 import { createServer, type Server } from 'node:http'
 import { hostname } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
-import { Channels, RpcPeer } from '@superego/protocol'
-import { serveConnection } from '@superego/daemon'
-import type { Link } from '@superego/client'
+import { Channels, RpcPeer } from '@superegotools/protocol'
+import { serveConnection } from '@superegotools/daemon'
+import type { Link } from '@superegotools/client'
 import { createForwards, type Forwards } from '../src/main/forwards.ts'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 

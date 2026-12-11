@@ -8,7 +8,7 @@
 // would be without versions.
 //
 // Imports are read as the module runs: TypeScript's types stripped as Node strips them (its own stripTypeScriptTypes:
-// `import type` loads nothing), then its imports parsed (@superego/protocol's importsOf), so comments and strings are
+// `import type` loads nothing), then its imports parsed (@superegotools/protocol's importsOf), so comments and strings are
 // just that. A JSX module (a profile's UI, which the window runs) is read as profileModule compiles it for the window,
 // by sucrase: loaded the first time a graph meets JSX, not with the daemon. Read are static imports, re-exports and
 // `import()` of a literal path; an `import()` of a path worked out as it runs is refused (importsOf).
@@ -27,7 +27,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isBuiltin, stripTypeScriptTypes } from 'node:module'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { importsOf, RpcError, UI_SHARED_MODULES } from '@superego/protocol'
+import { importsOf, RpcError, UI_SHARED_MODULES } from '@superegotools/protocol'
 
 /** The query parameter a module's version goes in. */
 export const VERSION_PARAM = 'superego-v'

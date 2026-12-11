@@ -36,7 +36,7 @@ it('has one file per entry, as the package exports them', () => {
 for (const [entry, file] of Object.entries(ENTRIES)) {
   it(`${entry} points into none of Superego's own packages`, () => {
     const text = read(file)
-    expect(text).not.toMatch(/@superego\/|packages\/|<reference path=/)
+    expect(text).not.toMatch(/@superegotools\/|packages\/|<reference path=/)
     const imports = [...text.matchAll(/\bfrom '([^']+)'/g)].map(([, from]) => from!)
     expect(imports.filter((from) => from.startsWith('.') || from.startsWith('/'))).toEqual([])
   })

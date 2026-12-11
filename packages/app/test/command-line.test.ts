@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { appImageCommand } from '@superego/daemon/client'
-import { defineApp } from '@superego/protocol'
+import { appImageCommand } from '@superegotools/daemon/client'
+import { defineApp } from '@superegotools/protocol'
 import { commandLine, script } from '../src/main/command-line.ts'
 
 const app = defineApp({ name: 'Test App', id: 'testapp' })
@@ -93,7 +93,7 @@ describe('from an AppImage', () => {
     expect(readFileSync(cli.path, 'utf8')).not.toContain('.mount_')
     const command = appImageCommand(appImage, 'cli.js')
     const args = command.slice(command.indexOf(appImage) + 1)
-    // Mounted, never extracted, whatever the user's shell says (see @superego/daemon's appimage.ts).
+    // Mounted, never extracted, whatever the user's shell says (see @superegotools/daemon's appimage.ts).
     const env = { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1' }
     expect(execFileSync(cli.path, ['threads'], { encoding: 'utf8', env }).trim()).toBe(`1 mounted ${[...args, 'threads'].join(' ')}`)
     // Another app's mount (the next launch's, or the updated AppImage's) installs the same script.

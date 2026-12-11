@@ -1,8 +1,8 @@
 // Commands an app adds to its command line, beside the core's: `runCli(app, { commands })`, as its daemon takes its
 // extensions. Superego's bundled mcp-servers adds `superego mcp-servers` so (extensions/mcp-servers/src/cli.ts). A
 // command gets the machine `-m` named and the CLI's ways to reach it and to print, so it says things as the rest do.
-import type { Transport } from '@superego/client'
-import type { AppConfig, Hello, MethodName, Params, Result } from '@superego/protocol'
+import type { Transport } from '@superegotools/client'
+import type { AppConfig, Hello, MethodName, Params, Result } from '@superegotools/protocol'
 
 export type { Transport }
 

@@ -17,8 +17,8 @@
 // already still shows them. Not when it was opened from a thread that couldn't send: that wants a model, nothing else.
 // Using what an extension found (Claude Code) turns that extension on, if it was turned off.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { extensionSwitch, ONBOARDED, type ModelCatalog, type ModelTest, type ProviderAuthInfo, type SettingsSnapshot, type SetupProbe } from '@superego/protocol'
-import { Button, CheckIcon, GlobeIcon, KeyIcon, LaptopIcon, MagnifyingGlassIcon, Select, StarIcon, TerminalIcon, TextField, WarningIcon } from '@superego/ui'
+import { extensionSwitch, ONBOARDED, type ModelCatalog, type ModelTest, type ProviderAuthInfo, type SettingsSnapshot, type SetupProbe } from '@superegotools/protocol'
+import { Button, CheckIcon, GlobeIcon, KeyIcon, LaptopIcon, MagnifyingGlassIcon, Select, StarIcon, TerminalIcon, TextField, WarningIcon } from '@superegotools/ui'
 import { has, machine as client, useSettings } from './client.ts'
 import { keyProblem, keyProvider, pastedKey } from './key-shapes.ts'
 import { useApp, useRegistry } from './registry.tsx'

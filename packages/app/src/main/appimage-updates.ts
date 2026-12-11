@@ -5,7 +5,7 @@
 //
 // Two things differ from the library's own way:
 // - It's told where the AppImage is. The library reads APPIMAGE from the environment, which the app leaves as it starts
-//   (@superego/daemon's appimage.ts) so nothing it starts inherits it. It's put back only for the moment the download
+//   (@superegotools/daemon's appimage.ts) so nothing it starts inherits it. It's put back only for the moment the download
 //   reads it, synchronously, so no process can start meanwhile.
 // - The update replaces the AppImage in place, whatever its name: the command line, the daemon, and any launcher the
 //   desktop made run that file, and must find it there after. (The library would put a file named with a version in
@@ -25,7 +25,7 @@ import { dirname } from 'node:path'
 import { AppImageUpdater, type AppUpdater } from 'electron-updater'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { InstallOptions } from 'electron-updater/out/BaseUpdater'
-import { CLOSE_INHERITED } from '@superego/daemon/client'
+import { CLOSE_INHERITED } from '@superegotools/daemon/client'
 import { verifyFile } from '../update-signature.ts'
 import type { UpdaterIO } from './updates.ts'
 

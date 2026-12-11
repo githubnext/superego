@@ -8,8 +8,8 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { connectSocket, listen, openDaemon } from '@superego/daemon'
-import { defineApp, PROTOCOL_VERSION, type Project, type ProjectRecord, type RpcPeer } from '@superego/protocol'
+import { connectSocket, listen, openDaemon } from '@superegotools/daemon'
+import { defineApp, PROTOCOL_VERSION, type Project, type ProjectRecord, type RpcPeer } from '@superegotools/protocol'
 import { machineHub, MachineStore } from '../src/index.ts'
 
 const hubApp = defineApp({ name: 'hub', id: 'hubtest' })

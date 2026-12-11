@@ -1,5 +1,5 @@
 {
-  "name": "@superego/mentions",
+  "name": "@superegotools/mentions",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -9,18 +9,18 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/app": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/app": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/files": "workspace:*",
-    "@superego/sdk": "workspace:*",
-    "@superego/threads": "workspace:*",
+    "@superegotools/files": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/threads": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

@@ -10,8 +10,8 @@
 import { randomUUID } from 'node:crypto'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, RpcError, type BlocksUse, type Reply, type Value } from '@superego/protocol'
+import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, RpcError, type BlocksUse, type Reply, type Value } from '@superegotools/protocol'
 import {
   about, ANSWER, ASK, ASK_USER, GUIDE_SECTION, KIND, OPEN, PANES, SHOW, UPDATE, WAITING,
   type AskDetails, type From, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,

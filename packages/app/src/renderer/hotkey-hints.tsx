@@ -3,7 +3,7 @@
 // shortcut, or ⌘-click); so does the window losing the keyboard, or any event saying the key's up. "Show shortcuts on
 // controls" (⌘K) keeps them up without holding anything, until it's run again or Esc.
 //
-// What has a shortcut says so itself: `data-shortcut` (and `aria-keyshortcuts`, `shortcutAttributes` from @superego/ui),
+// What has a shortcut says so itself: `data-shortcut` (and `aria-keyshortcuts`, `shortcutAttributes` from @superegotools/ui),
 // its label as `useShortcut` has it from the actions' bindings and the user's keymap. A Tooltip with `keys` (every
 // IconButton with one) puts it on its control; so no list here can drift from what the keys do.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'

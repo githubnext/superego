@@ -4,8 +4,8 @@
 // Notifications once allowed (offered over the composer while a thread works, never on load), and the count on an
 // installed web app's icon.
 import { useEffect, useRef, useState } from 'react'
-import { unreadThreads } from '@superego/protocol'
-import { BellIcon, IconButton, XIcon } from '@superego/ui'
+import { unreadThreads } from '@superegotools/protocol'
+import { BellIcon, IconButton, XIcon } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import { BADGE, browserNotification, createNotices, NOTIFY, type ThreadNotification } from '../shared/notifications.ts'
 import { call, useAppSetting } from './client.ts'

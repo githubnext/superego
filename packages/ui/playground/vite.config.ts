@@ -1,4 +1,4 @@
-// The @superego/ui playground: every component, live, in the window's tokens and themes. `pnpm ui:playground` serves it
+// The @superegotools/ui playground: every component, live, in the window's tokens and themes. `pnpm ui:playground` serves it
 // (on every interface, so a phone on the tailnet can open it too; PORT to choose the port); `pnpm ui:playground:build`
 // writes it to playground/dist, a static page to screenshot.
 import { defineConfig } from 'vite'

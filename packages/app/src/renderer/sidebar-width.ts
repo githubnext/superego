@@ -4,7 +4,7 @@
 
 /** The app setting the width is kept in, in pixels. */
 export const SIDEBAR_WIDTH = 'app.sidebar.width'
-/** Its width until it's dragged (`--superego-sidebar` in @superego/ui's styles). */
+/** Its width until it's dragged (`--superego-sidebar` in @superegotools/ui's styles). */
 export const DEFAULT_WIDTH = 232
 /** No narrower than this while it's open: dragged further, it holds here, then collapses. */
 export const MIN_WIDTH = 180

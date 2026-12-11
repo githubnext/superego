@@ -1,6 +1,6 @@
 // The model menu's groups: the favourites first, then each provider's; and, while it's open, a star that never moves a row.
 import { describe, expect, it } from 'vitest'
-import type { ModelCatalog } from '@superego/protocol'
+import type { ModelCatalog } from '@superegotools/protocol'
 import { modelGroups, withFavourites } from '../src/renderer/model-picker.tsx'
 
 const model = (value: string, group: string) => ({ value, label: value.split('/')[1]!, group, thinking: [] })

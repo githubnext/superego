@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import type { DaemonExtension } from '@superego/daemon'
-import { blockErrors, DATA_VIEWS, MESSAGE_ENTRY, type DataViewInfo } from '@superego/protocol'
-import { testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import type { DaemonExtension } from '@superegotools/daemon'
+import { blockErrors, DATA_VIEWS, MESSAGE_ENTRY, type DataViewInfo } from '@superegotools/protocol'
+import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import skills, { skillsExtension } from '../src/daemon.ts'
 
 // The daemon's folder: the agents' skills in agents/skills, its user profile in profiles/default.

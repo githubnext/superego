@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 
 const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 
@@ -34,7 +34,7 @@ export function devBundleId(appDir: string, app: AppConfig): string {
  * Given none to run (no argument but flags), as macOS starts an app, it names the checkout's app at `appDir` first.
  */
 export function devLauncher(appDir: string): string {
-  return `// Made by @superego/cli's dev-app.ts: runs ${JSON.stringify(appDir)} when started with no app to run.
+  return `// Made by @superegotools/cli's dev-app.ts: runs ${JSON.stringify(appDir)} when started with no app to run.
 const args = process.argv.slice(1)
 if (!args.some((arg) => !arg.startsWith('-') || arg.startsWith('--app='))) process.argv.splice(1, 0, ${JSON.stringify(appDir)})
 await import(new URL('../default_app.asar/main.js', import.meta.url).href)

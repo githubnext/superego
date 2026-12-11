@@ -2,7 +2,7 @@
 // shared/bridge.ts's artifactUrl), sandboxed, to the web views that show them (web-views.ts) alone. What a page may be
 // served (its thread's folder, and nothing a symlink leads to past it) is the thread's machine's to say: `artifact.read`.
 import { protocol, type Session } from 'electron'
-import type { Link } from '@superego/client'
+import type { Link } from '@superegotools/client'
 
 /** What an artifact may do: run its own scripts and forms, nothing of the app's (an opaque origin). */
 const ARTIFACT_POLICY = "sandbox allow-scripts allow-forms allow-popups; default-src 'self' data: blob: https: 'unsafe-inline' 'unsafe-eval'"

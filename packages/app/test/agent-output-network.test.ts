@@ -6,7 +6,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
-import { defineApp, type Block, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type Block, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { createRegistry, RegistryProvider } from '../src/renderer/registry.tsx'
 import { Images, imagesIn, Markdown } from '../src/renderer/Markdown.tsx'

@@ -1,6 +1,6 @@
 // The app's own settings, declared once for the desktop and a browser (shared/app-settings.ts).
 import { expect, it, vi } from 'vitest'
-import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
+import { MemorySettingsStore, SettingsRegistry } from '@superegotools/settings'
 import { DIFF_WRAP, HIDE_DOCK, KEYMAP, MENU_BAR, registerAppSettings, RETIRED_SETTINGS, retiredAppSettings, TEXT_SIZE } from '../src/shared/app-settings.ts'
 
 const keys = async (settings: SettingsRegistry) => (await settings.snapshot()).sections.flatMap((s) => s.settings.map((setting) => setting.key))

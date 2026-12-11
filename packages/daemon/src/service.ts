@@ -6,7 +6,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
-import { envName, type AppConfig, type KeepsRunning } from '@superego/protocol'
+import { envName, type AppConfig, type KeepsRunning } from '@superegotools/protocol'
 import { daemonStarting, spawnDaemon, STARTING } from './paths.ts'
 import { writeAtomic } from './write-atomic.ts'
 

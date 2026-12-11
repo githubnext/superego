@@ -2,9 +2,9 @@
 // Home's Needs you: the threads waiting on you (a question, a permission, sign-in) or whose run failed, the most
 // pressing first; a quiet thread's failure and what's done or idle left out; nothing at all when none need you.
 import { afterEach, expect, it } from 'vitest'
-import type { MachineEntry } from '@superego/app/ui'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import type { Status } from '@superego/protocol'
+import type { MachineEntry } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import type { Status } from '@superegotools/protocol'
 import unread from '../src/ui.tsx'
 import { needsYou } from '../src/unread.ts'
 

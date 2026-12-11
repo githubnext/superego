@@ -1,7 +1,7 @@
 // A machine link (link.ts) against a fake daemon: what it offers follows `features.changed` after hello, and the
 // renderer is told.
 import { expect, it } from 'vitest'
-import { PROTOCOL_VERSION, RpcPeer, type Hello } from '@superego/protocol'
+import { PROTOCOL_VERSION, RpcPeer, type Hello } from '@superegotools/protocol'
 import { Link } from '../src/link.ts'
 import type { MachineEntry } from '../src/shared.ts'
 

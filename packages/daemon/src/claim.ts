@@ -21,7 +21,7 @@ import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DatabaseSync } from 'node:sqlite'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 import { appEnv, namedPid, pidPath } from './paths.ts'
 
 /** The daemon holding a data folder, as it says of itself (`daemon.owner`). */

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `superego`: Superego's command line.
 import { fileURLToPath } from 'node:url'
-import { runCli } from '@superego/cli'
-import { mcpServersCommand } from '@superego/mcp-servers/cli'
+import { runCli } from '@superegotools/cli'
+import { mcpServersCommand } from '@superegotools/mcp-servers/cli'
 import app from '../superego.config.ts'
 
 runCli(app, {

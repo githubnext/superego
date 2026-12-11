@@ -1,6 +1,6 @@
 // What focus is, and where it keeps what it knows. All its work is in the window, so it has a UI half only: the app's
 // daemon lists this `about` among its extensions.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'focus', version: '2.0.0', api: '^5.32', title: 'Focus', group: 'around',

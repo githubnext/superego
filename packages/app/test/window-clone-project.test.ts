@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { MACHINE_PROJECTS_DIR, type Project, type ProjectRecord } from '@superego/protocol'
+import { MACHINE_PROJECTS_DIR, type Project, type ProjectRecord } from '@superegotools/protocol'
 import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)

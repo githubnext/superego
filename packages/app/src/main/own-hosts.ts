@@ -6,7 +6,7 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { hostname, networkInterfaces } from 'node:os'
-import { loopbackOf } from '@superego/protocol'
+import { loopbackOf } from '@superegotools/protocol'
 
 /** A host as compared: lower case, without a URL's brackets or a name's trailing dot. */
 const bare = (host: string) => host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')

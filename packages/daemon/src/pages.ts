@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageCapture, type PageCaptureRequest, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superego/protocol'
+import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageCapture, type PageCaptureRequest, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superegotools/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */

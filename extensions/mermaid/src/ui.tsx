@@ -5,8 +5,8 @@
 // a line saying why.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Mounted, MountOptions } from 'pele'
-import { copyText, defineUiExtension, type CodeBlockProps } from '@superego/app/ui'
-import { CheckIcon, CodeIcon, CopyIcon, TreeStructureIcon } from '@superego/ui'
+import { copyText, defineUiExtension, type CodeBlockProps } from '@superegotools/app/ui'
+import { CheckIcon, CodeIcon, CopyIcon, TreeStructureIcon } from '@superegotools/ui'
 import { about } from './shared.ts'
 import './styles.css'
 

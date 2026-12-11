@@ -4,7 +4,7 @@
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension, type CodeBlockProps } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider, type Registry } from '../src/renderer/registry.tsx'
 import { codeBlockOwner, codeBlockView } from '../src/renderer/lookups.ts'

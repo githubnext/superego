@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { Json, SettingInfo } from '@superego/protocol'
+import type { Json, SettingInfo } from '@superegotools/protocol'
 import { Setting } from '../src/renderer/settings/controls.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

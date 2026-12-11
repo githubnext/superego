@@ -1,6 +1,6 @@
 // Settings → Models & Providers → Favourite models: the favourite models, which every model menu lists first. Dragged
 // (or moved with ⌥↑ and ⌥↓ on the handle) into their order, unstarred, and added from a model menu (ModelList).
-import type { ModelCatalog, SectionInfo } from '@superego/protocol'
+import type { ModelCatalog, SectionInfo } from '@superegotools/protocol'
 import { useMethod } from '../client.ts'
 import { useRegistry } from '../registry.tsx'
 import { ModelList, type ListedModel } from './model-list.tsx'

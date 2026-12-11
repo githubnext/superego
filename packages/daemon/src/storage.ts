@@ -13,8 +13,8 @@
 // One at a time: a second waits for the first.
 import { execFile } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
-import { arr, bool, int, obj, opt, RpcError, str, type Json, type Router } from '@superego/protocol'
-import type { SettingsRegistry } from '@superego/settings'
+import { arr, bool, int, obj, opt, RpcError, str, type Json, type Router } from '@superegotools/protocol'
+import type { SettingsRegistry } from '@superegotools/settings'
 import { defineAction } from './extension.ts'
 import type { DaemonContext } from './host.ts'
 

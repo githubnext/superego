@@ -2,8 +2,8 @@
 // (`agy acp --login`, in a terminal beside the thread that Superego opens and leaves to the user), and a look again once
 // it is. The thread goes on by itself once `agy` is signed in; Check again only saves waiting for the next look.
 import { useState } from 'react'
-import { useDispatch, useValue, type SlotProps } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import { useDispatch, useValue, type SlotProps } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 import { about, CHECK, SIGNED_OUT, TERMINAL, type AgyCheck } from './shared.ts'
 
 export function SignInNotice({ machine, thread }: SlotProps['composer.above']) {

@@ -3,7 +3,7 @@
 // from the collapsed column, renaming from the title bar once the field's gone.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES } from '@superego/protocol'
+import { FEATURES } from '@superegotools/protocol'
 import { defineAction, defineUiExtension } from '../src/renderer/sdk-ui.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

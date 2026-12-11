@@ -3,8 +3,8 @@
 // facts), read typed.
 import { createContext, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconButton, Menu, Tooltip } from '@superego/ui'
-import type { Json, ThreadInfo } from '@superego/protocol'
+import { IconButton, Menu, Tooltip } from '@superegotools/ui'
+import type { Json, ThreadInfo } from '@superegotools/protocol'
 import { ChipRows, SheetMenu } from './thread-menu.tsx'
 
 /**

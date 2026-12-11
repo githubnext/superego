@@ -3,11 +3,11 @@
 // drawn below their settings; the Providers section is one. A search over them all at the side's top.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import type { Json, SectionInfo, SettingInfo, SettingsSnapshot } from '@superego/protocol'
+import type { Json, SectionInfo, SettingInfo, SettingsSnapshot } from '@superegotools/protocol'
 import {
   BaseUI, BellIcon, CaretRightIcon, Dialog, Glyph, GlobeIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyboardIcon, LayoutIcon, MagnifyingGlassIcon,
   machineStyle, PaletteIcon, PuzzlePieceIcon, Select, SparkleIcon, TerminalWindowIcon, XIcon,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { THEME } from '../shared/themes.ts'

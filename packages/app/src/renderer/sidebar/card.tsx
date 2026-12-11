@@ -1,7 +1,7 @@
 // A thread, summed up in a few short lines: the card its line in the sidebar shows while pointed at (or focused), and
 // its button in the collapsed column. Each line only when it has something to say.
-import { rollup, statusShape, statusWord, type ThreadInfo } from '@superego/protocol'
-import { IdentificationBadgeIcon, MachineName, modelName, ProviderMark, StatusGlyph } from '@superego/ui'
+import { rollup, statusShape, statusWord, type ThreadInfo } from '@superegotools/protocol'
+import { IdentificationBadgeIcon, MachineName, modelName, ProviderMark, StatusGlyph } from '@superegotools/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { SpelledBadges } from '../marks.tsx'
 import { Slot } from '../placement.tsx'

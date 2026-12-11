@@ -10,7 +10,7 @@
 //                                         it was made from, to tell when it's out of date
 //
 // The app's build puts them in out/types; a checkout's command line builds them into .types here (`builtTypes`). A
-// profile's folder links its node_modules to a copy of them (@superego/client's author-types.ts), so 'superego' and
+// profile's folder links its node_modules to a copy of them (@superegotools/client's author-types.ts), so 'superego' and
 // 'react' resolve as any package would, with no paths in its tsconfig.
 //
 // Made with TypeScript 6's compiler API (@typescript/typescript6), as is flatten.ts: TypeScript 7, the native compiler
@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { createRequire } from 'node:module'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { withLock } from '@superego/client/lock'
+import { withLock } from '@superegotools/client/lock'
 
 const sdk = dirname(fileURLToPath(import.meta.url))
 const repo = join(sdk, '..', '..')
@@ -165,7 +165,7 @@ export async function buildTypes(dir: string): Promise<Stamp> {
     const header = headerOf(ts, file)
     const order = checker.getExportsOfModule(checker.getSymbolAtLocation(file)!).map((symbol) => symbol.name)
     const flat = await flatten({
-      input: join(staged, 'superego', 'src', declaration(entry)), order, header, standIns, empty, ours: (id) => id.startsWith('@superego/'),
+      input: join(staged, 'superego', 'src', declaration(entry)), order, header, standIns, empty, ours: (id) => id.startsWith('@superegotools/'),
       outside: (id, importer) => {
         const at = [...stagedOrigin].find(([staging]) => importer.startsWith(staging + sep))
         if (at && !importedBy.has(id)) importedBy.set(id, at[1])

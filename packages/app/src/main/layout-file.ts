@@ -7,9 +7,9 @@
 // Comments are whole lines starting with `//`.
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { watchFiles } from '@superego/daemon/client'
-import type { Json } from '@superego/protocol'
-import type { SettingsRegistry } from '@superego/settings'
+import { watchFiles } from '@superegotools/daemon/client'
+import type { Json } from '@superegotools/protocol'
+import type { SettingsRegistry } from '@superegotools/settings'
 import { LAYOUT } from '../shared/app-settings.ts'
 import { isComment, parseLayout, PLACES, type LayoutView } from '../shared/layout.ts'
 

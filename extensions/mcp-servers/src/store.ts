@@ -7,7 +7,7 @@
 //   oauth:<resource>          OAuth tokens, by the server's canonical URL
 //   client:<issuer> <redirect>  a client registration and its discovery state
 import { readFile, rename, writeFile } from 'node:fs/promises'
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 
 export type StoreEntries = Record<string, Json>
 

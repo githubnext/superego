@@ -5,8 +5,8 @@
 // field for a string or a number, else its JSON as text; a profile one, a list of the project's profiles there. Each is saved on its own (`project.update`), kept in step on
 // every machine that has the project; Reset unsets it, back to its project file's if it has one.
 import { useEffect, useState } from 'react'
-import { PROJECT_SETTINGS, shipsWithApp, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superego/protocol'
-import { Button, Dialog, Select, Switch, TextArea, TextField } from '@superego/ui'
+import { PROJECT_SETTINGS, shipsWithApp, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superegotools/protocol'
+import { Button, Dialog, Select, Switch, TextArea, TextField } from '@superegotools/ui'
 import { useValue } from './client.ts'
 import { useApp } from './registry.tsx'
 import { useDispatch } from './Shell.tsx'

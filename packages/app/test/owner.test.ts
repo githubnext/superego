@@ -7,8 +7,8 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { commandLinePath, installService, pidPath, serviceCommand, servicePath, socketPath } from '@superego/daemon/client'
-import { defineApp } from '@superego/protocol'
+import { commandLinePath, installService, pidPath, serviceCommand, servicePath, socketPath } from '@superegotools/daemon/client'
+import { defineApp } from '@superegotools/protocol'
 import type { OwnerState } from '../src/shared/owner.ts'
 
 vi.mock('electron', () => ({ BrowserWindow: class {}, dialog: {} }))

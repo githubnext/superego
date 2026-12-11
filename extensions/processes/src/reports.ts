@@ -3,7 +3,7 @@
 // the thread is in a run: what goes is decided when that run ends. Not sent when the thread learnt it meanwhile (it
 // waited on the process, or read its logs), nor to an archived thread; to the thread that continues one (a handoff).
 // Best-effort, as thread reports are: what waits is in memory, and `process_wait` is the reliable way to know.
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 
 export type ReportsHost = {
   info(id: string): Promise<ThreadInfo | undefined>

@@ -7,7 +7,7 @@
 // once a save lands. Teardown waits for the last save, and refuses saves after.
 import { readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 import { writeAtomic } from './write-atomic.ts'
 
 /** What `superego.jsonFile` is given: what an empty one holds, how to tell a good one, and where to say what's wrong. */

@@ -1,8 +1,8 @@
 // tasks against a real daemon: the agent's task_start and task_finish, a run's done status from the last outcome, and
 // Settings → Extensions & MCP switching it off.
 import { expect, it } from 'vitest'
-import type { SettingsSnapshot } from '@superego/protocol'
-import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import type { SettingsSnapshot } from '@superegotools/protocol'
+import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import tasks, { lastOutcome } from '../src/daemon.ts'
 
 type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[] }

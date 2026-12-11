@@ -1,8 +1,8 @@
 // A file the editor pane can't show (a video, an archive, any binary file, one too large to read whole): what it is, and,
 // for a thread on this computer, Open (in its own app) and Reveal in Finder (file-manager.tsx).
 import type { ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { Button, FileIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { Button, FileIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useFileManager } from './file-manager.tsx'
 import { headerPath, PaneHeader, PaneNote, usePaneTitle } from './pane-header.tsx'

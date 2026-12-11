@@ -1,7 +1,7 @@
 // Claude Agent's UI half in a window: over the composer, the notice when a thread's folder has Claude Code settings of
 // its own not allowed; what Claude Code waits on, at the end of the transcript and answered from there; a subagent's steps under its Agent call.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import claudeAgent from '../src/ui.tsx'
 import { choicesOf } from '../src/approval.tsx'
 import { about, ALLOW, ANSWER, CHECK, KEPT, LIMIT, SIGNED_OUT, TERMINAL, WAITING, type Approval, type ProjectFacts, type SubagentSteps } from '../src/shared.ts'

@@ -201,100 +201,100 @@ importers:
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
-      '@superego/agent-ui':
+      '@superegotools/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
-      '@superego/antigravity-agent':
+      '@superegotools/antigravity-agent':
         specifier: workspace:*
         version: link:../extensions/antigravity-agent
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../packages/app
-      '@superego/browser':
+      '@superegotools/browser':
         specifier: workspace:*
         version: link:../extensions/browser
-      '@superego/canvas':
+      '@superegotools/canvas':
         specifier: workspace:*
         version: link:../extensions/canvas
-      '@superego/claude-agent':
+      '@superegotools/claude-agent':
         specifier: workspace:*
         version: link:../extensions/claude-agent
-      '@superego/cli':
+      '@superegotools/cli':
         specifier: workspace:*
         version: link:../packages/cli
-      '@superego/client':
+      '@superegotools/client':
         specifier: workspace:*
         version: link:../packages/client
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../packages/daemon
-      '@superego/files':
+      '@superegotools/files':
         specifier: workspace:*
         version: link:../extensions/files
-      '@superego/focus':
+      '@superegotools/focus':
         specifier: workspace:*
         version: link:../extensions/focus
-      '@superego/git':
+      '@superegotools/git':
         specifier: workspace:*
         version: link:../extensions/git
-      '@superego/github':
+      '@superegotools/github':
         specifier: workspace:*
         version: link:../extensions/github
-      '@superego/images':
+      '@superegotools/images':
         specifier: workspace:*
         version: link:../extensions/images
-      '@superego/links':
+      '@superegotools/links':
         specifier: workspace:*
         version: link:../extensions/links
-      '@superego/mcp-servers':
+      '@superegotools/mcp-servers':
         specifier: workspace:*
         version: link:../extensions/mcp-servers
-      '@superego/mentions':
+      '@superegotools/mentions':
         specifier: workspace:*
         version: link:../extensions/mentions
-      '@superego/mermaid':
+      '@superegotools/mermaid':
         specifier: workspace:*
         version: link:../extensions/mermaid
-      '@superego/processes':
+      '@superegotools/processes':
         specifier: workspace:*
         version: link:../extensions/processes
-      '@superego/profiles':
+      '@superegotools/profiles':
         specifier: workspace:*
         version: link:../profiles
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
-      '@superego/schedules':
+      '@superegotools/schedules':
         specifier: workspace:*
         version: link:../extensions/schedules
-      '@superego/skills':
+      '@superegotools/skills':
         specifier: workspace:*
         version: link:../extensions/skills
-      '@superego/suggestions':
+      '@superegotools/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions
-      '@superego/superego-agent':
+      '@superegotools/superego-agent':
         specifier: workspace:*
         version: link:../extensions/superego-agent
-      '@superego/tasks':
+      '@superegotools/tasks':
         specifier: workspace:*
         version: link:../extensions/tasks
-      '@superego/terminal':
+      '@superegotools/terminal':
         specifier: workspace:*
         version: link:../extensions/terminal
-      '@superego/thread-reports':
+      '@superegotools/thread-reports':
         specifier: workspace:*
         version: link:../extensions/thread-reports
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../extensions/thread-tools
-      '@superego/threads':
+      '@superegotools/threads':
         specifier: workspace:*
         version: link:../extensions/threads
-      '@superego/unread':
+      '@superegotools/unread':
         specifier: workspace:*
         version: link:../extensions/unread
-      '@superego/worktrees':
+      '@superegotools/worktrees':
         specifier: workspace:*
         version: link:../extensions/worktrees
     devDependencies:
@@ -310,10 +310,10 @@ importers:
 
   evals:
     dependencies:
-      '@superego/client':
+      '@superegotools/client':
         specifier: workspace:*
         version: link:../packages/client
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
 
@@ -325,17 +325,17 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -356,20 +356,20 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.9.1
         version: 1.9.1(patch_hash=667a1ecfbf832c9c9b3ca4a4a0a876ddfcd4780e42c7a68b81fd970acc095e41)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -387,20 +387,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -418,20 +418,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -467,32 +467,32 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@superego/agent-ui':
+      '@superegotools/agent-ui':
         specifier: workspace:*
         version: link:../agent-ui
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/github':
+      '@superegotools/github':
         specifier: workspace:*
         version: link:../github
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/thread-reports':
+      '@superegotools/thread-reports':
         specifier: workspace:*
         version: link:../thread-reports
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
       '@types/react':
@@ -507,20 +507,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -532,17 +532,17 @@ importers:
 
   extensions/focus:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -557,20 +557,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -588,23 +588,23 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/worktrees':
+      '@superegotools/worktrees':
         specifier: workspace:*
         version: link:../worktrees
       '@types/react':
@@ -625,20 +625,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -656,10 +656,10 @@ importers:
 
   extensions/links:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
     devDependencies:
@@ -681,32 +681,32 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/cli':
+      '@superegotools/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/superego-agent':
+      '@superegotools/superego-agent':
         specifier: workspace:*
         version: link:../superego-agent
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
-      '@superego/worktrees':
+      '@superegotools/worktrees':
         specifier: workspace:*
         version: link:../worktrees
       '@types/react':
@@ -727,26 +727,26 @@ importers:
 
   extensions/mentions:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/files':
+      '@superegotools/files':
         specifier: workspace:*
         version: link:../files
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/threads':
+      '@superegotools/threads':
         specifier: workspace:*
         version: link:../threads
       '@types/react':
@@ -758,20 +758,20 @@ importers:
 
   extensions/mermaid:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       pele:
         specifier: ^1.13.0
         version: 1.13.0
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -795,20 +795,20 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -826,23 +826,23 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/processes':
+      '@superegotools/processes':
         specifier: workspace:*
         version: link:../processes
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -857,20 +857,20 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.9.1
         version: 1.9.1(patch_hash=667a1ecfbf832c9c9b3ca4a4a0a876ddfcd4780e42c7a68b81fd970acc095e41)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -888,23 +888,23 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/skills':
+      '@superegotools/skills':
         specifier: workspace:*
         version: link:../skills
       '@types/react':
@@ -922,26 +922,26 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/thread-reports':
+      '@superegotools/thread-reports':
         specifier: workspace:*
         version: link:../thread-reports
       '@types/react':
@@ -959,17 +959,17 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -990,23 +990,23 @@ importers:
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       ghostty-web:
         specifier: 0.4.0
         version: 0.4.0(patch_hash=d0961e15c326447685a2c4a4111b494bdb1c5b906373484d64ad4c54e4f12574)
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -1024,17 +1024,17 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
 
@@ -1046,30 +1046,30 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   extensions/threads:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -1087,17 +1087,17 @@ importers:
 
   extensions/unread:
     dependencies:
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@types/react':
@@ -1112,23 +1112,23 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.9.1
         version: 1.9.1
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
       '@types/react':
@@ -1179,19 +1179,19 @@ importers:
       '@pierre/diffs':
         specifier: 1.7.1
         version: 1.7.1(@shikijs/themes@4.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@superego/client':
+      '@superegotools/client':
         specifier: workspace:*
         version: link:../client
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@superego/settings':
+      '@superegotools/settings':
         specifier: workspace:*
         version: link:../settings
-      '@superego/ui':
+      '@superegotools/ui':
         specifier: workspace:*
         version: link:../ui
       '@vitejs/plugin-react':
@@ -1252,16 +1252,16 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@superego/client':
+      '@superegotools/client':
         specifier: workspace:*
         version: link:../client
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@superego/sdk':
+      '@superegotools/sdk':
         specifier: workspace:*
         version: link:../sdk
       uqr:
@@ -1270,10 +1270,10 @@ importers:
 
   packages/client:
     dependencies:
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
 
@@ -1288,10 +1288,10 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.9.1
         version: 1.9.1(patch_hash=667a1ecfbf832c9c9b3ca4a4a0a876ddfcd4780e42c7a68b81fd970acc095e41)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@superego/settings':
+      '@superegotools/settings':
         specifier: workspace:*
         version: link:../settings
       sucrase:
@@ -1318,34 +1318,34 @@ importers:
 
   packages/sdk:
     dependencies:
-      '@superego/antigravity-agent':
+      '@superegotools/antigravity-agent':
         specifier: workspace:*
         version: link:../../extensions/antigravity-agent
-      '@superego/app':
+      '@superegotools/app':
         specifier: workspace:*
         version: link:../app
-      '@superego/claude-agent':
+      '@superegotools/claude-agent':
         specifier: workspace:*
         version: link:../../extensions/claude-agent
-      '@superego/client':
+      '@superegotools/client':
         specifier: workspace:*
         version: link:../client
-      '@superego/daemon':
+      '@superegotools/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@superego/mcp-servers':
+      '@superegotools/mcp-servers':
         specifier: workspace:*
         version: link:../../extensions/mcp-servers
-      '@superego/profiles':
+      '@superegotools/profiles':
         specifier: workspace:*
         version: link:../../profiles
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@superego/suggestions':
+      '@superegotools/suggestions':
         specifier: workspace:*
         version: link:../../extensions/suggestions
-      '@superego/worktrees':
+      '@superegotools/worktrees':
         specifier: workspace:*
         version: link:../../extensions/worktrees
       '@typescript/typescript6':
@@ -1385,7 +1385,7 @@ importers:
 
   packages/settings:
     dependencies:
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
 
@@ -1397,7 +1397,7 @@ importers:
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@superego/protocol':
+      '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@tanstack/react-virtual':
@@ -1425,22 +1425,22 @@ importers:
 
   profiles:
     devDependencies:
-      '@superego/agent-ui':
+      '@superegotools/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
-      '@superego/mentions':
+      '@superegotools/mentions':
         specifier: workspace:*
         version: link:../extensions/mentions
-      '@superego/suggestions':
+      '@superegotools/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions
-      '@superego/thread-reports':
+      '@superegotools/thread-reports':
         specifier: workspace:*
         version: link:../extensions/thread-reports
-      '@superego/thread-tools':
+      '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../extensions/thread-tools
-      '@superego/worktrees':
+      '@superegotools/worktrees':
         specifier: workspace:*
         version: link:../extensions/worktrees
       '@types/node':
@@ -1453,7 +1453,7 @@ importers:
         specifier: ^19
         version: 19.3.1
       superego:
-        specifier: workspace:@superego/sdk@*
+        specifier: workspace:@superegotools/sdk@*
         version: link:../packages/sdk
 
   site:

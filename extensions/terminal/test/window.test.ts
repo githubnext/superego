@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // A terminal pane in a window over a real daemon: its header's @ puts it in the composer, as `@terminal:<pane>`.
 import { afterEach, expect, it } from 'vitest'
-import type { Pane } from '@superego/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import type { Pane } from '@superegotools/protocol'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
 import terminal from '../src/ui.tsx'
 

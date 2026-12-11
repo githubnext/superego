@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util'
 import { renderUnicodeCompact } from 'uqr'
 import { devApp } from './dev-app.ts'
 import { authorTypes, newExtension, testExtension } from './extensions.ts'
-import { setUpProfileTypes, type ProfileTypes } from '@superego/client/author-types'
+import { setUpProfileTypes, type ProfileTypes } from '@superegotools/client/author-types'
 import { formatReport } from './inspect.ts'
 import { readThread } from './read.ts'
 import { skill } from './skill.ts'
@@ -23,16 +23,16 @@ import type { CliCommand, CliContext } from './command.ts'
 import {
   checkIdentity, collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, MachineStore, masterAlive, openLocal, openMachine, routeOf, runUpdate, UiAllowStore, updateScript, within,
   type MachineConfig, type Transport,
-} from '@superego/client'
+} from '@superegotools/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import {
   appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, dataDirOwner, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth, socketPath, startDaemon,
   startService, takeOver, TAKE_OVER_WAIT, uninstallService, untilExited, type ForeignPart, type ServiceHealth, type ServiceInstall,
-} from '@superego/daemon/client'
+} from '@superegotools/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
-} from '@superego/protocol'
+} from '@superegotools/protocol'
 
 export type CliOptions = {
   /** The app's directory: where its built Electron app (`out/`) and `package.json` are. */
@@ -51,7 +51,7 @@ export type CliOptions = {
   executable?: string
   /**
    * The AppImage this CLI came in (`executable` is in its mount, gone once this CLI exits): what opens the app and runs
-   * the daemon, each mounting it again for as long as they run (see @superego/daemon's appimage.ts).
+   * the daemon, each mounting it again for as long as they run (see @superegotools/daemon's appimage.ts).
    */
   appImage?: string
   /** The types for profile authors this build carries (a packaged app's out/types); without, built from the checkout. */
@@ -641,7 +641,7 @@ function sayOwnership({ install, foreign, service }: ReturnType<typeof ownership
 async function daemonCommand(sub: string | undefined, now: boolean, replace = false) {
   // The app's own daemon entry (Superego's sets up its bundled extensions); without one, a plain daemon: the core only,
   // as this package knows no app's extensions.
-  if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superego/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
+  if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superegotools/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
   const local: Machine = { id: 'local', label: 'This computer' }
   const running = await isListening(socket)
   if (sub === 'status') {

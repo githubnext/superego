@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
   CONVERSATION_PROFILE_SETTING, normalizeRemote, PROFILE_SETTING_SCHEMA, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo, type ProjectSettingSpec,
-} from '@superego/protocol'
+} from '@superegotools/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'

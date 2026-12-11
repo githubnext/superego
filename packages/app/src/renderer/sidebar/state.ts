@@ -1,7 +1,7 @@
 // The sidebar's own state, the core's: the order of its projects (the ··· menu), the conversation last opened in each
 // project, what's folded and the project this window is focused on, and what went wrong where nothing else can say it. (What the
 // Projects sidebar kept, as an extension, is moved to these keys once: local-state.ts.)
-import { obj, opt, str } from '@superego/protocol'
+import { obj, opt, str } from '@superegotools/protocol'
 import { defineWindowAction } from '../actions.tsx'
 import { createStore, type Store } from '../local-state.ts'
 import type { Picked, Sort } from './model.ts'

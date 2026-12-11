@@ -1,11 +1,11 @@
-// Imported themes as files: <dataDir>/themes/<id>.json, each a theme of ours (@superego/ui/themes), its file's name
+// Imported themes as files: <dataDir>/themes/<id>.json, each a theme of ours (@superegotools/ui/themes), its file's name
 // its id (an `id` in it, if any, must say the same). Read as the window asks for them (the Appearance section's data),
 // so a file written by hand counts too; the folder is watched, and a change tells the windows. A file that doesn't read
 // is noted (`problems`, shown under the pickers, and logged) and left out.
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { checkTheme, type Theme } from '@superego/ui/themes'
+import { checkTheme, type Theme } from '@superegotools/ui/themes'
 import { reservedId, type ImportedThemes, type ThemeProblem, type ThemeStore } from '../shared/themes.ts'
 
 export function themeFiles(dataDir: string, changed: () => void): ThemeStore & { close(): void } {

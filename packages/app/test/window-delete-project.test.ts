@@ -4,7 +4,7 @@
 // and keeps errors visible in the dialog.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES, type Project } from '@superego/protocol'
+import { FEATURES, type Project } from '@superegotools/protocol'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]

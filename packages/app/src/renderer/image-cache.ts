@@ -10,7 +10,7 @@
 // thread's run ends; never on a timer. A changed file is read again and swapped in once it's decoded, so what shows it
 // goes from the old picture to the new one without a gap; the old blob is let go of. A daemon from before `image.read`
 // (no `image-read` feature) is read files whole with `file.read`.
-import type { FileVersion, ImageRef, Result } from '@superego/protocol'
+import type { FileVersion, ImageRef, Result } from '@superegotools/protocol'
 import { imageType } from './markdown-html.ts'
 
 /** How much of an image is read: a thumbnail, as small as a transcript shows it, or the whole of it. */

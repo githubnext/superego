@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import { FileSecretStore, systemKeychain, type Keychain } from '../src/secrets.ts'
 
 const app = defineApp({ name: 'Superego test', id: 'superego-test' })

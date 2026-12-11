@@ -3,8 +3,8 @@
 // (ModelPicker) of the catalog's models, the list's own starred in it. Shown in its new order at once, until what's
 // saved comes back; a save that fails puts it back, and says so.
 import { useEffect, useState, type ReactNode } from 'react'
-import type { ModelCatalog } from '@superego/protocol'
-import { DotsSixVerticalIcon, IconButton, XIcon } from '@superego/ui'
+import type { ModelCatalog } from '@superegotools/protocol'
+import { DotsSixVerticalIcon, IconButton, XIcon } from '@superegotools/ui'
 import { ModelPicker, withFavourites } from '../model-picker.tsx'
 import { keyLabel } from '../keys.ts'
 

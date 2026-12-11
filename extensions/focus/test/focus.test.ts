@@ -1,8 +1,8 @@
 // The focus set: a thread in and out with the threads under it, a new sub-thread joining, archived ones leaving, and
 // what focus mode shows.
 import { expect, it } from 'vitest'
-import type { MachineEntry } from '@superego/app/ui'
-import type { Status, ThreadInfo } from '@superego/protocol'
+import type { MachineEntry } from '@superegotools/app/ui'
+import type { Status, ThreadInfo } from '@superegotools/protocol'
 import { focus, isFocused, joined, needsYou, shows, stillListed, toggle, unfocus } from '../src/focus.ts'
 
 const thread = (id: string, parent?: string, status: Status = { state: 'idle' }): ThreadInfo =>

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import type { ActionLogEntry, ExtensionsReport, SettingsSnapshot } from '@superego/protocol'
+import type { ActionLogEntry, ExtensionsReport, SettingsSnapshot } from '@superegotools/protocol'
 import { defineDaemonExtension, type DaemonApi } from '../src/index.ts'
 import { callTool, say, testDaemon, type TestDaemon, type Turn } from '../src/testing.ts'
 

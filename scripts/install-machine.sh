@@ -246,7 +246,7 @@ ELECTRON_SKIP_BINARY_DOWNLOAD=1 CI=1 pnpm install --frozen-lockfile ${SUPEREGO_R
 rm -rf app/out/main app/out/preload
 
 # A wrapper, not a symlink: ssh runs `superego connect --start` in a non-login shell, where mise hasn't set up PATH.
-# Its first comment names the checkout, and whether it was installed --checkout, for updates (@superego/client's update.ts).
+# Its first comment names the checkout, and whether it was installed --checkout, for updates (@superegotools/client's update.ts).
 mkdir -p "$bin"
 rm -f "$cli"
 cat > "$cli" << EOF

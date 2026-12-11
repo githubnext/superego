@@ -3,8 +3,8 @@
 // the kind that takes it; an empty folder said so, one that can't be read said why; one on this computer opened in its
 // file manager.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import { fileKind } from '@superego/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import { fileKind } from '@superegotools/app/ui'
 import files from '../src/ui.tsx'
 import { ENTRIES, FOLDER, type FolderEntries } from '../src/shared.ts'
 

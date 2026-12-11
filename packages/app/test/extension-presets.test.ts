@@ -1,7 +1,7 @@
 // A machine's extensions as setup and Settings say them: Core, Full, or Custom (the preset and what's changed), the
 // experimental ones in neither, on by their own word and never making it Custom; what each preset turns on, in a line; and the groups.
 import { expect, it } from 'vitest'
-import { extensionSwitch, type SettingsSnapshot } from '@superego/protocol'
+import { extensionSwitch, type SettingsSnapshot } from '@superegotools/protocol'
 import { changes, customLine, extensionsOf, grouped, picked, presetLine, type ExtensionRow, type Extensions } from '../src/renderer/extension-presets.ts'
 
 const ABOUTS = [

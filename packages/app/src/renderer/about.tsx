@@ -2,8 +2,8 @@
 // restart onto an update that's ready; run from a temporary folder (App Translocation), the move to Applications; an
 // AppImage in a folder it can't write to, where to move it.
 import { useState } from 'react'
-import type { SectionInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import type { SectionInfo } from '@superegotools/protocol'
+import { Button } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import type { UpdateState } from '../shared/updates.ts'
 import { useApp, useRegistry } from './registry.tsx'

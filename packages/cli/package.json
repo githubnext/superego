@@ -1,15 +1,15 @@
 {
-  "name": "@superego/cli",
+  "name": "@superegotools/cli",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@superego/client": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/sdk": "workspace:*",
+    "@superegotools/client": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
     "uqr": "0.1.3"
   },
   "exports": {

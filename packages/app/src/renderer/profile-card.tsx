@@ -1,8 +1,8 @@
 // The thread's profile, in the title bar by its title: a badge of its name, and pointed at (or clicked), a card of what it is.
 import { Fragment, useState } from 'react'
-import type { ProfileInfo, ThreadInfo } from '@superego/protocol'
-import { shipsWithApp } from '@superego/protocol'
-import { IdentificationBadgeIcon, Popover } from '@superego/ui'
+import type { ProfileInfo, ThreadInfo } from '@superegotools/protocol'
+import { shipsWithApp } from '@superegotools/protocol'
+import { IdentificationBadgeIcon, Popover } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useApp, useRegistry } from './registry.tsx'
 import { shortPath } from './short-path.ts'

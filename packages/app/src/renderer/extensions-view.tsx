@@ -2,8 +2,8 @@
 // Settings → Extensions & MCP (the section's own component: "Start from" over the switches, each changed one marked), and the
 // switches both share, grouped by what each extension is for.
 import { useState, type ReactNode } from 'react'
-import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@superego/protocol'
-import { Button, CheckIcon, SegmentedControl, Switch } from '@superego/ui'
+import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@superegotools/protocol'
+import { Button, CheckIcon, SegmentedControl, Switch } from '@superegotools/ui'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
 import { useUnloadedUis } from './profile-ui.ts'

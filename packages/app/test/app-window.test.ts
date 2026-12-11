@@ -1,8 +1,8 @@
 // A window's record in the main process: what its page leaves behind as it loads again or the window closes, and how a
 // call on the app's endpoint finds its answer.
 import { describe, expect, it, vi } from 'vitest'
-import { createRouter, defineAction, obj, RpcError, str } from '@superego/protocol'
-import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
+import { createRouter, defineAction, obj, RpcError, str } from '@superegotools/protocol'
+import { MemorySettingsStore, SettingsRegistry } from '@superegotools/settings'
 
 vi.mock('electron', () => ({}))
 const { AppWindow, frameOptions, windowButtons, windowChrome } = await import('../src/main/app-windows.ts')

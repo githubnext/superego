@@ -10,12 +10,12 @@
 import {
   Chip, defineAction, defineUiExtension, factsOf, has, HomeBriefing, mentionRef, useApp, useComposer, useComposerClaim, useDispatch, useMachines,
   useStartThread, type HomeAsk, type SlotProps, type Store, type ViewProps,
-} from '@superego/app/ui'
+} from '@superegotools/app/ui'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { agentName, type ThreadInfo } from '@superego/protocol'
+import { agentName, type ThreadInfo } from '@superegotools/protocol'
 import { useEffect, useMemo, useState } from 'react'
-import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Select, SuperegoMark } from '@superego/ui'
-import { keyLabel, type MachineEntry } from '@superego/app/ui'
+import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Select, SuperegoMark } from '@superegotools/ui'
+import { keyLabel, type MachineEntry } from '@superegotools/app/ui'
 import './styles.css'
 import { about, ASK, CLEAR, OPEN, outsideBlocks } from './shared.ts'
 import { BriefingButton } from './briefing.tsx'

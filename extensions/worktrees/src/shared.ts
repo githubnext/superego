@@ -1,5 +1,5 @@
 // What both halves of worktrees agree on: what it is, and what it keeps with a thread (its fact, `facts.worktrees`).
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * A thread's worktree: where, on which branch, the main checkout it belongs to, and whether archiving removed it. Once

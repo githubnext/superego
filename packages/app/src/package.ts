@@ -31,7 +31,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { AppConfig } from '@superego/protocol'
+import type { AppConfig } from '@superegotools/protocol'
 
 /** How notarytool signs in: a profile it stored in the keychain (`notarytool store-credentials`), or an API key. */
 export type NotaryAuth = { profile: string } | { key: string; keyId: string; issuer: string }
@@ -53,7 +53,7 @@ export type PackageOptions = {
 }
 
 /**
- * Exactly this electron-builder: the Linux package relies on what its AppRun does (appimage.ts in @superego/daemon: the
+ * Exactly this electron-builder: the Linux package relies on what its AppRun does (appimage.ts in @superegotools/daemon: the
  * lists it adds to, the `--no-sandbox` it adds), which a newer release may change. Check those again to move it on.
  */
 const BUILDER = 'electron-builder@26.18.0'

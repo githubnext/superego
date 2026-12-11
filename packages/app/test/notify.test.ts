@@ -1,8 +1,8 @@
 // The desktop's notifications and icon count, decided by the main process alone for every window, with none open too:
 // a thread wanting a look, one notice as a provider rejects a machine's credentials, nothing over a window in front.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ProviderRejection, ThreadInfo } from '@superego/protocol'
-import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
+import type { ProviderRejection, ThreadInfo } from '@superegotools/protocol'
+import { MemorySettingsStore, SettingsRegistry } from '@superegotools/settings'
 import { registerAppSettings } from '../src/shared/app-settings.ts'
 import { BADGE, NOTIFY, type ThreadNotification } from '../src/shared/notifications.ts'
 

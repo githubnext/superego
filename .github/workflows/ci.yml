@@ -33,6 +33,6 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm --filter @superego/site build
+      - run: pnpm --filter @superegotools/site build
         env:
           SITE_BASE: /superego/

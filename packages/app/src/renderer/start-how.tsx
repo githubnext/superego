@@ -5,8 +5,8 @@
 // is the model's. The picks are the caller's to keep. `StartChips`: the three as the composer's quiet controls, under a
 // draft's composer.
 import { useEffect, useRef, useState } from 'react'
-import { nearestThinking, PROJECTS, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo } from '@superego/protocol'
-import { CaretDownIcon, Menu } from '@superego/ui'
+import { nearestThinking, PROJECTS, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo } from '@superegotools/protocol'
+import { CaretDownIcon, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useValue } from './client.ts'
 import { ModelPicker, withFavourites } from './model-picker.tsx'

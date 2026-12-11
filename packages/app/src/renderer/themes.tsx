@@ -2,12 +2,12 @@
 // extensions bring), the one chosen applied to the root as the window's whole look (its own colours, code, diffs, the
 // terminal), and Settings → Appearance's parts: the picker, a sample of both sides, and importing.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { Button, Select } from '@superego/ui'
+import { Button, Select } from '@superegotools/ui'
 import {
   DEFAULT_CONTRAST, DEFAULT_THEME, THEMED_PROPERTIES, THEME_FAMILIES, importTheme, superegoTheme, themeStyle, windowColours, windowProblems,
   type Appearance, type Theme, type WindowOptions,
-} from '@superego/ui/themes'
-import type { Json } from '@superego/protocol'
+} from '@superegotools/ui/themes'
+import type { Json } from '@superegotools/protocol'
 import { APP } from '../shared/app-settings.ts'
 import { MORE_CONTRAST, THEME, type ImportedThemes } from '../shared/themes.ts'
 import { useSettings } from './client.ts'

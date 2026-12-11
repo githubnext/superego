@@ -59,7 +59,7 @@ describe('Superego’s defaults', () => {
   it('are styles.css’s, light and dark, for every terminal token and every generated one', () => {
     const themed = [...GENERATED_TOKENS, ...Object.keys(colourTokens.terminal)]
     expect(Object.keys(DEFAULTS).sort()).toEqual(themed.sort())
-    // Out of step: `pnpm --filter @superego/ui theme:css` writes the generated ones.
+    // Out of step: `pnpm --filter @superegotools/ui theme:css` writes the generated ones.
     for (const token of themed) expect([token, DEFAULTS[token as keyof typeof DEFAULTS]]).toEqual([token, sides(declared.get(token)!)])
   })
 })

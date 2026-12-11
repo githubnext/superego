@@ -8,8 +8,8 @@
 // intent: the pull request's whole diff, grouped by the thread's model and drawn as the setting says (cards, or an
 // outline beside it), once the user says to group it.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superego/app/ui'
-import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superego/app/ui'
+import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
+import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, INTENTS, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 

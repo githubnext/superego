@@ -230,6 +230,6 @@ function withoutSecrets(params: unknown, secret: string[] | undefined): unknown 
 
 const info = ({ run: _run, secretIn: _secretIn, consentIn: _consentIn, ...rest }: ActionDef<any, unknown, any>): ActionInfo => rest
 
-/** Schema builders for action parameters, so extensions need nothing beyond @superego/*. */
+/** Schema builders for action parameters, so extensions need nothing beyond @superegotools/*. */
 export { arr, bool, int, lit, nullable, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 export type { JsonSchema, Static } from '@earendil-works/pi-schema'

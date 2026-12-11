@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ClientInfo } from '@superego/protocol'
+import type { ClientInfo } from '@superegotools/protocol'
 import { CLIENT_SETTLE_MS, ConnectedClientsCard, useSettledClients } from '../src/renderer/connected.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

@@ -2,7 +2,7 @@
 // `localhost:5173`) with its scheme, `http://` for this computer and the local network, as nothing there has a
 // certificate, else `https://`; an HTML file's path, in the working folder; anything else, a search.
 
-import { isLocalHost, localPage } from '@superego/protocol'
+import { isLocalHost, localPage } from '@superegotools/protocol'
 
 export { isLocalHost }
 

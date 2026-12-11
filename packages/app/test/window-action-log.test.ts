@@ -3,7 +3,7 @@
 // params, on a machine from before `secrets` that doesn't say which hold one), and so does setting a secret setting,
 // or one a 0.1.10 machine's Settings shows masked.
 import { afterEach, expect, it } from 'vitest'
-import { FEATURES, type ActionInfo, type SettingInfo, type SettingsSnapshot } from '@superego/protocol'
+import { FEATURES, type ActionInfo, type SettingInfo, type SettingsSnapshot } from '@superegotools/protocol'
 import { fakeMachine, mountUi, type TestMachine, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]

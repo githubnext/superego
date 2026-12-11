@@ -4,9 +4,9 @@
 import { realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { defineDaemonExtension } from '@superego/daemon'
-import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superego/protocol'
-import { callTool, say, testDaemon } from '@superego/sdk/testing'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superegotools/protocol'
+import { callTool, say, testDaemon } from '@superegotools/sdk/testing'
 import browser, { browserExtension } from '../src/daemon.ts'
 import { ANSWER, ASKS, type SiteAsk } from '../src/shared.ts'
 

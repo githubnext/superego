@@ -1,7 +1,7 @@
 // Where views are drawn: the layout resolved for the window or a thread (the views' defaults and the user's layout,
 // narrow on a phone), the views in a place drawn, a view moved in or out of one, and the slots behaviour fills.
 import { createContext, Fragment, useContext, useMemo, type ComponentType, type ReactNode } from 'react'
-import type { Json, ThreadInfo } from '@superego/protocol'
+import type { Json, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAllThreads, useMachines, useSelection } from './state.tsx'
 import { useSettings } from './client.ts'

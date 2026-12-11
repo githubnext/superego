@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import files from '../src/daemon.ts'
 import { ENTRIES, type FolderEntries } from '../src/shared.ts'
 

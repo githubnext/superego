@@ -2,7 +2,7 @@
 // (`Project.conversations`, by machine daemon id), which its row opens, titled with the project's name (the title bar
 // too); and the profile an empty one starts on (`Project.conversationProfile`, as the machine works it out). What waits
 // on the user there besides its status is its `facts.waiting` (protocol's `waitingIn`).
-import type { Project } from '@superego/protocol'
+import type { Project } from '@superegotools/protocol'
 
 /** The project's conversation on the machine whose daemon is `daemon`, by its thread's id; none yet. */
 export const conversationOn = (project: Pick<Project, 'conversations'>, daemon: string): string | undefined =>

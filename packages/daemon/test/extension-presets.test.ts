@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, inPreset, onByDefault, PROTOCOL_VERSION, type Hello, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
+import { defineApp, inPreset, onByDefault, PROTOCOL_VERSION, type Hello, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 

@@ -11,7 +11,7 @@
 // so an unanswered one is no. That's a dead end for a page that checks before it asks, as Okta FastPass does for its
 // loopback port: a check for the local network asks too, and the page is loaded again once allowed, to see it.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { grantableSite } from '@superego/protocol'
+import { grantableSite } from '@superegotools/protocol'
 import type { AgentSites, PermissionAsk, SiteAnswer, SitePermission, SitePermissions } from '../shared/bridge.ts'
 
 /** Chromium's local network permissions: the older one for both, and the two it was split into. */

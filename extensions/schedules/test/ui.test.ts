@@ -2,7 +2,7 @@
 // schedules, UI half: what a thread's schedules look like in details (⌘I) and the sidebar's mark, what the chip says,
 // and a firing's context read back out of its message.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import schedules, { commandResult, describe, metaWords, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
 import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'

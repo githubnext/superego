@@ -1,7 +1,7 @@
 // A machine's servers, kept in `<dataDir>/mcp-servers.json` (no secrets: those are in the store), and what can be said
 // of a config without running it: whether it'll do, what it runs in a line, and the secrets it needs.
 import { readFile, rename, writeFile } from 'node:fs/promises'
-import { RpcError, type Json } from '@superego/protocol'
+import { RpcError, type Json } from '@superegotools/protocol'
 import { CLIENT_SECRET, SERVER_NAME, type ProfileServers, type ServerConfig, type ServersFile } from './shared.ts'
 
 /** The file, read whole and written whole (atomically), one change at a time. */

@@ -2,7 +2,7 @@
 // (said on hover) and listed after the rest, folded until asked for.
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import git from '../src/ui.tsx'
 import { CHANGES, DIFF, PATCHES, type ChangedFile, type Changes } from '../src/shared.ts'
 

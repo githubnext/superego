@@ -1,9 +1,9 @@
 // Picking a profile: for a new thread (NewThread.tsx's select, a draft's menu under its composer), or for a thread whose
 // own is gone from under it (ProfileSwitch, in the composer's error).
 import { useEffect, useState } from 'react'
-import type { ProfileDefault, ProfileInfo, ThreadInfo } from '@superego/protocol'
-import { shipsWithApp } from '@superego/protocol'
-import { Button, CaretDownIcon, IdentificationBadgeIcon, Menu, Select } from '@superego/ui'
+import type { ProfileDefault, ProfileInfo, ThreadInfo } from '@superegotools/protocol'
+import { shipsWithApp } from '@superegotools/protocol'
+import { Button, CaretDownIcon, IdentificationBadgeIcon, Menu, Select } from '@superegotools/ui'
 import { useApp, useRegistry } from './registry.tsx'
 import { has } from './client.ts'
 import { useMachines } from './state.tsx'

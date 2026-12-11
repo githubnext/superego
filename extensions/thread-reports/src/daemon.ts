@@ -36,8 +36,8 @@
 // ordinary thread here, unread once it finishes, until its parent claims it again.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { arr, obj, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, describeReport, type ReportHow } from '@superego/daemon'
-import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
+import { defineDaemonExtension, describeReport, type ReportHow } from '@superegotools/daemon'
+import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superegotools/protocol'
 import { about as reportsAbout } from './shared.ts'
 
 /** How a report came (`ReportHow`): it replied to the parent, or was stopped. */

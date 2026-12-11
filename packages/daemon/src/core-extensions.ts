@@ -2,7 +2,7 @@
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
 import { defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
 import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
-import { obj, opt, str, type Json, type Pane } from '@superego/protocol'
+import { obj, opt, str, type Json, type Pane } from '@superegotools/protocol'
 import { agentsInstructions } from './agents-md.ts'
 import { agentBashTool } from './agent-shell.ts'
 import type { DaemonExtension } from './extension.ts'

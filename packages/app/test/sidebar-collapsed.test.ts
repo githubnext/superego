@@ -5,7 +5,7 @@
 // no project row lit. Next and previous project going down the sidebar's rows, each at its conversation.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
+import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { defineAction, defineUiExtension } from '../src/renderer/sdk-ui.ts'
 import { shownThreads } from '../src/renderer/sidebar/collapsed.tsx'
 import type { At } from '../src/renderer/sidebar/model.ts'

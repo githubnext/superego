@@ -3,8 +3,8 @@
 // still has its projects (`useAllProjects({ offline })`), the threads they name as its own (its leads, in
 // `useAllThreads`) and who it is (`useMachines()`' `machine`), though it never said hello this time.
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineUiExtension, h, useAllProjects, useAllThreads, useMachines } from '@superego/app/ui'
-import { FEATURES, type Project } from '@superego/protocol'
+import { defineUiExtension, h, useAllProjects, useAllThreads, useMachines } from '@superegotools/app/ui'
+import { FEATURES, type Project } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { heardNow, namedThreads } from '../src/renderer/heard.ts'
 

@@ -1,10 +1,10 @@
-// The one mark and word for a thread's status (@superego/ui's StatusGlyph, StatusWord), as every place draws it: a
+// The one mark and word for a thread's status (@superegotools/ui's StatusGlyph, StatusWord), as every place draws it: a
 // shape for each state, so none is told apart by colour alone, and a quiet thread's finished run not shown as unread.
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import type { Status } from '@superego/protocol'
-import { Glyph, StatusGlyph, StatusWord } from '@superego/ui'
+import type { Status } from '@superegotools/protocol'
+import { Glyph, StatusGlyph, StatusWord } from '@superegotools/ui'
 
 const glyph = (status: Status, quiet = false) => renderToStaticMarkup(h(StatusGlyph, { status, quiet }))
 const word = (status: Status, quiet = false) => renderToStaticMarkup(h(StatusWord, { status, quiet }))

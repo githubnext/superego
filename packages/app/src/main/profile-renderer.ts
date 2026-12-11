@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, contentTracing, webContents, type WebContents } from 'electron'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import type { AppWindow } from './app-windows.ts'
 import { summarizeProfile, type CpuProfile, type ProfileSummary } from './profile-summary.ts'
 

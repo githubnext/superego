@@ -4,7 +4,7 @@
 // ChatGPT plan through the Codex sign-in. Google's: the Gemini API's Nano Banana models (`generateContent`, an image a
 // call) with a Gemini API key. OpenRouter's: its Images API (`/api/v1/images`), its models listed with what each takes
 // (`/api/v1/images/models`). All retry 429s.
-import type { DaemonApi, ProviderSignIn } from '@superego/daemon'
+import type { DaemonApi, ProviderSignIn } from '@superegotools/daemon'
 import { ADDED_TYPES, nearestRatio, type AddedType, type ImageCaps, type ImageProviderId, type Quality } from './shared.ts'
 import { fetchWith429Retry, type RetryOptions } from './variants.ts'
 

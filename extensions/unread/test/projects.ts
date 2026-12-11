@@ -1,7 +1,7 @@
 // The window's projects (`useProjects().projects`, a window action's `c.projects`) as the tests give them: each
 // machine's threads by folder, in the order given (the window's own order, newest first, is its business).
-import type { MachineEntry, Project } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
+import type { MachineEntry, Project } from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
 
 export function projectsOf(machines: readonly MachineEntry[], threads: Record<string, readonly ThreadInfo[]>): Project[] {
   const projects = new Map<string, Project>()

@@ -1,5 +1,5 @@
 // How the sidebar says when a thread was last active, without React.
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 
 /** How long ago, briefly: now, 5m, 2h, then the weekday, then the date. */
 export function ago(at: number, now = Date.now()): string {

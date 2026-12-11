@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { envName, type AppConfig } from '@superego/protocol'
+import { envName, type AppConfig } from '@superegotools/protocol'
 
 /** The app's environment variables: `env(app)('HOME')` reads `SUPEREGO_HOME` for Superego. */
 export const appEnv = (app: AppConfig) => (key: string): string | undefined => process.env[envName(app, key)] || undefined

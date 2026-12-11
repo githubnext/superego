@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process'
 import { defineTool } from '@earendil-works/pi-durable'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
-import { num, obj, opt, str } from '@superego/protocol'
+import { num, obj, opt, str } from '@superegotools/protocol'
 
 /** How long a command given no timeout runs before it's stopped, in seconds. */
 const DEFAULT_TIMEOUT = 15 * 60

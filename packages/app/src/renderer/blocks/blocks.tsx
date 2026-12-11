@@ -1,4 +1,4 @@
-// Blocks (`@superego/protocol`'s blocks.ts) drawn with the window's own components and theme, for whoever drew them:
+// Blocks (`@superegotools/protocol`'s blocks.ts) drawn with the window's own components and theme, for whoever drew them:
 // an agent (agent-ui), whose presses answer it or message its thread, or an extension's data view, whose buttons run
 // its own actions. `<Blocks>` checks them as they land, keeps the inputs' values (across new blocks too, by id), and
 // hands what the user does to its host; given an `answer`, it shows that, locked. An html block is a page of its own
@@ -8,10 +8,10 @@ import {
   blockErrors, colorIsFree, DRAWN_WIDTH, drawnWidth, fillPreview, HEX, initialValues, inputsOf, keptValues, lengthOf, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
   previewTemplate, sameValue, showHtmlValue, showValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
   type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type InputBlock, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
-} from '@superego/protocol'
+} from '@superegotools/protocol'
 import {
   ArrowCounterClockwiseIcon, ArrowRightIcon, BaseUI, Button, CheckIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
-} from '@superego/ui'
+} from '@superegotools/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { useImageSource, WebImage } from '../images.tsx'
 import { Markdown } from '../Markdown.tsx'

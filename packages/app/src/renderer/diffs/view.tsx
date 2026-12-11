@@ -4,10 +4,10 @@
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
-import { Menu } from '@superego/ui'
+import { Menu } from '@superegotools/ui'
 import { PaneMessage } from '../panes.tsx'
 import { PaneItem } from '../pane-header.tsx'
-import type { DiffFile } from '@superego/protocol'
+import type { DiffFile } from '@superegotools/protocol'
 import { coreFirst, DiffFiles, foldedApart, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
 /**
@@ -81,7 +81,7 @@ export function DiffWrapToggle({ onError }: { onError(message: string | undefine
 }
 
 // A diff's files as both halves read them (the daemon groups their hunks by intent): the protocol's.
-export { parseDiff, type DiffFile } from '@superego/protocol'
+export { parseDiff, type DiffFile } from '@superegotools/protocol'
 
 let diffs = 0
 

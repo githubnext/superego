@@ -6,8 +6,8 @@
 // a page of another site can't be reached into: the button, dimmed, says so in its tooltip.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Window as PageWindow } from 'happy-dom'
-import { MESSAGE_ENTRY } from '@superego/protocol'
-import { mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { MESSAGE_ENTRY } from '@superegotools/protocol'
+import { mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'
 import { ELEMENT_TYPE } from '../src/element.ts'

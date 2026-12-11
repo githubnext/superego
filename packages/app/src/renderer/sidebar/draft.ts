@@ -2,7 +2,7 @@
 // the project's folder there, on the conversation's profile, named after the project; its screen headed with the
 // project's name (the window adds "on <machine>" where that isn't this computer), with a line naming the project's
 // conversations on other machines. Pure (tests in test/sidebar-draft.test.ts).
-import type { Project, ThreadInfo } from '@superego/protocol'
+import type { Project, ThreadInfo } from '@superegotools/protocol'
 import { conversationOn } from './conversation.ts'
 
 /** A machine as the window has it: its id, label and its daemon (`machine`: its id, as projects name machines, and hostname). */

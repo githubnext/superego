@@ -1,8 +1,8 @@
 // What the agent waits on: its questions (ask_user) and forms (ask_ui), oldest first, as the thread's asks
 // (`superego.asks`): the window draws each in full at the end of the transcript, where the agent asked, and above the
 // composer a line about the one it answers. Answered, each stays there as its call's row (transcript.tsx).
-import { Blocks, useDispatch, useValue, type AnsweredFrom, type Ask, type MachineEntry } from '@superego/app/ui'
-import type { Reply, ThreadInfo } from '@superego/protocol'
+import { Blocks, useDispatch, useValue, type AnsweredFrom, type Ask, type MachineEntry } from '@superegotools/app/ui'
+import type { Reply, ThreadInfo } from '@superegotools/protocol'
 import { answerOf, partsOf } from './question.ts'
 import { about, ANSWER, ASK_USER, WAITING, type Waiting as Entry } from './shared.ts'
 

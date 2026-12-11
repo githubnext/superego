@@ -12,7 +12,7 @@
 // The app holds the rules (which sites, frames and all; no secret fields, no clipboard; the user's take-over); this
 // holds what the agent can be told. What the page says reaches the agent marked as the page's (UNTRUSTED), not the
 // user's.
-import { attributesOf, PAGE_EVENTS, RpcError, secretField, siteOf, type Json, type PageBlocked, type PageDialogInfo, type PageFrame } from '@superego/protocol'
+import { attributesOf, PAGE_EVENTS, RpcError, secretField, siteOf, type Json, type PageBlocked, type PageDialogInfo, type PageFrame } from '@superegotools/protocol'
 import { diffLines, FIELDS, nodeOf, refOf, refsOf, renderTree, SNAPSHOT_CAP, treeOf, countOf, type AXNode, type FrameRead, type FrameTree, type Line } from './snapshot.ts'
 import { keyPress } from './keys.ts'
 import { OVERLAY_SCRIPT, overlayCall } from './overlay.ts'

@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest'
 import type { ThreadInfo } from 'superego'
 import { callTool, say } from 'superego/testing'
-import mentions from '@superego/mentions/daemon'
+import mentions from '@superegotools/mentions/daemon'
 import { BOARD, LANES, PANE, type Board } from '../shared.ts'
 import { leadTest } from './harness.ts'
 

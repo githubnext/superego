@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { WorkBlock } from '@superego/app/ui'
+import type { WorkBlock } from '@superegotools/app/ui'
 import { divide } from '../src/divide.ts'
 
 const call = (id: string, name: string, args: Record<string, unknown> = {}): WorkBlock => ({ type: 'toolCall', id, name, arguments: args })

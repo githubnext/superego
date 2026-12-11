@@ -3,8 +3,8 @@
 // a look, or a provider rejects a machine's credentials (shared/notifications.ts's rule), unless a window is in front.
 // The count leaves out the thread shown in the window with the focus (each window says what it shows: `app.shown`).
 import { app, Notification } from 'electron'
-import { unreadThreads, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
-import type { SettingsRegistry } from '@superego/settings'
+import { unreadThreads, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import type { SettingsRegistry } from '@superegotools/settings'
 import type { ThreadRef } from '../shared/bridge.ts'
 import { BADGE, createNotices, desktopNotification, NOTIFY, type ThreadNotification } from '../shared/notifications.ts'
 import type { Machines } from './machines.ts'

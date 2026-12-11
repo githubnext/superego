@@ -2,7 +2,7 @@
 // Linux, Windows): their symbols in the bar's colours, and the app menu, which has no menu bar there, behind a button
 // at the bar's start, where macOS has its traffic lights.
 import { useEffect, type MouseEvent } from 'react'
-import { Button, DotsThreeIcon, IconButton, ListIcon } from '@superego/ui'
+import { Button, DotsThreeIcon, IconButton, ListIcon } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import { watchTheme } from './appearance.ts'
 

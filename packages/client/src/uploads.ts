@@ -1,7 +1,7 @@
 // Attachments sent ahead as uploads, each on its own channel, so a large file can't hold up the calls behind it. A
 // client keeps passing inline base64 (`data`); before the call goes out, larger files go up and the call names them by
 // upload. Needs the daemon's `uploads` feature. No Node imports: a browser's WebSocket client can use it too.
-import { attachmentsIn, CHUNK, Channels, fromBase64, withAttachments, type Attachment, type AttachmentRef, type RpcPeer } from '@superego/protocol'
+import { attachmentsIn, CHUNK, Channels, fromBase64, withAttachments, type Attachment, type AttachmentRef, type RpcPeer } from '@superegotools/protocol'
 
 const large = (attachment: AttachmentRef): attachment is Attachment => 'data' in attachment && attachment.data.length > CHUNK
 

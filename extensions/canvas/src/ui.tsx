@@ -5,9 +5,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import {
   call, copyText, defineUiExtension, has, Markdown, Menu, ModelPicker, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
-} from '@superego/app/ui'
-import type { ModelCatalog } from '@superego/protocol'
-import { ShapesIcon, Switch } from '@superego/ui'
+} from '@superegotools/app/ui'
+import type { ModelCatalog } from '@superegotools/protocol'
+import { ShapesIcon, Switch } from '@superegotools/ui'
 import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'

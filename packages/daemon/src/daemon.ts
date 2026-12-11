@@ -1,5 +1,5 @@
 // The Superego daemon: one per user per machine. It owns a pi-durable Harness on SQLite, the thread catalog, and every
-// live subscription. Clients (the Electron app, the CLI, a remote app over ssh) speak the protocol in @superego/protocol.
+// live subscription. Clients (the Electron app, the CLI, a remote app over ssh) speak the protocol in @superegotools/protocol.
 //
 // openDaemon puts it together from its parts, each a module of its own sharing one `Host` (host.ts): the extension host
 // (extension-host.ts), the profile host (profile-host.ts), the threads (threads.ts), the core's actions (actions.ts),
@@ -11,9 +11,9 @@ import { join, resolve as resolvePath } from 'node:path'
 import { createRegistry, Harness, type Storage } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
-import { AUTH_REJECTED, Lifetime, MACHINE_PROJECTS_DIR, ONBOARDED, createRouter, threadEnv, type AppConfig, type Json, type MachineInfo, type RpcPeer } from '@superego/protocol'
-import { SettingsRegistry, type SettingsStore } from '@superego/settings'
-import { FileSettingsStore } from '@superego/settings/file'
+import { AUTH_REJECTED, Lifetime, MACHINE_PROJECTS_DIR, ONBOARDED, createRouter, threadEnv, type AppConfig, type Json, type MachineInfo, type RpcPeer } from '@superegotools/protocol'
+import { SettingsRegistry, type SettingsStore } from '@superegotools/settings'
+import { FileSettingsStore } from '@superegotools/settings/file'
 import { moveRenamed } from './renamed.ts'
 import { quietSsh } from './agent-shell.ts'
 import { registerCoreActions } from './actions.ts'
@@ -103,7 +103,7 @@ export type DaemonOptions = {
   mentionLimit?: number
   /**
    * The other machines this daemon reaches (see relay.ts), given its own identity so it never links to itself. The host
-   * builds it from @superego/client (the app's daemon: `machineHub`); without it, this daemon reaches only itself.
+   * builds it from @superegotools/client (the app's daemon: `machineHub`); without it, this daemon reaches only itself.
    */
   reach?: (self: MachineInfo) => MachineReach
   /**

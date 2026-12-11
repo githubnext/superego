@@ -8,7 +8,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import nodeModule from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { transform } from 'sucrase'
-import { packagesOf } from '@superego/daemon/module-graph'
+import { packagesOf } from '@superegotools/daemon/module-graph'
 
 type Namespace = Record<string, unknown>
 /** Each module an author imports by name, loaded when a file imports it (`ready`): most take far longer than the tests. */

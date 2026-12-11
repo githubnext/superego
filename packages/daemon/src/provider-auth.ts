@@ -2,7 +2,7 @@
 // to call it, and which providers are rejected and which threads wait on them (`Rejections`). Kept in the data dir, so
 // a restart neither forgets them nor starts asking a provider that will only say no again.
 import { readFileSync } from 'node:fs'
-import type { ProviderRejection } from '@superego/protocol'
+import type { ProviderRejection } from '@superegotools/protocol'
 import { writeQueue } from './write-atomic.ts'
 
 /** What a turn refused without asking the provider says: it reads as an auth failure like the one that started it. */

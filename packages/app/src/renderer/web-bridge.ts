@@ -2,9 +2,9 @@
 // page (its Web access setting), instead of Electron's preload. That daemon is "local", and every machine it reaches is
 // here too: calls for them go through it (`relay.call`) and their news comes back from it (`relay.event`). What the
 // desktop keeps in its main process (the app's own settings) is kept in this browser.
-import { Channels, PROTOCOL_VERSION, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superego/protocol'
-import type { SettingsStore } from '@superego/settings'
-import { carriesFiles, uploadAttachments } from '@superego/client/uploads'
+import { Channels, PROTOCOL_VERSION, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superegotools/protocol'
+import type { SettingsStore } from '@superegotools/settings'
+import { carriesFiles, uploadAttachments } from '@superegotools/client/uploads'
 import type { BridgeChannel, MachineEntry, SuperegoBridge, SuperegoEvent } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { storedThemes } from '../shared/themes.ts'
@@ -197,7 +197,7 @@ export function webBridge(): SuperegoBridge {
     },
   } })
 
-  /** A call on the daemon, its larger attachments sent ahead as uploads (see @superego/client's uploads.ts). */
+  /** A call on the daemon, its larger attachments sent ahead as uploads (see @superegotools/client's uploads.ts). */
   const send = async (method: string, params: unknown) => {
     await starting
     const to = peer ?? await ready

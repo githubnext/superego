@@ -2,8 +2,8 @@
 // transcript's end then, waiting.tsx), then the question with the answer it got, or the form locked on it. show_ui: its
 // blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
 // again.
-import { Blocks, Markdown, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
+import { Blocks, Markdown, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superegotools/app/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
 import { about, KIND, UPDATE, WAITING, type AskDetails, type From, type QuestionDetails, type Spec, type Waiting } from './shared.ts'

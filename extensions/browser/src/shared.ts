@@ -1,7 +1,7 @@
 // What browser is: its one kind of pane, and the tools that let the agent use a pane's page (its daemon half,
 // daemon.ts). The pane is the window's (ui.tsx); the agent's use of its page goes through the app that shows it
 // (`superego.pages`). An HTML file's page is served by the core (the app's artifact origin, or Web access's /artifact/).
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * A web page, given `{ url }` (a dev server on the thread's machine, forwarded to the window when it's elsewhere; any

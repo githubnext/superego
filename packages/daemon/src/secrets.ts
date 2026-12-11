@@ -19,8 +19,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AppConfig } from '@superego/protocol'
-import type { SecretStore } from '@superego/settings'
+import type { AppConfig } from '@superegotools/protocol'
+import type { SecretStore } from '@superegotools/settings'
 import { writeAtomic, writeOnce } from './write-atomic.ts'
 
 /** The files in the data folder that hold secrets, or what unlocks them: never for an agent to read. */

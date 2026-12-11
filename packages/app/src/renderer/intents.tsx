@@ -12,8 +12,8 @@
 // quiet line saying so, or why it failed.
 
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { hunksOf, OTHER_CHANGES, parseDiff, type DiffHunk, type Intent, type IntentsAnswer } from '@superego/protocol'
-import { Button, type SegmentedOption } from '@superego/ui'
+import { hunksOf, OTHER_CHANGES, parseDiff, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
+import { Button, type SegmentedOption } from '@superegotools/ui'
 import type { MachineId } from '../shared/bridge.ts'
 import { useAppSetting, useMethod } from './client.ts'
 import { DiffStat } from './diff.tsx'

@@ -5,7 +5,7 @@
 // and the list's scrolling keep the rest: a row takes the touch only once it's gone a few points sideways, more than
 // down (`touch-action: pan-y` leaves the vertical to the page, `data-base-ui-swipe-ignore` the horizontal to the row).
 import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
-import { useMedia } from '@superego/ui'
+import { useMedia } from '@superegotools/ui'
 import './swipe.css'
 
 export type SwipeAction = {
@@ -222,5 +222,5 @@ function swallowClick(within?: Element | null) {
 }
 
 const COARSE = '(pointer: coarse)'
-/** Whether the device's main pointer is a finger (@superego/ui's touch.ts): swipes are for one. */
+/** Whether the device's main pointer is a finger (@superegotools/ui's touch.ts): swipes are for one. */
 export const useCoarse = () => useMedia(COARSE)

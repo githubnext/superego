@@ -1,7 +1,7 @@
 // Whether a machine runs this computer's Superego: said quietly, as a dot with a tooltip, where the machine is shown
 // (its row in Settings → Manage machines…, its projects in the sidebar). Also how its Update goes.
-import { describeDrift, drifted } from '@superego/protocol'
-import { Tooltip } from '@superego/ui'
+import { describeDrift, drifted } from '@superegotools/protocol'
+import { Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useApp } from './registry.tsx'
 

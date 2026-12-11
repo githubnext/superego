@@ -7,7 +7,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { defineApp, PROTOCOL_VERSION, type Hello } from '@superego/protocol'
+import { defineApp, PROTOCOL_VERSION, type Hello } from '@superegotools/protocol'
 import { claimDataDir, dataDirOwner } from '../src/claim.ts'
 import { socketPath } from '../src/paths.ts'
 import { connectSocket, isListening } from '../src/server.ts'

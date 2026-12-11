@@ -3,7 +3,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { defineDaemonExtension } from '../src/index.ts'
 import { say, testDaemon, type TestDaemon } from '../src/testing.ts'
-import type { ExtensionsReport } from '@superego/protocol'
+import type { ExtensionsReport } from '@superegotools/protocol'
 
 let daemon: TestDaemon | undefined
 afterEach(async () => { await daemon?.close(); daemon = undefined })

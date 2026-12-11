@@ -1,5 +1,5 @@
 // What both halves agree on: what it is, the tool's name, its layouts, and what a call keeps of each image it showed.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = { name: 'images', version: '1.0.0', api: '^5', title: 'Images', group: 'thread', core: true, description: 'Show images and screenshots in the thread.' } satisfies ExtensionAbout
 

@@ -1,8 +1,8 @@
 // Settings' controls: one setting's row, drawn by its type, and the controls only Settings uses (a stepped slider, a
 // colour field, the layout's buttons).
 import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import type { Json, SettingInfo, SettingOption } from '@superego/protocol'
-import { Button, FontPicker, Select, Slider, Switch, TextField } from '@superego/ui'
+import type { Json, SettingInfo, SettingOption } from '@superegotools/protocol'
+import { Button, FontPicker, Select, Slider, Switch, TextField } from '@superegotools/ui'
 import { fonts } from '../fonts.ts'
 import { Keymap } from '../Keymap.tsx'
 import { useRegistry } from '../registry.tsx'

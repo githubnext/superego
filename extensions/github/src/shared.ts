@@ -1,7 +1,7 @@
 // What both halves of github agree on: what it is, how a pull request is named (its key, from its URL), what a thread
 // keeps of its pull requests (state) and shows (facts), what the pane reads, and the words and marks a pull request's
 // state is said with, in the window and to the agent alike.
-import { mentionRef, type ExtensionAbout, type ThreadInfo } from '@superego/protocol'
+import { mentionRef, type ExtensionAbout, type ThreadInfo } from '@superegotools/protocol'
 
 /** The kind of pane that shows one pull request: `{ url }`. */
 export const PANE = 'pull-request'

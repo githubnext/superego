@@ -5,9 +5,9 @@
 // "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
 // whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego row's.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superego/app/ui'
-import { unread, waitingIn, type ThreadInfo } from '@superego/protocol'
-import { HandIcon, StatusGlyph, StatusWord } from '@superego/ui'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superegotools/app/ui'
+import { unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
+import { HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, unreadList, type Unread } from './unread.ts'
 import './styles.css'

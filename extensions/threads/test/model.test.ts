@@ -1,6 +1,6 @@
 // The model in the title bar: its provider's mark, and its card.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import threads, { modelCard } from '../src/ui.tsx'
 
 let ui: TestWindow

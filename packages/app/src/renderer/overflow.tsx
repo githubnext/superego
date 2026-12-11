@@ -18,7 +18,7 @@
 // the ···: choosing its row clicks it there, so its menu or popover opens from the ···. While the ··· is open, its rows
 // follow what's gone as it changes (a control coming on, what an item says), drawn or not by its own component.
 import { createContext, Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { DotsThreeIcon, IconButton, Menu } from '@superego/ui'
+import { DotsThreeIcon, IconButton, Menu } from '@superegotools/ui'
 
 /** How much of the title's width the title bar keeps for it before the title truncates (all of it, when shorter). */
 export const TITLE_KEPT = 320

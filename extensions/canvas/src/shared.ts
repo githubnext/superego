@@ -1,6 +1,6 @@
 // What Canvas is, for both halves (spread into each), the canvas's shape, and the words the agent reads: the text of a
 // send and its payload are made here, so the dialog's preview and the message sent are the same.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** A thread's canvas, kept with the thread (`superego.state`) and published as a live value scoped by its id. */
 export const CANVAS = 'canvas.board'

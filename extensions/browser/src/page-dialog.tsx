@@ -4,8 +4,8 @@
 // answers it too (browser_dialog), and it goes. Over the page it's something of the window's: the page shows as a still
 // beneath it (`data-superego-overlay`), and waits, as the page's script does.
 import { useEffect, useRef, useState } from 'react'
-import type { PageDialog, PageDialogAnswer } from '@superego/app/ui'
-import { Button } from '@superego/ui'
+import type { PageDialog, PageDialogAnswer } from '@superegotools/app/ui'
+import { Button } from '@superegotools/ui'
 
 /** Who asks, as the sheet says it: the site's host, or the page's own address for one without (a file of the thread's). */
 const asker = (origin: string) => URL.parse(origin)?.host || origin

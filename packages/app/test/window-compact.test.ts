@@ -3,7 +3,7 @@
 // summarized (a "Compacted conversation" row), what follows the command saying what to keep; refused, and said so,
 // while there's nothing old enough to compact. And both commands in ⌘K, under This thread.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

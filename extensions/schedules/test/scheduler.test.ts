@@ -1,7 +1,7 @@
 // The scheduler on its own, on a clock the test turns: what fires when, what waits for a busy thread, catching up after
 // sleep, archived threads, the guards.
 import { beforeEach, expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superegotools/protocol'
 import { scheduler, type CommandOutcome, type SchedulerHost } from '../src/scheduler.ts'
 import type { Schedule } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'

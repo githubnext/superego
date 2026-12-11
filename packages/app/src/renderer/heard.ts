@@ -4,7 +4,7 @@
 // `machineSettings[<its daemon's id>]` value), not its
 // whole list. A machine offline since before the window loaded still shows what it had then (`useMachines`' `machine`,
 // `useAllProjects({ offline })`, `useAllThreads`), greyed by whoever lists it.
-import type { Project, ThreadInfo } from '@superego/protocol'
+import type { Project, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { readLocalState, setLocalState } from './local-state.ts'
 

@@ -1,4 +1,4 @@
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 
 /** Superego itself: the core with every bundled extension. */
 export default defineApp({

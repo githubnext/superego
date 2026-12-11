@@ -1,7 +1,7 @@
 // What a task is, and what acceptance checks share.
 import { readdirSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ProfileInfo } from '@superego/protocol'
+import type { ProfileInfo } from '@superegotools/protocol'
 import type { Install } from '../lib/install.ts'
 import { sleep, type World } from '../lib/env.ts'
 import { entriesOf, metricsOf, type Thread } from '../lib/transcript.ts'

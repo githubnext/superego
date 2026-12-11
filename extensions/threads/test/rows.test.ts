@@ -1,8 +1,8 @@
 // The UI half's thread tool rows and `thread:` links, in a window: what a run of them says, how each row reads, and
 // where a thread link is claimed and what following one does.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ToolRowCall } from '@superego/app/ui'
-import { mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import type { ToolRowCall } from '@superegotools/app/ui'
+import { mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import threads from '../src/ui.tsx'
 import { linkedThread } from '../src/rows.tsx'
 

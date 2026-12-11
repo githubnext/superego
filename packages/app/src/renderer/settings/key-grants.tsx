@@ -3,7 +3,7 @@
 // provider's row in Settings → Models & Providers (the extensions that read its key). A bundled one reads without asking: said,
 // with nothing to press.
 import { useState } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import { useRegistry } from '../registry.tsx'
 
 /** One extension and one provider's key: `granted` the user's say (unset, not asked yet), `always` a bundled one's. */

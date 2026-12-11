@@ -3,7 +3,7 @@
 // section's data), what a thread says of its servers (`thread.facts['mcp-servers']`), and the actions
 // with their params. See docs/mcp.md.
 import { arr, bool, lit, map, num, obj, oneOf, opt, str, union, type Static } from '@earendil-works/pi-schema'
-import type { ExtensionAbout, Json } from '@superego/protocol'
+import type { ExtensionAbout, Json } from '@superegotools/protocol'
 
 /** The machine's servers, in the data folder. */
 export const CONFIG_FILE = 'mcp-servers.json'

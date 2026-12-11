@@ -1,7 +1,7 @@
 // A child's report as its parent reads it: the words Thread reports sends when a child finishes, fails or asks
 // something, and what a lead reading its lanes on another machine sends itself (API ^5.66: 'superego'
 // exports `describeReport` and `reportExcerpt`). One wording, wherever the report comes from.
-import { linkTo, type ThreadInfo } from '@superego/protocol'
+import { linkTo, type ThreadInfo } from '@superegotools/protocol'
 
 const LINES = 6
 const CHARS = 600

@@ -1,5 +1,5 @@
 // processes: what it is, for both halves, and the names and shapes they share.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** The pane: the processes of a thread and its folder, the selected one's output below. Params: `{}` or `{ id }`. */
 export const PANE = 'processes'

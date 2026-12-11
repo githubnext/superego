@@ -4,8 +4,8 @@
 // what's shown; sub-threads following their parent in; archived threads leaving; and nothing narrowed where focus is
 // switched off.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
-import { FEATURES, type Project, type Status, type ThreadInfo } from '@superego/protocol'
+import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { FEATURES, type Project, type Status, type ThreadInfo } from '@superegotools/protocol'
 import focus from '../src/ui.tsx'
 import { about, FOCUSED, ON } from '../src/shared.ts'
 

@@ -1,7 +1,7 @@
 // One notice for each provider that rejected a machine's credentials, however many threads it stopped: what happened,
 // how many wait, and signing in again (or retrying now). The threads go on by themselves once it's signed in again.
 // Dismissed, it stays away until the provider rejects them again. At the sidebar's foot.
-import { Button, IconButton, XIcon } from '@superego/ui'
+import { Button, IconButton, XIcon } from '@superegotools/ui'
 import { waitingPhrase } from '../shared/notifications.ts'
 import { useRegistry } from './registry.tsx'
 import { useLocalState } from './local-state.ts'

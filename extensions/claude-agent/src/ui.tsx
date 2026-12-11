@@ -2,7 +2,7 @@
 // (project-notice.tsx), Claude Code not signed in, and the plan's limit when near (notes.tsx); its own tools' rows in
 // the transcript: a subagent's (Agent) with its steps under it, a plan it proposed, a question it asked; on first-run
 // setup, Claude Code when it's there (setup.tsx); Settings → Agents & Profiles → Claude Agent, Claude Code on each machine (settings.tsx).
-import { defineUiExtension, has, Markdown, Output, ToolSteps, useValue, type ToolRow, type ToolRowCall } from '@superego/app/ui'
+import { defineUiExtension, has, Markdown, Output, ToolSteps, useValue, type ToolRow, type ToolRowCall } from '@superegotools/app/ui'
 import { useApprovals } from './approval.tsx'
 import { LimitNote, SignInNotice } from './notes.tsx'
 import { ProjectNotice } from './project-notice.tsx'

@@ -1,10 +1,10 @@
 // Report-back: a child's run ending (or its question) told to its parent, batched, and not when the parent read it.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { stuck, type ThreadInfo } from '@superego/protocol'
-import { defineDaemonExtension, type DaemonApi } from '@superego/daemon'
-import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import threadTools from '@superego/thread-tools/daemon'
-import { reportExcerpt as excerpt } from '@superego/daemon'
+import { stuck, type ThreadInfo } from '@superegotools/protocol'
+import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import threadTools from '@superegotools/thread-tools/daemon'
+import { reportExcerpt as excerpt } from '@superegotools/daemon'
 import threadReports, { reporter, threadReports as withBatching, type ReportsHost } from '../src/daemon.ts'
 
 const thread = (id: string, title: string, extra: Partial<ThreadInfo> = {}): ThreadInfo =>

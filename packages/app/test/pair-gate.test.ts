@@ -2,7 +2,7 @@
 // The browser's gate (pair-gate.ts, through web-bridge.ts) on one of the user's own tailnet devices that waits to be
 // approved: it names the device as Settings lists it, still takes a pairing code, and goes, connecting, once approved.
 import { afterEach, expect, it, vi } from 'vitest'
-import { PROTOCOL_VERSION } from '@superego/protocol'
+import { PROTOCOL_VERSION } from '@superegotools/protocol'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); document.body.innerHTML = '' })
 

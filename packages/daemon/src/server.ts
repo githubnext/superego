@@ -1,7 +1,7 @@
 import { chmod, mkdir, rm } from 'node:fs/promises'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { dirname } from 'node:path'
-import { lineSplitter, RpcPeer } from '@superego/protocol'
+import { lineSplitter, RpcPeer } from '@superegotools/protocol'
 import type { Daemon } from './daemon.ts'
 import { isPipe } from './paths.ts'
 

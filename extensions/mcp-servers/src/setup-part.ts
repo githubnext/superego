@@ -8,7 +8,7 @@
 // before saying it works. It runs for the user's own message alone (`userAsked`).
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, bool, map, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import type { AppConfig, Json, MessageOrigin } from '@superego/protocol'
+import type { AppConfig, Json, MessageOrigin } from '@superegotools/protocol'
 import { CATALOG, fromCatalog } from './catalog.ts'
 import { configOf, formOf, quote } from './describe.ts'
 import { ACTIONS, CONFIG_FILE, type CheckResult, type SectionData, type ServerConfig, type ServerInfo } from './shared.ts'

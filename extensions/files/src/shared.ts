@@ -1,6 +1,6 @@
 // What both halves of files agree on: what it is (its folder pane described to the agent), the list the tree and quick
 // open read, what a folder pane reads, and the folder pane's kind.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** The files in a thread's folder (`FileList`), given `{ thread }`; or in a folder, `{ cwd }` (a thread yet to start's). */
 export const LIST = 'files.list'

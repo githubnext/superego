@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import { devBundleId, devLauncher, staleDevBundles } from '../src/dev-app.ts'
 
 const app = defineApp({ name: 'Superego', id: 'superego', bundleId: 'com.example.superego' })

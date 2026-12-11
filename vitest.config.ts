@@ -22,7 +22,7 @@ if (!process.env.SUPEREGO_CHECK_SLOT && !process.env.CI) {
 const providerEnv: Record<string, string> = {}
 for (const provider of builtins()) for (const name of (await keyShape(provider.auth.apiKey)).env) providerEnv[name] = ''
 
-// Where ssh's master sockets go when a test's data dir is too long for one (see @superego/client's ssh.ts): a
+// Where ssh's master sockets go when a test's data dir is too long for one (see @superegotools/client's ssh.ts): a
 // directory of this run's own, not the shared /tmp.
 const runtime = mkdtempSync(join(tmpdir(), 'superego-test-run-'))
 process.on('exit', () => rmSync(runtime, { recursive: true, force: true }))

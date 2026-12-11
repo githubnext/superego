@@ -1,7 +1,7 @@
 // The composer's own commands: a message that is one (`/clear`, `/new`, `/compact`, `/archive`, with what follows), what a `/` opening the
 // message offers, where they're taken; and what a thread started in another's place takes after it.
 import { describe, expect, it } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
 import { commandAt, commandCompletions, commandIn, commandsFor, takes } from '../src/renderer/slash-commands.ts'
 import { startLike } from '../src/renderer/clear-thread.ts'
 import { createRegistry, extensionCommands } from '../src/renderer/registry.tsx'

@@ -8,8 +8,8 @@
 // threads alone) over ⚙ (Settings; a dot on it while there's a notice, which the open sidebar's foot shows). A
 // project's dot is what its row says (`rowWord`): needs you, or unread.
 import { type ReactNode } from 'react'
-import { unread } from '@superego/protocol'
-import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superego/ui'
+import { unread } from '@superegotools/protocol'
+import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superegotools/ui'
 import { useRegistry, useApp } from '../registry.tsx'
 import { useShortcut } from '../keys.ts'
 import { useMachines, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'

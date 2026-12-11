@@ -5,7 +5,7 @@
 // here only, with a remote: offered to the other to join by that remote (`project.join`), and theirs here alike. A
 // project a machine no longer has (removed, unjoined) has that machine's own settings emptied on the other. A machine
 // that was off catches up when it's reached again. Paths stay each machine's own.
-import { PROJECTS, type ProjectRecord } from '@superego/protocol'
+import { PROJECTS, type ProjectRecord } from '@superegotools/protocol'
 import { newerMachineSettings, type Projects } from './projects.ts'
 import type { Relay } from './relay.ts'
 

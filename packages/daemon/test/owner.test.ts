@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { defineApp } from '@superego/protocol'
+import { defineApp } from '@superegotools/protocol'
 import { appImageCommand } from '../src/appimage.ts'
 import { commandLineCommand, commandLinePath, foreignParts, homePath, installOf } from '../src/owner.ts'
 import { installService, servicePath, type Run } from '../src/service.ts'

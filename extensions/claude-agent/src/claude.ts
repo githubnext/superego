@@ -3,8 +3,8 @@
 import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import type { LoginEnv } from '@superego/daemon'
-import { isOwnVariable } from '@superego/daemon/own-env'
+import type { LoginEnv } from '@superegotools/daemon'
+import { isOwnVariable } from '@superegotools/daemon/own-env'
 import type { ClaudeInstalled } from './shared.ts'
 
 /**

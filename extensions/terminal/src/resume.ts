@@ -10,7 +10,7 @@
 // (and GRACE after, as a program may exit just before the terminal does). What's brought back is one record: an
 // ancestor's before its descendant's, else the latest.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { processTable, type ProcessTable } from '@superego/daemon/sdk'
+import { processTable, type ProcessTable } from '@superegotools/daemon/sdk'
 import { OscReader } from './osc.ts'
 
 /** The variable a terminal's first process finds its token in: none, and programs don't report. */

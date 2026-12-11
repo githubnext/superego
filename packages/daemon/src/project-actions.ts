@@ -1,6 +1,6 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { arr, bool, MACHINE_PROJECTS_DIR, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectClone, type ProjectCloneTarget, type ProjectRecord } from '@superego/protocol'
+import { arr, bool, MACHINE_PROJECTS_DIR, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectClone, type ProjectCloneTarget, type ProjectRecord } from '@superegotools/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
 import { cloneProject, cloneTarget } from './project-clone.ts'

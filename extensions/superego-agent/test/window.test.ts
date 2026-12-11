@@ -2,12 +2,12 @@
 // The Superego agent in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
 // from the sidebar's Superego row; gone when the agent is switched off there.
 import { afterEach, expect, it } from 'vitest'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
-import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superego/app/ui'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superegotools/app/ui'
 import { superegoAgent } from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { BRIEFING_ASK } from '../src/briefing.tsx'
-import { ONBOARDED, type SettingsSnapshot } from '@superego/protocol'
+import { ONBOARDED, type SettingsSnapshot } from '@superegotools/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]

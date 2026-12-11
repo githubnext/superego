@@ -2,9 +2,9 @@
 // there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Agents & Profiles → Antigravity over a real
 // daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
 import { afterEach, expect, it } from 'vitest'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { arr, obj, str } from '@superego/protocol'
-import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { arr, obj, str } from '@superegotools/protocol'
+import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { antigravityAgent } from '../src/daemon.ts'
 import { choicesOf } from '../src/approval.tsx'
 import { INSTALL } from '../src/settings.tsx'

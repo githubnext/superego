@@ -7,7 +7,7 @@
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and what waits on the
 // user in its threads (`facts.waiting`), else what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
 // test/sidebar-model.test.ts).
-import { rollup, statusShape, unreadThreads, waitingIn, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
+import { rollup, statusShape, unreadThreads, waitingIn, type Project, type StatusShape, type ThreadInfo } from '@superegotools/protocol'
 import { conversationOn } from './conversation.ts'
 
 /**

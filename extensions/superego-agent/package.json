@@ -1,5 +1,5 @@
 {
-  "name": "@superego/superego-agent",
+  "name": "@superegotools/superego-agent",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -11,18 +11,18 @@
   "dependencies": {
     "@earendil-works/pi-durable": "1.9.1",
     "@earendil-works/pi-schema": "1.9.1",
-    "@superego/app": "workspace:*",
-    "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*",
-    "@superego/thread-tools": "workspace:*",
-    "@superego/ui": "workspace:*"
+    "@superegotools/app": "workspace:*",
+    "@superegotools/daemon": "workspace:*",
+    "@superegotools/protocol": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
+    "@superegotools/ui": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/sdk": "workspace:*",
-    "@superego/thread-reports": "workspace:*",
+    "@superegotools/sdk": "workspace:*",
+    "@superegotools/thread-reports": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   }

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The line above the composer, for what the agent waits on: an answer typed there that fails says why, under it.
 import { afterEach, expect, it } from 'vitest'
-import { RpcError } from '@superego/protocol'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { RpcError } from '@superegotools/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import agentUi from '../src/ui.tsx'
 import { ANSWER, WAITING, type Waiting } from '../src/shared.ts'
 

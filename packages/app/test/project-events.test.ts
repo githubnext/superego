@@ -1,7 +1,7 @@
 // A project new to the window (project-events.ts): one that appears on a machine after the window first heard its
 // projects, not one kept in step from another of its machines; `first` once, as every window remembers it.
 import { expect, it } from 'vitest'
-import type { Project } from '@superego/protocol'
+import type { Project } from '@superegotools/protocol'
 import { heardProjects, projectsCreated } from '../src/renderer/project-events.ts'
 import { iconProblem } from '../src/renderer/project-fields.tsx'
 

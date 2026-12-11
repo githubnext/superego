@@ -1,4 +1,4 @@
-/* Colours, fonts and the radius are the app's own: the build puts @superego/ui's :root tokens
+/* Colours, fonts and the radius are the app's own: the build puts @superegotools/ui's :root tokens
    (packages/ui/src/styles.css) ahead of this file. */
 :root { --marker: light-dark(#e8590c, #ff8a4c); }
 

@@ -1,9 +1,9 @@
 // Settings → Manage machines… (the machines this app connects to: this computer, and any reached over ssh) and All machines'
 // pages (every connected machine's settings at once).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from '@superego/protocol'
-import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superego/ui'
-import type { AllowedUi } from '@superego/client'
+import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from '@superegotools/protocol'
+import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superegotools/ui'
+import type { AllowedUi } from '@superegotools/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { useSettings } from '../client.ts'
 import { useApp, useRegistry } from '../registry.tsx'

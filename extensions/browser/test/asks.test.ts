@@ -4,8 +4,8 @@
 // where ↑ lands, Always allow a deliberate pick; words typed say no, telling the agent why. Answered, it's gone; the
 // gate of a page the agent opened there answers the same ask.
 import { afterEach, expect, it } from 'vitest'
-import type { Json } from '@superego/protocol'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import type { Json } from '@superegotools/protocol'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 // The agent's questions, as agent-ui asks them (not a dependency of browser's: its source, as a sibling).
 import agentUi from '../../agent-ui/src/ui.tsx'
 import browser from '../src/ui.tsx'

@@ -6,8 +6,8 @@
 import { UnsavedFiles } from './unsaved-files.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import type { SettingsSnapshot } from '@superego/protocol'
-import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superego/ui'
+import type { SettingsSnapshot } from '@superegotools/protocol'
+import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superegotools/ui'
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
 import { useSettings, watched } from './client.ts'
@@ -334,11 +334,11 @@ function useAppearance() {
     const set = (variable: string, family: unknown) => typeof family === 'string' ? style.setProperty(variable, `"${family.replace(/"/g, '')}", var(${variable}-fallback)`) : style.removeProperty(variable)
     set('--superego-font', interfaceFont)
     set('--superego-mono', monoFont)
-    // The setting's part of the scale: @superego/ui's styles multiply it by the device's (bigger on a phone).
+    // The setting's part of the scale: @superegotools/ui's styles multiply it by the device's (bigger on a phone).
     style.setProperty('--superego-text-size', String(textScale(textSize)))
   }, [interfaceFont, monoFont, textSize])
   // The themes for code and the terminal, and the accent everything takes its colour from (--superego-accent in
-  // @superego/ui's styles): the user's, else the themes'.
+  // @superegotools/ui's styles): the user's, else the themes'.
   useThemeStyle()
 }
 

@@ -5,7 +5,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Block, Json, Reply } from '@superego/protocol'
+import type { Block, Json, Reply } from '@superegotools/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { Blocks, type BlocksHost } from '../src/renderer/blocks/blocks.tsx'
 

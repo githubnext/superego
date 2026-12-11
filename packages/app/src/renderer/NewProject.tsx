@@ -8,8 +8,8 @@
 // A folder that isn't there yet, on a machine that can make one (`project-folder-create`), is made first (Create it).
 // Under WSLg, a folder of this computer's on a Windows drive (`/mnt/c/…`) is said to be slow there (shared/wslg.ts).
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superego/protocol'
-import { Button, Dialog, Select } from '@superego/ui'
+import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superegotools/protocol'
+import { Button, Dialog, Select } from '@superegotools/ui'
 import { APP } from '../shared/app-settings.ts'
 import { onWindowsDrive } from '../shared/wslg.ts'
 import { has, useValue } from './client.ts'

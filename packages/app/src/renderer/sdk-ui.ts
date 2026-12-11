@@ -3,7 +3,7 @@
 // these at run time (profile-ui.ts), and an author's types are this file's, flattened (packages/sdk/types.ts). What's here
 // follows the extension API's semver (`EXTENSION_API`). The window's own workings (its registry, the shell's state,
 // the host's helpers) are `superego/unstable` (sdk-unstable.ts): there for the bundled extensions, and changed
-// whenever the window changes. Bundled extensions import `@superego/app/ui`, which has both.
+// whenever the window changes. Bundled extensions import `@superegotools/app/ui`, which has both.
 
 // In the order an author meets them (the order of the flattened 'superego/ui' they read).
 
@@ -22,7 +22,7 @@ export { useLocalState } from './local-state.ts'
 export { TextEditor, TEXT_MODES, type TextEditorProps, type TextMode } from './text-editor.tsx'
 export type { Completion, CompletionAsk, CompletionProvider, CompletionWord, ComposerCommand, ComposerWhere, MentionItem, MentionSource, SentBlock, SentWhere, SentWith } from './composer.ts'
 export type { ImageItem } from './images.tsx'
-export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@superego/ui/themes'
+export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@superegotools/ui/themes'
 
 // Reaching machines and the window: calls, live values, threads, the selection, features and versions.
 export { useValue, useMethod, preloadMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
@@ -36,8 +36,8 @@ export { useNarrow } from './media.ts'
 export { useShortcut, keyLabel, choiceKeys } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, insertInComposer, type ComposerItem } from './composer-items.ts'
-export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superego/protocol'
-export type { Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superego/protocol'
+export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
+export type { Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
 export type { MachineEntry } from '../shared/bridge.ts'
 
 // Components to build from; `h` for a module that isn't JSX.
@@ -67,5 +67,5 @@ export { SetupRow, type SetupFound } from './Setup.tsx'
 export {
   Button, ConfirmDialog, ContextMenu, Dialog, Glyph, IconButton, List, ListItem, Menu, Panel, Popover, PromptDialog, Select, StatusGlyph, StatusWord,
   Switch, TextArea, TextField, Tooltip, type ConfirmDialogProps, type DialogProps, type GlyphShape, type PromptDialogProps, type SelectOption,
-} from '@superego/ui'
-export * from '@superego/ui/icons'
+} from '@superegotools/ui'
+export * from '@superegotools/ui/icons'

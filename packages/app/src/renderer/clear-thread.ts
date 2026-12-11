@@ -1,7 +1,7 @@
 // Starting a thread over (`/clear` in its composer, or Clear thread in ⌘K): a new thread like it takes its place, and
 // it's archived. Started first, so a thread that can't start (its profile gone, no model) leaves this one as it was;
 // then shown, pinned where it was pinned; then this one archived.
-import { arr, obj, opt, str, unknown, type ThreadInfo } from '@superego/protocol'
+import { arr, obj, opt, str, unknown, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { defineWindowAction, type WindowContext } from './actions.tsx'

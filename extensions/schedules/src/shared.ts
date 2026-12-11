@@ -4,7 +4,7 @@
 // command each time (`gh pr checks`, `curl -f …/health`), as a process of its thread, and does that only when the
 // result says so: the command failed, succeeded, its output changed, or shows (or lacks) a pattern. The daemon half
 // keeps them (a file of its own, per machine) and fires them; the UI half draws a thread's.
-import type { ExtensionAbout } from '@superego/protocol'
+import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'schedules', version: '1.4.0', api: '^5.75', title: 'Schedules', group: 'agent',

@@ -3,8 +3,8 @@
 // page kept from last time (Appearance for one that's gone or from before the pages), and the search
 // (renderer/settings/search.ts).
 import { expect, it } from 'vitest'
-import type { SectionInfo } from '@superego/protocol'
-import { SettingsRegistry } from '@superego/settings'
+import type { SectionInfo } from '@superegotools/protocol'
+import { SettingsRegistry } from '@superegotools/settings'
 import { registerAppSettings } from '../src/shared/app-settings.ts'
 import { searchSection, searchWords } from '../src/renderer/settings/search.ts'
 import { ALL, appTab, appTarget, FIRST, MACHINES, machineTarget, openTarget, readTarget, sectionPage, sectionTab } from '../src/renderer/settings/tabs.ts'

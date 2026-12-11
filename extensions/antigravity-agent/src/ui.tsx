@@ -1,7 +1,7 @@
 // Antigravity Agent, UI half: what a thread's Antigravity waits on the user for, as the thread's asks (approval.tsx);
 // above the composer, Antigravity not signed in (notes.tsx); on first-run setup, Antigravity when it's there
 // (setup.tsx); Settings → Agents & Profiles → Antigravity, agy on each machine (settings.tsx).
-import { defineUiExtension } from '@superego/app/ui'
+import { defineUiExtension } from '@superegotools/app/ui'
 import { useApprovals } from './approval.tsx'
 import { SignInNotice } from './notes.tsx'
 import { AntigravitySection } from './settings.tsx'

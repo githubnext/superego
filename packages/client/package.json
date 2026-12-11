@@ -1,9 +1,9 @@
 {
-  "name": "@superego/client",
+  "name": "@superegotools/client",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts", "./shared": "./src/shared.ts", "./profile-ui": "./src/profile-ui.ts", "./uploads": "./src/uploads.ts", "./author-types": "./src/author-types.ts", "./lock": "./src/lock.ts" },
-  "dependencies": { "@superego/protocol": "workspace:*", "@superego/daemon": "workspace:*" }
+  "dependencies": { "@superegotools/protocol": "workspace:*", "@superegotools/daemon": "workspace:*" }
 }

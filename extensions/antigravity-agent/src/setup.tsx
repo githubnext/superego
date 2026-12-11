@@ -3,8 +3,8 @@
 // Using it makes the first of its models the machine's default: new threads then run on Antigravity, with the user's
 // "antigravity" profile (made with the first of them).
 import { useEffect, useState } from 'react'
-import { SetupRow, useDispatch, type MachineEntry, type SetupFound } from '@superego/app/ui'
-import { Button, TerminalIcon } from '@superego/ui'
+import { SetupRow, useDispatch, type MachineEntry, type SetupFound } from '@superegotools/app/ui'
+import { Button, TerminalIcon } from '@superegotools/ui'
 import { about, CHECK, signedIn, type AgyCheck } from './shared.ts'
 
 export function AntigravityFound({ machine, use }: { machine: MachineEntry; use(found: SetupFound): void }) {

@@ -2,7 +2,7 @@
 // transport drops. While down, calls fail fast and a client keeps showing what it last knew (stale, not gone). It pings
 // the daemon, so a dead link is noticed in seconds on any transport, not when ssh gives up.
 // No Node imports: the app's main process uses it, and a daemon or a browser can.
-import { Channels, offers, PROTOCOL_VERSION, RpcError, versionOf, type Channel, type Hello, type Notifications, type RpcPeer } from '@superego/protocol'
+import { Channels, offers, PROTOCOL_VERSION, RpcError, versionOf, type Channel, type Hello, type Notifications, type RpcPeer } from '@superegotools/protocol'
 import { within, type ConnectionState, type MachineEntry, type MachineId } from './shared.ts'
 import { carriesFiles, uploadAttachments } from './uploads.ts'
 

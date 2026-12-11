@@ -3,7 +3,7 @@
 // machine (PROFILES_ALLOWED), lists the project's profiles again and loads the one now allowed, so what it adds to its
 // project (its mention sources) is there at once, without a thread of it shown or the window reloaded.
 import { afterEach, expect, it } from 'vitest'
-import { PROFILES_ALLOWED, type Json } from '@superego/protocol'
+import { PROFILES_ALLOWED, type Json } from '@superegotools/protocol'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
 import { setLoader } from '../src/renderer/profile-ui.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'

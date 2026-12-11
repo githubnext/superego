@@ -1,7 +1,7 @@
 // When to notify and what a notification says: the one rule (shared/notifications.ts) the desktop's main process and
 // a browser's page both follow.
 import { describe, expect, it } from 'vitest'
-import type { ProviderRejection, Status, ThreadInfo } from '@superego/protocol'
+import type { ProviderRejection, Status, ThreadInfo } from '@superegotools/protocol'
 import { browserNotification, createNotices, desktopNotification } from '../src/shared/notifications.ts'
 
 const thread = (state: Status['state'], msg?: string, more: Partial<ThreadInfo> = {}): ThreadInfo =>

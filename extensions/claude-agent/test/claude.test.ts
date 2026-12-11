@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { readLoginEnv } from '@superego/daemon'
+import { readLoginEnv } from '@superegotools/daemon'
 import { findClaude, onPath } from '../src/claude.ts'
 
 const dirs: string[] = []

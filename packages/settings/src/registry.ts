@@ -7,7 +7,7 @@
 // A `secret` setting's value isn't kept with the others: it's in a `SecretStore` (the machine's keychain, or an encrypted
 // file), and what the registry tells anyone (`get`, a snapshot) is only whether it's set. Its value is read with
 // `secret(key)`, by the extension that owns it, and changed only with `setSecret`.
-import { RpcError, type AppSettingsTab, type DeclaredSection, type Json, type SectionInfo, type SettingInfo, type SettingsSnapshot, type SettingOption, type SettingType } from '@superego/protocol'
+import { RpcError, type AppSettingsTab, type DeclaredSection, type Json, type SectionInfo, type SettingInfo, type SettingsSnapshot, type SettingOption, type SettingType } from '@superegotools/protocol'
 
 /** A setting type that isn't `secret`: those whose values the registry keeps itself. */
 export type PlainSettingType = Exclude<SettingType, { type: 'secret' }>

@@ -1,5 +1,5 @@
 // The build of an app on Superego, for its electron.vite.config.ts: `export default superegoConfig(import.meta.dirname)`.
-// Main and daemon come from the app's src/main.ts and src/daemon.ts, the preload from @superego/app, the renderer from
+// Main and daemon come from the app's src/main.ts and src/daemon.ts, the preload from @superegotools/app, the renderer from
 // src/renderer. Everything is bundled (only Electron itself stays out), so a packaged app carries no node_modules: the
 // daemon, run by the app's own Electron as Node, finds all it needs in out/. Native modules can't be bundled: those
 // the app depends on (NATIVE) stay out of it and are copied into out/node_modules, with the build for this platform.
@@ -9,7 +9,7 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
-import { writeBuild, writeCommit } from '@superego/daemon/client'
+import { writeBuild, writeCommit } from '@superegotools/daemon/client'
 import { newPackages } from './dev-packages.ts'
 import { buildStamp } from './main-build.ts'
 
@@ -41,7 +41,7 @@ export function superegoConfig(root: string) {
         { name: 'superego-native', writeBundle: (options) => copyNative(root, resolve(options.dir!, '../node_modules'), existsSync(cli)) },
         // The `superego` skill (the CLI prints it, the daemon offers it to threads), where both look for it: out/skill.
         { name: 'superego-cli-skill', writeBundle: (options) => { if (existsSync(cli)) cpSync(skill(root), resolve(options.dir!, '../skill'), { recursive: true }) } },
-        // The profiles that ship with the app (@superego/profiles, when it has them), where its daemon serves them from: out/profiles.
+        // The profiles that ship with the app (@superegotools/profiles, when it has them), where its daemon serves them from: out/profiles.
         { name: 'superego-app-profiles', writeBundle: (options) => copyProfiles(root, resolve(options.dir!, '../profiles')) },
         // Types for profile authors (out/types), which the app keeps current in <dataDir>/types and `<id> profile types`
         // links profiles to: built from the SDK's sources, again only when those changed.
@@ -65,29 +65,29 @@ export function superegoConfig(root: string) {
 /** The app's daemon.js, which launches its daemon (see daemon.ts). */
 const DAEMON = fileURLToPath(new URL('./daemon.ts', import.meta.url))
 
-/** The SDK's runner for `<id> extension test`, of the @superego/cli the app at `root` depends on. */
-const authorTest = (root: string) => createRequire(createRequire(resolve(root, 'package.json')).resolve('@superego/cli')).resolve('@superego/sdk/runner')
+/** The SDK's runner for `<id> extension test`, of the @superegotools/cli the app at `root` depends on. */
+const authorTest = (root: string) => createRequire(createRequire(resolve(root, 'package.json')).resolve('@superegotools/cli')).resolve('@superegotools/sdk/runner')
 
-/** Build the author types (@superego/sdk/types.ts, through the app's @superego/cli) into `to`, unless they're there. */
+/** Build the author types (@superegotools/sdk/types.ts, through the app's @superegotools/cli) into `to`, unless they're there. */
 async function authorTypes(root: string, to: string) {
-  const cliRequire = createRequire(createRequire(resolve(root, 'package.json')).resolve('@superego/cli'))
-  const { builtTypes, stampOf } = await import(pathToFileURL(cliRequire.resolve('@superego/sdk/types')).href) as { builtTypes(): Promise<string>; stampOf(dir: string): { hash: string } | undefined }
+  const cliRequire = createRequire(createRequire(resolve(root, 'package.json')).resolve('@superegotools/cli'))
+  const { builtTypes, stampOf } = await import(pathToFileURL(cliRequire.resolve('@superegotools/sdk/types')).href) as { builtTypes(): Promise<string>; stampOf(dir: string): { hash: string } | undefined }
   const from = await builtTypes()
   if (stampOf(to)?.hash === stampOf(from)?.hash) return
   rmSync(to, { recursive: true, force: true })
   cpSync(from, to, { recursive: true })
 }
 
-/** The skill pages of the @superego/cli the app at `root` depends on. */
-const skill = (root: string) => resolve(dirname(createRequire(resolve(root, 'package.json')).resolve('@superego/cli')), '../skill')
+/** The skill pages of the @superegotools/cli the app at `root` depends on. */
+const skill = (root: string) => resolve(dirname(createRequire(resolve(root, 'package.json')).resolve('@superegotools/cli')), '../skill')
 
 /**
- * The app's own profiles (@superego/profiles, if the app at `root` depends on it), copied into `to`: each profile's
+ * The app's own profiles (@superegotools/profiles, if the app at `root` depends on it), copied into `to`: each profile's
  * folder, not what's there for its authors (the package's own files, node_modules, each profile's tests).
  */
 function copyProfiles(root: string, to: string) {
   rmSync(to, { recursive: true, force: true })
-  const dir = packageDir(createRequire(resolve(root, 'package.json')), '@superego/profiles')
+  const dir = packageDir(createRequire(resolve(root, 'package.json')), '@superegotools/profiles')
   if (!dir) return
   for (const name of readdirSync(dir)) {
     const from = resolve(dir, name)
@@ -102,8 +102,8 @@ function copyProfiles(root: string, to: string) {
 /** Native modules an app may depend on, loaded at run time from out/node_modules: the terminal's PTY. */
 const NATIVE = ['@lydell/node-pty']
 
-/** A `require` from where the daemon's images are fitted (pi-durable's, through @superego/daemon). */
-const imagesOf = (root: string) => createRequire(createRequire(createRequire(resolve(root, 'package.json')).resolve('@superego/daemon')).resolve('@earendil-works/pi-durable/images/node'))
+/** A `require` from where the daemon's images are fitted (pi-durable's, through @superegotools/daemon). */
+const imagesOf = (root: string) => createRequire(createRequire(createRequire(resolve(root, 'package.json')).resolve('@superegotools/daemon')).resolve('@earendil-works/pi-durable/images/node'))
 
 /**
  * Each native module the app at `root` depends on, and those of its optional dependencies installed here (the build for

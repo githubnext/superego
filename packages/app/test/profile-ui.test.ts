@@ -2,8 +2,8 @@
 // pass: the machine away, busy with another profile's run, a token not taken yet. Another machine's
 // runs only once this computer allowed exactly the sources the window received.
 import { beforeEach, expect, it, vi } from 'vitest'
-import { RpcError } from '@superego/protocol'
-import { collectProfileUi, entryOf, hashProfileUi, type AllowedUi } from '@superego/client/profile-ui'
+import { RpcError } from '@superegotools/protocol'
+import { collectProfileUi, entryOf, hashProfileUi, type AllowedUi } from '@superegotools/client/profile-ui'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
 import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, pendingUis, reopenUi, resetProfileUi, revokedUi, setLoader, unloadedUis } from '../src/renderer/profile-ui.ts'
 

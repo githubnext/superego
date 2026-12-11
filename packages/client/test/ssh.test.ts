@@ -8,7 +8,7 @@ import { openSsh, sshLinkArgs } from '../src/transports.ts'
 import { machineHub } from '../src/hub.ts'
 import { MachineStore } from '../src/machines.ts'
 import { execFileSync } from 'node:child_process'
-import { defineApp, type MachineInfo } from '@superego/protocol'
+import { defineApp, type MachineInfo } from '@superegotools/protocol'
 
 const kind = (stderr: string) => classifySsh(stderr)?.kind
 const kind2 = (stderr: string, code: number) => classifySsh(stderr, code)?.kind

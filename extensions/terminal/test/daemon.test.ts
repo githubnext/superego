@@ -4,9 +4,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { Channels, type Pane, type RpcPeer, type ThreadInfo } from '@superego/protocol'
-import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
-import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superego/sdk/testing'
+import { Channels, type Pane, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
+import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superegotools/sdk/testing'
 import { terminalExtension, terminalMentions } from '../src/daemon.ts'
 import { Framing, IO, RESIZE, RUN } from '../src/shared.ts'
 

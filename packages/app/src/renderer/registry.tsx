@@ -6,8 +6,8 @@
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's mention sources are its
 // project's (`Owner.project`), seen in that project's threads only. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superego/protocol'
-import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superego/protocol'
+import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superegotools/protocol'
+import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { createWindowRouter, type WindowAction, type WindowContext, type WindowRouter } from './actions.tsx'
 import { watched } from './client.ts'
 import { createStore } from './local-state.ts'
@@ -20,7 +20,7 @@ import { addStyle } from './profile-style.ts'
 import { GONE_IN, GONE_METHODS, GONE_VIEW_FIELDS, goneWord } from './gone.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
-import { checkTheme, type Theme } from '@superego/ui/themes'
+import { checkTheme, type Theme } from '@superegotools/ui/themes'
 import type {
   Ask, BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,

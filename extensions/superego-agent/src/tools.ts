@@ -10,10 +10,10 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { createReadTool } from '@earendil-works/pi-durable/tools'
-import { listTool, readTool, type ThreadsHost } from '@superego/thread-tools/tools'
-import { SECRET_FILES, type DaemonApi } from '@superego/daemon'
+import { listTool, readTool, type ThreadsHost } from '@superegotools/thread-tools/tools'
+import { SECRET_FILES, type DaemonApi } from '@superegotools/daemon'
 import { bool, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
-import { linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
+import { linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 import { about } from './shared.ts'
 
 /** The machines this computer reaches, as the daemon has them (`superego.machines`): to list and change. */

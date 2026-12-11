@@ -7,8 +7,8 @@
 // what's being worked on, and what it'd offer is the pane menu's anyway. The ruler's corner hides it for every thread
 // (Settings → Workspace brings it back). Quiet: it never competes with the thread.
 import { isValidElement, useEffect, useState, type ComponentType } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
-import { CaretRightIcon, SparkleIcon, Tooltip, XIcon } from '@superego/ui'
+import type { ThreadInfo } from '@superegotools/protocol'
+import { CaretRightIcon, SparkleIcon, Tooltip, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneSuggestion } from './extension-api.ts'
 import { insertInComposer } from './composer-items.ts'

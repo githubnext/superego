@@ -2,7 +2,7 @@
 // doesn't know. Restarting the app brings both onto the build on disk. At the sidebar's foot. A packaged app's
 // never differ; a browser's page has no main process.
 import { useEffect, useState } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import { build, onBuild } from './window-build.ts'
 import { useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'

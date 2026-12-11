@@ -10,7 +10,7 @@ import { keyMove } from '../src/renderer/asks.tsx'
 import { choiceKeys } from '../src/shared/shortcuts.ts'
 import { useThreadAsks } from '../src/renderer/thread-asks.tsx'
 import { useValue } from '../src/renderer/client.ts'
-import type { Json } from '@superego/protocol'
+import type { Json } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)

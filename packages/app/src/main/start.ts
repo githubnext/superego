@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog } from 'electron'
-import { appEnv, appImageExtracted, appSocketPath, defaultDataDir, fuseMissing, leaveAppImage } from '@superego/daemon/client'
-import { installTypes } from '@superego/client/author-types'
-import { createRouter, envName, type AppConfig } from '@superego/protocol'
-import { SettingsRegistry } from '@superego/settings'
-import { FileSettingsStore } from '@superego/settings/file'
+import { appEnv, appImageExtracted, appSocketPath, defaultDataDir, fuseMissing, leaveAppImage } from '@superegotools/daemon/client'
+import { installTypes } from '@superegotools/client/author-types'
+import { createRouter, envName, type AppConfig } from '@superegotools/protocol'
+import { SettingsRegistry } from '@superegotools/settings'
+import { FileSettingsStore } from '@superegotools/settings/file'
 import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
 import type { AgentSites, SiteApps, ThreadRef } from '../shared/bridge.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
@@ -46,7 +46,7 @@ export function startApp(appConfig: AppConfig) {
   // (outside.ts).
   startUnderWslg(appConfig, defaultDataDir(appConfig))
   // Run as an AppImage: its environment is the app's own, not passed on to the daemon, its agents and terminals, nor
-  // anything else the app starts (@superego/daemon's appimage.ts). The file is what the daemon and the command line run
+  // anything else the app starts (@superegotools/daemon's appimage.ts). The file is what the daemon and the command line run
   // from, and what an update replaces. Run extracted (`--appimage-extract-and-run`) where there's no FUSE to mount it,
   // they couldn't: it says so as it starts, and quits.
   const extracted = appImageExtracted()

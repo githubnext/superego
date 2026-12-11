@@ -1,7 +1,7 @@
 // The page as the agent reads it: the accessibility tree pruned to what a person would name, with refs on what can be
 // acted on; cut to its cap with a way to read the rest; and what changed between two reads.
 import { describe, expect, it } from 'vitest'
-import { attributesOf, secretField } from '@superego/protocol'
+import { attributesOf, secretField } from '@superegotools/protocol'
 import { diffLines, refsOf, renderTree, treeOf, type AXNode } from '../src/snapshot.ts'
 import { keyPress } from '../src/keys.ts'
 

@@ -2,9 +2,9 @@
 // (main/notify.ts, deciding for every window, with none open too) and a browser's page (renderer/notifications.tsx).
 // A notification when a thread starts wanting a look (it finished, failed or needs you), and one when a provider rejects
 // a machine's credentials (not one per thread it stops), while no window is in front; clicking it shows the thread.
-// The count on the app's icon is `unreadThreads` (@superego/protocol). Both switch off in the app's settings.
-import { firstLine, lastParagraph, shorten, statusWord, unread, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
-import type { SectionSpec } from '@superego/settings'
+// The count on the app's icon is `unreadThreads` (@superegotools/protocol). Both switch off in the app's settings.
+import { firstLine, lastParagraph, shorten, statusWord, unread, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import type { SectionSpec } from '@superegotools/settings'
 import type { MachineId } from './bridge.ts'
 import { rejectionChanges, statusChanges, type Rejected, type Statuses } from './changes.ts'
 

@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { jpeg, png } from '@superego/daemon/image-fixtures'
+import { jpeg, png } from '@superegotools/daemon/image-fixtures'
 import { createCatalog, LIST_TTL, RETRY_AFTER } from '../src/catalog.ts'
 import {
   aspectRatioOf, checkReplicateModel, GEMINI_API, GOOGLE_MODELS, googleProvider, NO_GOOGLE, NO_OPENROUTER, NO_REPLICATE, OPENAI_MODELS, openaiProvider, OPENROUTER_API, openrouterCaps, openrouterProvider,

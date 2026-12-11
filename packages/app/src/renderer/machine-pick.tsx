@@ -2,8 +2,8 @@
 // draft's quiet chip to pick one beside Attach. A thread starts on a machine the window reaches (`startMachines`); a
 // draft in a project moves among the machines with a folder of it (`draftMachines`), each in its folder there, those
 // out of reach listed but not to be picked.
-import type { Project } from '@superego/protocol'
-import { CaretDownIcon, MachineName, Menu } from '@superego/ui'
+import type { Project } from '@superegotools/protocol'
+import { CaretDownIcon, MachineName, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The machines a thread can start on: those the window reaches, in the window's order. */

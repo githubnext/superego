@@ -11,7 +11,7 @@ RUN npm config set registry "$npm_config_registry" --location=user \
     && npm install --global pnpm@12.14.0
 
 COPY . .
-RUN pnpm install --frozen-lockfile --filter @superego/site
+RUN pnpm install --frozen-lockfile --filter @superegotools/site
 
 ARG SITE_BASE=/
 ARG SITE_URL
@@ -27,7 +27,7 @@ RUN if [ -z "$SITE_URL" ]; then \
         done; \
     fi; \
     SITE_BASE="$SITE_BASE" SITE_URL="${SITE_URL:?Configure a domain in Coolify or pass --build-arg SITE_URL=https://your-domain/}" \
-    pnpm --filter @superego/site build
+    pnpm --filter @superegotools/site build
 
 FROM nginx:stable-alpine
 

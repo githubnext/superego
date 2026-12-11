@@ -2,8 +2,8 @@
 // icon as an emoji, one of Phosphor's icons by name, or an image (picked here and sent whole to the machine, where it
 // has `project-icon`). Editing a project whose icon is an image: that image, kept unless removed or replaced.
 import { useRef, type ChangeEvent } from 'react'
-import { projectIconKind, type MachineEntry } from '@superego/protocol'
-import { Button, hasIconNamed, IconButton, TextField, XIcon } from '@superego/ui'
+import { projectIconKind, type MachineEntry } from '@superegotools/protocol'
+import { Button, hasIconNamed, IconButton, TextField, XIcon } from '@superegotools/ui'
 import { has } from './client.ts'
 import { ProjectIcon, type ProjectIconOf } from './project-icon.tsx'
 

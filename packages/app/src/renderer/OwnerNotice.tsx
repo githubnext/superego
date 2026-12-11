@@ -3,7 +3,7 @@
 // be, which is kept. Also a service whose last run failed, with its log. At the sidebar's foot. A browser's page has no
 // app to switch to.
 import { useEffect, useState } from 'react'
-import { Button } from '@superego/ui'
+import { Button } from '@superegotools/ui'
 import { useApp, useRegistry } from './registry.tsx'
 import type { OwnerState } from '../shared/owner.ts'
 import { thisComputer } from '../shared/site-permissions.ts'

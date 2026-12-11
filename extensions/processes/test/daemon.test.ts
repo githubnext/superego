@@ -3,10 +3,10 @@
 import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { connectSocket, defineAction, defineDaemonExtension } from '@superego/daemon'
-import { PROTOCOL_VERSION, type Json } from '@superego/protocol'
+import { connectSocket, defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { PROTOCOL_VERSION, type Json } from '@superegotools/protocol'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { processesExtension, WAKES } from '../src/daemon.ts'
 import { LIST, TROUBLE, type ProcessInfo } from '../src/shared.ts'
 

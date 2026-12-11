@@ -1,7 +1,7 @@
 // Tasks out of a run of work: each `task_start` opens one, titled; what follows belongs to it until its `task_finish`
 // says how it went, or the next `task_start` or the agent's answer ends it, done. Rebuilt from the transcript every
 // time, so tasks survive reloads and restarts.
-import type { WorkBlock, WorkPart, WorkRun } from '@superego/app/ui'
+import type { WorkBlock, WorkPart, WorkRun } from '@superegotools/app/ui'
 import { ENDINGS, FINISH, START, type Ending } from './shared.ts'
 
 const args = (block: WorkBlock) => (block.arguments ?? {}) as Record<string, unknown>

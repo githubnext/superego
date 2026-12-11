@@ -14,7 +14,7 @@ import {
   CallToolResultSchema, ListRootsRequestSchema, LoggingMessageNotificationSchema, ToolListChangedNotificationSchema,
   type CallToolResult, type JSONRPCMessage, type Progress, type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import { spawnGroup, type SpawnedGroup } from '@superego/daemon/sdk'
+import { spawnGroup, type SpawnedGroup } from '@superegotools/daemon/sdk'
 import { redact, type ServerSecrets } from './store.ts'
 import type { ServerConfig } from './shared.ts'
 

@@ -2,7 +2,7 @@
 // (`Input.dispatchKeyEvent`): what the page sees as the user pressing it. Editing shortcuts on a Mac take a command
 // too (`selectAll`), as Chromium's own key bindings would give them. None that copies, cuts or pastes, on any platform:
 // the clipboard is the user's (the app refuses them too).
-import { clipboardKey } from '@superego/protocol'
+import { clipboardKey } from '@superegotools/protocol'
 
 /** A key's events: down (with text, if it types), up. */
 export type KeyPress = { key: string; code: string; keyCode: number; text?: string; modifiers: number; commands?: string[] }

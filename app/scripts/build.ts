@@ -7,8 +7,8 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { devApp } from '@superego/cli'
-import { writeCommit } from '@superego/daemon/client'
+import { devApp } from '@superegotools/cli'
+import { writeCommit } from '@superegotools/daemon/client'
 import config from '../superego.config.ts'
 
 const app = new URL('..', import.meta.url).pathname

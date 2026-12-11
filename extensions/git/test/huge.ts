@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from 'vitest'
-import { testDaemon } from '@superego/sdk/testing'
+import { testDaemon } from '@superegotools/sdk/testing'
 import git from '../src/daemon.ts'
 import { DIFF, PATCHES, type Changes, type Patches } from '../src/shared.ts'
 

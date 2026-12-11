@@ -1,8 +1,8 @@
 // The app's own settings, the ones about this client rather than any machine: how it looks, its shortcuts and layout,
 // and on the desktop, how it sits there. Declared here once, for the desktop's main process (main/start.ts) and a
 // browser's page (renderer/web-bridge.ts) alike; the window's extensions declare theirs beside them. They are served under the reserved machine id `APP` with the same settings methods a daemon answers.
-import type { AppConfig, Json } from '@superego/protocol'
-import type { SettingSpec, SettingsRegistry } from '@superego/settings'
+import type { AppConfig, Json } from '@superegotools/protocol'
+import type { SettingSpec, SettingsRegistry } from '@superegotools/settings'
 import { NOTIFICATION_SETTINGS } from './notifications.ts'
 import { keyLabel } from './shortcuts.ts'
 import { THEME_SETTINGS, type ImportedThemes, type ThemeStore } from './themes.ts'

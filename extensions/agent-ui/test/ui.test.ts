@@ -1,6 +1,6 @@
 // agent-ui's `ui` pane in a window: the UI the agent drew, and what it says when there's none to draw.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import agentUi from '../src/ui.tsx'
 import { KIND, PANES, type ThreadPanes } from '../src/shared.ts'
 

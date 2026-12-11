@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { LoginEnv } from '@superego/daemon'
-import { withoutOwnVariables } from '@superego/daemon/own-env'
+import type { LoginEnv } from '@superegotools/daemon'
+import { withoutOwnVariables } from '@superegotools/daemon/own-env'
 import { EFFORTS, FALLBACK_MODELS, type AgyInstalled, type AgyModel, type Effort } from './shared.ts'
 
 /** The environment `agy` runs with: the daemon's, without the daemon's own variables (own-env.ts). */

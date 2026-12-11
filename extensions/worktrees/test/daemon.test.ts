@@ -7,9 +7,9 @@ import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { connectSocket, defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
-import { PROTOCOL_VERSION, RpcError, type Json, type ThreadInfo } from '@superego/protocol'
-import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { connectSocket, defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
+import { PROTOCOL_VERSION, RpcError, type Json, type ThreadInfo } from '@superegotools/protocol'
+import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import worktrees from '../src/daemon.ts'
 import { MERGED, STATUS, type Worktree, type WorktreeStatus } from '../src/shared.ts'
 
@@ -436,7 +436,7 @@ it("is removed when the thread tools archive a thread, a thread's own only once 
   const git = repository()
   writeFileSync(join(dir, '.gitignore'), '*\n!readme.md\n!.gitignore\n')
   git('add', '.'); git('commit', '-q', '-m', 'ignore')
-  const { default: threadTools } = await import('@superego/thread-tools/daemon')
+  const { default: threadTools } = await import('@superegotools/thread-tools/daemon')
   const first = await open([threadTools])
   const child = await start(first, { cwd: dir, title: 'Child', options: { worktrees: true } })
   // The child archived, then itself; and it carries on in its worktree to the end of its turn.

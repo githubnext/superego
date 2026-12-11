@@ -3,8 +3,8 @@
 // takes the selected frames as its inputs, a focused view of one frame, and each item's right-click menu. React only:
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { keyLabel } from '@superego/app/ui'
-import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superego/ui'
+import { keyLabel } from '@superegotools/app/ui'
+import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superegotools/ui'
 import {
   bareName, IMAGE_PROVIDERS, IMAGE_SIZES, modelRef, pending, plural, referencesProblem, RUN_MODES, shapesOf, type ImageModelEntry, type Quality, type RunMode, type Canvas, type Card, type Frame, type Mark, type Pos,
   type Round, type Shape, type Viewport,

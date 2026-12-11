@@ -1,6 +1,6 @@
 // Reading a thread from outside: where it stands and its last answer (the daemon's `thread.read`), waiting while it
 // works if asked. `superego read` and the MCP server's `thread_read` both read with it.
-import { offers, RpcError, type Hello, type ThreadInfo } from '@superego/protocol'
+import { offers, RpcError, type Hello, type ThreadInfo } from '@superegotools/protocol'
 
 /** A daemon method, called by name. */
 export type Call = <T>(method: string, params: unknown) => Promise<T>

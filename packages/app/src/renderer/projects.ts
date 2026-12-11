@@ -3,7 +3,7 @@
 // extension) and a thread's card walk: every machine's threads by project, newest first, each thread with those it
 // started under it. The sidebar's own rows are sidebar/model.ts's; ⌘⇧[ and ⌘⇧] step through its steps (`stepBeside`).
 import { useMemo } from 'react'
-import { rollup, type Status, type ThreadInfo } from '@superego/protocol'
+import { rollup, type Status, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /**

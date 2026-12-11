@@ -1,7 +1,7 @@
 // A machine's colour, a slot of the palette (`--superego-machine-<n>`): its name drawn in it, and the swatches to pick
 // another from.
 import type { CSSProperties } from 'react'
-import { MACHINE_COLOURS } from '@superego/protocol'
+import { MACHINE_COLOURS } from '@superegotools/protocol'
 
 /** A slot's colour, as CSS; none without one (a machine from an older Superego's list). */
 export const machineColour = (slot: number | undefined) => slot ? `var(--superego-machine-${slot})` : undefined

@@ -14,9 +14,9 @@ import { existsSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { withoutOwnVariables } from '@superego/daemon/own-env'
-import { RpcError, type Pane } from '@superego/protocol'
+import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { withoutOwnVariables } from '@superegotools/daemon/own-env'
+import { RpcError, type Pane } from '@superegotools/protocol'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
 import { shown, TOKEN, type Resume } from './resume.ts'
@@ -25,7 +25,7 @@ import { about, IO, MENTION, READ_TOOL, RESIZE, RUN, STATUS, TERMINAL, titleOf, 
 import { ResumeStore } from './store.ts'
 
 /**
- * What a shell inherits from the daemon, less what is only the daemon's own (@superego/daemon's own-env.ts), and an
+ * What a shell inherits from the daemon, less what is only the daemon's own (@superegotools/daemon's own-env.ts), and an
  * OSC 7577 token from a terminal the daemon runs in (each terminal hands out its own).
  */
 export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {

@@ -1,6 +1,6 @@
 // The hooks over shortcuts.ts: the user's keymap and what runs on which keys now.
 import { useSyncExternalStore } from 'react'
-import type { ActionInfo } from '@superego/protocol'
+import type { ActionInfo } from '@superegotools/protocol'
 import { useAppSetting } from './client.ts'
 import { useRegistry } from './registry.tsx'
 import { KEYMAP } from '../shared/app-settings.ts'

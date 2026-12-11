@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { installTypes, linkProfileTypes, setUpProfileTypes, standaloneProfileTsconfig } from '@superego/client/author-types'
+import { installTypes, linkProfileTypes, setUpProfileTypes, standaloneProfileTsconfig } from '@superegotools/client/author-types'
 import { writeStarter, type StarterKind } from './starter.ts'
 
 /**
@@ -17,7 +17,7 @@ export async function authorTypes(dataDir: string, built?: string): Promise<stri
   if (built && existsSync(join(built, 'stamp.json'))) return installTypes(built, dataDir)
   let from: string
   try {
-    const { builtTypes } = await import(pathToFileURL(createRequire(import.meta.url).resolve('@superego/sdk/types')).href) as typeof import('@superego/sdk/types')
+    const { builtTypes } = await import(pathToFileURL(createRequire(import.meta.url).resolve('@superegotools/sdk/types')).href) as typeof import('@superegotools/sdk/types')
     from = await builtTypes()
   } catch (error) {
     throw new Error(`This Superego has no types for profile authors (${error instanceof Error ? error.message : String(error)})`)
@@ -26,11 +26,11 @@ export async function authorTypes(dataDir: string, built?: string): Promise<stri
 }
 
 /**
- * What runs `superego extension test`'s checks and tests (@superego/sdk's runner/main.ts): `built`, a packaged app's
+ * What runs `superego extension test`'s checks and tests (@superegotools/sdk's runner/main.ts): `built`, a packaged app's
  * (out/main/author-test.js), else this checkout's source. Run on this process's runtime: the app's Electron as Node, or Node.
  */
 function runner(built?: string): string {
-  return built ?? createRequire(import.meta.url).resolve('@superego/sdk/runner')
+  return built ?? createRequire(import.meta.url).resolve('@superegotools/sdk/runner')
 }
 
 /** Make `name` in the profile at `profileDir`, and give the profile types (`typesDir`: `authorTypes`'s). */

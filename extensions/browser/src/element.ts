@@ -1,7 +1,7 @@
 // An element picked in a Browser pane's page (picker.ts), as it goes to the agent: a note of what it is (where, its
 // selector, its tag and text, its box and styles, its HTML) as a text file the agent reads inline, with an image of it
 // after. And that note found again in a sent message, for its chip there.
-import type { Attachment } from '@superego/protocol'
+import type { Attachment } from '@superegotools/protocol'
 import type { Picked } from './picker.ts'
 
 /** The note's type: text, so the agent is given it whole, and its own, so it's found again in a sent message. */

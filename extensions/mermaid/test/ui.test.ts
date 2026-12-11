@@ -5,9 +5,9 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
-import { defineApp, type ThreadInfo } from '@superego/protocol'
-import { createRegistry, LinkPlace, RegistryProvider, type Registry } from '@superego/app/internals'
-import { Markdown } from '@superego/app/ui'
+import { defineApp, type ThreadInfo } from '@superegotools/protocol'
+import { createRegistry, LinkPlace, RegistryProvider, type Registry } from '@superegotools/app/internals'
+import { Markdown } from '@superegotools/app/ui'
 import mermaid, { loadPele } from '../src/ui.tsx'
 
 const app = defineApp({ name: 'superego', id: 'superego' })

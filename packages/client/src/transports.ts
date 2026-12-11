@@ -2,10 +2,10 @@
 // (`<id> connect --start` by default) splices stdio to that machine's daemon, or any command doing the same (`via`).
 // ssh does all authentication; transports parse nothing but lines.
 import { spawn, spawnSync } from 'node:child_process'
-import { connectSocket, dataDirOwner, homePath, isListening, ownerName } from '@superego/daemon/client'
-import { lineSplitter, RpcError, RpcPeer } from '@superego/protocol'
+import { connectSocket, dataDirOwner, homePath, isListening, ownerName } from '@superegotools/daemon/client'
+import { lineSplitter, RpcError, RpcPeer } from '@superegotools/protocol'
 import type { Transport } from './link.ts'
-import { remoteCommand, type AppConfig } from '@superego/protocol'
+import { remoteCommand, type AppConfig } from '@superegotools/protocol'
 import { classifySsh, controlPath, linkArgs } from './ssh.ts'
 import type { MachineConfig } from './shared.ts'
 

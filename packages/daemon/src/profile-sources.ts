@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, rmdirSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { RpcError, type ProfileSourceInfo } from '@superego/protocol'
+import { RpcError, type ProfileSourceInfo } from '@superegotools/protocol'
 import { allUserProfiles, userProfiles, type UserRoot } from './profiles.ts'
 import { writeAtomic } from './write-atomic.ts'
 

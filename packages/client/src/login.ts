@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { RpcError } from '@superego/protocol'
+import { RpcError } from '@superegotools/protocol'
 import type { MachineConfig } from './shared.ts'
 import { controlPath, loginScript, masterAlive, terminalLaunch } from './ssh.ts'
 

@@ -6,20 +6,20 @@
  * (`EXTENSION_API`).
  */
 // The daemon half's stable surface. See packages/daemon/src/sdk.ts.
-export * from '@superego/daemon/sdk'
+export * from '@superegotools/daemon/sdk'
 // Named again, to stay first in what an author reads (an entry's own exports come before what `export *` brings): the
 // profile's, below, are this entry's own.
-export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superego/daemon/sdk'
-import type { ProfileSpec as CoreProfileSpec } from '@superego/daemon/sdk'
-import type { AntigravityAgentOptions } from '@superego/antigravity-agent/shared'
-import type { ClaudeAgentOptions } from '@superego/claude-agent/shared'
-import type { ProfileServers } from '@superego/mcp-servers/shared'
-import type { ProfileSuggestions } from '@superego/suggestions/profile'
+export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superegotools/daemon/sdk'
+import type { ProfileSpec as CoreProfileSpec } from '@superegotools/daemon/sdk'
+import type { AntigravityAgentOptions } from '@superegotools/antigravity-agent/shared'
+import type { ClaudeAgentOptions } from '@superegotools/claude-agent/shared'
+import type { ProfileServers } from '@superegotools/mcp-servers/shared'
+import type { ProfileSuggestions } from '@superegotools/suggestions/profile'
 /**
  * The worktrees extension's: a thread's worktree as its fact says (`ThreadInfo.facts.worktrees`), and as it stands
  * (`superego.call('worktrees.status', { thread })`: `WorktreeStatus`, or null for a thread without one).
  */
-export type { Worktree, WorktreeChanges, WorktreeStatus } from '@superego/worktrees/shared'
+export type { Worktree, WorktreeChanges, WorktreeStatus } from '@superegotools/worktrees/shared'
 
 /**
  * A profile, as its profile.ts default-exports it (`defineProfile`): the core's keys, and the bundled extensions' own

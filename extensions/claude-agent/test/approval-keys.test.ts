@@ -2,7 +2,7 @@
 // Claude Agent's approvals from the keyboard, in the window: ↑ from an empty composer highlights Allow, never "Always
 // allow …", which only ⌃3 or a click picks.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import claudeAgent from '../src/ui.tsx'
 import { ANSWER, WAITING, type Approval } from '../src/shared.ts'
 

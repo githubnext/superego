@@ -9,7 +9,7 @@
 // now; a layer outside the page's DOM (the Overlay domain's highlight) would leave the page as it was.
 
 /** The script, run once per world: it leaves `__superegoAgent` in the world's globals, for the calls below. */
-import { AGENT_MARKS } from '@superego/protocol'
+import { AGENT_MARKS } from '@superegotools/protocol'
 
 export const OVERLAY_SCRIPT = String.raw`(() => {
   if (globalThis.__superegoAgent) return true

@@ -3,10 +3,10 @@
 // first cancels it. Where they go (a row of small buttons alternates corners), and what they say: the window's own
 // bindings, the user's keymap included, read off the controls (`data-shortcut`).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ariaKeyShortcuts, shortcutAttributes } from '@superego/ui'
+import { ariaKeyShortcuts, shortcutAttributes } from '@superegotools/ui'
 import { HOLD_MS, holdWatcher, placeHints, toggleHotkeyHints, type Box } from '../src/renderer/hotkey-hints.tsx'
 import { commandKey, keyLabel } from '../src/shared/shortcuts.ts'
-import { FEATURES, type Project } from '@superego/protocol'
+import { FEATURES, type Project } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat', boolean>> = {}) =>

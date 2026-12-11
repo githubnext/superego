@@ -21,8 +21,8 @@ import { resourceUrlFromServerUrl } from '@modelcontextprotocol/sdk/shared/auth-
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
-import type { AuthFlow } from '@superego/daemon'
-import type { Json } from '@superego/protocol'
+import type { AuthFlow } from '@superegotools/daemon'
+import type { Json } from '@superegotools/protocol'
 import type { Callbacks } from './loopback.ts'
 import type { SecretStore } from './store.ts'
 

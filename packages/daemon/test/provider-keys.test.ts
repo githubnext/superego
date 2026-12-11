@@ -7,9 +7,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, KEY_ASKS, PROTOCOL_VERSION, type AuthEvent, type ExtensionsReport, type KeyAsk, type Notifications, type ProviderAuthInfo, type RpcPeer, type SettingsSnapshot } from '@superego/protocol'
+import { defineApp, KEY_ASKS, PROTOCOL_VERSION, type AuthEvent, type ExtensionsReport, type KeyAsk, type Notifications, type ProviderAuthInfo, type RpcPeer, type SettingsSnapshot } from '@superegotools/protocol'
 import { connectSocket, defineAction, defineDaemonExtension, listen, openDaemon, type DaemonExtension, type LoginEnv } from '../src/index.ts'
-import { bool, obj, opt, str } from '@superego/protocol'
+import { bool, obj, opt, str } from '@superegotools/protocol'
 import { until } from './until.ts'
 
 for (const key of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENROUTER_API_KEY', 'REPLICATE_API_TOKEN']) delete process.env[key]
