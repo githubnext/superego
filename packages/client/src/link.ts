@@ -3,16 +3,25 @@
 // the daemon, so a dead link is noticed in seconds on any transport, not when ssh gives up.
 // No Node imports: the app's main process uses it, and a daemon or a browser can.
 import { Channels, offers, PROTOCOL_VERSION, RpcError, versionOf, type Channel, type Hello, type Notifications, type RpcPeer } from '@superego/protocol'
-import { within, type ConnectionState, type MachineEntry, type MachineId } from './shared.ts'
+import { type ConnectionState, type MachineEntry, type MachineId } from './shared.ts'
 import { carriesFiles, uploadAttachments } from './uploads.ts'
 
-export type Transport = { peer: RpcPeer; closed: Promise<void>; close(): void }
+export type Transport = {
+  peer: RpcPeer
+  closed: Promise<void>
+  close(): void
+  /** Called once if the transport asks for browser sign-in before hello answers (e.g. Tailscale SSH check mode). */
+  onAuthUrl?(listener: (url: string) => void): (() => void) | void
+}
 
 /** Errors that another attempt can't fix: the link waits for the user (or a restart) instead of retrying. */
-const FINAL = new Set(['version_mismatch', 'wrong_machine', 'duplicate_machine', 'needs_login', 'host_key_changed', 'host_key_unknown'])
+const FINAL = new Set(['version_mismatch', 'wrong_machine', 'duplicate_machine', 'needs_login', 'tailscale_auth', 'host_key_changed', 'host_key_unknown'])
 
 /** Errors that are a state of their own, not a failure. */
-const stateOf = (kind: string): ConnectionState => kind === 'needs_login' ? 'needs-login' : kind.startsWith('host_key') ? 'host-key' : 'disconnected'
+const stateOf = (kind: string): ConnectionState =>
+  kind === 'needs_login' || kind === 'tailscale_auth' ? 'needs-login' : kind.startsWith('host_key') ? 'host-key' : 'disconnected'
+
+const TAILSCALE_AUTH_MESSAGE = 'Tailscale SSH requires an additional check.'
 
 export type LinkOptions = {
   id: MachineId
@@ -35,6 +44,8 @@ export type LinkOptions = {
   heartbeat?: { every: number; timeout: number }
   /** How long hello may take once the transport is open, in ms; past it the transport is closed and tried again. */
   helloTimeout?: number
+  /** How long to keep the transport alive waiting for browser sign-in (e.g. Tailscale SSH check mode), in ms. */
+  authTimeout?: number
 }
 
 export class Link {
@@ -42,6 +53,7 @@ export class Link {
   readonly label: string
   state: ConnectionState = 'connecting'
   error: { kind: string; message: string } | undefined
+  authUrl: string | undefined
   /** The last hello from the daemon: who it is and what it offers. Kept while disconnected. */
   hello: Hello | undefined
   #options: LinkOptions
@@ -59,6 +71,7 @@ export class Link {
     return {
       id: this.id, label: this.label, state: this.state,
       ...(this.error ? { error: this.error.message, errorKind: this.error.kind } : {}),
+      ...(this.authUrl ? { authUrl: this.authUrl } : {}),
       ...(this.hello ? { machine: { id: this.hello.machine.id, hostname: this.hello.machine.hostname }, features: this.hello.features, extensions: this.hello.extensions, keepsRunning: this.hello.machine.keepsRunning, ...(this.hello.machine.problems?.length ? { problems: this.hello.machine.problems } : {}), version: versionOf(this.hello) } : {}),
     }
   }
@@ -91,10 +104,11 @@ export class Link {
     this.#transport?.close()
   }
 
-  #set(state: ConnectionState, error?: { kind: string; message: string }) {
+  #set(state: ConnectionState, error?: { kind: string; message: string }, authUrl?: string) {
     if (this.#stopped) return
     this.state = state
     this.error = error
+    this.authUrl = state === 'needs-login' ? authUrl : undefined
     this.#options.onEvent('$connection', this.entry())
   }
 
@@ -143,12 +157,37 @@ export class Link {
           this.#options.onEvent(method, params)
         })
         // A transport that opened but never answers (a via command that hangs, a daemon wedged) would otherwise stay
-        // connecting for good. Long enough for `connect --start` to start a daemon on the far side first.
-        const hello = await within(transport.peer.call<Hello>('hello', {
+        // connecting for good. Long enough for `connect --start` to start a daemon on the far side first. When ssh asks
+        // for a browser check (Tailscale SSH check mode), keep the same ssh process alive until auth finishes or the
+        // longer auth timeout expires, so finishing in the browser completes this very connection.
+        const helloCall = transport.peer.call<Hello>('hello', {
           client: this.#options.client ?? 'superego-app', version: PROTOCOL_VERSION,
           ...(this.#options.clientLabel ? { label: this.#options.clientLabel } : {}),
           ...(this.#options.features?.length ? { features: this.#options.features } : {}),
-        }), this.#options.helloTimeout ?? 30_000, () => new RpcError('timeout', `${this.label} did not answer`))
+        })
+        const hello = await new Promise<Hello>((resolve, reject) => {
+          let settled = false
+          const finish = (fn: () => void) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            offAuth?.()
+            fn()
+          }
+          let timer = setTimeout(() => finish(() => reject(new RpcError('timeout', `${this.label} did not answer`))), this.#options.helloTimeout ?? 30_000)
+          ;(timer as { unref?(): void }).unref?.()
+          const offAuth = transport.onAuthUrl?.((url) => {
+            if (settled || this.#stopped) return
+            clearTimeout(timer)
+            timer = setTimeout(() => finish(() => reject(new RpcError('timeout', `${this.label} sign-in timed out`))), this.#options.authTimeout ?? 300_000)
+            ;(timer as { unref?(): void }).unref?.()
+            this.#set('needs-login', { kind: 'tailscale_auth', message: TAILSCALE_AUTH_MESSAGE }, url)
+          })
+          helloCall.then(
+            (value) => finish(() => resolve(value)),
+            (error) => finish(() => reject(error)),
+          )
+        })
         if (hello.version !== PROTOCOL_VERSION) {
           throw new RpcError('version_mismatch', `${hello.machine.hostname} speaks protocol generation ${hello.version}, this client ${PROTOCOL_VERSION}`, { hint: 'Update the side that is older.' })
         }

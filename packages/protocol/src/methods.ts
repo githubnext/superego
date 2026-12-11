@@ -523,6 +523,8 @@ export type ConnectionState = 'connecting' | 'connected' | 'disconnected' | 'nee
 /** A machine as a client shows it: its link's state, and what the last hello said. */
 export type MachineEntry = {
   id: string; label: string; state: ConnectionState | 'disabled'; error?: string; errorKind?: string
+  /** A browser sign-in URL ssh asked for before the connection can finish (Tailscale SSH check mode). */
+  authUrl?: string
   /** Who answered, from the last hello: the daemon's identity and hostname, and what it offers. */
   machine?: { id: string; hostname: string }
   /** Whether its daemon will outlive a logout and a reboot, from the last hello. */

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Surface Tailscale SSH check-mode sign-in challenges on remote machines: keep the connection open while you authenticate, with an Open sign-in notice at the sidebar's foot and an Authenticate button in Settings → Manage machines… (desktop and web).
 - Select and copy text in Terminal panes on touch devices: long-press to select a word, drag or adjust the selection handles, and tap Copy in the pane header; vertical drag scrolls scrollback without popping the keyboard.
 - Fix `superego/testing`'s window never running a test daemon's profile UI (and, since the last change, saying it didn't load).
 - A profile's UI file that won't load (listed from outside its folder, missing, not compiling) no longer takes the rest of its UI with it, and says why on its row in Settings → Agents & Profiles and in `superego extensions`; a UI file can import another profile's (`export { default } from '../default/run/ui.tsx'`).

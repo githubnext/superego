@@ -59,6 +59,112 @@ describe('a link whose ssh needs a login', () => {
   })
 })
 
+describe('a link waiting on a Tailscale SSH check', () => {
+  const helloAnswer = { version: 2, features: [], methods: [], extensions: [], api: '2.1.0', client: 'c1', machine: { id: 'm', hostname: 'workbox', platform: 'linux', pid: 1, dataDir: '/', build: 'b', keepsRunning: { service: 'systemd' as const, afterLogout: true } } }
+
+  it('surfaces authUrl in needs-login, keeps ssh alive past helloTimeout, and connects once hello answers', async () => {
+    let fireAuth!: (url: string) => void
+    let answerHello!: (value: typeof helloAnswer) => void
+    let closed = false
+    const seen: { state: string; errorKind?: string; authUrl?: string }[] = []
+    const peer = new RpcPeer(() => true)
+    peer.call = (() => new Promise<typeof helloAnswer>((resolve) => { answerHello = resolve })) as typeof peer.call
+    const link = new Link({
+      id: 'workbox', label: 'Workbox', helloTimeout: 80, authTimeout: 5_000,
+      open: async () => ({
+        peer,
+        closed: new Promise(() => {}),
+        close: () => { closed = true },
+        onAuthUrl: (listener) => { fireAuth = listener },
+      }),
+      onEvent: (method, params) => { if (method === '$connection') seen.push(params as { state: string; errorKind?: string; authUrl?: string }) },
+    })
+    link.start()
+    await vi.waitFor(() => expect(fireAuth).toBeDefined())
+    fireAuth('https://login.tailscale.com/a/l3bd7b192bae8f')
+
+    // Wait well past helloTimeout: the same transport must stay alive and keep showing the auth URL.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(closed).toBe(false)
+    expect(link.state).toBe('needs-login')
+    expect(link.entry()).toMatchObject({
+      state: 'needs-login',
+      errorKind: 'tailscale_auth',
+      authUrl: 'https://login.tailscale.com/a/l3bd7b192bae8f',
+    })
+
+    // User finishes Tailscale check in browser: hello resolves on the very same ssh connection.
+    answerHello(helloAnswer)
+    await vi.waitFor(() => expect(link.state).toBe('connected'))
+    expect(link.entry().authUrl).toBeUndefined()
+    expect(seen).toMatchObject([
+      { state: 'connecting' },
+      { state: 'needs-login', errorKind: 'tailscale_auth', authUrl: 'https://login.tailscale.com/a/l3bd7b192bae8f' },
+      { state: 'connected' },
+    ])
+    link.stop()
+  })
+
+  it('clears authUrl and retries if authTimeout expires before sign-in finishes', async () => {
+    let opens = 0
+    let closes = 0
+    const seen: { state: string; errorKind?: string; authUrl?: string }[] = []
+    const link = new Link({
+      id: 'workbox', label: 'Workbox', helloTimeout: 50, authTimeout: 100,
+      open: async () => {
+        opens++
+        return {
+          peer: new RpcPeer(() => true),
+          closed: new Promise(() => {}),
+          close: () => { closes++ },
+          onAuthUrl: (listener) => { if (opens === 1) queueMicrotask(() => listener('https://login.tailscale.com/a/expired')) },
+        }
+      },
+      onEvent: (method, params) => { if (method === '$connection') seen.push(params as { state: string; errorKind?: string; authUrl?: string }) },
+    })
+    link.start()
+    await vi.waitFor(() => expect(opens).toBeGreaterThan(1), { timeout: 5_000 })
+    link.stop()
+    expect(closes).toBeGreaterThanOrEqual(1)
+    expect(seen.slice(0, 3)).toMatchObject([
+      { state: 'connecting' },
+      { state: 'needs-login', errorKind: 'tailscale_auth', authUrl: 'https://login.tailscale.com/a/expired' },
+      { state: 'disconnected', errorKind: 'timeout' },
+    ])
+    expect(seen[2]!.authUrl).toBeUndefined()
+  })
+
+  it('stops retrying when ssh exits with tailscale_auth before auth finishes', async () => {
+    let opens = 0
+    const link = new Link({
+      id: 'workbox', label: 'Workbox', helloTimeout: 50, authTimeout: 5_000,
+      open: async () => {
+        opens++
+        const peer = new RpcPeer(() => true)
+        return {
+          peer,
+          closed: new Promise(() => {}),
+          close: () => {},
+          onAuthUrl: (listener) => {
+            queueMicrotask(() => {
+              listener('https://login.tailscale.com/a/closed')
+              queueMicrotask(() => peer.close(new RpcError('tailscale_auth', 'Tailscale SSH requires an additional check.')))
+            })
+          },
+        }
+      },
+      onEvent: () => {},
+    })
+    link.start()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    link.stop()
+    expect(opens).toBe(1)
+    expect(link.state).toBe('needs-login')
+    expect(link.entry()).toMatchObject({ state: 'needs-login', errorKind: 'tailscale_auth' })
+    expect(link.entry().authUrl).toBeUndefined()
+  })
+})
+
 describe('a link whose transport opens but never answers', () => {
   it('gives up on hello after a while, closes the transport and tries again', async () => {
     let opens = 0

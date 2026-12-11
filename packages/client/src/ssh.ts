@@ -78,9 +78,31 @@ export function masterAlive(control: string, target: string): Promise<boolean> {
 }
 
 export type SshFailure = {
-  /** `needs_login`, `host_key_changed`, `host_key_unknown`, `refused`, `unreachable` or `not_installed`. */
+  /** `needs_login`, `tailscale_auth`, `host_key_changed`, `host_key_unknown`, `refused`, `unreachable` or `not_installed`. */
   kind: string
   message: string
+}
+
+export const TAILSCALE_AUTH_MESSAGE = 'Tailscale SSH requires an additional check.'
+
+/**
+ * The browser sign-in URL Tailscale SSH prints on stderr when check mode is on:
+ *   # Tailscale SSH requires an additional check.
+ *   # To authenticate, visit: https://login.tailscale.com/a/...
+ * Only an `https://` URL paired with Tailscale SSH's prompt is accepted.
+ */
+export function tailscaleAuthUrl(stderr: string): string | undefined {
+  if (!/Tailscale SSH/i.test(stderr)) return undefined
+  const match = /To authenticate,\s*visit:\s*(https:\/\/[^\s"'<>]+)/i.exec(stderr)
+  if (!match) return undefined
+  const raw = match[1]!.replace(/[.,;:!?)]+$/, '')
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:' || !url.hostname) return undefined
+    return url.toString()
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -95,6 +117,9 @@ export function classifySsh(stderr: string, code?: number | null): SshFailure | 
   if (!text) return undefined
   if (code !== undefined && code !== 255) {
     return code === 127 && NOT_FOUND.test(text) ? notInstalled : undefined
+  }
+  if (tailscaleAuthUrl(text)) {
+    return { kind: 'tailscale_auth', message: TAILSCALE_AUTH_MESSAGE }
   }
   if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Offending .* key in/i.test(text)) {
     return { kind: 'host_key_changed', message: 'The host key changed since you last connected, so this may not be the same machine. If that is expected, remove the old key with ssh-keygen -R <host>.' }

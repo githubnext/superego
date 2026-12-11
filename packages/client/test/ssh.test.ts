@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { classifySsh, controlPath, gitOverSsh, linkArgs, loginArgs, loginScript, shellQuote, terminalLaunch } from '../src/ssh.ts'
+import { classifySsh, controlPath, gitOverSsh, linkArgs, loginArgs, loginScript, shellQuote, tailscaleAuthUrl, terminalLaunch } from '../src/ssh.ts'
 import { loginInTerminal } from '../src/login.ts'
 import { openSsh, sshLinkArgs } from '../src/transports.ts'
 import { machineHub } from '../src/hub.ts'
@@ -54,6 +54,19 @@ describe('classifySsh', () => {
   it('leaves what it does not know', () => {
     expect(classifySsh('')).toBeUndefined()
     expect(classifySsh('something odd')).toBeUndefined()
+  })
+
+  it('detects Tailscale SSH check-mode auth URLs and refuses non-https or unrelated prompts', () => {
+    const banner = '# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/l3bd7b192bae8f\n'
+    expect(tailscaleAuthUrl(banner)).toBe('https://login.tailscale.com/a/l3bd7b192bae8f')
+    expect(classifySsh(banner, 255)).toMatchObject({ kind: 'tailscale_auth', message: expect.stringContaining('Tailscale SSH') })
+    // Self-hosted control server over https is accepted when accompanied by the Tailscale SSH banner.
+    expect(tailscaleAuthUrl('# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://hs.example.com/a/abc123.')).toBe('https://hs.example.com/a/abc123')
+    // Non-https schemes and unrelated stderr are rejected.
+    expect(tailscaleAuthUrl('# Tailscale SSH requires an additional check.\n# To authenticate, visit: http://login.tailscale.com/a/abc')).toBeUndefined()
+    expect(tailscaleAuthUrl('# Tailscale SSH requires an additional check.\n# To authenticate, visit: javascript:alert(1)')).toBeUndefined()
+    expect(tailscaleAuthUrl('# To authenticate, visit: https://login.tailscale.com/a/abc')).toBeUndefined()
+    expect(classifySsh(banner, 1)).toBeUndefined()
   })
 })
 
@@ -192,6 +205,31 @@ describe('ssh failures reach the caller as kinds', () => {
     fakeSsh({ stderr: 'something odd', code: 255 })
     const transport = await openSsh('me@box', 'superego connect --start')
     await expect(transport.peer.call('hello', {})).rejects.toMatchObject({ kind: 'ssh', message: 'ssh: something odd' })
+  })
+
+  it('emits onAuthUrl as soon as Tailscale SSH prints its check banner, while ssh stays open', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'superego-fakessh-ts-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'bin'))
+    writeFileSync(join(dir, 'bin/ssh'), [
+      '#!/bin/bash',
+      'echo "# Tailscale SSH requires an additional check." >&2',
+      'echo "# To authenticate, visit: https://login.tailscale.com/a/deadbeef1234" >&2',
+      'exec sleep 30',
+      '',
+    ].join('\n'))
+    chmodSync(join(dir, 'bin/ssh'), 0o755)
+    process.env.PATH = `${join(dir, 'bin')}:${savedPath}`
+
+    const transport = await openSsh('me@box', 'superego connect --start')
+    try {
+      const url = await new Promise<string>((resolve) => { transport.onAuthUrl?.(resolve) })
+      expect(url).toBe('https://login.tailscale.com/a/deadbeef1234')
+    } finally {
+      transport.close()
+      await transport.closed
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 
