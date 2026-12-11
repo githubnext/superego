@@ -15,6 +15,14 @@ allowBuilds:
 # Resolve only versions a week old or more: a mirror that lags npm by a few days (docs/development.md#a-registry-mirror)
 # then carries every version the lockfile names, and a compromised release has time to be caught.
 minimumReleaseAge: 10080
+# pi 1.9.1 (Reforge #49), taken the day after its release: its packages, these versions only. Drop once a week old.
+minimumReleaseAgeExclude:
+  - '@earendil-works/chord@1.9.1'
+  - '@earendil-works/pi-ai@1.9.1'
+  - '@earendil-works/pi-codemode@1.9.1'
+  - '@earendil-works/pi-durable@1.9.1'
+  - '@earendil-works/pi-schema@1.9.1'
+  - '@earendil-works/pi-telemetry@1.9.1'
 overrides:
   # The Claude Agent SDK's per-platform packages each hold a `claude` of their own: removed, so Superego never ships
   # Claude Code. A Claude Agent thread runs the user's own install (extensions/claude-agent).
@@ -28,5 +36,5 @@ overrides:
   '@anthropic-ai/claude-agent-sdk-win32-x64': '-'
 patchedDependencies:
   '@base-ui/react@1.9.0': patches/@base-ui__react@1.9.0.patch
-  '@earendil-works/pi-durable@1.6.0': patches/@earendil-works__pi-durable@1.6.0.patch
+  '@earendil-works/pi-durable@1.9.1': patches/@earendil-works__pi-durable@1.9.1.patch
   ghostty-web@0.4.0: patches/ghostty-web@0.4.0.patch

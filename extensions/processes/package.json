@@ -10,8 +10,8 @@
     "./shared": "./src/shared.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-durable": "1.6.0",
-    "@earendil-works/pi-schema": "1.6.0",
+    "@earendil-works/pi-durable": "1.9.1",
+    "@earendil-works/pi-schema": "1.9.1",
     "@superego/daemon": "workspace:*",
     "@superego/protocol": "workspace:*",
     "@superego/app": "workspace:*",

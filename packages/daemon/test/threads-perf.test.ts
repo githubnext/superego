@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createRegistry, defineDoc, Harness, MemoryStorage, type ConversationId, type LiveState } from '@earendil-works/pi-durable'
+import { createRegistry, Harness, LiveDoc, MemoryStorage, type ConversationId, type LiveState } from '@earendil-works/pi-durable'
 import { createRouter, defineApp, PROTOCOL_VERSION, type Notifications, type ThreadInfo } from '@superego/protocol'
 import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
 import { createAgentSettings } from '../src/agent-settings.ts'
@@ -167,7 +167,6 @@ describe('daemon thread lifecycle and streaming optimizations', () => {
       const m = host.mounted.get(created.id)!
       const convId = Number(created.id) as ConversationId
 
-      const LiveDoc = defineDoc<LiveState>({ kind: 'pi.live', version: 3, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({} as LiveState), checkpointWhen: () => true })
       // Transition to running: must emit changed().
       const beforeStart = changedCount()
       await m.conversation.commit(async (tx) => {

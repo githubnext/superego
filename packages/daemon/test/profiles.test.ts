@@ -466,7 +466,7 @@ export default defineDaemonExtension({
 `
   write(profile, { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./vault.ts'] })\n`, 'vault.ts': extension('Not A Key') })
   const { peer, close } = await open()
-  await expect(peer.call('thread.start', { cwd: project })).rejects.toThrow(/Section key/)
+  await expect(peer.call('thread.start', { cwd: project })).rejects.toThrow(/[Ss]ection key/)
   write(profile, { 'vault.ts': extension('notes') })
   await peer.call<ThreadInfo>('thread.start', { cwd: project })
   expect(await peer.call('action.run', { id: 'vault.ping', params: {} })).toBe('pong')

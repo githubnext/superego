@@ -45,9 +45,9 @@ it("gives a thread's agent an on-request extension's tools and instructions once
   expect(first!.maps_guide).toBeUndefined()
   expect(first!.notes_guide).toContain('How to draw notes.')
   expect(first!.tally_guide).toContain('How to draw tally.')
-  // Loaded: its instructions told, and no longer offered to load.
+  // Loaded: its instructions told, and no longer offered to load (a change says only what changed: removed, null).
   expect(after.at(-1)!.maps_guide).toContain('How to draw maps.')
-  expect(after.at(-1)!.extensions_to_load).toBeUndefined()
+  expect(after.at(-1)!.extensions_to_load).toBeNull()
 })
 
 it('says why an extension a thread lacks can\'t be loaded, and which there are', async () => {

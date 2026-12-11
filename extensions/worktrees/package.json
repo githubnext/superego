@@ -10,7 +10,7 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@earendil-works/pi-schema": "1.6.0",
+    "@earendil-works/pi-schema": "1.9.1",
     "@superego/app": "workspace:*",
     "@superego/daemon": "workspace:*",
     "@superego/protocol": "workspace:*",

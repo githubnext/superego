@@ -159,7 +159,7 @@ export async function runTool(tool: ToolRegistration, args: Record<string, unkno
       watchDoc: runtime.watchDoc.bind(runtime) as ToolExecutionApi['watchDoc'],
     }
     const result = await tool.execute(valid, api, call)
-    if (result.sleep !== undefined || result.wait !== undefined) throw new Error(`Parking isn't available to tools in a Claude Agent thread`)
+    if (result.kind !== undefined) throw new Error(`Parking isn't available to tools in a Claude Agent thread`)
     const content = result.output ?? [{ type: 'text' as const, text: output.join('') }]
     const final = result.details ?? reported
     return { content, isError: Boolean(result.isError), ...(final !== undefined ? { details: final } : {}) }
