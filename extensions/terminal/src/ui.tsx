@@ -5,13 +5,14 @@
 // on the desktop is a later step (Reforge tasks 33–35: https://reforge.build/githubnext/superego/tasks/33, /34, /35).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { call, channel as openChannel, defineAction, defineUiExtension, has, keyLabel, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superegotools/app/ui'
+import { call, channel as openChannel, CheckIcon, CopyIcon, copyText, defineAction, defineUiExtension, has, keyLabel, PaneAction, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, XIcon, type BridgeChannel, type PaneProps } from '@superegotools/app/ui'
 import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superegotools/ui'
 import './styles.css'
 import { isReenterKey, isReleaseKey, REENTER_KEYS } from './keys.ts'
 import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
 import { ownEmulator } from './emulator.ts'
 import { lookOf, sameLook, type Look } from './theme.ts'
+import { attachTouchSelection, type TouchSelectionHandle, type TouchSelectionState } from './touch-selection.ts'
 
 /** ⌃`, the terminal's own shortcut: the window takes it even from inside a terminal. */
 const KEYS = 'ctrl+`'
@@ -106,16 +107,48 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   // The pane's column holds the focus while the terminal isn't capturing keys (left with Shift+Escape): the window's
   // shortcuts work, and Return puts the keyboard back into the terminal.
   const [waiting, setWaiting] = useState(false)
+  const [touchSelection, setTouchSelection] = useState<TouchSelectionState>({ active: false, text: '', geometry: null })
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const touchHandle = useRef<TouchSelectionHandle | null>(null)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const connected = machine.state === 'connected'
   const status = (useValue<TerminalStatuses>(machine, STATUS, { scope: thread.id }) ?? {})[pane.id]
   usePaneMention({ kind: MENTION, id: pane.id })
   useTabNote(status ? <StatusGlyph status={status} /> : null, status ? JSON.stringify(status) : '')
+
+  useEffect(() => () => { if (copyTimer.current !== undefined) clearTimeout(copyTimer.current) }, [])
+
+  const copySelected = () => {
+    const text = touchSelection.text
+    if (!text) return
+    if (copyTimer.current !== undefined) clearTimeout(copyTimer.current)
+    void copyText(text).then(
+      () => {
+        setCopyState('copied')
+        copyTimer.current = setTimeout(() => {
+          copyTimer.current = undefined
+          setCopyState('idle')
+          touchHandle.current?.clear()
+        }, 1200)
+      },
+      (error: Error) => {
+        console.error('Copying terminal selection failed:', error)
+        setCopyState('failed')
+        copyTimer.current = setTimeout(() => {
+          copyTimer.current = undefined
+          setCopyState('idle')
+        }, 2000)
+      },
+    )
+  }
 
   useEffect(() => {
     const element = host.current
     if (!element || !connected || !look) return
     setProblem(undefined)
     setWaiting(false)
+    setTouchSelection({ active: false, text: '', geometry: null })
+    setCopyState('idle')
     let disposed = false
     let channel: BridgeChannel | undefined
     const cleanups: (() => void)[] = []
@@ -220,6 +253,13 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       cleanups.push(() => { typed.dispose(); resized.dispose() })
       fit.observeResize()
       cleanups.push(() => fit.dispose())
+      const touch = attachTouchSelection(term, element, (next) => {
+        if (disposed) return
+        setTouchSelection(next)
+        if (!next.active) setCopyState('idle')
+      })
+      touchHandle.current = touch
+      cleanups.push(() => { touch.dispose(); if (touchHandle.current === touch) touchHandle.current = null })
       channel.onClose((reason) => { if (!disposed) setProblem(reason ?? 'The terminal closed.') })
       // The pane took the focus before the terminal was there: it's the terminal's now (as a field's on open: not
       // under a finger, where the keyboard would come up; a tap on the terminal brings it).
@@ -233,12 +273,64 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
     }
   }, [machine.id, connected, thread.id, pane.id, look, attempt])
 
+  const copyLabel = copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Couldn’t copy' : 'Copy'
+  const showHeader = waiting || touchSelection.active
+
   return (
     <div className="terminal-pane">
-      {waiting && <PaneHeader><PaneNote>{keyLabel(REENTER_KEYS)} to type</PaneNote></PaneHeader>}
-      {/* Focusable before the terminal is in it: the pane's focus (going to it, or back to a thread with it focused) lands
-          here, and the terminal takes it from here once it's there. */}
-      <div ref={host} className="terminal-pane__screen" data-focus tabIndex={-1} />
+      {showHeader && (
+        <PaneHeader>
+          {touchSelection.active ? (
+            <>
+              <PaneAction
+                label={copyLabel}
+                icon={copyState === 'copied' ? CheckIcon : CopyIcon}
+                disabled={!touchSelection.text}
+                onClick={copySelected}
+              />
+              <PaneAction
+                label="Clear selection"
+                icon={XIcon}
+                iconOnly
+                onClick={() => touchHandle.current?.clear()}
+              />
+            </>
+          ) : (
+            <PaneNote>{keyLabel(REENTER_KEYS)} to type</PaneNote>
+          )}
+        </PaneHeader>
+      )}
+      <div className="terminal-pane__viewport">
+        {/* Focusable before the terminal is in it: the pane's focus (going to it, or back to a thread with it focused) lands
+            here, and the terminal takes it from here once it's there. */}
+        <div ref={host} className="terminal-pane__screen" data-focus tabIndex={-1} />
+        {touchSelection.active && touchSelection.geometry && (
+          <>
+            <button
+              type="button"
+              className="terminal-pane__handle terminal-pane__handle--start"
+              aria-label="Selection start"
+              style={{
+                left: `${touchSelection.geometry.start.x}px`,
+                top: `${touchSelection.geometry.start.y}px`,
+                height: `${touchSelection.geometry.cellHeight}px`,
+              }}
+              onTouchStart={(event) => touchHandle.current?.startHandleDrag('start', event.nativeEvent)}
+            />
+            <button
+              type="button"
+              className="terminal-pane__handle terminal-pane__handle--end"
+              aria-label="Selection end"
+              style={{
+                left: `${touchSelection.geometry.end.x}px`,
+                top: `${touchSelection.geometry.end.y}px`,
+                height: `${touchSelection.geometry.cellHeight}px`,
+              }}
+              onTouchStart={(event) => touchHandle.current?.startHandleDrag('end', event.nativeEvent)}
+            />
+          </>
+        )}
+      </div>
       {lookProblem && <div className="terminal-pane__problem"><span>{lookProblem}</span></div>}
       {problem && connected && (
         <div className="terminal-pane__problem">

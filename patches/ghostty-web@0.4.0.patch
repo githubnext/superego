@@ -1,5 +1,5 @@
 diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
-index a4ca427b..ca92de05 100644
+index a4ca427b95288e70c782ce303013cd644893dcec..2aa9063f59fa4fb78fe3ddebbc745a04e33bafe9 100644
 --- a/dist/ghostty-web.js
 +++ b/dist/ghostty-web.js
 @@ -148,7 +148,7 @@ const z = class K {
@@ -54,7 +54,56 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Get character cell width (for coordinate conversion)
-@@ -1900,7 +1910,7 @@ const L = class Y {
+@@ -1813,14 +1823,14 @@ const L = class Y {
+     if (A)
+       for (let B = A.startRow; B <= A.endRow; B++)
+         this.dirtySelectionRows.add(B);
+-    this.selectionStart = null, this.selectionEnd = null, this.isSelecting = !1, this.requestRender();
++    this.selectionStart = null, this.selectionEnd = null, this.isSelecting = !1, this.requestRender(), this.selectionChangedEmitter.fire();
+   }
+   /**
+    * Select all text in the terminal
+    */
+   selectAll() {
+-    const A = this.wasmTerm.getDimensions(), B = this.getViewportY();
+-    this.selectionStart = { col: 0, absoluteRow: B }, this.selectionEnd = { col: A.cols - 1, absoluteRow: B + A.rows - 1 }, this.requestRender(), this.selectionChangedEmitter.fire();
++    const A = this.wasmTerm.getDimensions(), B = this.viewportRowToAbsolute(0);
++    this.markCurrentSelectionDirty(), this.selectionStart = { col: 0, absoluteRow: B }, this.selectionEnd = { col: A.cols - 1, absoluteRow: B + A.rows - 1 }, this.requestRender(), this.selectionChangedEmitter.fire();
+   }
+   /**
+    * Select text at specific column and row with length
+@@ -1828,13 +1838,17 @@ const L = class Y {
+    */
+   select(A, B, g) {
+     const E = this.wasmTerm.getDimensions();
++    if (g <= 0) {
++      this.clearSelection();
++      return;
++    }
+     B = Math.max(0, Math.min(B, E.rows - 1)), A = Math.max(0, Math.min(A, E.cols - 1));
+     let C = B, I = A + g - 1;
+     for (; I >= E.cols; )
+       I -= E.cols, C++;
+     C = Math.min(C, E.rows - 1);
+-    const D = this.getViewportY();
+-    this.selectionStart = { col: A, absoluteRow: D + B }, this.selectionEnd = { col: I, absoluteRow: D + C }, this.requestRender(), this.selectionChangedEmitter.fire();
++    const D = this.viewportRowToAbsolute(B), i = this.viewportRowToAbsolute(C);
++    this.markCurrentSelectionDirty(), this.selectionStart = { col: A, absoluteRow: D }, this.selectionEnd = { col: I, absoluteRow: i }, this.requestRender(), this.selectionChangedEmitter.fire();
+   }
+   /**
+    * Select entire lines from start to end
+@@ -1843,8 +1857,8 @@ const L = class Y {
+   selectLines(A, B) {
+     const g = this.wasmTerm.getDimensions();
+     A = Math.max(0, Math.min(A, g.rows - 1)), B = Math.max(0, Math.min(B, g.rows - 1)), A > B && ([A, B] = [B, A]);
+-    const E = this.getViewportY();
+-    this.selectionStart = { col: 0, absoluteRow: E + A }, this.selectionEnd = { col: g.cols - 1, absoluteRow: E + B }, this.requestRender(), this.selectionChangedEmitter.fire();
++    const E = this.viewportRowToAbsolute(A), C = this.viewportRowToAbsolute(B);
++    this.markCurrentSelectionDirty(), this.selectionStart = { col: 0, absoluteRow: E }, this.selectionEnd = { col: g.cols - 1, absoluteRow: C }, this.requestRender(), this.selectionChangedEmitter.fire();
+   }
+   /**
+    * Get selection position as buffer range
+@@ -1900,7 +1914,7 @@ const L = class Y {
     * Cleanup resources
     */
    dispose() {
@@ -63,7 +112,7 @@ index a4ca427b..ca92de05 100644
    }
    // ==========================================================================
    // Private Methods
-@@ -1940,9 +1950,9 @@ const L = class Y {
+@@ -1940,9 +1954,9 @@ const L = class Y {
            this.selectionEnd = { col: i.col, absoluteRow: w }, this.requestRender();
          }
        }
@@ -75,7 +124,7 @@ index a4ca427b..ca92de05 100644
        if (this.isSelecting) {
          this.isSelecting = !1, this.stopAutoScroll();
          const g = this.getSelection();
-@@ -2090,6 +2100,7 @@ const L = class Y {
+@@ -2090,6 +2104,7 @@ const L = class Y {
     * Request a render update (triggers selection overlay redraw)
     */
    requestRender() {
@@ -83,7 +132,7 @@ index a4ca427b..ca92de05 100644
    }
  };
  L.AUTO_SCROLL_EDGE_SIZE = 30;
-@@ -2108,13 +2119,13 @@ class IA {
+@@ -2108,13 +2123,13 @@ class IA {
          return;
        const g = this.options.smoothScrollDuration ?? 100, E = this.targetViewportY - this.viewportY;
        if (Math.abs(E) < 0.01) {
@@ -99,7 +148,7 @@ index a4ca427b..ca92de05 100644
      }, this.handleMouseMove = (g) => {
        if (!(!this.canvas || !this.renderer || !this.wasmTerm)) {
          if (this.isDraggingScrollbar) {
-@@ -2230,7 +2241,7 @@ class IA {
+@@ -2230,7 +2245,7 @@ class IA {
            break;
          case "cursorBlink":
          case "cursorStyle":
@@ -108,7 +157,15 @@ index a4ca427b..ca92de05 100644
            break;
          case "theme":
            this.renderer && console.warn("ghostty-web: theme changes after open() are not yet fully supported");
-@@ -2341,7 +2352,7 @@ class IA {
+@@ -2334,14 +2349,14 @@ class IA {
+       this.canvas.addEventListener("mousedown", (E) => {
+         E.preventDefault(), g.focus();
+       }), this.canvas.addEventListener("touchend", (E) => {
+-        E.preventDefault(), g.focus();
++        E.defaultPrevented || (E.preventDefault(), g.focus({ preventScroll: !0 }));
+       }), this.renderer = new $(this.canvas, {
+         fontSize: this.options.fontSize,
+         fontFamily: this.options.fontFamily,
          cursorStyle: this.options.cursorStyle,
          cursorBlink: this.options.cursorBlink,
          theme: this.options.theme
@@ -117,7 +174,7 @@ index a4ca427b..ca92de05 100644
          this.ghostty,
          A,
          (E) => {
-@@ -2370,7 +2381,16 @@ class IA {
+@@ -2370,7 +2385,16 @@ class IA {
          E.preventDefault(), E.stopPropagation();
          const C = (I = E.clipboardData) == null ? void 0 : I.getData("text");
          C && this.paste(C);
@@ -135,7 +192,7 @@ index a4ca427b..ca92de05 100644
      } catch (B) {
        throw this.isOpen = !1, this.cleanupComponents(), new Error(`Failed to open terminal: ${B}`);
      }
-@@ -2387,7 +2407,7 @@ class IA {
+@@ -2387,7 +2411,7 @@ class IA {
     */
    writeInternal(A, B) {
      var g;
@@ -144,7 +201,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Write data with newline
-@@ -2430,7 +2450,7 @@ class IA {
+@@ -2430,7 +2454,7 @@ class IA {
     * Clear terminal screen
     */
    clear() {
@@ -153,7 +210,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Reset terminal state
-@@ -2438,15 +2458,18 @@ class IA {
+@@ -2438,15 +2462,18 @@ class IA {
    reset() {
      this.assertOpen(), this.wasmTerm && this.wasmTerm.free();
      const A = this.buildWasmConfig();
@@ -175,7 +232,7 @@ index a4ca427b..ca92de05 100644
      }, 0));
    }
    /**
-@@ -2572,7 +2595,7 @@ class IA {
+@@ -2572,7 +2599,7 @@ class IA {
      if (!this.wasmTerm)
        throw new Error("Terminal not open");
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, this.viewportY - A));
@@ -184,7 +241,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Scroll viewport by a number of pages
-@@ -2586,13 +2609,13 @@ class IA {
+@@ -2586,13 +2613,13 @@ class IA {
     */
    scrollToTop() {
      const A = this.getScrollbackLength();
@@ -200,7 +257,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Scroll viewport to a specific line in the buffer
-@@ -2600,7 +2623,7 @@ class IA {
+@@ -2600,7 +2627,7 @@ class IA {
     */
    scrollToLine(A) {
      const B = this.getScrollbackLength(), g = Math.max(0, Math.min(B, A));
@@ -209,7 +266,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Smoothly scroll to a target viewport position
-@@ -2611,7 +2634,7 @@ class IA {
+@@ -2611,7 +2638,7 @@ class IA {
        return;
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, A));
      if ((this.options.smoothScrollDuration ?? 100) === 0) {
@@ -218,7 +275,7 @@ index a4ca427b..ca92de05 100644
        return;
      }
      this.targetViewportY = E, !this.scrollAnimationFrame && (this.scrollAnimationStartTime = Date.now(), this.scrollAnimationStartY = this.viewportY, this.animateScroll());
-@@ -2634,17 +2657,24 @@ class IA {
+@@ -2634,17 +2661,24 @@ class IA {
    // Private Methods
    // ==========================================================================
    /**
@@ -250,7 +307,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Get a line from native WASM scrollback buffer
-@@ -2664,7 +2694,7 @@ class IA {
+@@ -2664,7 +2698,7 @@ class IA {
     * Clean up components (called on dispose or error)
     */
    cleanupComponents() {

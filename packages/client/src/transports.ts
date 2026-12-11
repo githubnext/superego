@@ -6,7 +6,7 @@ import { connectSocket, dataDirOwner, homePath, isListening, ownerName } from '@
 import { lineSplitter, RpcError, RpcPeer } from '@superegotools/protocol'
 import type { Transport } from './link.ts'
 import { remoteCommand, type AppConfig } from '@superegotools/protocol'
-import { classifySsh, controlPath, linkArgs } from './ssh.ts'
+import { classifySsh, controlPath, linkArgs, tailscaleAuthUrl } from './ssh.ts'
 import type { MachineConfig } from './shared.ts'
 
 export type { Transport } from './link.ts'
@@ -62,13 +62,29 @@ function openStdio(program: string, args: string[], verbatim = false): Promise<T
     // Windows has no process groups (`detached` there is a console window of its own): its tree is killed by pid instead.
     const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: !windows, windowsHide: true, windowsVerbatimArguments: verbatim })
     let stderr = ''
+    let authUrl: string | undefined
+    const authListeners = new Set<(url: string) => void>()
+    const onAuthUrl = (listener: (url: string) => void) => {
+      if (authUrl) listener(authUrl)
+      authListeners.add(listener)
+      return () => { authListeners.delete(listener) }
+    }
     const peer = new RpcPeer((line) => !child.stdin.writable || child.stdin.write(line))
     child.stdin.on('drain', () => peer.drain())
     child.stdout.setEncoding('utf8')
     // Login banners and other noise are not JSON-RPC; the peer skips lines it can't parse.
     child.stdout.on('data', lineSplitter((line) => peer.receive(line)))
     child.stderr.setEncoding('utf8')
-    child.stderr.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-2000) })
+    child.stderr.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-2000)
+      if (name === 'ssh' && !authUrl) {
+        const found = tailscaleAuthUrl(stderr)
+        if (found) {
+          authUrl = found
+          for (const listener of authListeners) listener(found)
+        }
+      }
+    })
     // Writes after it ended (EPIPE) are expected: the close below says why it ended.
     child.stdin.on('error', () => {})
     let ended = false
@@ -102,7 +118,7 @@ function openStdio(program: string, args: string[], verbatim = false): Promise<T
         reaping = true
         process.once('exit', () => { for (const each of running) each() })
       }
-      resolve({ peer, closed, close: kill })
+      resolve({ peer, closed, close: kill, ...(name === 'ssh' ? { onAuthUrl } : {}) })
     })
   })
 }

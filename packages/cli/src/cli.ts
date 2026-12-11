@@ -171,14 +171,22 @@ type How = {
  */
 async function connect(machine: Machine, as: { client: string; label: string } = { client: `${app.id}-cli`, label: hostname() }, { start = true, deadline = ANSWER }: How = {}): Promise<{ transport: Transport; hello: Hello }> {
   const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined, dataDir)
+  let authUrl: string | undefined
+  const offAuth = transport.onAuthUrl?.((url) => { authUrl = url })
   try {
     const from = agentThread()
-    const hello = await within(transport.peer.call<Hello>('hello', { ...as, version: PROTOCOL_VERSION, ...(from ? { from } : {}) }), deadline, () => timedOut(machine, deadline))
+    const hello = await within(transport.peer.call<Hello>('hello', { ...as, version: PROTOCOL_VERSION, ...(from ? { from } : {}) }), deadline, () =>
+      authUrl ? new RpcError('tailscale_auth', `Tailscale SSH requires an additional check. Visit: ${authUrl}`) : timedOut(machine, deadline))
     if (machine.config) checkIdentity(hello, { target: routeOf(machine.config, app), ...(machine.config.daemonId ? { expected: machine.config.daemonId } : {}) }, [])
     return { transport, hello }
   } catch (error) {
     transport.close()
+    if (authUrl && error instanceof RpcError && error.kind === 'tailscale_auth' && !error.message.includes(authUrl)) {
+      throw new RpcError('tailscale_auth', `${error.message} Visit: ${authUrl}`)
+    }
     throw error
+  } finally {
+    offAuth?.()
   }
 }
 
@@ -296,7 +304,7 @@ async function listMachines(seconds?: string) {
       return { ...machine, state: 'answers', hostname: hello.machine.hostname, features: hello.features, version: versionOf(hello), keepsRunning: hello.machine.keepsRunning }
     } catch (error) {
       const kind = error instanceof RpcError ? error.kind : 'error'
-      const state = kind === 'needs_login' ? 'needs login' : kind.startsWith('host_key') ? 'host key' : kind === 'timeout' ? 'not answering' : 'error'
+      const state = kind === 'needs_login' || kind === 'tailscale_auth' ? 'needs login' : kind.startsWith('host_key') ? 'host key' : kind === 'timeout' ? 'not answering' : 'error'
       return { ...machine, state, error: error instanceof Error ? error.message : String(error), kind }
     }
   }))
