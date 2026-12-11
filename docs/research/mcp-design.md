@@ -1,6 +1,7 @@
 # MCP servers: how it works
 
-The design behind the bundled `mcp-servers` extension. What a user needs is in [mcp.md](../mcp.md).
+The design behind the bundled `mcp-servers` extension. What a user needs is in [mcp.md](../mcp.md); what's left to
+build is on Reforge, labelled `mcp` ([#25](https://reforge.build/githubnext/superego/tasks/25) to [#32](https://reforge.build/githubnext/superego/tasks/32)).
 
 ## The client: `@modelcontextprotocol/sdk`
 
@@ -76,8 +77,7 @@ The extension's `agentParts`, for a thread:
 - **With a profile:** the servers its `mcpServers` names that the machine has, are enabled and aren't waiting on
   Allow, plus every server of its own there.
 - **Without a profile:** every server with `unprofiled: true`.
-- A name that matches no server, a disabled server, or one waiting on Allow is left out, and the thread says why
- .
+- A name that matches no server, a disabled server, or one waiting on Allow is left out, and the thread says why.
 
 What it returns: a part per server (`mcp:<name>`) holding its tools, and the shared part `mcp-servers`. The shared
 part carries the prompt section and the `afterTool` hook. When any of the thread's servers is deferred, it also adds

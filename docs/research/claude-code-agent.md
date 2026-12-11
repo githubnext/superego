@@ -1,7 +1,11 @@
 # A thread that runs the user's Claude Code: proof and design
 
-2026-11-20. A design; waves 1 to 4 (§4) are built (wave 4 on 2026-11-21). What a user needs is in
-[claude-agent.md](../claude-agent.md).
+The design of Claude Agent threads, written 2026-11-20 and built in four waves by 2026-11-21 (§4). What a user needs
+is in [claude-agent.md](../claude-agent.md). What's left is on Reforge, labelled `claude-agent`: real turns on a plan
+([#4](https://reforge.build/githubnext/superego/issues/4)), the sign-in wait across restarts ([#5](https://reforge.build/githubnext/superego/issues/5)), MCP servers ([#19](https://reforge.build/githubnext/superego/tasks/19)),
+other extensions' tools ([#20](https://reforge.build/githubnext/superego/tasks/20)), forking into one ([#21](https://reforge.build/githubnext/superego/tasks/21)), rewinding ([#22](https://reforge.build/githubnext/superego/tasks/22)),
+and the seam upstream ([#1](https://reforge.build/githubnext/superego/issues/1)). Where a section gives the plan and then what was built ("as built"), the
+as-built is what runs.
 
 The idea: an opt-in second agent kind for threads. The thread runs the user's own installed, unmodified `claude`
 through the TypeScript Agent SDK, signed in by the user with Claude Code's own `/login`. Superego never sees, stores
@@ -46,14 +50,14 @@ Everything on Superego's side of the process boundary is the same either way. Wh
 | **Raw CLI instead** | Worked. `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages` gives the same event types (`poc-cli-run.log`). |
 | **Start-up cost** | About 250 ms from `query()` to `init` for each turn, because each `query()` spawns a new `claude` process, plus the MCP server's start. |
 
-**Not proven** (each needs a signed-in `claude` and a few real turns on the plan):
+**Still not proven** (each needs a signed-in `claude` and a few real turns on the plan; [#4](https://reforge.build/githubnext/superego/issues/4)):
 - that a plan sign-in drives the SDK;
 - the real model's behaviour with deferred MCP tools: whether it finds Superego's tools without being told;
-- `rate_limit_event` messages, and what plan rate limits and errors look like;
-- `interrupt()`, a denied permission, `AskUserQuestion`, and a long-lived process fed by streaming input (all since
-  proven against the mock, waves 2 and 4);
-- `rate_limit_event`: Claude Code sends it only on a plan's sign-in, not on an API key, so wave 4's tests add it to
-  the real `claude`'s output (`test/inject.mjs`).
+- real `rate_limit_event` messages, and what plan rate limits and errors look like. Claude Code sends them only on a
+  plan's sign-in, not on an API key, so the tests add them to the real `claude`'s output (`test/inject.mjs`).
+
+`interrupt()`, a denied permission, `AskUserQuestion` and a long-lived process fed by streaming input have since been
+proven against the mock (waves 2 and 4).
 
 **One finding to act on:** Claude Code takes `ANTHROPIC_API_KEY` from its environment ahead of the plan sign-in. A
 daemon started from a shell that has one would silently bill the API, not the plan. Superego has to give the child an
@@ -64,20 +68,11 @@ environment without Anthropic credentials (§3.2), and show which one Claude Cod
 
 ## 2. Picking it
 
-- **On a profile:** `agent: 'claude-agent'`. A thread started with that profile is a Claude Agent thread for its whole
-  life. Profiles can also set its options (§3.4, §3.5): `claudeAgent: { permissionMode, allowedTools,
-  disallowedTools, settingSources, model, effort }`.
-- **In the model menu:** a group named "Claude Agent", showing Claude Code's own model aliases (`opus`, `sonnet`,
-  `haiku`) and effort levels. Its description: "Runs your Claude Code on <machine>". The group appears only when
-  `claude` is installed on that machine; when it isn't signed in, the group shows that, with the fix (§3.6).
-- **Fixed per thread.** Changing a thread's model within the group is fine, through `setModel()` or the next turn's
-  `model`. Moving a thread between pi and Claude Agent isn't offered: the two keep different histories. A later wave
-  could fork a pi thread into a new Claude Agent thread with a summary.
-- **Off by default.** It's a setting, "Claude Agent threads", on each machine.
+One mechanism, the profile (wave 3, 2026-11-20). Profiles also set its options (§3.4, §3.5): `claudeAgent: {
+permissionMode, allowedTools, disallowedTools, settingSources, model, effort }`.
 
-**As built (wave 3, 2026-11-20): one mechanism, the profile.**
-- A profile's `agent: 'claude-agent'` is what makes a thread a Claude Agent thread, as before. The model menu's group
-  is a way to pick such a profile: the extension's `agentKind` gives a `menu()` (its group in `agent.models`, as
+- A profile's `agent: 'claude-agent'` is what makes a thread a Claude Agent thread, for its whole life. The model
+  menu's group is a way to pick such a profile: the extension's `agentKind` gives a `menu()` (its group in `agent.models`, as
   `ModelCatalog.agents`: `claude-agent/opus`, `sonnet`, `haiku`, with effort levels as thinking) and a `profile`
   (`claude`, the one first-run setup makes, made then if it isn't there). `thread.start` with one of its models and no
   profile named starts with that profile; with a profile of another kind it's refused, saying so, and so is a
@@ -90,7 +85,8 @@ environment without Anthropic credentials (§3.2), and show which one Claude Cod
 - Moving a thread: `thread.setProfile` moves a thread between kinds only while it has no conversation (no entry the
   agent saw since it was last started over), and drops its own model then; after that it's refused: "This thread runs
   on Superego's own agent, and the claude profile on Claude Agent: a thread can't move between them once it has a
-  conversation, as each keeps its own." There's no model menu on a thread yet (only the New thread dialog's).
+  conversation, as each keeps its own." There's no model menu on a started thread (only the New thread dialog's;
+  [#23](https://reforge.build/githubnext/superego/tasks/23)).
 - The "Claude Agent threads" switch wasn't added: it's off until a thread is started on it (a profile, or its group in
   the menu), and the extension has Settings → Extensions' switch.
 
@@ -243,8 +239,8 @@ use those, so the transcript's tool rows (Read, Edit, Bash…) render them uncha
   card shows it, with "Approve plan" (allow, leaving plan mode) and "Keep planning" (deny, with what was typed).
 - Superego's own MCP tools are allowed in `canUseTool` (by `mcpServer.source === 'sdk'`), not by `allowedTools`, which
   would shadow the callback for them.
-- A profile's `claudeAgent`: `permissionMode` (unset: `default`, passed explicitly, so Claude Code's own
-  `defaultMode` doesn't apply; `bypassPermissions` only when the profile says it, with
+- A profile's `claudeAgent`: `permissionMode` (unset: the machine's setting in Settings → Claude Agent, `auto` by
+  default, passed explicitly, so Claude Code's own `defaultMode` doesn't apply; `bypassPermissions` only when the profile says it, with
   `allowDangerouslySkipPermissions`), `settingSources` (narrowing what may load: `user`, and the folder's `project` and `local` once allowed),
   `allowedTools`, `disallowedTools`.
 - Stop withdraws what waits and closes its call ("Stopped"). A restart closes the turn's open calls with
@@ -289,7 +285,7 @@ Superego thread's (`mcp__superego__x` is named `x` in the transcript).
   `pane_open`, `ask_user`, `ask_ui`, `show_ui`, `open_ui`, `update_ui`, `show_images`, `task_start`, `task_finish`.
 - **Pi-only, and why:** the coding tools (Claude Code has its own); skills (it reads its own `.claude/skills`, and
   gets Superego's own as a plugin, below);
-  AGENTS.md (it reads `CLAUDE.md`); the MCP servers of Settings and profiles (passing them on is later work); Ego's
+  AGENTS.md (it reads `CLAUDE.md`); the MCP servers of Settings and profiles (not passed on: [#19](https://reforge.build/githubnext/superego/tasks/19)); Ego's
   setup tools (Ego's thread isn't a Claude Agent one); any other extension's tools, which may need what the runner
   doesn't give (nested calls, tasks, memos: refused, saying so), and every extension's hooks, which don't run in
   Claude Code's loop.
@@ -297,8 +293,7 @@ Superego thread's (`mcp__superego__x` is named `x` in the transcript).
   (`select:mcp__superego__<name>`), and each tool's first sentence; then the sections a Superego thread renders, as it
   renders them: `markdown`, `where`, `panes`, `threads`, `ui_blocks`, `images`, `task_reporting`, and the profile's
   `instructions` last.
-- **The binary:** `SUPEREGO_CLAUDE` names one; else the login shell's `claude`, as before. (Settings → Claude Agent is
-  wave 3.)
+- **The binary:** `SUPEREGO_CLAUDE` names one; else the login shell's `claude`, as before.
 
 **The `superego` skill and command line (2026-11-20).** A Claude Agent thread's Claude Code has Superego's own skill
 and knows which thread its `superego` calls come from, as a Superego thread does:
@@ -378,46 +373,21 @@ and knows which thread its `superego` calls come from, as a Superego thread does
 - **No sign-in in Superego.** The only sign-in path is "run `claude` and `/login`", in the user's own terminal, so
   the credential stays Claude Code's (§3.2).
 
-## 4. Waves
+## 4. How it was built
 
-0. **Done (2026-11-20).**
-   - Superego refuses Claude subscription tokens in pi-ai's path, and ignores `ANTHROPIC_OAUTH_TOKEN` (§7).
-   - The proof of concept above.
-1. **Built (2026-11-20), behind a profile's `agent: 'claude-agent'`:** the seam above; `extensions/claude-agent`, one
-   `query()` per turn with `resume`, text and tool rows, working/done/error, Stop, the scrubbed environment, `claude`
-   found through the login shell. `permissionMode: 'dontAsk'` until wave 2's approvals: a tool the user's Claude Code
-   settings don't allow is refused, not asked. Tested in `extensions/claude-agent/test` against
-   `test/mock-anthropic.ts`, with the user's `claude` (skipped where it isn't installed). Not yet: real turns on a plan.
-   The plan was:
-   - Find how a task outside `GenerationTask` owns a pi-durable run and appends entries (§3.2). Settle that first,
-     upstream if needed.
-   - Then: `extensions/claude-agent` with one `query()` per turn and `resume`; text and tool rows (§3.3); working,
-     done and error; Stop; the scrubbed environment; the binary setting.
-   - Tested against a mock API like the PoC's, in vitest, with no account.
-   - Then **a handful of real turns on a signed-in plan**, to settle §1's "Not proven".
-2. **Built (2026-11-20), still behind a profile's `agent: 'claude-agent'`:** approvals, questions and plans as
-   blocked status with their card (§3.4's "as built"); the thread's own tools over an in-process MCP server and the
-   appended prompt (§3.5's); subagents' steps under their calls. Tested against the mock API with the user's `claude`
-   (`extensions/claude-agent/test`), and `test/look.sh <dir> claude-agent` shoots a permission request. Not yet: real
-   turns on a plan (§1's "Not proven" stands, `AskUserQuestion` and a denied permission now proven against the mock).
-   The plan was:
-   - `canUseTool` into permission and question status, with the transcript UI (§3.4).
-   - The in-process MCP server with the thread-bound actions and agent-ui's tools (§3.5).
-   - The appended prompt.
-   - Subagent rows.
-3. **Built (2026-11-20): picking it, and other machines.** The model-menu group and the profile as one mechanism
-   (§2's "as built"); `claudeAgent.model` and `effort`; Settings → Claude Agent with `claude-agent.check` and a
-   terminal to sign in (§3.6's); the cap on turns at once (§3.2); remote machines, tested with two daemons; and the
-   subfolder skills gap closed (below). Tested in `extensions/claude-agent/test` (setup, window, remote, parallel and
-   daemon tests, with a fake `claude` or the user's against the mock API), and `test/look.sh <dir> claude-agent` shoots
-   Settings → Claude Agent and the model menu's group, light and dark. Not yet: real turns on a plan, the sign-in
-   state (`kind: 'auth'`), a model menu on a thread. The plan was:
-   - The profile field and model-menu group (§2).
-   - Settings → Claude Agent with `claude-agent.check` and the terminal-pane sign-in hint (§3.6).
-   - The concurrency cap.
-   - Remote machines.
-   - Docs, and a CHANGELOG entry.
-   - Still off by default.
+Each wave was tested in `extensions/claude-agent/test` against a mock Messages API (`test/mock-anthropic.ts`), with the
+user's `claude` where it's installed or a fake one, and shot light and dark with `test/look.sh <dir> claude-agent`.
+None of it has run real turns on a plan (§1).
+
+0. **2026-11-20.** Superego refuses Claude subscription tokens in pi-ai's path and ignores `ANTHROPIC_OAUTH_TOKEN`
+   (§7); the proof of concept (§1).
+1. **2026-11-20.** The seam (§3.2); `extensions/claude-agent` with one `query()` per turn and `resume`, text and tool
+   rows, working/done/error, Stop, the scrubbed environment, `claude` found through the login shell.
+2. **2026-11-20.** Approvals, questions and plans as blocked status with their card (§3.4); the thread's own tools over
+   an in-process MCP server and the appended prompt (§3.5); subagents' steps under their calls.
+3. **2026-11-20.** Picking it: the model-menu group and the profile as one mechanism (§2), `claudeAgent.model` and
+   `effort`; Settings → Claude Agent with `claude-agent.check` and a terminal to sign in (§3.6); the cap on turns at
+   once (§3.2); remote machines, tested with two daemons; and the subfolder skills gap closed (below).
 
    **The subfolder skills gap, closed.** Claude Code finds `.claude/skills` folders below its folder as it works on
    files there, and a skill runs commands once it's used (its frontmatter `hooks`, and `!` lines in it). Tried against
@@ -435,25 +405,18 @@ and knows which thread its `superego` calls come from, as a Superego thread does
    hooks too and leaves `!` lines; the Bash sandbox holds nested skills back only as a side effect. The cost: a `git
    ls-files` (tens of ms; 150 ms on this repository) or a walk at each turn's start, where the folder's configuration
    is looked at anyway, and outside git a big folder with configuration of its own can't be allowed at all.
-4. **Built (2026-11-21): one process per thread, and what was left of wave 3.**
+4. **2026-11-21.** One process per thread, and what was left of wave 3:
    - A long-lived process per active thread with streaming input, messages mid-turn, Stop (§3.2's "as built").
    - Images and attachments: images as Messages API image blocks, other files by their path in the message (as a
      Superego thread's `<attachment … path>`), for Claude Code to read.
    - The context meter: `getContextUsage({ detail: 'summary' })` at each turn's end, kept with the thread, shown as
      `ThreadInfo.context` in the title bar's model card and the details ("2% · 16k of 1M"). Superego's own threads have
-     no meter yet; the field is the kind's or any thread's to fill.
+     no meter ([#24](https://reforge.build/githubnext/superego/tasks/24)); the field is the kind's or any thread's to fill.
    - Rate-limit notes and refusals (§3.3, §3.6).
    - The sign-in state (§3.6).
    - The model card: an agent kind describes its threads (`agentKind({ describe })`: model, provider, effort, a line
      about it, context), shown as `ThreadInfo.agent` and the model: "Claude Opus · high · runs your Claude Code", with
      Anthropic's provider mark (the same as Anthropic API threads').
-   - Tested in `extensions/claude-agent/test` with the user's `claude` against the mock (a steer reaching the API in
-     the same turn, one process over turns, idle release then resume, Stop then more turns, archiving, an image block
-     and a file's path, the context and model card facts, `/compact`, a limit warned of and a limit refusal through an
-     injected `rate_limit_event`, sign-in then going on), the UI's notices and model card, and the seam's
-     `placeSteers()` (`packages/daemon/test/agent-kind.test.ts`). `test/look.sh <dir> claude-agent` adds the model
-     card, the limit note and the sign-in notice, light and dark.
-   - Still to do: forking a pi thread into a Claude Agent thread; real turns on a plan.
 
 ## 5. Risks
 

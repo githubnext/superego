@@ -3,6 +3,7 @@
 - Early days, barely any users but ourselves: proper fixes over patching on patches.
 - Surface every failure, to the console and the UI.
 - User-visible changes: one plain line in `CHANGELOG.md`'s `## Unreleased` (no refactors, tests, docs, tooling).
+- Open work (bugs, plans, ideas) is tracked as Issues and Tasks on Reforge, project `githubnext/superego`, with the `reforge` CLI.
 - `superego-selectable` only where text is read or copied, never on rows, tabs or controls.
 - Orient in a turn or two: independent greps and reads as parallel tool calls in one turn, small files read whole, `rg -n -C3` rather than grep then `sed -n`.
 - Own worktree; never reset, `git stash`, push or touch main. Land: rebase onto `main`, `git -C <main> merge --ff-only <branch>`.

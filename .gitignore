@@ -8,5 +8,7 @@ dist
 evals/results/
 out-profile
 
-# Design explorations (explore-design) stay local
-design-explorations/
+# Design explorations (explore-design) stay local; the skill's branded template is shared
+design-explorations/*
+!design-explorations/_brand.md
+!design-explorations/_template.html

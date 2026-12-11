@@ -2,7 +2,9 @@
 
 Where Superego stands for a Windows user, from a trial on a Windows 11 gaming PC (x64, a 4K screen at 150% beside a
 portrait 1440×2560 one at 100%) in December 2026, and what's left on each of three routes. Sizes are rough working days for one
-lane; a lane is one to three days.
+lane; a lane is one to three days. The work is tracked on Reforge: which route next ([#2](https://reforge.build/githubnext/superego/issues/2)), WSLg's
+checks ([#14](https://reforge.build/githubnext/superego/tasks/14)), the hybrid ([#15](https://reforge.build/githubnext/superego/tasks/15)), the native port ([#16](https://reforge.build/githubnext/superego/tasks/16)), the installer
+([#17](https://reforge.build/githubnext/superego/tasks/17)) and tests on Windows ([#18](https://reforge.build/githubnext/superego/tasks/18)).
 
 | Route | What the user runs | Works today | Left before a user can |
 |---|---|---|---|
@@ -36,37 +38,28 @@ lane; a lane is one to three days.
 
 What it gives: the Linux app on the Windows desktop, agents in Linux with Linux tools, the same code as Linux.
 
-**Done** (landed, a941b6b1): under WSLg (`WSL_DISTRO_NAME` and `/mnt/wslg`) the app reads Windows' display scale
-(`AppliedDPI`, through `reg.exe`) and draws at it with `--force-device-scale-factor`; follows Windows' app mode
-(`AppsUseLightTheme`, asked every 10 s); opens links with Windows' URL handler (`rundll32 url.dll,FileProtocolHandler`).
-A link that can't be opened says so on every platform.
+**Built.** Under WSLg (`WSL_DISTRO_NAME` and `/mnt/wslg`) the app:
 
-**Install story** (done): [app/scripts/windows/install-wsl.ps1](../app/scripts/windows/install-wsl.ps1), published with
-each release's x64 AppImage; see [Superego on Windows](getting-started.md#superego-on-windows-wsl). It makes a Start
-menu shortcut of its own, on `wslg.exe` (no console), rather than a desktop entry for WSLg to list: WSLg's would be named
-"Superego (superego)", in a folder of the distribution's name, and show up only once WSLg has started.
+- draws at Windows' display scale (`AppliedDPI` through `reg.exe`, `--force-device-scale-factor`), follows its app
+  mode, and opens links with Windows' URL handler (a941b6b1);
+- shows notifications as Windows toasts under an AppUserModelID of its own (a Windows PowerShell kept while the app
+  runs, a little C# for the click);
+- uses Windows' fonts (Segoe UI, Cascadia Mono or Consolas, Segoe UI Emoji) through a fontconfig of its own, and GTK's
+  file dialog at Windows' scale: GTK and fontconfig read these as the process starts, so the app starts itself again
+  in place (`execve`, ~50 ms) with them set, and its daemon gets the user's own values back;
+- can't offer the tray (closing the last window quits); New project says a folder on `/mnt/<drive>` is slow.
 
-**Done** (the small gaps): notifications are Windows toasts (one Windows PowerShell kept while the app runs, its WinRT
-toasts under an AppUserModelID of the app's own registered in HKCU, so they show "Superego" and its icon; a click
-shows the thread and lets the window come to the front); Windows' fonts (Segoe UI, Cascadia Mono or Consolas, Segoe UI
-Emoji) through a fontconfig file and font folder of the app's own, and GTK's file dialog at Windows' scale
-(`GDK_SCALE`, `GDK_DPI_SCALE`). Both are read by GTK and fontconfig as the process starts, before the app's code runs,
-so the app starts itself again in place (`execve`, ~50 ms) with them set, and its daemon (so agents and terminals) gets
-the user's own values back. The tray can't be chosen (closing the last window quits); New project says a folder on
-`/mnt/<drive>` is slow. On the trial PC: the toast shows as Superego with its icon, and its click comes back to the
-app (Windows PowerShell can't subscribe to WinRT events itself, so a little C# does); in the distribution, the app's
-fontconfig picks Segoe UI, Consolas (that Windows 11 has no Cascadia in its fonts folder) and Segoe UI Emoji. Not yet
-seen: the app's window coming forward on a click, and its text and dialog on screen (WSLg showed no window for an app
-started from a scheduled task, with or without these changes).
-Clipboard: the app uses Electron's and Chromium's clipboard (X11 under WSLg), and WSLg syncs it with Windows' (text both
-ways; not yet tried from the app, nor images and files). Updates: nothing WSL-specific when the AppImage is in the distribution (the install script's
-place); on `/mnt/c` it's slow to start, and replacing it while it runs may fail as Windows holds the file.
+Installing: [app/scripts/windows/install-wsl.ps1](../app/scripts/windows/install-wsl.ps1), published with each
+release's x64 AppImage ([Superego on Windows](getting-started.md#superego-on-windows-wsl)). It makes a Start menu
+shortcut of its own, on `wslg.exe`, rather than WSLg's ("Superego (superego)", in a folder of the distribution's name,
+listed only once WSLg has started). Updates need nothing WSL-specific with the AppImage in the distribution; on
+`/mnt/c` it's slow to start and Windows may hold the file while it runs.
 
 **Left**, in order:
 
 | What | Why | Size |
 |---|---|---|
-| Check on Windows | Started by hand at the PC: a toast's click bringing the window forward, the fonts and the dialog's scale on screen | 0.5 |
+| Check on Windows | Started by hand at the PC: a toast's click bringing the window forward, the fonts and the dialog's scale on screen (WSLg showed no window for an app started from a scheduled task); the clipboard from the app, images and files too | 0.5 |
 | Mixed DPI | X11 has one scale: the app keeps the main screen's on a screen at another scale (1.5× on the 100% screen). Per-screen needs Wayland with real output scales, which WSLg doesn't give (its HiDPI setting only magnifies). Document it; revisit if WSLg grows fractional scale | 0.5 |
 
 Risks: virtualization off on many PCs, and turning it on is a BIOS trip; WSL's own updates (WSLg has changed its

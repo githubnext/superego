@@ -2,7 +2,7 @@
 
 Superego carries `patches/@earendil-works__pi-durable@1.6.0.patch`, the seam Claude Agent threads run on
 (`docs/research/claude-code-agent.md` §3.2). This is that seam as a change to pi itself, ready to offer upstream. Nothing
-has been posted: whether and when is the user's call.
+has been posted: whether and when is the user's call ([#1](https://reforge.build/githubnext/superego/issues/1)).
 
 ## Where it is
 
