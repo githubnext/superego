@@ -59,7 +59,7 @@ After changing daemon code, `superego daemon restart` runs it (the dev app offer
 | `evals` | agents extending Superego with only the skill and docs, scored |
 
 The bundled extensions, in `extensions/`. Required ones can't be turned off; the rest can, per machine (Settings →
-Extensions) or per profile (`without`).
+Extensions & MCP) or per profile (`without`).
 
 | | |
 |---|---|

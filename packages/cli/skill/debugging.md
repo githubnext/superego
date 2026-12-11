@@ -4,11 +4,11 @@
 
 | What failed | Where it says so |
 |---|---|
-| a profile or its daemon halves didn't load | the command or message that started a turn: `superego start -P <name>`, `superego send <thread> …`, the app's composer; the profile's row in Settings → Profiles; `superego extensions`. Also `~/.superego/daemon.log` |
-| an extension's setup, or something after it (`superego.problem`) | its row in Settings → Extensions (a profile's, the profile's row in Settings → Profiles) and `superego extensions` |
+| a profile or its daemon halves didn't load | the command or message that started a turn: `superego start -P <name>`, `superego send <thread> …`, the app's composer; the profile's row in Settings → Agents & Profiles; `superego extensions`. Also `~/.superego/daemon.log` |
+| an extension's setup, or something after it (`superego.problem`) | its row in Settings → Extensions & MCP (a profile's, the profile's row in Settings → Agents & Profiles) and `superego extensions` |
 | a tool threw | the transcript, as the tool call's error result (the model sees it too) |
 | an action threw | its caller: `superego do …` prints it; `superego actions log` keeps the latest, with errors |
-| a profile's UI didn't load or set up | the profile's row in Settings → Profiles; fetching its files (a module missing, a path outside the profile) only in the window's console |
+| a profile's UI didn't load or set up | the profile's row in Settings → Agents & Profiles; fetching its files (a module missing, a path outside the profile) only in the window's console |
 | a component threw | in its place ("<name> failed to draw", with Retry); the error in the window's console (View → Toggle Developer Tools, ⌥⌘I) |
 | the daemon itself | `~/.superego/daemon.log` |
 
@@ -37,8 +37,8 @@ superego extension reload             # load the profile's changes now, and say 
 ## Common causes
 
 - **"allow it first"**: a project's profile changed since it was allowed. The user allows it in the window (where the
-  thread asks, or Settings → Profiles) or with `superego profile allow <name>` in their own terminal. An agent can't:
-  tell them.
+  thread asks, or Settings → Agents & Profiles) or with `superego profile allow <name>` in their own terminal. An
+  agent can't: tell them.
 - **"No profile …"**: profiles are looked for from the thread's folder up to its repository's top (the folder alone
   outside one), then yours ([profiles](profiles.md)); never in a folder another user can write. Check with
   `superego profile` in that folder.
@@ -51,7 +51,7 @@ superego extension reload             # load the profile's changes now, and say 
 - **A change doesn't show**: send the thread a message ([When changes apply](profiles.md#when-changes-apply)).
   Superego's own code needs `superego daemon restart`.
 - **A pane kind isn't found**: the profile's UI registers it, only for that profile's threads. Check `ui` in
-  `profile.ts`, and Settings → Profiles.
+  `profile.ts`, and Settings → Agents & Profiles.
 - **The agent never opens the pane**: describe it under `panes` in `profile.ts`, with its params, and say in `prompt`
   when to open it.
 

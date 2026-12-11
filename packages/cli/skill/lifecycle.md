@@ -71,10 +71,9 @@ loads unvouched. Files its code reads or starts at run time aren't covered.
 | A **daemon half** (a profile's or the app's) | Node's full access on its machine (a project's once allowed) |
 
 Another machine's profile UI is allowed on this computer (the thread's notice, or
-`superego profile allow-ui <name> -m <machine>`) for a hash of the sources received; any change asks again. **Revoke**
-(Settings → Machines) removes what it registered, aborts its `signal` and runs its cleanup. It can't undo what the
-code already did or stop what it left running untied (a timer, a global, a request); the window offers a reload, which
-does.
+`superego profile allow-ui <name> -m <machine>`) for a hash of the sources received; any change asks again. **Revoke** (Settings → Manage machines…)
+removes what it registered, aborts its `signal` and runs its cleanup. It can't undo what the code already did or stop
+what it left running untied (a timer, a global, a request); the window offers a reload, which does.
 
 ## A thread's life
 
@@ -160,7 +159,7 @@ without it.
 
 | Version | Versions | Where it's said | Checked by |
 |---|---|---|---|
-| **The release** | the code a machine runs: its build, and a checkout's git commit | `hello.machine.build` and `commit`, Settings → Machines ("an older Superego") | the user, who updates |
+| **The release** | the code a machine runs: its build, and a checkout's git commit | `hello.machine.build` and `commit`, Settings → Manage machines… ("an older Superego") | the user, who updates |
 | **The extension API** | what the host gives extensions: `superego.` in either half, `'superego'`, `'superego/ui'`; semver, `EXTENSION_API` in `packages/protocol/src/contract.ts` (minor adds, major renames or removes) | `hello.api` | the host, setting an extension up |
 | **The protocol** | the wire: a generation, `PROTOCOL_VERSION` (`2`), and the features each side announces | `hello.version`, `hello.features` | both ends, at `hello` |
 | **The extension's** | an extension, for its other half, profiles and scripts; semver | its `about` or definition | `has`, `version` |

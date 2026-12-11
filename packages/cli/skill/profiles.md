@@ -12,10 +12,10 @@ A profile is what an agent is: a folder with a `profile.ts`, and the files it na
 A thread takes its profile when it starts and keeps it. A project's profile replaces yours of the same name, unless it
 `extends` it; yours replaces Superego's of the same name the same way. Without `-P`, it gets the folder's default:
 
-1. the project's: its `profile` setting (`superego profile default <name>` in it, or a right-click on its heading in
-   the sidebar), the same on every machine that has it; else the repository's own profile named `default`
-2. yours: picked in Settings → Profiles (`profile.default`), else yours named `default` (unless the default model is
-   another kind of agent's, Claude Code's, which brings its own profile)
+1. the project's: its `profile` setting (`superego profile default <name>` in it, or Project settings… in its row's
+   right-click in the sidebar), the same on every machine that has it; else the repository's own profile named `default`
+2. yours: picked in Settings → Agents & Profiles (`profile.default`), else yours named `default` (unless the default
+   model is another kind of agent's, Claude Code's, which brings its own profile)
 3. none: Superego's own agent, on the machine's default model
 
 `superego profile default` says which, and whose choice it is; `profile.default` (`cwd?`) answers the same. A
@@ -68,7 +68,7 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `extensions` | its own files, as paths from the profile's folder (outside it too; a project's then counts them toward what's [allowed](#allowing)) (one for every thread is [installed](#installed-extensions) instead). Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
 | `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads. Within the profile's folder: a path outside it (`../default/x/ui.tsx`) is refused, and with it the whole of the profile's UI (said only in the window's console); link the folder in instead. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
-| `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
+| `without` | optional extensions (Settings → Extensions & MCP, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
 | `load` | extensions loaded on request ([bundled.md](bundled.md), installed ones too) that its threads have from their first turn, by name: their tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
@@ -81,13 +81,13 @@ over `extends`.
 
 **`mcpServers`** (the `mcp-servers` extension's) lists the MCP servers its threads use:
 
-- A string names one of the machine's (Settings → MCP servers); an unknown name is left out.
+- A string names one of the machine's (Settings → Extensions & MCP → MCP servers); an unknown name is left out.
 - An object defines the profile's own by name: a `command` (with `args`, `cwd`, plain `env`) or a `url` (with
   `headers`), and `auth`: `oauth`, `api-key`, or secret `env` names. Names: lower-case letters, digits and hyphens, up
   to 24. One named like a machine's replaces it here.
 - A command runs in the project's root (its `cwd` default), only once the profile is allowed; changing it means
-  allowing again. Secrets and OAuth: Settings → MCP servers → From profiles, or `superego mcp-servers set-secret` /
-  `sign-in`. Never in the file.
+  allowing again. Secrets and OAuth: Settings → Extensions & MCP → MCP servers → From profiles, or
+  `superego mcp-servers set-secret` / `sign-in`. Never in the file.
 - With `extends` the lists add up, this profile's winning by name. Read each turn; a machine without the extension,
   or a profile `without` it, runs none.
 - The thread's header says which it has (`3 servers`) and why any were left out; so does
@@ -112,9 +112,9 @@ loads; import types as `import { type Name }`. They may import each other, Node'
 
 ## Superego's own profiles
 
-Superego ships profiles of its own, listed after yours in New thread and Settings → Profiles, marked as Superego's.
-They run without being allowed, like yours, and are read-only: an app update replaces them, and a thread running one
-moves onto the new version (found again by name).
+Superego ships profiles of its own, listed after yours in New thread and Settings → Agents & Profiles, marked as
+Superego's. They run without being allowed, like yours, and are read-only: an app update replaces them, and a thread
+running one moves onto the new version (found again by name).
 
 To change one, make a profile of yours with its name that extends it. Yours then takes its place for new threads (no
 shadowing warning) and keeps everything it has, its UI included:
@@ -148,18 +148,19 @@ what waits on you in it (open decisions, stalled or failed lanes) as the thread'
 calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
 `leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.
 
-Its settings are in Settings → Projects: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
-before the conversation is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
-it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
-extensions), and `without: []` gives its threads the thread tools back. It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
+Its settings are in Settings → Extensions & MCP → Projects: **Lanes at once** (4; more queue), **Stalled after** (15
+minutes without progress before the conversation is told), **Lanes run as** (one of your profiles; unpicked, the
+folder's default, unless that's a Lead). Extended, it keeps the board and its tools; your profile adds to them (a
+prompt line on how you land work, your MCP servers, your extensions), and `without: []` gives its threads the thread
+tools back. It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
 it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.
 
-Under an empty lead conversation, Prompt suggestions (the `suggestions` extension) offers up to three ways to start. It
-asks that machine's Quick model, or a light model of its provider (none: no openers, never the default model), with
-the folder named from your home (`~/dev/site`), its branch, uncommitted and unpushed work, recent commit subjects, open
-tk tickets' titles, and the titles and last answers of the project's other leads on that machine. Leads on your other
-machines go too only with **Include other machines in starter prompts** on (Settings → Workspace → Prompt suggestions): what
-they said would reach this machine's model.
+Under an empty lead conversation, Prompt suggestions (the `suggestions` extension) offers up to three ways to start.
+It asks that machine's Quick model, or a light model of its provider (none: no openers, never the default model), with
+the folder named from your home (`~/dev/site`), its branch, uncommitted and unpushed work, recent commit subjects,
+open tk tickets' titles, and the titles and last answers of the project's other leads on that machine. Leads on your
+other machines go too only with **Include other machines in starter prompts** on (Settings → Workspace → Prompt
+suggestions): what they said would reach this machine's model.
 
 ## How far a profile's UI reaches
 
@@ -229,8 +230,8 @@ superego profile remove <source>                                    # drop it; a
   can't install one for the user.
 - `extends: 'user:<name>'`, `-P <name> --user` and `profile types --user` find them like any of yours.
 - Lookup order: `~/.superego/profiles`, then each source in install order, then Superego's own. The first of a name
-  wins; the other is reported as shadowed (`superego profile`, `profile sources`, Settings → Profiles), except one of
-  Superego's: yours hiding it is how you make it yours.
+  wins; the other is reported as shadowed (`superego profile`, `profile sources`, Settings → Agents & Profiles),
+  except one of Superego's: yours hiding it is how you make it yours.
 - The list is `~/.superego/profile-sources.json` (`{ "sources": [...] }`); edits are read again, and `profile update`
   clones a listed git source that isn't cloned yet.
 - Edits (or a pull) apply from each thread's next turn.
@@ -249,9 +250,10 @@ An extension you want in every thread, whatever its profile, is installed rather
 ```
 
 - Its name is its folder's; both halves are named so. Either half may be left out.
-- It's set up as a bundled one is, for the daemon's life: Settings → Extensions lists it with a switch, a profile's
-  `without` leaves it out, and its agent parts reach a thread on request (`about.load`, [bundled.md](bundled.md)). Its
-  UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
+- It's set up as a bundled one is, for the daemon's life: Settings → Extensions & MCP lists it with a switch, a
+  profile's `without` leaves it out, and its agent parts reach a thread on request (`about.load`,
+  [bundled.md](bundled.md)). Its UI is the app's, drawn for every thread that has it; another machine's asks to be
+  allowed here first, as a profile's.
 - Like a bundled one it may register profile keys and views in any place.
 - Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
 - `superego extension test` in its folder runs its `*.test.ts` (typed by a `tsconfig.json` beside the folders, or
@@ -274,7 +276,7 @@ superego profile allow support     # in the project
 
 Allowing is the user's consent, never an agent's: from a thread's shell, `profile allow` and `allow-ui` are refused,
 and `profile new` and `extension new` leave a project's profile waiting. Tell the user to allow it in the window
-(where its thread asks, or Settings → Profiles) or in their own terminal.
+(where its thread asks, or Settings → Agents & Profiles) or in their own terminal.
 
 Another machine's profile UI is asked about on this computer too, since it runs in the window with reach to every
 machine: once for exactly the sources received, again after any change. Allow it from the notice in one of its
@@ -282,7 +284,7 @@ threads, or:
 
 ```sh
 superego profile allow-ui default -m box     # as it is now; a name, or the profile's folder there
-superego profile revoke-ui default -m box    # Settings → Machines lists them too, with Revoke
+superego profile revoke-ui default -m box    # Settings → Manage machines… lists them too, with Revoke
 ```
 
 ## When changes apply
@@ -314,7 +316,7 @@ superego profile revoke-ui default -m box    # Settings → Machines lists them 
 
 | Key | |
 |---|---|
-| `permissionMode` | `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`; unset: the machine's (Settings → Claude Agent; `auto` by default) |
+| `permissionMode` | `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`; unset: the machine's (Settings → Agents & Profiles → Claude Agent; `auto` by default) |
 | `settingSources` | Claude Code's `user`, `project`, `local`: narrows what it loads, never adding a folder's not allowed |
 | `allowedTools`, `disallowedTools` | Claude Code's tool lists |
 | `model`, `effort` | an alias or id; `low` … `max`. Apply where a thread didn't pick its own |
@@ -333,7 +335,7 @@ superego profile revoke-ui default -m box    # Settings → Machines lists them 
 
 | Key | |
 |---|---|
-| `mode` | `default`, `accept-edits`, `auto` or `plan`; unset: the machine's (Settings → Antigravity; `auto` by default) |
+| `mode` | `default`, `accept-edits`, `auto` or `plan`; unset: the machine's (Settings → Agents & Profiles → Antigravity; `auto` by default) |
 | `sandbox` | `true`: `agy acp --sandbox`, its terminal restricted |
 | `model`, `effort` | a base id (`gemini-4-hydrogen`); `low` … `max`. Apply where a thread didn't pick its own |
 

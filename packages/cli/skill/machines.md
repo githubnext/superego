@@ -1,9 +1,9 @@
 # Other machines
 
-A daemon reaches the machines in its `machines.json` (the list Settings → Machines and `superego machines` keep): the
-Mac's daemon reaches workbox, say, with no window open. A daemon half calls them through `superego.machines`, and can
-start work there for a thread of its own, watch it, and move git between the two checkouts of a project. This is what a
-lead's lanes on another machine are made of.
+A daemon reaches the machines in its `machines.json` (the list Settings → Manage machines… and `superego machines`
+keep): the Mac's daemon reaches workbox, say, with no window open. A daemon half calls them through
+`superego.machines`, and can start work there for a thread of its own, watch it, and move git between the two
+checkouts of a project. This is what a lead's lanes on another machine are made of.
 
 Reach is one-way in practice: the machine that reaches the other pulls (a sleeping, NATed laptop isn't reachable from a
 server), so everything here is called from the reaching side.
@@ -19,8 +19,8 @@ server), so everything here is called from the reaching side.
 A machine has two ids: the link's (`machines.json`, what `call` takes) and its daemon's (`entry.machine.id`), which is
 stable across routes and reinstalls of the link, and what projects, windows and `parentAt` name it by. This machine is
 `superego.machine`: its daemon's `id`, its `hostname`, and (API ^5.66) its `name`, what it calls itself to the others
-(Settings → This machine → Name; unset, its hostname's first label), for people: nothing git writes is named by it. Check a feature
-in `entry.features` before relying on something newer than what the machine runs.
+(Settings → Remote & Access → This machine → Name; unset, its hostname's first label), for people: nothing git writes
+is named by it. Check a feature in `entry.features` before relying on something newer than what the machine runs.
 
 A thread an extension starts or sends to there is that extension's message (`MessageOrigin.by`), not the user's
 (API ^5.65): a window shows whose it is, and Thread reports doesn't take it for the user taking the thread over.

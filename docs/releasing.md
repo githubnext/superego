@@ -65,14 +65,14 @@ with electron-updater's AppImage updater ([below](#on-linux)). Both in
   `https://github.com/githubnext/superego/releases/latest/download/update.json`, the newest release's `update.json`. It's
   Squirrel's JSON format (`serverType: 'json'`): `currentRelease` is the newest version, and its `updateTo.url` the
   release's zip. The app updates when `currentRelease` isn't its own version. GitHub serves both without credentials
-  once the repository is public; while it's private, every check fails (Settings → About says so).
+  once the repository is public; while it's private, every check fails (Settings → App & CLI → About says so).
 - **Only a release's build** carries the feed (`updateFeed` in the bundle's package.json, from `--update-feed`, which
   `pnpm release` passes). `pnpm package` and `pnpm bundle` builds, and the app run from source, never update themselves.
   `SUPEREGO_UPDATE_FEED=<url>` sets another feed for a packaged app, for a test.
 - **When:** 10 seconds after launch, then every 4 hours, until an update is downloaded. A check the app makes on its
-  own while offline fails quietly; any other failure shows in Settings → About, and a failed download or install in the
-  notice at the sidebar's foot too. Check for Updates… (the app menu, Settings → About) checks now.
-- **Installing:** Restart (in the notice, or Settings → About) stops this computer's daemon, which runs from inside the
+  own while offline fails quietly; any other failure shows in Settings → App & CLI → About, and a failed download or install in the
+  notice at the sidebar's foot too. Check for Updates… (the app menu, Settings → App & CLI → About) checks now.
+- **Installing:** Restart (in the notice, or Settings → App & CLI → About) stops this computer's daemon, which runs from inside the
   app, asking first while agents work (they resume after), then quits, installs and opens the new app, which starts
   the daemon again. Quitting with an update downloaded installs it too, without reopening; the daemon is left running,
   as quitting always leaves it, on the replaced app. A packaged app that finds its daemon on older code as it starts
@@ -100,7 +100,7 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
 - **In place:** the update replaces the AppImage under its name, wherever the user keeps it (the library's own way
   would put a renamed file beside it): the `superego` command line, the daemon and any launcher run that file. The
   AppImage's name has no version in it (`Superego-linux-x64.AppImage`) for that reason. Its folder must be writable:
-  in one that isn't (`/opt`, say), the app doesn't update at all (`cantReplace`), and Settings → About and Check for
+  in one that isn't (`/opt`, say), the app doesn't update at all (`cantReplace`), and Settings → App & CLI → About and Check for
   Updates… (Help, on Linux) say to move it somewhere it can write to, rather than download an update it can't install.
 - **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again, with the arguments
   this one had, once the app has exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's
@@ -116,7 +116,7 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
   built into it (`UPDATE_PUBLIC_KEY` in [packages/app/src/update-key.ts](../packages/app/src/update-key.ts)), and
   again on the copy about to replace the AppImage (`verifyUpdate` in
   [appimage-updates.ts](../packages/app/src/main/appimage-updates.ts)). A missing or wrong signature fails the
-  download, said in the notice and Settings → About ("The update isn't installed. It has no signature…" / "Its
+  download, said in the notice and Settings → App & CLI → About ("The update isn't installed. It has no signature…" / "Its
   signature doesn't match…"); nothing is installed; the signature comes first, so a missing one costs no download.
   Signatures and the public key are minisign's format ([update-signature.ts](../packages/app/src/update-signature.ts);
   its legacy kind, over the whole file: Electron has no BLAKE2b for the prehashed one), so a release can be checked by hand:
@@ -403,7 +403,7 @@ sg extension new foo && sg extension test foo && sg extension new bar --ui && sg
   files are missing): the Mac's release is out. Fix what it says (`gh run view <id> --log-failed` for a failed run),
   then `pnpm release <version> --linux-only` (with `--arch` for just the one that failed), or `--linux-run <id>` to
   publish a run that built fine without building again.
-- **A released app doesn't update:** Settings → About shows the last check's error; the app's console has each
+- **A released app doesn't update:** Settings → App & CLI → About shows the last check's error; the app's console has each
   failure (`Updating the app (check|download|install): …`). `curl -L <updateFeed>` shows what it read. A signature
   error means the new build isn't signed by the same Developer ID as the running one; on Linux, that the release's
   `.sig` is missing or not by the key in `update-key.ts` (`minisign -Vm <AppImage> -P <key>` says which).

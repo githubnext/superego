@@ -30,7 +30,7 @@ superego.view('threads.model', { title: 'Model', icon: SparkleIcon, context: 'th
 (`pane(kind, { menu: true })`) or a button in the sidebar's head (`sidebar.heading`). A view that fits only those is
 refused, and what went in 5.73 and 5.75 (`superego.space`, `RailButton`, `useFold`, `useProjects()`' `lastThread`, a
 window action's context's `sidebar`, …) throws as it's read, saying what to do instead; both said on the extension's
-row in Settings → Extensions (a profile's own UI's, on its row in Settings → Profiles).
+row in Settings → Extensions & MCP (a profile's own UI's, on its row in Settings → Agents & Profiles).
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
 a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
@@ -65,7 +65,7 @@ now is kept, for when it's back. Its head of `//` comments lists the views and t
 
 Also: right-click a view (its ··· beside the thread, its pane-menu entry) for *Move to*, *Remove from here* and *Edit
 layout…*; a pane's ··· has *Move to*, *Maximize*, *Close*. ⌘K offers each view in each place it fits (*Show Files
-beside the thread*) and *Reset layout*; so does Settings → Appearance → Layout. Settings can't be laid out away: it's
+beside the thread*) and *Reset layout*; so does Settings → App & CLI → Layout. Settings can't be laid out away: it's
 the sidebar's foot. A browser keeps its own layout; *Edit layout…* opens it in a dialog.
 
 So `default` is only where a view starts:

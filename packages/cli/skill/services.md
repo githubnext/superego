@@ -39,7 +39,7 @@ own (`<name>.…`): from the command line, an agent's shell or for another's act
 with `forbidden`.
 `processes.restart` and the agent's `process_restart` still restart it themselves. While Processes is switched off on
 the machine, `processes.start`, `define` and `restart` are refused with `unavailable` ("Processes is switched off on
-this machine: turn it on in Settings → Extensions."): say that, not that what you asked for was wrong.
+this machine: turn it on in Settings → Extensions & MCP."): say that, not that what you asked for was wrong.
 
 <!-- check: daemon -->
 ```ts

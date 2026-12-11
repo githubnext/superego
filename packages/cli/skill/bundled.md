@@ -47,18 +47,18 @@ export const about = {
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```
 
-Optional is the default, and almost always right: a machine can turn it off (Settings → Extensions lists it with its
-`title` and `description`), a profile can leave it out (`without: ['orders']`), and the app works without it. A thread
-that goes without it gets none of its agent parts or pane kinds, and the window draws none of its UI for that thread
-(`ThreadInfo.without`): its panes already open are kept with the thread but not shown, its actions not offered. `required: true` is for what the app is (thread rows, worktrees): never listed, never left out. Nothing
-else decides this. An extension whose work is all in the window needs no daemon half (`links` and `browser` have none):
-the daemon lists its `about` alone (from its `shared.ts`, which has no UI code), so every machine knows it from the
-start, window or not: lists it in Settings, tells the agent of its `panes`, and lets profiles do without it. A window
-also declares its extensions to each machine it connects to (`extension.declare`), for a daemon that doesn't bundle
-them.
-An optional one also says (API ^5.22) where Settings → Extensions lists it and which preset turns it on. A machine
-starts from a preset (`extensions.preset`: `core` or `full`, Full unless picked), and each switch is the preset's until
-the user changes it, so an extension new to a machine follows the preset:
+Optional is the default, and almost always right: a machine can turn it off (Settings → Extensions & MCP lists it with
+its `title` and `description`), a profile can leave it out (`without: ['orders']`), and the app works without it. A
+thread that goes without it gets none of its agent parts or pane kinds, and the window draws none of its UI for that
+thread (`ThreadInfo.without`): its panes already open are kept with the thread but not shown, its actions not offered.
+`required: true` is for what the app is (thread rows, worktrees): never listed, never left out. Nothing else decides
+this. An extension whose work is all in the window needs no daemon half (`links` and `browser` have none): the daemon
+lists its `about` alone (from its `shared.ts`, which has no UI code), so every machine knows it from the start, window
+or not: lists it in Settings, tells the agent of its `panes`, and lets profiles do without it. A window also declares
+its extensions to each machine it connects to (`extension.declare`), for a daemon that doesn't bundle them. An
+optional one also says (API ^5.22) where Settings → Extensions & MCP lists it and which preset turns it on. A machine
+starts from a preset (`extensions.preset`: `core` or `full`, Full unless picked), and each switch is the preset's
+until the user changes it, so an extension new to a machine follows the preset:
 
 - `group`: what it's for, `'beside'` a thread (panes and what fills them), `'agent'` (what the agent can do and is
   told), `'thread'` (what the transcript and composer show) or `'around'` (getting around the app). Unset: listed

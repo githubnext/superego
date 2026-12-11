@@ -8,7 +8,7 @@ Every command talks to a machine's daemon, starting this computer's if it isn't 
 | `--json` | JSON instead of a table: use it whenever a program (or you) reads the output |
 | `--help` | one command's usage, options and examples (`superego extension test --help`); `superego help` lists every command |
 
-Settings → Command line installs `superego` in `~/.local/bin`. `superego --skill` prints this skill
+Settings → App & CLI → Command line installs `superego` in `~/.local/bin`. `superego --skill` prints this skill
 (`superego --skill > ~/.agents/skills/superego/SKILL.md` installs it); `superego --skill <topic>` prints one topic.
 
 ## Threads
@@ -98,9 +98,10 @@ superego mcp -m <machine>                       # one server per machine
 
 - Each action exposed to `outside` is a tool named for its id with `_` for `.` (`thread_start`), its schema the
   action's. It runs with `exposure: 'outside'` (`superego actions log` shows it so).
-- Exposed: `thread.send`, `thread.stop`, `thread.retry`, `thread.handoff`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
-  `profile.list`, `profile.default`, `project.list`, `project.get`, `superego-agent.ask`, and `thread.start` once the machine allows it:
-  `superego settings set outside.startThreads true` (Settings → Outside agents → Can start threads; off by default).
+- Exposed: `thread.send`, `thread.stop`, `thread.retry`, `thread.handoff`, `thread.rename`, `thread.archive`,
+  `thread.unarchive`, `pane.open`, `profile.list`, `profile.default`, `project.list`, `project.get`,
+  `superego-agent.ask`, and `thread.start` once the machine allows it:
+  `superego settings set outside.startThreads true` (Settings → Agents & Profiles → Outside agents → Can start threads; off by default).
 - Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; the Superego agent's thread too).
 - Nothing that changes settings, signs in, allows a profile, writes files or restarts the daemon. An extension's action
   becomes a tool by adding `'outside'` to its `expose`.
@@ -160,10 +161,11 @@ a checkout elsewhere with exactly its remote joins it (`Project.joined: 'remote'
 its projects in step with every machine it reaches; one that was off catches up when it's reached again.
 
 Settings: `profile`, the profile its new threads start with (a name, or `false` for none; `superego profile default`),
-and those extensions declare (`superego.projectSetting`), edited in the window from its heading's right-click.
+and those extensions declare (`superego.projectSetting`), edited in the window from its row's right-click in the
+sidebar (Project settings…).
 
-In the window, New project (⌘K, or Make it a project on a folder's heading in Threads) makes one of a folder, with a
-name and an icon. A window draws an image icon by asking its machine (`project.icon`: `{ type, data }`, up to 1 MB; a
+In the window, New project (⌘K, or Make it a project on a folder row of the sidebar's Folders you've used) makes one
+of a folder, with a name and an icon. A window draws an image icon by asking its machine (`project.icon`: `{ type, data }`, up to 1 MB; a
 repository's image only from its `.superego/`); `project.create` and `project.update` also take an image sent whole
 (`image: { name, data }`, base64), for a window on another machine.
 
@@ -226,7 +228,7 @@ superego models favourite <provider/model>   # or unfavourite
 
 ## MCP servers
 
-The servers a machine's agents use (Settings → MCP servers; the bundled `mcp-servers` extension):
+The servers a machine's agents use (Settings → Extensions & MCP → MCP servers; the bundled `mcp-servers` extension):
 
 ```sh
 superego mcp-servers                         # each, and how it stands
