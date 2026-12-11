@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  answerOf, BLOCK_LIMITS, BLOCK_TYPES, BLOCKS_GUIDE, blockErrors, checkBlocks, describeReply, fillPreview, initialValues, keptValues, lengthValue, needsSubmit, picksAnswer,
+  answerOf, BLOCK_LIMITS, BLOCK_TYPES, BLOCKS_GUIDE, blockErrors, checkBlocks, describeReply, DRAWN_WIDTH, drawnWidth, fillPreview, initialValues, keptValues, lengthValue, needsSubmit, picksAnswer,
   previewTemplate, type Block, type BlocksUse,
 } from '../src/index.ts'
 
@@ -194,6 +194,21 @@ describe('tuning: lengths, colours and live previews', () => {
     })
     const blocks: Block[] = [{ type: 'choice', id: 'look', style: 'side', options: [{ label: 'A', preview: { type: 'preview', id: 'card', html: 'T' } }, { label: 'B', preview: { type: 'preview', of: 'card', values: {} } }] }]
     expect(previewTemplate({ type: 'preview', of: 'card' }, blocks)).toBe('T')
+  })
+
+  it('tells the width a page is drawn for: its own, a borrowed template\'s, a default, the widest in a card', () => {
+    const blocks: Block[] = [{ type: 'choice', id: 'look', style: 'side', options: [
+      { label: 'A', preview: { type: 'preview', id: 'card', html: 'T', width: 320 } },
+      { label: 'B', preview: { type: 'preview', of: 'card', values: {} } },
+      { label: 'C', preview: { type: 'preview', of: 'card', width: 200 } },
+    ] }]
+    expect(drawnWidth({ type: 'preview', of: 'card' }, blocks)).toBe(320)
+    expect(drawnWidth({ type: 'preview', of: 'card', width: 200 }, blocks)).toBe(200)
+    expect(drawnWidth({ type: 'html', html: '<p>x</p>' }, [])).toBe(DRAWN_WIDTH)
+    expect(drawnWidth({ type: 'card', blocks: [{ type: 'markdown', text: 'x' }, { type: 'html', html: 'x', width: 360 }] }, [])).toBe(360)
+    expect(drawnWidth({ type: 'card', blocks: [{ type: 'markdown', text: 'x' }] }, [])).toBeUndefined()
+    expect(blockErrors(blocks, agent)).toEqual([])
+    expect(blockErrors([{ type: 'html', html: 'x', width: 10 }], agent).join()).toMatch(/width/)
   })
 
   it('answers with what changed and the tokens values sit on, only where blocks tune', () => {

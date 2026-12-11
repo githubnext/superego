@@ -5,7 +5,7 @@
 // in a sandboxed frame, with no way to the network (see frame.html).
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
-  blockErrors, colorIsFree, fillPreview, HEX, initialValues, inputsOf, keptValues, lengthOf, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
+  blockErrors, colorIsFree, DRAWN_WIDTH, drawnWidth, fillPreview, HEX, initialValues, inputsOf, keptValues, lengthOf, lengthValue, needsSubmit, optionValue, parseLength, picksAnswer,
   previewTemplate, sameValue, showHtmlValue, showValue, swatchColor, swatchValue, tokenOf, tunes, walkBlocks,
   type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type InputBlock, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
 } from '@superego/protocol'
@@ -188,7 +188,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
       </dl>
     )
     case 'stack': return <div className="blocks-stack"><BlockList blocks={block.blocks} /></div>
-    case 'row': return <div className="blocks-row"><BlockList blocks={block.blocks} /></div>
+    case 'row': return <Row blocks={block.blocks} />
     case 'card': return (
       <section className="blocks-card">
         {block.title && <h4 className="blocks-card__title">{block.title}</h4>}
@@ -207,6 +207,22 @@ function BlockView({ block }: { block: Block }): ReactNode {
     case 'color': return <ColorInput block={block} />
     case 'preview': return <PreviewFrame block={block} />
   }
+}
+
+/**
+ * Blocks side by side, wrapping: a page among them (html, a preview, a card holding one) keeps the width it's drawn
+ * for and goes under the others where there isn't room; the rest share what's left.
+ */
+function Row({ blocks }: { blocks: Block[] }) {
+  const form = useForm()
+  return (
+    <div className="blocks-row">
+      {blocks.map((block, i) => {
+        const width = drawnWidth(block, form.blocks)
+        return width === undefined ? <BlockView key={i} block={block} /> : <div key={i} className="blocks-row__page" style={{ '--drawn': `${width}px` } as CSSProperties}><BlockView block={block} /></div>
+      })}
+    </div>
+  )
 }
 
 const showCell = (value: Value | undefined) => value === null || value === undefined ? '' : typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value)
@@ -262,6 +278,9 @@ function Choice({ block }: { block: Extract<Block, { type: 'choice' }> }) {
     )
   }
   const listClass = side ? 'blocks-choice__side' : 'blocks-choice__list'
+  // Tiles as wide as their widest preview is drawn for (a page's default without one), as many to a row as fit.
+  const widths = side ? block.options.map((o) => o.preview && drawnWidth(o.preview, form.blocks)).filter((w) => w !== undefined) : []
+  const listStyle = side ? { '--drawn': `${widths.length ? Math.max(...widths) : DRAWN_WIDTH}px` } as CSSProperties : undefined
   const optionClass = side ? 'blocks-option blocks-tile' : 'blocks-option'
   return (
     <div className="blocks-choice">
@@ -279,13 +298,13 @@ function Choice({ block }: { block: Extract<Block, { type: 'choice' }> }) {
           ))}
         </BaseUI.ToggleGroup>
       ) : block.multiple ? (
-        <BaseUI.CheckboxGroup className={listClass} {...named} value={picked} disabled={form.locked || form.busy} onValueChange={set} onPointerLeave={look()}>
+        <BaseUI.CheckboxGroup className={listClass} style={listStyle} {...named} value={picked} disabled={form.locked || form.busy} onValueChange={set} onPointerLeave={look()}>
           {block.options.map((o, i) => (
             <BaseUI.Checkbox.Root key={i} value={optionValue(o)} className={optionClass} onPointerEnter={look(o)} onFocus={() => setLooking(o)}>{option(o)}</BaseUI.Checkbox.Root>
           ))}
         </BaseUI.CheckboxGroup>
       ) : (
-        <BaseUI.RadioGroup<string | null> className={listClass} {...named} value={picked[0] ?? null} disabled={form.locked || form.busy}
+        <BaseUI.RadioGroup<string | null> className={listClass} style={listStyle} {...named} value={picked[0] ?? null} disabled={form.locked || form.busy}
           onValueChange={(next) => set(next === null ? [] : [next])} onPointerLeave={look()}>
           {block.options.map((o, i) => (
             <BaseUI.Radio.Root key={i} value={optionValue(o)} className={optionClass} onPointerEnter={look(o)} onFocus={() => setLooking(o)}
@@ -745,7 +764,7 @@ function Tuned({ answer }: { answer: Reply }) {
   const inputs = inputsOf(form.blocks).filter((input) => input.id in answer.values)
   return (
     <div className="blocks-tuned">
-      {previews.length > 0 && <div className="blocks-tuned__looks">{previews.map((block, i) => <BlockView key={i} block={block} />)}</div>}
+      {previews.length > 0 && <div className="blocks-tuned__looks" style={{ '--drawn': `${Math.max(...previews.map((b) => drawnWidth(b, form.blocks) ?? 0))}px` } as CSSProperties}>{previews.map((block, i) => <BlockView key={i} block={block} />)}</div>}
       <dl className="blocks-tuned__values">
         {inputs.map((input) => {
           const changed = !sameValue(answer.values[input.id], form.initial[input.id]) && form.initial[input.id] !== null

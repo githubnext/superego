@@ -78,7 +78,8 @@ export type Block =
   | { type: 'buttons'; buttons: Button[] }
   /** A link to a pane of any kind the thread offers (as `pane_open`), with that kind's params. */
   | { type: 'open'; label: string; kind: string; title?: string; params?: { [key: string]: Value } }
-  | { type: 'html'; id?: string; html: string; height?: number }
+  /** A page of its own. `width` is what it's drawn for: side by side (tiles, a row) it keeps that much room, wrapping. */
+  | { type: 'html'; id?: string; html: string; height?: number; width?: number }
   /**
    * A live preview: an HTML and CSS template, `{{id}}` filled with inputs' values as CSS (`16px`, `var(--x)`) and each
    * set as `--id` on its root, drawn again in place as they change. `of` borrows another preview's template (by its
@@ -86,7 +87,7 @@ export type Block =
    * `fillPreview` makes them (the template filled, `--id` properties), so another place to draw them (the user's own
    * page in a pane, at a selector) would take the same.
    */
-  | { type: 'preview'; id?: string; html?: string; of?: string; values?: { [key: string]: Value }; height?: number }
+  | { type: 'preview'; id?: string; html?: string; of?: string; values?: { [key: string]: Value }; height?: number; width?: number }
 
 export type BlockType = Block['type']
 export type InputBlock = Extract<Block, { type: 'choice' | 'select' | 'switch' | 'text' | 'textarea' | 'number' | 'slider' | 'length' | 'color' }>
@@ -202,10 +203,10 @@ const BLOCK = union([
   }),
   obj({ type: lit('buttons'), buttons }),
   obj({ type: lit('open'), label, kind: str({ minLength: 1, maxLength: 200 }), title: opt(text), params: opt(params) }),
-  obj({ type: lit('html'), id: opt(id), html: str({ minLength: 1, maxLength: BLOCK_LIMITS.markdown }), height: opt(int({ minimum: 20, maximum: 2000 })) }),
+  obj({ type: lit('html'), id: opt(id), html: str({ minLength: 1, maxLength: BLOCK_LIMITS.markdown }), height: opt(int({ minimum: 20, maximum: 2000 })), width: opt(int({ minimum: 40, maximum: 2000 })) }),
   obj({
     type: lit('preview'), id: opt(id), html: opt(str({ minLength: 1, maxLength: BLOCK_LIMITS.markdown })), of: opt(id), values: opt(params),
-    height: opt(int({ minimum: 20, maximum: 2000 })),
+    height: opt(int({ minimum: 20, maximum: 2000 })), width: opt(int({ minimum: 40, maximum: 2000 })),
   }),
 ])
 
@@ -530,6 +531,27 @@ export function previewTemplate(block: Extract<Block, { type: 'preview' }>, bloc
   return found
 }
 
+/** What a page is drawn for when it doesn't say (its `width`): tiles and rows give it this much room. */
+export const DRAWN_WIDTH = 240
+
+/**
+ * The width a block needs to be read, in px: a page's (html, a preview's: its `width`, a borrowed template's, or
+ * `DRAWN_WIDTH`), the widest page in a card, stack or row; nothing for the rest, which reflow to any width.
+ */
+export function drawnWidth(block: Block, blocks: Block[]): number | undefined {
+  if (block.type === 'html') return block.width ?? DRAWN_WIDTH
+  if (block.type === 'preview') {
+    let width = block.width
+    if (width === undefined && block.of !== undefined) everyBlock(blocks, (b) => { if (b.type === 'preview' && b.id === block.of && b.html !== undefined) width ??= b.width })
+    return width ?? DRAWN_WIDTH
+  }
+  if (block.type === 'card' || block.type === 'stack' || block.type === 'row') {
+    const widths = block.blocks.map((b) => drawnWidth(b, blocks)).filter((w) => w !== undefined)
+    return widths.length ? Math.max(...widths) : undefined
+  }
+  return undefined
+}
+
 /** Whether two values are the same, a missing one as null. */
 export const sameValue = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
@@ -600,7 +622,7 @@ export const BLOCKS_GUIDE = `Blocks (JSON objects, by "type"; "?" marks optional
 - list {items: [{title, subtitle?, detail?, status?: idle|working|done|blocked|error, thread?, buttons?}]}: rows; thread links a thread by its id.
 - stack {blocks} | row {blocks} (side by side) | card {title?, blocks} | divider {}
 - inputs, each with a unique id (its key in the answer) and label?: choice {options: [{label, value?, description?, preview?: block}], multiple?, style?: buttons|list|side, default?} | select {options: [{label, value?}], default?} | switch {label, default?} | text {placeholder?, default?} | textarea {placeholder?, default?} | number {min?, max?, step?, default?} | slider {min, max, step?, default?}
-- tuning a look, by eye: length {unit?: px|rem|em|%|vh|vw|pt|ms|s|deg, min?, max?, step?, stops?: [number | {value, label}], default?}: a slider and a field, answered CSS-ready ("20px"); with stops (your tokens, {value: 16, label: "space-4"}) the slider moves through them. color {swatches?: [colour | {value, label?, color?}], free?, default?}: a colour is CSS ("#1453ad") or a custom property's name ("--superego-machine-1"); free adds a picker (#rrggbb). preview {html, id?, height?} | {of, values?}: a live HTML+CSS template, redrawn as inputs change: {{id}} is an input's value as CSS ("20px", "var(--superego-machine-1)"), also set as --id on its root; of reuses another preview's template by its id, values fixes some (an option's look). choice style side: options as tiles side by side, each with its preview. Example: [{type:"preview", id:"card", html:"<div style='padding:{{pad}};color:{{accent}}'>Card</div>"}, {type:"length", id:"pad", label:"Padding", max:40, default:16}, {type:"color", id:"accent", swatches:["--superego-accent","--superego-machine-1"]}]. The user gets ↺ per value, Reset all and a hold-for-original; the answer adds changed (ids) and tokens (stops' and swatches' labels). At most four lengths and colours a card: choose the ones that matter, more go in another card.
+- tuning a look, by eye: length {unit?: px|rem|em|%|vh|vw|pt|ms|s|deg, min?, max?, step?, stops?: [number | {value, label}], default?}: a slider and a field, answered CSS-ready ("20px"); with stops (your tokens, {value: 16, label: "space-4"}) the slider moves through them. color {swatches?: [colour | {value, label?, color?}], free?, default?}: a colour is CSS ("#1453ad") or a custom property's name ("--superego-machine-1"); free adds a picker (#rrggbb). preview {html, id?, height?, width?} | {of, values?}: a live HTML+CSS template, redrawn as inputs change: {{id}} is an input's value as CSS ("20px", "var(--superego-machine-1)"), also set as --id on its root; of reuses another preview's template by its id, values fixes some (an option's look). choice style side: options as tiles side by side, each with its preview; give a preview drawn for a fixed size its width (px), and tiles keep it, breaking into rows where there isn't room. Example: [{type:"preview", id:"card", html:"<div style='padding:{{pad}};color:{{accent}}'>Card</div>"}, {type:"length", id:"pad", label:"Padding", max:40, default:16}, {type:"color", id:"accent", swatches:["--superego-accent","--superego-machine-1"]}]. The user gets ↺ per value, Reset all and a hold-for-original; the answer adds changed (ids) and tokens (stops' and swatches' labels). At most four lengths and colours a card: choose the ones that matter, more go in another card.
 - buttons {buttons: [{id, label, style?: primary|danger}]}: each sends {button: id} with every input's value. Without buttons, inputs get a submit button, and a lone single choice answers when picked.
 - open {label, kind, params?, title?}: a link that opens a pane beside the thread: a kind your instructions list under panes, with the params it takes there ({ path } for an editor).
-- html {html, height?, id?}: your own HTML/CSS/JS in a sandboxed frame with no network: put everything inline (scripts, styles, data: images and fonts); nothing loads from the web (no fetch, CDNs or remote images) and the page can't navigate away. Theme variables (--superego-text, --superego-muted, --superego-accent, --superego-border, --superego-surface, --superego-font, --superego-mono, --superego-radius) follow light/dark. Scripts get superego.reply(value) (answers, as values[id]) and superego.send(text) (a message), each shown to the user under the frame to confirm before it goes, and superego.resize(). For what blocks can't draw: charts, diagrams, custom widgets.`
+- html {html, height?, width?, id?}: your own HTML/CSS/JS in a sandboxed frame with no network: put everything inline (scripts, styles, data: images and fonts); nothing loads from the web (no fetch, CDNs or remote images) and the page can't navigate away. Theme variables (--superego-text, --superego-muted, --superego-accent, --superego-border, --superego-surface, --superego-font, --superego-mono, --superego-radius) follow light/dark. Scripts get superego.reply(value) (answers, as values[id]) and superego.send(text) (a message), each shown to the user under the frame to confirm before it goes, and superego.resize(). For what blocks can't draw: charts, diagrams, custom widgets.`

@@ -318,8 +318,25 @@ describe('tuning', () => {
     ] }], host)
     expect(container.querySelectorAll('.blocks-tile')).toHaveLength(2)
     expect(container.querySelectorAll('.blocks-tile__look iframe')).toHaveLength(2)
+    // As wide as the widest preview's page is drawn for (a page's default where it doesn't say).
+    expect(container.querySelector<HTMLElement>('.blocks-choice__side')!.style.getPropertyValue('--drawn')).toBe('240px')
     await click(role('radio')[1]!)
     expect(replies).toEqual([{ button: 'submit', values: { look: 'roomy' } }])
+  })
+
+  it('keeps tiles and a row’s pages at the width they’re drawn for', async () => {
+    await draw([
+      { type: 'choice', id: 'home', style: 'side', options: [
+        { label: 'Today', preview: { type: 'html', html: '<p>a</p>', width: 300 } },
+        { label: 'Split', preview: { type: 'html', html: '<p>b</p>', width: 320 } },
+        { label: 'Neither' },
+      ] },
+      { type: 'row', blocks: [{ type: 'markdown', text: 'Words' }, { type: 'card', blocks: [{ type: 'html', html: '<p>c</p>', width: 360 }] }] },
+    ], agentReplies().host)
+    expect(container.querySelector<HTMLElement>('.blocks-choice__side')!.style.getPropertyValue('--drawn')).toBe('320px')
+    const row = [...container.querySelector('.blocks-row')!.children] as HTMLElement[]
+    expect(row.map((el) => el.classList.contains('blocks-row__page'))).toEqual([false, true])
+    expect(row[1]!.style.getPropertyValue('--drawn')).toBe('360px')
   })
 
   it('draws an answered tuning compactly: the preview at the answer, each value with what it was', async () => {

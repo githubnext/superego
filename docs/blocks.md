@@ -15,10 +15,10 @@ them decides what a button does.
 | Rows | `list {items: [{title, subtitle?, detail?, status?, thread?, buttons?}]}`: `status` is a thread's (`idle`, `working`, `done`, `blocked`, `error`); `thread` links a thread by its id |
 | Layout | `stack {blocks}`, `row {blocks}` (side by side), `card {title?, blocks}`, `divider {}` |
 | Inputs | `choice {options: [{label, value?, description?, preview?}], multiple?, style?: buttons\|list\|side, default?}`, `select`, `switch`, `text`, `textarea`, `number`, `slider`; each has an `id` (its key in the answer) and a `label?` |
-| Tuning | `length {unit?, min?, max?, step?, stops?, default?}`, `color {swatches?, free?, default?}` (inputs too), `preview {html, id?, height?}` or `{of, values?}`: see [Tuning a look](#tuning-a-look) |
+| Tuning | `length {unit?, min?, max?, step?, stops?, default?}`, `color {swatches?, free?, default?}` (inputs too), `preview {html, id?, height?, width?}` or `{of, values?}`: see [Tuning a look](#tuning-a-look) |
 | Actions | `buttons {buttons: [{id, label, style?: primary\|danger, action?, params?}]}` |
 | Links | `open {label, kind, params?, title?}`: opens a pane beside the thread |
-| HTML | `html {html, height?, id?}`: a page of your own in a sandboxed frame |
+| HTML | `html {html, height?, width?, id?}`: a page of your own in a sandboxed frame; `width`, what it's drawn for, kept side by side |
 
 - `image`'s `src`: a file in the thread's folder, a `data:` URL, or an `https:` URL (shown once the user clicks to load
   it).
@@ -64,7 +64,9 @@ the work. Every `{{id}}` must be an input's id (or in the preview's `values`). I
 
 **`choice` with `style: "side"`** lays the options out as tiles side by side, each with its `preview` on top. An
 option's preview can borrow another preview's template with `of` (its id), and fix some values with `values`, so
-three looks need one template:
+three looks need one template. Tiles keep the width their widest preview is drawn for, its `width` in px (a borrowed
+template's; 240 where none says), as many to a row as fit and the rest under them, one to a row where even one
+doesn't fit. A row does the same for a page in it (an `html` or a `preview`, or a card holding one):
 
 ```json
 { "type": "choice", "id": "look", "style": "side", "options": [
