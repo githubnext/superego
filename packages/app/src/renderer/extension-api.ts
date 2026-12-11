@@ -675,7 +675,7 @@ export type UiApi = {
     mentionSources(where: ComposerWhere): readonly MentionSource[]
     /**
      * (API ^5.19) A command, `/<name>` opening a message (`ComposerCommand`): completed as `/` is typed, beside the
-     * composer's own (`/clear`, `/compact`) and skills, in the threads it `takes` (of a profile: its threads'); sent, it
+     * composer's own (`/clear`, `/compact`, `/archive`) and skills, in the threads it `takes` (of a profile: its threads'); sent, it
      * runs with what follows the name, instead of going to the agent. One per name; the composer's own can't be taken.
      */
     command(command: ComposerCommand): void

@@ -8,7 +8,7 @@ registered in `setup`, on `superego.composer`.
 
 | | |
 |---|---|
-| `composer.complete({ title, word, items })` | complete a word as it's typed. `word(text, caret)` finds it (`{ start, query, … }`) or nothing; the first to find one completes it, with any other that finds one starting at the same place (one menu: `/` opening the message lists the core's `/clear` and `/compact` beside skills). `items(word, { machine, cwd, thread }, { signal, update })` returns (or resolves to) `{ label, detail?, icon?, end?, insert, submit? }[]` (^5.79: `detail` may be drawn, `end` ends the row), best first (no `thread` in New thread). `signal` aborts once the word changes; `update(items)` (API ^5.16) offers again with what came late. `insert` replaces the word (end with a space to keep typing); `submit: true`, a command: ⏎ takes it and sends the message. ↑↓ pick, ⇥ or ⏎ take, esc leaves |
+| `composer.complete({ title, word, items })` | complete a word as it's typed. `word(text, caret)` finds it (`{ start, query, … }`) or nothing; the first to find one completes it, with any other that finds one starting at the same place (one menu: `/` opening the message lists the core's `/clear`, `/compact` and `/archive` beside skills). `items(word, { machine, cwd, thread }, { signal, update })` returns (or resolves to) `{ label, detail?, icon?, end?, insert, submit? }[]` (^5.79: `detail` may be drawn, `end` ends the row), best first (no `thread` in New thread). `signal` aborts once the word changes; `update(items)` (API ^5.16) offers again with what came late. `insert` replaces the word (end with a space to keep typing); `submit: true`, a command: ⏎ takes it and sends the message. ↑↓ pick, ⇥ or ⏎ take, esc leaves |
 | `composer.mention({ kind, title, icon?, list \| search, href? })` | (API ^5.16) things of yours `@` offers, written `@<kind>:<id>`: [Mentions](#mentions) |
 | `composer.command({ name, aliases?, detail, takes?, run })` | (API ^5.19) a command, `/<name>` opening a message: [Commands](#commands) |
 | `composer.sentWith({ read, component?, words? })` | draw what `beforeSend` added to sent messages. `read(blocks, origin)` returns `{ items, blocks }`, the indexes of the blocks found, which leave the text; `origin` (API ^5.43) says how the message came ([Messages from elsewhere](#messages-from-elsewhere)). `component` gets `{ machine, thread, items }`, drawn under the message (a `<Chip icon title>` each). `words(text, items, { machine, thread })` rewrites the message's Markdown (`mentions` turns `@thread:42` into a link). Drawn even for threads now without the extension |
@@ -66,12 +66,12 @@ export default defineUiExtension({
 ## Commands
 
 (API ^5.19) `superego.composer.command({ name, aliases?, detail, takes?, run })` adds `/<name>` to the composer: a `/`
-opening a message offers it beside the core's `/clear` and `/compact` and the skills, `detail` beside it. Sent, the
+opening a message offers it beside the core's `/clear`, `/compact` and `/archive` and the skills, `detail` beside it. Sent, the
 message isn't: `run(rest, { machine, thread })` runs with what follows the name, and the box is cleared. Throw to say
 why it couldn't (said under the box, the words back in it). Return `{ send: text }` to send that as the message after
 all, what's attached going with it: a command that can't make sense of `rest` hands it to the agent. `takes(thread)`
 says which threads it's for (default: any not archived). A name is lowercase letters, digits and `-`; the core's own
-(`clear`, `new`, `compact`) can't be taken, and the first extension to take a name keeps it (a profile's goes before
+(`clear`, `new`, `compact`, `archive`) can't be taken, and the first extension to take a name keeps it (a profile's goes before
 the app's in its threads). A profile's commands are its threads'.
 
 ```tsx

@@ -122,7 +122,7 @@ part carries the prompt section and the `afterTool` hook. When any of the thread
     connection errors (status codes, not bodies, for HTTP auth).
   - The log rotates at 1 MB, keeping one old file.
   - Stored secret values are replaced with `***` before writing.
-  - Read it with `mcp-servers.log {server, lines}` (Settings → Show log) or `superego mcp-servers logs <name>`.
+  - Read it with `mcp-servers.log {server, lines}` (Show log in Settings → Extensions & MCP → MCP servers) or `superego mcp-servers logs <name>`.
 
 ## Tool surface
 

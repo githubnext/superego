@@ -65,7 +65,7 @@ now is kept, for when it's back. Its head of `//` comments lists the views and t
 
 Also: right-click a view (its ··· beside the thread, its pane-menu entry) for *Move to*, *Remove from here* and *Edit
 layout…*; a pane's ··· has *Move to*, *Maximize*, *Close*. ⌘K offers each view in each place it fits (*Show Files
-beside the thread*) and *Reset layout*; so does Settings → App & CLI → Layout. Settings can't be laid out away: it's
+beside the thread*) and *Reset layout*; so does Settings → Workspace → Layout. Settings can't be laid out away: it's
 the sidebar's foot. A browser keeps its own layout; *Edit layout…* opens it in a dialog.
 
 So `default` is only where a view starts:

@@ -87,7 +87,7 @@ AppUserModelID, installer, signing and updates (the native app ships either way)
 Recommended: the keep-alive, owned by the app's installer and started at logon, waiting on the WSL daemon (exits when
 the daemon says it's idle, so the VM can stop); `.wslconfig` only as a documented fallback.
 
-**Setup UX**: one action, "Use WSL" (Settings → Machines, and in first-run setup on Windows): finds or offers to install
+**Setup UX**: one action, "Use WSL" (Settings → Manage machines…, and in first-run setup on Windows): finds or offers to install
 a distro, installs Superego in it (`scripts/install-machine.sh`, as for any Linux machine), adds the `via` machine with
 the bridge, installs the keep-alive, and makes it the default machine for new threads.
 
@@ -157,7 +157,7 @@ The first lanes:
 
 1. **WSL keep-alive** (2 days): a per-user logon process that holds the WSL distribution up while its daemon has work,
    started by the app for now, so agents survive the app quitting.
-2. **"Use WSL" setup** (3 days): from Settings → Machines and first-run setup on Windows, find a distro, install
+2. **"Use WSL" setup** (3 days): from Settings → Manage machines… and first-run setup on Windows, find a distro, install
    Superego there, add it as a `via` machine and the default for new threads.
 3. **Windows installer** (3 days, then signing and the update feed as a follow-up lane): NSIS with electron-updater,
    per-user, AppUserModelID set, `superego.cmd` on the PATH, the last window's close fixed, unsigned at first.

@@ -88,7 +88,7 @@ permissionMode, allowedTools, disallowedTools, settingSources, model, effort }`.
   conversation, as each keeps its own." There's no model menu on a started thread (only the New thread dialog's;
   [#23](https://reforge.build/githubnext/superego/tasks/23)).
 - The "Claude Agent threads" switch wasn't added: it's off until a thread is started on it (a profile, or its group in
-  the menu), and the extension has Settings → Extensions' switch.
+  the menu), and the extension has a switch in Settings → Extensions & MCP.
 
 ## 3. Shape
 
@@ -174,8 +174,8 @@ needs: a thread's `agent`, and a way for an extension to run a thread's turns. S
   - Stop calls `interrupt()` and then aborts the `AbortController`.
   - Archiving or deleting the thread ends its process.
   - The process runs in its own process group (`process-group.ts`), so nothing outlives the daemon.
-- **How many at once.** A per-machine cap on Claude Agent turns running at once, defaulting to 3 (Settings → Claude
-  Agent, "Threads at once"). Turns over the cap wait, oldest first, as `working`, their status saying "Waiting: 3
+- **How many at once.** A per-machine cap on Claude Agent turns running at once, defaulting to 3 (Settings → Agents & Profiles →
+  Claude Agent, "Threads at once"). Turns over the cap wait, oldest first, as `working`, their status saying "Waiting: 3
   Claude Agent threads are running" (a status contribution's `{ working }`, `Status.msg` while working, shown in the
   transcript's working row and the thread's card). A turn takes its place before it starts `claude` and keeps it to
   its end (waiting on an approval too); Stop while it waits leaves the queue. This keeps many background threads from
@@ -239,7 +239,7 @@ use those, so the transcript's tool rows (Read, Edit, Bash…) render them uncha
   card shows it, with "Approve plan" (allow, leaving plan mode) and "Keep planning" (deny, with what was typed).
 - Superego's own MCP tools are allowed in `canUseTool` (by `mcpServer.source === 'sdk'`), not by `allowedTools`, which
   would shadow the callback for them.
-- A profile's `claudeAgent`: `permissionMode` (unset: the machine's setting in Settings → Claude Agent, `auto` by
+- A profile's `claudeAgent`: `permissionMode` (unset: the machine's setting in Settings → Agents & Profiles → Claude Agent, `auto` by
   default, passed explicitly, so Claude Code's own `defaultMode` doesn't apply; `bypassPermissions` only when the profile says it, with
   `allowDangerouslySkipPermissions`), `settingSources` (narrowing what may load: `user`, and the folder's `project` and `local` once allowed),
   `allowedTools`, `disallowedTools`.
@@ -320,7 +320,7 @@ and knows which thread its `superego` calls come from, as a Superego thread does
 - **Checking.** An action, `claude-agent.check`, runs `claude --version` and `claude auth status` on the machine, with
   the scrubbed environment. It keeps only `loggedIn`, `authMethod` and `subscriptionType`, never anything else from
   its output. Superego never reads Claude Code's keychain entry or `~/.claude` credentials.
-- **Settings → Claude Agent**, per machine, shows:
+- **Settings → Agents & Profiles → Claude Agent**, per machine, shows:
   - "Claude Code 2.1.325, signed in with your Claude plan";
   - or "Not signed in: run `claude` on <machine> and type `/login`", with a button that opens a terminal pane on that
     machine running `claude`, where the user signs in through Anthropic's own flow;
@@ -330,7 +330,7 @@ and knows which thread its `superego` calls come from, as a Superego thread does
 - **As built (wave 3).** `claude-agent.check` runs `claude --version` and `claude auth status --json` with the
   scrubbed environment and keeps `loggedIn`, `authMethod` and `subscriptionType` (shown as "Signed in with your Claude
   Max plan"), published as the live value `claude-agent.claude` for Settings: looked at as the daemon starts, as
-  Settings shows it ("Check again"), and behind the model menu when it's over a minute old. Settings → Claude Agent
+  Settings shows it ("Check again"), and behind the model menu when it's over a minute old. Settings → Agents & Profiles → Claude Agent
   shows it under the machine's two settings (permission mode, threads at once); signed out, "Run `claude` and `/login`
   in a terminal." and **Open a terminal**, which opens a terminal pane beside the thread shown (else the machine's
   newest) running that machine's `claude`, for the user to sign in in Claude Code's own flow. The terminal extension
@@ -386,7 +386,7 @@ None of it has run real turns on a plan (§1).
 2. **2026-11-20.** Approvals, questions and plans as blocked status with their card (§3.4); the thread's own tools over
    an in-process MCP server and the appended prompt (§3.5); subagents' steps under their calls.
 3. **2026-11-20.** Picking it: the model-menu group and the profile as one mechanism (§2), `claudeAgent.model` and
-   `effort`; Settings → Claude Agent with `claude-agent.check` and a terminal to sign in (§3.6); the cap on turns at
+   `effort`; Settings → Agents & Profiles → Claude Agent with `claude-agent.check` and a terminal to sign in (§3.6); the cap on turns at
    once (§3.2); remote machines, tested with two daemons; and the subfolder skills gap closed (below).
 
    **The subfolder skills gap, closed.** Claude Code finds `.claude/skills` folders below its folder as it works on
