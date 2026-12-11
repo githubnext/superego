@@ -202,7 +202,8 @@ superego.action(defineAction({
 `'superego/testing'` runs an extension as Superego does: the daemon half in a real daemon with a scripted model, the
 UI half in the window's own registry and shell, in a DOM, over a fake machine or that daemon.
 
-`superego extension test` type-checks, then runs the profile's `*.test.ts` and `*.test.tsx`. Nothing to install: it
+`superego extension test` type-checks, checks the `ui` files `profile.ts` lists load as the window loads them (fails,
+naming any that won't), then runs the profile's `*.test.ts` and `*.test.tsx`. Nothing to install: it
 has vitest's `describe`, `it`, `test`, their hooks, `expect` and `vi` (`vi.fn`, `vi.spyOn`, fake timers,
 `vi.waitFor`); no snapshots, `vi.mock` or `expect.poll`. A `.ts` file loads as the daemon loads it, types stripped
 (import types as `import { type Name }`); a `.tsx` as the window does.

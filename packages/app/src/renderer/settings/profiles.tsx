@@ -25,7 +25,7 @@ export function Profiles({ target, section }: { target: string; section: Section
   const windowProblems = (dir: string) => {
     const scope = profileScope(target, { dir })
     const failed = unloaded.get(scope)
-    return [...failed && !failed.profile.extension ? [failed.problem] : [], ...registry.profileProblems[scope] ?? []]
+    return [...failed && !failed.profile.extension ? failed.problems : [], ...registry.profileProblems[scope] ?? []]
   }
   if (!profiles.length) return <p className="settings__note">None yet.</p>
   return (

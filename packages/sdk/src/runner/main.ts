@@ -13,7 +13,8 @@ import { fork, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { hook, provide } from './hooks.ts'
+import { pathToFileURL } from 'node:url'
+import { hook, provide, ready } from './hooks.ts'
 import type { Progress, Tally } from './run.ts'
 
 const { values, positionals } = parseArgs({ options: { tsconfig: { type: 'string' }, timeout: { type: 'string' }, worker: { type: 'boolean' } }, allowPositionals: true })
@@ -57,6 +58,9 @@ async function main(): Promise<number> {
     const errors = await checkTypes(tsconfig, dir)
     if (errors) { console.log(`\n${errors} type error${errors === 1 ? '' : 's'}: no tests run`); return 1 }
   }
+  const problems = await uiProblems()
+  for (const problem of problems) console.log(`${red('✗')} profile.ts: ${problem}`)
+  if (problems.length) console.log(`${problems.length === 1 ? 'A UI file' : `${problems.length} UI files`} the window won't load: the rest of its UI loads without ${problems.length === 1 ? 'it' : 'them'}\n`)
   const where = target ? resolve(dir, target) : dir
   const files = testFiles(where)
   if (!files.length) { console.log(`No tests (*.test.ts, *.test.tsx) in ${where}`); return 1 }
@@ -65,7 +69,34 @@ async function main(): Promise<number> {
   const started = Date.now()
   const tally = await supervise(files)
   console.log(`\n${summary(tally)} (${((Date.now() - started) / 1000).toFixed(1)}s)`)
-  return tally.failed || tally.errors ? 1 : 0
+  return tally.failed || tally.errors || problems.length ? 1 : 0
+}
+
+/**
+ * What of the UI the profile's profile.ts lists won't load in the window, as the daemon says it (module-graph.ts's
+ * uiEntryProblem): a file outside its folder, not there, or one that doesn't compile or imports what it can't. Its tests
+ * take each UI half as they import it, not through the profile's files: this is what the window would meet.
+ */
+async function uiProblems(): Promise<string[]> {
+  const file = join(dir, 'profile.ts')
+  if (!existsSync(file)) return []
+  hook()
+  provide((await import('./modules.ts')).modules)
+  let ui: unknown
+  try {
+    await ready(file)
+    ui = ((await import(pathToFileURL(file).href)) as { default?: { ui?: unknown } }).default?.ui
+  } catch (error) {
+    return [`doesn't load: ${error instanceof Error ? error.message : String(error)}`]
+  }
+  if (!Array.isArray(ui)) return []
+  const { uiEntryProblem } = await import('@superego/daemon/module-graph')
+  const problems: string[] = []
+  for (const path of ui) {
+    const problem = typeof path === 'string' ? await uiEntryProblem(dir, path) : `ui: ${JSON.stringify(path)} isn't a path`
+    if (problem) problems.push(`ui: ${problem}`)
+  }
+  return problems
 }
 
 /**

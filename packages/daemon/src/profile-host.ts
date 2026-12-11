@@ -12,7 +12,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, uiFiles,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -183,6 +183,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!extensions.known(name)) loaded.problems.push(`load: ${name} isn't an extension here`)
       else if (!extensions.loadsOnRequest(name)) loaded.problems.push(`load: ${name} is in every thread from the start already`)
     }
+    for (const problem of loaded.problems) console.error(`Profile ${ref.name}: ${problem}`)
     return loaded
   }
 
@@ -337,8 +338,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
       // The installed extensions as their files are now too (asked for: under a run too): a profile's threads have them.
       await later.installed().sync({ force: true })
-      await profileOf(ref)
-      return ref
+      // What loads without it (a UI file that can't, a key nothing reads), said with it.
+      const { problems } = await profileOf(ref)
+      return { ...ref, ...(problems.length ? { problems } : {}) }
     },
   }))
   /** Sources changed: what profiles there are may have, and the window's list of them. */
@@ -487,7 +489,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const loaded = await profileOf(refOf(ref))
       const from = given === undefined || given === asked.dir ? loaded.dir : given
       if (from !== loaded.dir && !loaded.ui.some((entry) => entry.dir === from)) throw new RpcError('invalid', `${from} isn't the ${ref.name} profile's, nor one it extends`)
-      return profileModule(from, path)
+      // A file outside the folder only as its UI imports it (none listed is: loadProfile leaves those out).
+      return profileModule(from, path, () => uiFiles(loaded.ui))
     },
   }
 }

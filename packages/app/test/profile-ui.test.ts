@@ -92,13 +92,34 @@ it("says why a profile's UI didn't load, until it does", async () => {
   setLoader(async () => { throw new SyntaxError("The requested module 'superego/ui' does not provide an export named 'Nope'") })
   await expect(ensureProfileUi(registry, 'local', p)).rejects.toThrow(/Nope/)
   expect(registry.installProfile).not.toHaveBeenCalled()
-  expect([...unloadedUis().values()]).toEqual([{ machine: 'local', profile: p, problem: "Its UI didn’t load: The requested module 'superego/ui' does not provide an export named 'Nope'" }])
+  expect([...unloadedUis().values()]).toEqual([{ machine: 'local', profile: p, problems: ["Its UI didn’t load: The requested module 'superego/ui' does not provide an export named 'Nope'"] }])
   // Fixed: it loads, and nothing's said any more.
   setLoader(async (_profile, sources) => sources.entries.map(() => ({ name: 'fixed', setup() {} })))
   answer = () => ({ hash: 'v2', entries: ['./ui/a.ts'] })
   await ensureProfileUi(registry, 'local', p)
   expect(registry.installProfile).toHaveBeenCalledTimes(1)
   expect(unloadedUis().size).toBe(0)
+})
+
+it("loads the rest of a profile's UI without a file that isn't served or doesn't load, saying why", async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  files = { 'ui/a.ts': 'a', 'ui/b.ts': 'b', 'ui/c.ts': `import x from 'lodash'` }
+  answer = () => ({ hash: 'v1', entries: ['./ui/gone.ts', './ui/a.ts', './ui/b.ts', './ui/c.ts'] })
+  // b's module throws as it runs.
+  setLoader(async (_profile, sources, problem) => sources.entries.flatMap((entry) => {
+    const code = sources.modules.get(entryOf(sources, entry))!.code
+    if (code === 'b') { problem(`${entry.path}: b is broken`); return [] }
+    return [{ name: code, setup() {} }]
+  }))
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenCalledWith('local', p, [expect.objectContaining({ name: 'a' })])
+  const problems = ['Its UI didn’t load: ui/gone.ts', expect.stringMatching(/^Its UI didn’t load: ui\/c\.ts imports lodash/), 'Its UI didn’t load: ./ui/b.ts: b is broken']
+  expect([...unloadedUis().values()]).toEqual([{ machine: 'local', profile: p, problems }])
+  // In the console too, each once.
+  expect(errors.mock.calls.map((call) => call[0])).toEqual(problems.map((problem) => typeof problem === 'string' ? `The p profile's UI: ${problem}` : expect.stringContaining('ui/c.ts imports lodash')))
+  errors.mockRestore()
 })
 
 it("runs this computer's profile UI on its daemon's say", async () => {

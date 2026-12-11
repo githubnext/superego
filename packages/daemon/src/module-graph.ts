@@ -23,11 +23,11 @@
 // A file is read once per version of it on disk (its size, its times and its inode): a profile checked again unchanged
 // costs a stat per file.
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isBuiltin, stripTypeScriptTypes } from 'node:module'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { importsOf, RpcError } from '@superego/protocol'
+import { importsOf, RpcError, UI_SHARED_MODULES } from '@superego/protocol'
 
 /** The query parameter a module's version goes in. */
 export const VERSION_PARAM = 'superego-v'
@@ -54,6 +54,20 @@ class JsxUnloaded extends RpcError {
   constructor(file: string) { super('invalid', `${file} is JSX, which Node doesn't run`) }
 }
 
+/**
+ * A module whose code doesn't compile (its types, its JSX): nothing can run it, so nothing it imports runs through it.
+ * What allowing vouches for (hashProfile) has its bytes and goes on; what loads it says why it doesn't.
+ */
+class Uncompilable extends RpcError {
+  readonly file: string
+  readonly reason: string
+  constructor(file: string, reason: string) {
+    super('invalid', `${file}: can't read its imports: ${reason}`)
+    this.file = file
+    this.reason = reason
+  }
+}
+
 /** A module as it runs: TypeScript's types stripped as Node strips them; JSX (the window's) as profileModule compiles it. */
 function javascriptOf(file: string, source: string) {
   const jsx = /\.[jt]sx$/.test(file)
@@ -68,7 +82,7 @@ function javascriptOf(file: string, source: string) {
     }
     return /\.[cm]?ts$/.test(file) ? stripTypeScriptTypes(source) : source
   } catch (error) {
-    throw new RpcError('invalid', `${file}: can't read its imports: ${(error as Error).message}`)
+    throw new Uncompilable(file, (error as Error).message)
   }
 }
 
@@ -106,14 +120,22 @@ export function resolveLocal(from: string, specifier: string): string | undefine
 
 /**
  * The local files `entries` run: they, and every file they import, and those import, … each once (by its real path),
- * in the order first met. Throws where a module's imports can't be told (importsOf).
+ * in the order first met. Throws where a module's imports can't be told (importsOf); with `skipUncompilable`, but for a
+ * module that doesn't compile, which is in it with nothing it imports.
  */
-function graphNow(entries: string[]): string[] {
+function graphNow(entries: string[], skipUncompilable = false): string[] {
   const seen = new Set<string>()
   const visit = (file: string) => {
     if (seen.has(file)) return
     seen.add(file)
-    for (const specifier of importsIn(file)) {
+    let imports: string[]
+    try {
+      imports = importsIn(file)
+    } catch (error) {
+      if (skipUncompilable && error instanceof Uncompilable) return
+      throw error
+    }
+    for (const specifier of imports) {
       const imported = resolveLocal(file, specifier)
       if (imported) visit(imported)
     }
@@ -142,9 +164,42 @@ async function readingJsx<T>(read: () => T): Promise<T> {
 
 /**
  * The local files `entries` run: they, and every file they import, and those import, … each once (by its real path),
- * in the order first met. Throws where a module's imports can't be told (importsOf).
+ * in the order first met. Throws where a module's imports can't be told (importsOf); with `skipUncompilable`, not for
+ * a module that doesn't compile (what allowing vouches for: its bytes, as nothing runs what it imports).
  */
-export const graphOf = (entries: string[]) => readingJsx(() => graphNow(entries))
+export const graphOf = (entries: string[], { skipUncompilable = false } = {}) => readingJsx(() => graphNow(entries, skipUncompilable))
+
+/**
+ * What keeps the profile UI module `entry` (a file) from loading in the window, if anything, as the window would meet
+ * it: a module of its graph that doesn't compile or whose imports can't be told, an import by name of anything but
+ * what the window gives (UI_SHARED_MODULES), by a path not relative, or of a file that isn't there. Its files are named
+ * from `dir` (the profile's folder) where they're in it.
+ */
+export const uiProblem = (entry: string, dir: string) => readingJsx((): string | undefined => {
+  const root = realpathSync(dir)
+  const name = (file: string) => within(root, file) ? relative(root, file) : file
+  const seen = new Set<string>()
+  const visit = (file: string): string | undefined => {
+    if (seen.has(file)) return undefined
+    seen.add(file)
+    for (const specifier of importsIn(file)) {
+      if (UI_SHARED_MODULES.includes(specifier)) continue
+      if (!specifier.startsWith('.')) return `${name(file)} imports '${specifier}': a profile's UI imports ${UI_SHARED_MODULES.map((m) => `'${m}'`).join(', ')} and files by their relative paths`
+      const imported = resolveLocal(file, specifier)
+      if (!imported) return `${name(file)} imports '${specifier}', which is no file`
+      const problem = visit(imported)
+      if (problem) return problem
+    }
+    return undefined
+  }
+  try {
+    return visit(realpathSync(entry))
+  } catch (error) {
+    if (error instanceof JsxUnloaded) throw error
+    if (error instanceof Uncompilable) return `${name(error.file)} doesn't compile: ${error.reason.replace(/^Error transforming \S+: /, '')}`
+    return (error as Error).message.replaceAll(`${root}/`, '')
+  }
+})
 
 /**
  * What the local files `entries` run import by name: packages and the like (`react`, `superego/ui`, `#imports`), each
@@ -179,4 +234,23 @@ export function profileImport(specifier: string, parent: string | undefined, res
   if (!file) throw refuse('which is no file')
   if (!importsIn(from).some((imported) => resolveLocal(from, imported) === file)) throw refuse(`which Node resolves to ${file}, not the file it names`)
   return versionedUrl(file)
+}
+
+/** The module `base` names, as the window asks for it: the file, else with .tsx, .ts, .jsx or .js, else its folder's index. */
+export function moduleAt(base: string): string | undefined {
+  const candidates = [base, ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => `${base}${ext}`), ...['tsx', 'ts', 'jsx', 'js'].map((ext) => join(base, `index.${ext}`))]
+  return candidates.find((p) => existsSync(p) && statSync(p).isFile())
+}
+
+/**
+ * Why the UI entry `path` of the profile in `dir` can't load in the window, if it can't: outside the folder (a profile
+ * lists only its own files, as its `extensions`; one of them may import it), not there, or a module of it that doesn't
+ * compile or imports what a profile's UI can't (uiProblem).
+ */
+export async function uiEntryProblem(dir: string, path: string): Promise<string | undefined> {
+  const base = resolve(dir, path)
+  if (!within(dir, base)) return `${path} is outside its folder: list a file of its own that imports it (export { default } from '${path}')`
+  const found = moduleAt(base)
+  if (!found) return `${path} doesn't exist`
+  return uiProblem(found, dir)
 }

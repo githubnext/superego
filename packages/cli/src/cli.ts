@@ -1197,8 +1197,11 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
     // Here: the profile as `test` picks it, by its own folder. Elsewhere: by name, as a thread in its default folder would.
     const profile = machine.config ? undefined : await profileHere(values, 'reload')
     const params = profile ? { cwd: profile.dir, name: profile.name } : values.profile ? { name: values.profile } : {}
-    const ref = await on(machine, (call) => call('action.run', { id: 'profile.reload', params, exposure: 'cli' })) as ProfileRef
-    return print(ref, () => console.log(profile ? `${sayProfile(profile)}\nLoaded it again` : `Loaded ${ref.name} (${ref.dir}) again`))
+    const ref = await on(machine, (call) => call('action.run', { id: 'profile.reload', params, exposure: 'cli' })) as ProfileRef & { problems?: string[] }
+    return print(ref, () => {
+      console.log(profile ? `${sayProfile(profile)}\nLoaded it again` : `Loaded ${ref.name} (${ref.dir}) again`)
+      for (const problem of ref.problems ?? []) console.log(`  problem: ${problem}`)
+    })
   }
   throw new RpcError('usage', sub ? `Unknown: ${app.id} extension ${sub}` : `${app.id} extension new|test|reload; the extensions there are: ${app.id} extensions`)
 }
@@ -1232,11 +1235,16 @@ async function profileUiCommand(sub: 'allow-ui' | 'revoke-ui', machine: Machine,
     const { entries } = await call('profile.ui', profile)
     if (!entries.length) throw new RpcError('invalid', `${profile.name} on ${machine.label} has no UI`)
     const sources = await collectProfileUi(profile.dir, entries, (from, path) => call('profile.module', { ...profile, from, path }))
-    return { machine: machine.id, profile, hash: await hashProfileUi(sources), files: filesOf(sources) }
+    return { allowed: { machine: machine.id, profile, hash: await hashProfileUi(sources), files: filesOf(sources) }, problems: sources.problems }
   })
-  await store.allow(allowed)
-  const size = allowed.files.reduce((sum, f) => sum + f.size, 0)
-  print(allowed, () => console.log(`Allowed ${allowed.profile.name}'s UI from ${machine.label} (${allowed.files.length} file${allowed.files.length === 1 ? '' : 's'}, ${size} bytes) as it is now`))
+  await store.allow(allowed.allowed)
+  const { files } = allowed.allowed
+  const size = files.reduce((sum, f) => sum + f.size, 0)
+  print({ ...allowed.allowed, ...(allowed.problems.length ? { problems: allowed.problems } : {}) }, () => {
+    console.log(`Allowed ${allowed.allowed.profile.name}'s UI from ${machine.label} (${files.length} file${files.length === 1 ? '' : 's'}, ${size} bytes) as it is now`)
+    // What didn't come isn't allowed: a window runs the rest without it.
+    for (const problem of allowed.problems) console.log(`  left out: ${problem}`)
+  })
 }
 
 // ── Web access ──────────────────────────────────────────────────────────────────────────────────────────────────────

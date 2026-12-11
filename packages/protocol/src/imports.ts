@@ -8,6 +8,12 @@
 import { parse } from 'es-module-lexer/js'
 import { RpcError } from './rpc.ts'
 
+/**
+ * What a profile's UI modules may import by name: the window's own copies. Anything else is one of its files, by a
+ * relative path.
+ */
+export const UI_SHARED_MODULES = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'superego/ui', 'superego/unstable']
+
 /** One import in a module: its specifier, and where it is in the code (the specifier's text, quotes excluded). */
 export type ModuleImport = { specifier: string; start: number; end: number }
 

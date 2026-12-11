@@ -44,6 +44,22 @@ describe('sums', () => {
   expect(out).toContain('2 passed')
 }, 60_000)
 
+it("fails on a UI file profile.ts lists that the window won't load, and runs the tests still", async () => {
+  await mkdir(join(dir, 'shared'), { recursive: true })
+  await writeFile(join(dir, 'shared', 'ui.tsx'), `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'shared', setup() {} })\n`)
+  const { code, out } = await run('ui-files', {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['../shared/ui.tsx', './ok.tsx', './gone.tsx'] })\n`,
+    // One of its own that imports it from outside the folder: as the window loads it.
+    'ok.tsx': `export { default } from '../shared/ui.tsx'\n`,
+    'a.test.ts': `import { it } from 'vitest'\nit('passes', () => {})\n`,
+  })
+  expect(code).toBe(1)
+  expect(out).toContain("✗ profile.ts: ui: ../shared/ui.tsx is outside its folder: list a file of its own that imports it (export { default } from '../shared/ui.tsx')")
+  expect(out).toContain("✗ profile.ts: ui: ./gone.tsx doesn't exist")
+  expect(out).not.toContain('ok.tsx')
+  expect(out).toContain('1 passed')
+}, 60_000)
+
 it('stops a file that runs past the limit, names the test it was in, and goes on with the next', async () => {
   const { code, out } = await run('loops', {
     'a.test.ts': `import { describe, it } from 'vitest'

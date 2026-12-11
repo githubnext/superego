@@ -30,7 +30,10 @@ export function formatReport(report: ExtensionsReport, machine: string, id: stri
   }
   if (report.profiles.length) {
     lines.push('', 'Profiles')
-    for (const p of report.profiles) lines.push(`${p.scope}:${p.name}: ${p.state}${p.error ? `: ${p.error}` : ''}  (${p.dir})`)
+    for (const p of report.profiles) {
+      lines.push(`${p.scope}:${p.name}: ${p.state}${p.error ? `: ${p.error}` : ''}  (${p.dir})`)
+      for (const problem of p.problems ?? []) lines.push(`  problem: ${problem}`)
+    }
   }
   if (report.thread) {
     lines.push('', `Thread ${report.thread.id}${report.thread.profile ? `, profile ${report.thread.profile}` : ', no profile'}`)

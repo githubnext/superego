@@ -1598,7 +1598,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       api: EXTENSION_API,
       extensions: reports,
       profiles: [
-        ...profiles.all().map((p) => ({ name: p.name, scope: p.scope, dir: p.dir, state: 'loaded' as const })),
+        ...profiles.all().map((p) => ({ name: p.name, scope: p.scope, dir: p.dir, state: 'loaded' as const, ...(p.problems.length ? { problems: [...p.problems] } : {}) })),
         ...profiles.errors().map(({ ref, error }) => ({ name: ref.name, scope: ref.scope, dir: ref.dir, state: 'failed' as const, error })),
       ],
       ...(folders.length ? { folders } : {}),

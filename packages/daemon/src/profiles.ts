@@ -37,7 +37,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import type { DaemonExtension } from './extension.ts'
 import { RpcError, type Json, type ProfileUiEntry } from '@superego/protocol'
-import { CODE, digestOf, graphOf, profileImport, versionedUrl, within } from './module-graph.ts'
+import { CODE, digestOf, graphOf, moduleAt, profileImport, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
 
@@ -331,7 +331,8 @@ export function relocated(ref: ProfileRef, cwds: string[], roots: UserRoot[]): P
 /**
  * A hash of what a profile runs, what allowing it vouches for: every file in its folder (not node_modules, nor
  * dotfiles: what its code reads as it runs, say), and every file its code can run (module-graph.ts): each module in its
- * folder, hidden ones too, and every local file they import, wherever, dotfiles included. Symlinks are followed.
+ * folder, hidden ones too, and every local file they import, wherever, dotfiles included. Symlinks are followed. A
+ * module that doesn't compile is in it by its bytes: nothing runs it, nor what it would import (its loader says why).
  * Packages and aliases aren't in it: its modules can't import them (module-graph.ts's profileImport). Throws for a module whose
  * imports can't be told.
  */
@@ -359,7 +360,7 @@ export async function hashProfile(dir: string): Promise<string> {
   }
   walk(dir, false, new Set([root]))
   // What its code imports and the walk left out: a hidden file, or one outside its folder (a helper shared between profiles).
-  for (const file of await graphOf(code)) if (!hashed.has(file)) add(within(root, file) ? relative(root, file) : file, file)
+  for (const file of await graphOf(code, { skipUncompilable: true })) if (!hashed.has(file)) add(within(root, file) ? relative(root, file) : file, file)
   return hash.digest('hex').slice(0, 16)
 }
 
@@ -526,7 +527,14 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   // Its UI after the UI of what it extends, each entry in the folder of the profile that lists it.
   // An app's own named by its scope and name: its folder moves with every update.
   const scope = ref.scope === 'app' ? { scope: `app:${ref.name}` } : {}
-  const ui: ProfileUiEntry[] = [...base?.ui ?? [], ...(spec.ui ?? []).map((path) => ({ dir: ref.dir, path, ...scope }))]
+  // One that can't load in the window (outside its folder, not there, a module that doesn't compile or imports what it
+  // can't) is left out, said in its problems: the rest of its UI loads without it.
+  const ui: ProfileUiEntry[] = [...base?.ui ?? []]
+  for (const path of spec.ui ?? []) {
+    const problem = await uiEntryProblem(ref.dir, path)
+    if (problem) problems.push(`ui: ${problem}`)
+    else ui.push({ dir: ref.dir, path, ...scope })
+  }
   // Its own files only: an extension for several profiles is installed (installed.ts), not listed by each.
   const prefix = `${ref.scope}:${ref.name}`
   for (const path of spec.extensions ?? []) {
@@ -580,16 +588,26 @@ export function isProfileDir(ref: ProfileRef, roots: UserRoot[]): boolean {
   return ok && ref.name === ref.dir.split(/[\\/]/).at(-1) && existsSync(join(ref.dir, 'profile.ts'))
 }
 
+/** The files a loaded profile's UI runs: its entries (each in its own profile's folder), and every file they import. */
+export function uiFiles(ui: ProfileUiEntry[]): Promise<Set<string>> {
+  const entries = ui.map((entry) => moduleAt(resolve(entry.dir, entry.path))).filter((file): file is string => Boolean(file))
+  return graphOf(entries).then((files) => new Set(files))
+}
+
 /**
  * One module of a profile's UI, as the window loads it: the file at `path` (tried as given, then with .tsx, .ts, .jsx,
- * .js or /index.*), inside the profile's folder, compiled to JavaScript: types stripped, JSX turned into calls to
- * 'react/jsx-runtime' (the window's own React). Its imports are left for the window to load.
+ * .js or /index.*), compiled to JavaScript: types stripped, JSX turned into calls to 'react/jsx-runtime' (the window's
+ * own React). Its imports are left for the window to load. Inside the profile's folder, or outside it only where
+ * `imported` (the files its UI's entries import, `graphOf`'s real paths) has it: as a profile's daemon modules import
+ * helpers from elsewhere, and allowing its project's profile vouches for them, but no other file the daemon can read.
  */
-export async function profileModule(dir: string, path: string): Promise<{ path: string; code: string }> {
+export async function profileModule(dir: string, path: string, imported?: () => Promise<Set<string>>): Promise<{ path: string; code: string }> {
   const base = resolve(dir, path)
-  if (base !== dir && !base.startsWith(dir + '/')) throw new RpcError('invalid', `${path} is outside the profile`)
-  const candidates = [base, ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => `${base}${ext}`), ...['tsx', 'ts', 'jsx', 'js'].map((ext) => join(base, `index.${ext}`))]
-  const found = candidates.find((p) => existsSync(p) && statSync(p).isFile())
+  const inside = base === dir || base.startsWith(dir + '/')
+  if (!inside && !imported) throw new RpcError('invalid', `${path} is outside the profile`)
+  const found = moduleAt(base)
+  // Outside it, refused the same whether there's a file or not: what's there is none of the window's business.
+  if (!inside && (!found || !(await imported!()).has(realpathSync(found)))) throw new RpcError('invalid', `${path} is outside the profile, and its UI doesn't import it`)
   if (!found) throw new RpcError('not_found', `No module ${path} in the profile`)
   const source = await readFile(found, 'utf8')
   const typed = /\.[cm]?tsx?$/.test(found)

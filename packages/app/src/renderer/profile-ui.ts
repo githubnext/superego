@@ -54,10 +54,11 @@ function sharedModules() {
   })()
 }
 
-export type LoadUi = (profile: ProfileRef, sources: ProfileUiSources) => Promise<UiExtension[]>
+/** Load a profile's UI halves: an entry that doesn't load is told to `problem`, and the rest load without it. */
+export type LoadUi = (profile: ProfileRef, sources: ProfileUiSources, problem: (message: string) => void) => Promise<UiExtension[]>
 
 /** Load a profile's UI halves from the sources fetched: each module from a blob URL, its imports pointed at the others'. */
-const loadProfileUi: LoadUi = async (profile, sources) => {
+const loadProfileUi: LoadUi = async (profile, sources, problem) => {
   const names = await sharedModules()
   const urls = new Map<string, string>()
   const urlOf = (asked: string, chain: string[] = []): string => {
@@ -73,9 +74,13 @@ const loadProfileUi: LoadUi = async (profile, sources) => {
   }
   const extensions: UiExtension[] = []
   for (const entry of sources.entries) {
-    const module = await import(/* @vite-ignore */ urlOf(entryOf(sources, entry))) as { default?: UiExtension }
-    if (!module.default?.name || typeof module.default.setup !== 'function') throw new Error(`${entryOf(sources, entry)} must export default defineUiExtension({ name, setup })`)
-    extensions.push(module.default)
+    try {
+      const module = await import(/* @vite-ignore */ urlOf(entryOf(sources, entry))) as { default?: UiExtension }
+      if (!module.default?.name || typeof module.default.setup !== 'function') throw new Error(`${entryOf(sources, entry)} must export default defineUiExtension({ name, setup })`)
+      extensions.push(module.default)
+    } catch (error) {
+      problem(`${entryOf(sources, entry)}: ${(error as Error).message}`)
+    }
   }
   return extensions
 }
@@ -144,8 +149,11 @@ let version = 0
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 function changed() { version++; for (const listener of listeners) listener() }
 
-/** The profile UIs whose modules didn't load here, by `keyOf`, with what went wrong: said on their rows in Settings. */
-export type UnloadedUi = { machine: string; profile: ProfileRef; problem: string }
+/**
+ * The profile UIs with files that didn't load here, by `keyOf`, with what went wrong with each (not fetched: refused or
+ * not there; or not run: a bad import, no extension exported, a throw as it runs): said on their rows in Settings.
+ */
+export type UnloadedUi = { machine: string; profile: ProfileRef; problems: string[] }
 let unloaded = new Map<string, UnloadedUi>()
 /** The profile UIs that didn't load, by `profileScope`. */
 export const unloadedUis = (): ReadonlyMap<string, UnloadedUi> => unloaded
@@ -161,16 +169,28 @@ let load: LoadUi = loadProfileUi
 /** Tests: load sources without a DOM. */
 export const setLoader = (next: LoadUi) => { load = next }
 
+/** Say what of a profile's UI didn't load (on its row in Settings, and the console), or that all of it did. */
+function sayUnloaded(entry: Pick<Known, 'machine' | 'profile'>, problems: string[]) {
+  const key = keyOf(entry.machine, entry.profile.dir)
+  const said = unloaded.get(key)?.problems ?? []
+  if (said.length === problems.length && said.every((p, i) => p === problems[i])) return
+  for (const problem of problems) if (!said.includes(problem)) console.error(`The ${entry.profile.name} profile's UI: ${problem}`)
+  unloaded = new Map(unloaded)
+  if (problems.length) unloaded.set(key, { machine: entry.machine, profile: entry.profile, problems })
+  else unloaded.delete(key)
+  changed()
+}
+
 async function install(entry: Known) {
   const key = keyOf(entry.machine, entry.profile.dir)
-  // A module that doesn't load here (a bad import, no extension exported, a throw as it runs) is broken: said on its
-  // row in Settings until it loads.
-  const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources).catch((error: Error & { kind?: string }) => {
-    unloaded = new Map(unloaded).set(key, { machine: entry.machine, profile: entry.profile, problem: `Its UI didn’t load: ${error.message}` })
-    changed()
+  // A file that doesn't load here (a bad import, no extension exported, a throw as it runs) is broken: said on its row
+  // in Settings, with those that weren't fetched, until it loads. The others load without it.
+  const problems = entry.sources.problems.map((problem) => `Its UI didn’t load: ${problem}`)
+  const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources, (problem) => problems.push(`Its UI didn’t load: ${problem}`)).catch((error: Error & { kind?: string }) => {
+    sayUnloaded(entry, [...problems, `Its UI didn’t load: ${error.message}`])
     throw Object.assign(error, { kind: error.kind ?? 'invalid' })
   }) : []
-  if (unloaded.delete(key)) unloaded = new Map(unloaded)
+  sayUnloaded(entry, problems)
   // What fails to start is said by the registry, on its row too.
   if (installedUis.has(key)) entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
   else entry.registry.installProfile(entry.machine, entry.profile, extensions)
@@ -242,6 +262,8 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
       await allowedList()
     }
     const was = known.get(key)
+    // What wasn't fetched is said whether or not it runs here yet.
+    if (entry.hash && !isAllowed(allowed, machine, profile, entry.hash)) sayUnloaded(entry, sources.problems.map((problem) => `Its UI didn’t load: ${problem}`))
     if (!entry.hash || isAllowed(allowed, machine, profile, entry.hash)) await install(entry)
     else if (was?.installed) registry.installProfile(machine, profile, [])
     // Only once it's in (or waits to be allowed): a load that failed is tried again.

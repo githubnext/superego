@@ -154,7 +154,7 @@ export function ExtensionsSettings({ target }: { target: string; section: Sectio
   const unloaded = [...useUnloadedUis().values()].filter((u) => u.machine === target && u.profile.extension)
   const found = extensionsOf(snapshot)
   const extensions = found && { ...found, rows: found.rows.map((row) => {
-    const here = [...registry.problems[row.name] ?? [], ...unloaded.filter((u) => u.profile.name === row.name).map((u) => u.problem)]
+    const here = [...registry.problems[row.name] ?? [], ...unloaded.filter((u) => u.profile.name === row.name).flatMap((u) => u.problems)]
     // Said once however many machines' copies of an installed one's UI say it.
     return here.length ? { ...row, problems: [...new Set([...row.problems ?? [], ...here])] } : row
   }) }

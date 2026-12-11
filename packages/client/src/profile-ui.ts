@@ -4,7 +4,7 @@
 // than this computer's own decides nothing about whether its profile's UI runs here: the window (or the CLI) hashes
 // what it received and runs it only once this computer allowed that hash (see ui-allowed.ts). No Node imports: the
 // renderer uses this too.
-import { importsOf, type ProfileRef, type ProfileUiEntry } from '@superego/protocol'
+import { importsOf, UI_SHARED_MODULES, type ProfileRef, type ProfileUiEntry } from '@superego/protocol'
 
 /** A module of a profile's UI as `profile.module` serves it: its path in its folder, and its code. */
 export type ProfileModule = { path: string; code: string }
@@ -16,9 +16,10 @@ export type FetchedModule = ProfileModule & { dir: string; scope?: string }
 
 /**
  * A profile's UI: the profile's folder (`dir`), its entries, and each module by the specifier it was asked for (see
- * `fileOf`).
+ * `fileOf`). `problems`: why each entry left out didn't come (a file refused or not there, an import a profile can't
+ * make), one message each: the others come without it.
  */
-export type ProfileUiSources = { dir: string; entries: ProfileUiEntry[]; modules: Map<string, FetchedModule> }
+export type ProfileUiSources = { dir: string; entries: ProfileUiEntry[]; modules: Map<string, FetchedModule>; problems: string[] }
 
 /**
  * A module's name in a profile's UI: its path, for one in the profile's own folder (`own`); else, one of a profile it
@@ -36,10 +37,21 @@ export const entriesOf = (dir: string, entries: readonly (ProfileUiEntry | strin
   entries.map((entry) => typeof entry === 'string' ? { dir, path: entry } : entry)
 
 /** What a profile's modules may import by name; anything else is one of its own files, by a relative path. */
-export const SHARED_MODULES = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'superego/ui', 'superego/unstable']
+export const SHARED_MODULES = UI_SHARED_MODULES
 
-/** `specifier`, imported by the module at `from`, as a path in the profile. */
-export const resolveSpecifier = (from: string, specifier: string) => new URL(specifier, `file:///p/${from}`).pathname.slice(3)
+/**
+ * `specifier`, imported by the module at `from`, as a path in the profile: a file outside its folder (one its UI imports
+ * from elsewhere) keeps its leading `../`.
+ */
+export function resolveSpecifier(from: string, specifier: string): string {
+  const parts = from.split('/').slice(0, -1).filter((part) => part && part !== '.')
+  for (const part of specifier.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop()
+    else parts.push(part)
+  }
+  return parts.join('/')
+}
 
 /** The specifiers a module imports, each once, read as the daemon reads a profile's modules (importsOf). */
 const specifiersOf = (module: ProfileModule) => [...new Set(importsOf(module.code, module.path).map((i) => i.specifier))]
@@ -53,24 +65,39 @@ export function pointImports(module: ProfileModule, to: (specifier: string) => s
 
 /**
  * Fetch every module the entries of the profile in `dir` need, by `fetch` (the machine's `profile.module`): each from
- * its own profile's folder. Entries as the machine sent them (`entriesOf`). Refuses imports a profile can't make.
+ * its own profile's folder. Entries as the machine sent them (`entriesOf`). An entry that can't come (a module refused
+ * or not there, an import a profile can't make) is left out, with none of the modules only it fetched, and said in
+ * `problems`: the others come.
  */
 export async function collectProfileUi(dir: string, sent: readonly (ProfileUiEntry | string)[], fetch: (from: string, path: string) => Promise<ProfileModule>): Promise<ProfileUiSources> {
-  const entries = entriesOf(dir, sent)
+  const all = entriesOf(dir, sent)
   const modules = new Map<string, FetchedModule>()
-  const visit = async (from: ProfileUiEntry, path: string): Promise<void> => {
-    const key = fileOf(dir, from, path)
-    if (modules.has(key)) return
-    const module: FetchedModule = { ...await fetch(from.dir, path), dir: from.dir, ...(from.scope ? { scope: from.scope } : {}) }
-    modules.set(key, module)
-    for (const specifier of specifiersOf(module)) {
-      if (SHARED_MODULES.includes(specifier)) continue
-      if (!specifier.startsWith('.')) throw Object.assign(new Error(`${module.path} imports ${specifier}: a profile's UI can import ${SHARED_MODULES.map((m) => `'${m}'`).join(', ')} and its own files`), { kind: 'invalid' })
-      await visit(from, resolveSpecifier(module.path, specifier))
+  const entries: ProfileUiEntry[] = []
+  const problems: string[] = []
+  for (const entry of all) {
+    // This entry's modules, kept only once all of them came.
+    const mine = new Map<string, FetchedModule>()
+    const visit = async (from: ProfileUiEntry, path: string): Promise<void> => {
+      const key = fileOf(dir, from, path)
+      if (modules.has(key) || mine.has(key)) return
+      const module: FetchedModule = { ...await fetch(from.dir, path), dir: from.dir, ...(from.scope ? { scope: from.scope } : {}) }
+      mine.set(key, module)
+      for (const specifier of specifiersOf(module)) {
+        if (SHARED_MODULES.includes(specifier)) continue
+        if (!specifier.startsWith('.')) throw Object.assign(new Error(`${module.path} imports ${specifier}: a profile's UI can import ${SHARED_MODULES.map((m) => `'${m}'`).join(', ')} and its own files`), { kind: 'invalid' })
+        await visit(from, resolveSpecifier(module.path, specifier))
+      }
     }
+    try {
+      await visit(entry, entry.path)
+    } catch (error) {
+      problems.push((error as Error).message)
+      continue
+    }
+    for (const [key, module] of mine) modules.set(key, module)
+    entries.push(entry)
   }
-  for (const entry of entries) await visit(entry, entry.path)
-  return { dir, entries, modules }
+  return { dir, entries, modules, problems }
 }
 
 /** The key in `sources.modules` of what `module` imports as `specifier`. */

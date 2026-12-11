@@ -8,7 +8,7 @@
 | an extension's setup, or something after it (`superego.problem`) | its row in Settings → Extensions & MCP (a profile's, the profile's row in Settings → Agents & Profiles) and `superego extensions` |
 | a tool threw | the transcript, as the tool call's error result (the model sees it too) |
 | an action threw | its caller: `superego do …` prints it; `superego actions log` keeps the latest, with errors |
-| a profile's UI didn't load or set up | the profile's row in Settings → Agents & Profiles; fetching its files (a module missing, a path outside the profile) only in the window's console |
+| a profile's UI didn't load or set up | each file that didn't, on the profile's row in Settings → Agents & Profiles and in the window's console; its other files load without it. One the daemon can tell won't load (outside the profile's folder, not there, doesn't compile, imports what it can't) also in `superego extensions`, `superego extension reload` and `superego extension test` |
 | a component threw | in its place ("<name> failed to draw", with Retry); the error in the window's console (View → Toggle Developer Tools, ⌥⌘I) |
 | the daemon itself | `~/.superego/daemon.log` |
 
@@ -20,7 +20,7 @@ an empty thread; archive it). `SUPEREGO_MODEL=faux` in the daemon's environment 
 ```sh
 superego extensions                   # every extension here: its version and the API it needs, where it's from, how it stands
 superego extensions --thread 12       # and what thread 12 goes without, and why
-superego extension reload             # load the profile's changes now, and say why if it doesn't load
+superego extension reload             # load the profile's changes now, and say why if it doesn't load (or a UI file won't)
 ```
 
 `superego extensions` shows, for each extension:
@@ -28,7 +28,8 @@ superego extension reload             # load the profile's changes now, and say 
 - where it's from: the core, bundled, installed, a profile and its file, or a window (no daemon half);
 - its state: `set up`, `off`, or `failed`, `refused` or `timed out` with the error, and its problems since;
 - what it registered (methods, actions and keys, values, views and their sources, hooks) and who watches its values;
-- each profile's load (a project's not allowed says so);
+- each profile's load (a project's not allowed says so), and what's wrong with one that loads anyway: a `ui` file the
+  window won't load, a key no extension reads;
 - with `--thread`, why the thread goes without each it lacks: switched off, its profile's `without`, another
   extension's `agentFor`, or another profile's.
 
@@ -46,6 +47,9 @@ superego extension reload             # load the profile's changes now, and say 
   extension with a `name`; each `ui` module exports `defineUiExtension({ name, setup })`.
 - **"must name things \"orders.<name>\""**: a daemon half's actions and values start with its own name.
 - **"Action … is already defined"**: two extensions (or two profiles) define the same id; ids are per machine.
+- **"ui: … is outside its folder"**: a profile lists only its own files. List one of its own that imports the other
+  (`export { default } from '../default/run/ui.tsx'`): a UI module may import files from anywhere, as daemon modules
+  may.
 - **A module "imports X"**: a profile imports only `'superego'`, Node's built-ins and its own files; its UI only what
   [ui.md](ui.md#what-a-module-can-import) lists.
 - **A change doesn't show**: send the thread a message ([When changes apply](profiles.md#when-changes-apply)).

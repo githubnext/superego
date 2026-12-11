@@ -60,8 +60,9 @@ Then in `profile.ts`: `ui: ['./ui/order.tsx'], panes: { order: 'an order, with i
 - `'react'`, `'react/jsx-runtime'`, `'react-dom'`, `'react-dom/client'`: the window's own (React 19).
 - `'superego/ui'`: the stable surface. `'superego/unstable'`: the window's workings (`useRegistry`, `Slot`, …),
   which change with it.
-- Its own files by relative path (`'./chart.ts'`), `.js` too: vendor a library as one ESM bundle with React external
-  (`esbuild --bundle --format=esm --external:react --external:react-dom …`).
+- Files by relative path (`'./chart.ts'`), `.js` too: vendor a library as one ESM bundle with React external
+  (`esbuild --bundle --format=esm --external:react --external:react-dom …`). Outside the profile's folder too
+  (`'../default/run/ui.tsx'`, another profile's UI): the daemon serves the window only files a listed one imports.
 
 Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS without type-checking;
 `superego extension test` checks.

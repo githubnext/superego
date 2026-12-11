@@ -80,8 +80,32 @@ it("allows one of the app's own profiles by its name, wherever an update put it"
   expect(store.list().map((a) => a.profile.dir)).toEqual(['/app/builds/2/profiles/lead'])
 })
 
-it('refuses imports a profile UI cannot make', async () => {
-  await expect(collectProfileUi(DIR, [own('./a.ts')], served({ 'a.ts': `import x from 'https://evil.example/x.js'` }))).rejects.toMatchObject({ kind: 'invalid' })
+it('refuses imports a profile UI cannot make, and leaves out only the entry that makes one', async () => {
+  const sources = await collectProfileUi(DIR, [own('./a.ts'), own('./ui/badge.ts')], served({ ...profile, 'a.ts': `import { label } from './ui/label.ts'\nimport x from 'https://evil.example/x.js'` }))
+  expect(sources.problems).toEqual([expect.stringContaining("a.ts imports https://evil.example/x.js: a profile's UI can import")])
+  expect(sources.entries).toEqual([own('./ui/badge.ts')])
+  // What only the one left out fetched isn't in what's hashed: the same as had it never been listed.
+  expect([...sources.modules.keys()]).toEqual(['./ui/badge.ts', 'ui/label.ts'])
+  expect(await hashProfileUi(sources)).toBe(await hashProfileUi(await collectProfileUi(DIR, [own('./ui/badge.ts')], served(profile))))
+})
+
+it("says an entry that isn't served, and fetches the rest", async () => {
+  const sources = await collectProfileUi(DIR, [own('./gone.ts'), own('./ui/badge.ts')], served(profile))
+  expect(sources.problems).toEqual(['no ./gone.ts'])
+  expect(sources.entries).toEqual([own('./ui/badge.ts')])
+})
+
+it('follows an import out of the folder by its path from it', async () => {
+  const asked: string[] = []
+  const files: Record<string, string> = {
+    'ui.tsx': `export { default } from '../default/run/ui.tsx'`,
+    '../default/run/ui.tsx': `import { label } from './label.ts'\nimport { deep } from '../../../shared/deep.ts'\nexport default { name: 'run', setup() {} }`,
+    '../default/run/label.ts': `export const label = 1`,
+    '../../shared/deep.ts': `export const deep = 1`,
+  }
+  const sources = await collectProfileUi(DIR, [own('./ui.tsx')], async (from, path) => { asked.push(path); return served(files)(from, path) })
+  expect(sources.problems).toEqual([])
+  expect(asked).toEqual(['./ui.tsx', '../default/run/ui.tsx', '../default/run/label.ts', '../../shared/deep.ts'])
 })
 
 it('reads imports as JavaScript does: an import split by a comment is one, an import commented out or in a string none', async () => {
@@ -90,8 +114,8 @@ it('reads imports as JavaScript does: an import split by a comment is one, an im
   expect([...sources.modules.keys()]).toEqual(['./a.ts', 'label.ts', 'later.ts'])
   expect(pointImports({ path: 'a.ts', code }, (specifier) => `blob:${specifier}`)).toBe(code.replace(`/* the label */ './label.ts'`, `/* the label */ 'blob:./label.ts'`).replace(`import('./later.ts')`, `import('blob:./later.ts')`))
   // One whose path is worked out as it runs can't be fetched, hashed or pointed at.
-  await expect(collectProfileUi(DIR, [own('./a.ts')], served({ 'a.ts': `const name = './b.ts'\nexport const b = () => import(name)` })))
-    .rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('a.ts:2 imports import(name)') })
+  expect((await collectProfileUi(DIR, [own('./a.ts')], served({ 'a.ts': `const name = './b.ts'\nexport const b = () => import(name)` }))).problems)
+    .toEqual([expect.stringContaining('a.ts:2 imports import(name)')])
 })
 
 it('allows a profile for one hash, forgets it on a change, and revokes', async () => {

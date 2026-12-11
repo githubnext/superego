@@ -8,6 +8,7 @@ import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src
 import { until } from './until.ts'
 import { hashProfile, loadProfile, Allowances, type ProfileRef } from '../src/profiles.ts'
 import { leftOutPrompt } from '../src/core-extensions.ts'
+import { describeProfile } from '../src/extension-settings.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
 
@@ -373,6 +374,85 @@ it("serves a profile's UI modules, types stripped, only from inside it and only 
   // Nor from another folder than its own (or one it extends).
   await expect(peer.call('profile.module', { ...ref, from: join(project, 'src'), path: 'secret.ts' })).rejects.toMatchObject({ kind: 'invalid' })
   await expect(peer.call('profile.ui', { ...ref, dir: join(project, 'src') })).rejects.toMatchObject({ kind: 'not_found' })
+  await close()
+})
+
+it("leaves out a UI file that can't load, saying why where the profile is listed, and serves the rest", async () => {
+  const chief = join(home, 'profiles', 'chief')
+  write(join(home, 'profiles', 'default'), {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({})\n`,
+    'run/ui.tsx': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'run', setup() {} })\n`,
+  })
+  write(chief, {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['../default/run/ui.tsx', './gone.tsx', './broken.tsx', './npm.ts', './missing-import.ts', './ok.tsx'] })\n`,
+    'broken.tsx': `export default <div>{</div>\n`,
+    'npm.ts': `import lodash from 'lodash'\nexport default lodash\n`,
+    'missing-import.ts': `export { x } from './nowhere.ts'\n`,
+    'ok.tsx': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'ok', setup() {} })\n`,
+  })
+  const { peer, close } = await open()
+  const ref = { scope: 'user', name: 'chief', dir: chief }
+  // The profile runs: a UI file that doesn't compile takes none of it down.
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'chief', prompt: 'hi' })
+  await done(peer, thread.id)
+  expect(await peer.call('profile.ui', ref)).toMatchObject({ entries: [{ dir: chief, path: './ok.tsx' }] })
+  const problems = [
+    "ui: ../default/run/ui.tsx is outside its folder: list a file of its own that imports it (export { default } from '../default/run/ui.tsx')",
+    "ui: ./gone.tsx doesn't exist",
+    'ui: broken.tsx doesn\'t compile: Unexpected token, expected "," (1:23)',
+    expect.stringMatching(/^ui: npm\.ts imports 'lodash': a profile's UI imports 'react'/),
+    "ui: missing-import.ts imports './nowhere.ts', which is no file",
+  ]
+  const listed = await peer.call<ProfileInfo[]>('profile.list', { cwd: project })
+  expect(listed.find((p) => p.name === 'chief')?.problems).toEqual(problems)
+  // `superego extensions` and `extension reload` say so too.
+  const report = await peer.call<ExtensionsReport>('extension.inspect', {})
+  expect(report.profiles.find((p) => p.name === 'chief')).toMatchObject({ state: 'loaded', problems })
+  expect(await peer.call('action.run', { id: 'profile.reload', params: { cwd: project, name: 'chief' } })).toMatchObject({ name: 'chief', problems })
+  // Settings → Agents & Profiles.
+  expect(await describeProfile(ref as ProfileRef, [{ dir: join(home, 'profiles') }], new Allowances(home), new Map())).toMatchObject({ name: 'chief', problems })
+  await close()
+})
+
+it("serves a file from outside the profile's folder that its UI imports, and none it doesn't", async () => {
+  const chief = join(home, 'profiles', 'chief')
+  write(join(home, 'profiles', 'default'), {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({})\n`,
+    'run/ui.tsx': `import { defineUiExtension } from 'superego/ui'\nimport { label } from './label.ts'\nexport default defineUiExtension({ name: 'run', setup() { void label } })\n`,
+    'run/label.ts': `export const label: string = 'run'\n`,
+    'secret.ts': `export const secret = 1\n`,
+  })
+  write(chief, {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./ui.tsx'] })\n`,
+    'ui.tsx': `export { default } from '../default/run/ui.tsx'\n`,
+  })
+  const { peer, close } = await open()
+  const ref = { scope: 'user', name: 'chief', dir: chief }
+  const listed = await peer.call<ProfileInfo[]>('profile.list', { cwd: project })
+  expect(listed.find((p) => p.name === 'chief')?.problems).toBeUndefined()
+  expect(await peer.call('profile.ui', ref)).toMatchObject({ entries: [{ dir: chief, path: './ui.tsx' }] })
+  // Each by its path from the profile's folder, as the window asks: the files it imports, and those they import.
+  expect(await peer.call('profile.module', { ...ref, from: chief, path: '../default/run/ui.tsx' })).toMatchObject({ path: '../default/run/ui.tsx', code: expect.stringContaining('defineUiExtension') })
+  expect(await peer.call('profile.module', { ...ref, from: chief, path: '../default/run/label.ts' })).toMatchObject({ code: expect.not.stringContaining(': string') })
+  // Nothing else from outside it: there or not, the same refusal.
+  await expect(peer.call('profile.module', { ...ref, from: chief, path: '../default/secret.ts' })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringMatching(/its UI doesn't import it/) })
+  await expect(peer.call('profile.module', { ...ref, from: chief, path: '../default/nothing.ts' })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringMatching(/its UI doesn't import it/) })
+  await close()
+})
+
+it("asks again for a project's profile whose UI imports a file from outside its folder that changed", async () => {
+  write(project, { 'tools/ui-helper.ts': `export const label = 'one'\n` })
+  const support = join(project, '.superego', 'profiles', 'support')
+  write(support, {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./ui.tsx'] })\n`,
+    'ui.tsx': `import { defineUiExtension } from 'superego/ui'\nimport { label } from '../../../tools/ui-helper.ts'\nexport default defineUiExtension({ name: 'support', setup() { void label } })\n`,
+  })
+  const { peer, close } = await open()
+  const ref = { scope: 'project', name: 'support', dir: support }
+  await peer.call('profile.allow', { cwd: project, name: 'support' })
+  expect(await peer.call('profile.module', { ...ref, from: support, path: '../../../tools/ui-helper.ts' })).toMatchObject({ code: expect.stringContaining("'one'") })
+  write(project, { 'tools/ui-helper.ts': `export const label = 'two'\n` })
+  await expect(peer.call('profile.module', { ...ref, from: support, path: '../../../tools/ui-helper.ts' })).rejects.toMatchObject({ kind: 'profile_not_allowed' })
   await close()
 })
 

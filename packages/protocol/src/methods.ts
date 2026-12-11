@@ -797,8 +797,11 @@ export type ExtensionReport = {
 export type ExtensionsReport = {
   api: string
   extensions: ExtensionReport[]
-  /** The profiles loaded or tried here, and how each stands. */
-  profiles: { name: string; scope: ProfileRef['scope']; dir: string; state: 'loaded' | 'failed'; error?: string }[]
+  /**
+   * The profiles loaded or tried here, and how each stands. `problems`: what's wrong with one that loads anyway (a UI
+   * file it lists that can't load, a key no extension reads).
+   */
+  profiles: { name: string; scope: ProfileRef['scope']; dir: string; state: 'loaded' | 'failed'; error?: string; problems?: string[] }[]
   /** Given a thread: its profile, and each extension that doesn't take part in it, with why. */
   thread?: { id: string; profile?: string; without: { extension: string; why: string }[] }
   /**
