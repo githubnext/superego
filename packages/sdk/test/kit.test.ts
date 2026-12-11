@@ -386,7 +386,7 @@ describe('a window on test daemons', () => {
       const profile = {
         ...PROFILE,
         'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./queue.ts'], ui: ['./ui.ts'] })\n`,
-        'ui.ts': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'queue-ui', setup() {} })\n`,
+        'ui.ts': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'queue-ui', setup() { globalThis.queueUiRan = true } })\n`,
       }
       const daemon = keep(await testDaemon({ profile, model: [callTool('enqueue', { what: 'lint' }), say('ok'), callTool('enqueue', { what: 'test' }), say('ok')] }))
       const thread = await daemon.thread('queue')
@@ -396,6 +396,8 @@ describe('a window on test daemons', () => {
       // Changed outside anything the window does: drawn all the same, with nothing said about act().
       await daemon.send(thread.id, 'queue another')
       await ui.until(() => beside.text().includes('test'), 'the queue changed')
+      // Its UI, fetched from the daemon, ran in this window as in the app's.
+      expect((globalThis as { queueUiRan?: boolean }).queueUiRan).toBe(true)
       await ui.unmount()
 
       // A window unmounted while it still fetches the profile's UI (its modules slow to come): closing the daemon right

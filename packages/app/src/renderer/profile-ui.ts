@@ -1,6 +1,6 @@
 // A profile's UI, loaded while the app runs. The daemon serves the profile's modules (types stripped, after checking the
 // profile is allowed there); here every module its entries need is fetched, then each one's imports are rewritten and
-// it is loaded from a blob URL:
+// it is loaded from a blob URL (`moduleUrl`):
 //   'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'superego/ui', 'superego/unstable'
 //                                         → this window's own copies, so a profile's components share its React
 //   './other.ts'                          → that module of the profile, loaded the same way
@@ -48,16 +48,28 @@ function sharedModules() {
     for (const [name, exports] of Object.entries(g.__superegoShared)) {
       const names = Object.keys(exports).filter((key) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default')
       const source = `const m = globalThis.__superegoShared[${JSON.stringify(name)}];\nexport default m.default ?? m;\n${names.map((key) => `export const ${key} = m.${key};`).join('\n')}\n`
-      urls.set(name, URL.createObjectURL(new Blob([source], { type: 'text/javascript' })))
+      urls.set(name, moduleUrl(source))
     }
     return urls
   })()
 }
 
+/**
+ * A module of `code`, to import: a blob: URL, as the window's CSP allows (script-src blob:). Node (superego/testing's
+ * window, in `superego extension test` and this repo's tests) can't import the blob: URLs it makes, which say so by
+ * their kind (blob:nodedata:): there the module goes in a data: URL, quote-safe, as it goes between an import's quotes.
+ */
+function moduleUrl(code: string): string {
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+  if (!url.startsWith('blob:nodedata:')) return url
+  URL.revokeObjectURL(url)
+  return `data:text/javascript,${encodeURIComponent(code).replaceAll("'", '%27')}`
+}
+
 /** Load a profile's UI halves: an entry that doesn't load is told to `problem`, and the rest load without it. */
 export type LoadUi = (profile: ProfileRef, sources: ProfileUiSources, problem: (message: string) => void) => Promise<UiExtension[]>
 
-/** Load a profile's UI halves from the sources fetched: each module from a blob URL, its imports pointed at the others'. */
+/** Load a profile's UI halves from the sources fetched: each module from its own URL (`moduleUrl`), its imports pointed at the others'. */
 const loadProfileUi: LoadUi = async (profile, sources, problem) => {
   const names = await sharedModules()
   const urls = new Map<string, string>()
@@ -68,7 +80,7 @@ const loadProfileUi: LoadUi = async (profile, sources, problem) => {
     const module = sources.modules.get(asked)!
     const code = pointImports(module, (specifier) => names.get(specifier) ?? urlOf(importedBy(sources, module, specifier), [...chain, asked]))
     const file = fileOf(sources.dir, module, module.path).replace(/^\//, '')
-    const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=superego-profile://${profile.scope}/${profile.name}/${file}`], { type: 'text/javascript' }))
+    const url = moduleUrl(`${code}\n//# sourceURL=superego-profile://${profile.scope}/${profile.name}/${file}`)
     urls.set(asked, url)
     return url
   }

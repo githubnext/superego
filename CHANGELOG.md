@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix `superego/testing`'s window never running a test daemon's profile UI (and, since the last change, saying it didn't load).
 - A profile's UI file that won't load (listed from outside its folder, missing, not compiling) no longer takes the rest of its UI with it, and says why on its row in Settings → Agents & Profiles and in `superego extensions`; a UI file can import another profile's (`export { default } from '../default/run/ui.tsx'`).
 - Lead's settings moved to where you'd look: Lanes at once and Lanes may run on under Settings → Agents & Profiles → Lanes; Lanes run as and Stalled after in each project's Project settings…, your old values carried over into your projects.
 - Fix options shown side by side with previews squeezing them unreadable: tiles keep the width their preview is drawn for (an `html` or `preview` block's new `width`) and break into rows, as do pages in a `row`.
