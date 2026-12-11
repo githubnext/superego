@@ -26,7 +26,7 @@ export const sections: Section[] = [
       { slug: 'thread-tools', title: 'Thread tools', src: 'packages/cli/skill/thread-tools.md' },
       { slug: 'mcp', title: 'MCP servers', src: 'docs/mcp.md' },
       { slug: 'themes', title: 'Themes', src: 'docs/themes.md' },
-      { slug: 'claude-agent', title: 'Claude Agent (experimental)', src: 'docs/claude-agent.md' },
+      { slug: 'claude-agent', title: 'Claude Agent and Antigravity', src: 'docs/claude-agent.md' },
     ],
   },
   {

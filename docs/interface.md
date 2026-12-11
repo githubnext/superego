@@ -9,6 +9,17 @@ The window is the **sidebar** down the left, the **thread** you're in, and its *
 <figcaption>The sidebar, the thread shown, and its panes.</figcaption>
 </figure>
 
+## The title bar
+
+From the left: the window's buttons, the sidebar's (collapse or expand it), back and forward (`⌘[` `⌘]`), and any
+views the layout puts in the `titlebar`. Then where you are: the thread's project (and its machine, where it isn't this
+computer), its title and what it's doing in a word (Working, Question, Failed), and its profile. Then Rename (or a
+double click on the title), Copy ref (@: the thread as a mention writes it, `@thread:42`), Pin and Archive.
+
+At the right, what's said about the thread: the thread that started it, extensions' chips (its worktree's branch, its
+pull request, its MCP servers), the views in the `header`, and last the pane menu. When the bar runs out of room, what
+doesn't fit goes in its ··· menu.
+
 ## The sidebar
 
 There's one sidebar, the app's own. From the top:
@@ -19,26 +30,23 @@ There's one sidebar, the app's own. From the top:
 - **The projects**, pinned ones first. A project's row *is* its conversation: click it to talk to the project. Its
   second line is the conversation's title and what it's doing ("Public site · needs you"). Under it, its lanes, then
   its other threads after a faint *Threads*. Fold a project or a thread by its caret, or `←` `→`. A project on several
-  machines has a line per machine's conversation. Projects with no threads sit at the end, dimmed.
+  machines has a line per machine's conversation. Projects with no threads sit at the end under *Inactive*, dimmed,
+  which folds them away.
 - **The foot:** notices (an update ready, say), the **Superego** row and **Settings** (`⌘,`). Superego's row opens its
   conversation, the Home page. Its caret unfolds the threads outside any project above it, newest first, then
   "N more · All threads".
 
 <figure class="wide">
-<img src="interface/sidebar.svg" alt="The sidebar, top to bottom: its head; Pinned; the projects, each its conversation with its lanes and threads under it; the idle ones; the foot with notices, Superego and Settings">
+<img src="interface/sidebar.svg" alt="The sidebar, top to bottom: its head; Pinned; the projects, each its conversation with its lanes and threads under it; the inactive ones; the foot with notices, Superego and Settings">
 <figcaption>The head, Pinned, the projects, and the foot.</figcaption>
 </figure>
 
 Right-click a project for New thread in it, Open (or Start) its conversation on a machine, Pin project, Focus on
-project (the sidebar shows only it until × or `Esc`), Edit project… and Project settings….
+project (the sidebar shows only it until × or `Esc`), Edit project…, Project settings…, Clone to ▸ a machine it isn't on
+yet, and Delete project…. Right-click a thread for Pin, what extensions add (Focus), and Archive.
 
-| Keys | |
-|---|---|
-| `⌘1`–`⌘9` | Open the projects in the sidebar's order |
-| `⌘0` | Superego |
-| `⌘⇧[` `⌘⇧]` | Previous / next thread, as the sidebar lists them |
-| `⌃T` | Put the keyboard on the sidebar's selected row (`↑` `↓` move, `⏎` opens, `←` `→` fold) |
-| `⌘/` | Collapse or expand the sidebar |
+`⌘1`–`⌘9` open the projects in the sidebar's order, `⌘0` Superego, and `⌃T` puts the keyboard on the sidebar's
+selected row; the rest are in [Keys](overview.md#keys).
 
 **Collapsed**, the sidebar is a column: a group per project, its icon and then a button per thread showing its status;
 point at one for its card, click to open it. Superego's group and ⚙ sit at the foot. `⌘/` or the button after the
@@ -60,8 +68,8 @@ projects and folders; `⌃P`, `⌃T` and `⌃G` narrow to projects, threads or p
 ## Threads and panes
 
 A pane is opened *in a thread*, with what it shows (a file, a diff, a web page), and kept with it. A thread can have any
-number; switch threads and you switch panes. Email, the vault and Canvas are panes too. Maximize one (`⌘⇧↩`) and the
-thread remembers it: come back and it's still maximized.
+number; switch threads and you switch panes. Canvas and a pull request are panes too. Maximize one (`⌘⇧↩`) and the
+thread remembers it: come back and it's still maximized. How panes sit and resize is in [Panes](overview.md#panes).
 
 <figure class="wide">
 <img src="interface/thread-and-panes.svg" alt="A thread, two panes in columns beside it">
@@ -86,7 +94,7 @@ draw it.
 | Place | Is | Example | Whose |
 |---|---|---|---|
 | `titlebar` | the title bar's start, after back and forward | — | the window's |
-| `header` | right of the thread's title | the model chip | the thread's |
+| `header` | the title bar's end, before the pane menu | the model chip | the thread's |
 | `beside` | a column right of the thread | thread details (`⌘I`) | the thread's |
 | `pane` | the thread's pane menu; the view opens as a pane | Changes | the thread's |
 

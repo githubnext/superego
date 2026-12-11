@@ -2,8 +2,9 @@
 
 ## Install
 
-Download `Superego.zip` from [the releases](https://github.com/githubnext/superego/releases), unzip it and move
-Superego to Applications. It updates itself after that.
+On a Mac with Apple Silicon, download `Superego-<version>-arm64.zip` from
+[the latest release](https://github.com/githubnext/superego/releases/latest), unzip it and move Superego to
+Applications. It updates itself after that.
 
 On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE, which
 most desktops have: on Ubuntu, `sudo apt install fuse3`). Keep it in a folder you can write to, like your home folder:
@@ -80,25 +81,30 @@ Once a provider works, its recommended model becomes the default. Star the model
 every model menu.
 
 Below the model, setup introduces the Superego agent, which builds tools, panes and boards for you (Open Superego, or
-the Superego row at the foot of the sidebar), and the extensions to start with: Core, the few a newcomer needs, or Full, all of them, with
-Claude Agent's own switch apart (it's experimental). Change them later in Settings → Extensions.
+the Superego row at the foot of the sidebar), and the extensions to start with: Core, the few a newcomer needs, or
+Full, all of them; the experimental ones (Claude Agent, Antigravity) are switched apart. Change them later in
+Settings → Extensions & MCP.
 
-To open setup again: Set up models… in Settings → Providers or `⌘K`. A message that can't be sent for want of a model
-offers it too.
+To open setup again: Set up models… in Settings → Models & Providers, or in `⌘K`. A message that can't be sent for
+want of a model offers it too.
 
 ### On another machine
 
-Each machine in Settings → Machines has its own providers. Open Set up models… on its page, or pick the machine at the
-top of setup. Browser sign-in works the same; if the browser doesn't come back, open Browser didn't come back? and
+Each machine has its own providers. Pick it in Settings, then Set up models… on its Models & Providers page; or pick
+the machine at the top of setup. Browser sign-in works the same; if the browser doesn't come back, open Browser didn't come back? and
 paste the address it ended on.
 
 ## Your first thread
 
-New thread (`⌘N`): pick a machine, a folder, a profile and a model, and say what to work on. The daemon runs the thread,
-so it keeps working when you close the window or quit. The sidebar shows each thread's status; `⌘U` lists what
-finished, failed or needs you.
+New thread (`⌘N`): pick a project (or Any folder… for anywhere else), say what to work on, and if you like a
+profile and a model. The daemon runs the thread, so it keeps working when you close the window or quit. The sidebar
+shows each thread's status; `⌘U` lists what finished, failed or needs you.
 
 In a git repository, tick In a worktree of its own to work on a new branch, apart from your checkout.
+
+To make a folder a project, choose + at the top of the sidebar (New project): a name, an icon and the folder. Before
+you have any, the sidebar lists the folders you've used, each with Make it a project. A project's row opens its
+conversation, which can split bigger work into threads of its own ([Overview](overview.md#projects)).
 
 ## Next
 
@@ -106,4 +112,4 @@ In a git repository, tick In a worktree of its own to work on a new branch, apar
 - [Machines](machines.md): other computers, and the app on a phone.
 - [The command](../packages/cli/skill/cli.md): `superego` in a terminal.
 - [Profiles](../packages/cli/skill/profiles.md): an agent as files.
-- [Claude Agent](claude-agent.md): threads on your own Claude Code.
+- [Claude Agent and Antigravity](claude-agent.md): threads on your own Claude Code or Antigravity CLI.

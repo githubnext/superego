@@ -98,7 +98,7 @@ function threadAndPanes() {
   ].join(''))
 }
 
-/** The sidebar from top to bottom: its head, Pinned, the projects, the idle ones, its foot. */
+/** The sidebar from top to bottom: its head, Pinned, the projects, the inactive ones, its foot. */
 function sidebar() {
   const sw = 210, sh = 190
   const col: Box = { x: 8, y: 8, w: 96, h: 174 }
@@ -108,14 +108,14 @@ function sidebar() {
     r({ x: col.x + 4, y, w: col.w - 8, h: 15 }, open ? 'tile focus' : 'soft', 2), r({ x: col.x + 7, y: y + 3, w: 5, h: 5 }, 'soft', 1), left(col.x + 15, y + 5.5, name),
     `<line class="line" x1="${col.x + 15}" y1="${y + 11}" x2="${col.x + 60}" y2="${y + 11}" />`,
   ].join('')
-  return svg(sw, sh, 'The sidebar, top to bottom: its head; Pinned; the projects, each its conversation with its lanes and threads under it; the idle ones; the foot with notices, Superego and Settings', [
+  return svg(sw, sh, 'The sidebar, top to bottom: its head; Pinned; the projects, each its conversation with its lanes and threads under it; the inactive ones; the foot with notices, Superego and Settings', [
     r(col),
     left(col.x + 5, col.y + 7, 'Projects'), t(col.x + col.w - 22, col.y + 7, '⌕ ··· +', 'small'), note(col.y + 7, 'head'),
     left(col.x + 5, col.y + 19, 'Pinned'), lines(col.x + 8, col.y + 26, [50, 40], 6), note(col.y + 24, 'pinned threads'),
     project(col.y + 40, 'Ledger', true), note(col.y + 47, 'a project'),
     lines(col.x + 15, col.y + 62, [46, 40], 6), left(col.x + 15, col.y + 75, 'Threads'), lines(col.x + 15, col.y + 81, [44], 6), note(col.y + 68, 'its lanes, its threads'),
     project(col.y + 89, 'Public site', false),
-    lines(col.x + 8, col.y + 114, [36, 30], 6), note(col.y + 117, 'idle projects'),
+    left(col.x + 5, col.y + 110, 'Inactive'), lines(col.x + 8, col.y + 117, [36, 30], 6), note(col.y + 117, 'inactive projects'),
     `<line class="empty" x1="${col.x}" y1="${col.y + 130}" x2="${col.x + col.w}" y2="${col.y + 130}" />`,
     lines(col.x + 8, col.y + 137, [50], 6),
     r({ x: col.x + 4, y: col.y + 144, w: col.w - 8, h: 11 }, 'soft', 2), `<circle class="soft" cx="${col.x + 10}" cy="${col.y + 149.5}" r="2.5" />`, left(col.x + 16, col.y + 149.5, 'Superego'), t(col.x + col.w - 10, col.y + 149.5, '›', 'small'),

@@ -6,7 +6,7 @@ the window to a browser or a phone.
 
 ## Add a machine
 
-Settings → Machines → Add, or:
+Settings → Manage machines… → Add, or:
 
 ```sh
 superego machines add <ssh-target> [--name N] [--command C]
@@ -23,7 +23,7 @@ One install owns a machine: its daemon, the service that keeps it running, and `
 
 | On | Install |
 |---|---|
-| macOS | The app, from [the releases](https://github.com/githubnext/superego/releases/latest), in Applications; then its Settings → Command line → Install. |
+| macOS | The app, from [the releases](https://github.com/githubnext/superego/releases/latest), in Applications; then its Settings → App & CLI → Command line → Install. |
 | Linux | From a checkout of Superego here: `ssh <host> 'bash -s -- --release' < scripts/install-machine.sh`. It clones `~/dev/superego` there when missing (with `gh` or git, signed in to GitHub there) and checks out the newest release (needs Node 22.18 or later). |
 
 From a checkout here, the same command sets up a Mac too: it downloads the app with `gh` (signed in there) and installs
@@ -40,7 +40,7 @@ service and the command line, says so, and keeps doing so on updates.
 
 ### Update it
 
-A machine on another version gets a dot beside its name in the sidebar and in Settings → Machines. Update there,
+A machine on another version gets a dot beside its name in the sidebar and in Settings → Manage machines…. Update there,
 `⌘K` Update Superego on a machine, or `superego machines update <host>`. The daemon restarts, so it asks first if
 agents are working; they resume after. A Mac running the app downloads it with `gh` there; without `gh` (set up from
 the website), update it in the app there, which updates itself.
@@ -48,7 +48,7 @@ the website), update it in the app there, which updates itself.
 ### Log in
 
 ssh runs without a terminal, sharing one connection per host. A host that wants a password, a code or a hardware key
-shows as "needs login": run `superego machines login <machine>` (or Log in in Settings → Machines). The connection
+shows as "needs login": run `superego machines login <machine>` (or Log in in Settings → Manage machines…). The connection
 then lasts four hours. A changed or unknown host key shows ssh's message; Trust this machine accepts a reinstalled one
 at the same address.
 
@@ -63,14 +63,22 @@ and while agents work in that daemon unless given `--now` too. Replacing writes 
 stops the other's daemon, waits up to a minute for it to exit, and starts this one's; it fails if the old daemon is still
 running.
 
-It then outlives logouts and reboots; Settings → Machines warns when a remote daemon won't. Under a service,
+It then outlives logouts and reboots; Settings → Manage machines… warns when a remote daemon won't ("Stops at logout
+and reboot"). Under a service,
 `superego daemon stop` stays stopped until the next connection. A service has no ssh agent, so that daemon's own links
 to other machines may need `superego machines login <machine>` there.
 
-### Model keys
+### Your shell's environment
+
+However it was started (the Dock, a service, ssh), the daemon reads your login shell's environment as it starts
+(as `$SHELL -ilc` sees it), so what `~/.zshrc` exports reaches agents' commands, processes, MCP servers and providers: the
+`PATH` mise or Homebrew set, `NPM_CONFIG_REGISTRY`, API keys. What the daemon was started with wins; the `PATH` is the
+shell's, then the daemon's. A startup file can skip slow parts while `SUPEREGO_RESOLVING_ENVIRONMENT=1`. If the shell
+can't be read, the machine's row in Settings → Manage machines… says why, and the daemon goes on without it. A restart
+reads it afresh.
 
 The daemon reads the providers' own variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) when Settings stores no key.
-A restart keeps the daemon's environment and adds that of the shell asking. Where keys are sealed per boot (a
+A restart also adds the environment of the shell asking for it. Where keys are sealed per boot (a
 [workbox](https://github.com/githubnext/workboxes)), restart from a terminal on the box after each boot:
 `box run superego daemon restart`.
 
@@ -86,7 +94,7 @@ A lead can run a lane on a machine its own reaches over ssh: `lane_start` with `
 works in the project's checkout there (add one with `superego project path add <dir> -m workbox`), always in a worktree
 (`worktree: false` is refused there) that starts from this machine's `main` as it is now, committed but unpushed: the
 lead copies it there as `refs/superego/mirrors/<this machine's id>/main`, and again whenever main moves. The ref is
-named by the machine's id, not its name (Settings → This machine → Name), so renaming this machine doesn't move it from
+named by the machine's id, not its name (Settings → Remote & Access → This machine → Name), so renaming this machine doesn't move it from
 under lanes at work, and no name can clash with a remote of that checkout (`origin`) or another machine's copy.
 
 - The lead hears from it as from a lane here: when it finishes, fails or asks something, at once, and after this
@@ -111,8 +119,8 @@ under lanes at work, and no name can clash with a remote of that checkout (`orig
   muted, saying since when.
 - A project can name the machine its lanes run on (Project settings → Lanes run on): the lead starts them there
   unless it names another, or `machine: 'here'`. Once lanes may no longer run on that machine, lanes start here.
-- The lane cap is each machine's. Settings → Projects → Lanes may run on limits which machines take lanes (every machine
-  this one reaches, unless set).
+- The lane cap is each machine's. Settings → Extensions & MCP → Projects → Lanes may run on limits which machines take
+  lanes (every machine this one reaches, unless set).
 - Machines reached through a command (`via`) don't take lanes yet: git needs ssh to reach their checkout. An ssh
   target with a port (`ssh://box:2222`) or an IPv6 address works too.
 - Machines are told apart by the id in their data folder (`machine-id`). A machine whose data folder was copied from
@@ -136,7 +144,7 @@ asks again. Until then its threads work without it, and a notice over the messag
 the window's full authority over every machine.
 
 ```sh
-superego profile allow-ui <name> -m <machine>   # or Allow on the notice; Settings → Machines lists them, with Revoke
+superego profile allow-ui <name> -m <machine>   # or Allow on the notice; Settings → Manage machines… lists them, with Revoke
 ```
 
 A data view (blocks from a daemon half) runs no code in the window and needs no allowing; its buttons still run that
@@ -168,7 +176,7 @@ The daemon that reaches the other machines (the one on your computer) keeps them
 
 ## In a browser or on a phone
 
-Settings → Web access serves the app on this computer, or over Tailscale at `https://<machine>.<tailnet>.ts.net`
+Settings → Remote & Access → Web access serves the app on this computer, or over Tailscale at `https://<machine>.<tailnet>.ts.net`
 (Tailscale 1.94 or later; the daemon sets up `tailscale serve`). Then **Pair a device**: scan the QR code or open the
 link on it, within 5 minutes. A page saved to a phone's home screen has its own cookies, so it asks for the code shown
 beside the link.
@@ -178,16 +186,21 @@ from a device already in.
 
 ```sh
 superego web pair                 # a link, a QR code and a code
-superego web devices              # rename, approve or revoke them in Settings → Web access too
+superego web devices              # rename, approve or revoke them in Settings → Remote & Access too
 superego web approve <device>
 ```
 
-Revoking closes a device's connections at once; one unused for 90 days is forgotten. Settings → Connected lists who is
-connected now: windows, browsers, command lines, other machines' daemons.
+Revoking closes a device's connections at once; one unused for 90 days is forgotten. Connected, on the same page,
+lists who is connected now: windows, browsers, command lines, other machines' daemons.
 
 A browser shows every machine the serving daemon reaches; adding, removing, logging in to and updating machines stay in
 the desktop app.
 
-On a phone, the top bar opens the drawer (the sidebar) and, from the thread's title, its sheet
-(where it runs, the model, archiving, its panes). Swipe between the thread and its panes. A phone's browser doesn't
-notify yet.
+On a phone the window is laid out for a finger ([How the window is put together](interface.md#on-a-phone)). Swipe
+between the thread and its panes. A desktop browser notifies once you allow it; a phone's browser doesn't yet.
+
+## Storage
+
+Settings → Remote & Access → Storage shows what a machine's data folder holds (the database, attachments, Canvas
+images, archived threads' files, worktrees) and cleans up: archived threads' files, leftover worktrees (one with
+uncommitted changes only once you confirm), and compacting the database.

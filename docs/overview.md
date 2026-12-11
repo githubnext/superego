@@ -18,6 +18,12 @@ machine    this computer, or one reached over ssh
   place (and its pin), and it's archived. Words after it (`/clear fix the tests`) and attached files go to the new one.
 - **`/compact`** summarizes the conversation so far to free its context; words after it say what the summary should
   keep (`/compact keep the API changes`). Both are in `⌘K` too, as Clear thread and Compact conversation.
+  **`/archive`** archives the thread.
+- **Fork** a thread at a message you sent: right-click it, or `↑` from an empty message box to reach it, then
+  Fork & edit (`e`: a new thread up to just before it, its words in the box to change), Fork from here (`f`), Reuse in
+  composer (`r`) or Copy (`c`). The new thread keeps the folder, profile, model and settings; the old one is untouched.
+- **Copy ref**, the @ in the title bar (or Copy thread ref in `⌘K`), copies the thread as a mention writes it:
+  `@thread:42`, or `@thread:workbox/42` for a thread on another machine.
 - **Worktrees.** Tick the New thread checkbox (or `superego -w`) and the thread works in
   `~/.superego/worktrees/<project id>/<slug>` (outside a project, `<repo>`) on branch `superego/<slug>`. Archiving removes a clean worktree and keeps its
   branch.
@@ -38,7 +44,12 @@ machine    this computer, or one reached over ssh
 - **One project on several machines**: its checkouts there join it by that id, or by the same remote, and a rename,
   icon or setting reaches them all ([Machines](machines.md#projects-on-several-machines)).
 - **Its settings**: the profile its new threads start with, and what extensions add: right-click it in the sidebar →
-  Project settings….
+  Project settings…. The same menu has Clone to ▸ (a checkout on another machine you reach) and Delete project…
+  (from every machine; its folders too, only if you tick it).
+- **A project's conversation** is the thread its row in the sidebar opens. Tell it what you want: it splits the work
+  into lanes, each a thread in a worktree of its own, lands what's done, and asks you only what only you can decide. Its
+  board beside it shows the plan, the lanes at work, what landed and the decisions waiting on you. It runs on Lead, one
+  of [Superego's own profiles](#profiles); a project can name another (Project settings).
 
 ## Profiles
 
@@ -53,6 +64,8 @@ machine    this computer, or one reached over ssh
 
 ## Messages
 
+- While the agent works, `⏎` steers it (your message goes in after the current step) and `⌃⏎` queues it for when
+  it's done. Each waits over the message box until it goes in, with × to take it back and `e` to edit it.
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named
   to the agent by its path. Hold ⌥ while dropping files or folders to type their paths (on this computer) instead.
 - `@` names a thread (found by its title, project, machine or lane) or a file. `$name` sends a
@@ -78,7 +91,10 @@ pane's edge back to where it fills the rest; a double click on a gap puts it bac
 | Pane | From |
 |---|---|
 | File editor (Markdown in live preview, or source), another thread | built in |
-| Changes (git's diff), Browser, Terminal, Processes, file tree | bundled extensions |
+| Changes (git's diff), Browser, Terminal, Processes, file tree, Canvas, a pull request | bundled extensions |
+
+With no pane open, the room beside the thread suggests what the thread has to show (its pull request, a dev server's
+page, its changes); Mat beside a thread (Settings → Workspace) turns that off.
 
 Files save as you type. Turn off Auto-save files (Settings → Workspace) to save them with `⌘S`: an unsaved pane
 shows a dot on its tab, and closing it asks first.
@@ -86,7 +102,8 @@ shows a dot on its tab, and closing it asks first.
 **Browser.** A web page or an HTML file the agent wrote. A `localhost` page on another machine is forwarded here
 ([Machines](machines.md#localhost-on-another-machine)). A page beyond this computer and its network that the agent
 opened waits for you to press Open page. Pages ask for camera, microphone, notifications and local network as a browser
-does; Settings → Site permissions forgets your answers.
+does, and before opening an app (Zoom, Okta Verify, mail): Open, Always for this site, or Cancel. Settings → App & CLI
+→ Site permissions forgets your answers. `⌘⇧C` (Select element) picks an element of the page, as a browser's inspector does, to add to your message.
 
 **Processes.** What a thread runs that lasts longer than a command (a server, a watcher, a long build), started by its
 agent (`process_start`) or by an extension for its folder: each with its state, and the selected one's output, live.
@@ -105,15 +122,42 @@ Focus a few threads, and the sidebar can show only those: Focus in a thread's ri
 or `⌘⌥F` for the one shown. Threads it starts join on their own. The ◎ in the sidebar's heading, or `⌘⇧F`, turns focus
 mode on: the threads in focus under their projects, and every thread that needs you (a question, a permission, a
 failure), which is never hidden. "Show N more" at the end, the ◎ or `⌘⇧F` again shows everything. What's in focus is
-the same in every window; it's the `focus` extension, so Settings → Extensions can turn it off.
+the same in every window; it's the `focus` extension, so Settings → Extensions & MCP can turn it off.
 
 ## Superego
 
 Superego's own conversation is the Superego row at the foot of the sidebar (`⌘0`). Its agent is an extension, the
-Superego agent, so if you turned it off (Settings → Extensions on a machine), the row isn't there. It answers questions
-about Superego and how this computer has it set up, changes settings and machines itself, and hands other work (a
-profile, a skill, code) to a thread it starts in the right project. One such thread per machine; Clear in its title bar
-empties it. From a shell: `superego do superego-agent.ask --prompt "…"`.
+Superego agent, so if you turned it off (Settings → Extensions & MCP on a machine), the row isn't there. It answers
+questions about Superego and how this computer has it set up, changes settings and machines itself, and hands other
+work (a profile, a skill, code) to a thread it starts in the right project. One such thread per machine; Clear in its
+title bar empties it. From a shell: `superego do superego-agent.ask --prompt "…"`.
+
+Its page is Home: while the conversation is empty, a briefing of what needs you, pull requests and what runs next,
+each row going to its thread; once you're talking, a strip of chips does the same. Give me a briefing asks the agent
+for one in words.
+
+## Bundled extensions
+
+Besides the panes above, the app comes with extensions that each do one thing. Turn the optional ones on or off per
+machine in Settings → Extensions & MCP (Core, Full, or your own mix).
+
+| Extension | Does |
+|---|---|
+| Schedules | Wakes a thread or reminds you at a time, every so often or on the calendar ("check CI every 30 minutes", `/schedule in 30m …`) |
+| GitHub | A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane; the agent hears when a check fails. Uses the machine's `gh` |
+| Canvas | A board beside the thread: pages the agent made, as pictures, and images made from prompts (Settings → Models & Providers → Image models). Mark them up and send your notes back |
+| MCP servers | Other services' tools for agents ([MCP servers](mcp.md)) |
+| Prompt suggestions | What you might send next, after each answer |
+| Mermaid | `mermaid` code blocks drawn as diagrams, in threads and Markdown files |
+| Claude Agent, Antigravity | Threads on your own Claude Code or Antigravity CLI ([experimental](claude-agent.md)) |
+
+## Settings
+
+Settings (`⌘,`) lists its pages in two groups. **This app**: Appearance ([themes](themes.md), fonts, text size),
+Workspace (panes, wrapping, auto-save), Notifications, Shortcuts, and App & CLI (the command line, site permissions).
+**Machine**, for the machine picked under it, or All machines: Models & Providers, Agents & Profiles, Extensions & MCP,
+and Remote & Access (web access, who's connected, the machine's name, storage). Manage machines… adds and updates
+[machines](machines.md). `⌘F` searches every page.
 
 ## Skills and AGENTS.md
 
@@ -123,7 +167,7 @@ empties it. From a shell: `superego do superego-agent.ask --prompt "…"`.
 - **AGENTS.md**: `~/.agents/AGENTS.md`, and every `AGENTS.md` from the project's top down to the thread's folder, are
   standing instructions. One another user on the machine could have written is skipped.
 
-Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine (Settings → Extensions).
+Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine (Settings → Extensions & MCP).
 
 ## Keys
 
@@ -133,7 +177,7 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 | `⌘0` | Superego |
 | `⌘L` | All threads, newest first (`⌃P`, `⌃T`, `⌃G`: projects, threads or panes; `⌥A`: the archived too) |
 | `⌘K` | Commands |
-| `⌘N` | New thread: `⌃1`–`⌃7` go to its machine, folder, profile, model, thinking, prompt and name; `⌘⏎` starts it |
+| `⌘N` | New thread: `⌃1`–`⌃7` go to its project, machine, folder, prompt, profile, model and thinking; type over the projects or machines to narrow them; `⌘⏎` starts it |
 | `⌘⇧N` | New window |
 | `⌘P` | Open a file in the thread's folder |
 | `⌘⇧P` | Open a pane |

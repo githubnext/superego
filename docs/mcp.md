@@ -8,13 +8,13 @@ Superego is also an MCP server itself, for agents outside it (Claude Code, Codex
 
 ## Add a server
 
-Settings → MCP servers → Add server, or ask the Superego agent ("connect Linear"). Start from the list of well-known servers, or give:
+Settings → Extensions & MCP → MCP servers → Add server…, or ask the Superego agent ("connect Linear"). Start from the list of well-known servers, or give:
 
 - **a command** the machine runs (stdio): `npx -y @sentry/mcp-server`;
 - **a URL** (Streamable HTTP or SSE): `https://mcp.linear.app/mcp`. `https` only, except on loopback.
 
-On save, Superego starts it once and shows "Connected · 23 tools", or the error. A command the Superego agent adds waits for you to
-press **Allow** in Settings, which shows the whole command line.
+On save, Superego starts it once and shows "Connected · 23 tools", or the error. A command an agent adds (the Superego
+agent, or a thread's from its shell) waits for you to press **Allow** in Settings, which shows the whole command line.
 
 | Sign-in | How |
 |---|---|
@@ -58,7 +58,7 @@ export default defineProfile({
 - A string names one of the machine's servers. An object defines the profile's own, each shaped like a config entry
   (below); one named like a machine's replaces it in this profile's threads.
 - A command runs in the project's root, only once the profile is allowed; changing it means allowing again. Set its
-  secrets in Settings → MCP servers → From profiles.
+  secrets in Settings, under MCP servers → From profiles.
 - With `extends`, the lists add up. `without: ['mcp-servers']` drops every server.
 
 ## The config
@@ -104,7 +104,7 @@ Names: lower-case letters, digits and hyphens, up to 24, starting with a letter.
   *Interrupted: may have run*.
 - Logs: `~/.superego/logs/mcp/<name>.log`, secrets hidden (Show log in Settings).
 - A command gets a clean environment (`HOME`, `PATH`, `SHELL`, `TERM`, `USER`, `LOGNAME`, then its `env` and secrets),
-  not the daemon's.
+  not the daemon's. Its `PATH` is your login shell's ([Machines](machines.md#your-shells-environment)).
 - Outside agents (`superego mcp`) can't list, add or change servers, and don't get their tools. A thread an outside
   agent starts uses its profile's servers as usual.
 

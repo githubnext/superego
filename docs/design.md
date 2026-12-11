@@ -79,14 +79,16 @@ router validates params, runs the action and logs it with its source; keys, the 
 
 ```
 Machine
-└─ Project (derived: by the folder threads belong to; a repository's main checkout holds its worktrees)
+└─ Project (a name, an icon and settings over folders; one id on every machine that has it)
    └─ Thread (a pi-durable conversation + folder + title + profile + worktree? + panes)
       ├─ Pane (a kind and its params: kept with the thread, so every client shows the same)
       └─ child threads
 ```
 
-Projects aren't stored: each thread keeps the project it belongs to, and clients group by it. What a client shows and
-where its focus is (the selection, a draft, an editor's scroll) are the client's own.
+Each machine keeps its projects in `projects.json` (`packages/daemon/src/projects.ts`): made by hand, or found as a
+repository that commits a `.superego/project.json`. A thread belongs to the project with its folder (or its worktree's
+repository) among its paths; elsewhere a thread has only its folder. What a client shows and where its focus is (the
+selection, a draft, an editor's scroll) are the client's own.
 
 A thread's status is derived: a run → `working`; an extension says blocked (agent-ui's question) → `blocked`; a failed
 run → `error`; an answer the user hasn't seen → `done`; otherwise `idle`. "Seen" is stored per thread, so every
@@ -99,7 +101,7 @@ client agrees.
 2. **Electron, not Tauri.** Tauri's wins are bundle size and idle memory, from the system webview. Rendering isn't
    faster, and WebKitGTK on Linux is slower. Its Rust backend would still need a Node sidecar for pi-durable, and
    extension authors would test three engines instead of Chromium. The daemon is UI-independent, so the shell stays
-   swappable. (A native AppKit shell was tried and isn't ready to replace Electron: tag `native-spike`.)
+   swappable. (A native AppKit shell was tried and isn't ready to replace Electron.)
 3. **Terminals are a bundled extension** (`extensions/terminal`), not core: the daemon hosts the PTYs (node-pty, as
    `@lydell/node-pty`'s N-API prebuilds, which load in Electron as Node and in plain Node alike); the window draws them
    with ghostty-web (Ghostty's emulator as WebAssembly), the same on desktop and web.
@@ -110,23 +112,21 @@ client agrees.
 
 ## Open
 
-- **Remote install.** A Mac runs the release's app and its command line (the app's Settings, or
-  `scripts/install-machine.sh --release`), Linux a checkout at the release's tag; a checkout of main only by request
-  (`--checkout` on a Mac with the app). Update (or `superego machines update`) runs the install script again over ssh.
-  One install owns a machine: the script and `superego daemon install` never replace another's silently.
+- **Remote install** is in [machines.md](machines.md#install-superego-there): one install owns a machine, and
+  neither the script nor `superego daemon install` replaces another's silently.
 - **The service's lifecycle.** `superego daemon install` runs the daemon as a systemd user unit or a launchd agent,
   brought back after a crash or a restart (exit 75), not after a stop. A service starts the daemon with the unit's
-  environment only, so a restart leaves its own in `restart-env.json` (0600) for the successor. Such a daemon has no
-  `SSH_AUTH_SOCK` unless the service manager gives it one: its links that need the agent show "needs login".
+  environment only: the daemon takes in the login shell's as it opens (`login-env.ts`), and a restart leaves what the
+  asking shell added in `restart-env.json` (0600) for the successor. Such a daemon has no `SSH_AUTH_SOCK` unless the
+  service manager gives it one: its links that need the agent show "needs login".
 - **Name and package scope.** `@superego/*` for now; publishing decides it.
 
 ## Next
 
-- **Web and mobile:** accounts and TLS, a service worker (offline, and notifications on a phone), native shells as
-  wrappers.
+- **Web and mobile:** accounts, TLS without Tailscale, a service worker (offline, and notifications on a phone),
+  native shells as wrappers.
 - **MCP, more:** watches as resources (a thread's transcript, the thread list); more actions exposed to outside agents
   as they prove safe.
-- **Background jobs**, as an extension.
 - **The terminal:** the daemon keeping each terminal's screen with a headless emulator, so a window attaching gets
   the screen rather than raw output replayed; terminals that survive a daemon restart (a PTY holder process);
   channels relayed by the hub, so a browser reaches terminals on the machines it reaches; a tab title from the shell
@@ -138,7 +138,6 @@ client agrees.
 - **MCP servers:** importing servers from Claude Code and Cursor configs; per-tool narrowing in profiles; code mode
   over MCP tools; elicitation as `ask_ui`, prompts as `/` commands, resources as `@` mentions; replaying read-only
   calls after a restart; Client ID Metadata Documents; sandboxed stdio servers for projects.
-- **The renderer's cost** (`app/test/profile.sh` measures it): sidebar rows that render only when their thread
-  changes (the shell's state as a store with selector hooks); a terminal render loop that sleeps until something
+- **The renderer's cost** (`app/test/profile.sh` measures it): a terminal render loop that sleeps until something
   changed (upstream, in ghostty-web).
 - **Publishing the packages**; then extensions installed at runtime.
