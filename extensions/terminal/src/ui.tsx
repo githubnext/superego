@@ -2,7 +2,7 @@
 // ghostty-web: Ghostty's terminal emulator compiled to WebAssembly, behind xterm.js's API, the same in the desktop app
 // and a browser, each terminal on an instance of its own (emulator.ts). The shell is the machine's (the daemon half):
 // this attaches to it on the pane's channel, replays what it printed, and passes keys and sizes back. Native libghostty
-// on the desktop is a later step (docs/design.md, Next).
+// on the desktop is a later step (Reforge tasks 33–35: https://reforge.build/githubnext/superego/tasks/33, /34, /35).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { call, channel as openChannel, defineAction, defineUiExtension, has, keyLabel, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
