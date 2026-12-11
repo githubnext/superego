@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -59,8 +59,9 @@ describe('updating a machine', () => {
 
   // The script as a machine runs it, POSIX sh: bash in POSIX mode, which is what macOS's /bin/sh is, without /bin/sh
   // starting bash in turn (a second start that can stall for seconds on a busy machine).
-  const run = (script: string) => {
-    try { return { ok: true, out: execFileSync('/bin/bash', ['--posix', '-c', script], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } }
+  // On `path`, else the system's.
+  const run = (script: string, path = '/usr/bin:/bin') => {
+    try { return { ok: true, out: execFileSync('/bin/bash', ['--posix', '-c', script], { env: { HOME: home, PATH: path }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } }
     catch (error) { return { ok: false, out: String((error as { stderr: string }).stderr) } }
   }
 
@@ -105,9 +106,13 @@ describe('updating a machine', () => {
   it('says the app updates itself on a Mac without gh (set up from the website)', () => {
     mkdirSync(join(home, '.local/bin'), { recursive: true })
     writeFileSync(join(home, '.local/bin/superego'), "#!/bin/sh\n# Superego's command line, installed from its Settings: the copy inside the app, so it updates with it.\nELECTRON_RUN_AS_NODE=1 exec '/Applications/Superego.app/Contents/MacOS/Superego' '/Applications/Superego.app/Contents/Resources/app.asar/out/main/cli.js' \"$@\"\n")
-    // Not where Homebrew puts gh on this machine, if it does.
+    // Not where Homebrew puts gh on this machine, if it does, nor the system's gh (a Linux machine's, a CI runner's):
+    // a PATH of only what the script runs until then.
     const script = updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }).replace('/opt/homebrew/bin:/usr/local/bin:', '')
-    expect(run(script)).toEqual({ ok: false, out: 'superego update: Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)\n' })
+    const bin = join(home, 'bin')
+    mkdirSync(bin)
+    symlinkSync(execFileSync('/bin/sh', ['-c', 'command -v grep'], { encoding: 'utf8' }).trim(), join(bin, 'grep'))
+    expect(run(script, bin)).toEqual({ ok: false, out: 'superego update: Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)\n' })
   })
 
   it('updates a checkout installed --checkout so again', () => {

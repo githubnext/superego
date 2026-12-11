@@ -38,8 +38,9 @@ beforeEach(() => {
   vi.stubEnv('SUPEREGO_SOCKET', undefined as never)
   const log = join(home, 'asked')
   const runner = join(home, 'runner')
-  // Fails a command with the word in the home's `fail`, if there is one.
-  writeFileSync(runner, `#!/bin/sh\necho "$@" >> '${log}'\ncase "$*" in *"$(cat '${join(home, 'fail')}' 2>/dev/null || echo '-')"*) exit 1;; esac\n`)
+  // Fails a command with the word in the home's `fail`, if there is one; else succeeds, as a service manager that's there.
+  const fail = join(home, 'fail')
+  writeFileSync(runner, `#!/bin/sh\necho "$@" >> '${log}'\n[ -f '${fail}' ] && case "$*" in *"$(cat '${fail}')"*) exit 1;; esac\nexit 0\n`)
   chmodSync(runner, 0o755)
   vi.stubEnv('SUPEREGO_SERVICE_RUNNER', runner)
   asked = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
