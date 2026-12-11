@@ -42,7 +42,7 @@ export function mayRunOn(setting: string | null | undefined, machine: MachineEnt
 export function laneMachine(machines: readonly MachineEntry[], name: string, setting: string | null | undefined): MachineEntry & { machine: { id: string; hostname: string } } {
   const found = machineNamed(machines, name)
   if (!found) throw new Error(`No machine ${name} here${machines.length ? `: ${machines.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
-  if (!mayRunOn(setting, found)) throw new Error(`Lanes may not run on ${found.label} (Settings → Projects → Lanes may run on)`)
+  if (!mayRunOn(setting, found)) throw new Error(`Lanes may not run on ${found.label} (Settings → Extensions & MCP → Projects → Lanes may run on)`)
   if (found.state !== 'connected' || !found.machine) throw new Error(`${found.label} is ${found.state}${found.error ? ` (${found.error})` : ''}: lanes can't start there now`)
   const missing = FEATURES.filter((f) => !found.features?.includes(f))
   if (missing.length) throw new Error(`${found.label} runs a Superego too old for lanes (it lacks ${missing.join(', ')}): update it there`)

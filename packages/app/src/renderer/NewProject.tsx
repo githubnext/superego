@@ -1,7 +1,7 @@
 // The New project dialog: a folder on a machine (New thread's folder field: the folders its threads worked in, or
 // any typed or browsed to), its name (the folder's unless given) and an icon: an emoji, one of Phosphor's icons by
-// name, or an image, sent whole to the machine. It makes the project with `project.create`; Make it a project (the
-// Threads sidebar's heading) opens it on that folder. Opened with `useShell().newProject(start)` or `project.new`.
+// name, or an image, sent whole to the machine. It makes the project with `project.create`; Make it a project (on a
+// folder's row in the sidebar, before there's any project) opens it on that folder. Opened with `useShell().newProject(start)` or `project.new`.
 // A folder whose repository is a project already, on any machine the window has (the same remote), is offered to that
 // project instead (Add to …: the folder joins it on this machine; one picked, where the remote is several projects), or
 // made a project apart from every one of them. Either way the window hears it (`project.made`).

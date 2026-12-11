@@ -161,7 +161,7 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
-    // Declared, so Settings → Projects is there before any project's conversation has run.
+    // Declared, so Settings → Extensions & MCP → Projects is there before any project's conversation has run.
     settings: [{
       id: 'lead', title: 'Projects',
       settings: [
@@ -439,7 +439,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const named = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
         if (named) {
           const found = await superego.profiles.find(cwd, named)
-          const where = given ? '' : ' (Settings → Projects → Lanes run as)'
+          const where = given ? '' : ' (Settings → Extensions & MCP → Projects → Lanes run as)'
           if (!found) throw new Error(`No profile ${named}${where} for ${cwd}`)
           if (found.mine) throw new Error(`Lanes can't run as a Lead, and ${named}${where} is one`)
         }
@@ -545,7 +545,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const given = profile?.trim()
         const name = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
         if (name) {
-          const where = given ? '' : ' (Settings → Projects → Lanes run as)'
+          const where = given ? '' : ' (Settings → Extensions & MCP → Projects → Lanes run as)'
           const found = (await listed()).find((p) => p.name === name)
           if (!found) throw new Error(`No profile ${name}${where} on ${link.label} for ${cwd}`)
           if (isLead(found)) throw new Error(`Lanes can't run as a Lead, and ${name}${where} is one`)

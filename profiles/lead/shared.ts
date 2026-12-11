@@ -30,7 +30,7 @@ export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: strin
 
 /**
  * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
- * id), each machine's own: one of those it reaches and lanes may run on (Settings → Projects). Unset: the lead's own.
+ * id), each machine's own: one of those it reaches and lanes may run on (Settings → Extensions & MCP → Projects). Unset: the lead's own.
  */
 export const LANES_MACHINE = 'leadLanesMachine'
 
