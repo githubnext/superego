@@ -123,21 +123,4 @@ client agrees.
 
 ## Next
 
-- **Web and mobile:** accounts, TLS without Tailscale, a service worker (offline, and notifications on a phone),
-  native shells as wrappers.
-- **MCP, more:** watches as resources (a thread's transcript, the thread list); more actions exposed to outside agents
-  as they prove safe.
-- **The terminal:** the daemon keeping each terminal's screen with a headless emulator, so a window attaching gets
-  the screen rather than raw output replayed; terminals that survive a daemon restart (a PTY holder process);
-  channels relayed by the hub, so a browser reaches terminals on the machines it reaches; a tab title from the shell
-  (OSC 0/2). The headless emulator can be Ghostty's own (libghostty-vt, as WebAssembly in Node: tried, it works).
-  Embedding the native libghostty in Electron would be weeks of work, macOS only, on an API Ghostty doesn't offer
-  to embedders.
-- **A sandboxed tier for UI extensions**, for UI an agent writes: today a profile's UI runs with the window's full
-  authority.
-- **MCP servers:** importing servers from Claude Code and Cursor configs; per-tool narrowing in profiles; code mode
-  over MCP tools; elicitation as `ask_ui`, prompts as `/` commands, resources as `@` mentions; replaying read-only
-  calls after a restart; Client ID Metadata Documents; sandboxed stdio servers for projects.
-- **The renderer's cost** (`app/test/profile.sh` measures it): a terminal render loop that sleeps until something
-  changed (upstream, in ghostty-web).
-- **Publishing the packages**; then extensions installed at runtime.
+Open work lives on Reforge, as [the Issues and Tasks of githubnext/superego](https://reforge.build/githubnext/superego/issues), not here.
