@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { Json } from '@superegotools/protocol'
-import { callTool, say, testDaemon } from '@superegotools/sdk/testing'
+import { callTool, callTools, say, testDaemon } from '@superegotools/sdk/testing'
 import { png } from '@superegotools/daemon/image-fixtures'
 import artifacts, { EXCERPT, excerptOf, keyOf } from '../src/daemon.ts'
 import { ARTIFACTS, type Artifact } from '../src/shared.ts'
@@ -17,7 +17,7 @@ const publish = (id: string, args: Record<string, Json>) => callTool('publish_ar
 type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[]; details?: Artifact }
 
 /** A daemon whose model makes `calls` in a thread in `dir/project`; each call's result, and the thread's artifacts. */
-async function run(calls: ReturnType<typeof publish>[], options: Parameters<typeof testDaemon>[0] = {}) {
+async function run(calls: ReturnType<typeof callTools>[], options: Parameters<typeof testDaemon>[0] = {}) {
   const daemon = await testDaemon({ extensions: [artifacts], dataDir: join(dir, 'home'), model: [...calls, say('There.')], ...options })
   const thread = await daemon.thread('publish it', { cwd: join(dir, 'project') })
   const results = new Map((JSON.parse(await daemon.transcript(thread.id)) as { model?: Result[] }[]).map((e) => e.model?.[0])
@@ -69,6 +69,24 @@ it('publishes files and pages, one card each, a new version for the same path', 
   expect(captured).toEqual([`${thread.id} http://localhost:5173/deck 1280x720`])
   for (const a of [image!, pdf!, page!]) expect(a.preview!.path.startsWith(join(daemon.dataDir, 'attachments', thread.id, 'artifacts'))).toBe(true)
   expect((await readFile(image!.preview!.path)).equals(await readFile(join(dir, 'project/mock.png')))).toBe(true)
+  await daemon.close()
+})
+
+it('gives two publishes of the same page at once a version each', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'superego-artifacts-'))
+  await mkdir(join(dir, 'project'), { recursive: true })
+  const page = { url: 'http://localhost:5173/', summary: 'Live.' }
+  // Its still taking a while: the two would overlap there.
+  const { daemon, results, list } = await run([callTools(
+    { name: 'publish_artifact', id: 'one', args: { ...page, title: 'One' } },
+    { name: 'publish_artifact', id: 'two', args: { ...page, title: 'Two' } },
+  )], { pages: { capture: async (_t, { url, width, height }) => {
+    await new Promise((r) => setTimeout(r, 50))
+    return { data: Buffer.from(png(width, height)).toString('base64'), mimeType: 'image/png', width, height, url }
+  } } })
+  const versions = ['one', 'two'].map((id) => results.get(id)?.details?.version).sort()
+  expect(versions).toEqual([1, 2])
+  expect(list.map((a) => a.version)).toEqual([2])
   await daemon.close()
 })
 

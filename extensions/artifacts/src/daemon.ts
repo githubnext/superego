@@ -121,6 +121,17 @@ export default defineDaemonExtension({
       return { path, ...(kind.width && kind.height ? { width: kind.width, height: kind.height } : {}) }
     }
 
+    // Publishes of one artifact (a thread's path or address) one after another: two at once would read the same
+    // version before it and both take the next.
+    const publishing = new Map<string, Promise<unknown>>()
+    const oneAtATime = <T,>(at: string, work: () => Promise<T>): Promise<T> => {
+      const run = (publishing.get(at) ?? Promise.resolve()).then(work, work)
+      const settled = run.catch(() => {})
+      publishing.set(at, settled)
+      void settled.then(() => { if (publishing.get(at) === settled) publishing.delete(at) })
+      return run
+    }
+
     superego.agent(defineExtension({
       name: 'artifacts',
       tools: [defineTool({
@@ -146,42 +157,44 @@ export default defineDaemonExtension({
           const checked = await check({ path, url }, cwd)
           if ('error' in checked) throw new Error(`Couldn’t publish it: ${checked.error}`)
           const key = keyOf(checked)
-          const before = (await kept.get(thread))?.find((a) => a.key === key)
-          const version = (before?.version ?? 0) + 1
-          const stem = `${key}-v${version}`
-          const notes: string[] = []
+          return oneAtATime(`${thread}\n${key}`, async () => {
+            const before = (await kept.get(thread))?.find((a) => a.key === key)
+            const version = (before?.version ?? 0) + 1
+            const stem = `${key}-v${version}`
+            const notes: string[] = []
 
-          // Its still: the agent's, else an image's own, else a web page's taken by the app.
-          let shown: Preview | undefined
-          if (preview?.trim()) {
-            const found = await checkFile(preview.trim(), cwd, MAX_PREVIEW_BYTES)
-            if ('error' in found) throw new Error(`Couldn’t publish it: preview ${found.error}`)
-            const image = sniff(await head(found.file, 64 * 1024))
-            if (!image) throw new Error(`Couldn’t publish it: preview ${preview} is not an image (PNG, JPEG, GIF, WebP or SVG)`)
-            shown = await keepPreview(thread, stem, await readFile(found.file), image.mimeType)
-          } else if (checked.image && checked.file) {
-            shown = await keepPreview(thread, stem, await readFile(checked.file), checked.image.mimeType)
-          } else if (checked.url) {
-            try {
-              const still = await superego.pages.capture(thread, { url: checked.url, width: 1280, height: 720, timeout: CAPTURE_MS })
-              shown = await keepPreview(thread, stem, Buffer.from(still.data, 'base64'), still.mimeType)
-            } catch (error) {
-              notes.push(`No preview: ${(error as Error).message}`)
+            // Its still: the agent's, else an image's own, else a web page's taken by the app.
+            let shown: Preview | undefined
+            if (preview?.trim()) {
+              const found = await checkFile(preview.trim(), cwd, MAX_PREVIEW_BYTES)
+              if ('error' in found) throw new Error(`Couldn’t publish it: preview ${found.error}`)
+              const image = sniff(await head(found.file, 64 * 1024))
+              if (!image) throw new Error(`Couldn’t publish it: preview ${preview} is not an image (PNG, JPEG, GIF, WebP or SVG)`)
+              shown = await keepPreview(thread, stem, await readFile(found.file), image.mimeType)
+            } else if (checked.image && checked.file) {
+              shown = await keepPreview(thread, stem, await readFile(checked.file), checked.image.mimeType)
+            } else if (checked.url) {
+              try {
+                const still = await superego.pages.capture(thread, { url: checked.url, width: 1280, height: 720, timeout: CAPTURE_MS })
+                shown = await keepPreview(thread, stem, Buffer.from(still.data, 'base64'), still.mimeType)
+              } catch (error) {
+                notes.push(`No preview: ${(error as Error).message}`)
+              }
             }
-          }
 
-          const now = Date.now()
-          const artifact: Artifact = {
-            key, type: checked.type, ...(checked.path !== undefined ? { path: checked.path } : {}), ...(checked.url !== undefined ? { url: checked.url } : {}),
-            title: title.trim(), summary: summary.trim(), version, at: before?.at ?? now, updated: now,
-            ...(shown ? { preview: shown } : {}), ...(checked.excerpt ? { excerpt: checked.excerpt } : {}),
-          }
-          await kept.update(thread, (list = []) => [...list.filter((a) => a.key !== key), artifact])
-          const where = checked.path ?? checked.url
-          const said = before
-            ? `Updated “${artifact.title}” (${where}) to version ${version}: its Artifact card on the deck shows it now.`
-            : `Published “${artifact.title}” (${where}, ${TYPE_LABEL[checked.type]}) as an Artifact card on the project’s deck.`
-          return { output: [{ type: 'text', text: [said, ...notes].join('\n') }], details: artifact }
+            const now = Date.now()
+            const artifact: Artifact = {
+              key, type: checked.type, ...(checked.path !== undefined ? { path: checked.path } : {}), ...(checked.url !== undefined ? { url: checked.url } : {}),
+              title: title.trim(), summary: summary.trim(), version, at: before?.at ?? now, updated: now,
+              ...(shown ? { preview: shown } : {}), ...(checked.excerpt ? { excerpt: checked.excerpt } : {}),
+            }
+            await kept.update(thread, (list = []) => [...list.filter((a) => a.key !== key), artifact])
+            const where = checked.path ?? checked.url
+            const said = before
+              ? `Updated “${artifact.title}” (${where}) to version ${version}: its Artifact card on the deck shows it now.`
+              : `Published “${artifact.title}” (${where}, ${TYPE_LABEL[checked.type]}) as an Artifact card on the project’s deck.`
+            return { output: [{ type: 'text', text: [said, ...notes].join('\n') }], details: artifact }
+          })
         },
       })],
       sections: [section('artifacts', () => PROMPT)],

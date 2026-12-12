@@ -1858,6 +1858,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         params: obj({ id: str(), lane: str(), there: opt(str()), text: str({ minLength: 1 }), card: union([lit('proof'), lit('stalled'), lit('failed')]) }),
         async run({ id, lane, there, text: words, card }, context) {
           byUser(context, 'write to a lane for the user')
+          if (!words.trim()) throw new RpcError('invalid', 'Nothing to send the lane: write what it should do')
           await ownLead(id)
           if (!await ownLane(id, lane, there)) throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${linkOf(there)?.label ?? there}` : ''} isn't one of this lead's lanes`)
           const leadThread = await superego.threads.get(id)

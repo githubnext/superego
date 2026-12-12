@@ -151,6 +151,17 @@ it("lands only a lead's own lane, for the user: another lead's thread can't, nor
   expect(await t.daemon!.call<LaneLanding | null>(LANDING, { id: lead.id, lane: fix.id })).toMatchObject({ ahead: 1, merged: false, branch: tree.branch })
 }, 20_000)
 
+it("refuses to send a lane nothing from its card, saying so", async () => {
+  await t.up({ tickMs: 100 }, 'echo')
+  const root = t.repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix' })
+  for (const text of ['', '   \n\t']) {
+    await expect(t.daemon!.dispatch('lead.sendBack', { id: lead.id, lane: fix.id, text, card: 'proof' })).rejects.toThrow(/Nothing to send the lane|minLength|at least/i)
+  }
+  await expect(t.daemon!.dispatch('lead.sendBack', { id: lead.id, lane: fix.id, text: '  ', card: 'proof' })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('Nothing to send the lane: write what it should do') })
+}, 20_000)
+
 it("offers Land in a lane's own thread on another machine, taken over by the user there, and lands it on its lead's", async () => {
   await t.upWithBox({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do A', title: 'A', machine: 'box', worktree: true }), say('Started A.'),
