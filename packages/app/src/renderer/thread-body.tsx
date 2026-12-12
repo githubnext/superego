@@ -10,7 +10,7 @@ import { Images, imagesIn } from './Markdown.tsx'
 import { collector, LinkPlace, useLinkPlace, type LinkPlaceValue } from './links.tsx'
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
-import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
+import { WaitingBoard, WaitingBoardContext, WaitingList } from './waiting.tsx'
 import { CardBoard, CardHosts, WaitingCards } from './cards.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
@@ -184,10 +184,9 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   const links = useLinkPlace(machine, thread, { source: 'thread' })
   const transcriptLinks = useMemo<LinkPlaceValue>(() => ({ ...links, collect: collector(machine.id, thread.id) }), [links])
 
-  // What the thread waits on the user for, every extension's: at the transcript's end, and what the composer answers.
-  const asks = useMemo(() => new AskBoard(), [machine.id, thread.id])
-  // Its extensions' cards: those that wait on the user drawn and answered with the asks.
+  // Its extensions' cards; those that wait on the user, every extension's, at the transcript's end and what the composer answers.
   const cards = useMemo(() => new CardBoard(), [machine.id, thread.id])
+  const waiting = useMemo(() => new WaitingBoard(), [machine.id, thread.id])
 
   // Asked to show a place in it (`thread.select`'s `call` or `ask`): once drawn, scrolled into view and lit. A call not
   // drawn yet is in earlier messages, loaded until it's found (not there once the thread's start is: said as a
@@ -224,7 +223,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   return (
     <LinkPlace.Provider value={links}>
     <Images.Provider value={images}>
-    <AskBoardContext.Provider value={asks}>
+    <WaitingBoardContext.Provider value={waiting}>
     <div className={`thread ${readOnly ? 'thread--read-only' : ''}`}>
       {/* The thread itself can hold the focus, to read and scroll from the keyboard; typing there goes on to the prompt (space pages down). */}
       <div className="thread__scroll" ref={scroller} tabIndex={-1}
@@ -247,17 +246,16 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
               {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
             </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
-            <AskHosts board={asks} machine={machine} thread={thread} />
             <CardHosts board={cards} machine={machine} thread={thread} />
-            <WaitingCards board={cards} asks={asks} machine={machine} thread={thread} />
-            <AskCards keys={!readOnly} />
+            <WaitingCards board={cards} waiting={waiting} machine={machine} thread={thread} />
+            <WaitingList keys={!readOnly} />
           </LinkPlace.Provider>
           </div>
         </div>
       </div>
       {!readOnly && <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />}
     </div>
-    </AskBoardContext.Provider>
+    </WaitingBoardContext.Provider>
     </Images.Provider>
     </LinkPlace.Provider>
   )

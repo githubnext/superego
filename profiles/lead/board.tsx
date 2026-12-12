@@ -27,8 +27,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
   call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
-  Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreadCards, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type Block, type Card, type DeckCard, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
+  Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadCards, useThreads, useValue, XIcon,
+  type AnsweredFrom, type Block, type Card, type DeckCard, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
@@ -92,12 +92,12 @@ type There = { daemon: string; label: string; colour?: number; away: boolean; si
  * What a row asks the user, if it does: a decision (board_ask), a lane's own question, or the lead's own (an ask of its
  * thread that isn't a decision: its ask_user).
  */
-type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Ask } | { kind: 'own'; ask: Ask }
+type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Waiting } | { kind: 'own'; ask: Waiting }
 
 /** One row the cursor stops at, in the order drawn. */
 type Item =
   | { key: string; kind: 'loose'; decision: Decision }
-  | { key: string; kind: 'own'; ask: Ask }
+  | { key: string; kind: 'own'; ask: Waiting }
   | { key: string; kind: 'row'; row: Row }
   | { key: 'section:answered'; kind: 'section' }
   | { key: string; kind: 'answered'; decision: Decision }
@@ -108,17 +108,23 @@ const answeredWhere = (d: Decision) => d.answer?.by === 'user' && d.answer.on ==
 /** The lead's own question answered on its board, as its thread says it ("Answered on the board: …"). */
 const ONBOARD: AnsweredFrom = { where: 'on the board' }
 
-/** What a lane waits on the user for, in a line: its ask's own line, else its question's first line. */
-const lineOf = (ask: Ask) => ask.line ?? (typeof ask.question === 'string' ? firstLine(ask.question) : 'Waiting for your answer')
+/** What a lane waits on the user for, in a line: its card's title, else its question's first line. */
+const lineOf = (ask: Waiting) => ask.line || firstLine(ask.question) || 'Waiting for your answer'
 
 /** An answer picked and waiting to be sent: what it answers, in what words, when it goes. */
 type Pending = { key: string; text: string; option?: number; until: number; send(): Promise<unknown> }
 
 /**
- * A card that waits, as the board answers it: as an ask, its title the question with its face's words before it. One
- * without a reply refuses words, saying so.
+ * A card that waits, as the board answers it: its title the question with its face's words before it, its options and
+ * how they're answered. One without a reply refuses words, saying so.
  */
-function cardAsk(card: DeckCard): Ask {
+type Waiting = Pick<DeckCard, 'options' | 'pick'> & {
+  id: string; at: number; line: string; question: string
+  reply: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
+}
+
+/** A card that waits, as the board answers it. */
+function waitingOf(card: DeckCard): Waiting {
   const words = card.face.flatMap((b) => b.type === 'markdown' ? [b.text] : []).join('\n\n')
   return {
     id: card.key, at: card.at, line: card.title, question: words ? `${words}\n\n${card.title}` : card.title,
@@ -127,18 +133,14 @@ function cardAsk(card: DeckCard): Ask {
   }
 }
 
-/**
- * What a thread waits on the user for: its asks and its cards that wait, oldest first (`not`: but its cards from that
- * extension). Asks go as the extensions move to cards; until then, both.
- */
-function useWaiting(machine: string, thread: string, not?: string): readonly Ask[] {
-  const asks = useThreadAsks(machine, thread)
+/** What a thread waits on the user for: its cards that wait, oldest first (`not`: but those of that extension). */
+function useWaiting(machine: string, thread: string, not?: string): readonly Waiting[] {
   const cards = useThreadCards(machine, thread)
-  return useMemo(() => [...asks, ...cards.filter((c) => c.waits && c.extension !== not).map(cardAsk)].sort((a, b) => a.at - b.at), [asks, cards, not])
+  return useMemo(() => cards.filter((c) => c.waits && c.extension !== not).map(waitingOf), [cards, not])
 }
 
 /** What a lane waits on the user for (its oldest ask or card), on its machine, lifted to the board by its key: one of these per live lane. */
-function Watch({ machine, child, lane, onChange }: { machine: MachineEntry; child: string; lane: string; onChange(lane: string, ask: Ask | undefined): void }) {
+function Watch({ machine, child, lane, onChange }: { machine: MachineEntry; child: string; lane: string; onChange(lane: string, ask: Waiting | undefined): void }) {
   const [first] = useWaiting(machine.id, child)
   useEffect(() => { onChange(lane, first) }, [lane, first])
   useEffect(() => () => onChange(lane, undefined), [lane])
@@ -607,8 +609,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   }
 
   // What each lane waits on, as its Watch says.
-  const [waits, setWaits] = useState<Record<string, Ask>>({})
-  const onWait = useMemo(() => (lane: string, ask: Ask | undefined) => setWaits((w) => {
+  const [waits, setWaits] = useState<Record<string, Waiting>>({})
+  const onWait = useMemo(() => (lane: string, ask: Waiting | undefined) => setWaits((w) => {
     if (w[lane] === ask) return w
     const next = { ...w }
     if (ask) next[lane] = ask
@@ -990,7 +992,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** The question an item asks, its options, and what's being sent. */
   const question = (item: Item, asking: Asking, aside?: ReactNode) => {
     const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
-    const words = asking.kind === 'decision' ? asking.decision.question : typeof asking.ask.question === 'string' && asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
+    const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
     return <>
       <div className="lead-board__q">
         <Words text={words} open={Boolean(expanded[item.key])} toggle={() => setExpanded((x) => ({ ...x, [item.key]: !x[item.key] }))}>

@@ -424,73 +424,17 @@ export type PaneSuggestion = {
 }
 
 /**
- * (API ^5.30) Something a thread waits on the user for (`superego.asks`): a question, or a permission asked for. The
- * window draws every extension's in full at the end of the thread's transcript, oldest first, "2 of 3" when more wait;
- * above the composer, one line says which the composer answers (the oldest) and takes you to it. Meanwhile what's
- * typed there answers it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through
- * them (shown on its card) that ⏎ picks. Any can be answered by a click, in a window or on a phone. A failed answer
- * (`pick` or `reply.send` rejecting) is said on its card and the line. Answered, it's gone from `useAsks`: what stays in
- * the transcript is the extension's to draw (a tool call's row, with `Question`), if anything.
- *
- * (API ^5.69) One that's `aside` doesn't hold the composer; and one answered from elsewhere (another thread's board, by
- * `useThreadAsks`) is told where (`AnsweredFrom`), for the thread to say so once it's answered.
- */
-export type Ask = {
-  /** Its id, unique among the thread's asks: its card's `data-ask`. */
-  id: string
-  /** When it was asked (ms since the epoch): every extension's asks stand in this order, oldest first. */
-  at: number
-  /** A question (the default) or a permission asked for: the word and glyph its card leads with. */
-  kind?: 'question' | 'permission'
-  /**
-   * (API ^5.69) Beside the conversation rather than holding it: something the thread asks the user while it goes on (a
-   * lead's decision on its board). Drawn with the others, its card answered by its options, but the composer stays the
-   * thread's: what's typed there is a message, not its answer, and the line above the composer passes it by.
-   */
-  aside?: boolean
-  /** What leads up to it, above the question: Markdown (a string), or drawn (a plan). */
-  context?: ReactNode
-  /**
-   * The question itself, in bold over the options: Markdown (a string), or drawn (`<>{title}</>` for words that aren't
-   * Markdown: a command). The line above the composer says a string too, as plain words.
-   */
-  question?: ReactNode
-  /** Under the question, what it's about in full: a command, the files, an address, a form (`Blocks`). Drawn. */
-  detail?: ReactNode
-  /** What the line above the composer says, in plain words: unset, the question's first line (a string's). */
-  line?: string
-  /** The answers offered, a button each (⌃1–⌃9 in order). */
-  options?: readonly AskOption[]
-  /**
-   * The option ↑ from an empty composer lands on: the safe answer (an approval's Allow, once). Unset: the last one ↑/↓
-   * reach, nearest the box.
-   */
-  safe?: number
-  /**
-   * Answer with `options[index]`: picked on its card, by ⌃1–⌃9 or ↑/↓ ⏎; `from`, where, when that's elsewhere (API
-   * ^5.69). Rejects with why it couldn't.
-   */
-  pick?(index: number, from?: AnsweredFrom): Promise<unknown>
-  /**
-   * An answer in words: what's typed in the composer while it's the one the composer answers, with this placeholder
-   * ("Or answer in your own words…", "Or tell the agent what to do instead…"). Rejects with why it couldn't (what's
-   * typed stays).
-   */
-  reply: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
-}
-
-/**
- * (API ^5.69) Where an ask was answered, when that wasn't in its own thread (its card, the composer): `where` finishes
- * "Answered …", in Markdown, with a link back where there's one ("on [the board](thread:<id>)"). Its owner keeps it with
- * the answer, so the thread shows where it was answered ("Answered on the board: Hold").
+ * (API ^5.69) Where a card was answered, when that wasn't in its own thread (its card there, the composer): `where`
+ * finishes "Answered …", in Markdown, with a link back where there's one ("on [the board](thread:<id>)"). Its owner
+ * keeps it with the answer, so the thread shows where it was answered ("Answered on the board: Hold").
  */
 export type AnsweredFrom = { where: string }
 
 /**
- * An answer an ask offers. `deliberate`: one to pick on purpose only (Always allow …), by its ⌃ key or a click: ↑/↓
- * from the composer pass it by.
+ * (API ^5.83, was `AskOption`) An answer a card offers. `deliberate`: one to pick on purpose only (Always allow …), by
+ * its ⌃ key or a click: ↑/↓ from the composer pass it by.
  */
-export type AskOption = { label: string; description?: string; deliberate?: boolean }
+export type CardOption = { label: string; description?: string; deliberate?: boolean }
 
 /**
  * (API ^5.82) Something an extension puts before the user about a thread (`superego.cards`): a question, a proof of
@@ -498,14 +442,17 @@ export type AskOption = { label: string; description?: string; deliberate?: bool
  * it was. Its lifecycle is the core's, kept by the daemon of the thread's machine: put off for Later (back once its
  * `version` changes, or at a time), ended (Done, Dismiss, or answered) and kept in History. Only an action that `ends`,
  * or answering one that `waits` (an option picked, words replied), ends it; drawing or opening it never does. One that
- * `waits` is drawn at its thread's end with the asks, oldest first, the composer answering the oldest as it does them.
+ * `waits` is drawn at its thread's end with the others that wait, oldest first: "2 of 3" when more wait, the composer
+ * answering the oldest. Above the composer one line says which (taking you to it); meanwhile what's typed there answers
+ * it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through them that ⏎ picks. A
+ * failed answer (rejecting) is said on its card and the line.
  */
 export type Card = {
   /** Stable across its versions: what Later and Done are kept by (with its thread and extension). */
   key: string
   /** Changes whenever what it shows does: a card put off comes back at a new one; one ended shows again at one. */
   version: string
-  /** When it was made (ms since the epoch): cards and asks stand in this order, oldest first. */
+  /** When it was made (ms since the epoch): cards stand in this order, oldest first. */
   at: number
   /** The word it leads with: `Question`, `Proof`, `Artifact`, `Stalled`. */
   kind: string
@@ -520,11 +467,18 @@ export type Card = {
    * its submit button's label.
    */
   form?: { submit?: string; send(reply: Reply, from?: AnsweredFrom): Promise<unknown> }
-  /** A question's answers, a button each (⌃1–⌃9 in order), as an ask's (`AskOption`). */
-  options?: readonly AskOption[]
-  /** The option ↑ from an empty composer lands on, as an ask's. */
+  /** A question's answers, a button each (⌃1–⌃9 in order). */
+  options?: readonly CardOption[]
+  /**
+   * The option ↑ from an empty composer lands on: the safe answer (an approval's Allow, once). Unset: the last one ↑/↓
+   * reach, nearest the box.
+   */
   safe?: number
-  /** Beside the conversation, as an ask's: its card answers it, the composer stays the thread's. */
+  /**
+   * (API ^5.69) Beside the conversation rather than holding it: something the thread asks the user while it goes on (a
+   * lead's decision). Its card answers it, but the composer stays the thread's: what's typed there is a message, and the
+   * line above the composer passes it by.
+   */
   aside?: boolean
   /** It waits on the user: drawn at its thread's end and answered by the composer; a deck's "Needs you". */
   waits?: boolean
@@ -624,17 +578,10 @@ export type UiApi = {
    */
   paneSuggestion(useSuggestion: (props: { machine: MachineEntry; thread: ThreadInfo }) => PaneSuggestion | undefined, options?: { order?: number }): void
   /**
-   * (API ^5.30) Ask the user in a thread (`Ask`): `useAsks`, a hook drawn for each thread shown (it may use any other:
-   * `useValue`, `useDispatch`), returns what this extension waits on the user for there now, or nothing. The window
-   * draws them at the transcript's end with every other extension's, by when they were asked, and the composer answers
-   * the oldest. A profile's asks in its own threads.
-   */
-  asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
-  /**
    * (API ^5.82) Put cards before the user about a thread (`Card`): `useCards`, a hook drawn for each thread whose
    * cards are wanted (the thread shown, a project's deck: it may use any other), returns this extension's cards there
    * now, or none. The core keeps what's done with them (Later, Done, History); one that `waits` is drawn at the thread's
-   * end with the asks. A profile's are of its own threads.
+   * end, the composer answering the oldest. A profile's are of its own threads.
    */
   cards(useCards: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined): void
   /**

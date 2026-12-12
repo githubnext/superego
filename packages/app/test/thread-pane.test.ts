@@ -28,7 +28,10 @@ beforeEach(() => {
 
 function registry(): Registry {
   const r = createRegistry(app, [], (core) => {
-    core.asks(() => [{ id: 'q', at: 1, question: 'Which colour?', options: [{ label: 'red' }, { label: 'blue' }], pick: async (index) => { picked.push(index) }, reply: { placeholder: 'Or say', send: async () => {} } }])
+    core.cards(() => [{
+      key: 'q', version: '1', at: 1, kind: 'Question', waits: true, title: 'Which colour?', face: [], options: [{ label: 'red' }, { label: 'blue' }],
+      pick: async (index) => { picked.push(index) }, reply: { placeholder: 'Or say', send: async () => {} },
+    }])
   })
   vi.spyOn(r.router, 'dispatch').mockImplementation(async (id, params, options) => { dispatched.push({ id, params, options }); return undefined })
   return r

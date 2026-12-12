@@ -2,13 +2,13 @@
 // thread on a board (`CardBoard`), each extension's hook drawn once for it (`CardHosts`), and read with the deck of the
 // thread's machine (protocol's deck.ts: the `deck` value, by project), which keeps what's put off and what's ended.
 // Bound here (`deckCards`): answering one that waits, or an action that `ends`, ends it on the deck, kept in History as
-// it was. A thread draws its own waiting ones with its asks (`WaitingCards`, through the ask board, asks.tsx); any
+// it was. A thread draws its own waiting ones (`WaitingCards`, through its board of them, waiting.tsx); any
 // thread's (`useThreadCards`) and a project's (`useProjectCards`) are watched window-wide (`WatchedCards`, in the shell).
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { buttonsOf, DECK, deckKey, deckScope, type CardAnswer, type CardEnd, type CardRecord, type DeckState, type Reply, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { AnsweredFrom, Ask, Card } from './extension-api.ts'
-import type { AskBoard, CardShown } from './asks.tsx'
+import type { AnsweredFrom, Card } from './extension-api.ts'
+import type { Waiting, WaitingBoard } from './waiting.tsx'
 import { call, has, useValue } from './client.ts'
 import { Contained } from './contained.tsx'
 import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry } from './registry.tsx'
@@ -157,36 +157,36 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
   }
 }
 
-// ── In its own thread: those waiting, with the asks ──────────────────────────────────────────────────────────────
+// ── In its own thread: those waiting ──────────────────────────────────────────────────────────────────────────────
 /**
- * The thread's cards that wait on the user, drawn and answered with its asks (`AskBoard`): each extension's as asks of
- * its own, their face the detail. One without a reply holds the composer still, but says to answer it above.
+ * The thread's cards that wait on the user, put on its board of them (`WaitingBoard`) to be drawn and answered, each
+ * extension's apart. One without a reply holds the composer still, but says to answer it above.
  */
-export function WaitingCards({ board, asks, machine, thread }: { board: CardBoard; asks: AskBoard; machine: MachineEntry; thread: ThreadInfo }) {
+export function WaitingCards({ board, waiting, machine, thread }: { board: CardBoard; waiting: WaitingBoard; machine: MachineEntry; thread: ThreadInfo }) {
   useSyncExternalStore(board.subscribe, () => board.version, () => board.version)
   const scope = deckScope(thread)
   const deck = useValue<DeckState>(machine, DECK, { scope })
   const published = useRef(new Set<string>())
   useEffect(() => {
-    const byHost = new Map<string, { owner: Owner; asks: (Ask & { card: CardShown })[] }>()
+    const byHost = new Map<string, { owner: Owner; list: Waiting[] }>()
     for (const held of board.list) {
       const card = held.waits ? bindCard(held, machine, thread.id, scope, deck) : undefined
       if (!card) continue
-      const group = byHost.get(held.host) ?? { owner: held.owner, asks: [] }
+      const group = byHost.get(held.host) ?? { owner: held.owner, list: [] }
       byHost.set(held.host, group)
-      group.asks.push(asAsk(card, machine, thread))
+      group.list.push(asWaiting(card, machine, thread))
     }
-    for (const host of published.current) if (!byHost.has(host)) asks.publish(`card:${host}`, OWNERLESS, undefined)
-    for (const [host, { owner, asks: list }] of byHost) asks.publish(`card:${host}`, owner, list)
+    for (const host of published.current) if (!byHost.has(host)) waiting.publish(host, OWNERLESS, undefined)
+    for (const [host, { owner, list }] of byHost) waiting.publish(host, owner, list)
     published.current = new Set(byHost.keys())
-  }, [board.version, machine, thread, scope, deck, asks])
-  useEffect(() => () => { for (const host of published.current) asks.publish(`card:${host}`, OWNERLESS, undefined) }, [asks])
+  }, [board.version, machine, thread, scope, deck, waiting])
+  useEffect(() => () => { for (const host of published.current) waiting.publish(host, OWNERLESS, undefined) }, [waiting])
   return null
 }
 const OWNERLESS: Owner = { extension: '', optional: true }
 
-/** A waiting card as an ask: its title the question, its face the detail, its kind and actions on its card. */
-function asAsk(card: DeckCard, machine: MachineEntry, thread: ThreadInfo): Ask & { card: CardShown } {
+/** A waiting card as its thread draws and answers it: its title the question, its face under it, its kind and actions on its card. */
+function asWaiting(card: DeckCard, machine: MachineEntry, thread: ThreadInfo): Waiting {
   const fallback = card.options?.length ? 'Pick an answer above' : 'Answer it above'
   return {
     // Its title as written (a command, a path), not Markdown.

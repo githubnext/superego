@@ -245,7 +245,7 @@
 
 .transcript { display: flex; flex-direction: column; gap: 14px; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
 
-/* What waits on the user, at the end of the transcript (asks.tsx): a card at the reply's own size, "Question" over it.
+/* What waits on the user, at the end of the transcript (waiting.tsx): a card at the reply's own size, "Question" over it.
    Kept clear of the composer floating over the transcript's end (--dock) when scrolled to. */
 .asks { display: flex; flex-direction: column; gap: var(--superego-space-4); margin-top: calc(14px + var(--superego-space-4)); }
 .ask, .question { display: flex; flex-direction: column; gap: var(--superego-space-2); font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }

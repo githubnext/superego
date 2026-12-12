@@ -269,7 +269,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each |
 | `useSelection()` | `{ selection, select, machine, thread, draft, project }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })`, (API ^5.82) `select({ project })` or `select(undefined)`; `draft`: the [draft](#drafts) shown; `project`: the [project's page](#a-projects-page) shown, by id |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
-| `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
+| `useThreadCards(machine.id, id)` | (API ^5.82) that thread's cards; those that `wait` are what it waits on the user for: [a thread's cards](cards.md#a-threads-cards-a-projects) ((API ^5.83) `useThreadAsks` is gone) |
 
 None list archived or hidden threads.
 

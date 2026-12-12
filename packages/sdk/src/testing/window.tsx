@@ -10,7 +10,7 @@ import {
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
   bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
-  scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, WatchedCards, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
+  scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedCards, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superegotools/app/internals'
 import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superegotools/app/ui'
@@ -599,8 +599,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     return { container, root }
   }
   // The shell's state, drawn once: machines and their threads followed, selection and context kept. The whole window, if asked.
-  // Other threads' asks and cards (useThreadAsks, useThreadCards, useProjectCards) are drawn once, in it: the whole window draws them itself.
-  const base = await draw(options.window ? <Window /> : <><WatchedAsks /><WatchedCards /></>)
+  // Other threads' cards (useThreadCards, useProjectCards, useAllCards) are drawn once, in it: the whole window draws them itself.
+  const base = await draw(options.window ? <Window /> : <WatchedCards />)
   const machineOf = (id?: string) => id ?? machines[0]!.id
 
   /** What's drawn in `container`, to look in and click. */

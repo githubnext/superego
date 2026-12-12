@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// Extensions' cards (`superego.cards`): those that wait drawn at the thread's end with the asks, by when they were made,
+// Extensions' cards (`superego.cards`): those that wait drawn at the thread's end, every extension's by when made,
 // the composer answering the oldest; their face as blocks, their kind and actions on the card. Answering one ends it on
 // the deck (kept in History whole), an action that `ends` too, a reply to one that doesn't wait never; ended, it's gone
 // at its version. Any thread's (`useThreadCards`) and a project's (`useProjectCards`): Later until a new version.
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import type { Json } from '@superegotools/protocol'
-import { defineUiExtension, type Ask, type Card } from '../src/renderer/extension-api.ts'
+import { defineUiExtension, type Card } from '../src/renderer/extension-api.ts'
 import { useProjectCards, useThreadCards, type DeckCard } from '../src/renderer/cards.tsx'
 import { useValue } from '../src/renderer/client.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -49,28 +49,16 @@ const carding = (said: Said, name = 'quiz') => defineUiExtension({
   },
 })
 
-/** Asks as the asks test makes them, to stand among the cards. */
-const asking = (said: Said) => defineUiExtension({
-  name: 'asker',
-  setup(superego) {
-    superego.asks(({ machine }) => (useValue<{ id: string; at: number }[]>(machine, 'asker.asks') ?? []).map((a): Ask => ({
-      id: a.id, at: a.at, question: `${a.id}?`, options: [{ label: 'red' }, { label: 'green' }],
-      pick: async (index) => { said.push(`${a.id}: pick ${index}`) },
-      reply: { placeholder: 'Or tell asker…', send: async (text) => { said.push(`${a.id}: ${text}`) } },
-    })))
-  },
-})
-
 const scope = `thread-${thread.id}`
 
-it("draws a thread's waiting cards with its asks, oldest first, the composer answering the oldest, and ends each answered", async () => {
+it("draws a thread's waiting cards, every extension's, oldest first, the composer answering the oldest, and ends each answered", async () => {
   const said: Said = []
   const machine = fakeMachine({ threads: [thread], values: {
     'quiz.cards': { 1: [{ key: 'b', at: 2, waits: true }, { key: 'proof', at: 0 }, { key: 'd', at: 4, waits: true, kind: 'Decision', options: false, reply: false, actions: true }] },
-    'asker.asks': [{ id: 'a', at: 1 }, { id: 'c', at: 3 }],
+    'asker.cards': { 1: [{ key: 'a', at: 1, waits: true }, { key: 'c', at: 3, waits: true }] },
   } })
-  ui = await mountUi({ window: true, extensions: [carding(said), asking(said)], machines: [machine], select: { thread: thread.id } })
-  await ui.until(() => shown().length === 4, 'two asks and two waiting cards')
+  ui = await mountUi({ window: true, extensions: [carding(said), carding(said, 'asker')], machines: [machine], select: { thread: thread.id } })
+  await ui.until(() => shown().length === 4, "two extensions' waiting cards")
   // The one that doesn't wait isn't drawn in the thread.
   expect(shown().map((c) => c.dataset.ask)).toEqual(['a', 'b', 'c', 'd'])
   expect(shown().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 4', '2 of 4', '3 of 4', '4 of 4'])
@@ -84,18 +72,18 @@ it("draws a thread's waiting cards with its asks, oldest first, the composer ans
   expect(b!.querySelector('.ask__face')!.textContent).toContain('Branch')
   expect(line()).toBe('Answering:a?1 of 4')
 
-  // The ask first, by its key; then the card, the composer's now: by words, ending it answered.
+  // The other extension's first, by its key, ending it answered; then this one's, the composer's now: by words.
   box().focus()
   await ui.key('choice+2')
-  await ui.until(() => said.length === 1, 'the ask answered')
-  machine.setValue('asker.asks', [{ id: 'c', at: 3 }])
+  await ui.until(() => said.length === 1, "the other's answered")
   await ui.until(() => line() === 'Answering:b?1 of 3', 'the card next')
   expect(box().placeholder).toBe('Or tell b…')
   await ui.type('.composer textarea', 'not yet')
   await ui.key('enter')
-  await ui.until(() => machine.deck(scope).history.length === 1, 'ended')
+  await ui.until(() => machine.deck(scope).history.length === 2, 'ended')
   expect(said).toEqual(['a: pick 1', 'b: not yet'])
-  expect(machine.deck(scope).history[0]).toMatchObject({
+  expect(machine.deck(scope).history[0]).toMatchObject({ key: '1/asker/a', how: 'answered', answer: { option: 1, label: 'No' } })
+  expect(machine.deck(scope).history[1]).toMatchObject({
     key: '1/quiz/b', how: 'answered', answer: { text: 'not yet' }, kind: 'Question', title: 'b?', thread: '1', extension: 'quiz',
     face: [{ type: 'markdown', text: 'About **b**.' }, { type: 'kv', items: [{ label: 'Branch', value: 'main' }] }],
   })
@@ -108,26 +96,26 @@ it("draws a thread's waiting cards with its asks, oldest first, the composer ans
   await ui.until(() => shown().length === 3, 'e drawn')
   expect(shown().map((c) => c.dataset.ask)).toEqual(['c', 'd', 'e'])
   option('No', shown()[2])!.click()
-  await ui.until(() => machine.deck(scope).history.length === 2, 'picked')
-  expect(machine.deck(scope).history[1]).toMatchObject({ key: '1/quiz/e', how: 'answered', answer: { option: 1, label: 'No' } })
+  await ui.until(() => machine.deck(scope).history.length === 3, 'picked')
+  expect(machine.deck(scope).history[2]).toMatchObject({ key: '1/quiz/e', how: 'answered', answer: { option: 1, label: 'No' } })
 
   // Its actions: one that doesn't end leaves it be; one that ends ends it, as done.
   button('Look', shown()[1])!.click()
   await ui.until(() => said.includes('d: look'), 'looked')
-  expect(machine.deck(scope).history).toHaveLength(2)
+  expect(machine.deck(scope).history).toHaveLength(3)
   // Without a reply, what's typed for it is refused, saying so; nothing's sent.
-  machine.setValue('asker.asks', [])
+  machine.setValue('asker.cards', [], '1')
   await ui.until(() => line().startsWith('Answering:d?'), 'd answered by the composer')
   await ui.type('.composer textarea', 'words')
   await ui.key('enter')
   await ui.until(() => Boolean($('.composer__error')), 'refused')
   expect($('.composer__error')!.textContent).toContain('Decision takes no answer in words')
   button('Ship it', shown().find((c) => c.dataset.ask === 'd'))!.click()
-  await ui.until(() => machine.deck(scope).history.length === 3, 'shipped')
-  expect(machine.deck(scope).history[2]).toMatchObject({ key: '1/quiz/d', how: 'done' })
+  await ui.until(() => machine.deck(scope).history.length === 4, 'shipped')
+  expect(machine.deck(scope).history[3]).toMatchObject({ key: '1/quiz/d', how: 'done' })
   expect(said.slice(-2)).toEqual(['d: look', 'd: ship'])
   // History, newest first, as the deck answers it.
-  expect((await machine.call('deck.history', { project: scope }) as { key: string }[]).map((c) => c.key)).toEqual(['1/quiz/d', '1/quiz/e', '1/quiz/b'])
+  expect((await machine.call('deck.history', { project: scope }) as { key: string }[]).map((c) => c.key)).toEqual(['1/quiz/d', '1/quiz/e', '1/quiz/b', '1/asker/a'])
 })
 
 it("passes an aside card by: its card answers it, the composer the next", async () => {

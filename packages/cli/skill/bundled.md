@@ -119,7 +119,7 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
   process of its own, its node ids, worlds and coordinates its own): `frames()` lists them (`PageFrame`, `allowed` or
   not), `send(method, params, { frame })` reads and acts in one, `on`'s listener gets the frame an event came from (API
   ^5.38); input, navigation and screenshots go to the page, a point there landing in the frame. `browser` drives it,
-  and asks the user (its thread's asks, `superego.asks`).
+  and asks the user (its thread's cards that wait, `superego.cards`).
 - **New thread fields**: `superego.newThreadField({ component, from })`. `component` gets `{ machine, cwd, value,
   onChange }` and draws a field in the dialog (a checkbox, say); its value goes to
   `thread.start` as `options.<name>`, for the daemon half's `starting` hook. `from(thread)` is its value for a thread

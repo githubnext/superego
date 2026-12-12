@@ -22,7 +22,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superegotools/ui/themes'
 import type {
-  Ask, BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
+  BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
 import type { Card } from './extension-api.ts'
@@ -142,8 +142,6 @@ export type Registry = {
   commands: Owned<ComposerCommand>[]
   /** Narrowings of the sidebar's list (`superego.sidebarFilter`): each a hook, drawn by the shell's state. */
   sidebarFilters: Owned<{ use: () => SidebarFilter | undefined }>[]
-  /** What extensions ask the user in a thread (`superego.asks`): each a hook, drawn by the thread's body. */
-  asks: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined }>[]
   /** What extensions put before the user about a thread (`superego.cards`): each a hook, drawn per thread watched (cards.tsx). */
   cards: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined }>[]
   /** Panes suggested for a thread with none open (`superego.paneSuggestion`): each a hook, drawn by the mat; by `order`. */
@@ -197,7 +195,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.section': [], 'project.facts': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], cards: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], cards: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -476,9 +474,6 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         if (profile) return console.warn(`Profile extension ${extension.name}: narrowing the sidebar from a profile's UI isn't supported`)
         windowWide(() => { add(registry.sidebarFilters, { use }) })
       },
-      asks(use) {
-        add(registry.asks, { use })
-      },
       cards(use) {
         add(registry.cards, { use })
       },
@@ -602,11 +597,11 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         },
       },
     }
-    // What went in 5.73: called, it refuses with a word on what to do instead, said on its row too (gone.ts).
-    for (const name of GONE_METHODS) {
+    // What went (5.73's spaces, 5.83's asks): called, it refuses with a word on what to do instead, said on its row too (gone.ts).
+    for (const [name, went] of Object.entries(GONE_METHODS)) {
       Object.defineProperty(api, name, {
         value: () => {
-          const word = goneWord(`superego.${name}`)
+          const word = goneWord(`superego.${name}`, went)
           if (!life.disposed) refuse(word)
           throw new Error(word)
         },

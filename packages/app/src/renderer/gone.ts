@@ -1,7 +1,7 @@
-// What went from the UI extension API with the one sidebar (5.73: the rail, the extensions' sidebars and spaces; 5.75:
-// the Threads list's folds, order and last threads), kept as stubs that refuse with a word on what to do instead: an
-// extension written before still loads, and what it called says so on its row in Settings (Extensions, or Profiles for
-// a profile's UI) rather than "superego.space is not a function", or reading undefined.
+// What went from the UI extension API: with the one sidebar (5.73: the rail, the extensions' sidebars and spaces; 5.75:
+// the Threads list's folds, order and last threads), and with cards (5.83: asks). Kept as stubs that refuse with a word
+// on what to do instead: an extension written before still loads, and what it called says so on its row in Settings
+// (Extensions, or Profiles for a profile's UI) rather than "superego.space is not a function", or reading undefined.
 
 /** When something went, and what to do instead. */
 export type Went = { in: string; instead: string }
@@ -19,19 +19,21 @@ const LISTED: Went = { in: '5.75', instead: 'a window action\'s projectsShown() 
 const GROUPED: Went = { in: '5.75', instead: 'useProjects().projects (a window action\'s c.projects) has every machine\'s threads by project' }
 const UNREAD: Went = { in: '5.75', instead: 'the protocol\'s unreadThreads (then waitingThreads) over useProjects().projects' }
 const HELD: Went = { in: '5.75', instead: 'the sidebar\'s order doesn\'t move as threads work' }
+const CARDS: Went = { in: '5.83', instead: 'use cards' }
+const THREAD_CARDS: Went = { in: '5.83', instead: 'use useThreadCards' }
 
 /** What calling or reading one says. */
 export const goneWord = (name: string, went: Went = PANE) => `${name} is gone in ${went.in}: ${went.instead}`
 
-/** The API's methods that went (`superego.space`). */
-export const GONE_METHODS = ['space'] as const
+/** The API's methods that went (`superego.space`), and when. */
+export const GONE_METHODS: Readonly<Record<string, Went>> = { space: PANE, asks: CARDS }
 
 /** A view's fields that went: a view with one is still taken, the field said to be gone. */
 export const GONE_VIEW_FIELDS = ['railButton', 'useSteps', 'useCovers', 'action', 'withoutSidebar'] as const
 
 /** The exports that went, by the module a profile's UI imports them from: their stubs keep its imports linking. */
 export const GONE_EXPORTS: Record<'superego/ui' | 'superego/unstable', Readonly<Record<string, Went>>> = {
-  'superego/ui': { RailButton: PANE, useRailShortcut: PANE, useSpaceTitle: PANE },
+  'superego/ui': { RailButton: PANE, useRailShortcut: PANE, useSpaceTitle: PANE, useThreadAsks: THREAD_CARDS },
   'superego/unstable': {
     useSpace: PANE, useProjectSpaces: PANE, SORT: ORDER, GROUP_BY_NAME: ORDER, sortOf: SORTED,
     useFold: FOLDS, fold: FOLDS, shownRows: FOLDS, NarrowedFooter: NARROWED, showProject: OPEN,

@@ -11,7 +11,7 @@ import { realpathSync } from 'node:fs'
 /** @type {{ name: string, phase: 'first' | 'reopen' | 'generation' | 'owner' | 'beside', needs?: string[], paths?: string[] }[]} */
 export const AREAS = [
   // The first thread on a fresh home: setup done, the home a project, a thread answered. What every area after it stands on.
-  { name: 'threads', phase: 'first', paths: ['packages/app/src/renderer/composer', 'packages/app/src/renderer/transcript', 'packages/app/src/renderer/asks', 'packages/app/src/renderer/AllThreads', 'packages/app/src/renderer/thread-'] },
+  { name: 'threads', phase: 'first', paths: ['packages/app/src/renderer/composer', 'packages/app/src/renderer/transcript', 'packages/app/src/renderer/waiting', 'packages/app/src/renderer/AllThreads', 'packages/app/src/renderer/thread-'] },
   { name: 'profile', phase: 'first', needs: ['threads'], paths: ['packages/app/src/main/profile-'] },
   { name: 'images', phase: 'first', needs: ['threads'], paths: ['packages/app/src/renderer/image', 'packages/app/src/renderer/lightbox', 'packages/app/src/renderer/attachments'] },
   { name: 'layout', phase: 'first', needs: ['threads'], paths: ['packages/app/src/renderer/layout-text', 'packages/app/src/renderer/placement', 'packages/app/src/renderer/pane-layout', 'packages/app/src/renderer/sidebar-width', 'packages/app/src/renderer/NewThread', 'packages/app/src/shared/layout.ts', 'packages/app/src/main/layout-file.ts'] },

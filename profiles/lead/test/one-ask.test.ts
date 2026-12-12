@@ -1,6 +1,6 @@
 // One question, one ask: a decision is a card of the lead's thread (at the end of the thread, beside the
 // conversation; its deck keeps how it was answered) and the board draws the same one; a lane's question and the lead's own are answered on the board as
-// their own asks, each thread saying where it was answered. In a real daemon and a whole window (./harness.ts).
+// their own cards, each thread saying where it was answered. In a real daemon and a whole window (./harness.ts).
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import type { ThreadInfo } from 'superego'

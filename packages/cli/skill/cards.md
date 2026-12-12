@@ -1,9 +1,14 @@
 # Cards
 
-(API ^5.82) `superego.cards(useCards)`: what your extension puts before the user about a thread: a question, a proof
-of work, an artifact, a thread that stalled. Cards take over from [asks](asks.md) (asks still work, and stand among
-cards). `useCards` is a hook, drawn for each thread whose cards are wanted (the thread shown, a project's deck; it may
-use any other: `useValue`, `useDispatch`), returning that thread's cards now (`Card[]`), or none.
+(API ^5.82) `superego.cards(useCards)`: what your extension puts before the user about a thread: a question, a
+permission asked for, a proof of work, an artifact, a thread that stalled. `useCards` is a hook, drawn for each thread
+whose cards are wanted (the thread shown, a project's deck; it may use any other: `useValue`, `useDispatch`), returning
+that thread's cards now (`Card[]`), or none. Agent UI's questions and forms, Claude Agent's and Antigravity's
+approvals, the browser's site and upload asks and the lead's decisions are cards.
+
+(API ^5.83) Cards took the place of asks: `superego.asks` is gone, and calling it refuses ("superego.asks is gone in
+5.83: use cards"), said on the extension's row in Settings → Extensions & MCP and in `superego extensions`.
+`useThreadAsks` is `useThreadCards`, `AskOption` is `CardOption`; an ask is a card that `waits`.
 
 A card's **face is data**: blocks (`Block[]`, as [data-only views](window.md#data-only-views) show: markdown, code,
 images, `kv`, a table, a form), not React, so History, a phone and other machines draw it as it was. Its buttons run your own actions, as a data
@@ -18,14 +23,29 @@ Its **lifecycle is the core's**, kept by the daemon of the thread's machine, per
 Only an action that `ends`, or answering one that `waits` (an option picked, or words replied), ends a card. A reply to
 one that doesn't wait, opening it or drawing it never does. Answered, drop it from what `useCards` returns too.
 
+## Cards that wait
+
+One that `waits` is drawn in full at the end of its thread's transcript, every extension's, oldest by `at` first ("2 of
+3" when more wait), in a window or on a phone; above the message box one line says which the composer answers (the
+oldest not `aside`) and scrolls to it. Meanwhile what's typed there answers it (`reply.send`), ⌃1–⌃9 pick its options,
+and from an empty box ↑/↓ move a highlight through them that ⏎ picks. Any is answered by a click on its card. A failed
+answer (`pick` or `reply.send` rejecting) is said on its card and the line, what's typed kept.
+
+Answered, nothing of it stays in the transcript unless you draw it. To keep it where it was asked (a tool call's row),
+draw `<Question context question detail options picked>`, the same card answered: the option picked marked, none pressable,
+`children` under it (the answer in words). Keep the answering itself the user's: an action with `consent: true`
+([Actions](daemon.md#actions-methods-and-values)) is refused to the agent and to other extensions.
+
 | `Card` | |
 |---|---|
 | `key`, `version` | stable across its versions (Later and Done are kept by it, with its thread and extension); changes whenever what it shows does |
-| `at` | when it was made, in ms: cards and asks stand in this order, oldest first |
+| `at` | when it was made, in ms: cards stand in this order, oldest first |
 | `kind`, `tone?` | the word it leads with (`'Question'`, `'Proof'`, `'Artifact'`, `'Stalled'`); `'ask'`, `'proof'`, `'artifact'`, `'problem'`, `'decision'` or `'permission'` |
 | `title`, `face` | what it's about, in a line (the question); what it shows (`Block[]`) |
-| `waits` | it waits on the user: drawn at its thread's end with the asks, answered by the composer; a deck's "Needs you" |
-| `options`, `safe`, `aside` | as an ask's: answers a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box), the one ↑ lands on, and beside the conversation (the composer stays the thread's) |
+| `waits` | it waits on the user: drawn at its thread's end, answered by the composer ([above](#cards-that-wait)); a deck's "Needs you" |
+| `options` | `{ label, description?, deliberate? }` (`CardOption`), a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box). `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
+| `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
+| `aside` | (API ^5.69) beside the conversation, not holding it: its card answers it, but the composer stays the thread's (what's typed is a message) and the line above it passes it by. For what a thread asks while it goes on (a lead's decision) |
 | `pick(index, from?)` | answer with an option: ends it, answered. Reject with why it couldn't, said on its card |
 | `reply` | `{ placeholder, send(text, from?) }`: words. The composer's for one that `waits` (ending it, answered); elsewhere a reply that leaves it be. One that waits without a reply holds the composer, refusing words |
 | `form` | `{ submit?, send(reply, from?) }`: the face is an agent's form (ask_ui's blocks, as it gave them), checked and drawn as an agent's; what's pressed or submitted there answers it with `send` (a `Reply`: the inputs' `values`, the `button`), ending it answered |
@@ -39,13 +59,14 @@ type Deploy = { id: string; at: number; target: string; commit: string }
 function useDeploys({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Card[] {
   const waiting = useValue<Deploy[]>(machine, 'deploys.waiting', { scope: thread.id }) ?? []
   const dispatch = useDispatch()
-  const answer = (id: string, answer: string) => dispatch('deploys.answer', { id, answer }, { machine: machine.id })
+  const answer = (id: string, answer: string, message?: string) =>
+    dispatch('deploys.answer', { id, answer, ...(message ? { message } : {}) }, { machine: machine.id })
   return waiting.map((d) => ({
-    key: d.id, version: d.commit, at: d.at, kind: 'Decision', tone: 'decision', waits: true, title: `Deploy ${d.commit} to ${d.target}?`,
+    key: d.id, version: d.commit, at: d.at, kind: 'Permission', tone: 'permission', waits: true, title: `Deploy ${d.commit} to ${d.target}?`,
     face: [{ type: 'kv', items: [{ label: 'Target', value: d.target }, { label: 'Commit', value: d.commit }] }],
-    options: [{ label: 'Deploy' }, { label: "Don't" }], safe: 0,
-    pick: (index) => answer(d.id, index === 0 ? 'yes' : 'no'),
-    reply: { placeholder: 'Or tell the agent what to do instead…', send: (text) => answer(d.id, text) },
+    options: [{ label: 'Deploy' }, { label: "Don't" }, { label: 'Always deploy here', deliberate: true }], safe: 0,
+    pick: (index) => answer(d.id, ['once', 'no', 'always'][index]!),
+    reply: { placeholder: 'Or tell the agent what to do instead…', send: (text) => answer(d.id, 'no', text) },
   }))
 }
 
@@ -59,8 +80,13 @@ export default defineUiExtension({ name: 'deploys', api: '^5.82', setup: (supere
 (only live values are read: no transcripts). Each, oldest first, those ended left out, is a `DeckCard`: the card, with
 `id` (the deck's key, `<thread>/<extension>/<key>`), `machine`, `thread`, `project` (the deck it's kept in: the
 project's id, or `thread-<id>` for a thread in none), `extension`, `later` (`{ until? }` while put off), and the deck's
-own `putOff(until?)`, `done()` and `dismiss()`. Its `pick`, `reply` and actions end it as they should; say where it was
-answered as their `from` (`{ where: 'on [the board](thread:<id>)' }`), kept with the answer. `useAllCards()` gives
+own `putOff(until?)`, `done()` and `dismiss()`. Its `pick`, `reply` and actions end it as they should, rejecting with
+why they couldn't (yours to say). A board of lanes shows each lane's that `waits` and answers it there.
+
+(API ^5.69) Say where it was answered, as their `from` (`AnsweredFrom`: `{ where }`, Markdown finishing "Answered …",
+with a link back: `'on [the board](thread:<id>)'`): kept with the answer in History, and given to the card's own
+`pick` or `reply.send`, so its thread says "Answered on the board: Hold" rather than as if it was answered there. A
+card of yours should do the same with the `from` it's given (Agent UI's questions and forms do). `useAllCards()` gives
 `{ open, later }` the same way for every thread in use the window reaches, in a project or none (Home's Needs you).
 
 The app shows them too: a project's page has **On deck** (every card of the project, those waiting first, filtered by

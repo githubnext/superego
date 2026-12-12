@@ -11,6 +11,7 @@
 - A lane's report is a Proof card, on its row of the board and on the project's deck: Land it, or send it back with your words, from the card. Stalled and failed lanes get cards too.
 - The agent's questions and forms, Claude Code's and Antigravity's permissions and the browser's site asks are cards: answered as before, and On deck too.
 - Agents can publish a report, audit, mock or page they made (`publish_artifact`): it shows as an Artifact card on the project's deck, with a preview, to open beside the thread or reply to.
+- Extensions: asks are gone (`superego.asks`, `useThreadAsks`, `Ask`): use cards (`superego.cards` with `waits`, `useThreadCards`). An extension still asking is refused, saying so in Settings → Extensions & MCP and in `superego extensions`.
 
 ## 0.17.0
 

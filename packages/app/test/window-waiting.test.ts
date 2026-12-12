@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
-// What a thread waits on the user for, as extensions ask it (`superego.asks`): every extension's at the end of the
-// thread, oldest first ("2 of 3"), the composer answering the oldest through one line above it; options by a click,
-// ⌃1–⌃9 or ↑/↓ ⏎ (↑ to the safe one, past a deliberate one); words typed as the reply; a failed answer said on its card
-// and the line. Another thread's, for a pane to show and answer (`useThreadAsks`). And the keys alone (`keyMove`).
+// What a thread waits on the user for, as extensions say it (cards that wait, `Card.waits`): every extension's at the
+// end of the thread, oldest first ("2 of 3"), the composer answering the oldest through one line above it; options by
+// a click, ⌃1–⌃9 or ↑/↓ ⏎ (↑ to the safe one, past a deliberate one); words typed as the reply; a failed answer said
+// on its card and the line. Another thread's, for a pane to show and answer (`useThreadCards`). And the keys alone
+// (`keyMove`).
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
-import { defineUiExtension, type Ask } from '../src/renderer/extension-api.ts'
-import { keyMove } from '../src/renderer/asks.tsx'
+import { defineUiExtension, type Card } from '../src/renderer/extension-api.ts'
+import { keyMove } from '../src/renderer/waiting.tsx'
 import { choiceKeys } from '../src/shared/shortcuts.ts'
-import { useThreadAsks } from '../src/renderer/thread-asks.tsx'
+import { useThreadCards } from '../src/renderer/cards.tsx'
 import { useValue } from '../src/renderer/client.ts'
 import type { Json } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -28,14 +29,14 @@ afterEach(async () => { await ui?.unmount(); ui = undefined })
 const thread = testThread({ id: '1' })
 type Said = { by: string; id: string; how: string }
 
-/** An extension asking what its live value says, each answered into `said` (or failing, for `fails`). */
+/** An extension's cards that wait, from what its live value says, each answered into `said` (or failing, for `fails`). */
 const asking = (name: string, said: Said[], fails?: string) => defineUiExtension({
   name,
   setup(superego) {
-    superego.asks(({ machine }) => (useValue<{ id: string; at: number; always?: boolean; aside?: boolean }[]>(machine, `${name}.asks`) ?? []).map((a): Ask => ({
-      id: a.id, at: a.at, kind: a.always ? 'permission' : 'question', ...(a.aside ? { aside: true } : {}),
-      context: `Some context for **${a.id}**.`, question: `${a.id}?`,
-      ...(a.always ? { detail: createElement('code', null, 'rm -rf build') } : {}),
+    superego.cards(({ machine }) => (useValue<{ id: string; at: number; always?: boolean; aside?: boolean }[]>(machine, `${name}.cards`) ?? []).map((a): Card => ({
+      key: a.id, version: '1', at: a.at, kind: a.always ? 'Permission' : 'Question', tone: a.always ? 'permission' : 'ask', waits: true,
+      ...(a.aside ? { aside: true } : {}), title: `${a.id}?`,
+      face: [{ type: 'markdown', text: `Some context for **${a.id}**.` }, ...a.always ? [{ type: 'code' as const, code: 'rm -rf build' }] : []],
       options: a.always ? [{ label: 'Allow' }, { label: 'Deny' }, { label: 'Always allow', deliberate: true }] : [{ label: 'red' }, { label: 'green' }, { label: 'blue' }],
       ...(a.always ? { safe: 0 } : {}),
       pick: async (index) => {
@@ -54,9 +55,9 @@ async function shown(values: Record<string, Json>, extensions = [asking('one', [
   return machine
 }
 
-it("draws every extension's asks at the thread's end, oldest first, the composer answering the oldest", async () => {
+it("draws every extension's waiting cards at the thread's end, oldest first, the composer answering the oldest", async () => {
   const said: Said[] = []
-  await shown({ 'one.asks': [{ id: 'b', at: 2 }, { id: 'd', at: 4, always: true }], 'two.asks': [{ id: 'a', at: 1 }, { id: 'c', at: 3 }] }, [asking('one', said), asking('two', said)])
+  await shown({ 'one.cards': [{ id: 'b', at: 2 }, { id: 'd', at: 4, always: true }], 'two.cards': [{ id: 'a', at: 1 }, { id: 'c', at: 3 }] }, [asking('one', said), asking('two', said)])
   await ui!.until(() => cards().length === 4, 'four waiting')
   expect(cards().map((c) => c.dataset.ask)).toEqual(['a', 'b', 'c', 'd'])
   expect(cards().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 4', '2 of 4', '3 of 4', '4 of 4'])
@@ -69,22 +70,23 @@ it("draws every extension's asks at the thread's end, oldest first, the composer
   expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
   expect(cards()[1]!.querySelector('.ask-option__key')!.textContent).toBe('')
 
-  // Any by a click; the oldest by keys and words.
+  // Any by a click; the oldest by keys and words. Each answered is ended, and goes.
   option('green', cards()[2])!.click()
-  await ui!.until(() => said.length === 1, 'picked')
+  await ui!.until(() => said.length === 1 && cards().length === 3, 'picked')
   await ui!.type('.composer textarea', 'purple')
   await ui!.key('enter')
-  await ui!.until(() => said.length === 2, 'said')
+  await ui!.until(() => said.length === 2 && cards().length === 2, 'said')
+  expect(line()).toBe('Answering:b?1 of 2')
   box().focus()
   await ui!.key('choice+3')
   await ui!.until(() => said.length === 3, 'picked by its key')
-  expect(said).toEqual([{ by: 'two', id: 'c', how: 'pick 1' }, { by: 'two', id: 'a', how: 'said purple' }, { by: 'two', id: 'a', how: 'pick 2' }])
+  expect(said).toEqual([{ by: 'two', id: 'c', how: 'pick 1' }, { by: 'two', id: 'a', how: 'said purple' }, { by: 'one', id: 'b', how: 'pick 2' }])
 })
 
 it('lands ↑ on the safe option and never on a deliberate one', async () => {
   const said: Said[] = []
-  await shown({ 'one.asks': [{ id: 'p', at: 1, always: true }] }, [asking('one', said)])
-  await ui!.until(() => cards().length === 1, 'the ask')
+  await shown({ 'one.cards': [{ id: 'p', at: 1, always: true }] }, [asking('one', said)])
+  await ui!.until(() => cards().length === 1, 'the card')
   box().focus()
   await ui!.key('up')
   expect(active()).toBe('Allow')
@@ -101,17 +103,17 @@ it('lands ↑ on the safe option and never on a deliberate one', async () => {
 })
 
 it('says why an answer failed, on its card and the line', async () => {
-  await shown({ 'one.asks': [{ id: 'x', at: 1 }] }, [asking('one', [], 'It was answered elsewhere.')])
-  await ui!.until(() => cards().length === 1, 'the ask')
+  await shown({ 'one.cards': [{ id: 'x', at: 1 }] }, [asking('one', [], 'It was answered elsewhere.')])
+  await ui!.until(() => cards().length === 1, 'the card')
   option('red')!.click()
   await ui!.until(() => Boolean($('.ask__error')), 'the error')
   expect($('.ask__error')!.textContent).toBe('It was answered elsewhere.')
   expect($('.answering__error')!.textContent).toBe('It was answered elsewhere.')
 })
 
-it("keeps two extensions' asks of the same id apart: one's failure isn't the other's", async () => {
+it("keeps two extensions' cards of the same key apart: one's failure isn't the other's", async () => {
   const said: Said[] = []
-  await shown({ 'one.asks': [{ id: 'x', at: 1 }], 'two.asks': [{ id: 'x', at: 2 }] }, [asking('one', [], 'It was answered elsewhere.'), asking('two', said)])
+  await shown({ 'one.cards': [{ id: 'x', at: 1 }], 'two.cards': [{ id: 'x', at: 2 }] }, [asking('one', [], 'It was answered elsewhere.'), asking('two', said)])
   await ui!.until(() => cards().length === 2, 'both')
   option('red', cards()[0])!.click()
   await ui!.until(() => Boolean(cards()[0]!.querySelector('.ask__error')), 'the first one failing')
@@ -128,11 +130,11 @@ it('sends one typed answer at a time: what is typed meanwhile comes back, saying
   const slow = defineUiExtension({
     name: 'slow',
     setup(superego) {
-      superego.asks(() => [{ id: 'q', at: 1, question: 'q?', reply: { placeholder: 'Or say…', send: (text) => { sent.push(text); return new Promise<void>((done) => { release = done }) } } }])
+      superego.cards(() => [{ key: 'q', version: '1', at: 1, kind: 'Question', waits: true, title: 'q?', face: [], reply: { placeholder: 'Or say…', send: (text) => { sent.push(text); return new Promise<void>((done) => { release = done }) } } }])
     },
   })
   await shown({}, [slow])
-  await ui!.until(() => cards().length === 1, 'the ask')
+  await ui!.until(() => cards().length === 1, 'the card')
   await ui!.type('.composer textarea', 'first')
   await ui!.key('enter')
   await ui!.until(() => sent.length === 1, 'the first sent')
@@ -144,9 +146,9 @@ it('sends one typed answer at a time: what is typed meanwhile comes back, saying
   release()
 })
 
-it("leaves the composer the thread's beside an aside ask: its card answers it, the composer the next", async () => {
+it("leaves the composer the thread's beside an aside card: its card answers it, the composer the next", async () => {
   const said: Said[] = []
-  const machine = await shown({ 'one.asks': [{ id: 'decide', at: 1, aside: true }, { id: 'b', at: 2 }] }, [asking('one', said)])
+  const machine = await shown({ 'one.cards': [{ id: 'decide', at: 1, aside: true }, { id: 'b', at: 2 }] }, [asking('one', said)])
   await ui!.until(() => cards().length === 2, 'both drawn')
   // Its card, in its place, without keys; the line and the keys the next one's.
   expect(cards().map((c) => c.dataset.ask)).toEqual(['decide', 'b'])
@@ -157,20 +159,20 @@ it("leaves the composer the thread's beside an aside ask: its card answers it, t
   await ui!.key('enter')
   await ui!.until(() => said.length === 1, 'said')
   expect(said).toEqual([{ by: 'one', id: 'b', how: 'said purple' }])
-  // Answered by its card.
-  option('green', cards()[0])!.click()
-  await ui!.until(() => said.length === 2, 'picked')
-  expect(said[1]).toEqual({ by: 'one', id: 'decide', how: 'pick 1' })
   // Alone, it holds nothing: no line, the box the thread's.
-  machine.setValue('one.asks', [{ id: 'decide', at: 1, aside: true }])
   await ui!.until(() => cards().length === 1 && !line(), 'alone')
   expect(box().placeholder).not.toBe('Or tell one…')
+  // Answered by its card.
+  option('green', cards()[0])!.click()
+  await ui!.until(() => said.length === 2 && !cards().length, 'picked')
+  expect(said[1]).toEqual({ by: 'one', id: 'decide', how: 'pick 1' })
+  expect(machine.deck('thread-1').history.map((c) => c.key)).toEqual(['1/one/b', '1/one/decide'])
 })
 
-it('goes when its extension stops asking', async () => {
-  const machine = await shown({ 'one.asks': [{ id: 'x', at: 1 }] })
-  await ui!.until(() => cards().length === 1 && line() !== '', 'the ask')
-  machine.setValue('one.asks', [])
+it('goes when its extension stops showing it', async () => {
+  const machine = await shown({ 'one.cards': [{ id: 'x', at: 1 }] })
+  await ui!.until(() => cards().length === 1 && line() !== '', 'the card')
+  machine.setValue('one.cards', [])
   await ui!.until(() => !cards().length && !line() && box().placeholder !== 'Or tell one…', 'gone')
 })
 
@@ -208,41 +210,41 @@ it('lands ↑ on the safe one, and passes a deliberate one by but for its ⌃ ke
   expect(keyMove(key('ArrowDown'), '', 0, [{}, { deliberate: true }, {}])).toEqual({ active: 2 })
 })
 
-it("gives another thread's asks to whatever shows them (useThreadAsks), answered with their own pick and reply, gone once answered", async () => {
+it("gives another thread's waiting cards to whatever shows them (useThreadCards), answered with their own pick, gone once answered", async () => {
   const said: string[] = []
   const lane = testThread({ id: '2', title: 'Lane' })
-  // A lane's question, as its extension asks it there.
+  // A lane's question, as its extension says it there.
   const quiz = defineUiExtension({
     name: 'quiz',
     setup(superego) {
-      superego.asks(({ machine, thread }) => (useValue<{ id: string; at: number }[]>(machine, 'quiz.asks', { scope: thread.id }) ?? []).map((a): Ask => ({
-        id: a.id, at: a.at, question: `${a.id}?`, options: [{ label: 'Yes' }, { label: 'No' }],
+      superego.cards(({ machine, thread }) => (useValue<{ id: string; at: number }[]>(machine, 'quiz.cards', { scope: thread.id }) ?? []).map((a): Card => ({
+        key: a.id, version: '1', at: a.at, kind: 'Question', waits: true, title: `${a.id}?`, face: [], options: [{ label: 'Yes' }, { label: 'No' }],
         pick: async (index, from) => { said.push(`${a.id}: pick ${index}${from ? ` ${from.where}` : ''}`) },
         reply: { placeholder: 'Or say…', send: async (text) => { said.push(`${a.id}: ${text}`) } },
       })))
-      // A lead's board: the lane's asks, each a button per option.
+      // A lead's board: the lane's waiting cards, each a button per option.
       superego.pane('lanes', {
         title: 'Lanes',
         component: ({ machine }) => {
-          const asks = useThreadAsks(machine.id, lane.id)
-          return createElement('ul', { className: 'lanes' }, asks.map((ask) => createElement('li', { key: ask.id, 'data-ask': ask.id },
-            String(ask.question), ...(ask.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void ask.pick?.(i, { where: 'on the board' }) }, o.label)))))
+          const waiting = useThreadCards(machine.id, lane.id).filter((card) => card.waits)
+          return createElement('ul', { className: 'lanes' }, waiting.map((card) => createElement('li', { key: card.id, 'data-ask': card.key },
+            card.title, ...(card.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void card.pick?.(i, { where: 'on the board' }) }, o.label)))))
         },
       })
     },
   })
-  const machine = fakeMachine({ threads: [thread, lane], values: { 'quiz.asks': { 2: [{ id: 'land', at: 2 }, { id: 'merge', at: 1 }] } } })
+  const machine = fakeMachine({ threads: [thread, lane], values: { 'quiz.cards': { 2: [{ id: 'land', at: 2 }, { id: 'merge', at: 1 }] } } })
   ui = await mountUi({ extensions: [quiz], machines: [machine] })
   const pane = await ui.render({ pane: { kind: 'lanes' }, thread: thread.id })
-  await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 2, "the lane's asks")
+  await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 2, "the lane's cards")
   // Oldest first.
   expect([...pane.container.querySelectorAll<HTMLElement>('.lanes li')].map((li) => li.dataset.ask)).toEqual(['merge', 'land'])
   await pane.click('.lanes li[data-ask="land"] button:last-child')
   await ui.until(() => said.length === 1, 'answered')
-  // Where it was answered, given to its own pick.
+  // Where it was answered, given to its own pick, and kept with the answer.
   expect(said).toEqual(['land: pick 1 on the board'])
-  machine.setValue('quiz.asks', [{ id: 'merge', at: 1 }], lane.id)
   await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 1, 'gone once answered')
-  machine.setValue('quiz.asks', [], lane.id)
+  expect(machine.deck('thread-2').history[0]).toMatchObject({ key: '2/quiz/land', how: 'answered', answer: { option: 1, label: 'No', from: 'on the board' } })
+  machine.setValue('quiz.cards', [], lane.id)
   await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 0, 'none waiting')
 })

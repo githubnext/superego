@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// What went from the UI extension API with the one sidebar (5.73, 5.75), kept as stubs: a profile's UI importing one
+// What went from the UI extension API with the one sidebar (5.73, 5.75) and with cards (5.83), kept as stubs: a profile's UI importing one
 // still links, and what it calls, draws or reads refuses with a word on what to do instead, never undefined.
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineAction, defineUiExtension, h, useProjects } from '@superegotools/app/ui'
@@ -12,13 +12,14 @@ let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
 
 it('stubs every export that went, none that is still there', () => {
-  expect(Object.keys(goneExports('superego/ui'))).toEqual(['RailButton', 'useRailShortcut', 'useSpaceTitle'])
+  expect(Object.keys(goneExports('superego/ui'))).toEqual(['RailButton', 'useRailShortcut', 'useSpaceTitle', 'useThreadAsks'])
   expect(Object.keys(goneExports('superego/unstable'))).toEqual([
     'useSpace', 'useProjectSpaces', 'SORT', 'GROUP_BY_NAME', 'sortOf', 'useFold', 'fold', 'shownRows', 'NarrowedFooter', 'showProject', 'groupProjects', 'unreadList',
   ])
   expect(() => goneExports('superego/ui').RailButton!()).toThrow('RailButton is gone in 5.73: make it a pane')
   expect(() => goneExports('superego/unstable').useSpace!()).toThrow('useSpace is gone in 5.73: make it a pane')
   expect(() => goneExports('superego/unstable').useFold!()).toThrow('useFold is gone in 5.75: the sidebar folds its own projects')
+  expect(() => goneExports('superego/ui').useThreadAsks!()).toThrow('useThreadAsks is gone in 5.83: use useThreadCards')
   expect(() => goneExports('superego/unstable').showProject!()).toThrow('showProject is gone in 5.75: a window action\'s openProject(id) opens a project as its row does')
   for (const name of Object.keys(GONE_EXPORTS['superego/ui'])) expect(stable).not.toHaveProperty(name)
   for (const name of Object.keys(GONE_EXPORTS['superego/unstable'])) expect(unstable).not.toHaveProperty(name)

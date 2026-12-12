@@ -1,5 +1,5 @@
 // The lead's cards (board.tsx's `useLeadCards`), in a real daemon and a whole window (./harness.ts): a lane's question on
-// the board whether it's an ask or a card; a lane's report as a Proof card on its row of the board (not in the lead's
+// the board, an agent's or a window extension's card; a lane's report as a Proof card on its row of the board (not in the lead's
 // thread: it doesn't wait), sent back and landed from it; a stalled lane's card there, written to and let be ("It's
 // fine"). Each worked by the lead's own actions, its deck keeping how it ended. (A decision's card: one-ask.test.ts.)
 import { execFileSync } from 'node:child_process'
@@ -38,8 +38,8 @@ async function boardOf(lead: ThreadInfo) {
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
 }
 
-it("draws a lane's question on the board whether it's an ask or a card, answering each there", async () => {
-  // A window extension's card that waits, on the lane titled "Card lane": as Agent UI's questions become.
+it("draws a lane's question on the board, an agent's or a window extension's card, answering each there", async () => {
+  // A window extension's card that waits, on the lane titled "Card lane", beside Agent UI's question in "Ask lane".
   const picked: string[] = []
   const quiz = defineUiExtension({
     name: 'quiz',
@@ -78,7 +78,7 @@ it("draws a lane's question on the board whether it's an ask or a card, answerin
   await t.window!.until(() => !row('Card or ask?'), 'gone from the board')
   await t.daemon!.until(async () => (await said(lead.id, `On the board, the user answered [Card lane](thread:${carding.id}): Card or ask?\n→ Ask`)) > 0, 'the lead told')
 
-  // The ask, as ever.
+  // Agent UI's question, answered there the same way.
   ;[...row('Keep v2 saves loadable?')!.querySelectorAll<HTMLElement>('.lead-board__options button')].find((b) => b.textContent?.includes('Wipe'))!.click()
   await t.window!.until(() => t.undo.waiting() > 0, 'picked')
   t.undo.due()

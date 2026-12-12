@@ -106,7 +106,7 @@ describe('the UI registry', () => {
   it("refuses an extension that needs an extension API this window isn't, before it runs, and tells machines each one's version", () => {
     let ran = false
     const future = defineUiExtension({ name: 'future', version: '6.0.0', api: '^6', setup() { ran = true } })
-    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.82.0: update Superego')
+    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.83.0: update Superego')
     // A profile's is left out, and the rest of the profile set up.
     const registry = createRegistry(app, [defineUiExtension({ name: 'mine', version: '1.2.0', api: '^5', setup() {} })], () => {})
     const errors = console.error
@@ -485,6 +485,39 @@ describe('what went in 5.73', () => {
     })
     const registry = createRegistry(app, [careful], () => {})
     expect(registry.problems.careful).toEqual(['superego.space is gone in 5.73: make it a pane'])
+  })
+})
+
+describe('what went in 5.83', () => {
+  // An extension written for asks: what it asked can't be drawn any more, so it's refused, saying to use cards.
+  const asker = defineUiExtension({ name: 'asker', setup(superego) { (superego as unknown as { asks(use: () => unknown[]): void }).asks(() => []) } })
+
+  it("refuses superego.asks with a word to use cards, on the extension's row; the rest of the window set up", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = createRegistry(app, [], () => {})
+    const installed = { scope: 'user' as const, name: 'asker', dir: '/home/me/.superego/extensions/asker', extension: true as const }
+    const failed = registry.installProfile('box', installed, [asker], { installed: true })
+    expect(failed.map((f) => [f.extension, (f.error as Error).message])).toEqual([['asker', 'superego.asks is gone in 5.83: use cards']])
+    expect(registry.problems.asker).toEqual(['Its UI didn’t start: superego.asks is gone in 5.83: use cards'])
+    expect('asks' in registry).toBe(false)
+    error.mockRestore()
+  })
+
+  it("says it on a profile's row, and keeps saying it where the extension caught the refusal", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = createRegistry(app, [], () => {})
+    registry.installProfile('box', profile, [asker, orders()])
+    expect(registry.profileProblems[profileScope('box', profile)]).toEqual(['asker didn’t start: superego.asks is gone in 5.83: use cards'])
+    expect(toolView(registry, 'find_order', { machine: 'box', thread: thread(true) })).toBe(Order)
+    const careful = defineUiExtension({
+      name: 'careful',
+      setup(superego) {
+        try { (superego as unknown as { asks(use: () => unknown[]): void }).asks(() => []) } catch { /* the test's: it goes on to cards */ }
+        superego.cards(() => [])
+      },
+    })
+    expect(createRegistry(app, [careful], () => {}).problems.careful).toEqual(['superego.asks is gone in 5.83: use cards'])
+    error.mockRestore()
   })
 })
 
