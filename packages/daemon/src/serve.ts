@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import type { Server } from 'node:net'
 import { basename } from 'node:path'
 import { appImageCommand, leaveAppImage } from './appimage.ts'
 import { readBuild } from './build.ts'
@@ -66,12 +67,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   const { [threadEnv(app)]: _thread, ...startedEnv } = process.env
   const localServers = LOCAL_SERVERS.map((server) => ({ ...server, baseUrl: appEnv(app)(server.id.toUpperCase()) ?? server.baseUrl }))
   const daemon = await openDaemon({ app, dataDir, service, command, localServers, ...(loginEnv ? { loginEnv, takeLoginEnv: true } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
-  const server = await listen(daemon, socket)
-  await writeFile(pidFile, String(process.pid))
-  console.error(`${app.id} daemon ${process.pid} on ${socket}, build ${build}`)
-  // This data dir's daemon now: the snapshots of builds it doesn't run are no one's (see snapshot.ts). Housekeeping, so
-  // one that can't be removed is said here and left for the next start.
-  try { sweepSnapshots(dataDir, import.meta.dirname) } catch (error) { console.error(`Could not remove old snapshots of the build: ${error instanceof Error ? error.message : String(error)}`) }
+  let server: Server | undefined
   // Closed once, however many ask (a stop during a restart), and within `closeWithin`: one that fails closing, or never
   // finishes (an extension's teardown, say), is said and left. The daemon leaves either way: one that kept the folder
   // with nothing listening would have every daemon started after it leave too, naming it.
@@ -81,7 +77,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
       console.error(`${app.id} daemon ${process.pid} didn't finish closing in ${closeWithin / 1000}s; leaving without it`)
       resolve()
     }, closeWithin)
-    Promise.resolve().then(() => { server.close(); return daemon.close() })
+    Promise.resolve().then(() => { server?.close(); return daemon.close() })
       .catch((error: unknown) => console.error(`${app.id} daemon ${process.pid} failed closing; leaving anyway:`, error))
       .finally(() => { clearTimeout(late); resolve() })
   })
@@ -96,6 +92,16 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
       process.exit(0)
     }
   }
+  // Stopped from before it listens: a client may stop it the moment it answers, and a signal with no handler yet would
+  // kill it outright, closing nothing.
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  server = await listen(daemon, socket)
+  await writeFile(pidFile, String(process.pid))
+  console.error(`${app.id} daemon ${process.pid} on ${socket}, build ${build}`)
+  // This data dir's daemon now: the snapshots of builds it doesn't run are no one's (see snapshot.ts). Housekeeping, so
+  // one that can't be removed is said here and left for the next start.
+  try { sweepSnapshots(dataDir, import.meta.dirname) } catch (error) { console.error(`Could not remove old snapshots of the build: ${error instanceof Error ? error.message : String(error)}`) }
   // The successor is this same command with this same environment, so whatever the daemon was started with (API keys
   // from `box run`, say) outlives restarts, plus what the restart brought: `box run superego daemon restart` adds keys
   // to a daemon started without them, and a restart from a plain shell takes none away. The code it runs is whatever
@@ -129,6 +135,4 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
       process.exit(service ? RESTART_EXIT : 1)
     }
   }
-  process.on('SIGINT', stop)
-  process.on('SIGTERM', stop)
 }
