@@ -219,6 +219,8 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
       if (method === 'extension.declare') return null
       if (method === 'action.list') return options.actions ?? []
       const run = options.methods?.[method] ?? (method === 'action.run' ? options.methods?.[params.id] : undefined)
+      // What's wrong with its extensions' UI in the window (`ui-problems`): heard, nothing kept.
+      if (!run && method === 'extension.uiProblems') return null
       if (!run && DECK_METHODS.includes(method)) return keepDeck(method, params)
       if (!run && method === 'action.run' && DECK_METHODS.includes(params.id)) return keepDeck(params.id, params.params ?? {})
       if (!run) throw Object.assign(new Error(`Unknown method ${method === 'action.run' ? params.id : method}`), { kind: 'not_found' })
