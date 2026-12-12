@@ -7,7 +7,7 @@
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
-import type { AppConfig, Block, CardTone, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
+import type { AppConfig, Block, CardTone, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, Reply, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection, ThreadDraft } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
@@ -514,6 +514,12 @@ export type Card = {
   title: string
   /** What it shows: blocks (markdown, code, images, a table, a form). Its buttons run the extension's own actions. */
   face: Block[]
+  /**
+   * (API ^5.82) Its face is an agent's form instead (ask_ui's blocks, as the agent gave them): checked and drawn as an
+   * agent's, what's pressed or submitted there answers it with `send` (ending it, answered with the reply); `submit`,
+   * its submit button's label.
+   */
+  form?: { submit?: string; send(reply: Reply, from?: AnsweredFrom): Promise<unknown> }
   /** A question's answers, a button each (⌃1–⌃9 in order), as an ask's (`AskOption`). */
   options?: readonly AskOption[]
   /** The option ↑ from an empty composer lands on, as an ask's. */

@@ -6,7 +6,7 @@
 // machine: ended cards as they were, how they ended, each to reopen). Nothing open, put off or ended: no section.
 // Only Done, Dismiss, an answer or an action that `ends` ends a card: looking, replying, opening its thread never do.
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import type { CardTone, EndedCard, ThreadInfo } from '@superegotools/protocol'
+import type { CardTone, EndedCard, Reply as FormReply, ThreadInfo } from '@superegotools/protocol'
 import { ArrowUpIcon, Button, CaretLeftIcon, CaretRightIcon, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { Options } from './asks.tsx'
@@ -153,14 +153,23 @@ function From({ machine, thread, id }: { machine: string; thread: ThreadInfo | u
   )
 }
 
-/** A card as blocks, its buttons running its extension's actions. */
-function Face({ card, machine, thread, still = false }: { card: { face: EndedCard['face']; extension: string }; machine: MachineEntry | undefined; thread: ThreadInfo | undefined; still?: boolean }) {
+/**
+ * A card as blocks, its buttons running its extension's actions; or an agent's form (`form`), answering it (`send`),
+ * or showing the answer it got (`answer`), locked.
+ */
+function Face({ card, machine, thread, still = false, form }: {
+  card: { face: EndedCard['face']; extension: string }; machine: MachineEntry | undefined; thread: ThreadInfo | undefined; still?: boolean
+  form?: { submit?: string; send?(reply: FormReply): Promise<unknown>; answer?: FormReply } | undefined
+}) {
   const registry = useRegistry()
   if (!card.face.length || !machine) return null
   return (
     <div className="deck-card__face" inert={still}>
-      <Blocks machine={machine} thread={thread} blocks={card.face}
-        host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, machine.id, card.extension, action, params) }} />
+      {form
+        ? <Blocks machine={machine} thread={thread} blocks={card.face} host={{ by: 'agent', ...(form.send ? { reply: form.send } : {}) }}
+          {...(form.submit ? { submitLabel: form.submit } : {})} {...(form.answer ? { answer: form.answer } : {})} />
+        : <Blocks machine={machine} thread={thread} blocks={card.face}
+          host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, machine.id, card.extension, action, params) }} />}
     </div>
   )
 }
@@ -200,7 +209,8 @@ function OpenCard({ card, later }: { card: DeckCard; later: boolean }) {
         </button>
       </div>
       <h3 className="deck-card__title superego-selectable">{card.title}</h3>
-      <Face card={card} machine={machine} thread={thread} />
+      <Face card={card} machine={machine} thread={thread}
+        form={card.form && { ...(card.form.submit ? { submit: card.form.submit } : {}), send: (reply) => card.form!.send(reply, FROM) }} />
       {card.options && card.options.length > 0 && (
         <Options options={card.options} keys={false} active={undefined} picked={undefined} busy={busy}
           pick={card.pick ? (index) => void run('Couldn’t answer it', () => card.pick!(index, FROM)) : undefined} />
@@ -255,7 +265,8 @@ function EndedView({ card, projectId, onReopened }: { card: Ended; projectId: st
         <button type="button" className="deck-card__link" disabled={busy} onClick={() => void reopen()}>Reopen</button>
       </div>
       <h3 className="deck-card__title superego-selectable">{card.title}</h3>
-      <Face card={card} machine={machine} thread={thread} still />
+      <Face card={card} machine={machine} thread={thread} still
+        form={card.form && { ...card.form, answer: { values: card.answer?.values ?? {}, ...(card.answer?.button ? { button: card.answer.button } : {}), ...(card.answer?.text !== undefined ? { text: card.answer.text } : {}) } }} />
       {card.options && card.options.length > 0 && (
         <Options options={card.options} keys={false} active={undefined} picked={card.answer?.option ?? -1} busy={false} pick={undefined} />
       )}

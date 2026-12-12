@@ -12,7 +12,7 @@ import type { Block, CardTone, ThreadInfo } from '@superegotools/protocol'
 import { STATUS_WORDS } from '@superegotools/protocol'
 import { Button, Glyph, type GlyphShape } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { Ask, AskOption, CardAction } from './extension-api.ts'
+import type { Ask, AskOption, Card, CardAction } from './extension-api.ts'
 import { Blocks } from './blocks/blocks.tsx'
 import { runViewAction } from './data-views.tsx'
 import { Contained } from './contained.tsx'
@@ -65,7 +65,7 @@ const lineOf = (ask: Pick<Ask, 'line' | 'question' | 'options'>) =>
  * word it leads with, its face, its actions; the machine and thread its face's buttons run in.
  */
 export type CardShown = {
-  id: string; kind: string; tone?: CardTone; face: Block[]; actions: readonly CardAction[]; extension: string; machine: MachineEntry; thread: ThreadInfo
+  id: string; kind: string; tone?: CardTone; face: Block[]; form?: Card['form']; actions: readonly CardAction[]; extension: string; machine: MachineEntry; thread: ThreadInfo
 }
 
 /** An ask as the board has it: whose (`owner`), and its key among every extension's; a card's, how it's drawn. */
@@ -204,7 +204,7 @@ export function AskCards({ keys = true }: { keys?: boolean } = {}) {
 }
 
 /** The glyph a card leads with, by its tone. */
-const toneShape = (tone: CardTone | undefined): GlyphShape => tone === 'problem' ? 'error' : 'question'
+const toneShape = (tone: CardTone | undefined): GlyphShape => tone === 'problem' ? 'error' : tone === 'permission' ? 'permission' : 'question'
 
 function AskCard({ board, ask, place, answers }: { board: AskBoard; ask: Held; place: string | undefined; answers: boolean }) {
   const { card } = ask
@@ -233,14 +233,17 @@ function AskCard({ board, ask, place, answers }: { board: AskBoard; ask: Held; p
   )
 }
 
-/** A card's face: its blocks, their buttons running its extension's own actions. */
+/** A card's face: its blocks, their buttons running its extension's own actions; or an agent's form, answering it. */
 function CardFace({ card }: { card: CardShown }) {
   const registry = useRegistry()
   if (!card.face.length) return null
+  const { form } = card
   return (
     <div className="ask__face">
-      <Blocks machine={card.machine} thread={card.thread} blocks={card.face}
-        host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, card.machine.id, card.extension, action, params) }} />
+      {form
+        ? <Blocks machine={card.machine} thread={card.thread} blocks={card.face} host={{ by: 'agent', reply: (reply) => form.send(reply) }} {...(form.submit ? { submitLabel: form.submit } : {})} />
+        : <Blocks machine={card.machine} thread={card.thread} blocks={card.face}
+          host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, card.machine.id, card.extension, action, params) }} />}
     </div>
   )
 }

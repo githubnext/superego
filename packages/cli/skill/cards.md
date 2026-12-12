@@ -22,12 +22,13 @@ one that doesn't wait, opening it or drawing it never does. Answered, drop it fr
 |---|---|
 | `key`, `version` | stable across its versions (Later and Done are kept by it, with its thread and extension); changes whenever what it shows does |
 | `at` | when it was made, in ms: cards and asks stand in this order, oldest first |
-| `kind`, `tone?` | the word it leads with (`'Question'`, `'Proof'`, `'Artifact'`, `'Stalled'`); `'ask'`, `'proof'`, `'artifact'`, `'problem'` or `'decision'` |
+| `kind`, `tone?` | the word it leads with (`'Question'`, `'Proof'`, `'Artifact'`, `'Stalled'`); `'ask'`, `'proof'`, `'artifact'`, `'problem'`, `'decision'` or `'permission'` |
 | `title`, `face` | what it's about, in a line (the question); what it shows (`Block[]`) |
 | `waits` | it waits on the user: drawn at its thread's end with the asks, answered by the composer; a deck's "Needs you" |
 | `options`, `safe`, `aside` | as an ask's: answers a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box), the one ↑ lands on, and beside the conversation (the composer stays the thread's) |
 | `pick(index, from?)` | answer with an option: ends it, answered. Reject with why it couldn't, said on its card |
 | `reply` | `{ placeholder, send(text, from?) }`: words. The composer's for one that `waits` (ending it, answered); elsewhere a reply that leaves it be. One that waits without a reply holds the composer, refusing words |
+| `form` | `{ submit?, send(reply, from?) }`: the face is an agent's form (ask_ui's blocks, as it gave them), checked and drawn as an agent's; what's pressed or submitted there answers it with `send` (a `Reply`: the inputs' `values`, the `button`), ending it answered |
 | `actions` | `{ id, label, primary?, ends?, run() }`, a button each; one that `ends` ends the card (done) once `run` resolves |
 
 ```tsx
@@ -74,7 +75,7 @@ Each machine keeps its threads' cards' deck in its data folder (`deck/<project>.
 | | |
 |---|---|
 | `deck.later` `project key version until?` | put a card off until its version isn't `version`, or `until` (ms) |
-| `deck.end` `project key how card answer?` | end it (`done`, `dismissed`, `answered`), kept in History whole |
+| `deck.end` `project key how card answer?` | end it (`done`, `dismissed`, `answered`), kept in History whole (a form's answer with its `values` and `button`) |
 | `deck.reopen` `project key` | bring an ended or put-off card back (its History stays) |
 | `deck.history` `project before? limit?` | ended cards, newest first (50 unless `limit`), those ended before `before` |
 

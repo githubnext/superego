@@ -190,6 +190,37 @@ it('puts one off for Later and brings it back; History lists ended ones as they 
   expect(m.deck('site').history).toHaveLength(1)
 })
 
+it("answers an agent's form there (`form`), and shows it locked on its answer in History", async () => {
+  const sent: unknown[] = []
+  const asker = defineUiExtension({
+    name: 'asker',
+    setup(superego) {
+      superego.cards(({ thread }) => thread.id !== 'a' ? [] : [{
+        key: 'f', version: '1', at: now - 1000, kind: 'Question', tone: 'ask', waits: true, title: 'Pick a layout',
+        face: [{ type: 'choice', id: 'layout', options: [{ label: 'Grid', value: 'grid' }, { label: 'List', value: 'list' }] }, { type: 'text', id: 'name' }],
+        form: { submit: 'Use it', send: async (reply) => { sent.push(reply) } },
+      }])
+    },
+  })
+  const m = machine({})
+  ui = await mountUi({ window: true, machines: [m], extensions: [asker] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => whole()?.dataset.card === 'a/asker/f', 'the form')
+  // Drawn as the agent's form: its buttons need no action of their own.
+  expect(whole()!.querySelector('.blocks-error')).toBeNull()
+  button('List', whole()!)!.click()
+  await ui.settle()
+  button('Use it', whole()!)!.click()
+  await ui.until(() => m.deck('site').history.length === 1, 'answered')
+  expect(sent).toEqual([{ values: { layout: 'list', name: '' }, button: 'submit' }])
+  expect(m.deck('site').history[0]).toMatchObject({ form: { submit: 'Use it' }, answer: { values: { layout: 'list' }, button: 'submit', label: 'Use it', from: 'on its project page' } })
+  button('History')!.click()
+  await ui.until(() => whole()?.classList.contains('is-ended') === true, 'History')
+  expect(whole()!.querySelector('.blocks-error')).toBeNull()
+  expect(whole()!.querySelector('.blocks.is-locked')).not.toBeNull()
+  expect(whole()!.querySelector('.deck-card__ended')!.textContent).toBe('Answered: Use it on its project page')
+})
+
 it('words a kind’s filter as a plural', () => {
   expect(['Question', 'Proof', 'Stalled', 'Discovery', 'Day', 'Status'].map(plural)).toEqual(['Questions', 'Proofs', 'Stalled', 'Discoveries', 'Days', 'Status'])
 })

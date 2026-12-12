@@ -18,6 +18,7 @@
 .deck-kind[data-tone="proof"] { color: var(--superego-status-success); }
 .deck-kind[data-tone="decision"] { color: light-dark(#6f42c1, #b392f0); }
 .deck-kind[data-tone="artifact"] { color: light-dark(#0b7285, #3bc9db); }
+.deck-kind[data-tone="permission"] { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
 .deck-kind[data-tone="problem"] { color: var(--superego-status-error-text, var(--superego-status-error)); }
 .deck-row .deck-kind { min-width: 72px; }
 

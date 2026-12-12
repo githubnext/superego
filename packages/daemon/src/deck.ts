@@ -6,7 +6,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   arr, DECK, DECK_HISTORY_LIMIT, deckEnd, deckExpire, deckHistory, deckLater, deckNextDue, deckReopen, deckState, emptyDeck, int, lit, num, obj, opt, RpcError, str, union, unknown,
-  blockErrors, type CardRecord, type EndedCard, type Json, type ProjectDeck,
+  CARD_TONES, cardErrors, type CardRecord, type EndedCard, type Json, type ProjectDeck,
 } from '@superegotools/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
@@ -126,10 +126,12 @@ export class Deck {
 
 const KEYED = { project: str({ minLength: 1 }), key: str({ minLength: 1 }) }
 const CARD = obj({
-  key: str({ minLength: 1 }), version: str(), at: num(), kind: str(), tone: opt(union(['ask', 'proof', 'artifact', 'problem', 'decision'].map((t) => lit(t)))), title: str(),
-  face: arr(unknown()), options: opt(arr(obj({ label: str(), description: opt(str()) }))), thread: str(), extension: str(),
+  key: str({ minLength: 1 }), version: str(), at: num(), kind: str(), tone: opt(union(CARD_TONES.map((t) => lit(t)))), title: str(),
+  face: arr(unknown()), options: opt(arr(obj({ label: str(), description: opt(str()) }))), form: opt(obj({ submit: opt(str()) })), thread: str(), extension: str(),
 }, { open: true })
-const ANSWER = obj({ option: opt(int({ minimum: 0 })), label: opt(str()), text: opt(str()), from: opt(str()) })
+const ANSWER = obj({
+  option: opt(int({ minimum: 0 })), label: opt(str()), text: opt(str()), values: opt(obj({}, { open: true })), button: opt(str()), from: opt(str()),
+})
 
 /** The `deck.*` actions and the `deck` value, for the daemon's life (until what's returned). */
 export function registerDeck(host: Host, deck: Deck): () => Promise<void> {
@@ -148,7 +150,7 @@ export function registerDeck(host: Host, deck: Deck): () => Promise<void> {
     params: obj({ ...KEYED, how: union([lit('done'), lit('dismissed'), lit('answered')]), card: CARD, answer: opt(ANSWER) }),
     run: ({ project, key, how, card, answer }) => {
       if (card.key !== key) throw new RpcError('invalid', `The card is ${card.key}, not ${key}`)
-      const errors = blockErrors(card.face, { by: 'extension', extension: card.extension, thread: true })
+      const errors = cardErrors(card as CardRecord)
       if (errors.length) throw new RpcError('invalid', `The card's face isn't blocks: ${errors.join('; ')}`)
       deck.end(project, card as CardRecord, how, answer)
       return null

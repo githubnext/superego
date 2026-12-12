@@ -231,3 +231,46 @@ it('registers cards as each extension says them, and drops them as it stops', as
   machine.setValue('quiz.cards', [] as Json, '1')
   await ui.until(() => !shown().length && !line(), 'gone')
 })
+
+it("draws a card whose face is an agent's form (`form`), answered by it; a permission's glyph; one all title", async () => {
+  const sent: unknown[] = []
+  const formed = defineUiExtension({
+    name: 'asker',
+    setup(superego) {
+      superego.cards(() => [
+        {
+          key: 'f', version: '1', at: 1, kind: 'Question', tone: 'ask', waits: true, title: 'Pick a layout',
+          face: [{ type: 'choice', id: 'layout', options: [{ label: 'Grid', value: 'grid' }, { label: 'List', value: 'list' }] }, { type: 'text', id: 'name' }],
+          form: { submit: 'Use it', send: async (reply) => { sent.push(reply) } },
+          reply: { placeholder: 'Or say…', send: async () => {} },
+        },
+        { key: 'p', version: '1', at: 2, kind: 'Permission', tone: 'permission', waits: true, title: 'rm -rf build', face: [], options: [{ label: 'Allow' }, { label: 'Deny' }], safe: 0, pick: async () => {} },
+      ])
+    },
+  })
+  const machine = fakeMachine({ threads: [thread] })
+  ui = await mountUi({ window: true, extensions: [formed], machines: [machine], select: { thread: thread.id } })
+  await ui.until(() => shown().length === 2, 'both')
+  const [form, permission] = shown()
+  // The agent's form: no action of its own on its buttons, its submit labelled.
+  expect(form!.querySelector('.blocks-error')).toBeNull()
+  expect(permission!.dataset.tone).toBe('permission')
+  expect(permission!.querySelector('.ask__label')!.textContent).toContain('Permission')
+  expect(permission!.querySelector('.ask__label .superego-status--permission')).not.toBeNull()
+  expect(form!.querySelector('.ask__label .superego-status--question')).not.toBeNull()
+  expect(permission!.querySelector('.ask__question')!.textContent).toBe('rm -rf build')
+  expect(permission!.querySelector('.ask__face')).toBeNull()
+  button('List', form)!.click()
+  await ui.settle()
+  button('Use it', form)!.click()
+  await ui.until(() => machine.deck(scope).history.length === 1, 'answered')
+  expect(sent).toEqual([{ values: { layout: 'list', name: '' }, button: 'submit' }])
+  expect(machine.deck(scope).history[0]).toMatchObject({
+    key: '1/asker/f', how: 'answered', form: { submit: 'Use it' }, answer: { values: { layout: 'list', name: '' }, button: 'submit', label: 'Use it' },
+  })
+  await ui.until(() => shown().length === 1, 'gone')
+  // All title: kept as it is.
+  option('Allow', shown()[0])!.click()
+  await ui.until(() => machine.deck(scope).history.length === 2, 'allowed')
+  expect(machine.deck(scope).history[1]).toMatchObject({ key: '1/asker/p', face: [], tone: 'permission', answer: { option: 0, label: 'Allow' } })
+})

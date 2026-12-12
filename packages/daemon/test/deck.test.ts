@@ -90,6 +90,16 @@ it('serves the deck as actions and a live value, by project', async () => {
     // A face that isn't blocks isn't kept.
     await expect(run('deck.end', { project: 'p', key: 'x', how: 'done', card: card('x', '1', { face: [{ type: 'nope' }] as never }) })).rejects.toThrow(/isn't blocks/)
     await expect(run('deck.end', { project: 'p', key: 'y', how: 'done', card: card('x') })).rejects.toThrow(/not y/)
+    // A face of nothing: a card that's all title. A permission's tone.
+    await run('deck.end', { project: 'p', key: 'e', how: 'answered', card: card('e', '1', { face: [], tone: 'permission' }), answer: { option: 0, label: 'Allow' } })
+    // An agent's form, checked as an agent's (its buttons answer it, no action of their own), its answer with what was in it.
+    const form = [{ type: 'text', id: 'name', label: 'Name' }, { type: 'buttons', buttons: [{ id: 'go', label: 'Go' }] }] as CardRecord['face']
+    await expect(run('deck.end', { project: 'p', key: 'f', how: 'done', card: card('f', '1', { face: form }) })).rejects.toThrow(/isn't blocks/)
+    await run('deck.end', { project: 'p', key: 'f', how: 'answered', card: card('f', '1', { face: form, form: { submit: 'Send' } }), answer: { values: { name: 'Ada' }, button: 'go', label: 'Go' } })
+    expect((await peer.call<EndedCard[]>('action.run', { id: 'deck.history', params: { project: 'p', limit: 2 } }))).toMatchObject([
+      { key: 'f', form: { submit: 'Send' }, answer: { values: { name: 'Ada' }, button: 'go', label: 'Go' } },
+      { key: 'e', face: [], tone: 'permission' },
+    ])
   } finally {
     socket.destroy()
     server.close()

@@ -257,6 +257,8 @@
 .ask__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 /* A card's face (blocks) under its title, and what it offers to do. */
 .ask__face { min-width: 0; }
+/* A command or a file in full, wrapped, kept to half the window: past it, it scrolls. */
+.ask__face .blocks-code pre { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-actions { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); }
 
 /* The answers offered: a row each, its key at the left (⌃1–⌃9 for the one the composer answers). */

@@ -5,7 +5,7 @@
 import { act, useEffect, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
-  Channels, DECK, deckEnd, deckHistory, deckLater, deckReopen, deckState, defineApp, emptyDeck, RELEASED, type ActionInfo, type CardRecord, type ProjectDeck, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
+  cardErrors, Channels, DECK, deckEnd, deckHistory, deckLater, deckReopen, deckState, defineApp, emptyDeck, RELEASED, type ActionInfo, type CardRecord, type ProjectDeck, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
@@ -163,6 +163,9 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
   const keepDeck = (method: string, params: any): Json => {
     const before = decks.get(params.project) ?? emptyDeck()
     if (method === 'deck.history') return deckHistory(before, params.before, params.limit ?? 50) as unknown as Json
+    // A face the daemon wouldn't keep, refused as it would.
+    const errors = method === 'deck.end' ? cardErrors(params.card as CardRecord) : []
+    if (errors.length) throw new Error(`The card's face isn't blocks: ${errors.join('; ')}`)
     const now = Date.now()
     const after = method === 'deck.later' ? deckLater(before, params.key, params.version, params.until, now)
       : method === 'deck.end' ? deckEnd(before, params.card as CardRecord, params.how, params.answer, now)

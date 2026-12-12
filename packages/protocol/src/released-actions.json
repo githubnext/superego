@@ -1281,6 +1281,9 @@
               },
               {
                 "const": "decision"
+              },
+              {
+                "const": "permission"
               }
             ]
           },
@@ -1308,6 +1311,15 @@
               ],
               "additionalProperties": false
             }
+          },
+          "form": {
+            "type": "object",
+            "properties": {
+              "submit": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           },
           "thread": {
             "type": "string"
@@ -1338,6 +1350,13 @@
             "type": "string"
           },
           "text": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "properties": {}
+          },
+          "button": {
             "type": "string"
           },
           "from": {

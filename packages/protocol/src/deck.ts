@@ -3,7 +3,7 @@
 // lifecycle is the core's: put off for Later (back when its `version` changes, or at `until`), ended (done, dismissed,
 // or answered) and kept in History whole, as it was. Pure here, so the daemon (packages/daemon deck.ts) and the testing
 // kit's fake machine keep it the same way.
-import type { Block } from './blocks.ts'
+import { blockErrors, type Block, type Value } from './blocks.ts'
 
 /** The live value of every project's deck, by scope (`deckScope`): `DeckState`. Watch one project's with its scope. */
 export const DECK = 'deck'
@@ -12,13 +12,17 @@ export const DECK = 'deck'
 export const DECK_HISTORY_LIMIT = 500
 
 /** What a card is about, for how it looks: the colour it leads with. */
-export type CardTone = 'ask' | 'proof' | 'artifact' | 'problem' | 'decision'
+export type CardTone = 'ask' | 'proof' | 'artifact' | 'problem' | 'decision' | 'permission'
+export const CARD_TONES = ['ask', 'proof', 'artifact', 'problem', 'decision', 'permission'] as const satisfies readonly CardTone[]
 
 /** How a card ended: the user's Done or Dismiss, or an answer to it (an option picked, words replied). */
 export type CardEnd = 'done' | 'dismissed' | 'answered'
 
-/** The answer that ended a card: the option picked (its index and label), or the words; and where, when elsewhere. */
-export type CardAnswer = { option?: number; label?: string; text?: string; from?: string }
+/**
+ * The answer that ended a card: the option picked (its index and label), or the words; a form's (`CardRecord.form`),
+ * its inputs' `values` and the `button` pressed (`label`, its label); and where, when elsewhere.
+ */
+export type CardAnswer = { option?: number; label?: string; text?: string; values?: Record<string, Value>; button?: string; from?: string }
 
 /**
  * A card as the deck keeps it: its face as it was (data, to draw anywhere), whose it was (`thread`, `extension`) and
@@ -33,8 +37,27 @@ export type CardRecord = {
   title: string
   face: Block[]
   options?: { label: string; description?: string }[]
+  /** Its face is an agent's form (ask_ui's blocks), its submit button labelled `submit`: checked as an agent's blocks. */
+  form?: { submit?: string }
   thread: string
   extension: string
+}
+
+/**
+ * Why a card's face can't be kept (as the deck checks it: an extension's blocks, or an agent's form's): none if it can.
+ * A face of nothing is a card that's all title.
+ */
+export const cardErrors = (card: Pick<CardRecord, 'face' | 'form' | 'extension'>): string[] =>
+  card.face.length ? blockErrors(card.face, card.form ? { by: 'agent' } : { by: 'extension', extension: card.extension, thread: true }) : []
+
+/**
+ * A card's `version` from what it shows (its title, face, options: any JSON): the same for the same, another when any
+ * of it changes. A short hash, not a digest to trust.
+ */
+export function cardVersion(shows: unknown): string {
+  let hash = 0x811c9dc5
+  for (const char of JSON.stringify(shows) ?? '') hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193)
+  return (hash >>> 0).toString(36)
 }
 
 /** A card in History: as it was, how and when it ended, and the answer that ended it. */

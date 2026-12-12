@@ -5,7 +5,7 @@
 // it was. A thread draws its own waiting ones with its asks (`WaitingCards`, through the ask board, asks.tsx); any
 // thread's (`useThreadCards`) and a project's (`useProjectCards`) are watched window-wide (`WatchedCards`, in the shell).
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { DECK, deckKey, deckScope, type CardAnswer, type CardEnd, type CardRecord, type DeckState, type ThreadInfo } from '@superegotools/protocol'
+import { buttonsOf, DECK, deckKey, deckScope, type CardAnswer, type CardEnd, type CardRecord, type DeckState, type Reply, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { AnsweredFrom, Ask, Card } from './extension-api.ts'
 import type { AskBoard, CardShown } from './asks.tsx'
@@ -119,11 +119,17 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
   const record = (): CardRecord => ({
     key: id, version: card.version, at: card.at, kind: card.kind, ...(card.tone ? { tone: card.tone } : {}), title: card.title, face: card.face,
     ...(card.options ? { options: card.options.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })) } : {}),
+    ...(card.form ? { form: card.form.submit ? { submit: card.form.submit } : {} } : {}),
     thread, extension: card.owner.extension,
   })
   const end = (how: CardEnd, answer?: CardAnswer) => keep('deck.end', { how, card: record(), ...(answer ? { answer } : {}) })
   const where = (from: AnsweredFrom | undefined) => from ? { from: from.where } : {}
-  const { pick, reply, actions } = card
+  const { pick, reply, form, actions } = card
+  // A form's answer as History keeps it: what was in it, the button pressed (its label) and any words.
+  const formAnswer = (sent: Reply, from: AnsweredFrom | undefined): CardAnswer => {
+    const label = sent.button === 'submit' ? form?.submit ?? 'Submit' : buttonsOf(card.face).find((b) => b.button.id === sent.button)?.button.label
+    return { values: sent.values, ...(sent.button ? { button: sent.button } : {}), ...(label ? { label } : {}), ...(sent.text !== undefined ? { text: sent.text } : {}), ...where(from) }
+  }
   const { owner: _owner, host: _host, ...own } = card
   return {
     ...own, id, machine: machine.id, thread, project: scope, extension: card.owner.extension,
@@ -140,6 +146,9 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
         // Words end only one that waits on them: on a deck, a reply leaves it be.
         send: async (text: string, from?: AnsweredFrom) => { await reply.send(text, from); if (card.waits) await end('answered', { text, ...where(from) }) },
       },
+    } : {}),
+    ...(form ? {
+      form: { ...form, send: async (sent: Reply, from?: AnsweredFrom) => { await form.send(sent, from); await end('answered', formAnswer(sent, from)) } },
     } : {}),
     ...(actions ? { actions: actions.map((action) => ({ ...action, run: async () => { await action.run(); if (action.ends) await end('done') } })) } : {}),
     putOff: (until) => keep('deck.later', { version: card.version, ...(until !== undefined ? { until } : {}) }),
@@ -180,13 +189,17 @@ const OWNERLESS: Owner = { extension: '', optional: true }
 function asAsk(card: DeckCard, machine: MachineEntry, thread: ThreadInfo): Ask & { card: CardShown } {
   const fallback = card.options?.length ? 'Pick an answer above' : 'Answer it above'
   return {
-    id: card.key, at: card.at, line: card.title, question: <>{card.title}</>,
+    // Its title as written (a command, a path), not Markdown.
+    id: card.key, at: card.at, line: card.title, ...(card.title ? { question: <span className="superego-selectable">{card.title}</span> } : {}),
     ...(card.aside ? { aside: true } : {}),
     ...(card.options ? { options: card.options } : {}),
     ...(card.safe !== undefined ? { safe: card.safe } : {}),
     ...(card.pick ? { pick: card.pick } : {}),
     reply: card.reply ?? { placeholder: `${fallback}…`, send: () => Promise.reject(new Error(`${card.kind} takes no answer in words: ${fallback.toLowerCase()}.`)) },
-    card: { id: card.id, kind: card.kind, ...(card.tone ? { tone: card.tone } : {}), face: card.face, actions: card.actions ?? [], extension: card.extension, machine, thread },
+    card: {
+      id: card.id, kind: card.kind, ...(card.tone ? { tone: card.tone } : {}), face: card.face, ...(card.form ? { form: card.form } : {}),
+      actions: card.actions ?? [], extension: card.extension, machine, thread,
+    },
   }
 }
 
