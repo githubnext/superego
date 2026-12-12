@@ -36,7 +36,7 @@ export { useNarrow } from './media.ts'
 export { useShortcut, keyLabel, choiceKeys } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, insertInComposer, type ComposerItem } from './composer-items.ts'
-export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
+export { cardVersion, EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
 export type { Block, CardAnswer, CardEnd, CardRecord, CardTone, EndedCard, Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
 export type { MachineEntry } from '../shared/bridge.ts'
 

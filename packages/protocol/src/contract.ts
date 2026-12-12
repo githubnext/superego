@@ -306,7 +306,7 @@ import type { ExtensionAbout } from './app.ts'
  * out of the settings, answering its value, to carry it over elsewhere once.
  * 5.82: cards (`superego.cards`, `Card`, `CardAction`): what an extension puts before the user about a thread, its face
  * as blocks, its lifecycle kept by the core (the `deck`); `useThreadCards`, `useProjectCards` and `useAllCards`
- * (`DeckCard`) on 'superego/ui'. A project's page (`useSelection().select({ project })`, `useSelection().project`), its
+ * (`DeckCard`), and `cardVersion` (a card's `version` from what it shows), on 'superego/ui'. A project's page (`useSelection().select({ project })`, `useSelection().project`), its
  * slots `project.section` and `project.facts` (`ProjectSlotProps`, drawn as `ProjectSection`, `ProjectSectionRow` and
  * `ProjectFact`), and panes pinned to a project (`Project.pins`, `project.pin`, `project.unpin`, `project.movePin`). A
  * card's face may be an agent's form (`Card.form`), answering it; its tone may be `permission`.
