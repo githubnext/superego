@@ -1,9 +1,11 @@
 // Screenshots of On deck (run by `test/look.sh <dir> on-deck`): an installed extension's cards in Hamster Farm's
-// threads (a proof to land, a decision and a question waiting on you, an artifact, a stalled lane) and one in another
-// project's: Hamster Farm's page with its deck, a Proof open, then the Decision opened from its line; the sidebar's On
-// deck group; the Questions filter; History after one's answered; Seed Garden's page from the group. Light and dark, into
-// $SUPEREGO_SHOWCASE_OUT.
-import { mkdirSync, writeFileSync } from 'node:fs'
+// threads (a proof to land, a decision and a question waiting on you, a stalled lane) and one in another project's, and
+// the Artifact Leaderboard health publishes (its audit page, served here, with the still the app took of it:
+// showcase/on-deck-setup.mjs): Hamster Farm's page with its deck, a Proof open, then the Decision opened from its line;
+// the Artifact, then opened in Browser beside its thread; the sidebar's On deck group; the Questions filter; History
+// after one's answered; Seed Garden's page from the group. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
@@ -11,6 +13,12 @@ const home = process.env.SUPEREGO_HOME
 const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
 const garden = join(home, 'seed-garden')
 mkdirSync(garden, { recursive: true })
+
+// The audit page Leaderboard health publishes, where its turn says it is.
+const audit = join(home, 'audit')
+const server = createServer((_, response) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(join(audit, 'index.html'))))
+const AUDIT = readFileSync(join(audit, 'prompt'), 'utf8')
+await new Promise((resolve) => server.listen(Number(readFileSync(join(audit, 'port'), 'utf8')), resolve))
 
 // The cards, by thread title, made when the window first draws them.
 const deck = join(home, 'user-extensions', 'deckhand')
@@ -45,11 +53,6 @@ const CARDS: Record<string, Omit<Card, 'key' | 'version'>[]> = {
     options: [{ label: '12 fps', description: 'Chunky, like the rest of the farm.' }, { label: '24 fps', description: 'Smooth, every frame.' }],
     pick: said('picked'), reply: { placeholder: 'Or answer in your own words…', send: said('replied') },
   }],
-  'Leaderboard health': [{
-    at: now - 40 * min, kind: 'Artifact', tone: 'artifact', title: 'Leaderboard audit: where the slow queries are',
-    face: [{ type: 'code', language: 'sql', code: 'SELECT farm, sum(coins) FROM harvests\\nWHERE week = $1 GROUP BY farm ORDER BY 2 DESC LIMIT 100;  -- 1.8s, no index on week' }],
-    reply: { placeholder: 'Reply to the thread…', send: said('replied') },
-  }],
   'Fix the pricing copy': [{
     at: now - 22 * min, kind: 'Stalled', tone: 'problem', title: 'No progress for 22 minutes',
     face: [{ type: 'markdown', text: 'It is in \`pnpm test\`; the last line was 14 minutes ago.' }],
@@ -77,7 +80,7 @@ await openApp({ name: 'on-deck', timeout: 240_000 }, async (t) => {
   const conversation = await call('thread.start', { cwd: farm, title: 'Hamster Farm', noProfile: true })
   await action('project.update', { id: project.id, conversation: conversation.id })
   for (const title of ['Tune the seed economy', 'Retry the save sync', 'Leaderboard health', 'Sprite sheet for the wheel', 'Fix the pricing copy']) {
-    await call('thread.start', { cwd: farm, title, noProfile: true, ...(title === 'Tune the seed economy' ? {} : { parent: conversation.id }) })
+    await call('thread.start', { cwd: farm, title, noProfile: true, ...(title === 'Tune the seed economy' ? {} : { parent: conversation.id }), ...(title === 'Leaderboard health' ? { prompt: AUDIT } : {}) })
   }
   await action('project.pin', { id: project.id, kind: 'diff' })
   const other = await action('project.create', { path: garden, name: 'Seed Garden', icon: '🌱' })
@@ -97,6 +100,20 @@ await openApp({ name: 'on-deck', timeout: 240_000 }, async (t) => {
   await until(`document.querySelector('.deck-card .deck-kind')?.textContent === 'Decision'`, 'the decision whole')
   await t.settled()
   await t.both('on-deck-decision')
+  // The artifact: its summary, the still the app took of its page, where it is; Open shows it beside its thread.
+  await run(`[...document.querySelectorAll('.on-deck .deck-row')].find((r) => r.textContent.includes('Artifact')).click()`)
+  await until(`document.querySelector('.deck-card .deck-kind')?.textContent === 'Artifact' && document.querySelector('.deck-card .blocks-image img')?.complete`, 'the artifact whole, with its still')
+  // The whole card in sight: the page scrolled to On deck.
+  await run(`document.querySelector('.on-deck').scrollIntoView({ block: 'start' })`)
+  await t.settled()
+  await t.both('on-deck-artifact')
+  await run(`document.querySelector('.deck-card [data-action="open"]').click()`)
+  await until(`!document.querySelector('.project-page') && Boolean(document.querySelector('.browser-frame'))`, 'the audit in Browser beside its thread', 30_000)
+  await t.settled()
+  await t.both('on-deck-artifact-open')
+  await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
+  await until(`document.querySelector('.project-page')?.dataset.project === ${JSON.stringify(project.id)}`, 'the page again')
+  await until(`document.querySelectorAll('.on-deck .deck-row').length === 4`, 'the deck again')
   await run(`document.querySelector('.on-deck__filter[data-filter="kind:Question"]').click()`)
   await until(`document.querySelector('.deck-card .deck-kind')?.textContent === 'Question' && !document.querySelector('.on-deck .deck-row')`, 'questions only')
   await t.settled()

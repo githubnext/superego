@@ -15,6 +15,7 @@
     "@superegotools/daemon": "workspace:*",
     "@superegotools/protocol": "workspace:*",
     "@superegotools/agent-ui": "workspace:*",
+    "@superegotools/artifacts": "workspace:*",
     "@superegotools/browser": "workspace:*",
     "@superegotools/superego-agent": "workspace:*",
     "@superegotools/files": "workspace:*",

@@ -116,9 +116,10 @@
 # - `project-page`: a project's page opened from its row: its header (the branch ahead of its upstream, a worktree left
 #   uncommitted), its conversation, three pins and Pin a pane, its Threads; Pin a pane's menu, and a pin opened beside
 #   the conversation with its ··· (Unpin from project); light and dark.
-# - `on-deck`: an installed extension's cards on Hamster Farm's page (a proof, a decision, a question, an artifact, a
-#   stalled lane) and another project's: On deck with the proof open, the decision opened from its line, the Questions
-#   filter, History after one's answered, the sidebar's On deck group; light and dark (on-deck.mjs).
+# - `on-deck`: an installed extension's cards on Hamster Farm's page (a proof, a decision, a question, a stalled lane)
+#   and another project's, and an artifact a thread published (its audit page, with the still the app took): On deck
+#   with the proof open, the decision opened from its line, the artifact, then opened in Browser beside its thread, the
+#   Questions filter, History after one's answered, the sidebar's On deck group; light and dark (on-deck.mjs).
 # - `projects-sidebar`: the sidebar before any project (the folders used; Superego and Settings at its foot), then six
 #   projects and their conversations (needs you, lanes working, unread, quiet, not started): the window with Hamster Farm's
 #   conversation and board open, the sidebar alone (three threads pinned above the projects, Field notes idle at the
@@ -281,6 +282,11 @@ fi
 if [ "$2" = canvas-lines ]; then
   node test/showcase/canvas-lines-setup.mjs "$SUPEREGO_HOME/canvas-lines-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/canvas-lines-turns.jsonl"
+fi
+# `on-deck`: Leaderboard health's turns, publishing its audit page (served by on-deck.mjs) as an artifact.
+if [ "$2" = on-deck ]; then
+  node test/showcase/on-deck-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/on-deck-turns.jsonl"
+  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/on-deck-turns.jsonl"
 fi
 # `schedules`: its scene's turns.
 if [ "$2" = schedules ]; then

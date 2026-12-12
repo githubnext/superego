@@ -204,6 +204,9 @@ importers:
       '@superegotools/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
+      '@superegotools/artifacts':
+        specifier: workspace:*
+        version: link:../extensions/artifacts
       '@superegotools/antigravity-agent':
         specifier: workspace:*
         version: link:../extensions/antigravity-agent
@@ -378,6 +381,46 @@ importers:
       react:
         specifier: ^19
         version: 19.3.1
+
+  extensions/artifacts:
+    dependencies:
+      '@earendil-works/pi-durable':
+        specifier: 1.9.1
+        version: 1.9.1(patch_hash=667a1ecfbf832c9c9b3ca4a4a0a876ddfcd4780e42c7a68b81fd970acc095e41)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.9.1
+        version: 1.9.1
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superegotools/browser':
+        specifier: workspace:*
+        version: link:../browser
+      '@superegotools/daemon':
+        specifier: workspace:*
+        version: link:../../packages/daemon
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superegotools/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
 
   extensions/browser:
     dependencies:
