@@ -14,9 +14,9 @@
     "./snapshot": "./src/snapshot.ts"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.9.1",
-    "@earendil-works/pi-ai": "1.9.1",
-    "@earendil-works/pi-durable": "1.9.1",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
     "@superegotools/protocol": "workspace:*",
     "@superegotools/settings": "workspace:*",
     "sucrase": "^3.35.1",

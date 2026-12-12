@@ -10,9 +10,9 @@
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.9.1",
-    "@earendil-works/pi-ai": "1.9.1",
-    "@earendil-works/pi-durable": "1.9.1",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
     "@superegotools/app": "workspace:*",
     "@superegotools/daemon": "workspace:*",
     "@superegotools/protocol": "workspace:*",

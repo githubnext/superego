@@ -1,12 +1,15 @@
 # pi-durable agent runner: the upstream contribution (draft, not opened)
 
-Superego carries `patches/@earendil-works__pi-durable@1.9.1.patch`, the seam Claude Agent threads run on
+Superego carries `patches/@earendil-works__pi-durable@1.10.0.patch`, the seam Claude Agent threads run on
 (`docs/research/claude-code-agent.md` §3.2). This is that seam as a change to pi itself, ready to offer upstream. Nothing
 has been posted: whether and when is the user's call ([#1](https://reforge.build/githubnext/superego/issues/1)).
 
 ## Where it is
 
 - Cached clone: `~/.cache/checkouts/github.com/earendil-works/pi`.
+- **`durable-agent-runner-1.10`** (workbox's clone): `durable-agent-runner-1.9` rebased onto `v1.10.0` (91c268fa4), only its
+  changelog entry conflicting (kept under Unreleased, above 1.10.0); pi-durable's suites and `tsc --noEmit` pass on it.
+  Superego's patch is built from it.
 - **`durable-agent-runner-1.9`** (workbox's clone): one commit on `v1.9.1` (d893f514d), the change as source:
   `generation.ts` (the `delegate` phase, `placeSteers()`), `agent.ts`, `types.ts`, `index.ts`, the README's Per-Conversation
   Agent, an Unreleased changelog entry, `test/harness-runner.test.ts` and `harness-tool-hooks.test.ts`' version 4. It was
@@ -14,13 +17,13 @@ has been posted: whether and when is the user's call ([#1](https://reforge.build
   clone only. pi-durable's suites pass on it (`npm test` in `packages/durable`: both document-retention settings, the
   store config, workerd), `placeSteers()` included, and so does the repo's `tsc --noEmit`; `npm run check`'s biome step
   stops on warnings v1.9.1 has already (chord's examples), none in this change, so it was committed with `--no-verify`. Its README and changelog
-  stand in for the spec's §7.1 and §8.3, which this branch doesn't touch. Superego's patch is built from it.
+  stand in for the spec's §7.1 and §8.3, which this branch doesn't touch. The 1.9.1 patch was built from it.
 - **`durable-agent-runner`** and **`durable-agent-runner-1.6`** (the Mac's clone): the first attempt, two commits on
   `origin/main` as of 780bf31fc and the same on `v1.6.0`, which the 1.6.0 patch was built from.
 
-Rebuilding the patch for a later pi (as done for 1.9.1):
+Rebuilding the patch for a later pi (as done for 1.9.1 and 1.10.0):
 
-1. Rebase the branch onto that tag (`git fetch --tags`; `git rebase --onto vX.Y.Z vOLD durable-agent-runner-1.9`), or
+1. Rebase the branch onto that tag (`git fetch --tags`; `git rebase --onto vX.Y.Z vOLD durable-agent-runner-1.10`), or
    recreate it there, and fix what moved.
 2. Build what pi-durable imports, then pi-durable: `npm install` at the top, `npm run hydrate:model-data` (pi-ai's
    build checks its model data), then `npm run build` in `packages/telemetry`, `schema`, `chord`, `codemode`, `mcp`,
@@ -115,6 +118,6 @@ call, its result and an answer:
 
 ## Opening it, when decided
 
-From the cached clone: push `durable-agent-runner-1.9` to a fork, open the PR against `earendil-works/pi` `main` with
+From the cached clone: push `durable-agent-runner-1.10` to a fork, open the PR against `earendil-works/pi` `main` with
 the text above (from a file: `gh pr create --body-file`), after the issue got its `lgtm`. Rebase onto `origin/main` first;
 the changelog entry goes under `## [Unreleased]` there.

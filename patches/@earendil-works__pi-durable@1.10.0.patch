@@ -241,10 +241,10 @@ index e456da6..82b41e3 100644
  async function failNothingToAnswer(runtime, context) {
      const message = "The conversation has nothing to answer";
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index 922c4cb..c1611c0 100644
+index 3f8cb4c..fadf41a 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -529,6 +529,13 @@ export type AgentState = {
+@@ -546,6 +546,13 @@ export type AgentState = {
       * override. Task-owned children and forks inherit it.
       */
      compaction?: CompactionSettings;
@@ -258,7 +258,7 @@ index 922c4cb..c1611c0 100644
  };
  /** A change to `pi.agent`: a given field replaces the stored one, `null` clears it, `undefined` changes nothing. */
  export type AgentChange = {
-@@ -552,6 +559,8 @@ export type AgentChange = {
+@@ -569,6 +576,8 @@ export type AgentChange = {
      readonly maxTurns?: number | null;
      /** Replaces the stored settings as a whole; `configure()` throws a `RangeError` unless every token count is an integer `0` or more. */
      readonly compaction?: CompactionSettings | null;
@@ -267,7 +267,7 @@ index 922c4cb..c1611c0 100644
  };
  /** A conversation's agent resolved against a registry snapshot and the settings. */
  export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
-@@ -575,6 +584,8 @@ export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
+@@ -592,6 +601,8 @@ export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
      readonly maxTurns?: number;
      /** This conversation's compaction settings over the harness's (`AgentState.compaction`). */
      readonly compaction?: CompactionSettings;
@@ -277,7 +277,7 @@ index 922c4cb..c1611c0 100644
  /**
   * Runs inside the creating commit, after the creation hook and the `agent` change. The conversation creation is already
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 0131504..588bdeb 100644
+index c89a7ae..42855c9 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -5,7 +5,7 @@ export { ConversationBusy, ConversationIdle, ReadAfterWrite, ReadOnlySession, Se
