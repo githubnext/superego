@@ -281,9 +281,9 @@ function QuestionView({ context, question, detail, options, picked, children, ke
 
 /**
  * The answers offered, a button each. The one the composer answers shows its keys (⌃1–⌃9) and the highlight; answered,
- * the one picked is marked and none can be pressed.
+ * the one picked is marked and none can be pressed. A project's deck draws a card's with it too.
  */
-function Options({ options, keys, active, picked, busy, pick }: {
+export function Options({ options, keys, active, picked, busy, pick }: {
   options: readonly AskOption[]; keys: boolean; active: number | undefined; picked: number | undefined; busy: boolean; pick: ((index: number) => void) | undefined
 }) {
   const highlighted = useRef<HTMLButtonElement>(null)

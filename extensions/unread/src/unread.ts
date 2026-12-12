@@ -1,6 +1,6 @@
 // What ⌘U lists (`unreadList`: the one rule for unread, then what else waits on you), where ⌘. goes (the next of
 // them, in the sidebar's order), and what the list shows and matches.
-import { score, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superegotools/app/ui'
+import { score, type DeckCard, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superegotools/app/ui'
 import { statusRank, unreadThreads, waitingIn, waitingThreads } from '@superegotools/protocol'
 
 /**
@@ -47,19 +47,30 @@ export function shorten(message: string, max = 120): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
 }
 
+/** One of Needs you: a card that waits on the user (`card`), or a thread (waiting, failed), with its machine. */
+export type Need = { machine: MachineEntry; thread: ThreadInfo; card?: DeckCard }
+
 /**
- * The threads waiting on the user (a question, a permission, sign-in) or whose run failed and wasn't looked at since,
- * on these machines: the most pressing first, then the latest. A quiet thread's failure is its parent's to hear. After
- * them, those where something else waits on the user (a decision put to them, a stalled lane: `waitingIn`), the
- * latest first.
+ * What needs the user, on these machines: the cards that wait on them (`cards`, those not put off: in any project or
+ * none), the newest first; then the threads waiting on them (a question, a permission, sign-in) that have none of those
+ * cards, and those whose run failed and wasn't looked at since, the most pressing first, then the latest. A quiet
+ * thread's failure is its parent's to hear. After them, those where something else waits on the user (a decision put
+ * to them, a stalled lane: `waitingIn`) with no such card, the latest first.
  */
-export function needsYou(machines: readonly MachineEntry[], threads: Record<string, readonly ThreadInfo[] | undefined>): { machine: MachineEntry; thread: ThreadInfo }[] {
+export function needsYou(machines: readonly MachineEntry[], threads: Record<string, readonly ThreadInfo[] | undefined>, cards: readonly DeckCard[] = []): Need[] {
   const all = machines.flatMap((machine) => (threads[machine.id] ?? []).map((thread) => ({ machine, thread })))
+  const carded = new Set<ThreadInfo>()
+  const waiting: Need[] = [...cards].filter((card) => card.waits).sort((a, b) => b.at - a.at).flatMap((card) => {
+    const at = all.find(({ machine, thread }) => machine.id === card.machine && thread.id === card.thread)
+    if (!at) return []
+    carded.add(at.thread)
+    return [{ ...at, card }]
+  })
   const asks = all
-    .filter(({ thread }) => thread.status.state === 'blocked' || (thread.status.state === 'error' && !thread.quiet))
+    .filter(({ thread }) => (thread.status.state === 'blocked' && !carded.has(thread)) || (thread.status.state === 'error' && !thread.quiet))
     .sort((a, b) => statusRank(b.thread.status) - statusRank(a.thread.status) || b.thread.activeAt - a.thread.activeAt)
-  const waiting = all
-    .filter(({ thread }) => waitingIn(thread) > 0 && !thread.archived && !thread.hidden && !asks.some((at) => at.thread === thread))
+  const others = all
+    .filter(({ thread }) => waitingIn(thread) > 0 && !thread.archived && !thread.hidden && !carded.has(thread) && !asks.some((at) => at.thread === thread))
     .sort((a, b) => b.thread.activeAt - a.thread.activeAt)
-  return [...asks, ...waiting]
+  return [...waiting, ...asks, ...others]
 }

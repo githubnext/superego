@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+// On deck, a project page's section (renderer/OnDeck.tsx): the project's cards, waiting ones first then the newest,
+// one drawn whole and the rest a line each that opens it in place, ‹ › along them; filtered by kind, Later (brought
+// back) and History (ended cards as they were, reopened). Only Done, Dismiss, an answer or an action that ends ends one:
+// a reply to one that doesn't wait, and opening its thread, leave it be.
+import { afterEach, expect, it } from 'vitest'
+import { FEATURES, type Project } from '@superegotools/protocol'
+import type { Card } from '../src/renderer/extension-api.ts'
+import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
+import { useValue } from '../src/renderer/client.ts'
+import { plural } from '../src/renderer/OnDeck.tsx'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const deck = () => $('.on-deck')
+const whole = () => $('.on-deck .deck-card')
+const rows = () => $$('.on-deck .deck-row').map((r) => r.dataset.card)
+const filters = () => $$('.on-deck__filter').map((f) => f.textContent)
+const button = (label: string, within: ParentNode = document) =>
+  [...within.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label)
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+
+type Spec = { key: string; at: number; kind: string; tone?: Card['tone']; waits?: boolean; version?: string; options?: boolean; reply?: boolean; ship?: boolean }
+const said: string[] = []
+const quiz = defineUiExtension({
+  name: 'quiz',
+  setup(superego) {
+    superego.cards(({ machine, thread }) => (useValue<Spec[]>(machine, 'quiz.cards', { scope: thread.id }) ?? []).map((c): Card => ({
+      key: c.key, version: c.version ?? '1', at: c.at, kind: c.kind, ...(c.tone ? { tone: c.tone } : {}), title: `${c.key}?`,
+      face: [{ type: 'markdown', text: `About **${c.key}**.` }],
+      ...(c.waits ? { waits: true } : {}),
+      ...(c.options ? { options: [{ label: 'Yes' }, { label: 'No' }], pick: async (index) => { said.push(`${c.key}: pick ${index}`) } } : {}),
+      ...(c.reply ? { reply: { placeholder: `Tell ${c.key}…`, send: async (text) => { said.push(`${c.key}: ${text}`) } } } : {}),
+      ...(c.ship ? { actions: [{ id: 'ship', label: 'Ship it', primary: true, ends: true, run: async () => { said.push(`${c.key}: ship`) } }] } : {}),
+    })))
+  },
+})
+
+const now = Date.now()
+const site: Project = { id: 'site', name: 'Site', settings: {}, conversations: {}, createdAt: 1, updatedAt: 5, paths: ['/dev/site'] }
+const inside = (id: string, title: string) => testThread({ id, title, cwd: '/dev/site', project: { root: '/dev/site', name: 'site', id: 'site' }, profile: null })
+const machine = (cards: Record<string, Spec[]>) => fakeMachine({
+  threads: [inside('a', 'Lane A'), inside('b', 'Lane B')], features: [...FEATURES],
+  values: { projects: [site] as never, 'quiz.cards': cards as never },
+  methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+})
+const open = async (m: ReturnType<typeof fakeMachine>) => {
+  ui = await mountUi({ window: true, machines: [m], extensions: [quiz] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => $('.project-page')?.dataset.project === 'site', 'the page')
+}
+
+it('draws nothing with nothing on deck, open, put off or ended', async () => {
+  await open(machine({}))
+  await ui!.until(() => Boolean($('.project-page__sections')), 'the sections')
+  await new Promise((r) => setTimeout(r, 50))
+  expect(deck()).toBeNull()
+})
+
+it('lists waiting cards first then the newest, one whole and the rest as lines, ‹ › and a line opening it in place, filtered by kind', async () => {
+  const m = machine({
+    a: [{ key: 'proof', at: now - 60_000, kind: 'Proof', tone: 'proof', ship: true }, { key: 'q1', at: now - 600_000, kind: 'Question', waits: true, options: true, reply: true }],
+    b: [{ key: 'stalled', at: now - 30_000, kind: 'Stalled', tone: 'problem', reply: true }, { key: 'q2', at: now - 120_000, kind: 'Question', waits: true, options: true }],
+  })
+  await open(m)
+  await ui!.until(() => rows().length === 3, 'four cards')
+  // Waiting first (the newest of them first), then the newest.
+  expect(whole()!.dataset.card).toBe('b/quiz/q2')
+  expect(rows()).toEqual(['a/quiz/q1', 'b/quiz/stalled', 'a/quiz/proof'])
+  expect($('.on-deck__place')!.textContent).toBe('1 of 4')
+  expect(filters()).toEqual(['Open4', 'Questions2', 'Stalled1', 'Proofs1', 'History'])
+  // The card: its kind, the thread it's from, its title and face, its options.
+  expect(whole()!.querySelector('.deck-kind')!.textContent).toBe('Question')
+  expect(whole()!.querySelector('.deck-card__thread')!.textContent).toBe('Lane B')
+  expect(whole()!.querySelector('.deck-card__title')!.textContent).toBe('q2?')
+  expect(whole()!.querySelector('.deck-card__face')!.textContent).toContain('About q2.')
+  expect([...whole()!.querySelectorAll('.ask-option__label')].map((o) => o.textContent)).toEqual(['Yes', 'No'])
+
+  button('Next')!.click()
+  await ui!.until(() => whole()!.dataset.card === 'a/quiz/q1', 'the next')
+  expect($('.on-deck__place')!.textContent).toBe('2 of 4')
+  button('Previous')!.click()
+  await ui!.until(() => whole()!.dataset.card === 'b/quiz/q2', 'back to the first')
+  button('Previous')!.click()
+  await ui!.until(() => whole()!.dataset.card === 'a/quiz/proof', 'around to the last')
+  $('.deck-row[data-card="b/quiz/stalled"]')!.click()
+  await ui!.until(() => whole()!.dataset.card === 'b/quiz/stalled', 'opened in place')
+  expect($('.on-deck__place')!.textContent).toBe('3 of 4')
+
+  button('Questions2')!.click()
+  await ui!.until(() => whole()!.dataset.card === 'b/quiz/q2' && rows().length === 1, 'questions only')
+  expect(rows()).toEqual(['a/quiz/q1'])
+  button('Open4')!.click()
+  await ui!.until(() => rows().length === 3, 'all again')
+  expect(m.deck('site').history).toEqual([])
+})
+
+it('ends a card only by an answer, an action that ends, Done or Dismiss; a reply to one that doesn’t wait or opening its thread leave it be', async () => {
+  said.length = 0
+  const m = machine({
+    a: [{ key: 'q', at: now - 1000, kind: 'Question', waits: true, options: true, reply: true }, { key: 'proof', at: now - 2000, kind: 'Proof', tone: 'proof', ship: true }],
+    b: [{ key: 'stalled', at: now - 3000, kind: 'Stalled', tone: 'problem', reply: true }, { key: 'art', at: now - 4000, kind: 'Artifact', tone: 'artifact' }],
+  })
+  await open(m)
+  await ui!.until(() => rows().length === 3, 'the cards')
+
+  // A reply to one that doesn't wait: said, not ended.
+  $('.deck-row[data-card="b/quiz/stalled"]')!.click()
+  await ui!.until(() => whole()?.dataset.card === 'b/quiz/stalled', 'stalled')
+  await ui!.type('.deck-card .deck-reply input', 'keep going')
+  await ui!.key('enter')
+  await ui!.until(() => said.includes('stalled: keep going'), 'replied')
+  expect(m.deck('site').history).toEqual([])
+  expect(whole()!.dataset.card).toBe('b/quiz/stalled')
+  expect(($('.deck-card .deck-reply input') as HTMLInputElement).value).toBe('')
+
+  // An option picked: answered, from the page.
+  $('.deck-row[data-card="a/quiz/q"]')!.click()
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/q', 'the question')
+  ;[...whole()!.querySelectorAll<HTMLButtonElement>('.ask-option')][1]!.click()
+  await ui!.until(() => m.deck('site').history.length === 1, 'answered')
+  expect(m.deck('site').history[0]).toMatchObject({ key: 'a/quiz/q', how: 'answered', answer: { option: 1, label: 'No', from: 'on its project page' } })
+  await ui!.until(() => !$('[data-card="a/quiz/q"]'), 'gone')
+
+  // An action that ends: done.
+  $('.deck-row[data-card="a/quiz/proof"]')?.click()
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/proof', 'the proof')
+  button('Ship it', whole()!)!.click()
+  await ui!.until(() => m.deck('site').history.length === 2, 'shipped')
+  expect(m.deck('site').history[1]).toMatchObject({ key: 'a/quiz/proof', how: 'done' })
+  expect(said).toContain('proof: ship')
+
+  // Done, on one that neither waits nor has an action that ends.
+  await ui!.until(() => Boolean($('[data-card="b/quiz/art"]')), 'the artifact')
+  $('.deck-row[data-card="b/quiz/art"]')?.click()
+  await ui!.until(() => whole()?.dataset.card === 'b/quiz/art', 'the artifact whole')
+  button('Done', whole()!)!.click()
+  await ui!.until(() => m.deck('site').history.length === 3, 'done')
+  expect(m.deck('site').history[2]).toMatchObject({ key: 'b/quiz/art', how: 'done' })
+
+  // Its thread opened: the card's still there.
+  await ui!.until(() => whole()?.dataset.card === 'b/quiz/stalled', 'the last one')
+  whole()!.querySelector<HTMLButtonElement>('.deck-card__thread')!.click()
+  await ui!.until(() => !$('.project-page'), 'its thread')
+  expect(m.deck('site').history).toHaveLength(3)
+  await ui!.select({ project: 'site' })
+  await ui!.until(() => whole()?.dataset.card === 'b/quiz/stalled', 'still on deck')
+  button('Dismiss', whole()!)!.click()
+  await ui!.until(() => m.deck('site').history.length === 4, 'dismissed')
+  expect(m.deck('site').history[3]).toMatchObject({ key: 'b/quiz/stalled', how: 'dismissed' })
+  // Nothing open, but History: the section stays, saying so.
+  await ui!.until(() => $('.on-deck__none')?.textContent === 'Nothing open.', 'nothing open')
+})
+
+it('puts one off for Later and brings it back; History lists ended ones as they were, each to reopen', async () => {
+  const m = machine({ a: [{ key: 'q', at: now - 1000, kind: 'Question', waits: true, options: true }, { key: 'proof', at: now - 2000, kind: 'Proof', tone: 'proof' }] })
+  await open(m)
+  await ui!.until(() => rows().length === 1, 'two cards')
+
+  button('Later', whole()!)!.click()
+  await ui!.until(() => filters().includes('Later1'), 'put off')
+  expect(m.deck('site').later['a/quiz/q']).toMatchObject({ version: '1' })
+  expect(whole()!.dataset.card).toBe('a/quiz/proof')
+  expect(filters()).toEqual(['Open1', 'Later1', 'History'])
+  button('Later1')!.click()
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/q', 'the one put off')
+  button('Bring back', whole()!)!.click()
+  await ui!.until(() => !filters().some((f) => f.startsWith('Later')), 'back')
+  expect(filters()[0]).toBe('Open2')
+
+  // Picked, then in History: its face, the option it got, how it ended.
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/q' && !whole()!.querySelector<HTMLButtonElement>('.ask-option')!.disabled, 'the question again')
+  ;[...whole()!.querySelectorAll<HTMLButtonElement>('.ask-option')][0]!.click()
+  await ui!.until(() => m.deck('site').history.length === 1, 'answered')
+  button('History')!.click()
+  await ui!.until(() => whole()?.classList.contains('is-ended') === true, 'History')
+  expect(whole()!.dataset.card).toBe('a/quiz/q')
+  expect(whole()!.querySelector('.deck-card__face')!.textContent).toContain('About q.')
+  expect(whole()!.querySelector('.ask-option.is-picked .ask-option__label')!.textContent).toBe('Yes')
+  expect(whole()!.querySelector('.deck-card__ended')!.textContent).toBe('Answered: Yes on its project page')
+  expect(whole()!.querySelector<HTMLButtonElement>('.ask-option')!.disabled).toBe(true)
+
+  // Reopened: on the deck again, shown.
+  button('Reopen', whole()!)!.click()
+  await ui!.until(() => !whole()!.classList.contains('is-ended') && whole()!.dataset.card === 'a/quiz/q', 'reopened')
+  expect(filters()[0]).toBe('Open2')
+  expect(m.deck('site').history).toHaveLength(1)
+})
+
+it('words a kind’s filter as a plural', () => {
+  expect(['Question', 'Proof', 'Stalled', 'Discovery', 'Day', 'Status'].map(plural)).toEqual(['Questions', 'Proofs', 'Stalled', 'Discoveries', 'Days', 'Status'])
+})
+
+it("groups the projects with cards waiting on you above the sidebar's projects, how many each, each opening its page", async () => {
+  const elsewhere: Project = { id: 'blog', name: 'Blog', settings: {}, conversations: {}, createdAt: 1, updatedAt: 5, paths: ['/dev/blog'] }
+  const blog = (id: string) => testThread({ id, title: id, cwd: '/dev/blog', project: { root: '/dev/blog', name: 'blog', id: 'blog' }, profile: null })
+  const m = fakeMachine({
+    threads: [inside('a', 'Lane A'), inside('b', 'Lane B'), blog('c'), testThread({ id: 'loose', title: 'Loose', profile: null })], features: [...FEATURES],
+    values: { projects: [site, elsewhere] as never, 'quiz.cards': {
+      a: [{ key: 'q1', at: 1, kind: 'Question', waits: true }, { key: 'proof', at: 2, kind: 'Proof' }],
+      c: [{ key: 'q2', at: 3, kind: 'Question', waits: true }, { key: 'q3', at: 4, kind: 'Question', waits: true }],
+      loose: [{ key: 'q4', at: 5, kind: 'Question', waits: true }],
+    } as never },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, machines: [m], extensions: [quiz] })
+  const group = () => $$('.psb-deck .psb-deck-row').map((r) => `${r.dataset.deck} ${r.querySelector('.psb-deck-row__count')?.textContent}`)
+  await ui.until(() => group().length === 2, 'the group')
+  // The most waiting first; the proof doesn't wait, the loose thread's card is Home's.
+  expect(group()).toEqual(['blog 2', 'site 1'])
+  expect($('.psb-deck__total')?.textContent).toBe('3')
+  // Above the projects.
+  const deckAt = [...document.querySelectorAll('.psb__body > *')].findIndex((el) => el.classList.contains('psb-deck'))
+  const listAt = [...document.querySelectorAll('.psb__body > *')].findIndex((el) => el.classList.contains('psb-list'))
+  expect(deckAt).toBeGreaterThanOrEqual(0)
+  expect(deckAt).toBeLessThan(listAt)
+
+  $('.psb-deck-row[data-deck="site"]')!.click()
+  await ui.until(() => $('.project-page')?.dataset.project === 'site', "site's page")
+  await ui.until(() => Boolean(whole()), 'its deck')
+  expect($('.psb-deck-row[data-deck="site"]')!.classList.contains('is-selected') || $('.psb-deck-row[data-deck="site"]')!.getAttribute('aria-selected') === 'true').toBe(true)
+  // Answered: gone from the group.
+  whole()!.querySelector<HTMLButtonElement>('.deck-card__dismiss')!.click()
+  await ui.until(() => group().length === 1, 'site gone')
+  expect(group()).toEqual(['blog 2'])
+  m.setValue('quiz.cards', [] as never, 'c')
+  await ui.until(() => !$('.psb-deck'), 'none waiting: no group')
+})

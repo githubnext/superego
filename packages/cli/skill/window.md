@@ -252,7 +252,8 @@ on, what the `project.facts` slot says: git's branch ↑↓, worktrees left unco
 pinned to it (`Project.pins`, the same on every machine: `project.pin` `{ id, kind, params?, title? }`, `project.unpin`
 `{ id, pin }`, `project.movePin` `{ id, pin, to }`; a pane's ··· has Pin to project), then a section each from the
 `project.section` slot (the app's: `{ project, machines }`, `project` as the first machine the window reaches has it,
-`machines` those with a folder of it). The core's Threads is one, at order 50: give yours a lower `order` to go above it.
+`machines` those with a folder of it). The core's On deck (its [cards](cards.md)) is one, at order 10, and its Threads,
+at order 50: give yours a lower `order` to go above Threads.
 A section is a `<ProjectSection title count action>` of `<ProjectSectionRow glyph title badges detail when onClick>`s; a
 fact a `<ProjectFact icon title tone>`; nothing when there's nothing to show.
 

@@ -1,0 +1,51 @@
+/* On deck (OnDeck.tsx): a project page's cards, one drawn whole on a raised card, the rest a line each under it; its
+   filters at the heading's end. A card's kind in its tone's colour, here and in its row. */
+.on-deck__head { align-items: center; }
+.on-deck__place { margin-left: 2px; }
+.on-deck__step { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--superego-muted); cursor: default; }
+.on-deck__step:hover { background: var(--superego-hover); color: var(--superego-text); }
+.on-deck__filters { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.on-deck__filter { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 0; border-radius: 6px; background: none; color: var(--superego-muted); font: inherit; font-weight: 400; font-size: var(--superego-text-sm); cursor: default; }
+.on-deck__filter b { color: var(--superego-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.on-deck__filter:hover { color: var(--superego-text); }
+.on-deck__filter[aria-pressed="true"] { background: var(--superego-fill); color: var(--superego-text); }
+.on-deck__none { margin: 0; padding: 10px 14px; border-radius: var(--superego-radius); box-shadow: inset 0 0 0 1px var(--superego-line); color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.on-deck__error { color: var(--superego-status-error-text, var(--superego-status-error)); font-size: var(--superego-text-sm); }
+.on-deck__rows { margin-top: var(--superego-space-2); }
+
+/* The kind: a small capital word in its tone's colour. */
+.deck-kind { flex: none; min-width: 64px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--superego-accent); }
+.deck-kind[data-tone="proof"] { color: var(--superego-status-success); }
+.deck-kind[data-tone="decision"] { color: light-dark(#6f42c1, #b392f0); }
+.deck-kind[data-tone="artifact"] { color: light-dark(#0b7285, #3bc9db); }
+.deck-kind[data-tone="problem"] { color: var(--superego-status-error-text, var(--superego-status-error)); }
+.deck-row .deck-kind { min-width: 72px; }
+
+/* The card drawn whole. */
+.deck-card { display: flex; flex-direction: column; gap: var(--superego-space-2); padding: 12px 16px 16px; border-radius: calc(var(--superego-radius) + 4px); background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line), 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px rgb(0 0 0 / .05); font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
+.deck-card__top { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.deck-card__top .deck-kind { min-width: 0; }
+.deck-card__from { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-card__thread { padding: 0; border: 0; border-bottom: 1px solid var(--superego-line); background: none; color: var(--superego-text); font: inherit; cursor: default; }
+.deck-card__thread:hover { border-bottom-color: currentColor; }
+.deck-card__age { flex: none; font-size: var(--superego-text-xs); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
+.deck-card__link { flex: none; display: inline-flex; align-items: center; padding: 2px 6px; border: 0; border-radius: 5px; background: none; color: var(--superego-muted); font: inherit; cursor: default; }
+.deck-card__link:hover:not(:disabled) { background: var(--superego-hover); color: var(--superego-text); }
+.deck-card__title { margin: 2px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.deck-card__face { min-width: 0; }
+.deck-card .ask-options { margin: 2px 0; gap: 6px; }
+/* Its options: a bordered row each, to press. */
+.deck-card .ask-option { padding: 8px 12px; box-shadow: inset 0 0 0 1px var(--superego-line); }
+.deck-card .ask-option:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--superego-accent); }
+.deck-card__answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--superego-space-2); margin-top: var(--superego-space-1); }
+.deck-card__ended { color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.deck-card.is-ended { background: none; box-shadow: inset 0 0 0 1px var(--superego-line); }
+
+/* Words for it: a field, sent by its arrow. */
+.deck-reply { flex: 1 1 240px; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 12px; border-radius: 9px; background: var(--superego-bg); box-shadow: inset 0 0 0 1px var(--superego-line); }
+.deck-reply:focus-within { box-shadow: inset 0 0 0 1px var(--superego-accent), var(--superego-focus); }
+.deck-reply input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.deck-reply input::placeholder { color: var(--superego-faint); }
+.deck-reply__send { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--superego-fill); color: var(--superego-muted); cursor: default; }
+.deck-reply__send:not(:disabled) { background: var(--superego-accent); color: var(--superego-accent-text); }
+.app.is-narrow .on-deck__head { flex-wrap: wrap; }

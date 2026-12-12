@@ -21,7 +21,8 @@
 // The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
-// it is. The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
+// it is; On deck under it, the projects with cards waiting on you, how many each (on-deck.tsx; not while focused or
+// narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
 // project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
@@ -57,6 +58,7 @@ import {
   useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
 } from '../state.tsx'
 import { conversationOn } from './conversation.ts'
+import { OnDeckGroup } from './on-deck.tsx'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
   ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
@@ -295,6 +297,7 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       <ProblemNote problem={problem} onDismiss={dismiss} />
       {focusing && <FocusBar row={focus} />}
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
+      {ready && !focusing && !narrowing && <OnDeckGroup rows={all} />}
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {top.map((row) => (

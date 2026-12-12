@@ -49,7 +49,7 @@ const extension = defineUiExtension({
     superego.pane('notes', { title: 'Notes', component: () => null, menu: true })
     superego.slot('project.facts', ({ project }) => createElement(ProjectFact, { title: 'its version', children: `${project.name} v2` }))
     superego.slot('project.section', ({ project, machines }) => createElement(ProjectSection, {
-      title: 'On deck', count: 1, children: createElement(ProjectSectionRow, { title: `${project.id} on ${machines.map((m) => m.id).join()}`, onClick() {} }),
+      title: 'Reviews', count: 1, children: createElement(ProjectSectionRow, { title: `${project.id} on ${machines.map((m) => m.id).join()}`, onClick() {} }),
     }), { order: 10 })
     superego.slot('project.section', () => createElement(ProjectSection, { title: 'Later', children: createElement(ProjectSectionRow, { title: 'last', onClick() {} }) }), { order: 90 })
   },
@@ -69,7 +69,7 @@ it("opens from its row: its header, its conversation, then the sections in their
   // The conversation: its title and where it stands.
   expect($('.project-convo__said')?.textContent).toBe('Ship the site · Done: Landed the header')
   // Sections around the core's Threads by their order; Threads lists every thread but the conversation, newest first.
-  expect($$('.project-section .project-section__title > span:first-child').map((h) => h.textContent)).toEqual(['On deck', 'Threads', 'Later'])
+  expect($$('.project-section .project-section__title > span:first-child').map((h) => h.textContent)).toEqual(['Reviews', 'Threads', 'Later'])
   expect($('.project-section .project-row__title')?.textContent).toBe('site on local')
   const rows = $$('.project-section[aria-label="Threads"] .project-row__button')
   expect(rows.map((r) => r.querySelector('.project-row__title')?.textContent)).toEqual(['Lane A', 'Newer', 'Older'])

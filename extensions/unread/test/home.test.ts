@@ -2,7 +2,7 @@
 // Home's Needs you: the threads waiting on you (a question, a permission, sign-in) or whose run failed, the most
 // pressing first; a quiet thread's failure and what's done or idle left out; nothing at all when none need you.
 import { afterEach, expect, it } from 'vitest'
-import type { MachineEntry } from '@superegotools/app/ui'
+import { defineUiExtension, useValue, type Card, type MachineEntry } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import type { Status } from '@superegotools/protocol'
 import unread from '../src/ui.tsx'
@@ -49,4 +49,35 @@ it('draws Needs you on Home, each row with what it waits on; nothing when none n
   await ui.unmount()
   ui = await mountUi({ extensions: [unread], machines: [fakeMachine({ threads: [threads[0]!, threads[5]!] })] })
   expect((await ui.render({ slot: 'home.section' })).container.innerHTML).toBe('')
+})
+
+/** Cards from a live value per thread, as an extension would put them. */
+type Spec = { key: string; at: number; waits?: boolean; kind?: string; tone?: 'problem' }
+const quiz = defineUiExtension({
+  name: 'quiz',
+  setup(superego) {
+    superego.cards(({ machine, thread }) => (useValue<Spec[]>(machine, 'quiz.cards', { scope: thread.id }) ?? []).map((c): Card => ({
+      key: c.key, version: '1', at: c.at, kind: c.kind ?? 'Question', ...(c.tone ? { tone: c.tone } : {}), title: `${c.key}?`, face: [], ...(c.waits ? { waits: true } : {}),
+    })))
+  },
+})
+
+it('lists the cards waiting on you first, in every project and none, then failed runs; a thread with one is listed once', async () => {
+  const site = { root: '/dev/site', name: 'site', id: 'site' }
+  const listed = [
+    testThread({ id: 'in-site', title: 'In site', project: site, activeAt: 70, status: { state: 'blocked', kind: 'question', msg: 'Which?' } }),
+    testThread({ id: 'loose', title: 'Loose', activeAt: 65, status: { state: 'idle' } }),
+    ...threads,
+  ]
+  const machine = fakeMachine({ threads: listed, values: { 'quiz.cards': {
+    'in-site': [{ key: 'pick', at: 2, waits: true }, { key: 'proof', at: 9, kind: 'Proof' }],
+    loose: [{ key: 'stuck', at: 3, waits: true, kind: 'Stalled', tone: 'problem' }],
+  } as never } })
+  ui = await mountUi({ extensions: [unread, quiz], machines: [machine] })
+  const drawn = await ui.render({ slot: 'home.section' })
+  const rows = () => [...drawn.container.querySelectorAll('.home-row')].map((r) => [r.querySelector('.home-row__title')?.textContent, r.querySelector('.home-row__meta')?.textContent])
+  await ui.until(() => rows().length === 5, 'the cards and the threads')
+  // The waiting cards, newest first (the proof doesn't wait); the thread asking with a card isn't listed again.
+  expect(rows()).toEqual([['stuck?', 'Stalled'], ['pick?', 'Question'], ['asks', 'Question'], ['allow', 'Permission'], ['failed', 'Failed']])
+  expect(drawn.container.querySelector('.home-row__detail')?.textContent).toBe('Loose · work')
 })

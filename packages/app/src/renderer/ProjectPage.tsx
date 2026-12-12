@@ -14,6 +14,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { ProjectSlotProps, UiApi } from './extension-api.ts'
 import { Slot, paneMenu, useLayout } from './placement.tsx'
 import { ProjectIcon } from './project-icon.tsx'
+import { OnDeck, ON_DECK_ORDER } from './OnDeck.tsx'
 import { newestRecord, openPin, pinIcon, pinTarget, pinTitle } from './project-pins.ts'
 import { useRegistry } from './registry.tsx'
 import { shortPath } from './short-path.ts'
@@ -23,8 +24,9 @@ import { ago, isLane, keyOf, type At, type ProjectRow, type Seat } from './sideb
 import { sayFailure } from './sidebar/state.ts'
 import './project-page.css'
 
-/** The core's part of the page: the Threads section. */
+/** The core's parts of the page: On deck, and the Threads section. */
 export function registerProjectPage(core: UiApi) {
+  core.slot('project.section', OnDeck, { order: ON_DECK_ORDER })
   core.slot('project.section', ProjectThreads, { order: THREADS_ORDER })
 }
 

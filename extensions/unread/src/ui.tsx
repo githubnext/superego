@@ -2,12 +2,13 @@
 // most pressing first, each saying what it wants in a word (Question, Permission, Failed, Done), to type a few letters of one and go there (after Fut's); with none, it says so and lists
 // nothing. ⌘. goes to the next one, in every project or the one you're in. Both count, after the unread, the threads
 // where something else waits on you, seen or not (`facts.waiting`: a decision put to you, a stalled lane), said
-// "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
-// whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego row's.
+// "Needs you". On Home (Superego's page), Needs you: the cards waiting on you, in every project and none (each to its
+// thread, where it's answered), the threads waiting on you otherwise (a question, a permission, sign-in) or whose run
+// failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego row's.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superegotools/app/ui'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllCards, useAllThreads, useMachines, useProjects, useSelection, type DeckCard, type SlotProps, type Store } from '@superegotools/app/ui'
 import { unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
-import { HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
+import { Glyph, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, unreadList, type Unread } from './unread.ts'
 import './styles.css'
@@ -95,23 +96,36 @@ function Said({ thread }: { thread: ThreadInfo }) {
     : <span className="superego-status-word unread-waiting">Needs you</span>
 }
 
+/** A card's word: its kind, in the colour of what waits on you. */
+function CardWord({ card }: { card: DeckCard }) {
+  return <span className="superego-status-word unread-waiting">{card.kind}</span>
+}
+
 /** How many Needs you lists before "and N more" (⌘U lists them all). */
 const NEEDS_YOU_SHOWN = 8
 
-/** On Home: the threads waiting on you, or whose run failed, the most pressing first; nothing when none are. */
+/** On Home: the cards waiting on you, the threads waiting on you or whose run failed, the most pressing first; nothing when none are. */
 function NeedsYou({ machines }: SlotProps['home.section']) {
   const threads = useAllThreads()
+  const { open } = useAllCards()
   const { select } = useSelection()
-  const list = needsYou(machines, threads)
+  const list = needsYou(machines, threads, open)
   if (!list.length) return null
   const several = machines.length > 1
+  const where = (machine: string, thread: ThreadInfo) => several ? `${thread.project.name} · ${machine}` : thread.project.name
   return (
     <HomeSection title="Needs you" chip="need you" icon={<HandIcon size={12} />} count={list.length}>
-      {list.slice(0, NEEDS_YOU_SHOWN).map(({ machine, thread }) => (
-        <HomeRow key={`${machine.id}/${thread.id}`} glyph={<StatusGlyph status={thread.status} />} title={thread.title}
-          detail={thread.status.msg ? shorten(thread.status.msg) : several ? `${thread.project.name} · ${machine.label}` : thread.project.name}
-          meta={<Said thread={thread} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
-      ))}
+      {list.slice(0, NEEDS_YOU_SHOWN).map(({ machine, thread, card }) => card
+        ? (
+          <HomeRow key={card.id} glyph={<Glyph shape={card.tone === 'problem' ? 'error' : 'question'} />} title={card.title}
+            detail={`${thread.title} · ${where(machine.label, thread)}`}
+            meta={<CardWord card={card} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
+        )
+        : (
+          <HomeRow key={`${machine.id}/${thread.id}`} glyph={<StatusGlyph status={thread.status} />} title={thread.title}
+            detail={thread.status.msg ? shorten(thread.status.msg) : where(machine.label, thread)}
+            meta={<Said thread={thread} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
+        ))}
       {list.length > NEEDS_YOU_SHOWN && (
         <HomeRow title={`and ${list.length - NEEDS_YOU_SHOWN} more`} onClick={() => shown.set('open')} />
       )}

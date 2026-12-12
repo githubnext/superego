@@ -59,7 +59,12 @@ export default defineUiExtension({ name: 'deploys', api: '^5.82', setup: (supere
 `id` (the deck's key, `<thread>/<extension>/<key>`), `machine`, `thread`, `project` (the deck it's kept in: the
 project's id, or `thread-<id>` for a thread in none), `extension`, `later` (`{ until? }` while put off), and the deck's
 own `putOff(until?)`, `done()` and `dismiss()`. Its `pick`, `reply` and actions end it as they should; say where it was
-answered as their `from` (`{ where: 'on [the board](thread:<id>)' }`), kept with the answer.
+answered as their `from` (`{ where: 'on [the board](thread:<id>)' }`), kept with the answer. `useAllCards()` gives
+`{ open, later }` the same way for every thread in use the window reaches, in a project or none (Home's Needs you).
+
+The app shows them too: a project's page has **On deck** (every card of the project, those waiting first, filtered by
+kind, Later and History, each answered, put off, done or dismissed there), the sidebar an On deck group of the projects
+with cards waiting on you, and Home's Needs you the cards waiting on you everywhere.
 
 ## The deck
 

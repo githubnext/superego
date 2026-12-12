@@ -262,9 +262,22 @@ export function useThreadCards(machine: string, thread: string): readonly DeckCa
  * read (each extension's hook, and each machine's deck), no transcripts.
  */
 export function useProjectCards(project: string): { open: readonly DeckCard[]; later: readonly DeckCard[] } {
+  return useCardsOf((t) => t.project?.id === project, project)
+}
+
+/**
+ * (API ^5.82) Every card the window reaches: every extension's in each thread in use (not archived or hidden), on every
+ * machine, in a project or none, as `useProjectCards` gives a project's: `open`, and `later`, those put off.
+ */
+export function useAllCards(): { open: readonly DeckCard[]; later: readonly DeckCard[] } {
+  return useCardsOf((t) => !t.hidden, '')
+}
+
+/** The cards of the threads in use that `wanted` picks (`key` names the pick, for when to pick again). */
+function useCardsOf(wanted: (thread: ThreadInfo) => boolean, key: string): { open: readonly DeckCard[]; later: readonly DeckCard[] } {
   const all = useAllThreads()
   const keys = useMemo(() => Object.entries(all).flatMap(([machine, threads]) =>
-    (threads ?? []).filter((t) => t.project?.id === project && !t.archived).map((t) => `${machine}\n${t.id}`)).sort(), [all, project])
+    (threads ?? []).filter((t) => !t.archived && wanted(t)).map((t) => `${machine}\n${t.id}`)).sort(), [all, key])
   useWatching(keys)
   const machines = useMachines()
   const now = useSyncExternalStore(subscribe, () => version, () => version)

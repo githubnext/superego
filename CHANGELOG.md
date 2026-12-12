@@ -5,6 +5,9 @@
 - The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
 - A project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
+- A project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss, filtered by kind, with History to see how each ended and reopen it.
+- The sidebar's On deck group lists the projects with cards waiting on you, and how many.
+- Home's Needs you lists the cards waiting on you in every project, beside failed runs.
 
 ## 0.17.0
 
