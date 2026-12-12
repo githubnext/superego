@@ -1,9 +1,10 @@
 // Claude Agent's UI half in a window: over the composer, the notice when a thread's folder has Claude Code settings of
-// its own not allowed; what Claude Code waits on, at the end of the transcript and answered from there; a subagent's steps under its Agent call.
+// its own not allowed; what Claude Code waits on, permission cards at the end of the transcript and answered from there,
+// kept in the deck's History; a subagent's steps under its Agent call.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import claudeAgent from '../src/ui.tsx'
-import { choicesOf } from '../src/approval.tsx'
+import { choicesOf, faceOf } from '../src/approval.tsx'
 import { about, ALLOW, ANSWER, CHECK, KEPT, LIMIT, SIGNED_OUT, TERMINAL, WAITING, type Approval, type ProjectFacts, type SubagentSteps } from '../src/shared.ts'
 
 const thread = testThread({ id: '1' })
@@ -43,15 +44,36 @@ it('shows each approval at the end of the thread, with Allow, Deny and Always, a
   expect(text).toContain('1 of 2')
   expect(text).toContain('Remove the old file')
   expect($('.dock .answering')!.textContent).toBe('Answering:Bash: npm test -- --watch=false1 of 2')
+  // Permission cards: the command in full in a code block.
+  const card = $('.thread .ask[data-card="1/claude-agent/toolu_1"]')!
+  expect(card.dataset.tone).toBe('permission')
+  expect(card.querySelector('.ask__question')!.textContent).toBe('Bash: npm test -- --watch=false')
+  expect(card.querySelector('.ask__face .blocks-code code')!.textContent).toBe('npm test -- --watch=false')
   button('Always allow Bash(npm test:*)').click()
   await ui!.until(() => machine.calls.some((c) => c.method === 'action.run'), 'the answer')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_1', choice: 'always' } })
+  await ui!.until(() => machine.deck('thread-1').history.length === 1, 'kept')
+  expect(machine.deck('thread-1').history[0]).toMatchObject({
+    key: '1/claude-agent/toolu_1', how: 'answered', answer: { option: 2, label: 'Always allow Bash(npm test:*)' }, kind: 'Permission', tone: 'permission',
+    face: [{ type: 'code', code: 'npm test -- --watch=false', language: 'bash' }],
+  })
+})
+
+it('shows why Claude Code asks, as written, over what the call would do; an edit as a diff', () => {
+  expect(faceOf({ ...bash, reason: 'It reaches /etc/my_hosts*' })).toEqual([
+    { type: 'markdown', text: 'It reaches /etc/my\\_hosts\\*' }, { type: 'code', code: 'npm test -- --watch=false', language: 'bash' },
+  ])
+  expect(faceOf({ ...bash, tool: 'Edit', preview: '- a\n+ b' })).toEqual([{ type: 'code', code: '- a\n+ b', language: 'diff' }])
+  expect(faceOf({ ...bash, tool: 'Write', preview: 'hello' })).toEqual([{ type: 'code', code: 'hello' }])
+  expect(faceOf({ ...bash, preview: undefined })).toEqual([])
+  expect(faceOf(plan)).toEqual([{ type: 'markdown', text: plan.plan }])
 })
 
 it('offers no "always" where Claude Code offers none, and shows a plan to approve or keep planning', async () => {
   expect(choicesOf({ ...bash, always: undefined }).map((c) => c.label)).toEqual(['Allow', 'Deny'])
   const machine = await shown([plan])
-  expect($('.thread .ask')!.textContent).toContain('Remove the old file')
+  expect($('.thread .ask .ask__question')!.textContent).toBe('Approve this plan?')
+  expect($('.thread .ask .ask__face')!.textContent).toContain('Remove the old file')
   expect(choicesOf(plan).map((c) => c.label)).toEqual(['Approve plan', 'Keep planning'])
   expect($('.dock .answering')!.textContent).toBe('Answering:Approve this plan?')
   button('Keep planning').click()

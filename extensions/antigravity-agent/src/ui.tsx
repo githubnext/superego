@@ -1,4 +1,4 @@
-// Antigravity Agent, UI half: what a thread's Antigravity waits on the user for, as the thread's asks (approval.tsx);
+// Antigravity Agent, UI half: what a thread's Antigravity waits on the user for, as the thread's cards (approval.tsx);
 // above the composer, Antigravity not signed in (notes.tsx); on first-run setup, Antigravity when it's there
 // (setup.tsx); Settings → Agents & Profiles → Antigravity, agy on each machine (settings.tsx).
 import { defineUiExtension } from '@superegotools/app/ui'
@@ -12,7 +12,7 @@ import './styles.css'
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.asks(useApprovals)
+    superego.cards(useApprovals)
     superego.slot('composer.above', SignInNotice, { order: 30 })
     superego.slot('onboarding', AntigravityFound)
     superego.settings(SECTION, AntigravitySection)

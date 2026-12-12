@@ -1,15 +1,15 @@
-// agent-ui, UI half: what the agent waits on, as the thread's asks (waiting.tsx); its UI in the transcript (transcript.tsx); and the `ui` pane, drawing the blocks it keeps for it (see daemon.ts), redrawn as it updates them.
+// agent-ui, UI half: what the agent waits on, as the thread's cards (waiting.tsx); its UI in the transcript (transcript.tsx); and the `ui` pane, drawing the blocks it keeps for it (see daemon.ts), redrawn as it updates them.
 import { Blocks, defineUiExtension, has, PaneMessage, useValue, type PaneProps } from '@superegotools/app/ui'
 import { useReplyToThread } from './reply.ts'
 import { about, ASK, ASK_USER, KIND, OPEN, PANES, SHOW, UPDATE, type ThreadPanes } from './shared.ts'
 import { Asked, AskedUi, Opened, Shown } from './transcript.tsx'
-import { useAgentAsks } from './waiting.tsx'
+import { useAgentCards } from './waiting.tsx'
 import './styles.css'
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.asks(useAgentAsks)
+    superego.cards(useAgentCards)
     // Never folded away with the run's other steps: they're for the user to see (and what was asked stays, answered).
     superego.tool(ASK_USER, Asked, { fold: false })
     superego.tool(SHOW, Shown, { fold: false })

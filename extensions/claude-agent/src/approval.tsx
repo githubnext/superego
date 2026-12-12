@@ -1,10 +1,11 @@
-// What a thread's Claude Code waits on the user for, as the thread's asks (`superego.asks`): each approval drawn by the
-// window in full at the end of the transcript, oldest first, with a line above the composer about the one it answers. A
-// tool call: Allow, Deny, and "Always allow …" when Claude Code offers to remember it. A plan: Approve plan, Keep
-// planning. ⌃1–⌃3 pick them, ↑ from an empty composer highlights Allow (never Always, a deliberate pick); what's typed
-// in the composer denies it, saying why or what to do instead.
-import { Markdown, useDispatch, useValue, type Ask, type MachineEntry } from '@superegotools/app/ui'
-import type { ThreadInfo } from '@superegotools/protocol'
+// What a thread's Claude Code waits on the user for, as the thread's cards (`superego.cards`), each a permission that
+// waits: drawn by the window in full at the end of the transcript, oldest first, with a line above the composer about
+// the one it answers. A tool call: Allow, Deny, and "Always allow …" when Claude Code offers to remember it; why it
+// asks and what it would run or write under its title. A plan: Approve plan, Keep planning, the plan under it. ⌃1–⌃3
+// pick them, ↑ from an empty composer highlights Allow (never Always, a deliberate pick); what's typed in the composer
+// denies it, saying why or what to do instead.
+import { STATUS_WORDS, useDispatch, useValue, type Card, type MachineEntry } from '@superegotools/app/ui'
+import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
 import { about, ANSWER, WAITING, type Approval, type Choice } from './shared.ts'
 
 type Here = { machine: MachineEntry; thread: ThreadInfo }
@@ -15,28 +16,38 @@ export function choicesOf(approval: Approval): { label: string; choice: Choice; 
   return [{ label: 'Allow', choice: 'allow' }, { label: 'Deny', choice: 'deny' }, ...approval.always ? [{ label: approval.always, choice: 'always' as const, deliberate: true }] : []]
 }
 
-/** The thread's Claude Code's approvals waiting, as asks: none where the daemon half isn't set up. */
-export function useApprovals({ machine, thread }: Here): Ask[] {
+/** Text as much as a block holds: past it, cut. */
+const clip = (text: string) => text.length > BLOCK_LIMITS.markdown ? `${text.slice(0, BLOCK_LIMITS.markdown - 1)}…` : text
+/** Words as written, in Markdown: nothing in them taken for formatting. */
+const literal = (text: string) => text.replace(/[\\`*_{}[\]()#+\-.!|<>~]/g, '\\$&')
+
+/** The language a tool's preview is in, for its code block. */
+const languageOf = (tool: string) => tool === 'Bash' ? 'bash' : tool === 'Edit' || tool === 'MultiEdit' ? 'diff' : tool === 'Write' ? undefined : 'json'
+
+/** What a card shows of an approval: the plan; or why it asks, and what it would run or write. */
+export function faceOf(approval: Approval): Block[] {
+  if (approval.plan) return [{ type: 'markdown', text: clip(approval.plan) }]
+  const language = languageOf(approval.tool)
+  return [
+    ...approval.reason ? [{ type: 'markdown' as const, text: clip(literal(approval.reason)) }] : [],
+    ...approval.preview ? [{ type: 'code' as const, code: clip(approval.preview), ...(language ? { language } : {}) }] : [],
+  ]
+}
+
+/** The thread's Claude Code's approvals waiting, as cards: none where the daemon half isn't set up. */
+export function useApprovals({ machine, thread }: Here): Card[] {
   const waiting = useValue<Approval[]>(machine, WAITING, { scope: thread.id }) ?? []
   const dispatch = useDispatch()
   const answer = (approval: Approval, choice: Choice, message?: string) =>
     dispatch(ANSWER, { id: approval.id, choice, ...(message ? { message } : {}) }, { machine: machine.id, source: about.name })
-  return waiting.map((approval): Ask => {
+  return waiting.map((approval): Card => {
     const plan = approval.tool === 'ExitPlanMode'
     const choices = choicesOf(approval)
+    const face = faceOf(approval)
+    const title = plan ? 'Approve this plan?' : approval.title
     return {
-      id: approval.id, at: approval.at, kind: 'permission',
-      ...(approval.plan ? { context: <div className="claude-agent-approval__plan"><Markdown text={approval.plan} /></div> } : {}),
-      // Its title as written (a command), not Markdown.
-      question: plan ? 'Approve this plan?' : <span className="superego-selectable">{approval.title}</span>, line: plan ? 'Approve this plan?' : approval.title,
-      ...(approval.reason || approval.preview ? {
-        detail: (
-          <>
-            {approval.reason && <div className="claude-agent-approval__reason">{approval.reason}</div>}
-            {approval.preview && <pre className="claude-agent-approval__preview superego-selectable">{approval.preview}</pre>}
-          </>
-        ),
-      } : {}),
+      key: approval.id, version: cardVersion([title, face, approval.always]), at: approval.at,
+      kind: STATUS_WORDS.permission, tone: 'permission', waits: true, title, face,
       // ↑ from an empty composer lands on the first answer (Allow, Approve plan: once, never for good).
       options: choices.map(({ label, deliberate }) => ({ label, ...(deliberate ? { deliberate } : {}) })), safe: 0,
       pick: (index) => answer(approval, choices[index]!.choice),

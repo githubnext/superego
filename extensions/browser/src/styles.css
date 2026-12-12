@@ -47,11 +47,7 @@ a.superego-icon-button { text-decoration: none; }
 .browser-agent-page > .superego-button { margin-top: var(--superego-space-1); }
 .browser-agent-page__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 .browser-agent-page__question { margin-top: var(--superego-space-2) !important; color: var(--superego-text); font-weight: 600; font-size: var(--superego-text-body); }
-/* Whether the agent may use a site (site-ask.tsx): under its question in the thread, what it would mean, or the files
-   in full, and where. In a pane's gate, its three answers under the question. */
-.browser-ask-detail { display: flex; flex-direction: column; gap: 4px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
-.browser-ask-detail__url { font: var(--superego-text-xs) var(--superego-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-ask-detail__files { margin: 0; padding: 0; list-style: none; font: var(--superego-text-xs) var(--superego-mono); overflow-wrap: anywhere; }
+/* Whether the agent may use a site (site-ask.tsx), in a pane's gate: its three answers under the question. */
 .browser-agent-page__answers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: var(--superego-space-1); }
 /* What the page asks for: a line under the toolbar, its question as text and its two answers, until one's chosen. */
 .browser-ask { flex: none; display: flex; align-items: center; gap: var(--superego-space-1); min-height: 32px; padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); }

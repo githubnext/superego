@@ -9,6 +9,7 @@
 - The sidebar's On deck group lists the projects with cards waiting on you, and how many.
 - Home's Needs you lists the cards waiting on you in every project, beside failed runs.
 - A lane's report is a Proof card, on its row of the board and on the project's deck: Land it, or send it back with your words, from the card. Stalled and failed lanes get cards too.
+- The agent's questions and forms, Claude Code's and Antigravity's permissions and the browser's site asks are cards: answered as before, and On deck too.
 
 ## 0.17.0
 

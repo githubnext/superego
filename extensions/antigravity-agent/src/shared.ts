@@ -3,7 +3,7 @@
 import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
-  name: 'antigravity-agent', version: '0.1.0', api: '^5.74', title: 'Antigravity', experimental: true,
+  name: 'antigravity-agent', version: '0.2.0', api: '^5.82', title: 'Antigravity', experimental: true,
   description: 'Runs your Antigravity CLI (agy) in threads. Works with your Google AI subscription.',
 } satisfies ExtensionAbout
 

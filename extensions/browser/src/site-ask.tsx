@@ -1,5 +1,6 @@
-// The user's say on whether the agent may use a site's pages (daemon.ts asks), as the thread's asks (`superego.asks`):
-// the window draws it at the transcript's end with the agent's questions, and above the composer a line about it. And
+// The user's say on whether the agent may use a site's pages (daemon.ts asks), as the thread's cards (`superego.cards`),
+// permissions that wait: the window draws each at the transcript's end with the agent's questions, what it would mean
+// (or the files) and the page under its question, and above the composer a line about it. And
 // the same question in a pane the agent opened at the site, where its page would load (SiteAskGate). Allow lets the
 // agent use it in this thread, Always allow in every thread of the thread's machine (a deliberate pick): the app keeps
 // that itself, told here by the user's click (`app.sites.allowAgent`, Settings → App & CLI → Site permissions lists it), never by a
@@ -8,8 +9,8 @@
 // Either place answers it, in a window or on a phone. And files the agent would put into a page on another site, asked
 // each time: the files in full, Allow or Don't allow.
 import { useState } from 'react'
-import { hasWebViews, useDispatch, useValue, type Ask, type MachineEntry } from '@superegotools/app/ui'
-import type { ThreadInfo } from '@superegotools/protocol'
+import { hasWebViews, STATUS_WORDS, useDispatch, useValue, type Card, type MachineEntry } from '@superegotools/app/ui'
+import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
 import { about, ANSWER, ASK_DETAIL, askLine, askQuestion, ASKS, type SiteAnswer, type SiteAsk } from './shared.ts'
 
@@ -33,24 +34,25 @@ const SITE: { label: string; answer: SiteAnswer; deliberate?: boolean }[] = [{ l
 const UPLOAD = SITE.slice(0, 2)
 const sitesHere = () => hasWebViews() ? SITE : UPLOAD
 
-/** The thread's site and upload asks, as the window draws them: Allow the safe answer (this once), Always on purpose only. */
-export function useBrowserAsks({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] {
+/** What a card shows of an ask: what allowing it would mean, or the files in full; and the page, where it's known. */
+export function faceOf(ask: SiteAsk): Block[] {
+  const url = ask.url && (ask.url.length > BLOCK_LIMITS.text ? `${ask.url.slice(0, BLOCK_LIMITS.text - 1)}…` : ask.url)
+  return [
+    ask.files ? { type: 'code', code: ask.files.join('\n') } : { type: 'markdown', text: ASK_DETAIL },
+    ...url ? [{ type: 'kv' as const, items: [{ label: 'Page', value: url }] }] : [],
+  ]
+}
+
+/** The thread's site and upload asks, as cards: Allow the safe answer (this once), Always on purpose only. */
+export function useBrowserCards({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Card[] {
   const asks = useSiteAsks(machine, thread.id)
   const answer = useAnswerAsk(machine)
-  return asks.map((ask): Ask => {
+  return asks.map((ask): Card => {
     const answers = ask.files ? UPLOAD : sitesHere()
+    const face = faceOf(ask)
     return {
-      id: ask.id, at: ask.at, kind: 'permission',
-      // Its site and files as written, not Markdown.
-      question: <span className="superego-selectable">{askLine(ask)}</span>, line: askLine(ask),
-      detail: (
-        <div className="browser-ask-detail">
-          {ask.files
-            ? <ul className="browser-ask-detail__files superego-selectable">{ask.files.map((file) => <li key={file}>{file}</li>)}</ul>
-            : <div>{ASK_DETAIL}</div>}
-          {ask.url && <div className="browser-ask-detail__url superego-selectable" title={ask.url}>{ask.url}</div>}
-        </div>
-      ),
+      key: ask.id, version: cardVersion([askLine(ask), face]), at: ask.at,
+      kind: STATUS_WORDS.permission, tone: 'permission', waits: true, title: askLine(ask), face,
       options: answers.map(({ label, deliberate }) => ({ label, ...(deliberate ? { deliberate } : {}) })), safe: 0,
       pick: (index) => answer(ask, answers[index]!.answer),
       reply: { placeholder: 'Or tell the agent what to do instead…', send: (typed) => answer(ask, 'deny', typed) },

@@ -9,7 +9,7 @@ import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/
 import { defineDaemonExtension, type ToolCallRecord } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { antigravityAgent } from '../src/daemon.ts'
-import { AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
+import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const profileOf = (antigravityAgent?: object, prompt?: string) => ({
@@ -65,7 +65,7 @@ describe('a turn', () => {
     expect(created._meta.antigravity.systemPrompt.append).toContain('Speak plainly.')
     // The machine's mode (auto), set as it isn't the session's.
     expect(fake.calls('session/set_config_option')).toEqual([{ sessionId: created && expect.any(String), configId: 'mode', value: 'auto' }])
-    expect(fake.calls('initialize')[0].clientInfo).toEqual({ name: 'superego', version: '0.1.0' })
+    expect(fake.calls('initialize')[0].clientInfo).toEqual({ name: 'superego', version: about.version })
 
     // The next turn: the same agy, the same session, nothing set again.
     expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 2 of this session')

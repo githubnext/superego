@@ -1,6 +1,3 @@
-/* An approval at the end of the transcript, in the window's card for asks: what the call would do. */
-.antigravity-agent-approval__preview { max-height: 50vh; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--superego-hover); font: var(--superego-text-sm)/1.5 var(--superego-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-
 /* Settings → Agents & Profiles → Antigravity: agy on the machine, and what to do about it. */
 .antigravity-agent-settings { display: flex; flex-direction: column; gap: var(--superego-space-2); }
 .antigravity-agent-settings__path { font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-muted); overflow-wrap: anywhere; }
