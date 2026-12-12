@@ -305,11 +305,11 @@ import type { ExtensionAbout } from './app.ts'
  * `ProjectSettingInfo.profile`); `settings.retire(key)` takes a setting of an extension's own that it no longer declares
  * out of the settings, answering its value, to carry it over elsewhere once.
  * 5.82: cards (`superego.cards`, `Card`, `CardAction`): what an extension puts before the user about a thread, its face
- * as blocks, its lifecycle kept by the core (the `deck`); `useThreadCards` and `useProjectCards` on 'superego/ui'. A
- * project's page (`useSelection().select({ project })`, `useSelection().project`), its slots `project.section` and
- * `project.facts` (`ProjectSlotProps`, drawn as `ProjectSection`, `ProjectSectionRow` and `ProjectFact`), and panes
- * pinned to a project (`Project.pins`, `project.pin`, `project.unpin`, `project.movePin`). A card's face may be an
- * agent's form (`Card.form`), answering it; its tone may be `permission`.
+ * as blocks, its lifecycle kept by the core (the `deck`); `useThreadCards`, `useProjectCards` and `useAllCards`
+ * (`DeckCard`) on 'superego/ui'. A project's page (`useSelection().select({ project })`, `useSelection().project`), its
+ * slots `project.section` and `project.facts` (`ProjectSlotProps`, drawn as `ProjectSection`, `ProjectSectionRow` and
+ * `ProjectFact`), and panes pinned to a project (`Project.pins`, `project.pin`, `project.unpin`, `project.movePin`). A
+ * card's face may be an agent's form (`Card.form`), answering it; its tone may be `permission`.
  * 5.83: asks are gone, cards having taken their place (a card that `waits` is drawn and answered as an ask was). Gone
  * without a major, as 5.73's were: `superego.asks` refuses with a word ("superego.asks is gone in 5.83: use cards"),
  * said on its extension's row in Settings and (a window telling its machine, `ui-problems`) in `superego extensions`,
