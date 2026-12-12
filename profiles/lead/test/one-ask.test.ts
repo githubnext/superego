@@ -1,5 +1,5 @@
-// One question, one ask: a decision is an ask of the lead's thread (its card at the end of the thread, beside the
-// conversation) and the board draws the same one; a lane's question and the lead's own are answered on the board as
+// One question, one ask: a decision is a card of the lead's thread (at the end of the thread, beside the
+// conversation; its deck keeps how it was answered) and the board draws the same one; a lane's question and the lead's own are answered on the board as
 // their own asks, each thread saying where it was answered. In a real daemon and a whole window (./harness.ts).
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -9,6 +9,8 @@ import { BOARD, decisionAsk, PANE, type Board } from '../shared.ts'
 import { leadTest } from './harness.ts'
 
 const t = leadTest()
+/** The deck a thread's cards are kept in: its project's, else its own. */
+const deckScope = (thread: ThreadInfo) => thread.project?.id ?? `thread-${thread.id}`
 const { up, said, showBoard } = t
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -36,7 +38,10 @@ it("asks a decision once: on the board and on its card in the lead's thread, ans
   await t.window!.until(() => Boolean(card() && row('Worth a sprite?')), 'the card and the board')
   expect(card()!.textContent).toContain('Context first.')
   expect(card()!.textContent).toContain('On the board too')
-  expect(card()!.querySelector('.ask__question strong')?.textContent).toBe('sprite')
+  // A card: its kind, its title the question in plain words, the rest its face.
+  expect(card()!.dataset.card).toBe(`${lead.id}/lead/${decisionAsk(id)}`)
+  expect(card()!.querySelector('.ask__label')?.textContent).toBe('Decision')
+  expect(card()!.querySelector('.ask__question')?.textContent).toBe('Worth a sprite?')
   expect($('.answering')).toBeNull()
   // Where it was asked, a line: open, on the board and its card below.
   expect(asked()!.textContent).toBe('? Worth a sprite? open, on the board and its card below')
@@ -49,6 +54,9 @@ it("asks a decision once: on the board and on its card in the lead's thread, ans
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered')
   expect(watched.value.decisions[0]!.answer!.on).toBe('board')
   await t.window!.until(() => !card(), 'the card gone')
+  // Answered by its card, from the board: the deck keeps how.
+  const history = await t.daemon!.dispatch<{ key: string; how: string; answer?: { option?: number; from?: string } }[]>('deck.history', { project: deckScope(lead) })
+  expect(history).toMatchObject([{ key: `${lead.id}/lead/${decisionAsk(id)}`, how: 'answered', answer: { option: 1, from: 'on the board' } }])
   await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: `)) === 1, 'the lead told once')
   await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered on the board: Keep the pill', 'where it was asked, answered')
   expect(asked()!.querySelector('.lead-ask__board')?.textContent).toBe('the board')
@@ -82,6 +90,7 @@ it("answers a decision on its card in the lead's thread: the board shows it answ
   await t.window!.until(() => $('[data-key="lane:Ship"]')?.textContent?.includes('✓ You decided Hold in the thread') ?? false, 'the board shows it decided')
   expect($('[data-key="lane:Ship"] .lead-board__options')).toBeNull()
   await t.window!.until(() => !card(), 'the card gone')
+  expect(await t.daemon!.dispatch('deck.history', { project: deckScope(lead) })).toMatchObject([{ how: 'answered', answer: { option: 1, label: 'Hold' } }])
   await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered here: Hold', 'where it was asked, answered')
   await expect(t.daemon!.dispatch('lead.decide', { id: lead.id, decision: id, text: 'Yes' })).rejects.toThrow('already answered')
 }, 30_000)

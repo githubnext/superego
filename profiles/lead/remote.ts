@@ -13,7 +13,11 @@ import type { Proof } from './shared.ts'
  * archived there with work not landed here (kept for that work, until it's landed, unarchived or let go). `taken`: the
  * user took it over there (wrote to it), so it's no longer reported. `proof`: its last report's (proof.ts).
  */
-export type Remote = { machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number; archived?: number; taken?: boolean; proof?: Proof }
+export type Remote = {
+  machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number; archived?: number; taken?: boolean; proof?: Proof
+  /** Its last report: how it ended and what it said (its Proof card's), and whether it's landed here since (`landed`). */
+  outcome?: 'done' | 'error' | 'question'; said?: string; landed?: true
+}
 
 export { isRemoteKey, remoteKey } from './shared.ts'
 

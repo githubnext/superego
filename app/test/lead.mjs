@@ -9,7 +9,8 @@
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
 // machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
 // Then workbox's lane at its tests stalled, made up the same way: its chip and its menu (`lead-stalled`,
-// `lead-stalled-menu`), and the board once it's ignored (`lead-stalled-ignored`).
+// `lead-stalled-menu`), its card and Sound effects' report as a Proof card on their rows
+// (`lead-card-stalled`, `lead-card-proof`), and the board once it's ignored (`lead-stalled-ignored`).
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
 import { openApp, openConversation, threadRow as row } from './harness.mjs'
@@ -43,10 +44,17 @@ const lanesThere = () => [
 ]
 const withMachines = (list) => remote.on ? [...list.filter((m) => m.id !== 'workbox' && m.id !== 'mbp'), WORKBOX, MBP] : list
 const WHEEL_TESTS = { tool: 'bash', subject: 'npm test -- test/wheel.test.mjs', intent: 'test' }
-/** The board's value with mbp unreachable since `remote.away`, and workbox's lane at its tests stalled since `remote.stall`. */
+/** Sound effects' report, as the lead's machine kept it when it reported: its Proof card's. */
+const SOUND_REPORT = {
+  id: 'workbox-id/wb9', title: 'Sound effects', outcome: 'done', work: true, merged: false,
+  answer: "Squeaks, the wheel's rattle and a chime for the shop, all off until the first click (browsers won't play before one).\n\n" +
+    '- `src/sound.mjs`: one `AudioContext`, made on the first click\n- 6 tests added in `test/sound.test.mjs`\n\nWorth knowing:\n- The chime is a placeholder: swap in a real one before the release.',
+  proof: { checks: [{ command: 'npm test', ok: true, at: 0 }, { command: 'npm run lint', ok: true, at: 0 }], shots: [] },
+}
+/** The board's value with mbp unreachable since `remote.away`, workbox's lane at its tests stalled since `remote.stall`, and Sound effects' report. */
 const boardOf = (value) => remote.on && value && typeof value === 'object' ? {
-  ...value, unreachable: { 'mbp-id': remote.away },
-  ...(remote.stall ? { stalled: { ...value.stalled, 'workbox-id/wb7': { since: remote.stall, activity: { ...WHEEL_TESTS, since: remote.stall } } } } : {}),
+  ...value, unreachable: { 'mbp-id': remote.away }, remoteReports: [{ ...SOUND_REPORT, at: remote.away + 30 * 60_000 }],
+  ...(remote.stall ? { stalled: { ...value.stalled, 'workbox-id/wb7': { since: remote.stall, title: 'Wheel physics', activity: { ...WHEEL_TESTS, since: remote.stall } } } } : {}),
 } : value
 /** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
 const boards = new Map()
@@ -321,7 +329,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`!(${card})`, 'its card gone')
 
   // Lanes on other machines: the lanes here past the first three put away, workbox's two and mbp's drawn, each its
-  // machine's chip after its title in its colour; one at its tests, one to land (Land), mbp's muted, away since 40
+  // machine's chip after its title in its colour; one at its tests, one to land (its Proof card's Land), mbp's muted, away since 40
   // minutes ago.
   for (const { title } of MORE) {
     const { id } = await run(byTitle(title))
@@ -337,8 +345,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // workbox's lane to land, opened where it's folded past the last track.
   await run(`document.querySelector('.lead-board [data-key="more"]')?.click()`)
   const board = `document.querySelector('.lead-board')`
-  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__land')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
-  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__land').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
+  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__card [data-action="land"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
+  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__card [data-action="land"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)
@@ -356,6 +364,20 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-stalled-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  // Their cards on their rows: the stall's (It's fine, a reply to the lane) and Sound effects' report as Proof (Land,
+  // Send back), not in the lead's thread (they don't wait). Send back's field opened.
+  const laneCard = (key) => `document.querySelector('.lead-board__card[data-card="${lead.id}/lead/${key}"]')`
+  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')} && ${laneCard('proof:workbox-id/wb9')})`, "the lanes' Stalled and Proof cards on the board")
+  if (await run(`Boolean(document.querySelector('.thread__scroll [data-card*="/lead/proof:"], .thread__scroll [data-card*="/lead/stalled:"]'))`)) t.fail('a Proof or Stalled card in the thread')
+  await run(`${laneCard('proof:workbox-id/wb9')}.querySelector('[data-action="reply"]').click()`)
+  await until(`Boolean(${laneCard('proof:workbox-id/wb9')}.querySelector('.lead-board__reply'))`, 'Send back opened')
+  for (const [file, key] of [['lead-card-stalled', 'stalled:workbox-id/wb7'], ['lead-card-proof', 'proof:workbox-id/wb9']]) {
+    await run(`document.activeElement?.blur(); ${laneCard(key)}.closest('.lead-board__row').scrollIntoView({ block: 'center' })`)
+    for (const theme of ['light', 'dark']) {
+      await t.theme(theme)
+      await t.shot(`${file}-${theme}`, `${board}.closest('[data-column]')`)
+    }
   }
   await t.mouse('.lead-board__stall')
   await until(`[...document.querySelectorAll('.superego-menu .superego-menu__item')].map((i) => i.textContent).join() === 'Ignore,Remind me in 15 min,Remind me in 1 hour'`, "the stall's menu")

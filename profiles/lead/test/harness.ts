@@ -36,6 +36,7 @@ export const profile = (options: LeadOptions) => ({
 export const bundled = [worktrees, agentUi, threadTools]
 
 type DaemonOptions = NonNullable<Parameters<typeof testDaemon>[0]>
+type UiExtensions = NonNullable<NonNullable<Parameters<typeof mountUi>[0]>['extensions']>
 
 /** A bash command that runs until the test lets it go: `release()`. A lane in it is working, for as long as the test says. */
 export type Hold = { command: string; release(): void }
@@ -93,11 +94,14 @@ export function leadTest() {
     /** How many times `text` is in a thread's transcript. */
     said: async (thread: string, text: string) => (await t.daemon!.transcript(thread)).split(text).length - 1,
     lanesOf: async (lead: string) => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((c) => c.parent === lead),
-    /** A window on the lead, its board's undo the test's; reaching box too, where there's one (in colour 4). */
-    showBoard: async (lead: ThreadInfo, options: { window?: boolean } = {}) => {
+    /**
+     * A window on the lead, its board's undo the test's; reaching box too, where there's one (in colour 4). `extensions`:
+     * the window's besides Agent UI's.
+     */
+    showBoard: async (lead: ThreadInfo, { extensions = [], ...options }: { window?: boolean; extensions?: UiExtensions } = {}) => {
       const machines = t.box ? [await asItself(t.daemon!, 'local'), await asItself(t.box, 'box', { colour: 4 })] : [t.daemon!]
       t.window = await mountUi({
-        machines, extensions: [agentUiWindow], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
+        machines, extensions: [agentUiWindow, ...extensions], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
         select: { thread: lead.id }, ...options,
       })
       return t.window

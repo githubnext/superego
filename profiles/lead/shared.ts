@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.81', title: 'Lead',
+  name: 'lead', api: '^5.82', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -87,10 +87,24 @@ export type Decision = {
 export type AnsweredOn = 'board' | 'thread'
 
 /**
- * An open decision as an ask of the lead's thread (`Ask.id`): its card at the end of the thread, beside the
+ * An open decision as a card of the lead's thread (`Card.key`): at the end of the thread, beside the
  * conversation (`aside`), the same decision the board draws.
  */
 export const decisionAsk = (id: string) => `decision:${id}`
+
+/**
+ * The lead's cards (`superego.cards`, board.tsx's `useLeadCards`), by key: a lane's report as Proof, a lane stalled or
+ * failed. A decision's is `decisionAsk`.
+ */
+export const proofCard = (lane: string) => `proof:${lane}`
+export const stalledCard = (lane: string) => `stalled:${lane}`
+export const failedCard = (lane: string) => `failed:${lane}`
+
+/** A lane's key (a thread here by its id; one there by `remoteKey`) as the actions take it: its thread, and `there`, its machine's daemon id. */
+export const laneParams = (key: string): { lane: string; there?: string } => {
+  const slash = key.lastIndexOf('/')
+  return slash < 0 ? { lane: key } : { lane: key.slice(slash + 1), there: key.slice(0, slash) }
+}
 
 /**
  * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision
@@ -140,13 +154,18 @@ export type LaneActivity = Omit<ThreadActivity, 'command'> & { intent?: Intent }
  */
 export type Board = {
   activity: Record<string, LaneActivity>
-  stalled: Record<string, { since: number; activity?: LaneActivity }>
+  /** Stalled lanes by key: since their last step, what they're in, their title (a lane there's as it's kept). */
+  stalled: Record<string, { since: number; activity?: LaneActivity; title?: string }>
+  /** Lanes whose last run failed, by key: since when (that run's start), their title and what it said. */
+  failed?: Record<string, { since: number; title: string; msg?: string }>
   held: Record<string, HeldNote>
   queued: { id: string; title: string; at: number }[]
   changes: Record<string, WorktreeChanges>
   /** What went wrong reading a lane (its worktree), by lane: said on its row. */
   problems: Record<string, string>
   reports: Report[]
+  /** Its lanes on other machines that reported done (by key, `merged` once landed here): their Proof cards'. */
+  remoteReports?: Report[]
   plan?: Plan
   /** What the daemon knows of the plan's lanes, by ref. */
   known: Record<string, Known>
