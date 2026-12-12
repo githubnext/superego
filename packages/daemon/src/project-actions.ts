@@ -1,6 +1,6 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { arr, bool, MACHINE_PROJECTS_DIR, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectClone, type ProjectCloneTarget, type ProjectRecord } from '@superegotools/protocol'
+import { arr, bool, int, MACHINE_PROJECTS_DIR, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, unknown, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectClone, type ProjectCloneTarget, type ProjectRecord } from '@superegotools/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
 import { cloneProject, cloneTarget } from './project-clone.ts'
@@ -65,6 +65,24 @@ export function registerProjects(host: Host) {
       ...(name !== undefined ? { name } : {}), ...(icon !== undefined ? { icon } : {}), ...(image ? { image } : {}), ...(settings ? { settings: settings as Record<string, Json | null> } : {}),
       ...(here ? { here: here as Record<string, Json | null> } : {}), ...(conversation !== undefined ? { conversation } : {}),
     }),
+  }))
+  router.register(defineAction({
+    id: 'project.pin', title: 'Pin a pane to a project', expose: ['ui', 'cli'],
+    description: "Pin a pane to a project, last of its pins on its Project page, the same on every machine: a pane of `kind` with `params` (as pane.open takes them), titled `title`. One of the same kind and params pinned already stays where it is (retitled, with a `title`). The project after.",
+    params: obj({ ...id, kind: str({ minLength: 1 }), params: opt(unknown()), title: opt(str()) }),
+    run: ({ id, kind, params, title }) => projects.pin(id, { kind, ...(params !== undefined ? { params: params as Json } : {}), ...(title ? { title } : {}) }),
+  }))
+  router.register(defineAction({
+    id: 'project.unpin', title: 'Unpin a pane from a project', expose: ['ui', 'cli'],
+    description: 'Take a pin (`pin`, its id) off a project, on every machine. The project after.',
+    params: obj({ ...id, pin: str() }),
+    run: ({ id, pin }) => projects.unpin(id, pin),
+  }))
+  router.register(defineAction({
+    id: 'project.movePin', title: "Move a project's pin", expose: ['ui', 'cli'],
+    description: "Move a project's pin (`pin`, its id) to `to` among its pins, from 0 (past the end: last), on every machine. The project after.",
+    params: obj({ ...id, pin: str(), to: int({ minimum: 0 }) }),
+    run: ({ id, pin, to }) => projects.movePin(id, pin, to),
   }))
   router.register(defineAction({
     id: 'project.icon', title: "A project's icon image", expose: ['ui'],

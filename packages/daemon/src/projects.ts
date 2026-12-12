@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
-  CONVERSATION_PROFILE_SETTING, normalizeRemote, PROFILE_SETTING_SCHEMA, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo, type ProjectSettingSpec,
+  CONVERSATION_PROFILE_SETTING, normalizeRemote, PROFILE_SETTING_SCHEMA, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectPin, type ProjectRecord, type ProjectSettingInfo, type ProjectSettingSpec,
 } from '@superegotools/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -19,10 +19,11 @@ import { writeAtomic } from './write-atomic.ts'
  * `joined`: it became another machine's project by its remote (`was`: the id it had here before, if it was a project
  * already), which `unjoin` undoes. `apart`: the projects it was kept apart from (unjoined, or made separate), never
  * joined by remote again. `machineSettings`: each machine's own settings and conversation, by machine id, this one's
- * among them.
+ * among them. `pins`: the panes pinned to it, in their order.
  */
 type Stored = {
   id: string; name?: string; icon?: string; remote?: string; settings: Record<string, Json>
+  pins?: ProjectPin[]
   machineSettings?: Record<string, MachineSettings>
   createdAt: number; updatedAt: number; paths: string[]
   joined?: { by: 'remote'; was?: string }; apart?: string[]
@@ -334,6 +335,7 @@ export class Projects {
       settings,
       ...(record.machineSettings ? { machineSettings: Object.fromEntries(Object.entries(record.machineSettings).map(([machine, own]) => [machine, { ...own.settings }])) } : {}),
       ...(Object.keys(conversations).length ? { conversations } : {}), ...(conversationProfile ? { conversationProfile } : {}),
+      ...(record.pins?.length ? { pins: structuredClone(record.pins) } : {}),
       createdAt: record.createdAt, updatedAt: record.updatedAt, paths: [...record.paths],
       ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by } : {}),
     }
@@ -541,6 +543,59 @@ export class Projects {
   }
 
   /**
+   * Pin a pane to a project (`project.pin`): last of its pins, the same on every machine. One of the same kind and
+   * params pinned already stays where it is, retitled if `title` says so. The project after.
+   */
+  pin(id: string, pane: { kind: string; params?: Json; title?: string }): Promise<Project> {
+    const title = pane.title?.trim()
+    const problem = pinProblem({ id: 'new', ...pane, ...(title ? { title } : {}) })
+    if (problem) return Promise.reject(new RpcError('invalid', problem))
+    return this.#change(async () => {
+      const record = this.#record(id)
+      const pins = [...record.pins ?? []]
+      const at = pins.findIndex((p) => samePane(p, pane))
+      if (at >= 0) {
+        if (!title || pins[at]!.title === title) return { value: this.#project(record), changed: false }
+        pins[at] = { ...pins[at]!, title }
+      } else {
+        if (pins.length >= MAX_PINS) throw new RpcError('invalid', `A project has up to ${MAX_PINS} pins`)
+        pins.push({ id: newId(), kind: pane.kind, ...(pane.params !== undefined ? { params: structuredClone(pane.params) } : {}), ...(title ? { title } : {}) })
+      }
+      record.pins = pins
+      record.updatedAt = Date.now()
+      return { value: this.#project(record), changed: true }
+    })
+  }
+
+  /** Take a pin off a project (`project.unpin`), by its id. The project after; `not_found` for a pin it hasn't. */
+  unpin(id: string, pin: string): Promise<Project> {
+    return this.#change(async () => {
+      const record = this.#record(id)
+      if (!record.pins?.some((p) => p.id === pin)) throw new RpcError('not_found', `Project ${id} has no pin ${pin}`)
+      const pins = record.pins.filter((p) => p.id !== pin)
+      if (pins.length) record.pins = pins; else delete record.pins
+      record.updatedAt = Date.now()
+      return { value: this.#project(record), changed: true }
+    })
+  }
+
+  /** Move a pin to `to` among a project's pins (`project.movePin`; past the end: last). The project after. */
+  movePin(id: string, pin: string, to: number): Promise<Project> {
+    return this.#change(async () => {
+      const record = this.#record(id)
+      const pins = [...record.pins ?? []]
+      const from = pins.findIndex((p) => p.id === pin)
+      if (from < 0) throw new RpcError('not_found', `Project ${id} has no pin ${pin}`)
+      const at = Math.max(0, Math.min(Math.trunc(to), pins.length - 1))
+      if (at === from) return { value: this.#project(record), changed: false }
+      pins.splice(at, 0, ...pins.splice(from, 1))
+      record.pins = pins
+      record.updatedAt = Date.now()
+      return { value: this.#project(record), changed: true }
+    })
+  }
+
+  /**
    * A setting's value, checked against its schema when an extension declared it; any JSON for one nobody did (yet).
    * One declared each machine's own is set `here` only; one shared (the core's, or declared so) is set shared only.
    */
@@ -722,6 +777,7 @@ export class Projects {
     return {
       id: record.id, ...(record.name !== undefined ? { name: record.name } : {}), ...(record.icon ? { icon: record.icon } : {}), ...(image ? { image } : {}),
       ...(record.remote ? { remote: record.remote } : {}), settings: { ...record.settings }, ...(record.apart?.length ? { apart: [...record.apart] } : {}),
+      ...(record.pins?.length ? { pins: structuredClone(record.pins) } : {}),
       ...(record.machineSettings ? { machineSettings: structuredClone(record.machineSettings) } : {}),
       ...(this.#repoOf(record) ? { file: true as const } : {}), createdAt: record.createdAt, updatedAt: record.updatedAt,
     }
@@ -781,6 +837,7 @@ export class Projects {
       if (from.icon) record.icon = from.icon; else delete record.icon
     }
     record.settings = { ...from.settings }
+    if (from.pins?.length) record.pins = structuredClone(from.pins); else delete record.pins
     record.updatedAt = from.updatedAt
     return true
   }
@@ -930,6 +987,10 @@ export function recordProblem(r: ProjectRecord): string | undefined {
   }
   if (r.image !== undefined && (typeof r.image !== 'string' || r.image.length > MAX_IMAGE * 4 / 3 + 4)) return 'its image must be base64, up to 1 MB'
   if (r.apart !== undefined && (!Array.isArray(r.apart) || r.apart.some((a) => typeof a !== 'string'))) return 'its apart must be a list of ids'
+  if (r.pins !== undefined) {
+    if (!Array.isArray(r.pins) || r.pins.length > MAX_PINS) return `its pins must be a list of up to ${MAX_PINS}`
+    for (const pin of r.pins as unknown[]) { const problem = pinProblem(pin); if (problem) return problem }
+  }
   if (r.machineSettings !== undefined) {
     if (!isObject(r.machineSettings)) return 'its machineSettings must be an object'
     for (const own of Object.values(r.machineSettings)) {
@@ -939,6 +1000,19 @@ export function recordProblem(r: ProjectRecord): string | undefined {
   }
   return undefined
 }
+
+/** How many panes a project may have pinned. */
+const MAX_PINS = 50
+
+/** Why a pin isn't one, if it isn't: an id, a pane's kind, a title of a line, params of JSON. */
+function pinProblem(pin: unknown): string | undefined {
+  if (!isObject(pin) || typeof pin.id !== 'string' || !pin.id || typeof pin.kind !== 'string' || !pin.kind) return `a pin in it isn't one: ${JSON.stringify(pin)}`
+  if (pin.title !== undefined && (typeof pin.title !== 'string' || pin.title.length > 200 || /[\n\r]/.test(pin.title))) return "a pin's title must be a line of up to 200 characters"
+  return undefined
+}
+
+/** Whether two pins show the same thing: the same kind, with the same params. */
+const samePane = (a: { kind: string; params?: Json }, b: { kind: string; params?: Json }) => a.kind === b.kind && JSON.stringify(a.params ?? null) === JSON.stringify(b.params ?? null)
 
 function checkName(name: string) {
   if (!name) throw new RpcError('invalid', 'A project needs a name')

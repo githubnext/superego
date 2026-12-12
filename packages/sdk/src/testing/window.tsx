@@ -415,8 +415,8 @@ export type TestWindow = {
   linkHandler(href: string, kind: 'link' | 'code', where?: TestWhere): LinkHandler | undefined
   /** The pane kind web pages open in, in a thread (`where`: as `render`'s), if any shows them. */
   urlKind(where?: TestWhere): string | undefined
-  /** Show a thread (or none), as clicking it in the sidebar would. */
-  select(selection: { machine?: string; thread: string } | undefined): Promise<void>
+  /** Show a thread (or none), as clicking it in the sidebar would; or (API ^5.82) a project's page, by its id. */
+  select(selection: { machine?: string; thread: string } | { project: string } | undefined): Promise<void>
   /** Run an action through the window's router, as code in it would. */
   dispatch(id: string, params?: Record<string, unknown>, options?: { machine?: string }): Promise<unknown>
   /** Press keys (`mod+shift+b`): the action bound to them runs, if one is offered now. Resolves to its id, if one ran. */
@@ -563,7 +563,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
 
   // The shell's state as the window has it, for the router's context and for `select`.
   let shell: {
-    select(selection: { machine: string; thread: string } | undefined): void; selection?: { machine: string; thread: string }; threads: Record<string, ThreadInfo[] | undefined>
+    select(selection: { machine: string; thread: string } | { project: string } | undefined): void; selection?: { machine: string; thread: string }; threads: Record<string, ThreadInfo[] | undefined>
   } = { select() {}, threads: {} }
   function Shell({ children }: { children: ReactNode }) {
     const { selection, select } = useSelection()
@@ -660,6 +660,11 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       } else if ('slot' in what && what.slot === 'home.section') {
         if (!registry.slots['home.section'].length) throw new Error('Nothing fills home.section: only the app\'s extensions can')
         node = <HomeSections props={what.props as Partial<SlotProps['home.section']> | undefined} />
+      } else if ('slot' in what && (what.slot === 'project.section' || what.slot === 'project.facts')) {
+        if (!registry.slots[what.slot].length) throw new Error(`Nothing fills ${what.slot}: only the app's extensions can`)
+        const props = what.props as Partial<SlotProps['project.section']> | undefined
+        if (!props?.project) throw new Error(`${what.slot} is drawn for a project: give it in props (\`props: { project }\`)`)
+        node = <ProjectSlot name={what.slot} props={{ ...props, project: props.project }} />
       } else if ('pane' in what || ('slot' in what && what.slot !== 'overlay' && what.slot !== 'sidebar.heading' && what.slot !== 'onboarding')) {
         // A pane or a thread's slot is always some thread's.
         const thread = given ?? defaultThread(at)
@@ -714,7 +719,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     },
     urlKind: (where) => urlKind(registry, whereOf(where)),
     async select(selection) {
-      await inAct(async () => { shell!.select(selection && { machine: machineOf(selection.machine), thread: selection.thread }) })
+      await inAct(async () => { shell!.select(selection && ('project' in selection ? selection : { machine: machineOf(selection.machine), thread: selection.thread })) })
       await settle()
     },
     async dispatch(id, params = {}, { machine } = {}) {
@@ -871,6 +876,12 @@ function Draw({ view, place, machine, thread, registry }: { view?: string; place
 function HomeSections({ props }: { props: Partial<SlotProps['home.section']> | undefined }) {
   const machines = useMachines().filter((m) => m.state !== 'disabled')
   return <Slot name="home.section" props={{ machines, ...props }} />
+}
+
+/** A project page's slot, as its page draws it: for the window's machines (those on), unless given. */
+function ProjectSlot({ name, props }: { name: 'project.section' | 'project.facts'; props: Partial<SlotProps['project.section']> & Pick<SlotProps['project.section'], 'project'> }) {
+  const machines = useMachines().filter((m) => m.state !== 'disabled')
+  return <Slot name={name} props={{ machines, ...props }} />
 }
 
 /** What `draw` gives, for the machine and thread as the window has them now (a thread given whole: as given). */

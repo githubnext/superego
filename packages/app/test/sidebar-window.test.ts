@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 // The window's sidebar (renderer/sidebar): a row a project, newest first or by name, saying what its conversation
-// does; a row opening its conversation (this machine's) with the board beside it, or its empty conversation where
-// there's none, whose first message starts it; the open project's other threads under it, every one, in the order they
+// does; a row opening its page, whose first line opens its conversation (this machine's) with the board beside it, or
+// its empty conversation where there's none, whose first message starts it; the open project's other threads under it, every one, in the order they
 // started, unread ones marked; Superego's row at the foot, its threads outside projects and their unread, opening its
 // conversation; Settings under it; a row's right-click, to edit the project or its settings; and, before any project,
 // the folders you've used to make one of; and New project landing in the empty conversation. Running on several
 // machines: a conversation each, the one last opened shown, a line per machine named after it, its chip after; on one,
 // read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted. Folding a project
-// to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
+// to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects' pages in its order.
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
@@ -25,6 +25,15 @@ const names = () => $$('.psb-project .psb-row .psb-row__title').map((el) => el.t
 const line = (id: string) => row(id)?.querySelector('.psb-row__line')?.textContent
 // The threads' lines among the projects and Pinned (not Superego's, at the foot).
 const others = () => $$('.psb__body .psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent ?? el.textContent)
+/** The project page shown, by its project's id. */
+const paged = () => $('.project-page')?.dataset.project
+/** A project's conversation, as its row and then its page's first line open it (on several machines, `machine`'s). */
+const openConversation = async (id: string, machine?: string) => {
+  row(id)!.click()
+  const convo = () => $(`.project-page[data-project="${id}"] .project-convo${machine ? `[data-thread^="${machine}/"]` : ''}`)
+  await ui!.until(() => Boolean(convo()), `${id}'s page`)
+  convo()!.click()
+}
 const menuItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.includes(text))
 
 let ui: TestWindow | undefined
@@ -127,10 +136,16 @@ it('lists projects in a stable order, each saying what its conversation does', a
   await ui!.until(() => names().join() === 'Site,Tuna,Field notes', 'by name, the idle still after the rest')
 })
 
-it("opens a project's lead with the board beside, its other threads under it; an empty lead conversation where there's none", async () => {
+it("opens a project's page, its row lit, and from it its lead with the board beside, its other threads under it; an empty lead conversation where there's none", async () => {
   const m = await mount()
   await ui!.until(() => Boolean(row('site')), "Site's row")
   row('site')!.click()
+  await ui!.until(() => paged() === 'site', "Site's page")
+  expect(title()).toBe('Site')
+  expect(row('site')?.classList.contains('is-selected')).toBe(true)
+  // Its first line: its conversation, where it stands.
+  expect($('.project-convo')?.textContent).toContain('Ship the site')
+  $('.project-convo')!.click()
   await ui!.until(() => title().includes('Ship the site'), 'the lead shown')
   // Its title bar is the project's: its icon and name, not the plan's title, no project crumb and no profile chip.
   expect($('.app__titlebar .thread__title')?.textContent).toBe('Site')
@@ -149,13 +164,15 @@ it("opens a project's lead with the board beside, its other threads under it; an
   expect($('.app__titlebar .titlebar__icon')).toBeNull()
 
   // One with its board open already: not opened again.
-  row('tuna')!.click()
+  await openConversation('tuna')
   await ui!.until(() => title().includes('Combo mode'), "Tuna's conversation shown")
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(m.calls.filter((c) => c.params?.id === 'pane.open')).toHaveLength(1)
 
   // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
+  await ui!.until(() => $('.project-convo')?.textContent?.includes('Not started') === true, 'not started, said on its page')
+  $('.project-convo')!.click()
   await ui!.until(() => Boolean($('.thread-draft')), 'the lead conversation')
   expect($('.thread-draft__title')?.textContent).toBe('Field notes')
   expect(title()).toBe('Field notes')
@@ -188,15 +205,15 @@ it('lands a project made in New project in its empty conversation', async () => 
   expect($('.thread-draft__title')?.textContent).toBe('Field notes')
 })
 
-it('opens the projects in its order with ⌘1–⌘9', async () => {
+it("opens the projects' pages in its order with ⌘1–⌘9", async () => {
   await mount()
   await ui!.until(() => names().length === 3, 'the projects')
   await ui!.press('mod+2')
-  await ui!.until(() => title().includes('Combo mode'), "the second, Tuna's conversation")
+  await ui!.until(() => paged() === 'tuna', "the second, Tuna's page")
   await ui!.press('mod+1')
-  await ui!.until(() => title().includes('Ship the site'), "the first, Site's")
+  await ui!.until(() => paged() === 'site', "the first, Site's")
   await ui!.press('mod+3')
-  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Field notes', "the third, Field notes' empty conversation")
+  await ui!.until(() => paged() === 'field', "the third, Field notes'")
   // No fourth: not offered, nothing runs.
   expect(await ui!.press('mod+4')).toBeUndefined()
   await expect(ui!.dispatch('project.goto', { index: 4 })).rejects.toThrow('The sidebar lists no project 4')
@@ -531,14 +548,16 @@ it("lists each machine's conversation under a project running on several, opens 
   const side = $$('.psb-other').find((el) => el.textContent?.includes('Profile the daemon'))
   expect(chips(side)).toEqual(['workbox (wo)'])
 
-  // The row opens this computer's lead, until workbox's is opened (here, or anywhere): then that.
-  row('site')!.click()
+  // Its page has a line per machine's conversation, each opening its own; workbox's, opened (here, or anywhere), is
+  // the one the row's line names from then on.
+  await openConversation('site', 'local')
   await ui!.until(() => title().includes('Ship the site'), "this computer's lead")
-  leadLine('site', 'workbox')!.click()
+  await openConversation('site', 'workbox')
   await ui!.until(() => title().includes('Load tests'), "workbox's lead")
-  await ui!.select({ thread: 'loose' })
-  row('site')!.click()
-  await ui!.until(() => title().includes('Load tests'), "workbox's lead, opened by the row")
+  leadLine('site', 'local')!.click()
+  await ui!.until(() => title().includes('Ship the site'), "this computer's, from its line")
+  leadLine('site', 'workbox')!.click()
+  await ui!.until(() => title().includes('Load tests'), "workbox's lead, from its line")
   // Kept for every window of the app, across reloads.
   expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.recent'))!) ?? '{}')).toMatchObject({ site: { machine: 'workbox', thread: 'box-lead' } })
 })
@@ -555,7 +574,7 @@ it('reads a project with a folder on several machines but running on one as on o
   expect(chips(row('notes'))).toEqual(['workbox (wo)'])
   expect(chips(row('notes')?.closest('.psb-project')?.querySelector('.psb-other'))).toEqual([])
   // ⌘⇧] from Tuna's lead: on to the next project's lead (Notes', on workbox), never a lead conversation.
-  row('tuna')!.click()
+  await openConversation('tuna')
   await ui!.until(() => title().includes('Combo mode'), "Tuna's lead")
   await ui!.press('mod+shift+]')
   await ui!.until(() => title().includes('Index the notes'), 'the next lead')
@@ -649,7 +668,7 @@ it('keeps a machine offline listed, muted, and a project only there greyed, in i
 
 const problem = () => $('.psb__body > .psb__problem')?.querySelector('.psb__problem-text')?.textContent
 
-it("says a project it can't open is out of reach until it's in reach again, or dismissed", async () => {
+it("opens the page of a project out of reach, with nothing there to start until it's in reach again", async () => {
   // Life: only on workbox, no conversation there yet.
   const box = fakeMachine({
     id: 'workbox', label: 'workbox', colour: 4, features: [...FEATURES], threads: [],
@@ -661,28 +680,28 @@ it("says a project it can't open is out of reach until it's in reach again, or d
   await ui.setMachine('workbox', { state: 'disconnected' })
   await ui.until(() => row('life')?.classList.contains('is-stale') === true, 'workbox offline')
   row('life')!.click()
-  await ui.until(() => problem() === "Opening Life: Life isn't on a machine this window reaches now", 'out of reach')
-  // workbox back: it's in reach, and nothing says otherwise.
+  await ui.until(() => paged() === 'life', "Life's page")
+  expect(($('.project-convo') as HTMLButtonElement).disabled).toBe(true)
+  expect(($('.project-page__new') as HTMLButtonElement).disabled).toBe(true)
+  expect($('.project-page__machine[data-machine="workbox"]')?.classList.contains('is-away')).toBe(true)
   await ui.setMachine('workbox', { state: 'connected' })
-  await ui.until(() => problem() === undefined, 'in reach again')
-  // Out of reach again, said again; × dismisses it, though it still is.
-  await ui.setMachine('workbox', { state: 'disconnected' })
-  await ui.until(() => row('life')?.classList.contains('is-stale') === true, 'workbox offline again')
-  row('life')!.click()
-  await ui.until(() => problem() !== undefined, 'said again')
-  $('.psb__body > .psb__problem .psb__problem-dismiss')!.click()
-  await ui.until(() => problem() === undefined, 'dismissed')
-  expect(row('life')?.classList.contains('is-stale')).toBe(true)
+  await ui.until(() => ($('.project-convo') as HTMLButtonElement).disabled === false, 'in reach again')
+  $('.project-convo')!.click()
+  await ui.until(() => $('.thread-draft')?.textContent?.includes('Life') === true, 'its empty conversation on workbox')
 })
 
 it("says a project that failed to open until it opens", async () => {
   await mount()
   await ui!.until(() => names().length === 3, 'the projects')
-  // Site's board, opened beside its conversation, fails once.
+  // Site's board, opened beside its conversation from its right-click, fails once.
   paneFails = true
-  row('site')!.click()
-  await ui!.until(() => problem() === 'Opening Site: the daemon is busy', 'the failure')
-  row('site')!.click()
+  rightClick(row('site')!)
+  await ui!.until(() => Boolean(exactItem('Open conversation')), "Site's menu")
+  exactItem('Open conversation')!.click()
+  await ui!.until(() => problem() === 'Opening Site on local: the daemon is busy', 'the failure')
+  rightClick(row('site')!)
+  await ui!.until(() => Boolean(exactItem('Open conversation')), "Site's menu")
+  exactItem('Open conversation')!.click()
   await ui!.until(() => problem() === undefined, 'opened')
 })
 

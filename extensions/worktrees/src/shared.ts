@@ -37,4 +37,4 @@ export const MERGED = 'worktrees.merged'
  * threads are asked for by name, `options: { worktrees: true }` (from HEAD) or `{ worktrees: { base: '<ref>' } }` (from
  * that ref, 1.3), as they start or in their profile's `options`.
  */
-export const about = { name: 'worktrees', version: '1.4.0', api: '^5.40', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout
+export const about = { name: 'worktrees', version: '1.5.0', api: '^5.82', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout

@@ -244,6 +244,18 @@ nothing when there's nothing to show. Talking to the Superego agent, a section i
 (at the head of the transcript: `{ machine, thread, empty }`, `empty` meaning no conversation yet, undefined while
 loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for the Superego agent's composer from a row's `action`.
 
+## A project's page
+
+(API ^5.82) A project's row in the sidebar opens its page in the main area, a place of its own (`select({ project: id })`,
+back and forward reach it; `useSelection().project` while it shows): its header (icon, name, folder, the machines it's
+on, what the `project.facts` slot says: git's branch ↑↓, worktrees left uncommitted), its conversation's line, the panes
+pinned to it (`Project.pins`, the same on every machine: `project.pin` `{ id, kind, params?, title? }`, `project.unpin`
+`{ id, pin }`, `project.movePin` `{ id, pin, to }`; a pane's ··· has Pin to project), then a section each from the
+`project.section` slot (the app's: `{ project, machines }`, `project` as the first machine the window reaches has it,
+`machines` those with a folder of it). The core's Threads is one, at order 50: give yours a lower `order` to go above it.
+A section is a `<ProjectSection title count action>` of `<ProjectSectionRow glyph title badges detail when onClick>`s; a
+fact a `<ProjectFact icon title tone>`; nothing when there's nothing to show.
+
 ## Reading threads
 
 The window follows every connected machine's threads live. A profile's UI sees them all.
@@ -254,7 +266,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
 | `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each |
-| `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
+| `useSelection()` | `{ selection, select, machine, thread, draft, project }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })`, (API ^5.82) `select({ project })` or `select(undefined)`; `draft`: the [draft](#drafts) shown; `project`: the [project's page](#a-projects-page) shown, by id |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
 

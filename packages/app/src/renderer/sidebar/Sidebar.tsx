@@ -4,9 +4,9 @@
 // the project's word, from its unread and what waits on you in its threads (`facts.waiting`): needs you, unread, 3 lanes working, Not started
 // (no conversation anywhere), "workbox · offline" (only on machines the window doesn't reach), or, quiet, when it was
 // last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
-// opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
-// there's none, an empty conversation (a draft on the conversation's profile, named after the project) whose first
-// message starts it. A project running on several machines (a conversation or a thread on each, not a folder alone)
+// opens the project's page (ProjectPage.tsx), its conversation the page's first line: the one you last opened of the
+// project (`recentStore`), else this computer's, with its board beside it; where there's none, an empty conversation (a
+// draft on the conversation's profile, named after the project) whose first message starts it. A project running on several machines (a conversation or a thread on each, not a folder alone)
 // lists a line per machine under it, named after the machine (this computer first); on one, the row is that
 // machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
 // machines' told apart), its name the tooltip. A project made in this window's New project lands in its empty
@@ -141,7 +141,7 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
 let last: {
-  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
+  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; paged: string | undefined; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
   projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; model: SidebarModel
 } | undefined
 
@@ -175,7 +175,7 @@ export function useSidebarModel(): SidebarModel {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
-  const { selection, draft } = useSelection()
+  const { selection, draft, project: paged } = useSelection()
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
@@ -191,21 +191,23 @@ export function useSidebarModel(): SidebarModel {
   // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
   const projectPins = useProjectPins()
   const focus = focusStore.use()
-  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.paged === paged && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
     && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
   const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), narrowing, selection)
-  const { rows: all, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
+  // A project whose page is shown is open, as one whose thread is.
+  const { rows: listed, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
+  const all = paged === undefined ? listed : listed.map((row) => row.id === paged ? { ...row, open: true } : row)
   const folded: Folded = new Set(folds)
   const { rows: focusedRows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
   // Focused on a project, it shows whatever it is: no Inactive section.
-  const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id)
+  const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id ?? paged)
   const focused = all.find((row) => row.id === focus)
   const model: SidebarModel = {
     sources, ready: projects.local !== undefined, all, rows, inactive: focus ? 0 : focusedRows.filter(inactive).length,
     pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
     steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
   }
-  last = { machines, projects, threads, selection: picked, draft: drafting, sort, recent, folds, pins, projectPins, focus, narrowing, model }
+  last = { machines, projects, threads, selection: picked, draft: drafting, paged, sort, recent, folds, pins, projectPins, focus, narrowing, model }
   return model
 }
 
@@ -218,11 +220,24 @@ function useProjectPins(): string[] {
 }
 
 /**
- * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), with the panes its
+ * Open a project as its row does: its page (`{ project }`, ProjectPage.tsx). `on` a machine (Open on ▸, a machine's
+ * line under it): its conversation there, as `useOpenConversation`.
+ */
+export function useOpenProject() {
+  const { select } = useSelection()
+  const openConversation = useOpenConversation()
+  return async (row: ProjectRow, on?: Seat) => {
+    if (on) return openConversation(row, on)
+    select({ project: row.id })
+  }
+}
+
+/**
+ * Open a project's conversation: the one last opened of it (`ProjectRow.lead`), or `on` a machine, with the panes its
  * extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open; else its empty
  * conversation where it runs (on several machines, the first the window reaches).
  */
-export function useOpenProject() {
+export function useOpenConversation() {
   const { select } = useSelection()
   const { draftThread } = useShell()
   const registry = useRegistry()
@@ -443,7 +458,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   // ⌘1–⌘9 go to the first nine, in this order (`project.goto1`…).
   const gotoKeys = useShortcut(index >= 0 && index < 9 ? `project.goto${index + 1}` : '')
   const { select } = useSelection()
-  const { selection } = useLit()
+  const { selection, project: paged } = useLit()
   const narrow = useNarrow()
   const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
@@ -467,7 +482,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
       <List>
         <RowMenu row={row} failed={failed} onLead={(seat) => open(`Opening ${row.name} on ${seat.label}`, seat)}>
           <ListItem data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
-            selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
+            selected={Boolean(drafting) || paged === row.id || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
             onClick={() => open(`Opening ${row.name}`)}>
@@ -536,10 +551,10 @@ export function useDrafted(given: ProjectRow): { row: ProjectRow; drafting: Seat
 }
 
 export function useLit() {
-  const { selection, draft } = useSelection()
+  const { selection, draft, project } = useSelection()
   const settings = useSettingsDialog()
   const narrow = useNarrow()
-  return settings.open && !narrow ? { selection: undefined, draft: undefined } : { selection, draft }
+  return settings.open && !narrow ? { selection: undefined, draft: undefined, project: undefined } : { selection, draft, project }
 }
 
 /** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */

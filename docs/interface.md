@@ -27,7 +27,9 @@ There's one sidebar, the app's own. From the top:
 - **The head:** *Projects*, then the buttons extensions add (Focus mode's ◎), ⌕ for All threads (`⌘L`), ··· (the
   order: newest first or alphabetical; Show pinned) and + for New project.
 - **Pinned:** the threads you pinned, from a thread's right-click or a swipe on a phone.
-- **The projects**, pinned ones first. A project's row *is* its conversation: click it to talk to the project. Its
+- **The projects**, pinned ones first. A project's row opens its **page**: its folder, branch and machines, its
+  conversation (where you talk to the project), the panes pinned to it (a pane's ··· → Pin to project; they open beside
+  the conversation) and its threads. Its
   second line is the conversation's title and what it's doing ("Public site · needs you"). Under it, its lanes, then
   its other threads after a faint *Threads*. Fold a project or a thread by its caret, or `←` `→`. A project on several
   machines has a line per machine's conversation. Projects with no threads sit at the end under *Inactive*, dimmed,
@@ -45,7 +47,7 @@ Right-click a project for New thread in it, Open (or Start) its conversation on 
 project (the sidebar shows only it until × or `Esc`), Edit project…, Project settings…, Clone to ▸ a machine it isn't on
 yet, and Delete project…. Right-click a thread for Pin, what extensions add (Focus), and Archive.
 
-`⌘1`–`⌘9` open the projects in the sidebar's order, `⌘0` Superego, and `⌃T` puts the keyboard on the sidebar's
+`⌘1`–`⌘9` open the projects' pages in the sidebar's order, `⌘0` Superego, and `⌃T` puts the keyboard on the sidebar's
 selected row; the rest are in [Keys](overview.md#keys).
 
 **Collapsed**, the sidebar is a column: a group per project, its icon and then a button per thread showing its status;
@@ -140,7 +142,8 @@ thread's line to pin it, archive it, or for more. All threads is a full-height s
 | Word | Means |
 |---|---|
 | **Sidebar** | the window's list of projects, with Superego and Settings at its foot |
-| **Project's conversation** | the thread a project's row opens: where you talk to the project |
+| **Project's page** | what a project's row opens: its conversation, pinned panes and threads |
+| **Project's conversation** | the first line of a project's page: where you talk to the project |
 | **Lane** | a thread a project's conversation started for one piece of work, listed under the project |
 | **All threads** | every thread in one list, newest first (`⌘L`) |
 | **Place** | a part of the window views go in: `titlebar` (the window's); `header`, `beside`, `pane` (a thread's) |

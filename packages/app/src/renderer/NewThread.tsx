@@ -197,13 +197,16 @@ function MachinePick({ seats, value, onChange, filter }: { seats: ProjectChoice[
 export function NewThreadDialog({ start: asked, projects = [], onClose }: { start: NewThreadStart; projects?: readonly ProjectRow[]; onClose(): void }) {
   const machines = startMachines(useMachines())
   const threads = useAllThreads()
-  const { select, selection, thread: shown } = useSelection()
+  const { select, selection, thread: shown, project: paged } = useSelection()
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
   const [last, setLast] = useLocalState<Last>('newThread', {}, { shared: true })
   // It starts like the thread shown: asked for nothing in particular (⌘N, the title bar's button), or for its project
-  // (the sidebar's + on its project). Asked for another, it starts there; asked for nothing with no thread shown, as last time.
+  // (the sidebar's + on its project). Asked for another, it starts there; asked for nothing on a project's page, in its
+  // folder on the first machine the window reaches; with no thread shown, as last time.
   const [start] = useState(() => {
+    const page = paged !== undefined && !asked.machine && !asked.cwd ? projects.find((p) => p.id === paged)?.machines.find((m) => m.online) : undefined
+    if (page) return { ...asked, machine: page.id, cwd: page.path }
     if (!selection || !shown) return asked
     const like = startFrom(registry, selection.machine, shown)
     return !asked.machine && !asked.cwd ? like : asked.machine === like.machine && asked.cwd === like.cwd ? { ...like, ...asked } : asked

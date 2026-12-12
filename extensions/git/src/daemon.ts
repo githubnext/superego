@@ -8,7 +8,7 @@ import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
 import {
-  about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
+  about, BASES, BASES_OF, BRANCH, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type BranchStatus, type ChangedFile, type Changes, type FilePatch, type Patches,
 } from './shared.ts'
 
 /** How much a git command may print: past it, it fails (a patch past it is too large to show). */
@@ -55,6 +55,19 @@ async function offeredIn(git: Git): Promise<{ offered: Offered[]; fallback: Offe
     upstream !== main?.ref ? since('upstream', upstream) : [],
   ])).flat()]
   return { offered, fallback: offered.find((o) => o.base === 'branch') ?? offered[0]!, head: Boolean(head) }
+}
+
+/** The branch `cwd` is on and how it stands against the one it tracks (`BranchStatus`); null outside a git repository. */
+export async function branchIn(cwd: string): Promise<BranchStatus | null> {
+  const git = gitIn(cwd)
+  const maybe = (args: string[]) => git(args).then((out) => out.trim() || undefined, () => undefined)
+  if (await maybe(['rev-parse', '--is-inside-work-tree']) !== 'true') return null
+  const [branch, upstream] = await Promise.all([
+    maybe(['symbolic-ref', '--short', '-q', 'HEAD']),
+    maybe(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']),
+  ])
+  const counts = upstream ? (await maybe(['rev-list', '--left-right', '--count', 'HEAD...@{u}']))?.split(/\s+/).map(Number) : undefined
+  return { ...(branch ? { branch } : {}), ...(upstream ? { upstream } : {}), ahead: counts?.[0] || 0, behind: counts?.[1] || 0 }
 }
 
 /**
@@ -253,6 +266,11 @@ export default defineDaemonExtension({
       const diff = await reading(`${thread.cwd}\0${base ?? ''}`, () => wholeDiffIn(thread.cwd, base))
       return intents.group({ diff, model: intentModel(thread), thread: id, group: group === true, signal: superego.signal })
     }, { params: obj({ thread: str(), base: opt(oneOf(BASES)), group: opt(bool()) }) })
+    // A project's branch, for its page: its first folder here (its main checkout).
+    superego.method(BRANCH, async ({ project }) => {
+      const [path] = superego.projects.get(project).paths
+      return path ? branchIn(path) : null
+    }, { params: obj({ project: str() }) })
     superego.mention(MENTION, ({ id, thread }) => changesMention(thread.cwd, id), { noun: 'diff' })
   },
 })

@@ -40,6 +40,7 @@ import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
 import { draftId } from './history.ts'
 import { NewProjectDialog } from './NewProject.tsx'
+import { ProjectPage } from './ProjectPage.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
@@ -66,7 +67,7 @@ export function Shell() {
   const { projects } = useProjects()
   const [log, setLog] = useState(false)
   const machines = useMachines()
-  const { selection, machine, thread } = useSelection()
+  const { selection, machine, thread, project: paged } = useSelection()
   const inspecting = useInspecting()
   const settings = useSettingsDialog()
   const newThread = useNewThreadDialog()
@@ -138,7 +139,7 @@ export function Shell() {
     },
     projects, steps: model.steps, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     projectsShown: () => model.rows.map((row) => row.id),
-    projectShown: () => model.rows.find((row) => row.open)?.id,
+    projectShown: () => paged ?? model.rows.find((row) => row.open)?.id,
     openProject: (id) => {
       const row = model.rows.find((r) => r.id === id)
       if (!row) throw new Error(`The sidebar lists no project ${id}`)
@@ -184,6 +185,7 @@ export function Shell() {
           {tab === 'settings'
             ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">Settings</span></span>
             : draft ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{draftTitle(draft)}</span></span>
+            : paged !== undefined ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{model.all.find((row) => row.id === paged)?.name ?? 'Project'}</span></span>
             : selection && thread && machine && <ThreadTitle machine={machine} thread={thread} />}
           <span className="app__titlebar-end">
             <span className="app__strip" ref={setStrip} />
@@ -211,7 +213,7 @@ export function Shell() {
                     <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{thread.title}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
                   </BaseUI.Drawer.Trigger>
                 )
-                : <span className="app__mobiletitle">{registry.app.name}</span>}
+                : <span className="app__mobiletitle">{paged !== undefined ? model.all.find((row) => row.id === paged)?.name ?? registry.app.name : registry.app.name}</span>}
               <Button className="app__barbutton" onClick={() => openNewThread()} aria-label="New thread"><NotePencilIcon size={20} aria-hidden /></Button>
               {overlay && <AppMenuButton narrow />}
             </div>
@@ -244,6 +246,7 @@ export function Shell() {
             </BaseUI.Drawer.Root>
           )}
           {draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
+            : paged !== undefined ? <ProjectPage key={paged} id={paged} row={model.ready ? model.all.find((row) => row.id === paged) : undefined} />
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

@@ -65,6 +65,17 @@ export type BehaviourSlot =
    */
   | 'home.section'
   /**
+   * (API ^5.82) On a project's page, under its pins: a part of the page, as the core's Threads is (its order 50; one
+   * that goes above it, under 50). Draw a `ProjectSection` from what the window watches already, or nothing when
+   * there's nothing to show.
+   */
+  | 'project.section'
+  /**
+   * (API ^5.82) On a project's page, among what its header says of it after its folder: a few words each (its branch,
+   * worktrees left uncommitted). Draw a `ProjectFact`, or nothing.
+   */
+  | 'project.facts'
+  /**
    * On first-run setup, among what was found on the machine: a `SetupRow` for what yours offers to run models with,
    * and `use` once it's ready (`{ label, detail, model }`: your kind of agent's model, made the machine's default).
    */
@@ -77,6 +88,13 @@ export type BehaviourSlot =
 
 /** What a slot beside a file editor gets: the file, and a way to show another. */
 export type EditorSlotProps = { machine: MachineEntry; thread: ThreadInfo; path: string; open(path: string, options?: { beside?: boolean }): void }
+
+/**
+ * What a project page's slots are drawn with: the project, as the first of its machines the window reaches has it (else
+ * as last heard), its pins the newest any machine has; and the machines with a folder of it, this computer first (a
+ * machine not reached now among them: its `state` says).
+ */
+export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[] }
 
 /** What each slot's component is drawn with, by slot. */
 export type SlotProps = {
@@ -92,6 +110,8 @@ export type SlotProps = {
   'editor.bar': EditorSlotProps
   'overlay': Record<string, never>
   'home.section': { machines: MachineEntry[] }
+  'project.section': ProjectSlotProps
+  'project.facts': ProjectSlotProps
   'onboarding': { machine: MachineEntry; use(found: SetupFound): void }
   'welcome': { machine: MachineEntry }
 }

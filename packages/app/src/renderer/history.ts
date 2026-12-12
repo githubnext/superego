@@ -1,4 +1,5 @@
-// Back and forward, as a browser has them: the places this window has shown (a thread, a draft, Settings), in memory. Going
+// Back and forward, as a browser has them: the places this window has shown (a thread, a draft, a project's page,
+// Settings), in memory. Going
 // somewhere new after going back drops what was ahead; going back or forward moves along without adding a place.
 // Places that are gone by then (a thread archived or deleted) are stepped over.
 
@@ -16,7 +17,8 @@ export type ThreadDraft = {
   heading?: string; note?: string; conversation?: boolean
 }
 
-export type Place = { thread: { machine: string; thread: string } } | { draft: ThreadDraft } | { settings: true }
+/** A place the main area shows: a thread, a draft, a project's page (by the project's id, the same on every machine), or Settings. */
+export type Place = { thread: { machine: string; thread: string } } | { draft: ThreadDraft } | { project: string } | { settings: true }
 
 /** Whether two drafts are the same one: on a machine, in a folder, to start the same way (however they're shown). */
 export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : draftId(a) === draftId(b)
@@ -34,6 +36,7 @@ export function samePlace(a: Place | undefined, b: Place | undefined): boolean {
   if (!a || !b) return a === b
   if ('settings' in a || 'settings' in b) return 'settings' in a && 'settings' in b
   if ('draft' in a || 'draft' in b) return 'draft' in a && 'draft' in b && sameDraft(a.draft, b.draft)
+  if ('project' in a || 'project' in b) return 'project' in a && 'project' in b && a.project === b.project
   return a.thread.machine === b.thread.machine && a.thread.thread === b.thread.thread
 }
 

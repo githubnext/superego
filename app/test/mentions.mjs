@@ -9,7 +9,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
-import { openApp } from './harness.mjs'
+import { openApp, openConversation } from './harness.mjs'
 
 const now = Date.now()
 const workbox = {
@@ -105,7 +105,7 @@ await openApp({ name: 'mentions', timeout: 180_000 }, async (t) => {
   await type('')
 
   // In Superego's conversation: its lanes first.
-  await run(`document.querySelector('.psb [data-project="${superego.id}"]').click()`)
+  await openConversation(t, superego.id)
   await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Superego'`, "Superego's conversation shown")
   await type('@')
   await until(`${labels}[0] === 'Installer for Windows on ARM'`, 'its lanes first')

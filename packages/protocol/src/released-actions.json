@@ -587,6 +587,64 @@
     ],
     "additionalProperties": false
   },
+  "project.movePin": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "pin": {
+        "type": "string"
+      },
+      "to": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "id",
+      "pin",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "project.pin": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "minLength": 1
+      },
+      "params": {},
+      "title": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "kind"
+    ],
+    "additionalProperties": false
+  },
+  "project.unpin": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "pin": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "pin"
+    ],
+    "additionalProperties": false
+  },
   "settings.set": {
     "type": "object",
     "properties": {

@@ -35,7 +35,7 @@ export default async function session(t, s) {
       return new Set(heard)
     }
     const before = await changeHeard('Menlo')
-    await t.run(`[...document.querySelectorAll('.superego-list-item')].find((li) => !li.classList.contains('is-selected')).click()`)
+    await t.run(`document.querySelector('.app__sidebar .psb-other:not(.is-selected)').click()`)
     await t.until(`document.querySelector('.thread__title')?.textContent !== 'panes'`, 'another thread, before the reload')
     // Once the new page is in, before it listens: the last one can't keep it for it.
     contents.once('did-navigate', () => app.emit('second-instance', {}, [`--superego-open=local/${s.paned}`]))
@@ -208,9 +208,9 @@ export default async function session(t, s) {
   // wearing its ring in between.
   const sideRing = `getComputedStyle(document.querySelector('.app')).getPropertyValue('--side-ring').trim()`
   {
-    const at = await t.run(`(() => { const r = document.querySelector('.app__sidebar .superego-list-item:not(.is-selected)').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+    const at = await t.run(`(() => { const r = document.querySelector('.app__sidebar .psb-other:not(.is-selected)').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
     t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...at })
-    await t.until(`document.activeElement?.matches('.app__sidebar .superego-list-item')`, 'a row pressed: the focus in the sidebar')
+    await t.until(`document.activeElement?.matches('.app__sidebar .superego-list-item')`, "a thread's row pressed: the focus in the sidebar")
     if (await t.run(sideRing)) t.fail('a row pressed with the mouse: the sidebar ringed')
     t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at })
     await t.until(`document.activeElement?.matches('.composer textarea') && document.querySelector('.thread__title')?.textContent !== 'elsewhere'`, 'a row clicked: the focus on to its thread')

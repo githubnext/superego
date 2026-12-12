@@ -196,7 +196,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
-    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
+    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.section': [], 'project.facts': [], 'onboarding': [], 'welcome': [] },
     views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], cards: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
@@ -664,7 +664,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
 }
 
 /** The slots drawn for the window, for no machine: an installed extension's copies fill them once (`windowWide`). */
-const WINDOW_SLOTS: readonly BehaviourSlot[] = ['overlay', 'sidebar.heading', 'home.section']
+const WINDOW_SLOTS: readonly BehaviourSlot[] = ['overlay', 'sidebar.heading', 'home.section', 'project.section', 'project.facts']
 
 /** A component (a function, or `memo`/`forwardRef`'s object) rather than a `ToolRow`. */
 const isComponent = (view: ComponentType<ToolCallProps> | ToolRow): view is ComponentType<ToolCallProps> =>

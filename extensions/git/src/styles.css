@@ -10,3 +10,5 @@
 .git-base { display: inline-flex; align-items: center; gap: 4px; }
 /* A button here that failed (a file not opened, the base not changed): why, under the header. */
 .git-failed { padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); color: var(--superego-status-error); overflow-wrap: anywhere; }
+/* A project's branch among its page's facts: how far ahead and behind, quieter than its name. */
+.git-fact__counts { color: var(--superego-faint); letter-spacing: .02em; }

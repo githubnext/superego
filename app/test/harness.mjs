@@ -39,6 +39,18 @@ export const threadRow = (title) => `(() => {
 })()`
 
 /**
+ * A project's conversation opened as a person does: its row in the sidebar (`within`: in what, `.app__drawer` on a
+ * phone) opens its page, whose first line is its conversation (on several machines, `machine`'s: its id in the window).
+ * `t`: the page (`openApp`'s, or a phone's).
+ */
+export async function openConversation(t, project, { within = '', machine } = {}) {
+  await t.run(`document.querySelector('${within} .psb [data-project="${project}"]').click()`)
+  const line = `document.querySelector('.project-page[data-project="${project}"] .project-convo${machine ? `[data-thread^="${machine}/"]` : ''}')`
+  await t.until(`Boolean(${line})`, "the project's page")
+  await t.run(`${line}.click()`)
+}
+
+/**
  * What a page has drawn (`rect` of it), as an image. Beside another run, its surface can be away for a moment ("Current
  * display surface not available for capture"), which passes: tried again for a few seconds then. A window never on the
  * screen has none at all: that fails after the tries.

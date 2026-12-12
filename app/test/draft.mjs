@@ -6,7 +6,7 @@
 // heading shown as ~/hamster-farm, not the scene's temporary one. Shots into $SUPEREGO_SHOWCASE_OUT: `draft`,
 // `draft-machines`, `draft-models`, `draft-collapsed`.
 import { app, ipcMain } from 'electron'
-import { openApp } from './harness.mjs'
+import { openApp, openConversation } from './harness.mjs'
 
 // workbox: offline until Hamster Farm is made (its projects name Hamster Farm's id), then connected, with a folder of it.
 const workbox = {
@@ -49,7 +49,7 @@ await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
   workbox.state = 'connected'
   t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
   await until(`Boolean(document.querySelector('.psb [data-project="${project.id}"]'))`, 'its row')
-  await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
+  await openConversation(t, project.id)
   await until(`document.querySelector('.thread-draft__title')?.textContent === 'Hamster Farm'`, 'its conversation')
   await until(`Boolean(document.querySelector('.thread-draft [aria-label="Machine"]')) && document.querySelector('.thread-draft [aria-label="Model"]')?.textContent !== 'Loading…'`, 'its chips')
   await until(`document.querySelectorAll('.thread-draft .suggestions__item').length === ${OPENERS.length}`, 'its openers')

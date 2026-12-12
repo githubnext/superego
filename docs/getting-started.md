@@ -104,7 +104,7 @@ In a git repository, tick In a worktree of its own to work on a new branch, apar
 
 To make a folder a project, choose + at the top of the sidebar (New project): a name, an icon and the folder. Before
 you have any, the sidebar lists the folders you've used, each with Make it a project. A project's row opens its
-conversation, which can split bigger work into threads of its own ([Overview](overview.md#projects)).
+page, its conversation the first line there; the conversation can split bigger work into threads of its own ([Overview](overview.md#projects)).
 
 ## Next
 

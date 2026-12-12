@@ -8,16 +8,17 @@
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 // With the `diff.intents` setting on, its header toggles By file ↔ By intent (kept in its params): the changes' whole
 // diff grouped by the thread's model, drawn as the setting says (cards, or an outline beside it), once the user says to
-// group them.
+// group them. On a project's page, its branch among the header's facts, with how far it's ahead of and behind the one
+// it tracks.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
-  useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
+  call, coreFirst, defineAction, defineUiExtension, ProjectFact, useAllThreads, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
+  useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ProjectSlotProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superegotools/ui'
 import './styles.css'
 import {
-  about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, INTENTS, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,
+  about, baseLabel, BASES, BASES_OF, BRANCH, CHANGES, changesLabel, DIFF, INTENTS, MENTION, PATCHES, type Base, type BaseChoice, type BranchStatus, type ChangedFile, type Changes, type ChangesParams, type Patches,
   type PatchesParams,
 } from './shared.ts'
 
@@ -29,6 +30,7 @@ export default defineUiExtension({
       // Opened from the menu, it measures from the folder's default base: the params it asks with then.
       preload: ({ machine, thread }) => void preloadMethod(machine.id, DIFF, { thread: thread.id }),
     })
+    superego.slot('project.facts', ProjectBranch, { order: 10 })
     // On the mat beside a thread with no pane open, its changes (after its pull request and a dev server).
     superego.paneSuggestion(useChangesSuggestion, { order: 30 })
     superego.action(defineAction({
@@ -57,6 +59,25 @@ export default defineUiExtension({
     })
   },
 })
+
+/**
+ * A project's branch on the first of its machines the window reaches (this computer first), `main ↑3 ↓0` against the
+ * one it tracks; asked again as its threads there move on. Nothing outside git, or while it's asked the first time.
+ */
+export function ProjectBranch({ project, machines }: ProjectSlotProps) {
+  const machine = machines.find((m) => m.state === 'connected' && has(m, `ext:${about.name}`))
+  const threads = useAllThreads()
+  const moved = machine ? Math.max(0, ...(threads[machine.id] ?? []).filter((t) => t.project.id === project.id).map((t) => t.activeAt)) : 0
+  const { data } = useMethod<BranchStatus | null>(machine?.id ?? 'local', BRANCH, { project: project.id }, { enabled: Boolean(machine), refresh: moved })
+  if (!machine || !data) return null
+  const name = data.branch ?? 'detached'
+  return (
+    <ProjectFact icon={<GitBranchIcon size={12} aria-hidden />} {...(data.upstream ? { title: `Tracks ${data.upstream}` } : {})}>
+      <span>{name}</span>
+      {data.upstream && <span className="git-fact__counts" aria-label={`${data.ahead} ahead, ${data.behind} behind`}>↑{data.ahead} ↓{data.behind}</span>}
+    </ProjectFact>
+  )
+}
 
 /**
  * The thread's changes on the mat, from its folder's own base: "3 files +25 −5". Asked only while the mat shows (this

@@ -26,8 +26,9 @@ export const AREAS = [
   { name: 'web', phase: 'first', needs: ['threads', 'images', 'panes'], paths: ['packages/app/src/renderer/web-bridge', 'packages/app/src/renderer/web-access', 'packages/app/src/renderer/page-app', 'packages/app/src/renderer/pair-gate'] },
   { name: 'remote', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/profile-ui', 'packages/app/src/renderer/machine-', 'packages/app/src/main/forwards.ts'] },
   { name: 'outside', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/sidebar/'] },
+  { name: 'project', phase: 'first', needs: ['threads'], paths: ['packages/app/src/renderer/ProjectPage', 'packages/app/src/renderer/project-page', 'packages/app/src/renderer/project-pins'] },
   // Finds what the first phase left: its threads, the one window left open, the second machine.
-  { name: 'reopen', phase: 'reopen', needs: ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote', 'outside'], paths: ['packages/app/src/main/restart.ts', 'packages/app/src/main/lifecycle.ts', 'packages/app/src/main/command-line.ts'] },
+  { name: 'reopen', phase: 'reopen', needs: ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote', 'outside', 'project'], paths: ['packages/app/src/main/restart.ts', 'packages/app/src/main/lifecycle.ts', 'packages/app/src/main/command-line.ts'] },
   { name: 'generation', phase: 'generation', needs: ['threads'], paths: ['packages/app/src/main/service.ts'] },
   { name: 'owner', phase: 'owner', needs: ['threads'], paths: ['packages/app/src/main/owner.ts', 'packages/app/src/renderer/OwnerNotice.tsx'] },
   { name: 'author', phase: 'beside' },

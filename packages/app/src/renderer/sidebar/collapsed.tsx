@@ -70,13 +70,13 @@ export function CollapsedSidebar({ model }: { model: SidebarModel }) {
 /** A project's group: its icon, then its threads' buttons. */
 function Group({ row: given }: { row: ProjectRow }) {
   const openProject = useOpenProject()
-  const { selection } = useLit()
+  const { selection, project: paged } = useLit()
   // Its conversation shown as a draft, not started yet: open, and its icon lit, as its row is.
   const { row, drafting } = useDrafted(given)
   const { selection: shown } = useSelection()
   const word = rowWord(row, shown)
   const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
-  const lit = Boolean(drafting) || Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
+  const lit = Boolean(drafting) || paged === row.id || Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
   const badge = badgeOf(word)
   const failed = (error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}`, error)
   return (

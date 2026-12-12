@@ -1,0 +1,37 @@
+// A project's page: its row opens it (the row lit, the title bar its name), Pin a pane pins Changes to it, the pin opens
+// it beside the project's thread, and back comes to the page again. Left as found: unpinned, the pane closed.
+import { sidebarOpen } from './common.mjs'
+
+export default async function project(t) {
+  await t.leaveSettings()
+  if (!await t.run(sidebarOpen)) {
+    t.key('/')
+    await t.until(sidebarOpen, 'the sidebar open')
+  }
+  // Home, made a project by the threads area.
+  const [home] = await t.call('action.run', { id: 'project.list', params: {} })
+  if (!home) t.fail('no project to open')
+  const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
+  await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
+  await t.until(`Boolean(${page}) && document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]')?.classList.contains('is-selected')`, "the project's page, its row lit")
+  await t.check(`document.querySelector('.app__titlebar .titlebar__title')?.textContent === ${JSON.stringify(home.name)}`, "the title bar naming the project")
+  await t.until(`document.querySelectorAll('.project-section[aria-label="Threads"] .project-row').length > 0`, 'its threads')
+
+  await t.run(`document.querySelector('.project-pin--add').click()`)
+  await t.until(`Boolean(document.querySelector('.project-pin-menu [data-kind="diff"]'))`, 'Pin a pane offering Changes')
+  await t.run(`document.querySelector('.project-pin-menu [data-kind="diff"]').click()`)
+  await t.until(`Boolean(document.querySelector('.project-pin[data-kind="diff"]'))`, 'Changes pinned')
+  await t.run(`document.querySelector('.project-pin[data-kind="diff"]').click()`)
+  await t.until(`!${page} && [...document.querySelectorAll('.app__main .panes__label-text')].some((l) => l.textContent === 'Changes')`, 'Changes opened beside its thread')
+
+  t.key('[')
+  await t.until(`Boolean(${page})`, 'back on the page')
+
+  const [after] = (await t.call('action.run', { id: 'project.list', params: {} })).filter((p) => p.id === home.id)
+  for (const pin of after?.pins ?? []) await t.call('action.run', { id: 'project.unpin', params: { id: home.id, pin: pin.id } })
+  await t.until(`!document.querySelector('.project-pin[data-pin]')`, 'unpinned')
+  t.key(']')
+  await t.until(`Boolean(document.querySelector('.app__main .panes__close'))`, 'forward to the thread')
+  await t.run(`[...document.querySelectorAll('.app__main .panes__close')].find((b) => b.getAttribute('aria-label') === 'Close Changes')?.click()`)
+  await t.until(`![...document.querySelectorAll('.app__main .panes__label-text')].some((l) => l.textContent === 'Changes')`, 'Changes closed')
+}

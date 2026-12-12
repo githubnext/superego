@@ -45,6 +45,13 @@ export type Patches = { patches: FilePatch[] }
 export const MAX_PATCH = 4_000_000
 /** The bases a thread's folder offers, `{ thread }`: `BaseChoice[]` (none, when it isn't a git repository). */
 export const BASES_OF = 'git.bases'
+/**
+ * A project's branch on a machine (`{ project }`, its id), for its page: its first folder's checkout there, the branch
+ * it's on (none: a detached HEAD) and the one it tracks, with how many commits it has the other hasn't (`ahead`) and
+ * the other has it hasn't (`behind`); none tracked, both 0. Null where that folder isn't a git repository.
+ */
+export const BRANCH = 'git.branch'
+export type BranchStatus = { branch?: string; upstream?: string; ahead: number; behind: number }
 /** Changes as a mention, `@changes:<base>` (`@changes:staged`): the agent's told which, and how to read them. */
 export const MENTION = 'changes'
 /**
@@ -71,6 +78,6 @@ export const changesLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
 export const about = {
-  name: 'git', version: '2.1.0', api: '^5.34', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.2.0', api: '^5.82', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: { [CHANGES]: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }` },
 } satisfies ExtensionAbout

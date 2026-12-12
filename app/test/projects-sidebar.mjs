@@ -25,7 +25,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
-import { MOD, openApp } from './harness.mjs'
+import { MOD, openApp, openConversation } from './harness.mjs'
 import { openPhone } from './phone.mjs'
 import { CHILDREN, EARLIER, LEAD, PLAN, REQUEST } from './showcase/lead.mjs'
 import { NEXT, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
@@ -146,7 +146,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'Not started'`, 'Field notes, not started')
 
   // Hamster Farm opened: its lead, the board beside, its earlier threads under it.
-  await run(`document.querySelector('.psb [data-project="${projects.farm.id}"]').click()`)
+  await openConversation(t, projects.farm.id)
   await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Hamster Farm' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should it live?') && b.includes('A full cage') })()`, 'the board beside, filled in', 60_000)
   await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Hamster Farm's other threads under it")
@@ -198,7 +198,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.shot(`sidebar-${theme}`, sidebar)
   }
   // Superego open: its lead here shown; a line per machine's lead, then its other threads, workbox's named.
-  await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
+  await openConversation(t, projects.superego.id, { machine: 'local' })
   await until(`Boolean(document.querySelector('.psb-lead[data-of="${projects.superego.id}"].is-selected'))`, "Superego's lead here")
   await run(`document.activeElement?.blur()`)
   await t.settled()
@@ -374,7 +374,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, "the phone's bar")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]'))`, 'the drawer')
-  await p.run(`document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]').click()`)
+  await openConversation(p, projects.superego.id, { within: '.app__drawer', machine: 'local' })
   await p.until(`!document.querySelector('.app__drawer') && document.querySelector('.app__mobiletitle')?.textContent.includes(${JSON.stringify(superego.title)})`, "Superego's lead on the phone")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer .psb :is(.psb-row, .psb-lead).is-selected'))`, 'the drawer again, the lead selected')

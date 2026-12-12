@@ -21,7 +21,7 @@ import type { JsonSchema } from '@earendil-works/pi-schema'
  * project's row opens, titled with the project's name. Each machine names its own (see `MachineSettings.conversation`),
  * and every machine's travel with the project. `conversationProfile`: the profile a conversation here starts with, as
  * this machine works it out: the project's `conversationProfile` setting, else `lead` where that profile is, else the
- * project's default profile. Absent: none (plain Superego).
+ * project's default profile. Absent: none (plain Superego). `pins`: the panes pinned to it (`ProjectRecord.pins`).
  */
 export type Project = {
   id: string
@@ -32,6 +32,7 @@ export type Project = {
   machineSettings?: Record<string, Record<string, Json>>
   conversations?: Record<string, string>
   conversationProfile?: string
+  pins?: ProjectPin[]
   createdAt: number
   updatedAt: number
   paths: string[]
@@ -40,12 +41,20 @@ export type Project = {
 }
 
 /**
+ * A pane pinned to a project (`project.pin`), on its Project page: opened beside its conversation as a pane of `kind`
+ * with `params`, titled `title` (unset: as its kind names it). `id`: the pin's own, random. The same on every machine:
+ * pins are what the user said of the project, kept in step with its name.
+ */
+export type ProjectPin = { id: string; kind: string; params?: Json; title?: string }
+
+/**
  * A project as machines share it (`project.records`, `project.join`): what the user said of it, not where it is. `name`,
  * `icon`, `settings`: the user's own, over its project file's (unset: the file's). `image`: the icon's image, base64,
  * when `icon` is one (a file name in the project's own folder). `file`: its id is a repository's project file's.
  * `apart`: the projects it was kept apart from (unjoined, or made separate), never joined by remote again. The newer
  * `updatedAt` wins. `machineSettings`: each machine's own (see `Project.machineSettings`), with when it last changed:
  * the newer of each machine's is kept, whatever the record's `updatedAt`, so one machine's change never loses another's.
+ * `pins`: the panes pinned to it, in their order (`ProjectPin`), the user's as its name is.
  */
 export type ProjectRecord = {
   id: string
@@ -54,6 +63,7 @@ export type ProjectRecord = {
   image?: string
   remote?: string
   settings: Record<string, Json>
+  pins?: ProjectPin[]
   machineSettings?: Record<string, MachineSettings>
   apart?: string[]
   file?: true

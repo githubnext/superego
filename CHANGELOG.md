@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
+- A project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
 
 ## 0.17.0
 
@@ -28,6 +29,23 @@
 - Lead: Lanes at once and Lanes may run on are in Settings → Agents & Profiles → Lanes; Lanes run as and Stalled after are in each project's settings, your old values carried over.
 - A profile's UI file that won't load no longer takes the rest of its UI with it, and says why in Settings → Agents & Profiles and in `superego extensions`.
 - **API note:** extension API 5.81: a project setting may be a profile, and `settings.retire` carries a setting you no longer declare over once. Profiles and extensions can install `superego` from npm at your Superego's version, to type-check and test them outside the app; `superego/testing`'s window now runs a test daemon's profile UI. See the skill's `profiles` and `guide` topics.
+||||||| parent of 2b57ed87 (Project page (Reforge #53): a project's row opens its page in the main area, a place of its own (history.ts's { project }, useSelection().select({ project }) and .project, back and forward, ⌘1–⌘9 and the collapsed column too; the phone's bar names it). Its header: icon, name, folder, the machines it's on and the new project.facts slot (git's branch ↑↓ from git.branch, worktrees' uncommitted count), New thread (⌘N there starts in its folder). Its conversation the first line, a line per machine on several, saying where it stands, which opens it (useOpenConversation: the row's old opening); no hotkey. Pins on ProjectRecord.pins { id, kind, params?, title? }, the user's as the name is, travelling with the newer record: project.pin (the same pane twice stays one), project.unpin, project.movePin; a pin opens its pane beside the conversation (else the newest top-level thread in reach), its right-click moves or unpins it, Pin a pane adds from the pane menu's kinds, a pane's ··· has Pin to project / Unpin from project. Sections from the new project.section slot ({ project, machines }, ProjectSection, ProjectSectionRow, ProjectFact on superego/ui), the core's Threads at order 50: the project's threads on every machine but its conversations, newest first, status, lane and machine badges. API 5.82. The kit renders the project slots and selects a page; smoke area project; look.sh project-page; tests; docs, skill, changelog)
+- Profiles and extensions can install `superego` from npm, at your Superego's version: its types and runtime, to type-check and test them outside the app (CI, a repo's own checks).
+- Surface Tailscale SSH check-mode sign-in challenges on remote machines: keep the connection open while you authenticate, with an Open sign-in notice at the sidebar's foot and an Authenticate button in Settings → Manage machines… (desktop and web).
+- Select and copy text in Terminal panes on touch devices: long-press to select a word, drag or adjust the selection handles, and tap Copy in the pane header; vertical drag scrolls scrollback without popping the keyboard.
+- Fix `superego/testing`'s window never running a test daemon's profile UI (and, since the last change, saying it didn't load).
+- A profile's UI file that won't load (listed from outside its folder, missing, not compiling) no longer takes the rest of its UI with it, and says why on its row in Settings → Agents & Profiles and in `superego extensions`; a UI file can import another profile's (`export { default } from '../default/run/ui.tsx'`).
+- Lead's settings moved to where you'd look: Lanes at once and Lanes may run on under Settings → Agents & Profiles → Lanes; Lanes run as and Stalled after in each project's Project settings…, your old values carried over into your projects.
+- Fix options shown side by side with previews squeezing them unreadable: tiles keep the width their preview is drawn for (an `html` or `preview` block's new `width`) and break into rows, as do pages in a `row`.
+- Claude Agent threads waiting for Claude Code to be signed in keep waiting across a restart, and go on once it is: no need to send again.
+- On pi 1.9.1: when a thread's tools or instructions change mid-conversation (an extension loaded, a section updated), the model is sent only what changed instead of the whole prompt again. The threads' database is upgraded once as the daemon starts; an earlier Superego can't open it after.
+- Browser panes ask before a page opens an app (Okta Verify, Zoom, mail): Open, Always for this site (listed in Settings → App & CLI → Site permissions), or Cancel. Pages of another machine's threads say to open it there.
+- Fix the phone's composer sitting ~60px too high on an iPhone's home screen when the keyboard is down.
+- Fix folding Inactive, Pinned, or Threads in the narrow sidebar drawer closing the drawer.
+- Fix the New thread folder dropdown rendering behind the Prompt field.
+- Copy a thread's ref: the title bar's @ button (or ⌘K → Copy thread ref) copies `@thread:42` (`@thread:workbox/42` on another machine), ready to paste as a mention.
+- Fix agents' commands missing your shell's environment (PATH, `NPM_CONFIG_REGISTRY` and the like) when the daemon runs as a service: it reads your login shell as it starts, and Settings → Manage machines… says when it couldn't.
+- Messages and errors that send you to Settings name its pages as they are now (Extensions & MCP, Models & Providers, Agents & Profiles, Remote & Access, App & CLI, Manage machines…).
 
 ## 0.16.0
 

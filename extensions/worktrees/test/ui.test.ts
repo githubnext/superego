@@ -47,3 +47,16 @@ it('shows on Home the worktrees with uncommitted changes, the latest first; noth
   ui = await mountUi({ extensions: [worktrees], machines: [fakeMachine({ threads: [threads[2]!] })] })
   expect((await ui.render({ slot: 'home.section' })).container.innerHTML).toBe('')
 })
+
+it("says on a project's page how many of its worktrees have changes left uncommitted, on any of its machines", async () => {
+  await ui.unmount()
+  const at = (id: string, project: string, tree: Worktree) => testThread({ id, project: { root: `/${project}`, name: project, id: project }, facts: { worktrees: tree } })
+  const here = [at('a', 'acme', { path: '/w/a', branch: 'superego/a', root: '/acme', dirty: 1 }), at('b', 'other', { path: '/w/b', branch: 'superego/b', root: '/other', dirty: 3 })]
+  const there = [at('c', 'acme', { path: '/w/c', branch: 'superego/c', root: '/acme', dirty: 2 }), at('d', 'acme', { path: '/w/d', branch: 'superego/d', root: '/acme' })]
+  ui = await mountUi({ extensions: [worktrees], machines: [fakeMachine({ threads: here }), fakeMachine({ id: 'box', threads: there })] })
+  const project = { id: 'acme', name: 'Acme', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/acme'] }
+  const facts = await ui.render({ slot: 'project.facts', props: { project } })
+  expect(facts.find('.project-fact--warn')?.textContent).toBe('± 2 uncommitted')
+  await facts.unmount()
+  expect((await ui.render({ slot: 'project.facts', props: { project: { ...project, id: 'none' } } })).container.innerHTML).toBe('')
+})

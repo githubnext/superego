@@ -1,8 +1,9 @@
 // worktrees, UI half: a thread's branch among the title bar's chips and as a mark on its row in the sidebar, and the New
 // thread dialog's "in a worktree of its own" checkbox (sent as `options.worktrees`; a thread started beside one in a
 // worktree starts in one too). On Home, Uncommitted worktrees: threads whose worktree had changes left uncommitted as
-// their last run ended; Commit… asks the Superego agent to have the thread commit them.
-import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type SlotProps } from '@superegotools/app/ui'
+// their last run ended; Commit… asks the Superego agent to have the thread commit them. On a project's page, how many
+// of its worktrees are so, among the header's facts.
+import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ProjectFact, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type ProjectSlotProps, type SlotProps } from '@superegotools/app/ui'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { GitBranchIcon } from '@superegotools/ui'
 import './styles.css'
@@ -16,6 +17,7 @@ export default defineUiExtension({
     superego.slot('header.chips', Branch)
     superego.slot('thread.badge', BranchMark)
     superego.slot('home.section', Uncommitted, { order: 40 })
+    superego.slot('project.facts', ProjectUncommitted, { order: 20 })
     superego.newThreadField({ component: InWorktree, from: (thread) => treeOf(thread) ? true : undefined })
   },
 })
@@ -50,6 +52,13 @@ export function uncommitted(machines: readonly MachineEntry[], threads: Record<s
     const tree = treeOf(thread)
     return tree && !tree.removed && tree.dirty ? [{ machine, thread, tree, dirty: tree.dirty }] : []
   })).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+}
+
+/** On a project's page: how many of its worktrees (on any of its machines) have changes left uncommitted, their branches on hover. */
+export function ProjectUncommitted({ project, machines }: ProjectSlotProps) {
+  const list = uncommitted(machines, useAllThreads()).filter(({ thread }) => thread.project.id === project.id)
+  if (!list.length) return null
+  return <ProjectFact tone="warn" title={list.map(({ tree, dirty }) => `${tree.branch}: ${dirty === 1 ? '1 file' : `${dirty} files`}`).join(', ')}>± {list.length} uncommitted</ProjectFact>
 }
 
 /** On Home: worktrees with changes left uncommitted, each going to its thread; nothing when all are clean. */

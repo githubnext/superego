@@ -12,7 +12,7 @@ import type { IntentsAnswer } from '@superegotools/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import git from '../src/daemon.ts'
 import { listsHuge } from './huge.ts'
-import { baseLabel, BASES_OF, changesLabel, DIFF, INTENTS, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
+import { baseLabel, BASES_OF, BRANCH, changesLabel, DIFF, INTENTS, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
 
 /** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
@@ -107,6 +107,15 @@ describe("a thread's changes, by git, from the base asked for", () => {
     expect(upstream).toMatchObject({ base: 'upstream', ref: at('origin/feature'), untracked: ['new.md'] })
     for (const line of ['+unpushed', '+staged', '-pushed', '+unstaged']) expect(upstream.diff).toContain(line)
     expect(upstream.diff).not.toContain('+pushed')
+  })
+
+  it("tells a project's branch, ahead and behind the one it tracks; null for a project outside git", async () => {
+    const project = await daemon.dispatch<{ id: string }>('project.create', { path: repo })
+    expect(await daemon.call(BRANCH, { project: project.id })).toEqual({ branch: 'feature', upstream: 'origin/feature', ahead: 1, behind: 0 })
+    const plain = join(daemon.dataDir, 'plain')
+    await mkdir(plain)
+    const outside = await daemon.dispatch<{ id: string }>('project.create', { path: plain })
+    expect(await daemon.call(BRANCH, { project: outside.id })).toBeNull()
   })
 
   it('on main, the uncommitted by default, and neither a branch nor an upstream to offer: asked for one, the default', async () => {

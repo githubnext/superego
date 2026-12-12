@@ -12,7 +12,7 @@
 // `lead-stalled-menu`), and the board once it's ignored (`lead-stalled-ignored`).
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
-import { openApp, threadRow as row } from './harness.mjs'
+import { openApp, openConversation, threadRow as row } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
@@ -124,7 +124,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // Its row is the project's: Hamster Farm, its conversation's title under it; opened, the title bar is the project's too.
   await until(`Boolean(${row(CHILDREN.breeding.title)})`, 'the lanes listed under Hamster Farm')
   await until(`document.querySelector('.psb-row[data-project="${farm.id}"] .psb-row__work')?.textContent === ${JSON.stringify(PLAN)}`, "Hamster Farm's row saying what its conversation is on")
-  await run(`document.querySelector('.psb-row[data-project="${farm.id}"]').click()`)
+  await openConversation(t, farm.id)
   await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Hamster Farm' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
   await t.check(`!document.querySelector('.app__titlebar .thread__profile') && Boolean(document.querySelector('.app__titlebar .titlebar__icon'))`, "the conversation's title bar: the project's icon, no profile chip")
   await until(`Boolean(document.querySelector('.lead-board'))`, 'the board open')

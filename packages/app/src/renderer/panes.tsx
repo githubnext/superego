@@ -49,6 +49,7 @@ import { WebViewPane } from './web-view.tsx'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 import { MissingPane } from './profile-ui-notice.tsx'
+import { useProjectPinning } from './project-pins.ts'
 
 /** The strip's switch between the layouts. */
 const LAYOUTS: SegmentedOption<PaneLayout>[] = [
@@ -98,6 +99,8 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const [failed, setFailed] = useState<{ column: string; message: string }>()
   const where = { machine: machine.id, thread }
   const title = (pane: Pane) => paneTitle(registry, pane, where)
+  // Its ··· pins it to the thread's project (or unpins it), in a project.
+  const pinning = useProjectPinning(machine.id, thread)
   // A pane of a view's kind can move to the other places the view fits, from its tab's ···.
   const isView = (pane: Pane) => registry.views.some((v) => v.id === pane.kind && v.fits.includes('pane'))
   const swipeEdgeRef = useContext(SwipeEdgeRef)
@@ -419,7 +422,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && index === panes.length - 1}
             behind={stacked && pane.id !== front && pane.id !== maximized} maximized={maximized === undefined ? undefined : pane.id === maximized}
             unsaved={Boolean(marks[pane.id]?.unsaved)} onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => void close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })} mention={mentionOf(pane)}
-            view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined}>
+            view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined} pin={pinning?.(pane)}>
             <TabMark.Provider value={setMarkFor(pane.id)}><PaneBody machine={machine} thread={thread} pane={pane} /></TabMark.Provider>
           </PaneColumn>
           </Inspected>
@@ -1041,7 +1044,7 @@ function useScrolledUnder(column: RefObject<HTMLElement | null>) {
   }, [column])
 }
 
-function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, unsaved, onFocus, onClick, onClose, onMaximize, mention, view, children }: {
+function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, unsaved, onFocus, onClick, onClose, onMaximize, mention, view, pin, children }: {
   pane: Pane; title: string; focused: boolean; width: number; behind: boolean
   /** Whether it has edits not yet saved: a dot by its title. */
   unsaved: boolean
@@ -1055,7 +1058,10 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   /** What it stands for as a mention (usePaneMention), and putting it in the thread's composer; or why it can't be. */
   mention?: { title: string; add?: () => void; problem?: string }
   /** The view it shows, if it's one: what its menu moves elsewhere (see PaneMoveTo). */
-  view?: { view: string; machine: string; thread: ThreadInfo }; children: ReactNode
+  view?: { view: string; machine: string; thread: ThreadInfo }
+  /** In a project: whether it's pinned to it, and pinning or unpinning it (its ···'s Pin to project). */
+  pin?: { pinned: boolean; toggle(): void } | undefined
+  children: ReactNode
 }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const column = useRef<HTMLDivElement>(null)
@@ -1073,6 +1079,7 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   const covered = maximized === false
   // Its ···: what's gone from its header; for a view that has somewhere to go, always, with moving it and what its
   // buttons do (its Maximize there, so not a row of its own once gone).
+  const pinItem = pin && <Menu.Item data-pin onClick={pin.toggle}>{pin.pinned ? 'Unpin from project' : 'Pin to project'}</Menu.Item>
   const more = (extra?: ReactNode) => <OverflowMenu className="panes__more" buttonClassName={`view-menu__button ${extra ? '' : 'panes__more-button'}`} popupClassName={extra ? 'view-menu pane-menu' : ''} label={`${title}: more`} size={16} extra={extra} />
   return (
     <OverflowProvider value={overflow}>
@@ -1084,13 +1091,14 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
         <span className="panes__tools" ref={setSlot} />
         <span className="panes__fill" data-keep="0" />
         {view
-          ? <PaneMoveTo {...view} pane={pane.id} menu={(moveTo) => moveTo === undefined ? more() : more(<>
+          ? <PaneMoveTo {...view} pane={pane.id} menu={(moveTo) => moveTo === undefined ? more(pinItem) : more(<>
               {onMaximize && <Menu.Item data-maximize hint={keys} onClick={onMaximize}>{label}</Menu.Item>}
               {moveTo}
+              {pinItem}
               <Menu.Separator />
               <Menu.Item data-close hint={closeKeys} onClick={onClose}>Close</Menu.Item>
             </>)} />
-          : more()}
+          : more(pinItem)}
         {mention && (
           <PaneItem label="Add to message" icon={AtIcon} priority={PANE_PRIORITY.mention}>
             <AddToMessage title={mention.title} {...(mention.add ? { onAdd: mention.add } : {})} {...(mention.problem ? { problem: mention.problem } : {})} />
