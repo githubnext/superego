@@ -87,7 +87,7 @@ export class SharedWatch<T> {
   readonly options: WatchOptions
   constructor(id: string, machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[], options: WatchOptions = {}) {
     this.id = id; this.machineId = machineId; this.method = method; this.params = params; this.fold = fold; this.events = events; this.options = options
-    if (options.keep && keptValues.has(id)) this.state = { value: keptValues.get(id) as T }
+    if (options.keep && keptValues.has(id)) this.state = { value: keptValues.get(id) as T, kept: true }
     // Made while rendering: a render that never commits never subscribes, and leaves nothing behind.
     this.#release = setTimeout(() => { if (!this.listeners.size) this.#end() }, 1000)
   }
@@ -130,7 +130,7 @@ export class SharedWatch<T> {
   /** A new value, sharing what's the same as the last with it (`share`). */
   #heard(next: T) {
     const value = this.options.share && this.value !== undefined ? keepSame(this.value, next) : next
-    if (Object.is(value, this.state.value) && this.state.error === undefined) return
+    if (Object.is(value, this.state.value) && this.state.error === undefined && !this.state.kept) return
     this.#set({ value })
   }
 
@@ -176,7 +176,7 @@ export class SharedWatch<T> {
       // failed, rather than showing what it had for good. What it had stays meanwhile, with why.
       stop()
       console.error(`${this.method} failed`, error)
-      this.#set({ value: this.value, error: error instanceof Error ? error : new Error(String(error)) })
+      this.#set({ value: this.value, error: error instanceof Error ? error : new Error(String(error)), ...(this.state.kept ? { kept: true } : {}) })
       if (this.#ended) return
       this.#retry = setTimeout(() => { this.#retry = undefined; this.#run() }, this.#retryIn)
       this.#retryIn = Math.min(this.#retryIn * 2, RETRY_LAST)
@@ -187,6 +187,9 @@ export class SharedWatch<T> {
   endUnheard() { if (!this.listeners.size) this.#end() }
 
   #end() {
+    // Once: its release timer, still due after the window ended it (`resetClient`), would keep its value again.
+    if (this.#ended) return
+    clearTimeout(this.#release)
     clearTimeout(this.#retry)
     this.#stop?.()
     this.#ended = true
@@ -200,8 +203,11 @@ export class SharedWatch<T> {
   }
 }
 
-/** A watch as a component has it: its value (undefined until the first answer), and why the last call failed, if it did. */
-export type WatchState<T> = { value: T | undefined; error?: Error }
+/**
+ * A watch as a component has it: its value (undefined until the first answer), why the last call failed, if it did, and
+ * `kept` while that value is only an earlier watch's last (`WatchOptions.keep`), its own answer not in yet.
+ */
+export type WatchState<T> = { value: T | undefined; error?: Error; kept?: true }
 const NO_WATCH: WatchState<never> = { value: undefined }
 
 const watches = new Map<string, SharedWatch<any>>()
@@ -314,11 +320,21 @@ export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
  */
 export function useValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
   const params = machine && (scope !== undefined ? { key, scope } : { key })
-  return useWatch<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params,
-    (value, _method, params: Notifications['value.changed']) => params.key === key ? params.value : value, ['value.changed'], KEEP) as T | null | undefined
+  return useWatch<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP) as T | null | undefined
 }
+const foldValue = (key: string) => (value: Json, _method: string, params: Notifications['value.changed']) => params.key === key ? params.value : value
 
 const KEEP: WatchOptions = { keep: true }
+
+/**
+ * `useValue`, but undefined until this watch's own answer: not the last value an earlier watch heard, which may be out
+ * of date (for what mustn't show meanwhile what that value has since ruled out: a card the deck ended).
+ */
+export function useHeardValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
+  const params = machine && (scope !== undefined ? { key, scope } : { key })
+  const state = useWatchState<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP)
+  return state.kept ? undefined : state.value as T | null | undefined
+}
 
 /** Call any method on a machine, including an extension's own (`<extension>.<method>`). */
 export const call = <R = unknown,>(machineId: MachineId, method: string, params: unknown = {}) => window.superego.call(machineId, method, params) as Promise<R>

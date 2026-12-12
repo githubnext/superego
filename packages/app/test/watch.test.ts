@@ -186,11 +186,11 @@ it('starts a kept watch from the last value its predecessor heard, until its own
   // Ended; the next one shows 7 at once, then what it's told.
   const second = watch()
   expect(second).not.toBe(first)
-  expect(second.value).toBe(7)
+  expect(second.state).toEqual({ value: 7, kept: true })
   second.subscribe(() => {})
   second.want(user, true)
   await settle()
-  expect(second.value).toBe(0)
+  expect(second.state).toEqual({ value: 0 })
   // A watch that isn't kept starts from nothing; a window gone forgets them all.
   expect(sharedWatch<number>('m', 'value.watch', { key: `k${++n}` }, fold, ['value.changed']).value).toBeUndefined()
   second.unwant(user)
@@ -206,6 +206,8 @@ it('forgets kept values as the window goes', async () => {
   await settle()
   off()
   resetClient()
+  // Nor once the moment it'd have let go after its last subscriber is up.
+  await vi.advanceTimersByTimeAsync(2000)
   expect(sharedWatch<number>('m', 'value.watch', { key }, fold, ['value.changed'], { keep: true }).value).toBeUndefined()
 })
 

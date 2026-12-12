@@ -9,7 +9,7 @@ import { buttonsOf, DECK, deckKey, deckScope, type CardAnswer, type CardEnd, typ
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { AnsweredFrom, Card } from './extension-api.ts'
 import type { Waiting, WaitingBoard } from './waiting.tsx'
-import { call, has, useValue } from './client.ts'
+import { call, has, useHeardValue } from './client.ts'
 import { Contained } from './contained.tsx'
 import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry } from './registry.tsx'
 import { useAllThreads, useHidden, useMachines, useThreads } from './state.tsx'
@@ -179,7 +179,7 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
 export function WaitingCards({ board, waiting, machine, thread }: { board: CardBoard; waiting: WaitingBoard; machine: MachineEntry; thread: ThreadInfo }) {
   useSyncExternalStore(board.subscribe, () => board.version, () => board.version)
   const scope = deckScope(thread)
-  const deck = useValue<DeckState>(machine, DECK, { scope })
+  const deck = useHeardValue<DeckState>(machine, DECK, { scope })
   const published = useRef(new Set<string>())
   useEffect(() => {
     const byHost = new Map<string, { owner: Owner; list: Waiting[] }>()
@@ -377,7 +377,7 @@ function usePruneLater(entry: Watched, machine: MachineEntry | undefined) {
 function WatchedDeck({ at }: { at: string }) {
   const [id, scope] = at.split('\n') as [string, string]
   const machine = useMachines().find((m) => m.id === id)
-  const deck = useValue<DeckState>(machine, DECK, { scope })
+  const deck = useHeardValue<DeckState>(machine, DECK, { scope })
   useEffect(() => {
     if (decks.get(at) === deck) return
     decks.set(at, deck)
