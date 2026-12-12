@@ -1,13 +1,12 @@
-// On deck, the sidebar's group above the projects: each project with cards waiting on you (`useAllCards`, those that
-// `wait`, not put off), how many, the most first; a row opens the project's page, where its deck is. A count in its
-// heading, of them all. None waiting: no group. Threads in no project have theirs on Home's Needs you.
+// On deck, the sidebar's group above the projects (`sidebar.section`), while Project pages is on: each project with
+// cards waiting on you (`useAllCards`, those that `wait`, not put off), how many, the most first; a row opens the
+// project's page, where its deck is. A count in its heading, of them all. None waiting: no group. Threads in no project
+// have theirs on Home's Needs you.
 import { useMemo } from 'react'
+import { ProjectIcon, useAllCards, useLit, useMachines, useSelection, useSidebarModel, type ProjectRow } from '@superegotools/app/ui'
 import { HandIcon, List, ListItem } from '@superegotools/ui'
-import { useAllCards } from '../cards.tsx'
-import { ProjectIcon } from '../project-icon.tsx'
-import { useSelection } from '../state.tsx'
-import { useLit } from './Sidebar.tsx'
-import type { ProjectRow } from './model.ts'
+import { isOn } from './on.ts'
+import './sidebar.css'
 
 /** The projects in `rows` with cards waiting on you, how many each, the most first (then in the sidebar's order). */
 export function waitingByProject(cards: readonly { project: string; waits?: boolean }[], rows: readonly ProjectRow[]): { row: ProjectRow; count: number }[] {
@@ -18,7 +17,12 @@ export function waitingByProject(cards: readonly { project: string; waits?: bool
     .sort((a, b) => b.count - a.count || a.order - b.order).map(({ row, count }) => ({ row, count }))
 }
 
-export function OnDeckGroup({ rows }: { rows: readonly ProjectRow[] }) {
+export function OnDeckGroup() {
+  return isOn(useMachines()) ? <Waiting /> : null
+}
+
+function Waiting() {
+  const { all: rows } = useSidebarModel()
   const { open } = useAllCards()
   const { select } = useSelection()
   const { project: paged } = useLit()

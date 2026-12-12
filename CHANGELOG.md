@@ -4,11 +4,10 @@
 
 - The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
-- A project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
-- A project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.
-- The sidebar's On deck group lists the projects with cards waiting on you, and how many.
-- A project whose conversation is a lead shows its board in brief on its page: the plan, what waits on you and the lanes at work, with Open the board.
-- Home's Needs you lists the cards waiting on you in every project, beside failed runs.
+- Project pages, an experimental extension, off unless you turn it on in Settings → Extensions & MCP: a project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
+- With Project pages on, a project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.
+- With Project pages on, the sidebar's On deck group lists the projects with cards waiting on you, and how many, and Home's Needs you lists those cards, beside failed runs.
+- With Project pages on, a project whose conversation is a lead shows its board in brief on its page: the plan, what waits on you and the lanes at work, with Open the board.
 - A lane's report is a Proof card, on its row of the board and on the project's deck: Land it, or send it back with your words, from the card. Stalled and failed lanes get cards too.
 - The agent's questions and forms, Claude Code's and Antigravity's permissions and the browser's site asks are cards: answered as before, and On deck too.
 - Agents can publish a report, audit, mock or page they made (`publish_artifact`): it shows as an Artifact card on the project's deck, with a preview, to open beside the thread or reply to.

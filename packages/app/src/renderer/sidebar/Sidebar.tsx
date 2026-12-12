@@ -4,9 +4,10 @@
 // the project's word, from its unread and what waits on you in its threads (`facts.waiting`): needs you, unread, 3 lanes working, Not started
 // (no conversation anywhere), "workbox · offline" (only on machines the window doesn't reach), or, quiet, when it was
 // last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
-// opens the project's page (ProjectPage.tsx), its conversation the page's first line: the one you last opened of the
-// project (`recentStore`), else this computer's, with its board beside it; where there's none, an empty conversation (a
-// draft on the conversation's profile, named after the project) whose first message starts it. A project running on several machines (a conversation or a thread on each, not a folder alone)
+// opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
+// there's none, an empty conversation (a draft on the conversation's profile, named after the project) whose first
+// message starts it. With a project's page claimed (`superego.projectPage`: Project pages, while it's on), a row opens
+// the page instead, its conversation the page's first line. A project running on several machines (a conversation or a thread on each, not a folder alone)
 // lists a line per machine under it, named after the machine (this computer first); on one, the row is that
 // machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
 // machines' told apart), its name the tooltip. A project made in this window's New project lands in its empty
@@ -21,8 +22,7 @@
 // The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
-// it is; On deck under it, the projects with cards waiting on you, how many each (on-deck.tsx; not while focused or
-// narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
+// it is; under it, extensions' groups (`sidebar.section`: Project pages' On deck; not while focused or narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
 // project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
@@ -58,7 +58,7 @@ import {
   useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
 } from '../state.tsx'
 import { conversationOn } from './conversation.ts'
-import { OnDeckGroup } from './on-deck.tsx'
+import { useProjectPage } from '../project-page.tsx'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
   ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
@@ -177,7 +177,9 @@ export function useSidebarModel(): SidebarModel {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
-  const { selection, draft, project: paged } = useSelection()
+  const { selection, draft, project: asked } = useSelection()
+  // A project's page shown: while one's claimed (`superego.projectPage`); asked for with none, it shows nothing.
+  const paged = useProjectPage() ? asked : undefined
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
@@ -222,14 +224,16 @@ function useProjectPins(): string[] {
 }
 
 /**
- * Open a project as its row does: its page (`{ project }`, ProjectPage.tsx). `on` a machine (Open on ▸, a machine's
- * line under it): its conversation there, as `useOpenConversation`.
+ * Open a project as its row does: its conversation (`useOpenConversation`); or, while an extension claims a project's
+ * page (`superego.projectPage`, project-page.tsx), its page (`{ project }`). `on` a machine (Open on ▸, a machine's line
+ * under it): its conversation there, either way.
  */
 export function useOpenProject() {
   const { select } = useSelection()
+  const page = useProjectPage()
   const openConversation = useOpenConversation()
   return async (row: ProjectRow, on?: Seat) => {
-    if (on) return openConversation(row, on)
+    if (on || !page) return openConversation(row, on)
     select({ project: row.id })
   }
 }
@@ -297,7 +301,7 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       <ProblemNote problem={problem} onDismiss={dismiss} />
       {focusing && <FocusBar row={focus} />}
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
-      {ready && !focusing && !narrowing && <OnDeckGroup rows={all} />}
+      {ready && !focusing && !narrowing && <Slot name="sidebar.section" props={{}} />}
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {top.map((row) => (
@@ -554,7 +558,8 @@ export function useDrafted(given: ProjectRow): { row: ProjectRow; drafting: Seat
 }
 
 export function useLit() {
-  const { selection, draft, project } = useSelection()
+  const { selection, draft, project: asked } = useSelection()
+  const project = useProjectPage() ? asked : undefined
   const settings = useSettingsDialog()
   const narrow = useNarrow()
   return settings.open && !narrow ? { selection: undefined, draft: undefined, project: undefined } : { selection, draft, project }

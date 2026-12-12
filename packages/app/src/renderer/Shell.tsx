@@ -39,7 +39,8 @@ import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
 import { draftId } from './history.ts'
 import { NewProjectDialog } from './NewProject.tsx'
-import { ProjectPage } from './ProjectPage.tsx'
+import { useProjectPage } from './project-page.tsx'
+import { Contained } from './contained.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
@@ -66,7 +67,10 @@ export function Shell() {
   const { projects } = useProjects()
   const [log, setLog] = useState(false)
   const machines = useMachines()
-  const { selection, machine, thread, project: paged } = useSelection()
+  const { selection, machine, thread, project } = useSelection()
+  // A project's page, while an extension draws one (`superego.projectPage`); asked for with none on, nothing shows.
+  const Page = useProjectPage()
+  const paged = Page ? project : undefined
   const inspecting = useInspecting()
   const settings = useSettingsDialog()
   const newThread = useNewThreadDialog()
@@ -245,7 +249,7 @@ export function Shell() {
             </BaseUI.Drawer.Root>
           )}
           {draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
-            : paged !== undefined ? <ProjectPage key={paged} id={paged} row={model.ready ? model.all.find((row) => row.id === paged) : undefined} />
+            : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension}><Page.component id={paged} /></Contained>
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

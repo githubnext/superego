@@ -316,6 +316,9 @@ import type { ExtensionAbout } from './app.ts'
  * and `useThreadAsks` is a stub that does so ("use useThreadCards"); `Ask` is gone, and `AskOption` is `CardOption`.
  * A profile's `project.section` and `project.facts` are drawn on the page of a project whose conversation runs it, given
  * that conversation (`ProjectSlotProps.conversation`).
+ * A project's page is the extension's that claims it (`superego.projectPage`, `ProjectPageProps`): while it's on, a
+ * project's row opens the page, else its conversation, as before 5.82 (the bundled Project pages, off until turned on,
+ * is the one); the sidebar's `sidebar.section` slot, a group above its projects.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

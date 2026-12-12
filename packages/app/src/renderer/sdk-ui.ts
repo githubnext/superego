@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  AnsweredFrom, Card, CardAction, CardOption, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, ProjectSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  AnsweredFrom, Card, CardAction, CardOption, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, ProjectPageProps, ProjectSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
@@ -57,7 +57,7 @@ export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps }
 export type { Driving, OpenAnswer, OpenAsk, PageDialog, PageDialogAnswer, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
 export { HeaderChip, ThreadBadge, Chip, factsOf } from './marks.tsx'
 export { HomeSection, HomeRow, useHomeAsk, type HomeAsk } from './Home.tsx'
-export { ProjectSection, ProjectSectionRow, ProjectFact } from './ProjectPage.tsx'
+export { ProjectSection, ProjectSectionRow, ProjectFact } from './project-page.tsx'
 export { ThreadMenuItem } from './thread-menu.tsx'
 export { DiffSizeStat, DiffStat } from './diff.tsx'
 export { describeSize, diffKind, diffSize, secondary, type DiffCount, type DiffKind, type DiffSize } from './diffs/files.ts'

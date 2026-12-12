@@ -87,7 +87,7 @@ it('collapses to a column of groups from ⌘/ and the button after the window’
   await ui!.until(() => Boolean($('.psb-row')) && !$('.psb-col'), 'open again')
 })
 
-it('opens a thread, a project’s page, Superego and Settings from the column; +N opens the sidebar', async () => {
+it('opens a thread, a project’s conversation, Superego and Settings from the column; +N opens the sidebar', async () => {
   await mount()
   await ui!.press('mod+/')
   await ui!.until(() => Boolean(group('site')), 'collapsed')
@@ -96,7 +96,7 @@ it('opens a thread, a project’s page, Superego and Settings from the column; +
   expect(group('site')!.querySelector('[data-thread="local/lane-b"]')!.classList.contains('is-on')).toBe(true)
   expect(group('site')!.classList.contains('is-open')).toBe(true)
   group('tuna')!.querySelector<HTMLElement>('.psb-col__project')!.click()
-  await ui!.until(() => $('.project-page')?.dataset.project === 'tuna', "Tuna's page")
+  await ui!.until(() => title().includes('Combo mode'), "Tuna's conversation")
   $('.psb-col__superego .psb-col__project')!.click()
   await ui!.until(() => title().includes('Superego') && $('.psb-col__superego')!.classList.contains('is-open'), "Superego's conversation")
   $('.psb-col__settings')!.click()
@@ -106,15 +106,15 @@ it('opens a thread, a project’s page, Superego and Settings from the column; +
   await ui!.until(() => Boolean($('.psb-row')), 'the sidebar open')
 })
 
-it("opens an idle project's page from its icon, its group open and lit, as its row would be", async () => {
+it("opens an idle project's empty conversation from its icon, its group open and lit, as its row would be", async () => {
   await mount()
   await ui!.press('mod+/')
   await ui!.until(() => Boolean(group('field')), 'collapsed')
   expect(group('field')!.classList.contains('is-idle')).toBe(true)
   group('field')!.querySelector<HTMLElement>('.psb-col__project')!.click()
-  await ui!.until(() => $('.project-page')?.dataset.project === 'field', 'its page')
+  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Field notes', 'its empty conversation')
   // On a sheet, as a thread is.
-  expect($('.app__main > .sheet .project-page')).not.toBeNull()
+  expect($('.app__main > .sheet > .thread-draft')).not.toBeNull()
   expect(group('field')!.classList.contains('is-open')).toBe(true)
   expect(group('field')!.classList.contains('is-idle')).toBe(false)
   const icon = group('field')!.querySelector('.psb-col__project')!
@@ -133,16 +133,15 @@ it('lights no row while Settings shows beside the sidebar', async () => {
   expect($$('.psb .superego-list-item.is-selected').map((el) => el.className.includes('psb-settings'))).toEqual([true])
 })
 
-it('goes to the next and previous project in the sidebar’s order, each at its page', async () => {
+it('goes to the next and previous project in the sidebar’s order, each at its conversation', async () => {
   await mount()
   await ui!.select({ thread: 'lane-a' })
-  const paged = () => $('.project-page')?.dataset.project
   await ui!.dispatch('project.next')
-  await ui!.until(() => paged() === 'tuna', 'Tuna, next after Site')
+  await ui!.until(() => title().includes('Combo mode'), 'Tuna, next after Site')
   await ui!.dispatch('project.previous')
-  await ui!.until(() => paged() === 'site', 'Site again')
+  await ui!.until(() => title().includes('Ship the site'), 'Site again, at its conversation')
   await ui!.dispatch('project.previous')
-  await ui!.until(() => paged() === 'field', 'around to Field notes')
+  await ui!.until(() => $('.app__main')?.textContent?.includes('Field notes') === true, 'around to Field notes, its empty conversation')
 })
 
 it("dots a project's icon as its row's word says: needs you (anything waiting on you, seen or not), or unread", async () => {

@@ -13,7 +13,7 @@
 // (`lead-card-stalled`, `lead-card-proof`), and the board once it's ignored (`lead-stalled-ignored`).
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
-import { openApp, openConversation, threadRow as row } from './harness.mjs'
+import { openApp, projectPages, threadRow as row } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
@@ -132,7 +132,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // Its row is the project's: Hamster Farm, its conversation's title under it; opened, the title bar is the project's too.
   await until(`Boolean(${row(CHILDREN.breeding.title)})`, 'the lanes listed under Hamster Farm')
   await until(`document.querySelector('.psb-row[data-project="${farm.id}"] .psb-row__work')?.textContent === ${JSON.stringify(PLAN)}`, "Hamster Farm's row saying what its conversation is on")
-  await openConversation(t, farm.id)
+  await run(`document.querySelector('.psb-row[data-project="${farm.id}"]').click()`)
   await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Hamster Farm' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
   await t.check(`!document.querySelector('.app__titlebar .thread__profile') && Boolean(document.querySelector('.app__titlebar .titlebar__icon'))`, "the conversation's title bar: the project's icon, no profile chip")
   await until(`Boolean(document.querySelector('.lead-board'))`, 'the board open')
@@ -152,8 +152,9 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)
-  // Its project's page: the board in brief, between On deck and Threads (`lead-project-page`); Open the board there
-  // shows the conversation again, the board beside it.
+  // Its project's page, Project pages turned on: the board in brief, between On deck and Threads
+  // (`lead-project-page`); Open the board there shows the conversation again, the board beside it. Off again after.
+  await projectPages(t)
   await run(`document.querySelector('.psb [data-project="${farm.id}"]').click()`)
   await until(`document.querySelector('.project-page')?.dataset.project === ${JSON.stringify(farm.id)}`, "the project's page")
   await until(`(() => { const s = document.querySelector('.project-page .lead-strip'); return Boolean(s?.textContent.includes(${JSON.stringify(PLAN)}) && s.querySelector('.project-row')) })()`, 'the board in brief on its page', 30_000)
@@ -164,6 +165,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.both('lead-project-page', `document.querySelector('.lead-strip').scrollIntoView({ block: 'center' })`)
   await run(`[...document.querySelectorAll('.lead-strip button')].find((b) => b.textContent === 'Open the board').click()`)
   await until(`!document.querySelector('.project-page') && Boolean(document.querySelector('.lead-board'))`, 'the conversation again, its board beside it')
+  await projectPages(t, false)
   // The batch line opened, and its name opening the board at publishing's row: its report and proof.
   await run(`document.querySelector('.transcript__batch summary').click()`)
   await until(`Boolean(document.querySelector('.transcript__batch-items .msg-from'))`, 'the batch opened')

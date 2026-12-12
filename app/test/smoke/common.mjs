@@ -2,7 +2,6 @@
 // onto new code.
 import { clipboard, webContents } from 'electron'
 import { writeBuild } from '../../../packages/daemon/src/build.ts'
-import { openConversation } from '../harness.mjs'
 
 export const home = process.env.SUPEREGO_HOME
 
@@ -58,11 +57,9 @@ export async function copyRef(t) {
 export const sidebarOpen = `Boolean(document.querySelector('.app__sidebar .psb'))`
 export const sidebarCollapsed = `Boolean(document.querySelector('.app__sidebar .psb-col'))`
 
-/** Show the thread whose row has `text`, once it's listed: a project's conversation from its page's first line. */
+/** Show the thread whose row has `text`, once it's listed. */
 export async function openRow(t, text) {
   await t.until(`Boolean(${row(text)})`, `"${text}" in the sidebar`)
-  const project = await t.run(`${row(text)}.classList.contains('psb-row') ? ${row(text)}.dataset.project : null`)
-  if (project) return openConversation(t, project)
   await t.run(`${row(text)}.click()`)
 }
 

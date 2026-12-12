@@ -246,16 +246,24 @@ loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for the 
 
 ## A project's page
 
-(API ^5.82) A project's row in the sidebar opens its page in the main area, a place of its own (`select({ project: id })`,
-back and forward reach it; `useSelection().project` while it shows): its header (icon, name, folder, the machines it's
-on, what the `project.facts` slot says: git's branch ↑↓, worktrees left uncommitted), its conversation's line, the panes
-pinned to it (`Project.pins`, the same on every machine: `project.pin` `{ id, kind, params?, title? }`, `project.unpin`
-`{ id, pin }`, `project.movePin` `{ id, pin, to }`; a pane's ··· has Pin to project), then a section each from the
-`project.section` slot (the app's: `{ project, machines }`, `project` as the first machine the window reaches has it,
-`machines` those with a folder of it). The core's On deck (its [cards](cards.md)) is one, at order 10, and its Threads,
-at order 50: give yours a lower `order` to go above Threads. (API ^5.83) A profile's `project.section` and
-`project.facts` are drawn on the page of a project whose conversation runs that profile, with `conversation` too (`{
-machine, thread }`, that conversation): the Lead profile's board strip is one, at order 30.
+(API ^5.82) A project's page is a place of the main area of its own (`select({ project: id })`, back and forward reach
+it; `useSelection().project` while it shows), drawn by the extension that claims it: (API ^5.83)
+`superego.projectPage(Component)` (`ProjectPageProps`: `{ id }`, the project's), one per window. While that extension
+is on (an optional one, on a machine the window reaches), a project's row in the sidebar, ⌘1–⌘9, the collapsed column
+and next/previous project open the page rather than the project's conversation; with none on, they open the
+conversation, and a page asked for shows nothing. The bundled **Project pages** (`project-pages`, experimental, off
+until the user turns it on) is the one. Its page has a header (icon, name, folder, the machines it's on, what the
+`project.facts` slot says: git's branch ↑↓, worktrees left uncommitted), its conversation's line, the panes pinned to
+it (`Project.pins`, the core's, the same on every machine: `project.pin` `{ id, kind, params?, title? }`,
+`project.unpin` `{ id, pin }`, `project.movePin` `{ id, pin, to }`; a pane's ··· has Pin to project while a page is
+claimed), then a section each from the `project.section` slot (the app's: `{ project, machines }`, `project` as the
+first machine the window reaches has it, `machines` those with a folder of it): its On deck (its [cards](cards.md)) at
+order 10 and its Threads at order 50; give yours a lower `order` to go above Threads. With no page claimed, these
+slots aren't drawn. (API ^5.83) A profile's `project.section` and `project.facts` are drawn on the page of a project
+whose conversation runs that profile, with `conversation` too (`{ machine, thread }`, that conversation): the Lead
+profile's board strip is one, at order 30. (API ^5.83) The `sidebar.section` slot (`{}`) draws a group of your own
+above the sidebar's projects, while nothing focuses or narrows it: Project pages' On deck, the projects with cards
+waiting on you.
 A section is a `<ProjectSection title count action>` of `<ProjectSectionRow glyph title badges detail when onClick>`s; a
 fact a `<ProjectFact icon title tone>`; nothing when there's nothing to show.
 

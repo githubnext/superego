@@ -78,6 +78,7 @@ Extensions & MCP) or per profile (`without`).
 | `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (the image models the user sets up in Settings → Models & Providers → Image models, as `provider/model`: OpenAI's Images API or ChatGPT plan, Google's Nano Banana, OpenRouter's Images API, Replicate's predictions (each model's inputs mapped, any `owner/name` by its prompt alone); each provider behind one seam in `images.ts`, with what each model takes, its shapes, qualities and references, and OpenRouter's list kept by `catalog.ts`; picked per prompt; the prompt on the board between its references and its images, to edit and run again) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
 | `unread` | `⌘U` and `⌘.`: what agents have for you that you haven't seen (UI) |
 | `focus` | focus mode (`⌘⇧F`): the sidebar narrowed to the threads you focus (`⌘⌥F`) and what needs you (UI) |
+| `project-pages` | a page for each project, opened from its row: its conversation, pinned panes, On deck and threads; On deck in the sidebar (UI; experimental, off until turned on) |
 | `links` | `⌃O`: the links in the thread (UI) |
 | `mermaid` | ```` ```mermaid ```` blocks drawn as diagrams, by Pele, in threads and rendered files (UI) |
 | `mentions` | `@` in the composer names another thread, a file, or an extension's thing (`composer.mention`) |

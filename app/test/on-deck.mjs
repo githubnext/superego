@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, projectPages } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
 const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -75,6 +75,8 @@ export default defineUiExtension({
 await openApp({ name: 'on-deck', timeout: 240_000 }, async (t) => {
   const { until, call, run } = t
   await t.resize(1240, 1000)
+  // On deck is Project pages': experimental, off until turned on.
+  await projectPages(t)
   const action = (id, params) => call('action.run', { id, params })
   const project = await action('project.create', { path: farm, name: 'Hamster Farm', icon: '🐹' })
   const conversation = await call('thread.start', { cwd: farm, title: 'Hamster Farm', noProfile: true })

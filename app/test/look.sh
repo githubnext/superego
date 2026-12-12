@@ -113,10 +113,10 @@
 #   making it a project and picking its own, and New thread there; light and dark.
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
-# - `project-page`: a project's page opened from its row: its header (the branch ahead of its upstream, a worktree left
+# - `project-page`: Project pages turned on, a project's page opened from its row: its header (the branch ahead of its upstream, a worktree left
 #   uncommitted), its conversation, three pins and Pin a pane, its Threads; Pin a pane's menu, and a pin opened beside
 #   the conversation with its ··· (Unpin from project); light and dark.
-# - `on-deck`: an installed extension's cards on Hamster Farm's page (a proof, a decision, a question, a stalled lane)
+# - `on-deck`: Project pages turned on, an installed extension's cards on Hamster Farm's page (a proof, a decision, a question, a stalled lane)
 #   and another project's, and an artifact a thread published (its audit page, with the still the app took): On deck
 #   with the proof open, the decision opened from its line, the artifact, then opened in Browser beside its thread, the
 #   Questions filter, History after one's answered, the sidebar's On deck group; light and dark (on-deck.mjs).

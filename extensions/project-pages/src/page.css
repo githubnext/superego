@@ -1,5 +1,5 @@
-/* A project's page (ProjectPage.tsx): a reading column, its header, its conversation's line, its pins as chips, then
-   sections of rows in a quiet card each. The app's tokens throughout, light and dark alike. */
+/* A project's page (page.tsx): a reading column, its header, its conversation's line, its pins as chips, then
+   the sections extensions draw (their parts the core's: project-sections.css). The app's tokens throughout, light and dark alike. */
 .project-page__sheet { min-height: 0; }
 .project-page__scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .project-page { width: min(800px, calc(100% - 2 * var(--superego-space-6))); margin: 0 auto; padding: var(--superego-space-7) 0 var(--superego-space-7); display: flex; flex-direction: column; gap: var(--superego-space-5); }
@@ -16,9 +16,7 @@
 .project-page__new { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .app.is-narrow .project-page__new { display: none; }
 
-/* A fact: a pill of a few words, an icon before them. */
-.project-fact { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--superego-fill); color: var(--superego-muted); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
-.project-fact--warn { background: color-mix(in srgb, var(--superego-status-blocked) 14%, transparent); color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+/* Its machines, among the facts (the core's .project-fact pills): a dot in each machine's colour, hollow while away. */
 .project-page__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .project-page__machine { color: var(--superego-text); }
 .project-page__machine:not([style]) .project-page__dot { color: var(--superego-status-success); }
@@ -38,14 +36,10 @@
 .project-convo.is-away .project-convo__title { color: inherit; }
 .project-convo__go { flex: none; padding: 3px 10px; border-radius: 6px; background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line); font-size: var(--superego-text-sm); }
 
-/* Section headings, Pinned's too: a word in the text's weight, a count after it, an action at the end. */
-.project-section, .project-page__pinned { display: flex; flex-direction: column; gap: var(--superego-space-2); }
+/* Pinned, headed as a section is; the sections (project.section) under it. */
+.project-page__pinned { display: flex; flex-direction: column; gap: var(--superego-space-2); }
 .project-page__sections { display: flex; flex-direction: column; gap: var(--superego-space-5); }
 .project-page__sections:empty { display: none; }
-.project-section__title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--superego-text-ui); font-weight: 600; }
-.project-section__count { color: var(--superego-faint); font-weight: 400; font-variant-numeric: tabular-nums; }
-.project-section__action { margin-left: auto; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--superego-muted); font: inherit; font-weight: 400; font-size: var(--superego-text-sm); cursor: default; }
-.project-section__action:hover { background: var(--superego-hover); color: var(--superego-text); }
 
 /* Pins: chips that open their pane beside the conversation; Pin a pane after them, dashed. */
 .project-pins { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); }
@@ -57,18 +51,3 @@
 .project-pin--add { background: none; box-shadow: none; outline: 1px dashed var(--superego-line); outline-offset: -1px; color: var(--superego-muted); }
 .project-pin-menu__row { display: inline-flex; align-items: center; gap: 8px; }
 .project-pin-menu__row svg { color: var(--superego-muted); }
-
-/* A section's rows, in a card, a hairline between them. */
-.project-section__rows { list-style: none; margin: 0; padding: 0; border-radius: var(--superego-radius); box-shadow: inset 0 0 0 1px var(--superego-line); overflow: hidden; }
-.project-row + .project-row { border-top: 1px solid var(--superego-line); }
-.project-row__button { display: flex; align-items: center; gap: var(--superego-space-2); width: 100%; min-height: 36px; padding: 6px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
-.project-row__button:hover { background: var(--superego-hover); }
-.project-row__glyph { flex: none; display: inline-flex; width: 14px; justify-content: center; }
-.project-row__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-row__title .is-unread { font-weight: 600; }
-.project-row__badges { flex: none; display: inline-flex; align-items: center; gap: 4px; }
-.project-row__end { flex: 1 0 auto; display: inline-flex; justify-content: flex-end; align-items: baseline; gap: var(--superego-space-3); min-width: 0; margin-left: auto; }
-.project-row__detail { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-.project-row__when { min-width: 26px; text-align: right; color: var(--superego-faint); font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; }
-.project-badge { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--superego-fill); color: var(--superego-muted); font-size: 10px; font-weight: 500; }
-.app.is-narrow .project-row__detail { display: none; }

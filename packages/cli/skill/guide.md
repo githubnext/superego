@@ -342,6 +342,7 @@ The build queue is in [`examples/`](examples). The bundled extensions are in Sup
 | `files` | a `method`, a `pane` the agent is told of, an `overlay`, `store`s, `when` |
 | `links` | UI only: the window declares it to the machine; a `Picker` over `transcriptLinks`, the links handlers drew |
 | `unread` | UI only: an `overlay` list, actions with keys reading projects, a `home.section`, an app setting |
+| `project-pages` | UI only, experimental (`experimental: 'off'`): a project's page (`projectPage`), its own `project.section`s (On deck, Threads), a `sidebar.section` group, the window's own workings from `superego/unstable` |
 | `threads` | the required one, UI only: views (details in the `beside` with ⌘I, the model in the `header`), tool rows and a `link` |
 | `thread-tools` | daemon only: the agent's thread tools, on `superego.threads` (`send` with `from`, `noteRead` for what a thread read, `idle` for thread_read's wait); it exports `readTool` and `listTool` for reuse (the Superego agent) |
 | `thread-reports` | daemon only: report-back through `turnEnd` and `blocked` hooks, for the runs the parent asked for (told by `beforeSend`'s `by` and `from`), not what the parent has read (`threads.parentRead`); `quiet` for a child whose parent hears it |

@@ -1,4 +1,4 @@
-/* On deck (OnDeck.tsx): a project page's cards, one drawn whole on a raised card, the rest a line each under it; its
+/* On deck (on-deck.tsx): a project page's cards, one drawn whole on a raised card, the rest a line each under it; its
    filters at the heading's end. A card's kind in its tone's colour, here and in its row. */
 .on-deck__head { align-items: center; }
 .on-deck__place { margin-left: 2px; }

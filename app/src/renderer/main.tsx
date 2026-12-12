@@ -23,9 +23,10 @@ import tasks from '@superegotools/tasks/ui'
 import terminal from '@superegotools/terminal/ui'
 import threads from '@superegotools/threads/ui'
 import unread from '@superegotools/unread/ui'
+import projectPages from '@superegotools/project-pages/ui'
 import focus from '@superegotools/focus/ui'
 import browser from '@superegotools/browser/ui'
 import worktrees from '@superegotools/worktrees/ui'
 import app from '../../superego.config.ts'
 
-mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, files, git, github, images, artifacts, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, unread, focus, browser] })
+mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, files, git, github, images, artifacts, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, unread, focus, projectPages, browser] })

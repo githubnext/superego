@@ -10,7 +10,7 @@
 import { ipcMain, app } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp, openConversation, threadRow as row } from './harness.mjs'
+import { openApp, threadRow as row } from './harness.mjs'
 
 const now = Date.now()
 const m = 60_000
@@ -146,7 +146,7 @@ await openApp({ name: 'states', timeout: 240_000 }, async (t) => {
     await both(`states-titlebar-${file}`, titlebar)
   }
   // Superego's conversation of a project (Lead): its title bar is the project's.
-  await openConversation(t, projects.superego.id)
+  await run(`document.querySelector('.psb-row[data-project="${projects.superego.id}"]').click()`)
   await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Superego' && Boolean(document.querySelector('.app__titlebar .titlebar__icon'))`, "the conversation's title bar")
   await t.titleRowAligned('the title bar, a conversation')
   await both('states-titlebar-conversation', titlebar)

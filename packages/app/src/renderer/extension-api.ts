@@ -37,6 +37,11 @@ export type BehaviourSlot =
   | 'thread.menu'
   /** In the sidebar's head, before its ⌕, ··· and +: small buttons (an `IconButton`). The phone's drawer has it too. */
   | 'sidebar.heading'
+  /**
+   * (API ^5.83) In the sidebar, above the projects (under Pinned): a group of rows of your own (Project pages' On
+   * deck), drawn while nothing focuses or narrows the list. Draw nothing when there's nothing to show.
+   */
+  | 'sidebar.section'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
   /**
@@ -65,9 +70,9 @@ export type BehaviourSlot =
    */
   | 'home.section'
   /**
-   * (API ^5.82) On a project's page, under its pins: a part of the page, as the core's Threads is (its order 50; one
-   * that goes above it, under 50). Draw a `ProjectSection` from what the window watches already, or nothing when
-   * there's nothing to show.
+   * (API ^5.82) On a project's page (`superego.projectPage`'s, Project pages' while that's on), under its pins: a part
+   * of the page, as its Threads is (its order 50; one that goes above it, under 50). Draw a `ProjectSection` from what
+   * the window watches already, or nothing when there's nothing to show.
    */
   | 'project.section'
   /**
@@ -97,12 +102,16 @@ export type EditorSlotProps = { machine: MachineEntry; thread: ThreadInfo; path:
  */
 export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[]; conversation?: { machine: MachineEntry; thread: ThreadInfo } }
 
+/** (API ^5.83) What a project's page is drawn with (`superego.projectPage`): the project, by its id, the same on every machine. */
+export type ProjectPageProps = { id: string }
+
 /** What each slot's component is drawn with, by slot. */
 export type SlotProps = {
   'header.chips': { machine: MachineEntry; thread: ThreadInfo }
   'thread.badge': { machine: MachineEntry; thread: ThreadInfo }
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
+  'sidebar.section': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
   'draft.below': { machine: MachineEntry; draft: ThreadDraft }
   'thread.lead': { machine: MachineEntry; thread: ThreadInfo; empty: boolean | undefined }
@@ -585,6 +594,14 @@ export type UiApi = {
    * end, the composer answering the oldest. A profile's are of its own threads.
    */
   cards(useCards: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined): void
+  /**
+   * (API ^5.83) Claim a project's page: while this extension is on (on a machine the window reaches, for an optional
+   * one), a project's row in the sidebar (and ⌘1–⌘9, the collapsed column, next and previous project) opens the
+   * project's page, `useSelection().select({ project })`, a place back and forward reach, and the main area draws
+   * `component` for it. One per window, the first set up; none on: a row opens the project's conversation, and a page
+   * asked for shows nothing. The bundled Project pages extension's.
+   */
+  projectPage(component: ComponentType<ProjectPageProps>): void
   /**
    * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in
    * `order`. A profile's draws in its own threads; (API ^5.72) with `children`, in the threads they started too (their

@@ -192,15 +192,3 @@
 .app__drawer .psb__actions .superego-icon-button { width: 32px; height: 32px; min-height: 32px; }
 .app__drawer .psb .psb-settings { height: 40px; min-height: 40px; }
 .app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-
-/* On deck, above the projects (on-deck.tsx): a heading as Pinned's, how many in all at its end, then a project a line,
-   its icon, name and how many wait on you, in the waiting colour. */
-.psb-deck { margin-bottom: var(--psb-gap); }
-.psb-deck > .superego-list { display: flex; flex-direction: column; gap: 2px; }
-.psb .psb-deck__head { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; font-size: var(--superego-text-ui); color: var(--superego-muted); pointer-events: none; }
-.psb-deck__head .superego-list-item__leading { display: grid; place-items: center; width: 18px; color: var(--superego-faint); }
-.psb-deck__total { font-size: var(--superego-text-xs); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
-.psb-deck-row { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; }
-.psb-deck-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; }
-.psb-deck-row__name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--superego-text-ui); }
-.psb-deck-row__count { display: inline-grid; place-items: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--superego-status-blocked) 16%, transparent); color: var(--superego-status-blocked-text); font-size: var(--superego-text-xs); font-weight: 600; font-variant-numeric: tabular-nums; }

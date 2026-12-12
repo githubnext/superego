@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, projectPages } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
 const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -35,6 +35,8 @@ await openApp({ name: 'project-page', timeout: 240_000 }, async (t) => {
   await action('project.pin', { id: project.id, kind: 'diff' })
   await action('project.pin', { id: project.id, kind: 'terminal', title: 'pnpm dev' })
 
+  // Project pages is experimental, off until turned on.
+  await projectPages(t)
   await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
   await until(`document.querySelector('.project-page')?.dataset.project === ${JSON.stringify(project.id)}`, 'the page')
   await until(`document.querySelectorAll('.project-pin[data-pin]').length === 3`, 'the pins')

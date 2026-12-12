@@ -1,6 +1,7 @@
 // A project's pinned panes (`ProjectRecord.pins`, the same on every machine): read from whichever machine heard of the
-// latest change, pinned from a pane's ··· (Pin to project), and opened beside the project's conversation (else its
-// newest thread at the top level on a machine the window reaches), as a pane of their kind with their params.
+// latest change, pinned from a pane's ··· (Pin to project, while a project's page shows them: Project pages'), and
+// opened from that page beside the project's conversation (else its newest thread at the top level on a machine the
+// window reaches), as a pane of their kind with their params. The pins are the core's; the page that shows them isn't.
 import type { Pane, Project, ProjectPin, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { focusColumn } from './focus.ts'
@@ -68,13 +69,14 @@ export const samePane = (a: { kind: string; params?: unknown }, b: { kind: strin
 
 /**
  * A thread's panes as its project's pins see them: for a pane, its pin if it's pinned, and pinning or unpinning it
- * (on the thread's machine); undefined for a thread in no project, or one its machine doesn't list.
+ * (on the thread's machine); undefined for a thread in no project, one its machine doesn't list, or while no project's
+ * page shows pins (`shown` false: none claimed, `superego.projectPage`).
  */
-export function useProjectPinning(machine: string, thread: ThreadInfo) {
+export function useProjectPinning(machine: string, thread: ThreadInfo, shown = true) {
   const records = useAllProjects()
   const dispatch = useRegistry().router.dispatch
   const id = thread.project.id
-  if (!id || !records[machine]?.some((p) => p.id === id)) return undefined
+  if (!shown || !id || !records[machine]?.some((p) => p.id === id)) return undefined
   const pins = newestRecord(Object.values(records).map((list) => list?.find((p) => p.id === id)))?.pins ?? []
   return (pane: Pane) => {
     const pinned = pins.find((pin) => samePane(pin, pane))

@@ -4,6 +4,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { FEATURES, type Json, type Project } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import projectPages from '@superegotools/project-pages/ui'
 import artifacts, { faceOf, paneFor } from '../src/ui.tsx'
 import { ARTIFACTS, type Artifact } from '../src/shared.ts'
 
@@ -22,11 +23,12 @@ const thread = testThread({ id: 't1', title: 'Audit the site', cwd: '/dev/site',
 
 async function deck(list: Artifact[]) {
   const m = fakeMachine({
-    threads: [thread], features: [...FEATURES], extensions: ['artifacts', 'browser'],
+    threads: [thread], features: [...FEATURES], extensions: ['artifacts', 'browser', 'project-pages'],
     values: { projects: [site] as never, [ARTIFACTS]: { t1: list } as unknown as Json },
     methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }), 'pane.open': () => ({ id: 'p1' }), 'pane.focus': () => null, 'thread.send': () => null },
   })
-  ui = await mountUi({ window: true, machines: [m], extensions: [artifacts] })
+  // The deck as Project pages shows it, on the project's page.
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, artifacts] })
   await ui.select({ project: 'site' })
   await ui.until(() => Boolean(whole()), 'a card on deck')
   return m

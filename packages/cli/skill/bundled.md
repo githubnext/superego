@@ -98,8 +98,9 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
 
 - **Views in the window's places**: `titlebar` as well as `beside`, `pane` and `header`
   ([Views and the layout](window.md#views-and-the-layout)), and the app's slots (`overlay`, `sidebar.heading`,
-  `onboarding`, `welcome`). A narrowing of the sidebar's threads: `superego.sidebarFilter`
-  ([Narrowing the sidebar](ui.md#narrowing-the-sidebar)).
+  `sidebar.section`, `onboarding`, `welcome`). A narrowing of the sidebar's threads: `superego.sidebarFilter`
+  ([Narrowing the sidebar](ui.md#narrowing-the-sidebar)). A project's page: `superego.projectPage`
+  ([A project's page](window.md#a-projects-page)), as Project pages draws it.
 - **`superego.work(divide)`** to group a run of work in the transcript (as `tasks` does): `divide(run)` answers
   `WorkPart[]`, or undefined to leave it to the next; a run's `answered` (API ^5.80) says the agent answered after it.
 - **Profile keys** (`superego.profileKey`, [daemon.md](daemon.md#the-agent)).

@@ -95,9 +95,10 @@ with a link back: `'on [the board](thread:<id>)'`): kept with the answer in Hist
 card of yours should do the same with the `from` it's given (Agent UI's questions and forms do). `useAllCards()` gives
 `{ open, later }` the same way for every thread in use the window reaches, in a project or none (Home's Needs you).
 
-The app shows them too: a project's page has **On deck** (every card of the project, those waiting first, filtered by
-kind, Later and History, each answered, put off, done or dismissed there), the sidebar an On deck group of the projects
-with cards waiting on you, and Home's Needs you the cards waiting on you everywhere.
+With the Project pages extension on (experimental, off until the user turns it on), the app shows them too: a
+project's page has **On deck** (every card of the project, those waiting first, filtered by kind, Later and History,
+each answered, put off, done or dismissed there), the sidebar an On deck group of the projects with cards waiting on
+you, and Home's Needs you the cards waiting on you everywhere. Either way, one that waits is drawn at its thread's end.
 
 ## The deck
 

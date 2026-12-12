@@ -92,6 +92,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `dispatch(id, params, { machine })` | run an action outside React |
 | `signal` | aborted at teardown (files changed, revoked). `setup` may also return a cleanup. Registering after throws |
 | `sidebarFilter`, `appSettings`, `newThreadField`, `work` | the app's extensions only (bundled or installed): [Narrowing the sidebar](#narrowing-the-sidebar), [bundled](bundled.md) |
+| `projectPage(Component)` | (API ^5.83; the app's extensions only) claim a project's page: while yours is on, a project's row opens it, `{ id }` ([A project's page](window.md#a-projects-page)) |
 
 Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. What a profile's UI
 can't do (the title bar, the app's slots, narrowing the sidebar, app settings): [How far a profile's UI
@@ -166,12 +167,13 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's extensions only, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
+| `sidebar.section` | (API ^5.83; the app's extensions only, no thread: `{}`) above the sidebar's projects, while nothing focuses or narrows it: a group of rows of your own (Project pages' On deck), or nothing |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, a card that waits instead ([Cards that wait](cards.md#cards-that-wait)) |
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `home.section`, `thread.lead` | (API ^5.35) Superego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
-| `project.section`, `project.facts` | (API ^5.82; the app's: `{ project, machines }`; a profile's, on its conversation's project's page, `conversation` too) a [project's page](window.md#a-projects-page): a section of it, or a fact in its header |
+| `project.section`, `project.facts` | (API ^5.82; the app's: `{ project, machines }`; a profile's, on its conversation's project's page, `conversation` too) a [project's page](window.md#a-projects-page) (drawn while an extension claims one, `superego.projectPage`: Project pages): a section of it, or a fact in its header |
 | `overlay` | (the app's extensions only) over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
 | `onboarding` | (API ^5.9; the app's extensions only) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
 | `welcome` | (API ^5.10; the app's extensions only) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |

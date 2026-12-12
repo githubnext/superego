@@ -35,6 +35,7 @@ import terminal from '@superegotools/terminal/daemon'
 import threadReports from '@superegotools/thread-reports/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
 import { about as unread } from '@superegotools/unread/shared'
+import { about as projectPages } from '@superegotools/project-pages/shared'
 import { about as focus } from '@superegotools/focus/shared'
 import browser from '@superegotools/browser/daemon'
 import worktrees from '@superegotools/worktrees/daemon'
@@ -52,7 +53,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 // them to browsers and agents (see the daemon's relay.ts).
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
-    worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, artifacts, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, threadTools, threadReports, unread, focus, browser,
+    worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, artifacts, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, threadTools, threadReports, unread, focus, projectPages, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

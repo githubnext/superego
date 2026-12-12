@@ -1,10 +1,12 @@
-// The board in brief on the project's page (board.tsx's `BoardStrip`), in a real daemon and a whole window: drawn for
-// the project whose conversation the lead is, once it has a plan (the plan's title and summary, what waits on the user,
-// each lane at work and where it stands), read only; Open the board opens it beside the conversation. A project whose
-// conversation has no plan, or isn't a lead, has none.
+// The board in brief on the project's page (board.tsx's `BoardStrip`; the page Project pages', on here), in a real
+// daemon and a whole window: drawn for the project whose conversation the lead is, once it has a plan (the plan's title
+// and summary, what waits on the user, each lane at work and where it stands), read only; Open the board opens it
+// beside the conversation. A project whose conversation has no plan, or isn't a lead, has none.
 import { expect, it } from 'vitest'
 import type { Project, ThreadInfo } from 'superego'
 import { callTool, say } from 'superego/testing'
+import projectPages from '@superegotools/project-pages/ui'
+import { about as projectPagesAbout } from '@superegotools/project-pages/shared'
 import { PANE } from '../shared.ts'
 import { leadTest } from './harness.ts'
 
@@ -22,7 +24,8 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
     say('Planned.'),
     callTool('ask_user', { question: 'Keep v2 saves loadable?', options: ['Migrate', 'Wipe'] }),
     say('Ok.'), say('Ok.'),
-  ])
+  // The page is Project pages': on, in the daemon and the window.
+  ], [projectPagesAbout])
   const dir = t.dir('lead-strip-')
   const project = await t.daemon!.dispatch<Project>('project.create', { path: dir, name: 'Farm' })
   const lead = await t.daemon!.call<ThreadInfo>('thread.start', { cwd: dir, title: 'Farm', profile: 'lead', conversation: true })
@@ -31,7 +34,7 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   const plain = await t.daemon!.dispatch<Project>('project.create', { path: other, name: 'Plain' })
   await t.daemon!.call<ThreadInfo>('thread.start', { cwd: other, title: 'Plain', noProfile: true, conversation: true })
 
-  const w = await t.showBoard(lead, { window: true })
+  const w = await t.showBoard(lead, { window: true, extensions: [projectPages] })
   await w.select({ project: project.id })
   await w.until(() => $('.project-page')?.dataset.project === project.id, 'its page')
   await w.until(() => Boolean($('.project-page__sections')), 'its sections')

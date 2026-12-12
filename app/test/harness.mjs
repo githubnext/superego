@@ -39,9 +39,20 @@ export const threadRow = (title) => `(() => {
 })()`
 
 /**
- * A project's conversation opened as a person does: its row in the sidebar (`within`: in what, `.app__drawer` on a
- * phone) opens its page, whose first line is its conversation (on several machines, `machine`'s: its id in the window).
- * `t`: the page (`openApp`'s, or a phone's).
+ * Turn Project pages on (or off) on this computer, and wait until the window has it so: experimental, off until the
+ * user turns it on, so a script showing a project's page, On deck or Pin to project turns it on first. `t`: the page
+ * (`openApp`'s, a phone's, or a smoke area's).
+ */
+export async function projectPages(t, on = true) {
+  await t.run(`window.superego.call('local', 'settings.set', { key: 'extensions.project-pages', value: ${on} })`)
+  await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.extensions?.some((e) => e.name === 'project-pages') === ${on})`, `Project pages ${on ? 'on' : 'off'}`)
+}
+
+/**
+ * A project's conversation opened as a person does with Project pages on (`projectPages`): its row in the sidebar
+ * (`within`: in what, `.app__drawer` on a phone) opens its page, whose first line is its conversation (on several
+ * machines, `machine`'s: its id in the window). Off, the row opens the conversation itself. `t`: the page (`openApp`'s,
+ * or a phone's).
  */
 export async function openConversation(t, project, { within = '', machine } = {}) {
   await t.run(`document.querySelector('${within} .psb [data-project="${project}"]').click()`)

@@ -1,4 +1,4 @@
-// On deck, a project page's section under its pins (the core's, above Threads): the project's cards (`useProjectCards`,
+// On deck, a project page's section under its pins (above Threads): the project's cards (`useProjectCards`,
 // every machine's), those that wait on you first, then the newest. One drawn whole (its kind, the thread it's from as
 // a link, its age, Later and Dismiss; its title, its face as blocks, its options, its actions, a reply box where it
 // takes words), the others a line each under it that opens it in place; ‹ › go along them. Filters: Open, each kind
@@ -9,16 +9,10 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { CardTone, EndedCard, Reply as FormReply, ThreadInfo } from '@superegotools/protocol'
 import { ArrowUpIcon, Button, CaretLeftIcon, CaretRightIcon, XIcon } from '@superegotools/ui'
-import type { MachineEntry } from '../shared/bridge.ts'
-import { Options } from './waiting.tsx'
-import { Blocks } from './blocks/blocks.tsx'
-import { useProjectCards, type DeckCard } from './cards.tsx'
-import { call, has } from './client.ts'
-import { runViewAction } from './data-views.tsx'
-import type { ProjectSlotProps } from './extension-api.ts'
-import { useRegistry } from './registry.tsx'
-import { ago } from './sidebar/model.ts'
-import { useAllThreads, useMachines, useSelection } from './state.tsx'
+import {
+  ago, Blocks, call, CardOptions as Options, has, runViewAction, useAllThreads, useMachines, useProjectCards, useRegistry, useSelection,
+  type DeckCard, type MachineEntry, type ProjectSlotProps,
+} from '@superegotools/app/ui'
 import './on-deck.css'
 
 /** Where On deck goes among a project page's sections: first, right under its pins. */

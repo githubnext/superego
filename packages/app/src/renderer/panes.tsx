@@ -50,6 +50,7 @@ import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 import { MissingPane } from './profile-ui-notice.tsx'
 import { useProjectPinning } from './project-pins.ts'
+import { useProjectPage } from './project-page.tsx'
 
 /** The strip's switch between the layouts. */
 const LAYOUTS: SegmentedOption<PaneLayout>[] = [
@@ -99,8 +100,10 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const [failed, setFailed] = useState<{ column: string; message: string }>()
   const where = { machine: machine.id, thread }
   const title = (pane: Pane) => paneTitle(registry, pane, where)
-  // Its ··· pins it to the thread's project (or unpins it), in a project.
-  const pinning = useProjectPinning(machine.id, thread)
+  // Its ··· pins it to the thread's project (or unpins it), in a project, while a project's page shows pins
+  // (`superego.projectPage`: Project pages, while it's on).
+  const paged = useProjectPage() !== undefined
+  const pinning = useProjectPinning(machine.id, thread, paged)
   // A pane of a view's kind can move to the other places the view fits, from its tab's ···.
   const isView = (pane: Pane) => registry.views.some((v) => v.id === pane.kind && v.fits.includes('pane'))
   const swipeEdgeRef = useContext(SwipeEdgeRef)

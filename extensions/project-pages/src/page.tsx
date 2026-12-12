@@ -1,46 +1,34 @@
-// A project's page: what its row in the sidebar opens, in the main area (a place of its own, back and forward reach it:
-// `useSelection().select({ project })`). Its header: the project's icon, name and folder, what extensions say of it
-// (`project.facts`: its branch, worktrees left uncommitted), the machines it's on, and New thread. Then its
-// conversation, a line per machine it runs on saying where it stands, which opens it (or, not started, its empty
-// conversation). Then its pinned panes (`ProjectRecord.pins`, the same on every machine), each opening beside the
-// conversation, and Pin a pane. Then the sections extensions draw (`project.section`), the core's Threads among them
-// (order 50, room above it for others): every machine's threads of it, newest first. Its conversations' profiles draw
-// in its slots too, each given its conversation (a lead's board, between On deck and Threads).
-import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
+// A project's page: what its row in the sidebar opens while Project pages is on, in the main area (the core's place
+// `{ project }`, which back and forward reach; claimed by `superego.projectPage`). Its header: the project's icon, name
+// and folder, what extensions say of it (`project.facts`: its branch, worktrees left uncommitted), the machines it's on,
+// and New thread. Then its conversation, a line per machine it runs on saying where it stands, which opens it (or, not
+// started, its empty conversation). Then its pinned panes (`ProjectRecord.pins`, the core's, the same on every machine),
+// each opening beside the conversation, and Pin a pane. Then the sections extensions draw (`project.section`), its own
+// On deck (order 10) and Threads (order 50, room above it for others) among them: every machine's threads of it, newest
+// first. Its conversations' profiles draw in its slots too, each given its conversation (a lead's board, between On
+// deck and Threads).
+import { useMemo, useState, type ComponentType } from 'react'
 import { statusLabel, statusShape, unread, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
-  Button, ChatCircleIcon, ContextMenu, machineStyle, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph, Tooltip,
-} from '@superegotools/ui'
-import type { MachineEntry } from '../shared/bridge.ts'
-import type { ProjectSlotProps, UiApi } from './extension-api.ts'
-import { Slot, paneMenu, useLayout } from './placement.tsx'
-import { ProjectIcon } from './project-icon.tsx'
-import { OnDeck, ON_DECK_ORDER } from './OnDeck.tsx'
-import { newestRecord, openPin, pinIcon, pinTarget, pinTitle } from './project-pins.ts'
-import { profileScope, useRegistry } from './registry.tsx'
-import { shortPath } from './short-path.ts'
-import { useAllProjects, useMachines, useSelection, useShell } from './state.tsx'
-import { Chip, useOpenConversation, useSidebarModel } from './sidebar/Sidebar.tsx'
-import { ago, isLane, keyOf, type At, type ProjectRow, type Seat } from './sidebar/model.ts'
-import { sayFailure } from './sidebar/state.ts'
-import './project-page.css'
+  newestRecord, openPin, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
+  shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
+  type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
+} from '@superegotools/app/ui'
+import { Button, ChatCircleIcon, ContextMenu, machineStyle, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import './page.css'
 
-/** The core's parts of the page: On deck, and the Threads section. */
-export function registerProjectPage(core: UiApi) {
-  core.slot('project.section', OnDeck, { order: ON_DECK_ORDER })
-  core.slot('project.section', ProjectThreads, { order: THREADS_ORDER })
-}
-
-/** Where the core's Threads goes among the page's sections: those under it go above. */
+/** Where Threads goes among the page's sections: those under it go above. */
 export const THREADS_ORDER = 50
 
 /** How many threads the Threads section lists before Show all. */
 const SHOWN = 12
 
-/** The page of the project `id`, as the sidebar's model has it (`row`); not listed (yet, or gone), a word saying so. */
-export function ProjectPage({ id, row }: { id: string; row: ProjectRow | undefined }) {
+/** The page of the project `id`, as the sidebar's model has it; not listed (yet, or gone), a word saying so. */
+export function ProjectPage({ id }: ProjectPageProps) {
   const machines = useMachines()
   const records = useAllProjects({ offline: true })
+  const model = useSidebarModel()
+  const row = model.ready ? model.all.find((r) => r.id === id) : undefined
   if (!row) return <div className="sheet sheet--page"><div className="app__empty">No machine here has this project.</div></div>
   // The project as the first machine the window reaches has it (else as last heard), its pins the newest any machine has.
   const home = row.machines.find((m) => m.online) ?? row.machines[0]
@@ -243,60 +231,10 @@ function AddPin({ row, target, pins }: { row: ProjectRow; target: At; pins: read
 }
 
 /**
- * In `project.section`: a part of a project's page under a heading (`title`, a `count` after it), an `action` at its
- * end (Show all). Draw one only when there's something in it.
- */
-export function ProjectSection({ title, count, action, children }: {
-  title: string; count?: number; action?: { label: string; onClick(): void }; children: ReactNode
-}) {
-  return (
-    <section className="project-section" aria-label={title}>
-      <h2 className="project-section__title">
-        <span>{title}</span>
-        {count !== undefined && <span className="project-section__count">{count}</span>}
-        {action && <button type="button" className="project-section__action" onClick={action.onClick}>{action.label}</button>}
-      </h2>
-      <ul className="project-section__rows">{children}</ul>
-    </section>
-  )
-}
-
-/**
- * A row of a `ProjectSection`: a `glyph`, what it is (`title`), small marks after it (`badges`), and at its end what
- * it says (`detail`) and when (`when`). Pressed, `onClick`.
- */
-export function ProjectSectionRow({ glyph, title, badges, detail, when, onClick, ...data }: {
-  glyph?: ReactNode; title: ReactNode; badges?: ReactNode; detail?: ReactNode; when?: ReactNode; onClick(): void
-} & { [data: `data-${string}`]: string | undefined }) {
-  return (
-    <li className="project-row">
-      <button type="button" className="project-row__button" onClick={onClick} {...data}>
-        {glyph !== undefined && <span className="project-row__glyph">{glyph}</span>}
-        <span className="project-row__title">{title}</span>
-        {badges && <span className="project-row__badges">{badges}</span>}
-        <span className="project-row__end">
-          {detail && <span className="project-row__detail">{detail}</span>}
-          {when && <span className="project-row__when">{when}</span>}
-        </span>
-      </button>
-    </li>
-  )
-}
-
-/**
- * In `project.facts`: a few words of what's true of the project, after its folder in its header (`main ↑3`, `2
- * uncommitted`); `title`, more on hover; `tone`: `warn` for something to see to.
- */
-export function ProjectFact({ icon, title, tone, children }: { icon?: ReactNode; title?: string; tone?: 'warn'; children: ReactNode }) {
-  const fact = <span className={`project-fact ${tone ? `project-fact--${tone}` : ''}`}>{icon}{children}</span>
-  return title ? <Tooltip kind="detail" side="bottom" content={title}>{fact}</Tooltip> : fact
-}
-
-/**
- * The core's Threads: the project's threads on every machine (but its conversations, the page's first line), newest
+ * Threads: the project's threads on every machine (but its conversations, the page's first line), newest
  * first, each with its status, a lane's mark, its machine's chip; the first dozen, then Show all.
  */
-function ProjectThreads({ project }: ProjectSlotProps) {
+export function ProjectThreads({ project }: ProjectSlotProps) {
   const row = useSidebarModel().all.find((r) => r.id === project.id)
   const { select } = useSelection()
   const [all, setAll] = useState(false)

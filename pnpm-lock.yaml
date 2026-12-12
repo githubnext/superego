@@ -264,6 +264,9 @@ importers:
       '@superegotools/profiles':
         specifier: workspace:*
         version: link:../profiles
+      '@superegotools/project-pages':
+        specifier: workspace:*
+        version: link:../extensions/project-pages
       '@superegotools/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
@@ -406,6 +409,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
+      '@superegotools/project-pages':
+        specifier: workspace:*
+        version: link:../project-pages
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -844,6 +850,28 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superegotools/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+
+  extensions/project-pages:
+    dependencies:
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
       '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -1477,6 +1505,9 @@ importers:
       '@superegotools/mentions':
         specifier: workspace:*
         version: link:../extensions/mentions
+      '@superegotools/project-pages':
+        specifier: workspace:*
+        version: link:../extensions/project-pages
       '@superegotools/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions

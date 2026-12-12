@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
-// A project's page (renderer/ProjectPage.tsx), in a window: opened from its row, a place back and forward reach; its
+// A project's page (page.tsx), in a window, with Project pages on (its machine running it): opened from its row, a place back and forward reach; its
 // header (name, folder, what extensions say of it, its machines), its conversation's line, its pins (the newest record's,
 // each opening beside the conversation; moved, unpinned and added from the page), the sections extensions draw
-// (`project.section`, in their order around the core's Threads), and a pane's ··· pinning it to its project.
+// (`project.section`, in their order around its Threads), and a pane's ··· pinning it to its project.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { createElement } from 'react'
-import { defineUiExtension, ProjectFact, ProjectSection, ProjectSectionRow } from '../src/renderer/sdk-ui.ts'
+import { defineUiExtension, ProjectFact, ProjectSection, ProjectSectionRow } from '@superegotools/app/ui'
+import projectPages from '../src/ui.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -32,8 +33,9 @@ const threads = () => [
   inside('older', { title: 'Older', activeAt: now - 3 * 3600_000 }),
   inside('newer', { title: 'Newer', activeAt: now - 120_000, panes: [{ id: 'n1', kind: 'notes', params: { path: 'plan.md' }, title: 'Plan' }] }),
 ]
-const machine = (project: Project) => fakeMachine({
-  threads: threads(), features: [...FEATURES], values: { projects: [project] as never },
+/** A machine with Site; `on`: running Project pages (else it's switched off there, its UI set up in the window all the same). */
+const machine = (project: Project, on = true) => fakeMachine({
+  ...(on ? { extensions: ['project-pages'] } : {}), threads: threads(), features: [...FEATURES], values: { projects: [project] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
     'profile.ui': () => ({ hash: 'none', entries: [] }),
@@ -54,11 +56,18 @@ const extension = defineUiExtension({
     superego.slot('project.section', () => createElement(ProjectSection, { title: 'Later', children: createElement(ProjectSectionRow, { title: 'last', onClick() {} }) }), { order: 90 })
   },
 })
+/** A card waiting on the user in Older, for the sidebar's On deck. */
+const asker = defineUiExtension({
+  name: 'asker', version: '0.0.0', api: '^5.82',
+  setup(superego) {
+    superego.cards(({ thread }) => thread.id !== 'older' ? [] : [{ key: 'q', version: '1', at: now - 1000, kind: 'Question', title: 'Which?', face: [], waits: true }])
+  },
+})
 const actions = (m: ReturnType<typeof fakeMachine>, id: string) => m.calls.filter((c) => c.method === 'action.run' && c.params.id === id).map((c) => c.params.params)
 
-it("opens from its row: its header, its conversation, then the sections in their order, the core's Threads among them; back and forward reach it", async () => {
+it("opens from its row: its header, its conversation, then the sections in their order, its Threads among them; back and forward reach it", async () => {
   const m = machine(site())
-  ui = await mountUi({ window: true, machines: [m], extensions: [extension], select: { thread: 'older' } })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, extension], select: { thread: 'older' } })
   await ui.until(() => Boolean($('.psb [data-project="site"]')), "Site's row")
   $('.psb [data-project="site"]')!.click()
   await ui.until(() => $('.project-page')?.dataset.project === 'site', "Site's page")
@@ -68,7 +77,7 @@ it("opens from its row: its header, its conversation, then the sections in their
   expect($$('.project-page__facts .project-fact').map((f) => f.textContent)).toEqual(['Site v2', 'local'])
   // The conversation: its title and where it stands.
   expect($('.project-convo__said')?.textContent).toBe('Ship the site · Done: Landed the header')
-  // Sections around the core's Threads by their order; Threads lists every thread but the conversation, newest first.
+  // Sections around its Threads by their order; Threads lists every thread but the conversation, newest first.
   expect($$('.project-section .project-section__title > span:first-child').map((h) => h.textContent)).toEqual(['Reviews', 'Threads', 'Later'])
   expect($('.project-section .project-row__title')?.textContent).toBe('site on local')
   const rows = $$('.project-section[aria-label="Threads"] .project-row__button')
@@ -94,8 +103,8 @@ it('lists the newest record’s pins, each opening beside the conversation, move
   const pins = [{ id: 'p1', kind: 'notes', params: { path: 'plan.md' }, title: 'Plan' }, { id: 'p2', kind: 'notes', params: { path: 'ideas.md' } }]
   // workbox's record is the newer: its pins are the project's.
   const here = machine(site({ pins: [{ id: 'old', kind: 'notes', title: 'Old' }], updatedAt: 5 }))
-  const box = fakeMachine({ id: 'workbox', label: 'workbox', features: [...FEATURES], threads: [], values: { projects: [site({ pins, updatedAt: 9, conversations: {} })] as never }, methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) } })
-  ui = await mountUi({ window: true, machines: [here, box], extensions: [extension] })
+  const box = fakeMachine({ extensions: ['project-pages'], id: 'workbox', label: 'workbox', features: [...FEATURES], threads: [], values: { projects: [site({ pins, updatedAt: 9, conversations: {} })] as never }, methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) } })
+  ui = await mountUi({ window: true, machines: [here, box], extensions: [projectPages, extension] })
   await ui.select({ project: 'site' })
   await ui.until(() => $$('.project-pin[data-pin]').length === 2, 'the pins')
   expect($$('.project-pin[data-pin]').map((p) => p.textContent)).toEqual(['Plan', 'Notes'])
@@ -130,7 +139,7 @@ it('lists the newest record’s pins, each opening beside the conversation, move
 
 it("pins a pane to its thread's project from its ···, or unpins it once it is", async () => {
   const m = machine(site())
-  ui = await mountUi({ window: true, machines: [m], extensions: [extension], select: { thread: 'newer' } })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, extension], select: { thread: 'newer' } })
   const pinItem = async () => {
     await ui!.until(() => Boolean($('[data-column="n1"] .panes__more button')), "the pane's ···")
     $('[data-column="n1"] .panes__more button')!.click()
@@ -145,10 +154,44 @@ it("pins a pane to its thread's project from its ···, or unpins it once it is
   await ui.unmount()
 
   const pinned = machine(site({ pins: [{ id: 'p1', kind: 'notes', params: { path: 'plan.md' }, title: 'Plan' }] }))
-  ui = await mountUi({ window: true, machines: [pinned], extensions: [extension], select: { thread: 'newer' } })
+  ui = await mountUi({ window: true, machines: [pinned], extensions: [projectPages, extension], select: { thread: 'newer' } })
   const unpin = await pinItem()
   expect(unpin.textContent).toBe('Unpin from project')
   unpin.click()
   await ui.until(() => actions(pinned, 'project.unpin').length === 1, 'unpinned')
   expect(actions(pinned, 'project.unpin')).toEqual([{ id: 'site', pin: 'p1' }])
+})
+
+it('opens from ⌘1 and the collapsed column too, and lists Site under On deck while a card waits on you there', async () => {
+  const m = machine(site())
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, extension, asker], select: { thread: 'older' } })
+  await ui.until(() => Boolean($('.psb [data-project="site"]')), "Site's row")
+  await ui.press('mod+1')
+  await ui.until(() => $('.project-page')?.dataset.project === 'site', 'its page, from ⌘1')
+  await ui.until(() => Boolean($('.psb-deck-row[data-deck="site"]')), 'On deck in the sidebar')
+  await ui.select({ thread: 'older' })
+  await ui.press('mod+/')
+  await ui.until(() => Boolean($('.psb-col [data-project="site"] .psb-col__project')), 'collapsed')
+  $('.psb-col [data-project="site"] .psb-col__project')!.click()
+  await ui.until(() => $('.project-page')?.dataset.project === 'site', 'its page, from its icon')
+})
+
+it('with Project pages off (its machine not running it), the row opens the conversation; no page, no On deck, no Pin to project', async () => {
+  const m = machine(site(), false)
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, extension, asker], select: { thread: 'newer' } })
+  await ui.until(() => Boolean($('.psb [data-project="site"]')), "Site's row")
+  // A pane's ···: no Pin to project.
+  await ui.until(() => Boolean($('[data-column="n1"] .panes__more button')), "the pane's ···")
+  $('[data-column="n1"] .panes__more button')!.click()
+  await ui.until(() => Boolean($('.superego-menu')), 'its menu')
+  expect($('.superego-menu [data-pin]')).toBeNull()
+  $('.psb [data-project="site"]')!.click()
+  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Site', 'its conversation, titled as the project')
+  expect($('.project-page')).toBeNull()
+  // A card waits on you in Site: no group for it.
+  await ui.settle()
+  expect($('.psb-deck')).toBeNull()
+  // A page asked for shows nothing.
+  await ui.select({ project: 'site' })
+  expect($('.project-page')).toBeNull()
 })

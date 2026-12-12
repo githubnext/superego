@@ -167,8 +167,8 @@ suggestions): what they said would reach this machine's model.
 
 A profile's UI is its threads': views beside them, slots and tool rows in them, panes, window actions while one of
 them is shown. What's part of the app is an [installed extension](#installed-extensions)'s (or a bundled one's): a view
-in the title bar; the `overlay`, `sidebar.heading`, `onboarding` and `welcome` slots; narrowing the sidebar
-(`sidebarFilter`); app settings; New thread fields; dividing work. A profile's UI that tries one is told so in the
+in the title bar; the `overlay`, `sidebar.heading`, `sidebar.section`, `onboarding` and `welcome` slots; narrowing the sidebar
+(`sidebarFilter`); a project's page (`projectPage`); app settings; New thread fields; dividing work. A profile's UI that tries one is told so in the
 window's console, and the rest of it loads. The sidebar is
 the core's ([window](window.md#the-sidebar)); there are no spaces (API ^5.73): what filled the main area is a pane in a
 thread.

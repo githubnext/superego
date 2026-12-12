@@ -12,6 +12,7 @@
   "devDependencies": {
     "@superegotools/agent-ui": "workspace:*",
     "@superegotools/mentions": "workspace:*",
+    "@superegotools/project-pages": "workspace:*",
     "@superegotools/suggestions": "workspace:*",
     "@superegotools/thread-reports": "workspace:*",
     "@superegotools/thread-tools": "workspace:*",

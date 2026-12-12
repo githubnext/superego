@@ -1,5 +1,7 @@
-// A project's page: its row opens it (the row lit, the title bar its name), Pin a pane pins Changes to it, the pin opens
-// it beside the project's thread, and back comes to the page again. Left as found: unpinned, the pane closed.
+// A project's page, Project pages turned on (experimental, off until then): its row opens it (the row lit, the title bar
+// its name), Pin a pane pins Changes to it, the pin opens it beside the project's thread, and back comes to the page
+// again. Left as found: unpinned, the pane closed, Project pages off again (a row opening its conversation).
+import { projectPages } from '../harness.mjs'
 import { sidebarOpen } from './common.mjs'
 
 export default async function project(t) {
@@ -12,6 +14,7 @@ export default async function project(t) {
   const [home] = await t.call('action.run', { id: 'project.list', params: {} })
   if (!home) t.fail('no project to open')
   const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
+  await projectPages(t)
   await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
   await t.until(`Boolean(${page}) && document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]')?.classList.contains('is-selected')`, "the project's page, its row lit")
   await t.check(`document.querySelector('.app__titlebar .titlebar__title')?.textContent === ${JSON.stringify(home.name)}`, "the title bar naming the project")
@@ -34,4 +37,8 @@ export default async function project(t) {
   await t.until(`Boolean(document.querySelector('.app__main .panes__close'))`, 'forward to the thread')
   await t.run(`[...document.querySelectorAll('.app__main .panes__close')].find((b) => b.getAttribute('aria-label') === 'Close Changes')?.click()`)
   await t.until(`![...document.querySelectorAll('.app__main .panes__label-text')].some((l) => l.textContent === 'Changes')`, 'Changes closed')
+
+  await projectPages(t, false)
+  await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
+  await t.until(`!${page} && Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'off: its row opening its conversation')
 }

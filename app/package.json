@@ -30,6 +30,7 @@
     "@superegotools/mermaid": "workspace:*",
     "@superegotools/processes": "workspace:*",
     "@superegotools/profiles": "workspace:*",
+    "@superegotools/project-pages": "workspace:*",
     "@superegotools/skills": "workspace:*",
     "@superegotools/suggestions": "workspace:*",
     "@superegotools/tasks": "workspace:*",

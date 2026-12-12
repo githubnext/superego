@@ -674,7 +674,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
         const props = what.props as Partial<SlotProps['project.section']> | undefined
         if (!props?.project) throw new Error(`${what.slot} is drawn for a project: give it in props (\`props: { project }\`)`)
         node = <ProjectSlot name={what.slot} props={{ ...props, project: props.project }} />
-      } else if ('pane' in what || ('slot' in what && what.slot !== 'overlay' && what.slot !== 'sidebar.heading' && what.slot !== 'onboarding')) {
+      } else if ('pane' in what || ('slot' in what && what.slot !== 'overlay' && what.slot !== 'sidebar.heading' && what.slot !== 'sidebar.section' && what.slot !== 'onboarding')) {
         // A pane or a thread's slot is always some thread's.
         const thread = given ?? defaultThread(at)
         const info = typeof thread === 'string' ? threadOf(at, thread)! : thread
@@ -700,8 +700,10 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
             <Slot name={slot} props={{ path: '', open() {}, ...props, machine, thread: info } as never} />} />
         }
       } else if ('slot' in what) {
-        if (!registry.slots.overlay.length) throw new Error('Nothing fills overlay: only the app\'s extensions can')
-        node = <Slot name="overlay" props={{}} />
+        // The window's own, drawn with nothing: the sidebar's head and groups (API ^5.83), else the overlay.
+        const name: 'sidebar.heading' | 'sidebar.section' | 'overlay' = what.slot === 'sidebar.heading' || what.slot === 'sidebar.section' ? what.slot : 'overlay'
+        if (!registry.slots[name].length) throw new Error(`Nothing fills ${name}: only the app's extensions can`)
+        node = <Slot name={name} props={{}} />
       } else {
         const { view, place } = what
         if (view) {

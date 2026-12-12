@@ -1,17 +1,15 @@
 // @vitest-environment happy-dom
-// On deck, a project page's section (renderer/OnDeck.tsx): the project's cards, waiting ones first then the newest,
+// On deck, a project page's section (on-deck.tsx), and the sidebar's group (sidebar.tsx), with Project pages on: the project's cards, waiting ones first then the newest,
 // one drawn whole and the rest a line each that opens it in place, ‹ › along them; filtered by kind, Later (brought
 // back) and History (ended cards as they were, reopened). Only Done, Dismiss, an answer or an action that ends ends one:
 // a reply to one that doesn't wait, and opening its thread, leave it be.
 import { createElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { FEATURES, type Project } from '@superegotools/protocol'
-import type { Card } from '../src/renderer/extension-api.ts'
-import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
-import { useValue } from '../src/renderer/client.ts'
-import { useProjectCards } from '../src/renderer/cards.tsx'
-import { plural } from '../src/renderer/OnDeck.tsx'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+import { defineUiExtension, useProjectCards, useValue, type Card } from '@superegotools/app/ui'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import projectPages from '../src/ui.tsx'
+import { plural } from '../src/on-deck.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -45,12 +43,12 @@ const now = Date.now()
 const site: Project = { id: 'site', name: 'Site', settings: {}, conversations: {}, createdAt: 1, updatedAt: 5, paths: ['/dev/site'] }
 const inside = (id: string, title: string) => testThread({ id, title, cwd: '/dev/site', project: { root: '/dev/site', name: 'site', id: 'site' }, profile: null })
 const machine = (cards: Record<string, Spec[]>) => fakeMachine({
-  threads: [inside('a', 'Lane A'), inside('b', 'Lane B')], features: [...FEATURES],
+  extensions: ['project-pages'], threads: [inside('a', 'Lane A'), inside('b', 'Lane B')], features: [...FEATURES],
   values: { projects: [site] as never, 'quiz.cards': cards as never },
   methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
 })
 const open = async (m: ReturnType<typeof fakeMachine>) => {
-  ui = await mountUi({ window: true, machines: [m], extensions: [quiz] })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, quiz] })
   await ui.select({ project: 'site' })
   await ui.until(() => $('.project-page')?.dataset.project === 'site', 'the page')
 }
@@ -205,7 +203,7 @@ it("answers an agent's form there (`form`), and shows it locked on its answer in
     },
   })
   const m = machine({})
-  ui = await mountUi({ window: true, machines: [m], extensions: [asker] })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, asker] })
   await ui.select({ project: 'site' })
   await ui.until(() => whole()?.dataset.card === 'a/asker/f', 'the form')
   // Drawn as the agent's form: its buttons need no action of their own.
@@ -231,7 +229,7 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
   const elsewhere: Project = { id: 'blog', name: 'Blog', settings: {}, conversations: {}, createdAt: 1, updatedAt: 5, paths: ['/dev/blog'] }
   const blog = (id: string) => testThread({ id, title: id, cwd: '/dev/blog', project: { root: '/dev/blog', name: 'blog', id: 'blog' }, profile: null })
   const m = fakeMachine({
-    threads: [inside('a', 'Lane A'), inside('b', 'Lane B'), blog('c'), testThread({ id: 'loose', title: 'Loose', profile: null })], features: [...FEATURES],
+    extensions: ['project-pages'], threads: [inside('a', 'Lane A'), inside('b', 'Lane B'), blog('c'), testThread({ id: 'loose', title: 'Loose', profile: null })], features: [...FEATURES],
     values: { projects: [site, elsewhere] as never, 'quiz.cards': {
       a: [{ key: 'q1', at: 1, kind: 'Question', waits: true, options: true }, { key: 'proof', at: 2, kind: 'Proof' }],
       c: [{ key: 'q2', at: 3, kind: 'Question', waits: true }, { key: 'q3', at: 4, kind: 'Question', waits: true }],
@@ -239,7 +237,7 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
     } as never },
     methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
-  ui = await mountUi({ window: true, machines: [m], extensions: [quiz] })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, quiz] })
   const group = () => $$('.psb-deck .psb-deck-row').map((r) => `${r.dataset.deck} ${r.querySelector('.psb-deck-row__count')?.textContent}`)
   await ui.until(() => group().length === 2, 'the group')
   // The most waiting first; the proof doesn't wait, the loose thread's card is Home's.
@@ -266,7 +264,7 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
 
 it("never shows a card its machine's deck ended, even before the deck is heard", async () => {
   const m = fakeMachine({
-    threads: [inside('a', 'Lane A')], features: [...FEATURES],
+    extensions: ['project-pages'], threads: [inside('a', 'Lane A')], features: [...FEATURES],
     values: {
       projects: [site] as never, 'quiz.cards': { a: [{ key: 'gone', at: 1, kind: 'Proof' }, { key: 'here', at: 2, kind: 'Proof' }] } as never,
       deck: { site: { later: {}, ended: { 'a/quiz/gone': { version: '1', how: 'done', at: 1 } } } } as never,
@@ -326,11 +324,11 @@ it("offers no Later, Done or Dismiss where the card's machine keeps no deck, and
     },
   })
   const m = fakeMachine({
-    threads: [inside('a', 'Lane A')], features: FEATURES.filter((f) => f !== 'deck'),
+    extensions: ['project-pages'], threads: [inside('a', 'Lane A')], features: FEATURES.filter((f) => f !== 'deck'),
     values: { projects: [site] as never, 'quiz.cards': { a: [{ key: 'proof', at: now - 1000, kind: 'Proof', tone: 'proof' }] } as never },
     methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
-  ui = await mountUi({ window: true, machines: [m], extensions: [quiz, pressing] })
+  ui = await mountUi({ window: true, machines: [m], extensions: [projectPages, quiz, pressing] })
   await ui.select({ project: 'site' })
   await ui.until(() => whole()?.dataset.card === 'a/quiz/proof', 'the card')
   expect(button('Later', whole()!)).toBeUndefined()
