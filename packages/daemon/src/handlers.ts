@@ -55,6 +55,8 @@ const PARAMS: Record<string, JsonSchema> = {
   // Each extension is anyone's JSON, taken as far as it reads (see the extension host's declare).
   'extension.declare': params({ extensions: arr(unknown()) }),
   'extension.inspect': params({ thread: opt(str()) }),
+  // Anyone's JSON too, taken as far as it reads (see the extension host's uiProblems).
+  'extension.uiProblems': params({ extensions: unknown(), profiles: unknown() }),
 }
 const parsers = new Map(Object.entries(PARAMS).map(([method, schema]) => [method, paramsParser(method, schema)]))
 
@@ -224,6 +226,8 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     /** The window's extensions, as each declares itself: those without a daemon half become known here (see declare). */
     'extension.declare': async ({ extensions: abouts }: { extensions: ExtensionAbout[] }) => { extensions.declare(abouts); return null },
     'extension.inspect': ({ thread }: Methods['extension.inspect']['params']) => extensions.inspect(thread),
+    /** What this window's UI halves say is wrong with the extensions here, for `extension.inspect`, while it's connected. */
+    'extension.uiProblems': async (said: Methods['extension.uiProblems']['params']) => { extensions.uiProblems(self, said); return null },
   }
   const ctx = (caller: Caller): DaemonContext => ({ notify: (event, params) => notify(event as keyof Notifications, params as never), source: caller.extension ?? client, ...(caller.extension ? { by: caller.extension } : {}), ...(caller.from ? { from: caller.from } : {}) })
   const open = (method: string, handler: (params: any, caller: Caller) => unknown) => {
@@ -255,6 +259,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     connection.close()
     offPageEvents()
     pages.gone(self)
+    extensions.uiProblems(self, undefined)
     clients.remove(self)
     relayed.close()
     for (const stop of subs.values()) void stop()

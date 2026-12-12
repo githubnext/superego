@@ -7,7 +7,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
-import { drawsFor, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
+import { drawsFor, uiProblemsOf, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
 import type { SidebarFilter } from './extension-api.ts'
 import { useImageRechecks } from './images.tsx'
 import { useInstalledUis, useListedProfileUis } from './profile-ui.ts'
@@ -532,6 +532,14 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects
     const what = "Telling it this window's extensions"
     void client(machine.id).call('extension.declare', { extensions }).then(() => clearProblem(machine.id, what), (error) => reportProblem(machine.id, what, error))
   }, [machine.state, machine.machine?.id])
+  // What's wrong with its extensions' UI here (Settings says it), told to it too: for `superego extensions`.
+  useRegistryVersion(registry)
+  const problems = JSON.stringify(uiProblemsOf(registry, machine.id, (machine.extensions ?? []).map((e) => e.name)))
+  useEffect(() => {
+    if (!connected || !has(machine, 'ui-problems')) return
+    const what = "Telling it what's wrong with its extensions' UI here"
+    void client(machine.id).call('extension.uiProblems', JSON.parse(problems)).then(() => clearProblem(machine.id, what), (error) => reportProblem(machine.id, what, error))
+  }, [machine.state, machine.machine?.id, problems])
   return null
 }
 

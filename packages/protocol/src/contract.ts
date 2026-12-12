@@ -312,8 +312,8 @@ import type { ExtensionAbout } from './app.ts'
  * agent's form (`Card.form`), answering it; its tone may be `permission`.
  * 5.83: asks are gone, cards having taken their place (a card that `waits` is drawn and answered as an ask was). Gone
  * without a major, as 5.73's were: `superego.asks` refuses with a word ("superego.asks is gone in 5.83: use cards"),
- * said on its extension's row in Settings, and `useThreadAsks` is a stub that does so ("use useThreadCards"); `Ask` is
- * gone, and `AskOption` is `CardOption`.
+ * said on its extension's row in Settings and (a window telling its machine, `ui-problems`) in `superego extensions`,
+ * and `useThreadAsks` is a stub that does so ("use useThreadCards"); `Ask` is gone, and `AskOption` is `CardOption`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

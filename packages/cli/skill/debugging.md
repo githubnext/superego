@@ -9,6 +9,7 @@
 | a tool threw | the transcript, as the tool call's error result (the model sees it too) |
 | an action threw | its caller: `superego do …` prints it; `superego actions log` keeps the latest, with errors |
 | a profile's UI didn't load or set up | each file that didn't, on the profile's row in Settings → Agents & Profiles and in the window's console; its other files load without it. One the daemon can tell won't load (outside the profile's folder, not there, doesn't compile, imports what it can't) also in `superego extensions`, `superego extension reload` and `superego extension test` |
+| a UI half refused (an API that's gone called: `superego.asks is gone in 5.83: use cards`; a view that fits only places there aren't) | its row in Settings → Extensions & MCP (a profile's own UI, the profile's row in Settings → Agents & Profiles); while a window that set it up is connected, `superego extensions` too |
 | a component threw | in its place ("<name> failed to draw", with Retry); the error in the window's console (View → Toggle Developer Tools, ⌥⌘I) |
 | the daemon itself | `~/.superego/daemon.log` |
 
@@ -26,7 +27,8 @@ superego extension reload             # load the profile's changes now, and say 
 `superego extensions` shows, for each extension:
 
 - where it's from: the core, bundled, installed, a profile and its file, or a window (no daemon half);
-- its state: `set up`, `off`, or `failed`, `refused` or `timed out` with the error, and its problems since;
+- its state: `set up`, `off`, or `failed`, `refused` or `timed out` with the error, and its problems since (its UI
+  half's too, as a window connected says them);
 - what it registered (methods, actions and keys, values, views and their sources, hooks) and who watches its values;
 - each profile's load (a project's not allowed says so), and what's wrong with one that loads anyway: a `ui` file the
   window won't load, a key no extension reads;

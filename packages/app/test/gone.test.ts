@@ -7,6 +7,8 @@ import { fakeMachine, mountUi, type TestWindow } from '../../sdk/src/testing.ts'
 import * as stable from '../src/renderer/sdk-ui.ts'
 import * as unstable from '../src/renderer/sdk-unstable.ts'
 import { GONE_EXPORTS, goneExports, withGone } from '../src/renderer/gone.ts'
+import { profileScope, uiProblemsOf } from '../src/renderer/registry.tsx'
+import { RELEASED } from '@superegotools/protocol'
 
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
@@ -54,4 +56,34 @@ it("refuses useProjects()' and a window action's context's fields that went, wit
   await expect(ui.registry.router.dispatch('reader.last')).rejects.toThrow('context.lastThread is gone in 5.75')
   await expect(ui.registry.router.dispatch('reader.fold')).rejects.toThrow('context.fold is gone in 5.75: the sidebar folds its own projects')
   error.mockRestore()
+})
+
+it("refuses superego.asks, and tells each machine what's wrong with its extensions' UI here, for superego extensions", async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const asker = defineUiExtension({
+    name: 'asker',
+    setup(superego) {
+      try { (superego as unknown as { asks(use: () => unknown[]): void }).asks(() => []) } catch { /* the test's: it goes on to cards */ }
+      superego.cards(() => [])
+    },
+  })
+  const said = 'superego.asks is gone in 5.83: use cards'
+  const machine = fakeMachine({ features: [...RELEASED.features, 'deck', 'ui-problems'], extensions: ['asker'], methods: { 'extension.uiProblems': () => null } })
+  // One that doesn't run it isn't told; one that's older than the method isn't asked.
+  const other = fakeMachine({ id: 'other', features: [...RELEASED.features, 'deck', 'ui-problems'], methods: { 'extension.uiProblems': () => null } })
+  const old = fakeMachine({ id: 'old', extensions: ['asker'] })
+  ui = await mountUi({ machines: [machine, other, old], extensions: [asker] })
+  expect(ui.registry.problems.asker).toEqual([said])
+  await ui.until(() => machine.calls.some((c) => c.method === 'extension.uiProblems'), 'told')
+  expect(machine.calls.find((c) => c.method === 'extension.uiProblems')!.params).toEqual({ extensions: { asker: [said] }, profiles: {} })
+  await ui.until(() => other.calls.some((c) => c.method === 'extension.uiProblems'), 'the other told')
+  expect(other.calls.find((c) => c.method === 'extension.uiProblems')!.params).toEqual({ extensions: {}, profiles: {} })
+  expect(old.calls.some((c) => c.method === 'extension.uiProblems')).toBe(false)
+  error.mockRestore()
+})
+
+it("gives a machine its own profiles' problems by folder", () => {
+  const problems = { asker: ['a'], gone: ['b'] }
+  const profileProblems = { [profileScope('box', { dir: '/p/shop' })]: ['asker didn’t start: x'], [profileScope('other', { dir: '/p/else' })]: ['y'] }
+  expect(uiProblemsOf({ problems, profileProblems }, 'box', ['asker', 'tasks'])).toEqual({ extensions: { asker: ['a'] }, profiles: { '/p/shop': ['asker didn’t start: x'] } })
 })

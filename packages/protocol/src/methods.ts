@@ -124,9 +124,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * user's own back (`returned`). `project-clone`: the `project.clone` and `project.cloneTarget` actions, `originUrl` on
  * `project.folder`, and the `machine.projectsDir` setting. `project-delete-folders`: `deleteFolders` on `project.remove`
  * (also permanently delete the project's folder(s) on disk). `deck`: the `deck.*` actions and the `deck` value, the
- * core's keeping of cards (deck.ts).
+ * core's keeping of cards (deck.ts). `ui-problems`: the `extension.uiProblems` method, what a window says is wrong with
+ * the extensions' UI, in `extension.inspect`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -727,6 +728,12 @@ export type Methods = {
   'action.log': { params: {}; result: ActionLogEntry[] }
   /** The window's extensions, as each declares itself: those without a daemon half become known to the machine too. */
   'extension.declare': { params: { extensions: ExtensionAbout[] }; result: null }
+  /**
+   * What the window's UI halves say is wrong with this machine's extensions (an API that's gone called, a view refused,
+   * a setup thrown), as Settings shows it: by extension (its name), and a profile's own UI's by its profile (its
+   * folder). Replaces what this connection said before; kept while it lasts, for `extension.inspect`.
+   */
+  'extension.uiProblems': { params: { extensions: Record<string, string[]>; profiles: Record<string, string[]> }; result: null }
   /**
    * What each extension here is and does, for an author finding out why theirs doesn't show (`superego extensions`):
    * where it's from, how it stands, what it registered, who watches its values; its profiles' loads; and, given a

@@ -132,6 +132,21 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     problems.set(name, [...(problems.get(name) ?? []).filter((p) => p !== problem), problem].slice(-5))
     settings.invalidate()
   }
+  /**
+   * What each window connected says is wrong with the UI halves of the extensions here (an API that's gone called, a
+   * view refused), by its connection: by extension name, and a profile's own UI's by the profile's folder.
+   */
+  const windowProblems = new Map<string, { extensions: Map<string, string[]>; profiles: Map<string, string[]> }>()
+  /** What `client` says now (none: it's gone), each list of strings, a few at most: the rest of what it sent left out. */
+  const uiProblems = (client: string, said: { extensions?: unknown; profiles?: unknown } | undefined) => {
+    const lists = (value: unknown) => new Map(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+      .map(([key, list]) => [key, Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string').slice(0, 10) : []] as const)
+      .filter(([, list]) => list.length))
+    if (said) windowProblems.set(client, { extensions: lists(said.extensions), profiles: lists(said.profiles) })
+    else windowProblems.delete(client)
+  }
+  /** Every window's word on `key` (an extension's name, or a profile's folder), each said once. */
+  const fromWindows = (of: 'extensions' | 'profiles', key: string) => [...new Set([...windowProblems.values()].flatMap((w) => w[of].get(key) ?? []))]
   /** What went wrong in the extensions of the profile in `dir`, each said with the extension's name. */
   const problemsOfProfile = (dir: string) => [...records.values()]
     .filter((r) => r.profiles?.has(dir)).flatMap((r) => (problems.get(r.about.name) ?? []).map((p) => `${r.about.name}: ${p}`))
@@ -1576,15 +1591,19 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const ordered = [...records.values()].sort((a, b) => Number(a.source === 'window') - Number(b.source === 'window'))
     for (const { about, source, file, profiles: dirs, registered } of ordered) {
       const name = about.name
+      const said = [...problems.get(name) ?? [], ...fromWindows('extensions', name)]
       if (source === 'window') {
-        reports.push({ ...manifestOf(about), ...(about.title ? { title: about.title } : {}), source, state: off.has(name) ? 'off' : 'set up', registered: {}, watches: [] })
+        reports.push({
+          ...manifestOf(about), ...(about.title ? { title: about.title } : {}), source, state: off.has(name) ? 'off' : 'set up', registered: {}, watches: [],
+          ...(said.length ? { problems: said } : {}),
+        })
         continue
       }
       reports.push({
         ...manifestOf(about), ...(about.title ? { title: about.title } : {}), ...(about.required ? { required: true } : {}),
         source, ...(file ? { file } : {}), ...(dirs ? { profiles: [...dirs].map((dir) => dirName.get(dir) ?? dir) } : {}),
         state: off.has(name) ? 'off' : 'set up', registered: Object.fromEntries(registered), watches: values.watchedUnder(name),
-        ...(problems.get(name)?.length ? { problems: [...problems.get(name)!] } : {}),
+        ...(said.length ? { problems: said } : {}),
         ...(existsSync(extensionDir(name)) ? { dir: extensionDir(name) } : {}),
       })
     }
@@ -1600,7 +1619,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       api: EXTENSION_API,
       extensions: reports,
       profiles: [
-        ...profiles.all().map((p) => ({ name: p.name, scope: p.scope, dir: p.dir, state: 'loaded' as const, ...(p.problems.length ? { problems: [...p.problems] } : {}) })),
+        ...profiles.all().map((p) => {
+          const said = [...p.problems, ...fromWindows('profiles', p.dir)]
+          return { name: p.name, scope: p.scope, dir: p.dir, state: 'loaded' as const, ...(said.length ? { problems: said } : {}) }
+        }),
         ...profiles.errors().map(({ ref, error }) => ({ name: ref.name, scope: ref.scope, dir: ref.dir, state: 'failed' as const, error })),
       ],
       ...(folders.length ? { folders } : {}),
@@ -1618,7 +1640,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   return {
-    setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
+    setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
     publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */

@@ -85,6 +85,16 @@ export type On = Where | { machine: string; thread?: undefined }
 export const profileScope = (machine: string, profile: Pick<ProfileRef, 'dir'>) => `${machine}\u0000${profile.dir}`
 /** Whether a profile's scope (`profileScope`) is on `machine`. */
 export const scopeIsOn = (scope: string, machine: string) => scope.startsWith(`${machine}\u0000`)
+/**
+ * What's wrong with `machine`'s extensions' UI in this window, for the machine to say too (`extension.uiProblems`, and
+ * so `superego extensions`): those of the extensions it runs (`names`) by name, and its profiles' own UI by folder.
+ */
+export function uiProblemsOf(registry: Pick<Registry, 'problems' | 'profileProblems'>, machine: string, names: readonly string[]) {
+  const extensions = Object.fromEntries(names.flatMap((name) => registry.problems[name]?.length ? [[name, registry.problems[name]]] : []))
+  const profiles = Object.fromEntries(Object.entries(registry.profileProblems).filter(([scope]) => scopeIsOn(scope, machine))
+    .map(([scope, problems]) => [scope.slice(machine.length + 1), problems]))
+  return { extensions, profiles }
+}
 /** The profile's scope `where` draws in, if its thread has a profile. */
 export const scopeOf = (where: On | undefined) => where?.thread?.profile ? profileScope(where.machine, where.thread.profile) : undefined
 

@@ -130,3 +130,28 @@ it("serves an installed extension's UI as the app's: listed for the windows, its
   expect(report.extensions.find((e) => e.name === 'notes')).toMatchObject({ source: 'installed', state: 'set up' })
   await close()
 })
+
+it("says what a window says is wrong with an extension's UI (a gone API called), while that window's connected", async () => {
+  const asker = join(home, 'user-extensions', 'asker')
+  write(asker, { 'ui.tsx': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'asker', setup(superego) { superego.asks(() => []) } })\n` })
+  const { peer, close } = await open()
+  const shop = join(home, 'profiles', 'shop')
+  write(shop, { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ prompt: 'Shop.' })\n` })
+  await started(peer, 'shop')
+  // The window's word, as it sets the UI up: by the extension's name, and a profile's own UI's by its folder.
+  const window = await connectSocket(join(home, 'superego.sock'))
+  await window.peer.call('hello', { client: 'window', version: PROTOCOL_VERSION })
+  const word = 'Its UI didn’t start: superego.asks is gone in 5.83: use cards'
+  const shopWord = 'orders didn’t start: superego.asks is gone in 5.83: use cards'
+  await window.peer.call('extension.uiProblems', { extensions: { asker: [word], nobody: ['not here'] }, profiles: { [shop]: [shopWord], '/no/such/profile': ['x'] } })
+  const report = await peer.call<ExtensionsReport>('extension.inspect', {})
+  expect(report.extensions.find((e) => e.name === 'asker')).toMatchObject({ source: 'installed', state: 'set up', problems: [word] })
+  expect(report.extensions.some((e) => e.name === 'nobody')).toBe(false)
+  expect(report.profiles.find((p) => p.name === 'shop')).toMatchObject({ state: 'loaded', problems: [shopWord] })
+  // Said again, it replaces what it said; gone with the window.
+  await window.peer.call('extension.uiProblems', { extensions: { asker: [word, word.replace('Its UI didn’t start: ', '')] }, profiles: {} })
+  expect((await peer.call<ExtensionsReport>('extension.inspect', {})).extensions.find((e) => e.name === 'asker')?.problems).toEqual([word, 'superego.asks is gone in 5.83: use cards'])
+  window.socket.destroy()
+  await until(async () => !(await peer.call<ExtensionsReport>('extension.inspect', {})).extensions.find((e) => e.name === 'asker')?.problems)
+  await close()
+})
