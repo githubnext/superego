@@ -1,6 +1,6 @@
-// The `superego` package as npm.ts makes it for a release: its manifest and what its files import. Installing it from
-// a tarball and running an extension's tests against it (`node packages/sdk/npm.ts test <version>`) needs the
-// registry: the release's workflow does that, before publishing.
+// The `@superegotools/sdk` package (installed as `superego`) as npm.ts makes it for a release: its manifest and what its files import. Installing it from
+// a registry by the alias and running an extension's tests against it (`node packages/sdk/npm.ts test <version>`)
+// needs npm's registry: the release's workflow does that, before publishing.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -18,10 +18,12 @@ beforeAll(async () => {
 }, 240_000)
 afterAll(() => rmSync(out, { recursive: true, force: true }))
 
-it("is `superego` at the release's version, with what a published package needs", () => {
-  expect(json).toMatchObject({ name: 'superego', version: '0.17.0', license: 'MIT', repository: { url: 'git+https://github.com/githubnext/superego.git' } })
+it("is `@superegotools/sdk` at the release's version, public, with what a published package needs", () => {
+  expect(json).toMatchObject({ name: '@superegotools/sdk', version: '0.17.0', license: 'MIT', repository: { url: 'git+https://github.com/githubnext/superego.git' } })
+  expect(json).not.toHaveProperty('private')
   expect(existsSync(join(dir, 'LICENSE'))).toBe(true)
-  expect(existsSync(join(dir, 'README.md'))).toBe(true)
+  // An author installs it under the name they import.
+  expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('npm install --save-dev superego@npm:@superegotools/sdk@0.17.0')
 })
 
 it('exports each entry as declarations and JS, both there', () => {

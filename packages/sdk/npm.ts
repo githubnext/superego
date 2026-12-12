@@ -1,8 +1,9 @@
-// The `superego` package on npm: what an author outside this repo installs (`npm install superego`) for 'superego',
-// 'superego/ui', 'superego/unstable' and 'superego/testing', types and runtime. One package, made from the SDK at a
-// release's version (docs/releasing.md, "npm"):
+// The `@superegotools/sdk` package on npm: what an author outside this repo installs, as `superego` by npm's alias
+// (`npm install --save-dev superego@npm:@superegotools/sdk@<version>`), for 'superego', 'superego/ui', 'superego/unstable'
+// and 'superego/testing', types and runtime. (npm refused the name `superego` itself, as too like `super-ego`.) One
+// package, made from the SDK at a release's version (docs/releasing.md, "npm"):
 //
-//   <out>/superego/package.json   name `superego`, the release's version, `exports` per entry (types and JS), the
+//   <out>/superego/package.json   name `@superegotools/sdk`, the release's version, `exports` per entry (types and JS), the
 //                                 outside packages the JS and the types import as `dependencies`, each at the exact
 //                                 version built and tested against; React as a peer
 //   <out>/superego/*.d.ts          the author types (types.ts): one file per entry, the rest of ours inlined
@@ -11,13 +12,16 @@
 //                                  them unpatched); every other outside package left to `dependencies`
 //
 //   node packages/sdk/npm.ts build <version> [--out <dir>]          make it, in <dir> (default: packages/sdk/.npm)
-//   node packages/sdk/npm.ts test <version> [--out <dir>]           make it, pack it, install the tarball into an empty
-//                                                                   project outside the repo, type-check and run a tiny
+//   node packages/sdk/npm.ts test <version> [--out <dir>]           make it, pack it, install it by the alias into an
+//                                                                   empty project outside the repo (from a registry of
+//                                                                   its own for the scope), type-check and run a tiny
 //                                                                   extension's test there against it
 //   node packages/sdk/npm.ts publish <version> [--dry-run] [--out <dir>]   make it, test it, `npm publish` it (with
 //                                                                   provenance: on GitHub Actions, by trusted publishing)
-import { spawnSync, type SpawnSyncOptions } from 'node:child_process'
+import { spawn, spawnSync, type SpawnOptions } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { builtinModules, createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -28,7 +32,18 @@ import { buildTypes } from './types.ts'
 
 const sdk = dirname(fileURLToPath(import.meta.url))
 const repo = join(sdk, '..', '..')
-const NAME = 'superego'
+/**
+ * The package's name on npm, and the name an author installs it as (npm's alias) and imports it by.
+ *
+ * The workspace's own packages/sdk is named `@superegotools/sdk` too: the source, private (pnpm and npm refuse to
+ * publish it), its `exports` its src/. The two never meet: this one is made in `<out>/superego` (packages/sdk/.npm,
+ * ignored by git and outside pnpm-workspace.yaml's `packages/*`, so pnpm never sees a second one), with `exports` of
+ * its own built files only; its tarball (`superegotools-sdk-<version>.tgz`) is packed into the test project in the
+ * temporary folder, which installs it at node_modules/superego (the alias), never node_modules/@superegotools; and
+ * `npm publish` runs in `<out>/superego`, on the manifest made here, never in packages/sdk.
+ */
+const NAME = '@superegotools/sdk'
+const AS = 'superego'
 /** Each entry: its export, its source in src/. */
 const ENTRIES = { index: '.', ui: './ui', unstable: './unstable', testing: './testing' } as const
 const REPOSITORY = 'githubnext/superego'
@@ -122,10 +137,10 @@ async function buildRuntime(dir: string): Promise<Map<string, string>> {
 function typesNeed(typesDir: string): Map<string, string> {
   const modules = join(typesDir, 'node_modules')
   const need = new Map<string, string>()
-  for (const file of readdirSync(join(modules, NAME)).filter((file) => file.endsWith('.d.ts'))) {
-    for (const [, id] of readFileSync(join(modules, NAME, file), 'utf8').matchAll(/\bfrom '([^']+)'/g)) {
+  for (const file of readdirSync(join(modules, AS)).filter((file) => file.endsWith('.d.ts'))) {
+    for (const [, id] of readFileSync(join(modules, AS, file), 'utf8').matchAll(/\bfrom '([^']+)'/g)) {
       const name = packageName(id!)
-      if (!name || name === NAME || PEERS.has(name)) continue
+      if (!name || name === AS || PEERS.has(name)) continue
       need.set(name, (JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8')) as { version: string }).version)
     }
   }
@@ -135,14 +150,14 @@ function typesNeed(typesDir: string): Map<string, string> {
 /** Make the package for `version` in `<out>/superego`; returns its folder. */
 export async function buildPackage(version: string, out: string): Promise<string> {
   if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) throw new Error(`Not a version: ${version}`)
-  const dir = join(out, NAME)
+  const dir = join(out, AS)
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
   const typesDir = mkdtempSync(join(tmpdir(), 'superego-npm-types-'))
   try {
     await buildTypes(typesDir)
-    for (const file of readdirSync(join(typesDir, 'node_modules', NAME))) {
-      if (file.endsWith('.d.ts')) copyFileSync(join(typesDir, 'node_modules', NAME, file), join(dir, file))
+    for (const file of readdirSync(join(typesDir, 'node_modules', AS))) {
+      if (file.endsWith('.d.ts')) copyFileSync(join(typesDir, 'node_modules', AS, file), join(dir, file))
     }
     const runtime = await buildRuntime(dir)
     const types = typesNeed(typesDir)
@@ -156,7 +171,7 @@ export async function buildPackage(version: string, out: string): Promise<string
     const json = {
       name: NAME,
       version,
-      description: "Superego's SDK, for profiles and extensions: 'superego', 'superego/ui', 'superego/unstable' and 'superego/testing'",
+      description: "Superego's SDK, for profiles and extensions, installed as `superego`: 'superego', 'superego/ui', 'superego/unstable' and 'superego/testing'",
       keywords: ['superego', 'agents', 'extensions'],
       homepage: `https://github.com/${REPOSITORY}#readme`,
       bugs: `https://github.com/${REPOSITORY}/issues`,
@@ -189,13 +204,17 @@ export async function buildPackage(version: string, out: string): Promise<string
   }
 }
 
-const readme = (version: string) => `# superego
+/** The install an author makes: this package under the name they import, `superego`. */
+const install = (version: string) => `${AS}@npm:${NAME}@${version}`
+
+const readme = (version: string) => `# ${NAME}
 
 The SDK for [Superego](https://github.com/${REPOSITORY})'s profiles and extensions, as of Superego ${version}: its types
-and runtime, for an editor, a type check or tests outside the app.
+and runtime, for an editor, a type check or tests outside the app. Install it as \`superego\`, the name a profile
+imports, at the version of the Superego you run:
 
 \`\`\`sh
-npm install --save-dev superego react @types/react
+npm install --save-dev ${install(version)} react @types/react
 \`\`\`
 
 - \`superego\`: a profile (\`defineProfile\`) and an extension's daemon half (\`defineDaemonExtension\`)
@@ -210,23 +229,57 @@ and runs an extension's tests with the app's copy. The guide is the \`superego\`
 
 /**
  * Run `command`, failing loudly. Without the NODE_ENV Vite's build left in this process ('production'), with which npm
- * installs no devDependencies.
+ * installs no devDependencies. Not synchronous: the test's registry answers from this process meanwhile.
  */
-function run(command: string, args: string[], options: SpawnSyncOptions = {}) {
+async function run(command: string, args: string[], options: SpawnOptions = {}) {
   console.log(`$ ${command} ${args.join(' ')}`)
   const { NODE_ENV: _, ...env } = process.env
-  const result = spawnSync(command, args, { stdio: 'inherit', env, ...options })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (exit ${result.status})`)
+  const child = spawn(command, args, { stdio: 'inherit', env, ...options })
+  const status = await new Promise<number | null>((done, failed) => { child.once('error', failed); child.once('close', done) })
+  if (status !== 0) throw new Error(`${command} ${args.join(' ')} failed (exit ${status})`)
 }
 
 /** `pnpm pack` the package in `dir`, into `into`; the tarball's path. */
-function pack(dir: string, into: string): string {
+async function pack(dir: string, into: string): Promise<string> {
   const before = new Set(existsSync(into) ? readdirSync(into) : [])
-  run('pnpm', ['pack', '--pack-destination', into], { cwd: dir })
+  await run('pnpm', ['pack', '--pack-destination', into], { cwd: dir })
   const made = readdirSync(into).filter((file) => file.endsWith('.tgz') && !before.has(file))
   if (made.length !== 1) throw new Error(`pnpm pack made ${made.length} tarballs in ${into}`)
   return join(into, made[0]!)
+}
+
+/**
+ * A registry on 127.0.0.1 with one package in it: the tarball, as `manifest`'s name and version, which npm is told to
+ * take the package's scope from (everything else still comes from its own registry). So the test installs it by the
+ * alias an author writes, `superego@npm:@superegotools/sdk@<version>`, before it's on npm.
+ */
+async function scopeRegistry(tarball: string, manifest: { name: string; version: string }) {
+  const bytes = readFileSync(tarball)
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+    if (path === `/${manifest.name}`) {
+      const { port } = server.address() as { port: number }
+      const dist = {
+        tarball: `http://127.0.0.1:${port}/${manifest.name}/-/package.tgz`,
+        shasum: createHash('sha1').update(bytes).digest('hex'),
+        integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+      }
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        name: manifest.name, 'dist-tags': { latest: manifest.version },
+        versions: { [manifest.version]: { ...manifest, _id: `${manifest.name}@${manifest.version}`, dist } },
+      }))
+    } else if (path === `/${manifest.name}/-/package.tgz`) {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' })
+      response.end(bytes)
+    } else {
+      response.writeHead(404, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: `Not here: ${path}` }))
+    }
+  })
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
+  const { port } = server.address() as { port: number }
+  return { url: `http://127.0.0.1:${port}/`, close: () => new Promise<void>((closed) => server.close(() => closed())) }
 }
 
 /** The extension API an author's extension asks for: this one's minor, as `superego extension new` writes it. */
@@ -234,7 +287,7 @@ const api = () => `^${EXTENSION_API.split('.').slice(0, 2).join('.')}`
 
 /**
  * A profile with an extension of both halves and their tests, as an author outside the repo writes them (in the shape
- * `superego extension new` makes), against `superego` from npm: the daemon half's test loads the profile in a real
+ * `superego extension new` makes), against `superego` from npm (the alias): the daemon half's test loads the profile in a real
  * daemon, the UI half's draws its pane in a test window.
  */
 const authorFiles = (): Record<string, string> => ({
@@ -325,14 +378,16 @@ it('draws the thread it is beside', async () => {
 })
 
 /**
- * The package in `dir`, packed and installed into an empty project outside the repo with only what an author would
- * add (React, its and Node's types, TypeScript, vitest), which type-checks a profile with an extension against it and
- * runs the extension's test with it, on `superego/testing`'s real daemon.
+ * The package in `dir`, packed and installed into an empty project outside the repo as an author does, by the alias
+ * (`superego@npm:@superegotools/sdk@<version>`, from a registry of its own for the scope: scopeRegistry), with only
+ * what an author would add (React, its and Node's types, TypeScript, vitest), which type-checks a profile with an
+ * extension against it and runs the extension's test with it, on `superego/testing`'s real daemon.
  */
-export function testPackage(dir: string) {
+export async function testPackage(dir: string) {
   const project = mkdtempSync(join(tmpdir(), 'superego-npm-test-'))
   try {
-    const tarball = pack(dir, project)
+    const tarball = await pack(dir, project)
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string }
     const sdkJson = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> }
     const root = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }
     writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'superego-npm-test', private: true, type: 'module' }, null, 2) + '\n')
@@ -340,15 +395,30 @@ export function testPackage(dir: string) {
       mkdirSync(dirname(join(project, file)), { recursive: true })
       writeFileSync(join(project, file), text)
     }
-    // npm, not pnpm: the plain install an author makes, nothing of this workspace's settings in it.
-    run('npm', [
-      'install', '--no-audit', '--no-fund', '--save-dev', tarball, `react@${sdkJson.devDependencies.react}`, `react-dom@${sdkJson.devDependencies['react-dom']}`,
-      `typescript@${root.devDependencies.typescript}`, `vitest@${root.devDependencies.vitest}`,
-    ], { cwd: project })
-    run(join(project, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.json'], { cwd: project })
+    // npm, not pnpm: the plain install an author makes, nothing of this workspace's settings in it. The tarball's out
+    // of the way once served, so nothing installs it by path.
+    const registry = await scopeRegistry(tarball, manifest)
+    rmSync(tarball)
+    try {
+      await run('npm', [
+        'install', '--no-audit', '--no-fund', `--${NAME.split('/')[0]}:registry=${registry.url}`, '--save-dev', install(manifest.version),
+        `react@${sdkJson.devDependencies.react}`, `react-dom@${sdkJson.devDependencies['react-dom']}`,
+        `typescript@${root.devDependencies.typescript}`, `vitest@${root.devDependencies.vitest}`,
+      ], { cwd: project })
+    } finally {
+      await registry.close()
+    }
+    // Installed by the alias: `superego` in package.json and node_modules, the package under it.
+    const saved = (JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }).devDependencies[AS]
+    if (!saved?.startsWith(`npm:${NAME}@`)) throw new Error(`npm saved ${AS} as ${saved}, not by the alias npm:${NAME}@…`)
+    const installed = JSON.parse(readFileSync(join(project, 'node_modules', AS, 'package.json'), 'utf8')) as { name: string; version: string }
+    if (installed.name !== NAME || installed.version !== manifest.version) throw new Error(`node_modules/${AS} is ${installed.name}@${installed.version}, not ${NAME}@${manifest.version}`)
+    if (existsSync(join(project, 'node_modules', NAME))) throw new Error(`node_modules/${NAME} is there too: installed by its own name, not only the alias`)
+    console.log(`Installed ${install(manifest.version)} (saved as "${AS}": "${saved}")`)
+    await run(join(project, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.json'], { cwd: project })
     // Each entry loads in plain Node.
-    run('node', ['--input-type=module', '-e', `for (const entry of ['superego', 'superego/ui', 'superego/unstable', 'superego/testing']) { const m = await import(entry); if (!Object.keys(m).length) throw new Error(entry + ' exports nothing'); console.log(entry, Object.keys(m).length, 'exports') }`], { cwd: project })
-    run(join(project, 'node_modules/.bin/vitest'), ['run', '--root', project], { cwd: project })
+    await run('node', ['--input-type=module', '-e', `for (const entry of ['superego', 'superego/ui', 'superego/unstable', 'superego/testing']) { const m = await import(entry); if (!Object.keys(m).length) throw new Error(entry + ' exports nothing'); console.log(entry, Object.keys(m).length, 'exports') }`], { cwd: project })
+    await run(join(project, 'node_modules/.bin/vitest'), ['run', '--root', project], { cwd: project })
     console.log(`The package installs, type-checks and runs outside the repo (${project})`)
   } catch (error) {
     console.error(`The test project is kept to look at: ${project}`)
@@ -362,7 +432,7 @@ export function testPackage(dir: string) {
  * token) and with provenance; elsewhere (the first publish, by hand) as whoever `npm login` signed in. A version
  * that's on npm already is left alone, said so: a run again after one that published.
  */
-export function publishPackage(dir: string, dryRun: boolean) {
+export async function publishPackage(dir: string, dryRun: boolean) {
   const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string }
   const there = spawnSync('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8' })
   if (there.status === 0 && there.stdout.trim() === version) {
@@ -372,7 +442,7 @@ export function publishPackage(dir: string, dryRun: boolean) {
   // A prerelease isn't `latest`: npm refuses one without a tag of its own.
   const tag = version.includes('-') ? ['--tag', 'next'] : []
   const provenance = process.env.GITHUB_ACTIONS === 'true' ? ['--provenance'] : []
-  run('npm', ['publish', '--access', 'public', ...tag, ...provenance, ...(dryRun ? ['--dry-run'] : [])], { cwd: dir })
+  await run('npm', ['publish', '--access', 'public', ...tag, ...provenance, ...(dryRun ? ['--dry-run'] : [])], { cwd: dir })
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -386,6 +456,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = resolve(values.out ?? join(sdk, '.npm'))
   const dir = await buildPackage(version, out)
   console.log(`Made ${NAME}@${version} in ${dir}`)
-  if (command !== 'build') testPackage(dir)
-  if (command === 'publish') publishPackage(dir, values['dry-run'] ?? false)
+  if (command !== 'build') await testPackage(dir)
+  if (command === 'publish') await publishPackage(dir, values['dry-run'] ?? false)
 }

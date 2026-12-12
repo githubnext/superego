@@ -199,12 +199,12 @@ written in it).
 ### From npm
 
 Where there's no Superego (CI, a repo's own checks, a machine without the app), the same declarations and a runtime
-for them are on npm as `superego`, one version per Superego release. Install the version of the Superego that runs the
-profile (Settings → App & CLI → About; `superego machines` lists each machine's), in the profile's folder or any
-folder above it:
+for them are on npm as `@superegotools/sdk`, one version per Superego release. Install it as `superego` (npm's alias,
+so `import … from 'superego'` finds it), at the version of the Superego that runs the profile (Settings → App & CLI →
+About; `superego machines` lists each machine's), in the profile's folder or any folder above it:
 
 ```sh
-npm install --save-dev superego@0.17.0 react @types/react typescript vitest
+npm install --save-dev superego@npm:@superegotools/sdk@0.17.0 react @types/react typescript vitest
 npx tsc -p <profile>/tsconfig.json    # type-check, with the tsconfig `profile types` writes
 npx vitest run <profile>              # the tests, on superego/testing's real daemon and test window
 ```

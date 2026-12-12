@@ -119,7 +119,7 @@ client agrees.
   environment only: the daemon takes in the login shell's as it opens (`login-env.ts`), and a restart leaves what the
   asking shell added in `restart-env.json` (0600) for the successor. Such a daemon has no `SSH_AUTH_SOCK` unless the
   service manager gives it one: its links that need the agent show "needs login".
-- **Name and package scope.** The workspace's packages are `@superegotools/*` (the npm org's scope; `@superego` is taken there), none of them published; the SDK is published as `superego` ([releasing](releasing.md#npm)).
+- **Name and package scope.** The workspace's packages are `@superegotools/*` (the npm org's scope; `@superego` is taken there), none of them published; the SDK is published as `@superegotools/sdk` (npm refused `superego`, as too like `super-ego`), which authors install as `superego` by npm's alias ([releasing](releasing.md#npm)).
 
 ## Next
 

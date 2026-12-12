@@ -13,8 +13,8 @@
 // feed the released app updates from (the app config's `updateFeed` is the newest release's): it names this version
 // and its zip, with the same notes.
 //
-// Publishing it also starts release-npm.yml, which publishes the `superego` package at the version to npm
-// (packages/sdk/npm.ts); the release watches that run first, and fails at the end if it did.
+// Publishing it also starts release-npm.yml, which publishes the SDK's package, `@superegotools/sdk`, at the version
+// to npm (packages/sdk/npm.ts); the release watches that run first, and fails at the end if it did.
 //
 // Publishing it starts the Linux packages' build on GitHub Actions (release-linux.yml), unsigned: the update signing key
 // never goes to GitHub. The release then finds that run (by the tag's commit), watches it to the end, downloads its

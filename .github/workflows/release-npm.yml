@@ -1,9 +1,10 @@
-# The `superego` package on npm, at a release's version: the SDK's types and runtime, for profiles and extensions
-# outside the app (packages/sdk/npm.ts). Published once the Mac has published the release (`pnpm release <version>`
-# makes the tag and the GitHub release), from the tag's commit: built, packed and installed into an empty project, its
+# The `@superegotools/sdk` package on npm, at a release's version: the SDK's types and runtime, for profiles and
+# extensions outside the app, which install it as `superego` (`superego@npm:@superegotools/sdk@<version>`;
+# packages/sdk/npm.ts). Published once the Mac has published the release (`pnpm release <version>`
+# makes the tag and the GitHub release), from the tag's commit: built, packed and installed by that alias into an empty project, its
 # types checked and a tiny extension's tests run there, then `npm publish --provenance`.
 #
-# Trusted publishing: npm trusts this workflow (githubnext/superego, release-npm.yml) to publish `superego`, by GitHub's
+# Trusted publishing: npm trusts this workflow (githubnext/superego, release-npm.yml) to publish `@superegotools/sdk`, by GitHub's
 # OIDC token (`id-token: write`); there's no npm token anywhere. The one-time setup on npm is in docs/releasing.md
 # ("npm"). `pnpm release` watches this run and fails if it does.
 #
