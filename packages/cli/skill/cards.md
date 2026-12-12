@@ -16,11 +16,16 @@ view's do.
 
 Its **lifecycle is the core's**, kept by the daemon of the thread's machine, per project (the `deck`):
 
-- **Later**: put off until its `version` changes, or a time. Give a new `version` whenever what it shows changes.
-- **Ended**: Done, Dismiss, or answered. Gone while you show it at that version; shown again at a new one.
+- **Later**: put off until its `version` changes, or a time. Give a new `version` whenever what it shows changes:
+  `cardVersion(shows)` (from `superego/ui`) makes one from what it shows (its title, face, options: any JSON), the
+  same for the same and another when any of it changes. A Later is forgotten once its card moves on or is gone.
+- **Ended**: Done, Dismiss, or answered. Gone while you show it at that version; shown again at a new one. One that
+  `waits` ends only answered: the deck offers it no Done or Dismiss, and refuses them (`deck.end`), as they'd leave
+  its thread waiting on nothing; Later puts it off elsewhere, never in its own thread.
 - **History**: each ended card kept whole, its face as it was, how it ended and the answer (the last 500 per project).
 
-Only an action that `ends`, or answering one that `waits` (an option picked, or words replied), ends a card. A reply to
+Only an action that `ends` (done; answered, for one that waits), or answering one that `waits` (an option picked, or
+words replied), ends a card. A reply to
 one that doesn't wait, opening it or drawing it never does. Answered, drop it from what `useCards` returns too.
 
 ## Cards that wait
@@ -49,7 +54,7 @@ draw `<Question context question detail options picked>`, the same card answered
 | `pick(index, from?)` | answer with an option: ends it, answered. Reject with why it couldn't, said on its card |
 | `reply` | `{ placeholder, send(text, from?) }`: words. The composer's for one that `waits` (ending it, answered); elsewhere a reply that leaves it be. One that waits without a reply holds the composer, refusing words |
 | `form` | `{ submit?, send(reply, from?) }`: the face is an agent's form (ask_ui's blocks, as it gave them), checked and drawn as an agent's; what's pressed or submitted there answers it with `send` (a `Reply`: the inputs' `values`, the `button`), ending it answered |
-| `actions` | `{ id, label, primary?, ends?, run() }`, a button each; one that `ends` ends the card (done) once `run` resolves |
+| `actions` | `{ id, label, primary?, ends?, run() }`, a button each; one that `ends` ends the card once `run` resolves: done, or answered (its label) for one that waits |
 
 ```tsx
 import { defineUiExtension, useDispatch, useValue, type Card, type MachineEntry, type ThreadInfo } from 'superego/ui'
@@ -81,7 +86,8 @@ export default defineUiExtension({ name: 'deploys', api: '^5.82', setup: (supere
 `id` (the deck's key, `<thread>/<extension>/<key>`), `machine`, `thread`, `project` (the deck it's kept in: the
 project's id, or `thread-<id>` for a thread in none), `extension`, `later` (`{ until? }` while put off), and the deck's
 own `putOff(until?)`, `done()` and `dismiss()`. Its `pick`, `reply` and actions end it as they should, rejecting with
-why they couldn't (yours to say). A board of lanes shows each lane's that `waits` and answers it there.
+why they couldn't (yours to say). `done()` and `dismiss()` reject for one that `waits`; all three reject on a machine
+that keeps no deck (an older Superego: "Update <machine> to keep cards"), where an answer still goes to you. A board of lanes shows each lane's that `waits` and answers it there.
 
 (API ^5.69) Say where it was answered, as their `from` (`AnsweredFrom`: `{ where }`, Markdown finishing "Answered …",
 with a link back: `'on [the board](thread:<id>)'`): kept with the answer in History, and given to the card's own
@@ -101,7 +107,8 @@ Each machine keeps its threads' cards' deck in its data folder (`deck/<project>.
 | | |
 |---|---|
 | `deck.later` `project key version until?` | put a card off until its version isn't `version`, or `until` (ms) |
-| `deck.end` `project key how card answer?` | end it (`done`, `dismissed`, `answered`), kept in History whole (a form's answer with its `values` and `button`) |
+| `deck.forget` `project key version` | forget it's put off at `version` (its card moved on, or is gone): the window does, as it sees that |
+| `deck.end` `project key how card answer?` | end it (`done`, `dismissed`, `answered`), kept in History whole (a form's answer with its `values` and `button`); one whose `card.waits` only `answered` |
 | `deck.reopen` `project key` | bring an ended or put-off card back (its History stays) |
 | `deck.history` `project before? limit?` | ended cards, newest first (50 unless `limit`), those ended before `before` |
 

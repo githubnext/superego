@@ -39,6 +39,8 @@ export type CardRecord = {
   options?: { label: string; description?: string }[]
   /** Its face is an agent's form (ask_ui's blocks), its submit button labelled `submit`: checked as an agent's blocks. */
   form?: { submit?: string }
+  /** It waited on an answer: only answering it ends it (`deckEndRefused`). */
+  waits?: boolean
   thread: string
   extension: string
 }
@@ -100,6 +102,25 @@ export function deckEnd(deck: ProjectDeck, card: CardRecord, how: CardEnd, answe
     .sort(([, a], [, b]) => b.at - a.at).slice(0, DECK_HISTORY_LIMIT)
   const record: EndedCard = { ...card, how, endedAt: now, ...(answer ? { answer } : {}) }
   return { later, ended: Object.fromEntries(ended), history: [...deck.history, record].slice(-DECK_HISTORY_LIMIT) }
+}
+
+/**
+ * Why the deck won't end `card` the way `how` says, if it won't: one that waits on an answer ends only answered (the
+ * agent waits on it); Done or Dismiss would leave it waiting on nothing. Later puts it off instead.
+ */
+export function deckEndRefused(card: Pick<CardRecord, 'waits' | 'title'>, how: CardEnd): string | undefined {
+  if (!card.waits || how === 'answered') return undefined
+  return `“${card.title}” waits on an answer: answer it, or put it off for Later. It can't be ${how === 'done' ? 'marked done' : 'dismissed'}`
+}
+
+/**
+ * Forget a card's Later at `version`, once its card has moved on (shown at another version) or is gone: the deck as it
+ * was if it's put off at another version, or not at all.
+ */
+export function deckForget(deck: ProjectDeck, key: string, version: string): ProjectDeck {
+  if (deck.later[key]?.version !== version) return deck
+  const { [key]: _, ...later } = deck.later
+  return { ...deck, later }
 }
 
 /** Bring an ended (or put off) card back: shown again while its extension shows it. Its History stays. */

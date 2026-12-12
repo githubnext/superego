@@ -5,7 +5,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  arr, DECK, DECK_HISTORY_LIMIT, deckEnd, deckExpire, deckHistory, deckLater, deckNextDue, deckReopen, deckState, emptyDeck, int, lit, num, obj, opt, RpcError, str, union, unknown,
+  arr, bool, DECK, DECK_HISTORY_LIMIT, deckEnd, deckEndRefused, deckExpire, deckForget, deckHistory, deckLater, deckNextDue, deckReopen, deckState, emptyDeck, int, lit, num, obj, opt, RpcError, str, union, unknown,
   CARD_TONES, cardErrors, type CardRecord, type EndedCard, type Json, type ProjectDeck,
 } from '@superegotools/protocol'
 import { defineAction } from './extension.ts'
@@ -72,6 +72,13 @@ export class Deck {
     this.#set(scope, deckEnd(this.get(scope), card, how, answer, this.now()))
   }
 
+  /** Forget a card's Later at `version`: its card moved on, or is gone. */
+  forget(scope: string, key: string, version: string) {
+    const deck = this.get(scope)
+    const next = deckForget(deck, key, version)
+    if (next !== deck) this.#set(scope, next)
+  }
+
   reopen(scope: string, key: string) {
     const deck = this.get(scope)
     const next = deckReopen(deck, key)
@@ -127,7 +134,7 @@ export class Deck {
 const KEYED = { project: str({ minLength: 1 }), key: str({ minLength: 1 }) }
 const CARD = obj({
   key: str({ minLength: 1 }), version: str(), at: num(), kind: str(), tone: opt(union(CARD_TONES.map((t) => lit(t)))), title: str(),
-  face: arr(unknown()), options: opt(arr(obj({ label: str(), description: opt(str()) }))), form: opt(obj({ submit: opt(str()) })), thread: str(), extension: str(),
+  face: arr(unknown()), options: opt(arr(obj({ label: str(), description: opt(str()) }))), form: opt(obj({ submit: opt(str()) })), waits: opt(bool()), thread: str(), extension: str(),
 }, { open: true })
 const ANSWER = obj({
   option: opt(int({ minimum: 0 })), label: opt(str()), text: opt(str()), values: opt(obj({}, { open: true })), button: opt(str()), from: opt(str()),
@@ -146,15 +153,23 @@ export function registerDeck(host: Host, deck: Deck): () => Promise<void> {
   }))
   router.register(defineAction({
     id: 'deck.end', title: 'End a card', expose: ['ui', 'cli'],
-    description: "End a card of a project's deck: `how` it ended (`done`, `dismissed`, or `answered`, with the `answer`), and the `card` as it was (its face whole), kept in History. It's gone from the deck while its extension shows it at that version.",
+    description: "End a card of a project's deck: `how` it ended (`done`, `dismissed`, or `answered`, with the `answer`), and the `card` as it was (its face whole), kept in History. It's gone from the deck while its extension shows it at that version. One that `waits` ends only answered: Done or Dismiss is refused (put it off for Later instead).",
     params: obj({ ...KEYED, how: union([lit('done'), lit('dismissed'), lit('answered')]), card: CARD, answer: opt(ANSWER) }),
     run: ({ project, key, how, card, answer }) => {
       if (card.key !== key) throw new RpcError('invalid', `The card is ${card.key}, not ${key}`)
       const errors = cardErrors(card as CardRecord)
       if (errors.length) throw new RpcError('invalid', `The card's face isn't blocks: ${errors.join('; ')}`)
+      const refused = deckEndRefused(card, how)
+      if (refused) throw new RpcError('invalid', refused)
       deck.end(project, card as CardRecord, how, answer)
       return null
     },
+  }))
+  router.register(defineAction({
+    id: 'deck.forget', title: "Forget a card's Later", expose: ['ui', 'cli'],
+    description: "Forget that a card of a project's deck is put off at `version`, once its card has moved on from it (shown at another version) or is gone. Nothing if it's put off at another version, or not at all.",
+    params: obj({ ...KEYED, version: str() }),
+    run: ({ project, key, version }) => { deck.forget(project, key, version); return null },
   }))
   router.register(defineAction({
     id: 'deck.reopen', title: 'Bring a card back', expose: ['ui', 'cli'],

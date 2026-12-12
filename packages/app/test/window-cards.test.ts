@@ -99,7 +99,7 @@ it("draws a thread's waiting cards, every extension's, oldest first, the compose
   await ui.until(() => machine.deck(scope).history.length === 3, 'picked')
   expect(machine.deck(scope).history[2]).toMatchObject({ key: '1/quiz/e', how: 'answered', answer: { option: 1, label: 'No' } })
 
-  // Its actions: one that doesn't end leaves it be; one that ends ends it, as done.
+  // Its actions: one that doesn't end leaves it be; one that ends answers it (it waits).
   button('Look', shown()[1])!.click()
   await ui.until(() => said.includes('d: look'), 'looked')
   expect(machine.deck(scope).history).toHaveLength(3)
@@ -112,7 +112,7 @@ it("draws a thread's waiting cards, every extension's, oldest first, the compose
   expect($('.composer__error')!.textContent).toContain('Decision takes no answer in words')
   button('Ship it', shown().find((c) => c.dataset.ask === 'd'))!.click()
   await ui.until(() => machine.deck(scope).history.length === 4, 'shipped')
-  expect(machine.deck(scope).history[3]).toMatchObject({ key: '1/quiz/d', how: 'done' })
+  expect(machine.deck(scope).history[3]).toMatchObject({ key: '1/quiz/d', how: 'answered', answer: { label: 'Ship it' } })
   expect(said.slice(-2)).toEqual(['d: look', 'd: ship'])
   // History, newest first, as the deck answers it.
   expect((await machine.call('deck.history', { project: scope }) as { key: string }[]).map((c) => c.key)).toEqual(['1/quiz/d', '1/quiz/e', '1/quiz/b', '1/asker/a'])

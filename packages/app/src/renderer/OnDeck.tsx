@@ -5,6 +5,7 @@
 // there is (Questions, Proofs, …), Later (those put off, each to bring back) and History (`deck.history` of each
 // machine: ended cards as they were, how they ended, each to reopen). Nothing open, put off or ended: no section.
 // Only Done, Dismiss, an answer or an action that `ends` ends a card: looking, replying, opening its thread never do.
+// One that waits has no Done or Dismiss (answered, or put off for Later); a machine that keeps no deck, no Later either.
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { CardTone, EndedCard, Reply as FormReply, ThreadInfo } from '@superegotools/protocol'
 import { ArrowUpIcon, Button, CaretLeftIcon, CaretRightIcon, XIcon } from '@superegotools/ui'
@@ -195,6 +196,10 @@ function OpenCard({ card, later }: { card: DeckCard; later: boolean }) {
   const { machine, thread } = useWhere(card.machine, card.thread)
   const { busy, error, run } = useRunning()
   const ending = card.actions?.some((a) => a.ends)
+  // Later, Done and Dismiss are the deck's: none where the card's machine keeps none. One that waits is only answered,
+  // or put off: Done or Dismiss would leave its thread waiting on nothing.
+  const keeps = has(machine, 'deck')
+  const closable = keeps && !card.waits && !ending
   return (
     <article className="deck-card" data-card={card.id} data-tone={card.tone} data-waits={card.waits ? '' : undefined}>
       <div className="deck-card__top">
@@ -203,10 +208,12 @@ function OpenCard({ card, later }: { card: DeckCard; later: boolean }) {
         <span className="deck-card__age">{ago(card.at)}</span>
         {later
           ? <button type="button" className="deck-card__link" disabled={busy} onClick={() => void run('Couldn’t bring it back', () => call(card.machine, 'deck.reopen', { project: card.project, key: card.id }))}>Bring back</button>
-          : <button type="button" className="deck-card__link" disabled={busy} onClick={() => void run('Couldn’t put it off', () => card.putOff())}>Later</button>}
-        <button type="button" className="deck-card__link deck-card__dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy} onClick={() => void run('Couldn’t dismiss it', () => card.dismiss())}>
-          <XIcon size={12} aria-hidden />
-        </button>
+          : keeps && <button type="button" className="deck-card__link" disabled={busy} onClick={() => void run('Couldn’t put it off', () => card.putOff())}>Later</button>}
+        {keeps && !card.waits && (
+          <button type="button" className="deck-card__link deck-card__dismiss" aria-label="Dismiss" title="Dismiss" disabled={busy} onClick={() => void run('Couldn’t dismiss it', () => card.dismiss())}>
+            <XIcon size={12} aria-hidden />
+          </button>
+        )}
       </div>
       <h3 className="deck-card__title superego-selectable">{card.title}</h3>
       <Face card={card} machine={machine} thread={thread}
@@ -215,14 +222,14 @@ function OpenCard({ card, later }: { card: DeckCard; later: boolean }) {
         <Options options={card.options} keys={false} active={undefined} picked={undefined} busy={busy}
           pick={card.pick ? (index) => void run('Couldn’t answer it', () => card.pick!(index, FROM)) : undefined} />
       )}
-      {(card.reply || card.actions?.length || (!card.waits && !ending)) && (
+      {(card.reply || card.actions?.length || closable) && (
         <div className="deck-card__answer">
           {card.reply && <Reply placeholder={card.reply.placeholder} busy={busy} send={(text) => run('Couldn’t send it', () => card.reply!.send(text, FROM))} />}
           {card.actions?.map((action) => (
             <Button key={action.id} variant={action.primary ? 'primary' : 'default'} disabled={busy} data-action={action.id}
               onClick={() => void run(`Couldn’t ${action.label}`, () => action.run())}>{action.label}</Button>
           ))}
-          {!card.waits && !ending && <Button disabled={busy} data-action="done" onClick={() => void run('Couldn’t mark it done', () => card.done())}>Done</Button>}
+          {closable && <Button disabled={busy} data-action="done" onClick={() => void run('Couldn’t mark it done', () => card.done())}>Done</Button>}
         </div>
       )}
       {error && <div className="on-deck__error superego-selectable" role="alert">{error}</div>}

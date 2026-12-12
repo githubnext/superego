@@ -31,5 +31,5 @@ it("draws a waiting card at the thread's end, and keeps how it ended on the fake
   ;[...card.querySelectorAll('button')].find((b) => b.textContent === 'Ship it')!.click()
   await ui.until(() => machine.deck('thread-t1').history.length === 1, 'ended')
   expect(shipped).toEqual(['prod'])
-  expect(machine.deck('thread-t1').history[0]).toMatchObject({ key: 't1/deploys/prod', how: 'done', title: 'Deploy to prod?' })
+  expect(machine.deck('thread-t1').history[0]).toMatchObject({ key: 't1/deploys/prod', how: 'answered', answer: { label: 'Ship it' }, title: 'Deploy to prod?' })
 })

@@ -90,6 +90,14 @@ it('serves the deck as actions and a live value, by project', async () => {
     // A face that isn't blocks isn't kept.
     await expect(run('deck.end', { project: 'p', key: 'x', how: 'done', card: card('x', '1', { face: [{ type: 'nope' }] as never }) })).rejects.toThrow(/isn't blocks/)
     await expect(run('deck.end', { project: 'p', key: 'y', how: 'done', card: card('x') })).rejects.toThrow(/not y/)
+    // One that waits ends only answered: Done or Dismiss would leave it waiting on nothing.
+    for (const how of ['done', 'dismissed']) {
+      await expect(run('deck.end', { project: 'p', key: 'w', how, card: card('w', '1', { waits: true }) })).rejects.toThrow(/waits on an answer: answer it, or put it off for Later/)
+    }
+    // A Later forgotten at its version only.
+    await run('deck.forget', { project: 'p', key: 'a', version: '1' })
+    await run('deck.forget', { project: 'p', key: 'a', version: '2' })
+    await until(() => !(values.at(-1) as DeckState).later.a)
     // A face of nothing: a card that's all title. A permission's tone.
     await run('deck.end', { project: 'p', key: 'e', how: 'answered', card: card('e', '1', { face: [], tone: 'permission' }), answer: { option: 0, label: 'Allow' } })
     // An agent's form, checked as an agent's (its buttons answer it, no action of their own), its answer with what was in it.

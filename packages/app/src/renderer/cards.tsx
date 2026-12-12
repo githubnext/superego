@@ -27,9 +27,12 @@ export type DeckCard = Card & {
   project: string
   extension: string
   later?: { until?: number }
-  /** Put it off: back once its version changes, or at `until` (ms since the epoch). */
+  /**
+   * Put it off: back once its version changes, or at `until` (ms since the epoch). Refused on a machine that keeps no
+   * deck ("Update <machine> to keep cards").
+   */
   putOff(until?: number): Promise<void>
-  /** End it: done with, or dismissed. */
+  /** End it: done with, or dismissed. Refused for one that `waits` (answer it, or put it off), and where `putOff` is. */
   done(): Promise<void>
   dismiss(): Promise<void>
 }
@@ -116,14 +119,18 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
   // Until its machine's deck is heard, none: one it ended would show meanwhile.
   if ((keeps && deck === undefined) || deck?.ended[id]?.version === card.version) return undefined
   const later = deck?.later[id]?.version === card.version ? deck.later[id] : undefined
-  const keep = (method: string, params: object) => keeps ? call(machine.id, method, { project: scope, key: id, ...params }).then(() => {}) : Promise.resolve()
+  // A machine that keeps no deck (an older daemon): an answer is the extension's still, but Later, Done and Dismiss
+  // are refused, saying so, not dropped.
+  const keep = (method: string, params: object, needed = true) => keeps ? call(machine.id, method, { project: scope, key: id, ...params }).then(() => {})
+    : needed ? Promise.reject(new Error(`Update ${machine.label} to keep cards`)) : Promise.resolve()
   const record = (): CardRecord => ({
     key: id, version: card.version, at: card.at, kind: card.kind, ...(card.tone ? { tone: card.tone } : {}), title: card.title, face: card.face,
     ...(card.options ? { options: card.options.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })) } : {}),
     ...(card.form ? { form: card.form.submit ? { submit: card.form.submit } : {} } : {}),
+    ...(card.waits ? { waits: true } : {}),
     thread, extension: card.owner.extension,
   })
-  const end = (how: CardEnd, answer?: CardAnswer) => keep('deck.end', { how, card: record(), ...(answer ? { answer } : {}) })
+  const end = (how: CardEnd, answer?: CardAnswer) => keep('deck.end', { how, card: record(), ...(answer ? { answer } : {}) }, how !== 'answered')
   const where = (from: AnsweredFrom | undefined) => from ? { from: from.where } : {}
   const { pick, reply, form, actions } = card
   // A form's answer as History keeps it: what was in it, the button pressed (its label) and any words.
@@ -151,7 +158,13 @@ function bindCard(card: Held, machine: MachineEntry, thread: string, scope: stri
     ...(form ? {
       form: { ...form, send: async (sent: Reply, from?: AnsweredFrom) => { await form.send(sent, from); await end('answered', formAnswer(sent, from)) } },
     } : {}),
-    ...(actions ? { actions: actions.map((action) => ({ ...action, run: async () => { await action.run(); if (action.ends) await end('done') } })) } : {}),
+    // An action that ends one that waits answers it (the agent's waiting is over); any other's, done.
+    ...(actions ? {
+      actions: actions.map((action) => ({
+        ...action,
+        run: async () => { await action.run(); if (action.ends) await (card.waits ? end('answered', { label: action.label }) : end('done')) },
+      })),
+    } : {}),
     putOff: (until) => keep('deck.later', { version: card.version, ...(until !== undefined ? { until } : {}) }),
     done: () => end('done'),
     dismiss: () => end('dismissed'),
@@ -327,8 +340,37 @@ function WatchedThread({ entry }: { entry: Watched }) {
     else delete entry.scope
     changed()
   }, [entry, scope])
+  usePruneLater(entry, machine)
   if (!machine || !thread) return null
   return <CardHosts board={entry.board} machine={machine} thread={thread} />
+}
+
+/** Laters forgotten already asked for, by `machine\nscope\nkey\nversion`: each asked once. */
+const forgetting = new Set<string>()
+
+/**
+ * Forget the thread's cards' Laters that are moot: one put off at a version its card has moved on from, or one whose
+ * card was shown here and is gone. (One never shown here may only not be drawn yet: left be.)
+ */
+function usePruneLater(entry: Watched, machine: MachineEntry | undefined) {
+  const shown = useRef(new Set<string>())
+  const now = useSyncExternalStore(subscribe, () => version, () => version)
+  useEffect(() => {
+    const deck = entry.scope ? decks.get(`${entry.machine}\n${entry.scope}`) : undefined
+    if (!machine || !entry.scope || !deck || !has(machine, 'deck')) return
+    const versions = new Map(entry.board.list.map((card) => [deckKey(entry.thread, card.owner.extension, card.key), card.version]))
+    for (const id of versions.keys()) shown.current.add(id)
+    for (const [id, later] of Object.entries(deck.later)) {
+      if (!id.startsWith(`${entry.thread}/`)) continue
+      const at = versions.get(id)
+      if (at === undefined ? !shown.current.has(id) : at === later.version) continue
+      const asked = `${machine.id}\n${entry.scope}\n${id}\n${later.version}`
+      if (forgetting.has(asked)) continue
+      forgetting.add(asked)
+      call(machine.id, 'deck.forget', { project: entry.scope, key: id, version: later.version })
+        .then(() => { forgetting.delete(asked) }, (error: unknown) => { forgetting.delete(asked); console.error(`Cards: couldn’t forget ${id}'s Later`, error) })
+    }
+  }, [now, entry, machine])
 }
 
 /** A deck (`machine\nscope`), as its machine says, for the cards kept in it. */

@@ -3,11 +3,13 @@
 // one drawn whole and the rest a line each that opens it in place, ‹ › along them; filtered by kind, Later (brought
 // back) and History (ended cards as they were, reopened). Only Done, Dismiss, an answer or an action that ends ends one:
 // a reply to one that doesn't wait, and opening its thread, leave it be.
+import { createElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { FEATURES, type Project } from '@superegotools/protocol'
 import type { Card } from '../src/renderer/extension-api.ts'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
 import { useValue } from '../src/renderer/client.ts'
+import { useProjectCards } from '../src/renderer/cards.tsx'
 import { plural } from '../src/renderer/OnDeck.tsx'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
@@ -231,7 +233,7 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
   const m = fakeMachine({
     threads: [inside('a', 'Lane A'), inside('b', 'Lane B'), blog('c'), testThread({ id: 'loose', title: 'Loose', profile: null })], features: [...FEATURES],
     values: { projects: [site, elsewhere] as never, 'quiz.cards': {
-      a: [{ key: 'q1', at: 1, kind: 'Question', waits: true }, { key: 'proof', at: 2, kind: 'Proof' }],
+      a: [{ key: 'q1', at: 1, kind: 'Question', waits: true, options: true }, { key: 'proof', at: 2, kind: 'Proof' }],
       c: [{ key: 'q2', at: 3, kind: 'Question', waits: true }, { key: 'q3', at: 4, kind: 'Question', waits: true }],
       loose: [{ key: 'q4', at: 5, kind: 'Question', waits: true }],
     } as never },
@@ -253,8 +255,9 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
   await ui.until(() => $('.project-page')?.dataset.project === 'site', "site's page")
   await ui.until(() => Boolean(whole()), 'its deck')
   expect($('.psb-deck-row[data-deck="site"]')!.classList.contains('is-selected') || $('.psb-deck-row[data-deck="site"]')!.getAttribute('aria-selected') === 'true').toBe(true)
-  // Answered: gone from the group.
-  whole()!.querySelector<HTMLButtonElement>('.deck-card__dismiss')!.click()
+  // Answered (it waits: no Dismiss): gone from the group.
+  expect(whole()!.querySelector('.deck-card__dismiss')).toBeNull()
+  whole()!.querySelector<HTMLButtonElement>('.ask-option')!.click()
   await ui.until(() => group().length === 1, 'site gone')
   expect(group()).toEqual(['blog 2'])
   m.setValue('quiz.cards', [] as never, 'c')
@@ -285,4 +288,74 @@ it("never shows a card its machine's deck ended, even before the deck is heard",
   await ui!.settle()
   watching.disconnect()
   expect([...seen]).toEqual(['a/quiz/here'])
+})
+
+it('offers a card that waits no Done or Dismiss, and the deck refuses ending one so; an action that ends it answers it', async () => {
+  said.length = 0
+  const m = machine({ a: [{ key: 'q', at: now - 1000, kind: 'Question', waits: true, options: true, ship: true }] })
+  await open(m)
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/q', 'the question')
+  expect(button('Dismiss', whole()!)).toBeUndefined()
+  expect(button('Done', whole()!)).toBeUndefined()
+  expect(button('Later', whole()!)).toBeDefined()
+  const card = { key: 'a/quiz/q', version: '1', at: 1, kind: 'Question', title: 'q?', face: [], thread: 'a', extension: 'quiz', waits: true }
+  for (const how of ['dismissed', 'done']) {
+    await expect(m.call('deck.end', { project: 'site', key: card.key, how, card })).rejects.toThrow(/waits on an answer: answer it, or put it off for Later/)
+  }
+  expect(m.deck('site').history).toEqual([])
+  // Its action that ends it: answered, not done.
+  button('Ship it', whole()!)!.click()
+  await ui!.until(() => m.deck('site').history.length === 1, 'shipped')
+  expect(m.deck('site').history[0]).toMatchObject({ key: 'a/quiz/q', how: 'answered', waits: true, answer: { label: 'Ship it' } })
+})
+
+it("offers no Later, Done or Dismiss where the card's machine keeps no deck, and says so if they're called", async () => {
+  const failures: string[] = []
+  const pressing = defineUiExtension({
+    name: 'presser',
+    setup(superego) {
+      superego.slot('project.section', ({ project }) => {
+        const [card] = useProjectCards(project.id).open
+        if (!card) return null
+        const press = (what: string, fn: () => Promise<void>) => () => void fn().catch((error: Error) => { failures.push(`${what}: ${error.message}`) })
+        return createElement('div', { className: 'presser' },
+          createElement('button', { onClick: press('later', () => card.putOff()) }, 'P-later'),
+          createElement('button', { onClick: press('done', () => card.done()) }, 'P-done'),
+          createElement('button', { onClick: press('dismiss', () => card.dismiss()) }, 'P-dismiss'))
+      })
+    },
+  })
+  const m = fakeMachine({
+    threads: [inside('a', 'Lane A')], features: FEATURES.filter((f) => f !== 'deck'),
+    values: { projects: [site] as never, 'quiz.cards': { a: [{ key: 'proof', at: now - 1000, kind: 'Proof', tone: 'proof' }] } as never },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, machines: [m], extensions: [quiz, pressing] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => whole()?.dataset.card === 'a/quiz/proof', 'the card')
+  expect(button('Later', whole()!)).toBeUndefined()
+  expect(button('Dismiss', whole()!)).toBeUndefined()
+  expect(button('Done', whole()!)).toBeUndefined()
+  for (const label of ['P-later', 'P-done', 'P-dismiss']) button(label)!.click()
+  await ui.until(() => failures.length === 3, 'each refused')
+  const name = m.entry.label
+  expect(failures.sort()).toEqual([`dismiss: Update ${name} to keep cards`, `done: Update ${name} to keep cards`, `later: Update ${name} to keep cards`])
+})
+
+it("forgets a card's Later once its version moves on, or once it's gone", async () => {
+  const m = machine({ a: [{ key: 'proof', at: now - 1000, kind: 'Proof' }, { key: 'art', at: now - 2000, kind: 'Artifact' }] })
+  await open(m)
+  await ui!.until(() => rows().length === 1, 'two cards')
+  button('Later', whole()!)!.click()
+  await ui!.until(() => Boolean(m.deck('site').later['a/quiz/proof']), 'proof put off')
+  await ui!.until(() => whole()?.dataset.card === 'a/quiz/art', 'the artifact')
+  button('Later', whole()!)!.click()
+  await ui!.until(() => Boolean(m.deck('site').later['a/quiz/art']), 'art put off')
+  // The proof at a new version: back, its Later forgotten.
+  m.setValue('quiz.cards', [{ key: 'proof', at: now - 1000, kind: 'Proof', version: '2' }, { key: 'art', at: now - 2000, kind: 'Artifact' }] as never, 'a')
+  await ui!.until(() => !m.deck('site').later['a/quiz/proof'], "proof's Later forgotten")
+  expect(m.deck('site').later['a/quiz/art']).toMatchObject({ version: '1' })
+  // The artifact gone: its Later forgotten.
+  m.setValue('quiz.cards', [{ key: 'proof', at: now - 1000, kind: 'Proof', version: '2' }] as never, 'a')
+  await ui!.until(() => !m.deck('site').later['a/quiz/art'], "art's Later forgotten")
 })

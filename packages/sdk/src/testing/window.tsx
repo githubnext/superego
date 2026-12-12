@@ -5,7 +5,7 @@
 import { act, useEffect, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
-  cardErrors, Channels, DECK, deckEnd, deckHistory, deckLater, deckReopen, deckState, defineApp, emptyDeck, RELEASED, type ActionInfo, type CardRecord, type ProjectDeck, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
+  cardErrors, Channels, DECK, deckEnd, deckEndRefused, deckForget, deckHistory, deckLater, deckReopen, deckState, defineApp, emptyDeck, RELEASED, type ActionInfo, type CardRecord, type ProjectDeck, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
@@ -143,7 +143,7 @@ const CURRENT: string[] = [...RELEASED.features]
  *   expect(machine.calls).toContainEqual({ method: 'action.run', params: { id: 'builds.cancel', params: { id: 'b1' } } })
  *   machine.setValue('builds.queue', [{ id: 'b1', state: 'cancelled' }], 't1')
  *
- * It keeps a deck as a daemon does (`deck.later`, `deck.end`, `deck.reopen`, `deck.history` and the `deck` value), in
+ * It keeps a deck as a daemon does (`deck.later`, `deck.end`, `deck.forget`, `deck.reopen`, `deck.history` and the `deck` value), in
  * memory, unless `methods` answers those: a card's Later, Done and answers land there, and `deck(project)` reads it.
  *
  *   await ui.click('Ship it')
@@ -166,15 +166,19 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
     // A face the daemon wouldn't keep, refused as it would.
     const errors = method === 'deck.end' ? cardErrors(params.card as CardRecord) : []
     if (errors.length) throw new Error(`The card's face isn't blocks: ${errors.join('; ')}`)
+    // One that waits, ended but answered: refused as the daemon refuses it.
+    const refused = method === 'deck.end' ? deckEndRefused(params.card as CardRecord, params.how) : undefined
+    if (refused) throw new Error(refused)
     const now = Date.now()
     const after = method === 'deck.later' ? deckLater(before, params.key, params.version, params.until, now)
       : method === 'deck.end' ? deckEnd(before, params.card as CardRecord, params.how, params.answer, now)
+      : method === 'deck.forget' ? deckForget(before, params.key, params.version)
       : deckReopen(before, params.key)
     decks.set(params.project, after)
     machine.setValue(DECK, Object.fromEntries([...decks].map(([scope, deck]) => [scope, deckState(deck) as unknown as Json])))
     return null
   }
-  const DECK_METHODS = ['deck.later', 'deck.end', 'deck.reopen', 'deck.history']
+  const DECK_METHODS = ['deck.later', 'deck.end', 'deck.forget', 'deck.reopen', 'deck.history']
   const values = new Map(Object.entries(options.values ?? {}))
   const watches = new Map<string, { key: string; scope?: string; last: string }>()
   const listeners = new Set<(method: string, params: unknown) => void>()
