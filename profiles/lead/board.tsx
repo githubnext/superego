@@ -484,13 +484,13 @@ function LaneCard({ card }: { card: DeckCard }) {
   return (
     <div className="lead-board__card" data-card={card.id} data-kind={card.kind} onClick={(e) => e.stopPropagation()}>
       <div className="lead-board__cardline">
-        <span className={`lead-board__chip${card.tone === 'problem' ? ' is-error' : ''}`}>{card.kind}</span>
+        <span className="lead-board__cardkind" data-tone={card.tone}>{card.kind}</span>
         {(card.actions ?? []).filter((a) => a.id !== 'open').map((a) => (
-          <button key={a.id} type="button" className={`lead-board__inlinebtn${a.primary ? ' is-primary' : ''}`} data-action={a.id} disabled={busy}
+          <button key={a.id} type="button" className={`lead-board__cardbtn${a.primary ? ' is-primary' : ''}`} data-action={a.id} disabled={busy}
             onClick={() => void run(a.run)}>{a.label}</button>
         ))}
         {reply && (
-          <button type="button" className="lead-board__inlinebtn" data-action="reply" disabled={busy} title={reply.placeholder}
+          <button type="button" className="lead-board__cardbtn" data-action="reply" disabled={busy} title={reply.placeholder}
             onClick={() => setReplying((r) => !r)}>{card.kind === 'Proof' ? 'Send back…' : 'Tell it…'}</button>
         )}
       </div>
@@ -1791,6 +1791,16 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__cardline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .lead-board__inlinebtn.is-primary { color: var(--superego-accent); font-weight: 600; }
         .lead-board__inlinebtn:disabled { opacity: .6; cursor: default; }
+        /* A lane card's kind is a label (its tone's colour, no box); its actions are buttons. */
+        .lead-board__cardkind { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--superego-muted); }
+        .lead-board__cardkind[data-tone="proof"] { color: var(--superego-status-success); }
+        .lead-board__cardkind[data-tone="problem"] { color: var(--superego-status-error-text, var(--superego-status-error)); }
+        .lead-board__cardbtn { all: unset; flex: none; font-size: 11.5px; line-height: 18px; padding: 0 8px; border-radius: 5px; background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line), 0 1px 1px rgb(0 0 0 / .04); color: var(--superego-text); cursor: pointer; white-space: nowrap; }
+        .lead-board__cardbtn:hover { background: var(--superego-hover); }
+        .lead-board__cardbtn:focus-visible { outline: 2px solid var(--superego-accent); outline-offset: 1px; }
+        .lead-board__cardbtn.is-primary { background: var(--superego-accent); color: var(--superego-accent-text); box-shadow: none; font-weight: 600; }
+        .lead-board__cardbtn.is-primary:hover { background: color-mix(in srgb, var(--superego-accent), black 8%); }
+        .lead-board__cardbtn:disabled { opacity: .6; cursor: default; }
         .lead-board__card .lead-board__reply { margin-top: 4px; }
         .lead-board__inlinebtn.lead-board__land:disabled { opacity: .6; cursor: default; }
         .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }

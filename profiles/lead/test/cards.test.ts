@@ -109,7 +109,7 @@ it("puts a lane's report before the user as a Proof card: sent back with their w
   const row = proof()!.closest<HTMLElement>('.lead-board__row')!
   expect(row.querySelector('.lead-board__title')!.textContent).toBe('Fix')
   expect(row.textContent).toContain('Fixed it, committed.')
-  expect([...proof()!.querySelectorAll('.lead-board__chip, button')].map((b) => b.textContent)).toEqual(['Proof', 'Land', 'Send back…'])
+  expect([...proof()!.querySelectorAll('.lead-board__cardkind, button')].map((b) => b.textContent)).toEqual(['Proof', 'Land', 'Send back…'])
   // Not in the lead's thread: it doesn't wait.
   expect($('.thread__scroll .ask')).toBeNull()
 
@@ -153,8 +153,8 @@ it("puts a stalled lane before the user as a card: a reply held for the lane, It
   const stalled = () => card(lead, stalledCard(lane.id))
   await t.window!.until(() => Boolean(stalled()), 'its Stalled card')
   expect(stalled()!.closest('.lead-board__row')!.querySelector('.lead-board__title')!.textContent).toBe('Tests')
-  expect(stalled()!.querySelector('.lead-board__chip')!.className).toContain('is-error')
-  expect([...stalled()!.querySelectorAll('.lead-board__chip, button')].map((b) => b.textContent)).toEqual(['Stalled', 'It’s fine', 'Tell it…'])
+  expect(stalled()!.querySelector<HTMLElement>('.lead-board__cardkind')!.dataset.tone).toBe('problem')
+  expect([...stalled()!.querySelectorAll('.lead-board__cardkind, button')].map((b) => b.textContent)).toEqual(['Stalled', 'It’s fine', 'Tell it…'])
   expect($('.thread__scroll .ask')).toBeNull()
 
   // A reply, while it works: held for the lane, the lead told.
