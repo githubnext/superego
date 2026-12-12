@@ -4,7 +4,8 @@
 // conversation, a line per machine it runs on saying where it stands, which opens it (or, not started, its empty
 // conversation). Then its pinned panes (`ProjectRecord.pins`, the same on every machine), each opening beside the
 // conversation, and Pin a pane. Then the sections extensions draw (`project.section`), the core's Threads among them
-// (order 50, room above it for others): every machine's threads of it, newest first.
+// (order 50, room above it for others): every machine's threads of it, newest first. Its conversations' profiles draw
+// in its slots too, each given its conversation (a lead's board, between On deck and Threads).
 import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import { statusLabel, statusShape, unread, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
@@ -16,7 +17,7 @@ import { Slot, paneMenu, useLayout } from './placement.tsx'
 import { ProjectIcon } from './project-icon.tsx'
 import { OnDeck, ON_DECK_ORDER } from './OnDeck.tsx'
 import { newestRecord, openPin, pinIcon, pinTarget, pinTitle } from './project-pins.ts'
-import { useRegistry } from './registry.tsx'
+import { profileScope, useRegistry } from './registry.tsx'
 import { shortPath } from './short-path.ts'
 import { useAllProjects, useMachines, useSelection, useShell } from './state.tsx'
 import { Chip, useOpenConversation, useSidebarModel } from './sidebar/Sidebar.tsx'
@@ -47,6 +48,7 @@ export function ProjectPage({ id, row }: { id: string; row: ProjectRow | undefin
   const newest = newestRecord(row.machines.map((m) => records[m.id]?.find((p) => p.id === id)))
   const project: Project | undefined = base && withPins(base, newest?.pins)
   const entries = row.machines.flatMap((seat) => machines.filter((m) => m.id === seat.id))
+  const talks = conversationsOf(row, machines)
   return (
     <div className="sheet sheet--page project-page__sheet">
       <div className="project-page__scroll">
@@ -54,12 +56,24 @@ export function ProjectPage({ id, row }: { id: string; row: ProjectRow | undefin
           <Head row={row} home={home} project={project} machines={entries} />
           <Conversations row={row} />
           <Pinned row={row} pins={newest?.pins ?? []} />
-          {project && <div className="project-page__sections"><Slot name="project.section" props={{ project, machines: entries }} /></div>}
+          {project && <div className="project-page__sections"><Slot name="project.section" props={{ project, machines: entries }} profiles={drawnBy(talks, { project, machines: entries })} /></div>}
         </div>
       </div>
     </div>
   )
 }
+
+/** The project's conversations, a machine's each, whose profiles draw on its page: each with its profile's scope. */
+function conversationsOf(row: ProjectRow, machines: readonly MachineEntry[]) {
+  return row.leads.flatMap(({ machine: id, thread }) => {
+    const machine = machines.find((m) => m.id === id)
+    return machine && thread.profile ? [{ scope: profileScope(id, thread.profile), conversation: { machine, thread } }] : []
+  })
+}
+
+/** What a slot's profiles' components are drawn with: the page's props, and each its conversation. */
+const drawnBy = (talks: ReturnType<typeof conversationsOf>, props: ProjectSlotProps) =>
+  talks.map(({ scope, conversation }) => ({ scope, props: { ...props, conversation } }))
 
 const withPins = (project: Project, pins: ProjectPin[] | undefined): Project => {
   const { pins: _, ...rest } = project
@@ -78,7 +92,7 @@ function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | 
         <h1 className="project-page__name superego-selectable">{row.name}</h1>
         <div className="project-page__facts">
           {home && <span className="project-page__path superego-selectable" title={paths.join('\n')}>{shortPath(home.path)}</span>}
-          {project && <Slot name="project.facts" props={{ project, machines }} />}
+          {project && <Slot name="project.facts" props={{ project, machines }} profiles={drawnBy(conversationsOf(row, machines), { project, machines })} />}
           {row.machines.map((seat) => (
             <span key={seat.id} className={`project-fact project-page__machine ${seat.online ? '' : 'is-away'}`} data-machine={seat.id} title={seat.online ? seat.path : `${seat.label} is offline`}>
               <span className="project-page__dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}

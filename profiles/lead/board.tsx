@@ -28,7 +28,8 @@ import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
   call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadCards, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Block, type Card, type DeckCard, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
+  ProjectSectionRow, StatusGlyph, statusLabel,
+  type AnsweredFrom, type Block, type Card, type DeckCard, type ImageItem, type MachineEntry, type PaneProps, type ProjectSlotProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
@@ -1630,6 +1631,66 @@ function BoardDetails({ machine, thread }: SlotProps['details.section']) {
   )
 }
 
+/** Where the board's strip goes on its project's page: under On deck (10), above Threads (50). */
+const STRIP_ORDER = 30
+
+/**
+ * On the page of the project whose conversation this lead is: its board in brief, read only. The plan's title and its
+ * summary's first line, then what waits on the user (decisions, lanes asking, stalled or failed) and the lanes at work,
+ * each with where it stands; Open the board opens it beside the conversation. Nothing without a plan.
+ */
+function BoardStrip({ conversation }: ProjectSlotProps) {
+  return conversation ? <Strip machine={conversation.machine} thread={conversation.thread} /> : null
+}
+
+function Strip({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+  const board = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
+  const plan = useMemo(() => storedPlan(board?.plan).plan, [board?.plan])
+  const threads = useThreads(machine.id)
+  const { select } = useSelection()
+  const { show, failed } = useShowBoard(machine, thread)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
+  if (!board || !plan) return null
+  const lanes = (threads ?? []).filter((t) => t.parent === thread.id && !t.archived)
+  const stuck = (t: ThreadInfo) => Boolean(board.stalled[t.id] || board.failed?.[t.id] || t.status.state === 'error')
+  const asking = lanes.filter((t) => t.status.state === 'blocked' || stuck(t))
+  const atWork = lanes.filter((t) => working(t) && !asking.includes(t))
+  const decisions = board.decisions.filter((d) => !d.answer)
+  const open = () => { select({ machine: machine.id, thread: thread.id }); void show() }
+  const lane = (t: ThreadInfo) => () => select({ machine: machine.id, thread: t.id })
+  const standing = (t: ThreadInfo) => board.failed?.[t.id] || t.status.state === 'error' ? 'failed'
+    : board.stalled[t.id] ? stalledWords(board.stalled[t.id]!, now)
+    : t.status.state === 'blocked' ? 'asks' : statusLabel(t.status, t.quiet)
+  const summary = plan.summary ? plain(plan.summary) : ''
+  return (
+    <section className="project-section lead-strip" aria-label="Board" data-lead={thread.id}>
+      <h2 className="project-section__title">
+        <span>Board</span>
+        {decisions.length + asking.length > 0 && <span className="project-section__count lead-strip__needs">{decisions.length + asking.length} need{decisions.length + asking.length === 1 ? 's' : ''} you</span>}
+        <button type="button" className="project-section__action" onClick={open}>Open the board</button>
+      </h2>
+      <div className="lead-strip__plan">
+        {plan.title && <span className="lead-strip__title superego-selectable">{plan.title}</span>}
+        {summary && <span className="lead-strip__summary superego-selectable">{summary}</span>}
+      </div>
+      {(decisions.length > 0 || asking.length > 0 || atWork.length > 0) && (
+        <ul className="project-section__rows">
+          {decisions.map((d) => (
+            <ProjectSectionRow key={d.id} data-decision={d.id} glyph={<NodeMark mark="asks" />} title={plain(partsOf(d.question).question || d.question)}
+              detail="Decision" onClick={open} />
+          ))}
+          {[...asking, ...atWork].map((t) => (
+            <ProjectSectionRow key={t.id} data-lane={t.id} glyph={stuck(t) ? <NodeMark mark={board.failed?.[t.id] || t.status.state === 'error' ? 'failed' : 'stalled'} /> : <StatusGlyph status={t.status} quiet={t.quiet} />}
+              title={t.title} detail={<span className={asking.includes(t) ? 'lead-strip__asks' : undefined}>{standing(t)}</span>} onClick={lane(t)} />
+          ))}
+        </ul>
+      )}
+      {failed && <div className="lead-board__failed superego-selectable">{failed}</div>}
+    </section>
+  )
+}
+
 export function leadBoard(options: BoardOptions = {}) {
   const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} />
   return defineUiExtension({
@@ -1637,6 +1698,8 @@ export function leadBoard(options: BoardOptions = {}) {
     setup(superego) {
       superego.pane(PANE, { title: 'Board', icon: TreeStructureIcon, component: pane, menu: true })
       superego.slot('details.section', BoardDetails)
+      // Its board in brief on its project's page, the project's conversation being this lead.
+      superego.slot('project.section', BoardStrip, { order: STRIP_ORDER })
       // Its open decisions, its lanes' proofs to land, their stalls and failures: a card each, at the end of its thread
       // (beside the conversation) and on the project's deck; the decisions the same ones the board draws.
       superego.cards(useLeadCards)
@@ -1736,6 +1799,10 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__plan { margin-bottom: 2px; }
         .lead-board__programme { font-weight: 600; font-size: 13.5px; }
         .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
+        .lead-strip__plan { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 var(--superego-space-2, 8px) 4px; }
+        .lead-strip__title { flex: none; font-weight: 600; }
+        .lead-strip__summary { flex: 1; min-width: 0; color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lead-strip__needs, .lead-strip__asks { color: var(--superego-status-blocked-text); }
         .lead-board__needs { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 2px; font-size: var(--superego-text-sm); }
         .lead-board__needs button { all: unset; display: inline-flex; gap: 5px; align-items: center; color: var(--superego-status-blocked-text); cursor: pointer; }
         .lead-board__needs button:hover span { text-decoration: underline; }

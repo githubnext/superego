@@ -92,9 +92,10 @@ export type EditorSlotProps = { machine: MachineEntry; thread: ThreadInfo; path:
 /**
  * What a project page's slots are drawn with: the project, as the first of its machines the window reaches has it (else
  * as last heard), its pins the newest any machine has; and the machines with a folder of it, this computer first (a
- * machine not reached now among them: its `state` says).
+ * machine not reached now among them: its `state` says). (API ^5.83) A profile's are drawn on the page of a project
+ * whose conversation runs it, given that conversation (`conversation`: its machine and thread); the app's get none.
  */
-export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[] }
+export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[]; conversation?: { machine: MachineEntry; thread: ThreadInfo } }
 
 /** What each slot's component is drawn with, by slot. */
 export type SlotProps = {

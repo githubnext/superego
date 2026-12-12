@@ -314,6 +314,8 @@ import type { ExtensionAbout } from './app.ts'
  * without a major, as 5.73's were: `superego.asks` refuses with a word ("superego.asks is gone in 5.83: use cards"),
  * said on its extension's row in Settings and (a window telling its machine, `ui-problems`) in `superego extensions`,
  * and `useThreadAsks` is a stub that does so ("use useThreadCards"); `Ask` is gone, and `AskOption` is `CardOption`.
+ * A profile's `project.section` and `project.facts` are drawn on the page of a project whose conversation runs it, given
+ * that conversation (`ProjectSlotProps.conversation`).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

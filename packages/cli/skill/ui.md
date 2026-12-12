@@ -171,7 +171,7 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `home.section`, `thread.lead` | (API ^5.35) Superego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
-| `project.section`, `project.facts` | (API ^5.82; the app's: `{ project, machines }`) a [project's page](window.md#a-projects-page): a section of it, or a fact in its header |
+| `project.section`, `project.facts` | (API ^5.82; the app's: `{ project, machines }`; a profile's, on its conversation's project's page, `conversation` too) a [project's page](window.md#a-projects-page): a section of it, or a fact in its header |
 | `overlay` | (the app's extensions only) over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
 | `onboarding` | (API ^5.9; the app's extensions only) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
 | `welcome` | (API ^5.10; the app's extensions only) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |

@@ -99,7 +99,8 @@ export function leadTest() {
      * the window's besides Agent UI's.
      */
     showBoard: async (lead: ThreadInfo, { extensions = [], ...options }: { window?: boolean; extensions?: UiExtensions } = {}) => {
-      const machines = t.box ? [await asItself(t.daemon!, 'local'), await asItself(t.box, 'box', { colour: 4 })] : [t.daemon!]
+      // Each named by its own daemon id, as the app's are (a project names its conversation on a machine by it).
+      const machines = [await asItself(t.daemon!, 'local'), ...t.box ? [await asItself(t.box, 'box', { colour: 4 })] : []]
       t.window = await mountUi({
         machines, extensions: [agentUiWindow, ...extensions], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
         select: { thread: lead.id }, ...options,

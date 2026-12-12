@@ -253,7 +253,9 @@ pinned to it (`Project.pins`, the same on every machine: `project.pin` `{ id, ki
 `{ id, pin }`, `project.movePin` `{ id, pin, to }`; a pane's ··· has Pin to project), then a section each from the
 `project.section` slot (the app's: `{ project, machines }`, `project` as the first machine the window reaches has it,
 `machines` those with a folder of it). The core's On deck (its [cards](cards.md)) is one, at order 10, and its Threads,
-at order 50: give yours a lower `order` to go above Threads.
+at order 50: give yours a lower `order` to go above Threads. (API ^5.83) A profile's `project.section` and
+`project.facts` are drawn on the page of a project whose conversation runs that profile, with `conversation` too (`{
+machine, thread }`, that conversation): the Lead profile's board strip is one, at order 30.
 A section is a `<ProjectSection title count action>` of `<ProjectSectionRow glyph title badges detail when onClick>`s; a
 fact a `<ProjectFact icon title tone>`; nothing when there's nothing to show.
 
