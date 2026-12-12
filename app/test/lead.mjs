@@ -152,6 +152,18 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)
+  // Its project's page: the board in brief, between On deck and Threads (`lead-project-page`); Open the board there
+  // shows the conversation again, the board beside it.
+  await run(`document.querySelector('.psb [data-project="${farm.id}"]').click()`)
+  await until(`document.querySelector('.project-page')?.dataset.project === ${JSON.stringify(farm.id)}`, "the project's page")
+  await until(`(() => { const s = document.querySelector('.project-page .lead-strip'); return Boolean(s?.textContent.includes(${JSON.stringify(PLAN)}) && s.querySelector('.project-row')) })()`, 'the board in brief on its page', 30_000)
+  const sections = await run(`[...document.querySelectorAll('.project-page .project-section')].map((s) => s.getAttribute('aria-label'))`)
+  if (sections.indexOf('Board') < 0 || sections.indexOf('Board') > sections.indexOf('Threads') || (sections.includes('On deck') && sections.indexOf('On deck') > sections.indexOf('Board'))) t.fail(`the board isn't between On deck and Threads: ${sections.join(', ')}`)
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.both('lead-project-page', `document.querySelector('.lead-strip').scrollIntoView({ block: 'center' })`)
+  await run(`[...document.querySelectorAll('.lead-strip button')].find((b) => b.textContent === 'Open the board').click()`)
+  await until(`!document.querySelector('.project-page') && Boolean(document.querySelector('.lead-board'))`, 'the conversation again, its board beside it')
   // The batch line opened, and its name opening the board at publishing's row: its report and proof.
   await run(`document.querySelector('.transcript__batch summary').click()`)
   await until(`Boolean(document.querySelector('.transcript__batch-items .msg-from'))`, 'the batch opened')
