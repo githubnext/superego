@@ -126,6 +126,7 @@ export default defineDaemonExtension({
     const publishing = new Map<string, Promise<unknown>>()
     const oneAtATime = <T,>(at: string, work: () => Promise<T>): Promise<T> => {
       const run = (publishing.get(at) ?? Promise.resolve()).then(work, work)
+      // The chain only waits on it: its failure goes to this publish's caller through `run`.
       const settled = run.catch(() => {})
       publishing.set(at, settled)
       void settled.then(() => { if (publishing.get(at) === settled) publishing.delete(at) })
