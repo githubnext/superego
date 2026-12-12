@@ -5,12 +5,16 @@
 // line holds the composer: what's typed there answers (`Ask.reply`), ⌃1–⌃9 pick an option, and from an empty box ↑/↓
 // move a highlight through the options (shown on the card) that ⏎ picks. A thread's body keeps its board of them
 // (`AskBoard`): each extension's hook drawn once for it (`AskHosts`), what they say read by the cards and the line.
+// Extensions' cards that wait on the user (cards.tsx) are put on the same board, drawn and answered as asks are: their
+// kind the word they lead with, their face (blocks) under their title, their actions as buttons.
 import { createContext, memo, useContext, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superegotools/protocol'
+import type { Block, CardTone, ThreadInfo } from '@superegotools/protocol'
 import { STATUS_WORDS } from '@superegotools/protocol'
-import { Glyph } from '@superegotools/ui'
+import { Button, Glyph, type GlyphShape } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { Ask, AskOption } from './extension-api.ts'
+import type { Ask, AskOption, CardAction } from './extension-api.ts'
+import { Blocks } from './blocks/blocks.tsx'
+import { runViewAction } from './data-views.tsx'
 import { Contained } from './contained.tsx'
 import { useComposer, useComposerClaim } from './composer-view.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
@@ -56,8 +60,16 @@ const lineOf = (ask: Pick<Ask, 'line' | 'question' | 'options'>) =>
   plainLine(ask.line ?? (typeof ask.question === 'string' ? ask.question : '')) || (ask.options?.length ? 'The question above' : 'The form above')
 
 // ── The board: what a thread's asks say now ───────────────────────────────────────────────────────────────────────
-/** An ask as the board has it: whose (`owner`), and its key among every extension's. */
-type Held = Ask & { key: string; owner: Owner }
+/**
+ * A waiting card as it's drawn among the asks (cards.tsx's `WaitingCards`): the deck's key for it (`data-card`), the
+ * word it leads with, its face, its actions; the machine and thread its face's buttons run in.
+ */
+export type CardShown = {
+  id: string; kind: string; tone?: CardTone; face: Block[]; actions: readonly CardAction[]; extension: string; machine: MachineEntry; thread: ThreadInfo
+}
+
+/** An ask as the board has it: whose (`owner`), and its key among every extension's; a card's, how it's drawn. */
+type Held = Ask & { key: string; owner: Owner; card?: CardShown }
 
 /** A thread's asks, every extension's, and how answering each goes: what the cards and the line above the composer read. */
 export class AskBoard {
@@ -78,7 +90,7 @@ export class AskBoard {
   }
 
   /** What one extension's hook says now (none: it asks nothing). */
-  publish(host: string, owner: Owner, asks: readonly Ask[] | undefined) {
+  publish(host: string, owner: Owner, asks: readonly (Ask & { card?: CardShown })[] | undefined) {
     if (asks?.length) this.hosts.set(host, asks.map((ask) => ({ ...ask, key: `${host}\n${ask.id}`, owner })))
     else if (!this.hosts.delete(host)) return
     // Oldest first; asked at once, as each extension lists them.
@@ -191,19 +203,45 @@ export function AskCards({ keys = true }: { keys?: boolean } = {}) {
   )
 }
 
+/** The glyph a card leads with, by its tone. */
+const toneShape = (tone: CardTone | undefined): GlyphShape => tone === 'problem' ? 'error' : 'question'
+
 function AskCard({ board, ask, place, answers }: { board: AskBoard; ask: Held; place: string | undefined; answers: boolean }) {
-  const kind = ask.kind ?? 'question'
+  const { card } = ask
+  const word = card ? card.kind : STATUS_WORDS[ask.kind ?? 'question']
   const error = board.errors.get(ask.key)
+  const busy = board.busy.has(ask.key)
   return (
-    <section className="ask" data-ask={ask.id} role="group" aria-label={STATUS_WORDS[kind]}>
-      <div className="ask__label"><Glyph shape={kind} />{STATUS_WORDS[kind]}{place && <span className="ask__place">{place}</span>}</div>
+    <section className={`ask ${card ? 'ask--card' : ''}`} data-ask={ask.id} data-card={card?.id} data-tone={card?.tone} role="group" aria-label={word}>
+      <div className="ask__label"><Glyph shape={card ? toneShape(card.tone) : ask.kind ?? 'question'} />{word}{place && <span className="ask__place">{place}</span>}</div>
       <Contained name={ask.owner.extension} scope={ask.owner.profile}>
-        <QuestionView context={ask.context} question={ask.question} detail={ask.detail} options={ask.options}
+        <QuestionView context={ask.context} question={ask.question} detail={card ? <CardFace card={card} /> : ask.detail} options={ask.options}
           keys={answers} active={answers && board.highlight?.key === ask.key ? board.highlight.index : undefined}
-          busy={board.busy.has(ask.key)} pick={ask.pick ? (index) => board.pick(ask, index) : undefined} />
+          busy={busy} pick={ask.pick ? (index) => board.pick(ask, index) : undefined} />
       </Contained>
+      {card && card.actions.length > 0 && (
+        <div className="ask-actions">
+          {card.actions.map((action) => (
+            <Button key={action.id} variant={action.primary ? 'primary' : 'default'} disabled={busy} data-action={action.id}
+              // Said on its card (`errors`), and logged.
+              onClick={() => { board.answer(ask, action.run).catch(() => {}) }}>{action.label}</Button>
+          ))}
+        </div>
+      )}
       {error && <div className="ask__error superego-selectable" role="alert">{error}</div>}
     </section>
+  )
+}
+
+/** A card's face: its blocks, their buttons running its extension's own actions. */
+function CardFace({ card }: { card: CardShown }) {
+  const registry = useRegistry()
+  if (!card.face.length) return null
+  return (
+    <div className="ask__face">
+      <Blocks machine={card.machine} thread={card.thread} blocks={card.face}
+        host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, card.machine.id, card.extension, action, params) }} />
+    </div>
   )
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
+
 ## 0.17.0
 
 **Upgrade note:** this version upgrades the threads' database once as the daemon starts. An earlier Superego can't open it after.

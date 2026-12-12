@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  Ask, AskOption, AnsweredFrom, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  Ask, AskOption, AnsweredFrom, Card, CardAction, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
@@ -37,7 +37,7 @@ export { useShortcut, keyLabel, choiceKeys } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, insertInComposer, type ComposerItem } from './composer-items.ts'
 export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
-export type { Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
+export type { Block, CardAnswer, CardEnd, CardRecord, CardTone, EndedCard, Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
 export type { MachineEntry } from '../shared/bridge.ts'
 
 // Components to build from; `h` for a module that isn't JSX.
@@ -45,6 +45,7 @@ export { createElement as h, Fragment } from 'react'
 export { Markdown } from './Markdown.tsx'
 export { Question, type QuestionProps } from './asks.tsx'
 export { useThreadAsks } from './thread-asks.tsx'
+export { useThreadCards, useProjectCards, type DeckCard } from './cards.tsx'
 export { ThreadRef } from './thread-ref.tsx'
 export { Lightbox } from './lightbox.tsx'
 export { useImageSource, type LoadedImage } from './images.tsx'

@@ -7,7 +7,7 @@
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
-import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
+import type { AppConfig, Block, CardTone, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection, ThreadDraft } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
@@ -472,6 +472,50 @@ export type AnsweredFrom = { where: string }
  */
 export type AskOption = { label: string; description?: string; deliberate?: boolean }
 
+/**
+ * (API ^5.82) Something an extension puts before the user about a thread (`superego.cards`): a question, a proof of
+ * work, an artifact, a thread stalled. Its face is data (`Block[]`), so History, a phone and other machines draw it as
+ * it was. Its lifecycle is the core's, kept by the daemon of the thread's machine: put off for Later (back once its
+ * `version` changes, or at a time), ended (Done, Dismiss, or answered) and kept in History. Only an action that `ends`,
+ * or answering one that `waits` (an option picked, words replied), ends it; drawing or opening it never does. One that
+ * `waits` is drawn at its thread's end with the asks, oldest first, the composer answering the oldest as it does them.
+ */
+export type Card = {
+  /** Stable across its versions: what Later and Done are kept by (with its thread and extension). */
+  key: string
+  /** Changes whenever what it shows does: a card put off comes back at a new one; one ended shows again at one. */
+  version: string
+  /** When it was made (ms since the epoch): cards and asks stand in this order, oldest first. */
+  at: number
+  /** The word it leads with: `Question`, `Proof`, `Artifact`, `Stalled`. */
+  kind: string
+  tone?: CardTone
+  /** What it's about, in a line: the question, say. */
+  title: string
+  /** What it shows: blocks (markdown, code, images, a table, a form). Its buttons run the extension's own actions. */
+  face: Block[]
+  /** A question's answers, a button each (⌃1–⌃9 in order), as an ask's (`AskOption`). */
+  options?: readonly AskOption[]
+  /** The option ↑ from an empty composer lands on, as an ask's. */
+  safe?: number
+  /** Beside the conversation, as an ask's: its card answers it, the composer stays the thread's. */
+  aside?: boolean
+  /** It waits on the user: drawn at its thread's end and answered by the composer; a deck's "Needs you". */
+  waits?: boolean
+  /** What can be done about it, a button each. One that `ends` ends the card once its `run` resolves (as Done). */
+  actions?: readonly CardAction[]
+  /** Answer with `options[index]` (`from`, where, when elsewhere): ends the card, answered. Rejects with why it couldn't. */
+  pick?(index: number, from?: AnsweredFrom): Promise<unknown>
+  /**
+   * An answer in words: the composer's, for one that `waits` (ending it, answered); on a deck, a reply that leaves
+   * it be. Rejects with why it couldn't (what's typed stays).
+   */
+  reply?: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
+}
+
+/** (API ^5.82) What a card offers to do: a button. `ends`: the card ends once `run` resolves. */
+export type CardAction = { id: string; label: string; primary?: boolean; ends?: boolean; run(): Promise<unknown> }
+
 /** What the window tells extensions as it happens (`superego.on`). */
 export type WindowEvents = {
   /**
@@ -560,6 +604,13 @@ export type UiApi = {
    * the oldest. A profile's asks in its own threads.
    */
   asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
+  /**
+   * (API ^5.82) Put cards before the user about a thread (`Card`): `useCards`, a hook drawn for each thread whose
+   * cards are wanted (the thread shown, a project's deck: it may use any other), returns this extension's cards there
+   * now, or none. The core keeps what's done with them (Later, Done, History); one that `waits` is drawn at the thread's
+   * end with the asks. A profile's are of its own threads.
+   */
+  cards(useCards: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined): void
   /**
    * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in
    * `order`. A profile's draws in its own threads; (API ^5.72) with `children`, in the threads they started too (their

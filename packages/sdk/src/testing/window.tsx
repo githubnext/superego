@@ -5,12 +5,12 @@
 import { act, useEffect, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
-  Channels, defineApp, RELEASED, type ActionInfo, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
+  Channels, DECK, deckEnd, deckHistory, deckLater, deckReopen, deckState, defineApp, emptyDeck, RELEASED, type ActionInfo, type CardRecord, type ProjectDeck, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
   bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
-  scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
+  scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, WatchedCards, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superegotools/app/internals'
 import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superegotools/app/ui'
@@ -69,7 +69,7 @@ export type FakeMachineOptions = {
   label?: string
   /** Its colour, a slot of the palette (1 to 8): none unless given. */
   colour?: number
-  /** Its protocol features (`FEATURES`): those its generation released unless given. */
+  /** Its protocol features (`FEATURES`): those its generation released, and `deck` (it keeps one: see `fakeMachine`), unless given. */
   features?: string[]
   /** The extensions set up there, each at its version (a name alone: at the version of the window's UI half of it, else 1.0.0). */
   extensions?: (ExtensionManifest | string)[]
@@ -142,12 +142,36 @@ const CURRENT: string[] = [...RELEASED.features]
  *   await beside.click('Cancel')
  *   expect(machine.calls).toContainEqual({ method: 'action.run', params: { id: 'builds.cancel', params: { id: 'b1' } } })
  *   machine.setValue('builds.queue', [{ id: 'b1', state: 'cancelled' }], 't1')
+ *
+ * It keeps a deck as a daemon does (`deck.later`, `deck.end`, `deck.reopen`, `deck.history` and the `deck` value), in
+ * memory, unless `methods` answers those: a card's Later, Done and answers land there, and `deck(project)` reads it.
+ *
+ *   await ui.click('Ship it')
+ *   expect(machine.deck(thread.project.id ?? `thread-${thread.id}`).history[0]).toMatchObject({ how: 'done' })
  */
-export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { calls: { method: string; params: any }[]; setValue(key: string, value: Json, scope?: string): void; setThreads(threads: ThreadInfo[]): void } {
+export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
+  calls: { method: string; params: any }[]; setValue(key: string, value: Json, scope?: string): void; setThreads(threads: ThreadInfo[]): void
+  /** A project's deck as it keeps it now (by its id, or `thread-<id>` for a thread in no project): History oldest first. */
+  deck(project: string): ProjectDeck
+} {
   const id = options.id ?? 'local'
   // A name alone takes its version from the window it's mounted in (see `mountUi`).
   const extensions = (options.extensions ?? []).map((e): ExtensionManifest => typeof e === 'string' ? { name: e } : e)
-  const features = options.features ?? CURRENT
+  const features = options.features ?? [...CURRENT, 'deck']
+  // Its deck, by project, kept as a daemon keeps it (protocol's deck.ts).
+  const decks = new Map<string, ProjectDeck>()
+  const keepDeck = (method: string, params: any): Json => {
+    const before = decks.get(params.project) ?? emptyDeck()
+    if (method === 'deck.history') return deckHistory(before, params.before, params.limit ?? 50) as unknown as Json
+    const now = Date.now()
+    const after = method === 'deck.later' ? deckLater(before, params.key, params.version, params.until, now)
+      : method === 'deck.end' ? deckEnd(before, params.card as CardRecord, params.how, params.answer, now)
+      : deckReopen(before, params.key)
+    decks.set(params.project, after)
+    machine.setValue(DECK, Object.fromEntries([...decks].map(([scope, deck]) => [scope, deckState(deck) as unknown as Json])))
+    return null
+  }
+  const DECK_METHODS = ['deck.later', 'deck.end', 'deck.reopen', 'deck.history']
   const values = new Map(Object.entries(options.values ?? {}))
   const watches = new Map<string, { key: string; scope?: string; last: string }>()
   const listeners = new Set<(method: string, params: unknown) => void>()
@@ -192,6 +216,8 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
       if (method === 'extension.declare') return null
       if (method === 'action.list') return options.actions ?? []
       const run = options.methods?.[method] ?? (method === 'action.run' ? options.methods?.[params.id] : undefined)
+      if (!run && DECK_METHODS.includes(method)) return keepDeck(method, params)
+      if (!run && method === 'action.run' && DECK_METHODS.includes(params.id)) return keepDeck(params.id, params.params ?? {})
       if (!run) throw Object.assign(new Error(`Unknown method ${method === 'action.run' ? params.id : method}`), { kind: 'not_found' })
       return await run(method === 'action.run' ? params.params ?? {} : params) ?? null
     },
@@ -211,6 +237,7 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
         tell('value.changed', { sub, key, value: part })
       }
     },
+    deck: (project: string) => decks.get(project) ?? emptyDeck(),
     /** Change the threads it lists, and tell their watchers. */
     setThreads(list: ThreadInfo[]) {
       threads = list
@@ -569,8 +596,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     return { container, root }
   }
   // The shell's state, drawn once: machines and their threads followed, selection and context kept. The whole window, if asked.
-  // Other threads' asks (useThreadAsks) are drawn once, in it: the whole window draws them itself.
-  const base = await draw(options.window ? <Window /> : <WatchedAsks />)
+  // Other threads' asks and cards (useThreadAsks, useThreadCards, useProjectCards) are drawn once, in it: the whole window draws them itself.
+  const base = await draw(options.window ? <Window /> : <><WatchedAsks /><WatchedCards /></>)
   const machineOf = (id?: string) => id ?? machines[0]!.id
 
   /** What's drawn in `container`, to look in and click. */

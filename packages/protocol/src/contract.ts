@@ -304,11 +304,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.81: a project setting may be a profile, picked from the project's (`projectSetting`'s `profile`,
  * `ProjectSettingInfo.profile`); `settings.retire(key)` takes a setting of an extension's own that it no longer declares
  * out of the settings, answering its value, to carry it over elsewhere once.
+ * 5.82: cards (`superego.cards`, `Card`, `CardAction`): what an extension puts before the user about a thread, its face
+ * as blocks, its lifecycle kept by the core (the `deck`); `useThreadCards` and `useProjectCards` on 'superego/ui'.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.81.0'
+export const EXTENSION_API = '5.82.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

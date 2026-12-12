@@ -35,6 +35,7 @@ one. Names are `<extension>.<something>`, except tools and pane kinds.
 | `tool(name, row \| Component, { fold, group })` | how a tool's calls look ([Tool rows](ui.md#tool-rows)) |
 | `entry(kind, Component)`, `codeBlock(languages, Component)` | transcript entries and notices of a kind; fenced code blocks ([Code blocks](ui.md#code-blocks)) |
 | `link({ match, open, render?, target?, scheme? })` | claim links ([Links](window.md#links)) |
+| `cards(useCards)` | cards about a thread, their face as blocks, kept by the core ([cards](cards.md)) |
 | `asks(useAsks)` | what waits on the user in a thread ([asks](asks.md)) |
 | `action(defineAction({ id, title, keys?, when?, run }))` | a window action, with keys and in ⌘K ([Window actions](ui.md#window-actions)) |
 | `composer.complete()`, `.mention()`, `.command()`, `.sentWith()` | the message box: completions, `@` mentions, `/` commands, what `beforeSend` added |

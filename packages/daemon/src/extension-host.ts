@@ -40,6 +40,8 @@ export const RESERVED = new Set([
   'ping', 'ch', 'clients', 'client', 'machine', 'machines', 'relay',
   // What its data folder holds, and cleaning it up (Settings → Remote & Access → Storage).
   'storage',
+  // Extensions' cards, as it keeps them (deck.ts).
+  'deck',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
   'preset',
 ])

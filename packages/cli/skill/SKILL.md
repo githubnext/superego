@@ -76,6 +76,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
 | `composer` | the message box: completions, [`@` mentions](composer.md#mentions) of your things, `/` commands, what a message was sent with |
 | `window` | placing views, [the sidebar](window.md#the-sidebar), [data-only views](window.md#data-only-views) (blocks, no UI code), the pane mat, links, window events |
+| `cards` | (API ^5.82) cards about a thread (a question, a proof, an artifact), their face as blocks, Later/Done/History kept by the core; [a project's cards](cards.md#a-threads-cards-a-projects). They take over from asks |
 | `asks` | asking the user in a thread (a question, a permission), [another thread's asks](asks.md#another-threads-asks) (a board answering them) |
 | `lifecycle` | setup and teardown, loading and reloading, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |
 | `machines` | other machines from a daemon half: a thread there for one here (`parentAt`), its activity, git between the checkouts (`machines.git`), testing with two daemons |

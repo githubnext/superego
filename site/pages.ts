@@ -43,6 +43,7 @@ export const sections: Section[] = [
       { slug: 'ui', title: 'The UI half', src: 'packages/cli/skill/ui.md' },
       { slug: 'composer', title: 'The composer', src: 'packages/cli/skill/composer.md' },
       { slug: 'window', title: 'The window', src: 'packages/cli/skill/window.md' },
+      { slug: 'cards', title: 'Cards', src: 'packages/cli/skill/cards.md' },
       { slug: 'asks', title: 'Asking the user', src: 'packages/cli/skill/asks.md' },
       { slug: 'blocks', title: 'Blocks', src: 'docs/blocks.md' },
       { slug: 'lifecycle', title: 'Lifecycle and versions', src: 'packages/cli/skill/lifecycle.md' },

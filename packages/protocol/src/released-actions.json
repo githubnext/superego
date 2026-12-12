@@ -1141,5 +1141,199 @@
       "name"
     ],
     "additionalProperties": false
+  },
+  "deck.later": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "minLength": 1
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1
+      },
+      "version": {
+        "type": "string"
+      },
+      "until": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "project",
+      "key",
+      "version"
+    ],
+    "additionalProperties": false
+  },
+  "deck.end": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "minLength": 1
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1
+      },
+      "how": {
+        "anyOf": [
+          {
+            "const": "done"
+          },
+          {
+            "const": "dismissed"
+          },
+          {
+            "const": "answered"
+          }
+        ]
+      },
+      "card": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "const": "ask"
+              },
+              {
+                "const": "proof"
+              },
+              {
+                "const": "artifact"
+              },
+              {
+                "const": "problem"
+              },
+              {
+                "const": "decision"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "face": {
+            "type": "array",
+            "items": {}
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "thread": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "at",
+          "kind",
+          "title",
+          "face",
+          "thread",
+          "extension"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "option": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "project",
+      "key",
+      "how",
+      "card"
+    ],
+    "additionalProperties": false
+  },
+  "deck.reopen": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "minLength": 1
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "project",
+      "key"
+    ],
+    "additionalProperties": false
+  },
+  "deck.history": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string",
+        "minLength": 1
+      },
+      "before": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "additionalProperties": false
   }
 }

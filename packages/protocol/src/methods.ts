@@ -123,9 +123,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * the `thread.fork` action. `withdraw-returned`: `thread.withdraw` answers what became of the message, and gives the
  * user's own back (`returned`). `project-clone`: the `project.clone` and `project.cloneTarget` actions, `originUrl` on
  * `project.folder`, and the `machine.projectsDir` setting. `project-delete-folders`: `deleteFolders` on `project.remove`
- * (also permanently delete the project's folder(s) on disk).
+ * (also permanently delete the project's folder(s) on disk). `deck`: the `deck.*` actions and the `deck` value, the
+ * core's keeping of cards (deck.ts).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string

@@ -72,6 +72,7 @@ superego actions log                            # the latest runs, from anywhere
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
 | `profile.default` `cwd?`, `profile.setDefault` `id profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's (by its id), its `profile` setting (neither: unpick). Yours is the `profile.default` setting |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
+| `deck.later` `project key version until?`, `deck.end` `project key how card answer?`, `deck.reopen` `project key`, `deck.history` `project before? limit?` | a project's cards, as the core keeps them ([cards](cards.md#the-deck)): put one off, end it, bring it back, ended ones newest first |
 | `project.list`, `project.get` `id? path?` | this machine's projects; one by id, or the one a folder belongs to (null: none) |
 | `project.create` `path name? icon? apart? create?`, `project.update` `id name? icon? settings? here?` | make a project of a folder (`apart`: projects of the same remote it stays separate from; `create`: make the folder first); rename it, give it an icon (null: none), set its settings (a key null: unset), or this machine's own (`here`) |
 | `project.folder` `path` | what a folder would be as a project: its root, its remote, and the project it's in already (none there: `not_found` if `create` would make it) |
