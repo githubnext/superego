@@ -109,11 +109,12 @@ export function deckCards(list: readonly Held[], machine: MachineEntry, thread: 
   return list.flatMap((card) => bindCard(card, machine, thread, scope, deck) ?? [])
 }
 
-/** One card as the deck has it (`deckCards`): undefined while it's ended at its version. */
+/** One card as the deck has it (`deckCards`): undefined while it's ended at its version, or its machine's deck isn't heard yet. */
 function bindCard(card: Held, machine: MachineEntry, thread: string, scope: string, deck: DeckState | null | undefined): DeckCard | undefined {
   const keeps = has(machine, 'deck')
   const id = deckKey(thread, card.owner.extension, card.key)
-  if (deck?.ended[id]?.version === card.version) return undefined
+  // Until its machine's deck is heard, none: one it ended would show meanwhile.
+  if ((keeps && deck === undefined) || deck?.ended[id]?.version === card.version) return undefined
   const later = deck?.later[id]?.version === card.version ? deck.later[id] : undefined
   const keep = (method: string, params: object) => keeps ? call(machine.id, method, { project: scope, key: id, ...params }).then(() => {}) : Promise.resolve()
   const record = (): CardRecord => ({

@@ -260,3 +260,29 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
   m.setValue('quiz.cards', [] as never, 'c')
   await ui.until(() => !$('.psb-deck'), 'none waiting: no group')
 })
+
+it("never shows a card its machine's deck ended, even before the deck is heard", async () => {
+  const m = fakeMachine({
+    threads: [inside('a', 'Lane A')], features: [...FEATURES],
+    values: {
+      projects: [site] as never, 'quiz.cards': { a: [{ key: 'gone', at: 1, kind: 'Proof' }, { key: 'here', at: 2, kind: 'Proof' }] } as never,
+      deck: { site: { later: {}, ended: { 'a/quiz/gone': { version: '1', how: 'done', at: 1 } } } } as never,
+    },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  // The deck heard last, a while after the cards.
+  const answer = m.call.bind(m)
+  m.call = async (method: string, params?: any) => {
+    if (method === 'value.watch' && params?.key === 'deck') await new Promise((r) => setTimeout(r, 30))
+    return answer(method, params)
+  }
+  const seen = new Set<string>()
+  const watching = new MutationObserver(() => { for (const el of $$('[data-card]')) seen.add(el.dataset.card!) })
+  watching.observe(document.body, { subtree: true, childList: true, attributes: true })
+  await open(m)
+  await ui!.until(() => Boolean($('[data-card="a/quiz/here"]')), 'the one not ended')
+  await new Promise((r) => setTimeout(r, 50))
+  await ui!.settle()
+  watching.disconnect()
+  expect([...seen]).toEqual(['a/quiz/here'])
+})
