@@ -1383,7 +1383,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
      it slides the rest of the way as fast as it was flicked, or springs back. The scrim fades and the app behind steps
      forward by how far it's gone (`--drawer-swipe-progress`, 0 at rest, 1 gone). Holding changes (`data-unsaved`), it
      only tugs: it moves a fifth as far, and letting go asks (dialog.tsx's Discard). */
-  .superego-dialog__viewport { position: fixed; inset: 0; z-index: 51; }
+  .superego-dialog__viewport { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 51; }
   .superego-dialog[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * .45s); }
   .superego-dialog[data-unsaved][data-swiping] { transform: translate3d(0, calc(var(--drawer-swipe-movement-y, 0px) / 5), 0) !important; }
   .superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%); background: rgb(0 0 0 / .32); opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .45s cubic-bezier(.32, .72, 0, 1); }

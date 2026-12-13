@@ -42,6 +42,11 @@ describe('mobile conversation content and secondary surface rules', () => {
     expect(appCss).toContain('.settings--list .keymap__row > span.keymap__reset { display: none; }')
   })
 
+  it('sizes narrow dialog viewports and backdrops to --superego-viewport-height for iOS standalone PWAs', () => {
+    expect(appCss).toContain('.superego-dialog__viewport { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 51; }')
+    expect(appCss).toContain('.superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
+  })
+
   it('caps model and font picker popovers within the viewport', () => {
     expect(appCss).toContain('.model-picker__popover { width: 340px; max-width: calc(100vw - 24px);')
     expect(uiCss).toContain('.superego-font-picker__popover { width: 300px; max-width: calc(100vw - 24px);')

@@ -83,15 +83,16 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   // moves and the end to the same target), a frame apart (a hidden window takes real touches only as it draws, every
   // second or so: too slow to tell a slow drag from a flick). A drag moves by `dy` in `steps`; held still a moment
   // before letting go, it's slow, not a flick; not let go, `release()` lets go later.
-  const pull = ([x, y], dy, { steps = 12, hold = true, release = true } = {}) => p.run(`(async () => {
+  const pull = ([x, y], dy, { steps = 12, stepMs = 16, hold = true, release = true } = {}) => p.run(`(async () => {
     const target = document.elementFromPoint(${x}, ${y})
     const send = (type, clientY, ended) => {
       const touch = new Touch({ identifier: 9, target, clientX: ${x}, clientY, pageX: ${x}, pageY: clientY, screenX: ${x}, screenY: clientY })
       target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: ended ? [] : [touch], targetTouches: ended ? [] : [touch], changedTouches: [touch] }))
     }
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const tick = () => new Promise((resolve) => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(); c.port2.postMessage(0) })
     send('touchstart', ${y})
-    for (let i = 1; i <= ${steps}; i++) { await pause(16); send('touchmove', ${y} + ${dy} * i / ${steps}) }
+    for (let i = 1; i <= ${steps}; i++) { await (${stepMs} > 0 ? pause(${stepMs}) : tick()); send('touchmove', ${y} + ${dy} * i / ${steps}) }
     if (${hold}) await pause(250)
     window.letGo = () => send('touchend', ${y + dy}, true)
     if (${release}) window.letGo()
@@ -145,9 +146,9 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await pull(await bar(), rest.height * 0.36)
     await p.until(`!document.querySelector('.superego-dialog--sheet')`, 'the sheet closed, let go past 30%')
     await p.until(`new DOMMatrix(getComputedStyle(document.querySelector('.app__indent')).transform).a === 1`, 'the app forward again')
-    // A flick: short and quick.
+    // A flick: short and quick (MessageChannel ticks avoid hidden-window setTimeout coalescing that stretches 5×16ms to ~600ms).
     await openNew()
-    await pull(await bar(), 80, { steps: 5, hold: false })
+    await pull(await bar(), 80, { steps: 5, stepMs: 0, hold: false })
     await p.until(`!document.querySelector('.superego-dialog--sheet')`, 'the sheet closed by a flick')
     // From the body at its top, a drag down takes the sheet; scrolled down (made long enough to), it's the body's to
     // scroll (the page's touches don't scroll it: only that the sheet stays put is checked).
