@@ -228,7 +228,7 @@
 
 /* The thread: a crumb, a title and a reading column; the composer floats at the bottom. */
 .thread { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
-.thread__scroll { flex: 1; overflow: auto; scrollbar-gutter: stable; }
+.thread__scroll { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
 /* Kept at its end by thread-body.tsx (and where it was put, scrolled up): the browser's own anchoring, which moves it
    when what's above its anchor changes (a turn's work regrouped as it ends), only fights that. */
 .thread__scroll { overflow-anchor: none; }
@@ -1911,7 +1911,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 }
 .md a.md__file--code:hover { text-decoration: none; }
 /* A pane a message names (the board, the canvas): its kind's icon, then the words, in the link colour; it opens beside. */
-.md a.md__pane-ref { display: inline-flex; align-items: baseline; gap: .25em; color: var(--superego-link); text-decoration: none; cursor: pointer; }
+.md a.md__pane-ref { display: inline-flex; align-items: baseline; gap: .25em; max-width: 100%; color: var(--superego-link); text-decoration: none; cursor: pointer; }
+.md__pane-ref__text { min-width: 0; }
 /* No baseline of its own: its bottom on the text's, cap height tall, as the web link's pane button. */
 .md__pane-ref svg { flex: none; align-self: center; height: .95em; width: auto; }
 .md a.md__pane-ref:hover .md__pane-ref__text { text-decoration: underline; text-underline-offset: 2px; }

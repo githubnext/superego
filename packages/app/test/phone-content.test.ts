@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 const appCss = readFileSync(resolve(import.meta.dirname, '../src/renderer/app.css'), 'utf8')
 const uiCss = readFileSync(resolve(import.meta.dirname, '../../ui/src/styles.css'), 'utf8')
+const githubCss = readFileSync(resolve(import.meta.dirname, '../../../extensions/github/src/styles.css'), 'utf8')
 
 describe('mobile conversation content and secondary surface rules', () => {
   it('keeps closed disclosure chevrons visible and code tools clear of code under hover: none', () => {
@@ -59,5 +60,14 @@ describe('mobile conversation content and secondary surface rules', () => {
   it('caps model and font picker popovers within the viewport', () => {
     expect(appCss).toContain('.model-picker__popover { width: 340px; max-width: calc(100vw - 24px);')
     expect(uiCss).toContain('.superego-font-picker__popover { width: 300px; max-width: calc(100vw - 24px);')
+  })
+
+  it('wraps long GitHub PR and pane links inside the transcript instead of scrolling .thread__scroll sideways', () => {
+    expect(githubCss).not.toMatch(/\.github-link\s*\{[^}]*white-space:\s*nowrap/)
+    expect(appCss).toContain('.thread__scroll { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }')
+    expect(appCss).toContain('.md a.md__pane-ref { display: inline-flex; align-items: baseline; gap: .25em; max-width: 100%;')
+    expect(appCss).toContain('.md__pane-ref__text { min-width: 0; }')
+    expect(appCss).toContain('.md__table { overflow-x: auto; }')
+    expect(appCss).toMatch(/\.md pre \{[^}]*overflow-x: auto;/)
   })
 })

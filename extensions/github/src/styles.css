@@ -70,8 +70,7 @@
 .github-details__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .github-details__said { padding-left: 19px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 
-/* A pull request's URL in a message: its glyph before it. */
-.github-link { white-space: nowrap; }
+/* A pull request's URL in a message: its glyph before it, wrapping naturally on narrow screens. */
 .github-link .github-glyph { display: inline-block; vertical-align: -1px; margin-right: 3px; }
 
 /* Settings → Extensions & MCP → GitHub. */
