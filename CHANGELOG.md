@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Phone: keep composer completion menus (`@`, `$`, `/`) below the fixed header and tabs when the keyboard is open, with attachments or multiline input, so every item stays visible, scrollable and tappable.
 - Phone: fix long GitHub pull-request links and pane links in messages overflowing and scrolling the transcript sideways on narrow screens, keeping horizontal scrolling confined to code blocks and tables.
 - Phone: tighten the iOS home-screen app's extra top header and drawer clearance below the Dynamic Island (24pt to 12pt) while keeping bar icons and titles clear of the native status-bar blur.
 - Phone: fix the iOS home-screen app's 62pt bottom cutoff on the thread composer, sidebar drawer, scrim and overlays (including when `visualViewport.height` reports full screen height while WebKit's CSS ICB omits the top safe area), the gap above the keyboard, the iOS 26 top bar and drawer header blur, and draft threads overlapping the top bar or overflowing horizontally.

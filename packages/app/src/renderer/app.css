@@ -975,7 +975,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__composer .dock__footer { margin-top: 2px; }
 /* Completions open down over the fields under the prompt, within the dialog (the prompt is at its top). */
 .new-thread__field[data-field="prompt"] { position: relative; z-index: 2; }
-.new-thread__composer .completions { top: calc(100% + 8px); bottom: auto; max-height: 220px; }
+.new-thread__composer .completions { top: calc(100% + 8px); bottom: auto; max-height: min(220px, var(--completions-max-height, 220px)); }
 .new-thread__note { color: var(--superego-muted); margin: 0; }
 .new-thread__problem { color: var(--superego-status-error); margin: calc(-1 * var(--superego-space-2)) 0 0; font-size: var(--superego-text-sm); }
 .new-thread__error { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-ui); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
@@ -1298,6 +1298,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 :root[data-keyboard] .app.is-narrow .thread-draft { padding-bottom: var(--superego-space-1); }
 .app.is-narrow .thread-draft__head { margin-block: auto; padding-inline: var(--superego-space-2); }
 .app.is-narrow .thread-draft__composer { width: 100%; }
+.app.is-narrow .thread-draft__composer .completions { top: auto; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); }
 .app.is-narrow .dock { isolation: isolate; left: var(--superego-space-2); right: var(--superego-space-2); bottom: calc(env(safe-area-inset-bottom) + var(--superego-space-1)); width: auto; max-width: none; transform: none; }
 /* Over the keyboard (viewport.ts), the home indicator is under it: the composer sits on the keyboard. */
 :root[data-keyboard] .app.is-narrow .dock { bottom: var(--superego-space-1); }
@@ -1991,7 +1992,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .composer-item__card img { max-width: 100%; max-height: 160px; object-fit: contain; align-self: flex-start; border-radius: 5px; }
 .composer-item__card code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* What an extension offers for the word being typed (skills, say), floating above the composer. */
-.completions { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); max-height: 50vh; overflow: auto; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
+.completions { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); overflow: auto; overscroll-behavior: contain; scroll-padding-block: 4px; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
 .composer-box:not(:focus-within) .completions { display: none; }
 /* Concentric with the menu: its radius less its padding. */
 .completions__item { display: flex; align-items: baseline; gap: var(--superego-space-3); padding: 6px 10px; border-radius: calc(var(--superego-radius-lg) - 4px); cursor: default; }

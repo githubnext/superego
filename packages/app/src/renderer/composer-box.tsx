@@ -24,6 +24,43 @@ const idOf = (provider: object) => {
   return ids.get(provider)!
 }
 
+const COMPLETIONS_GAP = 8
+const COMPLETIONS_EDGE = 8
+
+/**
+ * Vertical room available for the completions menu, clear of fixed mobile header/tabs and the visible viewport
+ * (above the on-screen keyboard). Measured live so resizing, keyboard height changes, attachments and multiline
+ * input never push the menu behind the top bar or past the viewport's edge.
+ */
+export function availableCompletionsHeight(box: HTMLElement, menu: HTMLElement): number {
+  const boxRect = box.getBoundingClientRect()
+  const downward = getComputedStyle(menu).bottom === 'auto'
+  const rootVvh = parseFloat(document.documentElement.style.getPropertyValue('--superego-viewport-height'))
+  const vv = window.visualViewport
+  const viewportHeight = Number.isFinite(rootVvh) && rootVvh > 0
+    ? rootVvh
+    : vv ? Math.round(vv.height * vv.scale) : window.innerHeight
+  const container = box.closest<HTMLElement>('.superego-dialog__body, .thread, .thread-draft, .panes__column, .app__main')
+  const containerRect = container?.getBoundingClientRect()
+
+  if (downward) {
+    const bottomLimit = containerRect ? Math.min(viewportHeight, containerRect.bottom) : viewportHeight
+    return Math.max(0, Math.floor(bottomLimit - COMPLETIONS_EDGE - (boxRect.bottom + COMPLETIONS_GAP)))
+  }
+
+  let topLimit = containerRect ? Math.max(0, containerRect.top) : 0
+  if (!box.closest('.superego-dialog')) {
+    const app = box.closest('.app')
+    if (app?.classList.contains('is-narrow')) {
+      for (const chrome of app.querySelectorAll<HTMLElement>('.app__mobilebar, .strip--narrow')) {
+        const rect = chrome.getBoundingClientRect()
+        if (rect.height > 0) topLimit = Math.max(topLimit, rect.bottom)
+      }
+    }
+  }
+  return Math.max(0, Math.floor(boxRect.top - COMPLETIONS_GAP - (topLimit + COMPLETIONS_EDGE)))
+}
+
 export type ComposerBoxProps = {
   where: ComposerWhere
   /** On the outermost element, which files are dropped on: `dock` under a thread. */
@@ -117,9 +154,43 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
     const at = moved.current === undefined ? 0 : menu.findIndex((item) => item.insert === moved.current)
     setPick((was) => at >= 0 ? at : Math.min(was, menu.length - 1))
   }, [offered])
-  // The picked item in sight, in a menu longer than it shows.
+  // The picked item in sight, in a menu longer than it shows, and the menu itself capped to the space between the box
+  // and the visible top/bottom (below a phone's fixed bar/tabs and above the keyboard).
+  const dockBox = useRef<HTMLDivElement>(null)
   const menuBox = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { menuBox.current?.querySelector('.completions__item.is-active')?.scrollIntoView?.({ block: 'nearest' }) }, [pick, menu])
+  const hasMenu = Boolean(menu)
+  useLayoutEffect(() => {
+    const box = dockBox.current, node = menuBox.current
+    if (!hasMenu || !box || !node) return
+    const sync = () => {
+      node.style.setProperty('--completions-max-height', `${availableCompletionsHeight(box, node)}px`)
+      node.querySelector('.completions__item.is-active')?.scrollIntoView?.({ block: 'nearest' })
+    }
+    sync()
+    const watch = new ResizeObserver(sync)
+    watch.observe(box)
+    const app = box.closest<HTMLElement>('.app')
+    if (app) {
+      watch.observe(app)
+      for (const chrome of app.querySelectorAll<HTMLElement>('.app__mobilebar, .strip--narrow')) watch.observe(chrome)
+    }
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', sync)
+    vv?.addEventListener('scroll', sync)
+    window.addEventListener('resize', sync)
+    return () => {
+      watch.disconnect()
+      vv?.removeEventListener('resize', sync)
+      vv?.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      node.style.removeProperty('--completions-max-height')
+    }
+  }, [hasMenu, narrow])
+  useLayoutEffect(() => {
+    const box = dockBox.current, node = menuBox.current
+    if (box && node) node.style.setProperty('--completions-max-height', `${availableCompletionsHeight(box, node)}px`)
+    node?.querySelector('.completions__item.is-active')?.scrollIntoView?.({ block: 'nearest' })
+  }, [pick, menu, text, files.length, items.length, Boolean(error)])
   const choose = (index: number) => { setPick(index); moved.current = menu?.[index]?.insert }
   useEffect(() => { if (!word) setDismissed(undefined) }, [word === undefined])
   /** Put `item` in place of the word; `run`, a command (`submit`) is sent as it's taken. */
@@ -167,7 +238,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
 
   // The box: the words, what goes with them, and the one button at their end.
   const box = (
-    <div className="dock__box">
+    <div className="dock__box" ref={dockBox}>
       {(files.length > 0 || items.length > 0) && open && (
         <div className="composer__files">
           {files.map((file, index) => (
