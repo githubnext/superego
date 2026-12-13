@@ -21,7 +21,7 @@ export type SwipeAction = {
 
 /** How far the finger goes before the gesture is a swipe or a scroll; and one action's width, open. */
 const SLOP = 8
-const WIDE = 74
+const WIDE = 84
 /** How fast a flick (px/ms) opens or closes a row whatever how far it went. */
 const FLICK = 0.4
 
@@ -190,7 +190,7 @@ export function useRowSwipe({ on, leading, trailing }: { on: boolean; leading: S
   const button = (action: SwipeAction, s: Side) => (
     <button key={action.id} type="button" className={`threads-swipe__action threads-swipe__action--${action.tone}`} data-action={action.id}
       onClick={(event) => { event.stopPropagation(); commit(action, s) }}>
-      <action.icon size={20} weight="fill" aria-hidden />
+      <action.icon size={14} weight="fill" aria-hidden />
       <span>{action.label}</span>
     </button>
   )

@@ -12,8 +12,9 @@
 .app__drawer > .app__sidebar .threads-swipe__actions { position: absolute; top: 0; bottom: 0; display: flex; align-items: stretch; gap: 0; overflow: hidden; margin: 0; color: #fff; font-size: calc(12px * var(--superego-text-size)); font-weight: 500; line-height: 1.2; }
 .threads-swipe__actions--trailing { left: 100%; width: max(0px, -1 * var(--swipe)); justify-content: flex-end; }
 .threads-swipe__actions--leading { right: 100%; width: max(0px, var(--swipe)); }
-.threads-swipe__action { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; margin-left: 6px; padding: 0; overflow: hidden; border: 0; border-radius: 12px; color: inherit; font: inherit; white-space: nowrap;
+.threads-swipe__action { flex: 1 1 0; min-width: 0; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; margin-left: 6px; padding: 0 8px; overflow: hidden; border: 0; border-radius: var(--superego-radius); color: inherit; font: inherit; white-space: nowrap;
   -webkit-tap-highlight-color: transparent; transition: flex-grow .25s cubic-bezier(.32, .72, 0, 1), margin .25s cubic-bezier(.32, .72, 0, 1), opacity .2s; }
+.threads-swipe__action svg { flex: none; }
 .threads-swipe__actions--leading .threads-swipe__action { margin: 0 6px 0 0; }
 .threads-swipe__action:active { filter: brightness(.85); }
 .threads-swipe__action--archive { background: var(--superego-status-error); }

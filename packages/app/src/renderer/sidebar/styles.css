@@ -29,8 +29,7 @@
    shown); one only on machines offline no fainter. Folded, the caret points right. */
 .psb-inactive { margin-top: calc(var(--psb-gap) + 8px); }
 .psb-list > .psb-inactive:first-child { margin-top: 0; }
-.psb-inactive__head { height: var(--psb-line); padding: 0 6px; gap: 8px; font-size: var(--superego-text-ui); }
-.psb .psb-inactive__head { color: var(--superego-muted); }
+.psb .psb-inactive__head { height: var(--psb-line); padding: 0 6px; gap: 8px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
 .psb-inactive__head .superego-list-item__body { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .psb-inactive__name { flex: none; }
 .psb-inactive__rule { flex: 1 1 auto; min-width: 8px; height: 1px; background: var(--superego-line); }
@@ -45,8 +44,8 @@
 .psb-idle .psb-project { opacity: var(--psb-idle); transition: opacity .12s; }
 .psb-idle .psb-project:is(:hover, :focus-within, .is-open) { opacity: 1; }
 .psb .psb-idle .psb-row.is-stale { opacity: 1; }
-.psb-row { height: auto; min-height: 0; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
-.psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; color: var(--superego-muted); }
+.psb .psb-row { height: auto; min-height: 0; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
+.psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: calc(var(--superego-text-ui) * var(--superego-leading-ui)); color: var(--superego-muted); }
 .psb-row .superego-list-item__body { display: grid; grid-template-columns: minmax(0, max-content) auto 1fr; gap: 1px 0; min-width: 0; }
 /* Its name and what's after it on the first line, its caret after them; the second line the row's width. */
 .psb-row__name { grid-area: 1 / 1; }
@@ -90,12 +89,11 @@
    them: the title semibold and in the text's colour, marked before it (as is one at work). A thread another started
    (a lead's lane) a step further in for each it's under (`--depth`), as Threads nests them, its fill too; on one
    machine, the project's other threads set a little apart from its lead's lanes above them. */
-.psb-other { height: var(--psb-line); margin-left: calc(var(--psb-indent) + var(--depth, 0) * var(--psb-nest)); padding: 0 8px; gap: 6px; font-size: var(--superego-text-sm); }
+.psb .psb-other { height: var(--psb-line); margin-left: calc(var(--psb-indent) + var(--depth, 0) * var(--psb-nest)); padding: 0 8px; gap: 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .psb-other .superego-list-item__body { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* Its title and what's after it (a pin, a chip; among the pinned, where it is), one line; its caret after. */
 .psb-other__name { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .psb-pin-row .psb-other__name { flex: 1 1 auto; }
-.psb .psb-other { color: var(--superego-muted); }
 .psb .psb-other.is-selected { color: var(--superego-text); }
 .psb-other .superego-list-item__leading { display: grid; place-items: center; width: 12px; font-size: 11px; }
 .psb-other__title { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -115,8 +113,7 @@
    pinned threads a step in, as a project's are, each saying where it is (its project, its machine's chip). */
 .psb-pinned { margin-bottom: var(--psb-gap); }
 .psb-pinned > .superego-list { display: flex; flex-direction: column; gap: 2px; }
-.psb-pinned__head, .psb-foot__head { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
-.psb :is(.psb-pinned__head, .psb-foot__head) { color: var(--superego-muted); }
+.psb :is(.psb-pinned__head, .psb-foot__head) { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
 :is(.psb-pinned__head, .psb-foot__head) .superego-list-item__leading { display: grid; place-items: center; width: 18px; color: var(--superego-faint); }
 :is(.psb-pinned__head, .psb-foot__head) .superego-list-item__body { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .psb-other__where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--superego-text-xs); color: var(--superego-faint); }
@@ -185,10 +182,20 @@
 .psb-menu-danger { color: var(--superego-status-error); }
 
 /* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 32
-   high, a project's row and the gaps between them roomier, the head's buttons and Settings' row taller; its foot over
-   the screen's bottom edge. */
+   high, a project's row and the gaps between them roomier, the head's buttons, carets, focus bar and Settings' row
+   taller; its foot over the screen's bottom edge. */
 .app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 32px; }
 .app__drawer .psb__head { height: 44px; padding-top: 0; }
-.app__drawer .psb__actions .superego-icon-button { width: 32px; height: 32px; min-height: 32px; }
+.app__drawer .psb__actions { gap: 2px; padding: 3px; border-radius: 10px; }
+.app__drawer .psb__actions .superego-icon-button { width: 34px; height: 34px; min-height: 34px; border-radius: 8px; }
+.app__drawer .psb-caret { width: 28px; height: 28px; margin: -3px -6px -3px 2px; border-radius: 7px; }
+.app__drawer .psb-row .superego-list-item__body > .psb-caret { margin: -3px -6px -3px 2px; }
+.app__drawer .psb-focus { min-height: 36px; padding: 0 3px 0 10px; border-radius: 10px; }
+.app__drawer .psb-focus .psb-focus__leave { width: 30px; height: 30px; min-height: 30px; border-radius: 7px; }
+.app__drawer .psb__problem { padding: 8px 4px 8px 10px; border-radius: 9px; }
+.app__drawer .psb__problem .psb__problem-dismiss { width: 30px; height: 30px; min-height: 30px; }
+.app__drawer .psb-empty__new { min-height: 36px; }
+.app__drawer .psb-empty .psb-folder { height: var(--psb-line); }
 .app__drawer .psb .psb-settings { height: 40px; min-height: 40px; }
+.app__drawer .psb-settings .psb-commands { width: 34px; height: 34px; min-height: 34px; margin-right: -5px; border-radius: 8px; }
 .app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
