@@ -1268,7 +1268,11 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app__swipe-edge { display: none; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: var(--superego-space-4); }
 .app__main > .app__swipe-edge { top: var(--phone-top); }
 @media (pointer: coarse) { .app__swipe-edge { display: block; } }
-.app.is-narrow .thread__scroll { scroll-padding-top: var(--phone-top); }
+.app.is-narrow .thread__scroll { scroll-padding-top: var(--phone-top); scrollbar-gutter: auto; }
+@media (pointer: coarse) {
+  .app.is-narrow .thread__scroll { scrollbar-width: none; }
+  .app.is-narrow .thread__scroll::-webkit-scrollbar { display: none; }
+}
 .app.is-narrow .thread__column { width: auto; max-width: none; padding: calc(var(--phone-top) + var(--superego-space-4)) var(--superego-space-4) calc(var(--dock, 100px) + var(--superego-space-5)); }
 /* A pane starts under the bar and the segmented control: it doesn't scroll under them as the thread does (its head
    is its own bar). */

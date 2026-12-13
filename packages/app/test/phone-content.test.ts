@@ -14,7 +14,9 @@ describe('mobile conversation content and secondary surface rules', () => {
     expect(appCss).toMatch(/@media \(hover: none\) \{[\s\S]*?\.md__tool \{ opacity: 1; width: 32px; height: 32px; \}[\s\S]*?\.md__code:has\(\.md__tools\) > pre \{ padding-top: 42px; \}/)
   })
 
-  it('tightens narrow nested step indentation and inline diff gutters for phone widths', () => {
+  it('tightens narrow nested step indentation, inline diff gutters, and drops asymmetric scrollbar-gutter for phone widths', () => {
+    expect(appCss).toContain('.app.is-narrow .thread__scroll { scroll-padding-top: var(--phone-top); scrollbar-gutter: auto; }')
+    expect(appCss).toMatch(/@media \(pointer: coarse\) \{[\s\S]*?\.app\.is-narrow \.thread__scroll::-webkit-scrollbar \{ display: none; \}/)
     expect(appCss).toContain('.app.is-narrow .run__steps { margin-left: 12px; }')
     expect(appCss).toContain('.app.is-narrow .run__steps > .step > :is(.step__output, .step__diff) { margin-left: -12px; }')
     expect(appCss).toContain('.app.is-narrow .step__diff .diff__num { width: 2.1em; }')
