@@ -1152,12 +1152,13 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   --phone-radius: 56px;
 }
 /* On iOS 26 home-screen standalone PWAs (`data-ios-standalone`, set by viewport.ts from `navigator.standalone` so
-   Android installed PWAs are untouched), iOS draws a native top status-bar blur (~33pt below `env(safe-area-inset-top)`,
-   ~95pt total on iPhone 16 Pro) over the entire WebView. `clamp(0px, env(safe-area-inset-top) - 24px, 24px)` adds 23–24px
-   on notched / Dynamic Island iPhones (47–62pt inset) while staying 0px on zero-inset / classic 20pt phones and in
-   landscape, keeping `.app__mobilebar`'s title/buttons and `.app__drawer`'s header cleanly below the blur. */
+   Android installed PWAs are untouched), iOS draws a native top status-bar blur that fades out below
+   `env(safe-area-inset-top)` (~y81–95pt on iPhone 16 Pro). `clamp(0px, env(safe-area-inset-top) - 24px, 12px)` adds
+   12px on notched / Dynamic Island iPhones (47–62pt inset) while staying 0px on zero-inset / classic 20pt phones and
+   in landscape, keeping `.app__mobilebar`'s button icons and title glyphs (y90+) and `.app__drawer`'s header clear of
+   the blur without leaving an oversized blank band below the Dynamic Island. */
 .app { --phone-top-extra: 0px; --mobilebar: calc(env(safe-area-inset-top) + var(--phone-top-extra) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
-:root[data-ios-standalone] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 24px); }
+:root[data-ios-standalone] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 12px); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
 .app__mobilebar > * { transition: opacity .2s; }
