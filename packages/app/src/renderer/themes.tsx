@@ -95,7 +95,7 @@ export function useThemeStyle() {
     const lightBg = windowColours(light, options).colours['--superego-bg']
     const darkBg = windowColours(dark, options).colours['--superego-bg']
     for (const [scheme, bg] of [['light', lightBg], ['dark', darkBg]] as const) {
-      if (!bg) continue
+      if (!bg || !/^#[0-9a-f]{6}$/i.test(bg)) continue
       const meta = document.querySelector<HTMLMetaElement>(`meta[name="theme-color"][media*="${scheme}"]`)
       if (meta) meta.content = bg
     }

@@ -44,6 +44,8 @@ export function followViewport() {
   let tallest = 0
   let last = 0
   const follow = () => {
+    const standalone = Boolean((window.navigator as { standalone?: boolean } | undefined)?.standalone)
+    root.toggleAttribute('data-ios-standalone', standalone)
     // Pinched in (a desktop browser), what's visible is smaller but the window isn't: scale it back up.
     const height = Math.round(viewport.height * viewport.scale)
     if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0 }

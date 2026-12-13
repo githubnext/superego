@@ -1151,12 +1151,13 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   --phone-card-radius: 22px;
   --phone-radius: 56px;
 }
-/* On iOS 26 home-screen standalone PWAs (`black-translucent`), iOS draws a native top status-bar blur (~33pt below
-   `env(safe-area-inset-top)`, ~95pt total on iPhone 16 Pro) over the entire WebView. Adding `--phone-top-extra` in
-   standalone mode keeps the mobilebar's title/buttons and the drawer's header cleanly below that blur zone without
-   changing Safari or desktop narrow windows. */
+/* On iOS 26 home-screen standalone PWAs (`data-ios-standalone`, set by viewport.ts from `navigator.standalone` so
+   Android installed PWAs are untouched), iOS draws a native top status-bar blur (~33pt below `env(safe-area-inset-top)`,
+   ~95pt total on iPhone 16 Pro) over the entire WebView. `clamp(0px, env(safe-area-inset-top) - 24px, 24px)` adds 23–24px
+   on notched / Dynamic Island iPhones (47–62pt inset) while staying 0px on zero-inset / classic 20pt phones and in
+   landscape, keeping `.app__mobilebar`'s title/buttons and `.app__drawer`'s header cleanly below the blur. */
 .app { --phone-top-extra: 0px; --mobilebar: calc(env(safe-area-inset-top) + var(--phone-top-extra) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
-@media (display-mode: standalone) and (max-width: 599px) and (pointer: coarse) { .app { --phone-top-extra: 24px; } }
+:root[data-ios-standalone] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 24px); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
 .app__mobilebar > * { transition: opacity .2s; }
@@ -1288,10 +1289,11 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    is its own bar). */
 .panes--narrow > .panes__column:not(.panes__column--thread) { padding-top: var(--phone-top); }
 .app.is-narrow .app__empty { padding-top: var(--phone-top); }
-/* A draft thread on a phone: clear of the top bar, its heading centred in the space above the composer, and the composer
-   anchored at the foot (above the home indicator, or flush on the keyboard when it's up) at the same side inset as a
-   thread's dock; scrolls cleanly if a long prompt plus attachments outgrows the space above the keyboard. */
-.app.is-narrow .thread-draft { justify-content: flex-end; overflow-y: auto; padding: calc(var(--phone-top) + var(--superego-space-3)) var(--superego-space-2) calc(env(safe-area-inset-bottom) + var(--superego-space-1)); }
+/* A draft thread on a phone: clear of the top bar, its heading centred in the space above the composer (`margin-block:
+   auto` pushes the composer to the foot when there's room, and collapses to 0 when a long prompt overflows, so
+   `justify-content: flex-start` keeps every line and the heading reachable by scrolling rather than overflowing
+   upward into negative scroll coordinates). */
+.app.is-narrow .thread-draft { justify-content: flex-start; overflow-y: auto; padding: calc(var(--phone-top) + var(--superego-space-3)) var(--superego-space-2) calc(env(safe-area-inset-bottom) + var(--superego-space-1)); }
 :root[data-keyboard] .app.is-narrow .thread-draft { padding-bottom: var(--superego-space-1); }
 .app.is-narrow .thread-draft__head { margin-block: auto; padding-inline: var(--superego-space-2); }
 .app.is-narrow .thread-draft__composer { width: 100%; }

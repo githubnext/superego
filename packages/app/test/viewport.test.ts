@@ -79,6 +79,7 @@ describe('followViewport', () => {
     stop = followViewport()
     expect(env.props.get('--superego-viewport-height')).toBeUndefined()
     expect(env.attrs.has('data-keyboard')).toBe(false)
+    expect(env.attrs.has('data-ios-standalone')).toBe(false)
   })
 
   it('sets --superego-viewport-height and data-keyboard when the keyboard opens, and clears both when it closes', () => {
@@ -136,6 +137,7 @@ describe('followViewport', () => {
     // Keyboard down: full 874px so drawer, scrim and composer reach the screen's foot (no 62px bottom strip).
     expect(env.props.get('--superego-viewport-height')).toBe('874px')
     expect(env.attrs.has('data-keyboard')).toBe(false)
+    expect(env.attrs.has('data-ios-standalone')).toBe(true)
 
     // Keyboard + accessory bar (~385px tall): visualViewport shrinks to 427px -> visible height is 427 + 62 = 489px.
     env.state.height = 427
