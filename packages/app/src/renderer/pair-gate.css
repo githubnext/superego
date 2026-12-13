@@ -1,5 +1,5 @@
 .pair-gate {
-  position: fixed; inset: 0; z-index: 1000;
+  position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 1000;
   display: grid; place-items: center;
   padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
   background: var(--superego-chrome); color: var(--superego-text); font: var(--superego-text-ui) / 1.4 var(--superego-font);

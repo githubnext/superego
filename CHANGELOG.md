@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Phone: fix the iOS home-screen app's 62pt bottom strip on the drawer and scrim, the gap above the keyboard, the iOS 26 top bar and drawer header blur, and draft threads overlapping the top bar or overflowing horizontally.
+- Phone: fix the iOS home-screen app's 62pt bottom cutoff on the thread composer, sidebar drawer, scrim and overlays (including when `visualViewport.height` reports full screen height while WebKit's CSS ICB omits the top safe area), the gap above the keyboard, the iOS 26 top bar and drawer header blur, and draft threads overlapping the top bar or overflowing horizontally.
 - Improve mobile conversation and Settings layout on phones: prevent wide Settings controls from crushing or overlapping descriptions, group Appearance theme samples and Shortcuts rows into inset cards, keep code block Wrap/Copy tools clear of code with touch-sized buttons, show disclosure chevrons and wider inline diffs on narrow screens, and enlarge touch targets for tool rows, All threads filter chips, pane headers and model pickers.
 - Fix the phone drawer's project rows overflowing their selected highlight, thread rows collapsing below 32px, and swiped action buttons clipping vertically, with roomier touch targets for drawer controls.
 - GPT-6.3 Astra (`gpt-6.3-astra`) is in the model list, signed in with ChatGPT or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway (pi 1.10.0).

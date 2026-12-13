@@ -57,7 +57,7 @@
 
 /* The lightbox: the whole window, dark in either theme, so the image is what's seen. */
 .lightbox {
-  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; outline: none; color: #fff; -webkit-app-region: no-drag;
+  position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 1000; display: flex; flex-direction: column; outline: none; color: #fff; -webkit-app-region: no-drag;
   background: rgb(12 12 14 / .92); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   animation: image-fade .14s ease-out;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);

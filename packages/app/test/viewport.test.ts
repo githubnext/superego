@@ -152,22 +152,80 @@ describe('followViewport', () => {
     expect(env.attrs.has('data-keyboard')).toBe(false)
   })
 
-  it('leaves --superego-viewport-height unset in standalone mode when WebKit already reports the full screen height', () => {
+  it('sets explicit full screen height in standalone mode even when visualViewport already reports full screen height (CSS ICB may still be truncated)', () => {
+    // iPhone 16 Pro standalone PWA: visualViewport.height is 874 while WebKit's CSS 100%/100dvh ICB is 812.
     env = fakeViewport({ width: 402, height: 874, standalone: true, screen: { width: 402, height: 874 } })
     stop = followViewport()
-    expect(env.props.get('--superego-viewport-height')).toBeUndefined()
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+    expect(env.attrs.has('data-ios-standalone')).toBe(true)
+
+    // Keyboard opens (~385px tall): visualViewport shrinks to 489px (deficit is 0, so stays 489px).
+    env.state.height = 489
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('489px')
+    expect(env.attrs.has('data-keyboard')).toBe(true)
+
+    // Keyboard closes: back to explicit 874px.
+    env.state.height = 874
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
     expect(env.attrs.has('data-keyboard')).toBe(false)
   })
 
-  it('handles iOS standalone landscape rotation (screen stays portrait-ordered) and ignores iPad Split View', () => {
+  it('keeps explicit full screen height at rest after a transient full-height reading settles shorter', () => {
+    // visualViewport transiently reports 874 on launch then settles at 812 at rest.
+    env = fakeViewport({ width: 402, height: 874, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+
+    env.state.height = 812
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+  })
+
+  it('handles iOS standalone landscape rotation (screen stays portrait-ordered) and ignores iPad Split View / Stage Manager', () => {
     env = fakeViewport({ width: 874, height: 402, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBe('402px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+    stop?.()
+
+    // Rotate from portrait to landscape and back.
+    env.restore()
+    env = fakeViewport({ width: 402, height: 874, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    env.state.width = 874
+    env.state.height = 402
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('402px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+    env.state.width = 402
+    env.state.height = 812
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+    stop?.()
+
+    // iPad full-screen standalone: gets explicit full screen height.
+    env.restore()
+    env = fakeViewport({ width: 834, height: 1194, standalone: true, screen: { width: 834, height: 1194 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBe('1194px')
+    stop?.()
+
+    // iPad Split View: width (500) matches neither screen side (834, 1194) -> unset.
+    env.restore()
+    env = fakeViewport({ width: 500, height: 1100, standalone: true, screen: { width: 834, height: 1194 } })
     stop = followViewport()
     expect(env.props.get('--superego-viewport-height')).toBeUndefined()
     stop?.()
 
-    // iPad Split View: width (500) matches neither screen side (834, 1194) -> no deficit added.
+    // iPad Stage Manager with matching width but shorter height (>100px below screen.height) -> unset.
     env.restore()
-    env = fakeViewport({ width: 500, height: 1100, standalone: true, screen: { width: 834, height: 1194 } })
+    env = fakeViewport({ width: 834, height: 600, standalone: true, screen: { width: 834, height: 1194 } })
     stop = followViewport()
     expect(env.props.get('--superego-viewport-height')).toBeUndefined()
   })

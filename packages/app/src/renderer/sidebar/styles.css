@@ -199,3 +199,4 @@
 .app__drawer .psb .psb-settings { height: 40px; min-height: 40px; }
 .app__drawer .psb-settings .psb-commands { width: 34px; height: 34px; min-height: 34px; margin-right: -5px; border-radius: 8px; }
 .app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+:root[data-keyboard] .app__drawer .psb-foot { padding-bottom: 10px; }
