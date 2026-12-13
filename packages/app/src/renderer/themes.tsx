@@ -91,6 +91,14 @@ export function useThemeStyle() {
     const root = document.documentElement.style
     for (const property of THEMED_PROPERTIES) if (!(property in style)) root.removeProperty(property)
     for (const [property, value] of Object.entries(style)) root.setProperty(property, value)
+    // Keep `<meta name="theme-color">` in sync with the active theme's `--superego-bg` so Safari / iOS samples it.
+    const lightBg = windowColours(light, options).colours['--superego-bg']
+    const darkBg = windowColours(dark, options).colours['--superego-bg']
+    for (const [scheme, bg] of [['light', lightBg], ['dark', darkBg]] as const) {
+      if (!bg) continue
+      const meta = document.querySelector<HTMLMetaElement>(`meta[name="theme-color"][media*="${scheme}"]`)
+      if (meta) meta.content = bg
+    }
   }, [key])
   useEffect(() => {
     for (const problem of windowProblems(light, dark, options)) console.error(`The window's colours: ${problem}`)

@@ -4,16 +4,35 @@
 // by styles.css and app.css), the page fits above the keyboard with its composer at the foot, and it's kept at the top.
 // While the keyboard is up (`:root[data-keyboard]`), the page's foot is the keyboard's top, not the screen's edge: no
 // room is kept there for the home indicator (app.css).
-// When the keyboard is down, `--superego-viewport-height` is unset so CSS falls back to `100%` / `100dvh`: on an iOS
-// home-screen app (`viewport-fit=cover`, `black-translucent`), `visualViewport.height` omits the top safe area (~62px
-// on iPhone 16 Pro), so writing it unconditionally shrinks `html, body` short of the screen's foot and lifts the
-// composer up by that strip.
+// When the keyboard is down on a regular browser, `--superego-viewport-height` is unset so CSS falls back to `100%` /
+// `100dvh`. On an iOS home-screen app (`navigator.standalone`, `viewport-fit=cover`, `black-translucent`), WebKit's
+// Initial Containing Block (`100%`, `100dvh`, `position: fixed; inset: 0`) and `visualViewport.height` ALL omit the top
+// safe area (~62px on iPhone 16 Pro): left unset, the app, drawer, scrim and composer all stop 62px short of the
+// screen's foot; with the keyboard up, `visualViewport.height` still omits those 62px and leaves a 62px gap above the
+// keyboard. Measuring that deficit against the screen's own height (`screen.height` / `screen.width`, which stay in
+// portrait order on iOS) and adding it back sizes the page to the full screen when the keyboard is down and right onto
+// the keyboard when it's up.
 // iOS reveals a field it focuses by sliding the page, not the box the field scrolls in: that box may not scroll yet,
 // with the keyboard still down. Put back at the top and shrunk, the page can hide the field under its box's new foot
 // (a dialog's prompt), so once it has shrunk the box scrolls to bring the field back into sight.
 
 /** Taller than any bar a browser shows or hides as it scrolls: a window this much shorter than it was has a keyboard over it. */
 const KEYBOARD = 120
+
+/**
+ * The screen's full CSS height in an iOS standalone home-screen app whose window spans the screen's width, else 0.
+ * Matching `width` against `screen.width` / `screen.height` (which iOS keeps in portrait order even when rotated)
+ * excludes iPad Split View / Slide Over so only full-screen standalone PWAs get the safe-area deficit added back.
+ */
+function standaloneFullHeight(width: number): number {
+  const nav = window.navigator as { standalone?: boolean } | undefined
+  if (!nav?.standalone) return 0
+  const s = window.screen
+  if (!s || !s.width || !s.height) return 0
+  if (Math.abs(width - s.width) <= 2) return s.height
+  if (Math.abs(width - s.height) <= 2) return s.width
+  return 0
+}
 
 /** Follows the visible part of the window into `--superego-viewport-height`, and keeps the page scrolled to its top. */
 export function followViewport() {
@@ -29,8 +48,13 @@ export function followViewport() {
     const height = Math.round(viewport.height * viewport.scale)
     if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0 }
     tallest = Math.max(tallest, height)
+    const full = standaloneFullHeight(width)
+    const rawDeficit = full > tallest ? full - tallest : 0
+    // Only a top-safe-area-sized omission (<= 100px); larger gaps mean a non-full-screen window.
+    const deficit = rawDeficit <= 100 ? rawDeficit : 0
     const keyboard = tallest - height > KEYBOARD
-    if (keyboard) root.style.setProperty('--superego-viewport-height', `${height}px`)
+    const visible = height + deficit
+    if (keyboard || deficit > 0) root.style.setProperty('--superego-viewport-height', `${visible}px`)
     else root.style.removeProperty('--superego-viewport-height')
     root.toggleAttribute('data-keyboard', keyboard)
     if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0)

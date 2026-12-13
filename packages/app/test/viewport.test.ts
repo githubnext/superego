@@ -4,7 +4,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { followViewport } from '../src/renderer/viewport.ts'
 
-function fakeViewport({ width = 402, height = 812, scale = 1 } = {}) {
+function fakeViewport({ width = 402, height = 812, scale = 1, standalone = false, screen }: {
+  width?: number; height?: number; scale?: number; standalone?: boolean; screen?: { width: number; height: number }
+} = {}) {
   const listeners = new Map<string, Set<() => void>>()
   const attrs = new Set<string>()
   const props = new Map<string, string>()
@@ -32,6 +34,8 @@ function fakeViewport({ width = 402, height = 812, scale = 1 } = {}) {
   }
   const win = {
     visualViewport: viewport,
+    navigator: standalone ? { standalone: true } : {},
+    screen: screen ?? { width, height },
     get innerWidth() { return state.width },
     get scrollX() { return state.scrollX },
     get scrollY() { return state.scrollY },
@@ -123,5 +127,46 @@ describe('followViewport', () => {
     env.state.scrollY = 48
     env.emit('scroll')
     expect(env.state.scrolledTo).toEqual([[0, 0]])
+  })
+
+  it('adds back the missing top safe area in iOS standalone PWAs both at rest and with the keyboard up', () => {
+    // iPhone 16 Pro standalone PWA: screen is 402×874, WebKit's visualViewport.height omits the 62px top safe area.
+    env = fakeViewport({ width: 402, height: 812, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    // Keyboard down: full 874px so drawer, scrim and composer reach the screen's foot (no 62px bottom strip).
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+
+    // Keyboard + accessory bar (~385px tall): visualViewport shrinks to 427px -> visible height is 427 + 62 = 489px.
+    env.state.height = 427
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('489px')
+    expect(env.attrs.has('data-keyboard')).toBe(true)
+
+    // Keyboard closes: back to 874px.
+    env.state.height = 812
+    env.emit('resize')
+    expect(env.props.get('--superego-viewport-height')).toBe('874px')
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+  })
+
+  it('leaves --superego-viewport-height unset in standalone mode when WebKit already reports the full screen height', () => {
+    env = fakeViewport({ width: 402, height: 874, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBeUndefined()
+    expect(env.attrs.has('data-keyboard')).toBe(false)
+  })
+
+  it('handles iOS standalone landscape rotation (screen stays portrait-ordered) and ignores iPad Split View', () => {
+    env = fakeViewport({ width: 874, height: 402, standalone: true, screen: { width: 402, height: 874 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBeUndefined()
+    stop?.()
+
+    // iPad Split View: width (500) matches neither screen side (834, 1194) -> no deficit added.
+    env.restore()
+    env = fakeViewport({ width: 500, height: 1100, standalone: true, screen: { width: 834, height: 1194 } })
+    stop = followViewport()
+    expect(env.props.get('--superego-viewport-height')).toBeUndefined()
   })
 })

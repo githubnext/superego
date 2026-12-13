@@ -984,10 +984,11 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* Wide, on a sheet as a thread's column is (.panes__column): inset on the window's ground, its corners the thread's. */
 .app:not(.is-narrow) .sheet--page { margin: var(--sheet-top) var(--side-inset) var(--side-inset); border-radius: var(--side-radius); background: var(--superego-bg); box-shadow: 0 0 0 .5px var(--superego-line); overflow: hidden; }
 .thread-draft { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--superego-space-4); padding: var(--superego-space-5); }
-.thread-draft__head { text-align: center; }
+.thread-draft__head { text-align: center; max-width: 100%; }
 .thread-draft__title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
-.thread-draft__where { margin: 4px 0 0; color: var(--superego-muted); }
+.thread-draft__where { margin: 4px 0 0; color: var(--superego-muted); overflow-wrap: anywhere; }
 .thread-draft__composer { width: min(620px, 100%); }
+.thread-draft__below:not(:has(> :not(template, .profile-scope:empty))) { display: none; }
 .thread-draft__below { width: min(620px, 100%); display: flex; justify-content: center; }
 .thread-draft__below:empty { display: none; }
 .thread-draft__starting { margin: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
@@ -1150,9 +1151,14 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   --phone-card-radius: 22px;
   --phone-radius: 56px;
 }
-.app { --mobilebar: calc(env(safe-area-inset-top) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
+/* On iOS 26 home-screen standalone PWAs (`black-translucent`), iOS draws a native top status-bar blur (~33pt below
+   `env(safe-area-inset-top)`, ~95pt total on iPhone 16 Pro) over the entire WebView. Adding `--phone-top-extra` in
+   standalone mode keeps the mobilebar's title/buttons and the drawer's header cleanly below that blur zone without
+   changing Safari or desktop narrow windows. */
+.app { --phone-top-extra: 0px; --mobilebar: calc(env(safe-area-inset-top) + var(--phone-top-extra) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
+@media (display-mode: standalone) and (max-width: 599px) and (pointer: coarse) { .app { --phone-top-extra: 24px; } }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
-.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
+.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
 .app__mobilebar > * { transition: opacity .2s; }
 /* In the desktop app's window it's the window's title bar: it drags, and keeps the window's buttons' room: macOS's at
    its start (--lights, the system centring them on it: useWindowControls), or, where the system draws them over its
@@ -1184,9 +1190,11 @@ button.app__mobiletitle:active, button.app__mobiletitle[aria-expanded="true"] { 
 .app__mobiletitle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 button.app__mobiletitle > svg { flex: none; color: var(--superego-muted); }
 button.app__mobiletitle > .superego-status { font-size: 12px; }
-/* Bar buttons: glass circles a finger wide, an icon in the text's colour; pressed, they swell a little and brighten. */
+/* Bar buttons: raised circles a finger wide, an icon in the text's colour; pressed, they swell a little and brighten.
+   No backdrop-filter here: the bar carries an opaque ground (`--superego-bg`), so blurring behind them is wasted GPU
+   work and avoids extra backdrop layers inside the fixed top bar. */
 .app__mobilebar .superego-button { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--superego-text);
-  background: var(--superego-glass); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
+  background: var(--superego-glass);
   box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background-color .2s; }
 .app__mobilebar .superego-button:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
 /* A phone's thread sheet: the title bar's and what's beside the thread, up from the foot over the thread. */
@@ -1239,7 +1247,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .thread-sheet__host { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 16px; overflow: hidden; visibility: hidden; pointer-events: none; }
 .thread-sheet__beside { flex: none; margin-top: 20px; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
 .thread-sheet__beside:not(:has(> .placed-view > :not(.view-menu__button, .profile-scope:empty))) { display: none; }
-.app__scrim { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .3); }
+/* Sized to `--superego-viewport-height` rather than `inset: 0` alone: on iOS standalone PWAs, WebKit's fixed containing
+   block omits `env(safe-area-inset-top)` (~62px), which otherwise leaves an undimmed strip at the screen's foot. */
+.app__scrim { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 20; background: rgb(0 0 0 / .3); }
 .app.is-narrow { background: var(--superego-bg); }
 .app.is-narrow .app__main { border-radius: 0; box-shadow: none; }
 .app.is-narrow .app__sidebar .app__drag { height: 12px; }
@@ -1261,7 +1271,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .app__drawer > .app__sidebar, .app__scrim--drawer { transition: none; } }
 /* In it, the desktop sidebar itself (its head, rows and foot), on the side's ground, a touch bigger (its rows 32
    high, sidebar/styles.css), 86% of the screen's width: the thread peeks out beside it. */
-.app__drawer > .app__sidebar { width: 86%; padding: env(safe-area-inset-top) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }
+.app__drawer > .app__sidebar { width: 86%; padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }
 .app__drawer > .app__sidebar .app__drag { height: 8px; }
 /* Where a swipe from the left edge pulls it out: a strip down the thread's margin (at the start of the row of columns,
    Shell.tsx), under the composer; on a finger-sized device only (with a mouse it would only eat clicks). */
@@ -1278,6 +1288,13 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    is its own bar). */
 .panes--narrow > .panes__column:not(.panes__column--thread) { padding-top: var(--phone-top); }
 .app.is-narrow .app__empty { padding-top: var(--phone-top); }
+/* A draft thread on a phone: clear of the top bar, its heading centred in the space above the composer, and the composer
+   anchored at the foot (above the home indicator, or flush on the keyboard when it's up) at the same side inset as a
+   thread's dock; scrolls cleanly if a long prompt plus attachments outgrows the space above the keyboard. */
+.app.is-narrow .thread-draft { justify-content: flex-end; overflow-y: auto; padding: calc(var(--phone-top) + var(--superego-space-3)) var(--superego-space-2) calc(env(safe-area-inset-bottom) + var(--superego-space-1)); }
+:root[data-keyboard] .app.is-narrow .thread-draft { padding-bottom: var(--superego-space-1); }
+.app.is-narrow .thread-draft__head { margin-block: auto; padding-inline: var(--superego-space-2); }
+.app.is-narrow .thread-draft__composer { width: 100%; }
 .app.is-narrow .dock { isolation: isolate; left: var(--superego-space-2); right: var(--superego-space-2); bottom: calc(env(safe-area-inset-bottom) + var(--superego-space-1)); width: auto; max-width: none; transform: none; }
 /* Over the keyboard (viewport.ts), the home indicator is under it: the composer sits on the keyboard. */
 :root[data-keyboard] .app.is-narrow .dock { bottom: var(--superego-space-1); }
@@ -1294,7 +1311,11 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
 .composer__plus:active:not(:disabled) { transform: scale(1.08); transition-duration: .08s; }
 .app.is-narrow .dock__box { min-height: 44px; border-radius: 22px; padding: 6px 6px 6px 16px; }
+.app.is-narrow .dock__box:has(.composer__files) { padding-top: 10px; }
 .app.is-narrow .dock:has(.dock__join) .dock__box { border-radius: 0 0 22px 22px; }
+.app.is-narrow .attachment { border-radius: 12px; padding: 4px 8px 4px 4px; max-width: 100%; }
+.app.is-narrow .attachment__remove { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }
+.app.is-narrow .dock__footer { flex-wrap: wrap; row-gap: 4px; }
 .app.is-narrow .composer { font-size: calc(17px * var(--superego-text-size)); }
 /* A line of words as tall as send (32px), so one line sits at the capsule's middle, level with + and send. */
 .app.is-narrow .composer .superego-textarea { line-height: 22px; padding-block: 5px; min-height: 32px; }
@@ -1363,7 +1384,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .superego-dialog__viewport { position: fixed; inset: 0; z-index: 51; }
   .superego-dialog[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * .45s); }
   .superego-dialog[data-unsaved][data-swiping] { transform: translate3d(0, calc(var(--drawer-swipe-movement-y, 0px) / 5), 0) !important; }
-  .superego-dialog__backdrop { background: rgb(0 0 0 / .32); opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .45s cubic-bezier(.32, .72, 0, 1); }
+  .superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%); background: rgb(0 0 0 / .32); opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .45s cubic-bezier(.32, .72, 0, 1); }
   .superego-dialog__backdrop[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * .45s); }
   .superego-dialog__backdrop[data-swiping] { transition-duration: 0s; }
   :root:has(.superego-dialog--sheet[data-unsaved]) .superego-dialog__backdrop { opacity: calc(1 - var(--drawer-swipe-progress, 0) / 5); }
