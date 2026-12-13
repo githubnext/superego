@@ -34,7 +34,7 @@ const COMPLETIONS_EDGE = 8
  */
 export function availableCompletionsHeight(box: HTMLElement, menu: HTMLElement): number {
   const boxRect = box.getBoundingClientRect()
-  const downward = getComputedStyle(menu).bottom === 'auto'
+  const downward = getComputedStyle(menu).getPropertyValue('--completions-direction').trim() === 'down'
   const rootVvh = parseFloat(document.documentElement.style.getPropertyValue('--superego-viewport-height'))
   const vv = window.visualViewport
   const viewportHeight = Number.isFinite(rootVvh) && rootVvh > 0

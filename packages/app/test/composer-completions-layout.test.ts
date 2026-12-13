@@ -101,12 +101,12 @@ describe('availableCompletionsHeight', () => {
     expect(availableCompletionsHeight(box, menu)).toBe(742)
   })
 
-  it('measures downward completions inside a dialog against the dialog body and visible viewport', () => {
+  it('measures downward completions inside a dialog using --completions-direction even when computed bottom is resolved pixels', () => {
     document.documentElement.style.setProperty('--superego-viewport-height', '489px')
     document.body.innerHTML = `
       <div class="superego-dialog">
         <div class="superego-dialog__body">
-          <div class="dock__box"><div class="completions" style="top: calc(100% + 8px); bottom: auto"></div></div>
+          <div class="dock__box"><div class="completions" style="--completions-direction: down; top: calc(100% + 8px); bottom: -180px"></div></div>
         </div>
       </div>
     `
@@ -120,9 +120,9 @@ describe('availableCompletionsHeight', () => {
 })
 
 describe('composer completions CSS rules', () => {
-  it('caps completions max-height with --completions-max-height, isolates scroll, and opens upward on narrow draft', () => {
-    expect(appCss).toContain('.completions { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); overflow: auto; overscroll-behavior: contain; scroll-padding-block: 4px;')
-    expect(appCss).toContain('.new-thread__composer .completions { top: calc(100% + 8px); bottom: auto; max-height: min(220px, var(--completions-max-height, 220px)); }')
-    expect(appCss).toContain('.app.is-narrow .thread-draft__composer .completions { top: auto; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); }')
+  it('sets explicit --completions-direction, caps max-height with --completions-max-height, isolates scroll, and opens upward on narrow draft', () => {
+    expect(appCss).toContain('.completions { --completions-direction: up; position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); overflow: auto; overscroll-behavior: contain; scroll-padding-block: 4px;')
+    expect(appCss).toContain('.new-thread__composer .completions { --completions-direction: down; top: calc(100% + 8px); bottom: auto; max-height: min(220px, var(--completions-max-height, 220px)); }')
+    expect(appCss).toContain('.app.is-narrow .thread-draft__composer .completions { --completions-direction: up; top: auto; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); }')
   })
 })
