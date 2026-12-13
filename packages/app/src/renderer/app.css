@@ -350,8 +350,10 @@
 .row:hover { background: var(--superego-hover); }
 .row__chevron { flex: none; width: 10px; height: 10px; margin-left: -2px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
 .row:focus-visible .row__chevron, details[open] > .row .row__chevron { opacity: 1; }
-/* Only where there's a pointer to hover with: under a finger, what a tap reveals takes iOS a second tap to get past. */
+/* Only where there's a pointer to hover with: under a finger, what a tap reveals takes iOS a second tap to get past.
+   Without hover, closed disclosures keep a quiet chevron so tappable rows read as expandable. */
 @media (hover: hover) { .row:hover .row__chevron { opacity: 1; } }
+@media (hover: none) { details:not([open]) > .row .row__chevron { opacity: .6; } }
 details[open] > .row .row__chevron { transform: rotate(90deg); }
 .row__icon, .row > .superego-status { flex: none; width: 13px; text-align: center; color: var(--superego-faint); }
 .row__label { flex: none; color: var(--superego-muted); }
@@ -785,7 +787,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .key-grant .superego-button { min-height: 20px; padding: 0 6px; font-size: var(--superego-text-xs); }
 /* The model menu (model-picker.tsx). */
 .model-picker__button { min-width: 180px; max-width: 280px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.model-picker__popover { width: 340px; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.model-picker__popover { width: 340px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 /* The list gives way to the room the popover has (on a phone, what's left of the screen), scrolling. */
 .model-picker__list { flex: 0 1 auto; min-height: 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; outline: none; }
 .model-picker__heading { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; }
@@ -1305,6 +1307,21 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 .app.is-narrow .msg--user { max-width: 88%; }
 .app.is-narrow .md pre, .app.is-narrow .step__output, .app.is-narrow .step__diff { margin-left: 0; margin-right: 0; }
+/* Narrow conversation content: tighter nested step indent and diff gutter so code stays readable on 375–402px screens,
+   and touch-sized disclosure rows, Show all buttons, question options and pane header controls under a finger. */
+.app.is-narrow .run__steps { margin-left: 12px; }
+.app.is-narrow .run__steps > .step > :is(.step__output, .step__diff) { margin-left: -12px; }
+.app.is-narrow .step__diff .diff__num { width: 2.1em; }
+.app.is-narrow .step__diff .diff__sign { width: 1.3em; }
+@media (pointer: coarse) {
+  .app.is-narrow .transcript .row { min-height: 36px; height: auto; padding-block: 4px; }
+  .app.is-narrow .transcript .task__row { padding-block: 6px; }
+  .app.is-narrow .step__more { min-height: 40px; padding: 8px var(--superego-space-3); }
+  .app.is-narrow .ask-option { min-height: 44px; padding: 10px 8px; }
+  .app.is-narrow .panes__tab { min-height: 44px; height: auto; padding: 4px 10px 4px 14px; }
+  .app.is-narrow .pane-header__button { min-height: 32px; height: 32px; padding: 0 10px; }
+  .app.is-narrow :is(.panes__close, .panes__maximize, .panes__mention, .panes__tab .view-menu__button) { width: 34px; height: 34px; min-height: 34px; }
+}
 /* media.ts's COMPACT: a dialog fills the window; a setting's control goes under its label. */
 @media (max-width: 760px) {
   /* Hung from the top, not centred: a fixed box's 50% is of the whole window, which iOS doesn't shrink for the keyboard,
@@ -1438,9 +1455,48 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .settings--list :is(.setting, .provider, .profile-row):not(:has(+ :is(.setting, .provider, .profile-row))) { border-bottom-left-radius: var(--phone-card-radius); border-bottom-right-radius: var(--phone-card-radius); }
   .settings--list :is(.setting, .provider, .profile-row) + :is(.setting, .provider, .profile-row)::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
   .settings--list .setting--choices { flex-direction: column; align-items: stretch; }
+  /* Wide controls (sliders, button groups, colour/secret fields) and rows with a description beside a picker or field
+     stack cleanly below their label so descriptions never crush or overlap on narrow phones. */
+  .settings--list .setting:has(.step-slider, .setting__buttons, .color-field, .setting__secret),
+  .settings--list .setting:has(.settings__note):has(.superego-select, .model-picker__button, .superego-font-picker__button, .superego-field) {
+    flex-direction: column; align-items: stretch; gap: 8px;
+  }
+  .settings--list .setting:has(.step-slider, .setting__buttons, .color-field, .setting__secret) > .setting__control,
+  .settings--list .setting:has(.settings__note):has(.superego-select, .model-picker__button, .superego-font-picker__button, .superego-field) > .setting__control {
+    width: 100%;
+  }
+  .settings--list .step-slider { width: 100%; }
+  .settings--list .color-field { width: 100%; }
+  .settings--list .color-field .superego-field { flex: 1; width: auto; min-width: 0; }
+  .settings--list .setting__buttons { flex-wrap: wrap; gap: 8px; }
+  .settings--list .setting__buttons .superego-button { min-height: 36px; padding: 4px 14px; }
   .settings--list .choices:not(.choices--previews) { border-radius: 10px; box-shadow: 0 0 0 .5px var(--phone-separator); }
   .settings--list .choice { padding-block: 10px; }
-  .settings--list .setting__control .superego-select { min-height: 32px; padding-left: 0; padding-right: 22px; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
+  .settings--list .setting__control :is(.superego-select, .model-picker__button, .superego-font-picker__button) {
+    min-width: 0; max-width: 100%; min-height: 36px; padding-left: 0; padding-right: 22px; border-radius: 0;
+    background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); text-align: right;
+  }
+  .settings--list .setting:not(:has(.settings__note)) > .setting__control:has(.model-picker__button, .superego-font-picker__button) {
+    flex: 0 1 auto; max-width: 60%; min-width: 0;
+  }
+  .settings--list .setting:has(.settings__note) :is(.superego-select, .model-picker__button, .superego-font-picker__button) {
+    width: 100%; min-height: 40px; padding: 6px 28px 6px 12px; border-radius: 10px;
+    background-color: var(--phone-fill); color: var(--superego-text); text-align: left;
+  }
+  /* Appearance's theme samples and import row: one inset-grouped card, matching the rest of Settings. */
+  .settings--list .theme-tools { margin-top: 12px; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
+  .settings--list .theme-samples { padding: 12px var(--superego-space-4); border-bottom: .5px solid var(--phone-separator); }
+  .settings--list .theme-tools__import { flex-wrap: wrap; gap: 8px 12px; padding: 12px var(--superego-space-4); border-bottom: 0; }
+  .settings--list .theme-tools__import .superego-button { min-height: 36px; padding: 4px 14px; }
+  /* Shortcuts' groups: inset-grouped cards with touch-sized rows, dropping the empty reset column when unused. */
+  .settings--list .keymap__head { padding: 0 var(--superego-space-4); }
+  .settings--list .keymap__group h3 { margin: 22px var(--superego-space-4) 6px; font-size: calc(13px * var(--superego-text-size)); font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--superego-muted); }
+  .settings--list .keymap__group > .settings-card { display: flex; flex-direction: column; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
+  .settings--list .keymap__row { position: relative; grid-template-columns: 1fr auto; min-height: 48px; padding: 8px var(--superego-space-4); border-bottom: 0; }
+  .settings--list .keymap__row:has(> button.keymap__reset) { grid-template-columns: 1fr auto 32px; }
+  .settings--list .keymap__row > span.keymap__reset { display: none; }
+  .settings--list .keymap__row + .keymap__row::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
+  .settings--list .keymap__keys { min-height: 34px; min-width: 84px; padding: 4px 10px; border-radius: 8px; }
 }
 /* Menus under a finger on a phone, as iOS 26's: glass, rounder, rows a finger high in Body size. */
 @media (max-width: 599px) and (pointer: coarse) {
@@ -1448,6 +1504,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .superego-menu__item { min-height: 44px; padding: 0 14px; border-radius: 19px; }
   .superego-menu__label { margin: 8px 14px 4px; font-size: calc(13px * var(--superego-text-size)); }
   .superego-menu__separator { margin: 6px 14px; }
+  .model-picker__item { min-height: 44px; padding: 6px 8px 6px 12px; }
 }
 /* Keys a finger has no use for: the hints at New thread's fields, its Start and the composer's Queue and Stop. A
    keyboard brings them back (touch.ts). */
@@ -1820,7 +1877,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .md__wrap[aria-pressed="true"] { color: var(--superego-text); }
 .md__copy.is-copied { color: var(--superego-accent-text); background: var(--superego-accent); }
 .md__tool.is-failed { color: var(--superego-status-error); }
-@media (hover: none) { .md__tool { opacity: 1; } }
+@media (hover: none) {
+  .md__tool { opacity: 1; width: 32px; height: 32px; }
+  .md__code:has(.md__tools) > pre { padding-top: 42px; }
+}
 .md a.md__file--code:hover { text-decoration: none; }
 /* A pane a message names (the board, the canvas): its kind's icon, then the words, in the link colour; it opens beside. */
 .md a.md__pane-ref { display: inline-flex; align-items: baseline; gap: .25em; color: var(--superego-link); text-decoration: none; cursor: pointer; }
@@ -1852,8 +1912,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* On a phone, a full-height sheet: its foot over the screen's bottom edge, its filters without keys or hints to a
    finger. */
 .superego-dialog--sheet.all-threads .palette__list { padding-bottom: 6px; }
-.superego-dialog--sheet.all-threads .navigator__foot { padding-bottom: calc(env(safe-area-inset-bottom) + 6px); }
-.superego-dialog--sheet.all-threads .navigator__hint { visibility: hidden; }
+.superego-dialog--sheet.all-threads .navigator__foot { flex-wrap: wrap; gap: 6px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px); }
+.superego-dialog--sheet.all-threads .navigator__hint { display: none; }
+.superego-dialog--sheet.all-threads .navigator__chip { height: 36px; padding: 0 12px; font-size: calc(14px * var(--superego-text-size)); }
 :root[data-finger] .superego-dialog--sheet.all-threads .navigator__chip kbd { display: none; }
 /* Its rows on a phone, two lines each (as r2-phone-all): the title, and where it lives under it, the time on the
    title's line. */

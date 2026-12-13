@@ -307,7 +307,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 }
 
 .superego-font-picker__button { min-width: 220px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
-.superego-font-picker__popover { width: 300px; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.superego-font-picker__popover { width: 300px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .superego-font-picker__all { font-size: calc(12px * var(--superego-text-scale)); color: var(--superego-muted); display: flex; gap: 6px; align-items: center; }
 /* Only the rows in view are drawn: each the same height, placed down the scroller by the virtualizer. */
 .superego-font-picker__list { outline: none; }
