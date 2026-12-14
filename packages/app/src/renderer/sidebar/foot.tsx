@@ -53,7 +53,8 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const { openSettings } = useShell()
   const settings = useSettingsDialog()
   const destinations = useDestinations()
-  const { selection, select, thread } = useSelection()
+  const { select, thread } = useSelection()
+  const { selection } = destinations.previous
   const dispatch = useRegistry().router.dispatch
   const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
   const agent = useSuperegoAgent()

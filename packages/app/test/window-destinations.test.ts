@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it } from 'vitest'
+import { FEATURES } from '@superegotools/protocol'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { useThreads } from '../src/renderer/state.tsx'
@@ -48,4 +49,55 @@ it('keeps the return thread across destinations, yields to Settings and selectio
   await ui.setMachine('local', { state: 'connected' })
   expect($(row)).toBeTruthy()
   expect($(page)).toBeNull()
+})
+
+it('keeps the covered thread visible but unlit through folds and returns past the whole destination chain', async () => {
+  const project = { id: 'work', name: 'Work', root: '/work' }
+  const threads = [testThread({ id: 'a', title: 'Alpha', project }), testThread({ id: 'b', title: 'Beta', project })]
+  const machine = fakeMachine({ extensions: ['sample'], features: [...FEATURES], threads, methods: { 'thread.watch': () => new Promise(() => {}) },
+    values: { projects: [{ ...project, paths: ['/work'], settings: {}, createdAt: 1, updatedAt: 1 }] } })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [sample], select: { thread: 'b' } })
+  await ui.select({ thread: 'a' })
+  $('.psb-project .psb-caret')!.click()
+  await ui.until(() => document.querySelectorAll('.psb-project .psb-other').length === 1, 'project folded')
+  const line = '.psb-project .psb-other'
+  expect($(line + '.is-selected')?.textContent).toContain('Alpha')
+  for (const id of ['review', 'timers']) {
+    $(`.psb-destination[data-destination="${id}"]`)!.click()
+    await ui.until(() => Boolean($(`.app__main [data-destination="${id}"]`)), id)
+    expect($(line)?.textContent).toContain('Alpha')
+    expect($(line + '.is-selected')).toBeNull()
+  }
+  $('.destination-back')!.click()
+  await ui.until(() => Boolean($(line + '.is-selected')), 'Alpha again')
+  await ui.dispatch('app.back')
+  expect($(line + '.is-selected')?.textContent).toContain('Beta')
+})
+
+it('warns on duplicate destinations and continues bundled setup with the first registration', async () => {
+  const second = defineUiExtension({ name: 'second', setup(api) {
+    api.destination({ id: 'review', label: 'Duplicate', icon: '!', component: () => null })
+    api.destination({ id: 'later', label: 'Later', icon: '+', component: () => null })
+  } })
+  const warn = vi.spyOn(console, 'warn')
+  try {
+    ui = await mountUi({ window: true, machines: [fakeMachine({ extensions: ['sample', 'second'] })], extensions: [sample, second] })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('second: destination review is already drawn by sample'))
+    expect(document.querySelectorAll('.psb-destination[data-destination="review"]')).toHaveLength(1)
+    expect($('.psb-destination[data-destination="review"]')?.textContent).toContain('Review')
+    expect($('.psb-destination[data-destination="later"]')).toBeTruthy()
+  } finally { warn.mockRestore() }
+})
+
+it('keeps an empty conversation’s project visible under folded Inactive without selecting it', async () => {
+  const project = { id: 'work', name: 'Work', paths: ['/work'], settings: {}, conversationProfile: 'lead', createdAt: 1, updatedAt: 1 }
+  const machine = fakeMachine({ extensions: ['sample'], features: [...FEATURES], values: { projects: [project] } })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [sample] })
+  await ui.dispatch('thread.draft', { machine: 'local', cwd: '/work', title: 'Work', conversation: true, profile: 'lead' })
+  $('.psb-inactive__head')!.click()
+  await ui.until(() => Boolean($('.psb-inactive__head[aria-expanded="false"]')), 'Inactive folded')
+  expect($('.psb-row[data-project="work"].is-selected')).toBeTruthy()
+  $('.psb-destination[data-destination="review"]')!.click()
+  await ui.until(() => Boolean($('.destination-back')), 'Review')
+  expect($('.psb-row[data-project="work"]')?.classList.contains('is-selected')).toBe(false)
 })

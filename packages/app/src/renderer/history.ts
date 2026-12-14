@@ -55,7 +55,15 @@ export function replace(history: History, place: Place): History {
 export function visit(history: History, place: Place): History {
   const { places, at } = history
   if (samePlace(places[at], place)) return history
-  if (places[at] && ('settings' in places[at] || 'destination' in places[at]) && samePlace(places[at - 1], place)) return { places, at: at - 1 }
+  const current = places[at]
+  if (current && ('settings' in current || 'destination' in current)) {
+    let before = at - 1
+    // Switching destinations keeps the same return place. Closing restores its cursor, including Forward.
+    if ('destination' in current && !('destination' in place)) {
+      while (before >= 0 && 'destination' in places[before]!) before--
+    }
+    if (samePlace(places[before], place)) return { places, at: before }
+  }
   const next = [...places.slice(0, at + 1), place].slice(-LIMIT)
   return { places: next, at: next.length - 1 }
 }

@@ -56,7 +56,7 @@ import { conversationPanes } from '../lookups.ts'
 import type { UiApi } from '../extension-api.ts'
 import type { SidebarSteps } from '../projects.ts'
 import {
-  useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
+  useAllProjects, useAllThreads, useDestinations, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
 } from '../state.tsx'
 import { conversationOn } from './conversation.ts'
 import { useProjectPage } from '../project-page.tsx'
@@ -178,7 +178,8 @@ export function useSidebarModel(): SidebarModel {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
-  const { selection, draft, project: asked } = useSelection()
+  // A destination covers the return place without changing which rows fit through folds and filters.
+  const { selection, draft, project: asked } = useDestinations().previous
   // A project's page shown: while one's claimed (`superego.projectPage`); asked for with none, it shows nothing.
   const paged = useProjectPage() ? asked : undefined
   const sort = sortStore.use()
@@ -468,7 +469,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   // ⌘1–⌘9 go to the first nine, in this order (`project.goto1`…).
   const gotoKeys = useShortcut(index >= 0 && index < 9 ? `project.goto${index + 1}` : '')
   const { select } = useSelection()
-  const { selection, project: paged } = useLit()
+  const { selection, keep, project: paged } = useLit()
   const narrow = useNarrow()
   const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
@@ -477,7 +478,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   const lead = row.lead
   const seat = seatOf(row)
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
-  const shown = under(row, folds, selection)
+  const shown = under(row, folds, keep)
   const canFold = foldable(row)
   // Opening it, anywhere: what failed to open it before goes once it opens.
   const open = (doing: string, on?: Seat) => attempt(`open:${row.id}`, doing, () => openProject(row, on))
@@ -565,7 +566,8 @@ export function useLit() {
   const project = useProjectPage() ? asked : undefined
   const settings = useSettingsDialog()
   const narrow = useNarrow()
-  return settings.open && !narrow ? { selection: undefined, draft: undefined, project: undefined } : { selection, draft, project }
+  const keep = useDestinations().previous.selection
+  return settings.open && !narrow ? { selection: undefined, keep: undefined, draft: undefined, project: undefined } : { selection, keep, draft, project }
 }
 
 /** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */
@@ -863,9 +865,9 @@ function lineKeys(event: KeyboardEvent<HTMLLIElement>, line?: Line) {
  */
 function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: readonly ProjectRow[]; folded: boolean }) {
   const { select } = useSelection()
-  const { selection } = useLit()
+  const { selection, keep } = useLit()
   const { problem, failed, dismiss } = useProblem()
-  const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), selection)
+  const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), keep)
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const machines = useMachines()
   const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {

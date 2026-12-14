@@ -61,7 +61,7 @@ export type Narrowing = { shows(machine: string, thread: ThreadInfo): boolean; b
 type Destinations = {
   pages: Owned<Destination>[]
   active: Owned<Destination> | undefined
-  previous: Selection | undefined
+  previous: { selection: Selection | undefined; draft: ThreadDraft | undefined; project: string | undefined }
   open(id: string): void
   close(): void
 }
@@ -285,11 +285,13 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [requested, request] = useState<Owned<Destination>>()
   const active = requested && pages.includes(requested) ? requested : undefined
   useEffect(() => { if (requested && !active) request(undefined) }, [requested, active])
-  const shownHeld = active ? null : held
+  const previous = useMemo(() => ({
+    selection: held && 'thread' in held ? held.thread : undefined,
+    draft: held && 'draft' in held ? held.draft : undefined,
+    project: held && 'project' in held ? held.project : undefined,
+  }), [held])
   const setHeld = useCallback((next: Held | null) => { request(undefined); keep(next) }, [keep])
-  const selection = shownHeld && 'thread' in shownHeld ? shownHeld.thread : undefined
-  const draft = shownHeld && 'draft' in shownHeld ? shownHeld.draft : undefined
-  const project = shownHeld && 'project' in shownHeld ? shownHeld.project : undefined
+  const { selection, draft, project } = active ? {} : previous
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
   const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', FIRST)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
@@ -301,14 +303,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [newProject, setNewProject] = useState<NewProjectStart>()
   const [editProject, setEditProject] = useState<ProjectAt>()
   const destinations = useMemo<Destinations>(() => ({
-    pages, active, previous: held && 'thread' in held ? held.thread : undefined,
+    pages, active, previous,
     open(id) {
       setSettingsOpen(false)
       setNewThread(undefined)
       request(pages.find((page) => page.id === id))
     },
     close: () => request(undefined),
-  }), [pages, active, held, setSettingsOpen])
+  }), [pages, active, previous, setSettingsOpen])
   const select = useCallback((next: Showable | undefined) => {
     setSettingsOpen(false)
     setNewThread(undefined)
@@ -488,7 +490,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarKept(next.state)
       setSidebarOpenTight(next.openTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, destinations, shownHeld, draft, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, destinations, draft, registry.version])
   return (
     <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><ThreadStoreContext.Provider value={threadStore}><SelectionMachineContext.Provider value={selectionMachineState}><SelectionContext.Provider value={selectionState}>
     <Context.Provider value={value}>

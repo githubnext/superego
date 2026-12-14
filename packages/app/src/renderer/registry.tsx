@@ -493,8 +493,8 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       destination(page) {
         if (profile) return console.warn(`Profile extension ${extension.name}: destinations are window-wide`)
         windowWide(() => {
-          if (!page.id.trim() || registry.destinations.some((d) => d.id === page.id)) throw new Error(`Invalid or duplicate destination: ${page.id}`)
-          add(registry.destinations, page)
+          if (!page.id.trim()) return console.warn(`Extension ${extension.name}: a destination needs an id`)
+          unique(registry.destinations, 'id', page, 'destination', owner, false)
         })
       },
       projectPage(component) {

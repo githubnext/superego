@@ -70,7 +70,7 @@ export function Shell() {
   const machines = useMachines()
   const { selection, machine, thread, project } = useSelection()
   // A project's page, while an extension draws one (`superego.projectPage`); asked for with none on, nothing shows.
-  const { active, previous, close } = useDestinations()
+  const { active, previous: { selection: previous }, close } = useDestinations()
   const back = useThread(active && previous?.machine, active && previous?.thread)
   const Page = useProjectPage()
   const paged = Page ? project : undefined
