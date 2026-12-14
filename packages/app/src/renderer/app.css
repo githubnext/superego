@@ -228,6 +228,7 @@
 
 /* The thread: a crumb, a title and a reading column; the composer floats at the bottom. */
 .thread { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.thread__auth { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--superego-space-3); padding: var(--superego-space-5) 0; color: var(--superego-muted); }
 .thread__scroll { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
 /* Kept at its end by thread-body.tsx (and where it was put, scrolled up): the browser's own anchoring, which moves it
    when what's above its anchor changes (a turn's work regrouped as it ends), only fights that. */

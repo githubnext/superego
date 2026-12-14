@@ -313,12 +313,12 @@ function ensureOnce(registry: Pick<Registry, 'installProfile'>, machine: string,
 }
 
 /** Load the UI of `thread`'s profile into the registry (once per version of its files), and redraw when it lands. */
-export function useProfileUi(machine: string, thread: ThreadInfo) {
+export function useProfileUi(machine: string | undefined, thread: ThreadInfo) {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const profile = thread.profile
   useEffect(() => {
-    if (profile) void ensureOnce(registry, machine, profile)
+    if (machine && profile) void ensureOnce(registry, machine, profile)
   }, [machine, profile?.dir, thread.activeAt])
 }
 

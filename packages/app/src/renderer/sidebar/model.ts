@@ -16,7 +16,7 @@ import { conversationOn } from './conversation.ts'
  * while it's offline) and its threads in use.
  */
 export type Source = {
-  machine: { id: string; label: string; colour?: number | undefined; state?: string; machine?: { id: string } | undefined }
+  machine: { id: string; label: string; colour?: number | undefined; state?: string; signIn?: boolean; machine?: { id: string } | undefined }
   projects: readonly Project[] | undefined
   threads: readonly ThreadInfo[] | undefined
 }
@@ -38,6 +38,7 @@ export type Seat = {
   colour?: number
   path: string
   online: boolean
+  signIn?: boolean
   /** The profile a conversation of it starts on there, as that machine works it out; none: the project's default. */
   conversationProfile?: string
   lead?: At
@@ -228,7 +229,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       return {
         id: machine.id, label: machine.label, ...(machine.colour ? { colour: machine.colour } : {}), path: project.paths[0] ?? '',
         ...(project.conversationProfile ? { conversationProfile: project.conversationProfile } : {}),
-        online: reachable(machine), ...(lead ? { lead } : {}), family: lead ? family(mine, lead) : [],
+        online: reachable(machine), ...(machine.signIn ? { signIn: true } : {}), ...(lead ? { lead } : {}), family: lead ? family(mine, lead) : [],
       }
     })
     const leads = machines.flatMap((m) => m.lead ? [m.lead] : [])
@@ -487,7 +488,7 @@ export function rowWord(row: ProjectRow, shown?: Picked): Word {
   const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
   const leads = row.leads.filter(online)
   const away = row.offline ? row.machines : leads.length ? [] : row.machines.filter((m) => m.lead && !m.online)
-  if (away.length) return { tone: 'none', text: `${away.map((m) => m.label).join(', ')} · offline` }
+  if (away.length) return { tone: 'none', text: `${away.map((m) => m.label).join(', ')} · ${away.every((m) => m.signIn) ? 'sign in' : 'offline'}` }
   return wordOf({ leads, threads: row.threads.filter(online) }, shown)
 }
 

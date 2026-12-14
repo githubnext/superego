@@ -8,7 +8,7 @@
 // machines: a conversation each, the one last opened shown, a line per machine named after it, its chip after; on one,
 // read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted. Folding a project
 // to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
@@ -623,6 +623,40 @@ it("starts a new thread in the project from its right-click", async () => {
   menuItem('New thread')!.click()
   await ui!.until(() => Boolean($('.new-thread')), 'New thread')
   await ui!.until(() => $('.new-thread__project[aria-checked="true"]')?.dataset.project === 'site' && $('.new-thread__path')?.textContent === '/dev/site', 'in its folder')
+})
+
+it('offers Tailscale sign-in from a machine conversation and its other threads, even after dismissal', async () => {
+  await mountTwo()
+  const lead = () => leadLine('site', 'workbox')!
+  const action = () => $('.thread__auth button')
+  const authUrl = 'https://login.tailscale.com/a/check'
+  await ui!.setMachine('workbox', { state: 'needs-login', errorKind: 'tailscale_auth', authUrl })
+  await ui!.until(() => Boolean($('.machine-auth-notice')) && lead().textContent!.includes('sign in'), 'sign-in cue')
+  expect(line('notes')).toBe('Index the notesworkbox · sign in')
+  expect(action()).toBeNull()
+  $('.machine-auth-notice .auth-notice__dismiss')!.click()
+  await ui!.until(() => !$('.machine-auth-notice'), 'notice dismissed')
+  lead().click()
+  await ui!.until(() => title().includes('Load tests') && Boolean(action()), 'workbox conversation')
+  expect(action()?.textContent).toBe('Sign in to Tailscale')
+  expect($('.thread .transcript__more')).toBeNull()
+  const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+  try {
+    action()!.click()
+    expect(open).toHaveBeenCalledWith(authUrl, '_blank', 'noopener,noreferrer')
+  } finally { open.mockRestore() }
+
+  $$('.psb-other').find((el) => el.textContent?.includes('Profile the daemon'))!.click()
+  await ui!.until(() => title().includes('Profile the daemon') && Boolean(action()), 'ordinary thread')
+  for (const patch of [{ authUrl: '' }, { authUrl: 'javascript:alert(1)' }, { state: 'disconnected' as const, authUrl }]) {
+    await ui!.setMachine('workbox', patch)
+    await ui!.until(() => lead().textContent!.includes('offline') && !action(), 'plain offline')
+  }
+  await ui!.setMachine('workbox', { state: 'needs-login', authUrl })
+  await ui!.until(() => Boolean(action()), 'sign-in returns')
+  await ui!.setMachine('workbox', { state: 'connected' })
+  await ui!.until(() => !action() && !lead().classList.contains('is-stale'), 'workbox reconnected')
+  expect(lead().textContent).not.toContain('sign in')
 })
 
 it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {

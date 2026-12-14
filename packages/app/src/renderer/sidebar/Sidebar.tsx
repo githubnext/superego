@@ -35,6 +35,7 @@
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
+import { machineAuthUrl } from '../MachineAuthNotice.tsx'
 import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { statusShape, unread, type Project, type ThreadInfo } from '@superegotools/protocol'
 import {
@@ -197,7 +198,9 @@ export function useSidebarModel(): SidebarModel {
   const focus = focusStore.use()
   if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.paged === paged && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
     && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
-  const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), narrowing, selection)
+  const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({
+    machine: machineAuthUrl(machine) ? { ...machine, signIn: true } : machine, projects: projects[machine.id], threads: threads[machine.id],
+  })), narrowing, selection)
   // A project whose page is shown is open, as one whose thread is.
   const { rows: listed, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
   const all = paged === undefined ? listed : listed.map((row) => row.id === paged ? { ...row, open: true } : row)
@@ -582,7 +585,7 @@ function LeadLine({ project, seat, line, selected, onOpen }: { project: string; 
   return (
     <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
-      trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
+      trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">{seat.signIn ? 'sign in' : 'offline'}</span>}>
       <span className="psb-other__name" title={lead.thread.title}>
         <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{seat.label}</span>
         <PinMark at={lead} />

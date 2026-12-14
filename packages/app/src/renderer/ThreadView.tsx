@@ -8,6 +8,6 @@ import { ThreadBody } from './thread-body.tsx'
 /** A thread: its transcript and composer, and the panes open beside it. */
 export const ThreadView = memo(function ThreadView({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   // The thread's profile may bring UI of its own (header, beside, composer, tool renderers, panes).
-  useProfileUi(machine.id, thread)
+  useProfileUi(machine.state === 'connected' ? machine.id : undefined, thread)
   return <ThreadPanes machine={machine} thread={thread} main={<ThreadBody machine={machine} thread={thread} />} />
 })

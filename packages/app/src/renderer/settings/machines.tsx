@@ -8,7 +8,7 @@ import type { MachineEntry } from '../../shared/bridge.ts'
 import { useSettings } from '../client.ts'
 import { useApp, useRegistry } from '../registry.tsx'
 import { driftNote, MachineDrift } from '../machine-drift.tsx'
-import { openAuthUrl, safeAuthUrl } from '../MachineAuthNotice.tsx'
+import { machineAuthUrl, openAuthUrl } from '../MachineAuthNotice.tsx'
 import { useMachineProblems } from '../machine-problems.ts'
 import { mergeSettings, type MergedSetting } from '../merge-settings.ts'
 import { useAllowedUi, useDeclinedUi, usePendingUis, type PendingUi } from '../profile-ui.ts'
@@ -151,7 +151,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
 
   // The one thing it needs, if anything: to sign in (in a browser for Tailscale check mode, even on web, or in a
   // terminal on desktop), be tried again or trusted, or updated.
-  const authUrl = m.state === 'needs-login' ? safeAuthUrl(m.authUrl) : undefined
+  const authUrl = machineAuthUrl(m)
   const needed = authUrl ? <Button variant="primary" className="machine-row__action" onClick={() => openAuthUrl(authUrl)} title="Opens the Tailscale sign-in page in your browser">Authenticate</Button>
     : web ? null
     : m.state === 'needs-login' ? <Button variant="primary" className="machine-row__action" onClick={() => void act('machine.login', { id: m.id }).catch(() => {})} title="Opens a terminal where ssh can ask for your password or code">Log in</Button>

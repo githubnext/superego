@@ -2,6 +2,7 @@
 // system browser (desktop) or a new tab (mobile/web), or retries to get a fresh URL. Dismissed, it stays away until the
 // auth URL changes, and clears automatically once the machine connects. At the sidebar's foot.
 import { Button, IconButton, XIcon } from '@superegotools/ui'
+import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { useLocalState } from './local-state.ts'
 import { useRegistry } from './registry.tsx'
@@ -18,6 +19,10 @@ export function safeAuthUrl(raw: string | undefined): string | undefined {
   }
 }
 
+export function machineAuthUrl(machine: MachineEntry | undefined) {
+  return machine?.state === 'needs-login' ? safeAuthUrl(machine.authUrl) : undefined
+}
+
 export function openAuthUrl(url: string) {
   const safe = safeAuthUrl(url)
   if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
@@ -28,7 +33,7 @@ export function MachineAuthNotice() {
   const dispatch = useRegistry().router.dispatch
   const [dismissed, setDismissed] = useLocalState<string[]>('machineAuth.dismissed', [], { shared: true })
   const all = machines.flatMap((machine) => {
-    const authUrl = machine.state === 'needs-login' ? safeAuthUrl(machine.authUrl) : undefined
+    const authUrl = machineAuthUrl(machine)
     return authUrl ? [{ machine, authUrl, key: `${machine.id}/${authUrl}` }] : []
   })
   const shown = all.filter((notice) => !dismissed.includes(notice.key))
