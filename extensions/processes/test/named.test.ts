@@ -1,15 +1,20 @@
+import { defineDaemonExtension } from '@superegotools/daemon'
 import { expect, it, vi } from 'vitest'
 import { testDaemon } from '@superegotools/sdk/testing'
 import { processesExtension } from '../src/daemon.ts'
+import { Runner } from '../src/runner.ts'
 import type { ProcessInfo } from '../src/shared.ts'
 
 // Exercise concurrent daemon actions without leaving real children behind on a regression.
 const events: string[] = []
+let fail: () => void
 vi.mock('../src/spawn.ts', () => ({
-  startDetached({ command }: { command: string }) {
+  async startDetached({ command }: { command: string }) {
     events.push(`start ${command}`)
+    if (command === 'blocked') { entered.resolve(); await release.promise }
     let stop!: () => void
     const exited = new Promise((resolve) => {
+      if (command === 'fail') fail = () => resolve({ code: 1, stopped: false })
       stop = () => { events.push(`stop ${command}`); resolve({ code: 0, stopped: true }) }
     })
     return { child: { pid: 9000000 + events.length }, exited, stop }
@@ -55,4 +60,133 @@ it('cannot remove a reserved idle definition from under a queued start', async (
   } finally {
     await daemon.close()
   }
+})
+
+function gate() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => { resolve = done })
+  return { promise, resolve }
+}
+const entered = gate()
+const release = gate()
+const all = (daemon: Awaited<ReturnType<typeof testDaemon>>) => daemon.call<(ProcessInfo & { retryAt?: number; failures?: number[] })[]>('processes.list', { all: true })
+
+it.each(['define', 'queued', 'archive', 'off'])('cancels a failed command’s pending retry: %s', async (how) => {
+  events.length = 0
+  const daemon = await testDaemon({ extensions: [processesExtension()] })
+  try {
+    const thread = (await daemon.thread()).id
+    const target = { thread, name: 'dev', notify: 'never' }
+    const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { ...target, command: 'fail', restart: 'on-failure' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fail()
+    await vi.waitFor(async () => expect((await all(daemon))[0]?.retryAt).toBeDefined())
+    if (how === 'archive') await daemon.dispatch('thread.archive', { thread })
+    else if (how === 'off') {
+      await daemon.dispatch('settings.set', { key: 'extensions.processes', value: false })
+      await daemon.dispatch('settings.set', { key: 'extensions.processes', value: true })
+    } else {
+      if (how === 'queued') {
+        const define = Runner.prototype.define
+        vi.spyOn(Runner.prototype, 'define').mockImplementationOnce(function (this: Runner, spec) {
+          const pending = define.call(this, spec)
+          vi.advanceTimersByTime(1100)
+          return pending
+        })
+      }
+      await daemon.dispatch('processes.define', { ...target, command: 'replacement', restart: how === 'queued' ? 'never' : 'on-failure' })
+    }
+    vi.advanceTimersByTime(1100)
+    vi.useRealTimers()
+    const [record] = await all(daemon)
+    expect(record?.retryAt).toBeUndefined()
+    if (how === 'define' || how === 'queued') {
+      expect(record?.failures).toBeUndefined()
+      await daemon.restart()
+      expect((await all(daemon))[0]?.retryAt).toBeUndefined()
+      expect(events).toEqual(['start fail'])
+      await daemon.dispatch('processes.restart', { id })
+      expect(events).toEqual(['start fail', 'start replacement'])
+    } else expect(events).toEqual(['start fail'])
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    await daemon.close()
+  }
+})
+
+it('drains a reserved start before archive and rejects restarts until unarchive', async () => {
+  events.length = 0
+  const draining = gate()
+  const daemon = await testDaemon({ extensions: [processesExtension()] })
+  const drain = Runner.prototype.drain
+  vi.spyOn(Runner.prototype, 'drain').mockImplementationOnce(function (this: Runner, matches) {
+    const pending = drain.call(this, matches)
+    draining.resolve()
+    return pending
+  })
+  try {
+    const thread = (await daemon.thread()).id
+    const start = daemon.dispatch<ProcessInfo>('processes.start', { thread, command: 'blocked' })
+    await entered.promise
+    const archive = daemon.dispatch('thread.archive', { thread })
+    await draining.promise
+    release.resolve()
+    const { id } = await start
+    await archive
+    expect(events).toEqual(['start blocked', 'stop blocked'])
+    await expect(daemon.dispatch('processes.restart', { id })).rejects.toMatchObject({ kind: 'archived' })
+    await daemon.dispatch('thread.unarchive', { thread })
+    await daemon.dispatch('processes.restart', { id })
+    await daemon.dispatch('processes.stop', { id })
+  } finally { release.resolve(); vi.restoreAllMocks(); await daemon.close() }
+})
+
+it('keeps shared folder and handed-off jobs until their last thread is archived', async () => {
+  events.length = 0
+  const daemon = await testDaemon({ extensions: [processesExtension()] })
+  try {
+    const { id: thread, cwd } = await daemon.thread()
+    await daemon.dispatch('processes.start', { folder: cwd, command: 'folder' })
+    const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { thread, command: 'mine' })
+    const next = await daemon.dispatch<{ thread: string }>('thread.handoff', { thread })
+    await daemon.dispatch('thread.archive', { thread })
+    expect(events).toEqual(['start folder', 'start mine'])
+    await daemon.dispatch('processes.restart', { id })
+    expect(events.slice(2)).toEqual(['stop mine', 'start mine'])
+    await daemon.dispatch('thread.archive', next)
+    expect(events.slice(4).sort()).toEqual(['stop folder', 'stop mine'])
+  } finally { await daemon.close() }
+})
+
+it('reopens admission after a veto, but not during post-veto cleanup', async () => {
+  events.length = 0
+  let veto = true
+  const cleaning = gate()
+  const done = gate()
+  const later = defineDaemonExtension({
+    name: 'later',
+    setup(api) {
+      api.thread({
+        archiving() { if (veto) throw new Error('not yet') },
+        async archived() { cleaning.resolve(); await done.promise },
+      })
+    },
+  })
+  const daemon = await testDaemon({ extensions: [processesExtension(), later] })
+  try {
+    const thread = (await daemon.thread()).id
+    const spec = { thread, command: 'mine', name: 'server' }
+    const { id } = await daemon.dispatch<ProcessInfo>('processes.define', spec)
+    await expect(daemon.dispatch('thread.archive', { thread })).rejects.toThrow(/not yet/)
+    await daemon.dispatch('processes.restart', { id })
+    veto = false
+    const archive = daemon.dispatch('thread.archive', { thread })
+    await cleaning.promise
+    await expect(daemon.dispatch('processes.restart', { id })).rejects.toMatchObject({ kind: 'archived' })
+    await expect(daemon.dispatch('processes.start', spec)).rejects.toMatchObject({ kind: 'archived' })
+    done.resolve()
+    await archive
+    expect(events).toEqual(['start mine', 'stop mine'])
+  } finally { done.resolve(); await daemon.close() }
 })

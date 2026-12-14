@@ -74,6 +74,7 @@ export type ProcessEvent = { text?: string; state?: ProcessState }
 
 /** What the runner tells its host. */
 export type RunnerHost = {
+  beforeStart(owner: Owner): Promise<void>
   /** A record changed (its state, its definition) or went (`removed`). */
   changed(process: ProcessRecord, removed?: boolean): void
   /** Its output moved: throttled by the host. */
@@ -334,6 +335,8 @@ export class Runner {
         await this.halt(record)
       }
       if (known) {
+        this.cancelRetry(record)
+        delete record.failures
         delete record.ready
         delete record.notify
         delete record.kindGiven
@@ -342,6 +345,7 @@ export class Runner {
       }
       if (policy !== 'define') return this.begin(record)
       this.touch(record)
+      if (record.run) await this.keep(record)
       return record
     })
   }
@@ -360,6 +364,19 @@ export class Runner {
       await this.halt(record)
       return record
     })
+  }
+
+  /** Queue behind even a reserved start, before it has a pid or a published state. */
+  async drain(matches: (owner: Owner) => boolean) {
+    let count = 0
+    const jobs = [...this.records.values()].filter((p) => matches(p.owner))
+    await Promise.all(jobs.map(({ id }) => this.queued(id, async (record) => {
+      if (live(record.state) || record.retryAt !== undefined) count++
+      await this.halt(record)
+    }).catch((error) => {
+      if (this.records.has(id)) throw error // otherwise removed ahead of the drain
+    })))
+    return count
   }
 
   /** Forget an ended (or idle) one, and its output. */
@@ -409,13 +426,14 @@ export class Runner {
     const folder = this.folderOf(record.id)
     await mkdir(folder, { recursive: true })
     const log = this.logOf(record)
+    const boot = await this.bootNow()
+    await this.host.beforeStart(record.owner)
     record.run++
     if (record.run > 1) await log.note(`\n${line(`run ${record.run} · ${clock(Date.now())}`)}`)
     record.start = await log.end()
     delete record.stop
     for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'url'] as const) delete record[key]
     record.startedAt = Date.now()
-    const boot = await this.bootNow()
     if (boot) record.boot = boot
     else delete record.boot
     const group = await startDetached({
@@ -474,18 +492,28 @@ export class Runner {
     void tail.pull()
   }
 
+  private cancelRetry(record: ProcessRecord) {
+    clearTimeout(this.lives.get(record.id)?.timer)
+    delete record.retryAt // also invalidates a timer callback already in the queue
+  }
+
   /** Stop what runs of it, and wait till its end is recorded. */
   private async halt(record: ProcessRecord) {
     const state = this.liveOf(record.id)
-    clearTimeout(state.timer)
-    if (record.retryAt !== undefined) { delete record.retryAt; this.touch(record) }
-    if (!live(record.state)) return
-    if (!state.group) throw new Error(`Cannot stop ${record.id}: no process group`)
-    record.stopped = true
-    record.state = 'stopping'
-    this.touch(record)
-    await state.group.stop()
-    await state.finished
+    if (live(record.state)) {
+      if (!state.group) throw new Error(`Cannot stop ${record.id}: no process group`)
+      record.stopped = true
+      record.state = 'stopping'
+      this.touch(record)
+      await state.group.stop()
+      await state.finished
+    }
+    // An exit already being recorded may itself have scheduled a retry.
+    if (record.retryAt !== undefined) {
+      this.cancelRetry(record)
+      this.touch(record)
+      await this.keep(record)
+    }
   }
 
   /** A run ended: recorded, its end line written, its waiters told, and maybe started again. */

@@ -232,7 +232,23 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           fileTrouble = message
         },
       })
+      // `archived` runs before the daemon publishes the archive. Exclude those
+      // threads from both start admission and the last-user check in that gap.
+      const closing = new Map<string, string>()
+      const othersIn = async (cwd: string, except?: string) => (await superego.threads.list())
+        .some((t) => t.cwd === cwd && t.id !== except && !closing.has(t.id))
+      async function beforeStart(owner: Owner) {
+        if ('thread' in owner) {
+          let thread = await superego.threads.get(owner.thread)
+          while (thread.continuedIn) thread = await superego.threads.get(thread.continuedIn)
+          if (thread.archived || closing.has(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is archived.`)
+        } else if ('folder' in owner && [...closing.values()].includes(owner.folder) && !await othersIn(owner.folder)) {
+          throw new RpcError('archived', `The last thread in ${owner.folder} is archived.`)
+        }
+        refuseOff()
+      }
       const runner = new Runner(superego.dir, store, {
+        beforeStart,
         changed: (record, removed) => {
           if (removed) {
             marks.delete(record.id)
@@ -352,7 +368,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         if ('folder' in owner) base = owner.folder
         else if ('thread' in owner) {
           const thread = await superego.threads.get(owner.thread)
-          if (thread.archived) throw new RpcError('archived', `Thread ${owner.thread} is archived.`)
+          if (thread.archived || closing.has(thread.id)) throw new RpcError('archived', `Thread ${owner.thread} is archived.`)
           base = thread.cwd
         } else base = superego.dataDir
         const cwd = p.cwd ? (isAbsolute(p.cwd) ? p.cwd : resolve(base, p.cwd)) : base
@@ -384,11 +400,6 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         if (!record) throw new RpcError('not_found', `No process named ${name} there.`)
         return record
       }
-      async function stopAll(records: ProcessRecord[]) {
-        await Promise.all(records.map((p) => runner.stop(p.id)))
-        return records.length
-      }
-
       async function read(record: ProcessRecord, { since, lines, plain, all, own }: { since?: number; lines?: number; plain?: boolean; all?: boolean; own?: boolean }): Promise<OutputSlice> {
         const log = runner.logOf(record)
         const from = since ?? (all || lines ? 0 : record.start)
@@ -548,30 +559,45 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       })
 
       // ── A thread's life ─────────────────────────────────────────────────────────────────────────────────────────
+      async function drainThread(thread: ThreadInfo) {
+        await fromLoaded
+        const owners = new Set<string>()
+        if (!thread.continuedIn) {
+          owners.add(thread.id)
+          for (let id = thread.continues; id; id = (await superego.threads.get(id)).continues) owners.add(id)
+        }
+        const last = !await othersIn(thread.cwd, thread.id)
+        const count = await runner.drain((owner) => 'thread' in owner ? owners.has(owner.thread)
+          : 'folder' in owner && last && owner.folder === thread.cwd)
+        if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
+      }
       superego.thread({
         started(thread) { know(thread); publish([thread.id]) },
         turnStart(thread) { running.add(thread.id); know(thread) },
         turnEnd(thread) { running.delete(thread.id); reports.idle(thread.id) },
-        // In `archiving`, not `archived`: before another extension's `archived` removes its worktree.
+        // Stop before worktree cleanup. A later hook can still veto, so only
+        // close admission permanently once past vetoes, draining any gap starts.
         async archiving(thread) {
-          // Continued in another thread: its processes are that one's now.
-          const own = thread.continuedIn ? [] : [...(recordsByThread.get(thread.id) ?? [])].filter((p) => live(p.state))
-          const others = (await superego.threads.list()).some((t) => t.cwd === thread.cwd && t.id !== thread.id)
-          const folder = others ? [] : [...(recordsByFolder.get(thread.cwd) ?? [])].filter((p) => live(p.state))
-          const count = await stopAll([...own, ...folder])
-          if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
+          closing.set(thread.id, thread.cwd)
+          try { return await drainThread(thread) } finally { closing.delete(thread.id) }
         },
-        archived(thread) { forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id) },
-        unarchived(thread) { know(thread); publish([thread.id]) },
+        async archived(thread) {
+          closing.set(thread.id, thread.cwd)
+          forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id)
+          try { return await drainThread(thread) } catch (error) { fail("couldn't stop its processes", error); throw error }
+        },
+        unarchived(thread) { closing.delete(thread.id); know(thread); publish([thread.id]) },
       })
 
       // Switched off on this machine: what runs stops.
       let wasOn = superego.settings.get('extensions.processes') !== false
+      const stopAll = () => void fromLoaded.then(() => runner.drain(() => true)).catch((error) => fail("couldn't stop its processes", error))
+      if (!wasOn) stopAll()
       superego.settings.onChange(() => {
         const on = superego.settings.get('extensions.processes') !== false
         if (on === wasOn) return
         wasOn = on
-        if (!on) void stopAll([...runner.records.values()].filter((p) => live(p.state))).catch((error) => fail("couldn't stop its processes", error))
+        if (!on) stopAll()
       })
 
       // ── Set up: the records, then (not awaited) what an earlier daemon left running, the threads, a week's pruning ─
