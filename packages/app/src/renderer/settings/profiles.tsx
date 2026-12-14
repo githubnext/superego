@@ -7,7 +7,7 @@ import { useUnloadedUis } from '../profile-ui.ts'
 import { profileScope, useApp, useRegistry, useRegistryVersion } from '../registry.tsx'
 
 type ProfileRow = {
-  name: string; scope: ProfileRef['scope']; dir: string; source?: string; allowed: boolean
+  name: string; scope: ProfileRef['scope']; dir: string; source?: string; allowed: boolean; hash?: string
   description?: string; model?: string; extends?: string; extensions?: number; ui?: number; without?: string[]; problems?: string[]; error?: string
 }
 
@@ -40,7 +40,7 @@ export function Profiles({ target, section }: { target: string; section: Section
         // A project's lives in <project>/.superego/profiles/<name>.
         const project = profile.scope === 'project' ? profile.dir.split('/').at(-4) : undefined
         const session = project && active?.dir === profile.dir ? active : undefined
-        const approval = canDevelop && project && profile.allowed && approvals?.find(a => a.dir === profile.dir)
+        const approval = canDevelop && project && profile.allowed && profile.hash && approvals?.find(a => a.dir === profile.dir && a.hash === profile.hash)
         const changes = [
           session && developmentStatus(session),
           profile.model,

@@ -136,13 +136,16 @@ it('recovers a cold project pane, then follows reloads and approval changes with
     methods: {
       'thread.watch': () => new Promise(() => {}),
       'pane.focus': () => null,
-      'profile.allow': () => { allowed = true },
+      'profile.allow': ({ expectedDir, expectedHash }: { expectedDir: string; expectedHash: string }) => {
+        if (expectedDir !== profile.dir || expectedHash !== hash) throw new RpcError('profile_not_allowed', 'Review it again')
+        allowed = true
+      },
       'profile.ui': () => {
-        if (!allowed) throw new RpcError('profile_not_allowed', 'Allow the project first')
+        if (!allowed) throw new RpcError('profile_not_allowed', 'Allow the project first', { data: { dir: profile.dir, hash } })
+        if (hash === 'broken') return { hash, entries: [], failed: [{ dir: profile.dir, path: './ui.tsx', error: `ui.tsx doesn't compile: Unexpected token` }] }
         return { hash, entries: [{ dir: profile.dir, path: './ui.tsx' }] }
       },
       'profile.module': () => {
-        if (hash === 'broken') throw new RpcError('invalid', 'ui.tsx: Unexpected token (12:5)')
         return { path: 'ui.tsx', code: hash }
       },
     },
@@ -158,7 +161,7 @@ it('recovers a cold project pane, then follows reloads and approval changes with
   await ui.until(() => !!button($('.missing-pane'), 'Allow profile'), 'approval in the missing pane')
   button($('.missing-pane'), 'Allow profile')!.click()
   await ui.until(() => $('.scratches')?.textContent === 'one', 'the pane opens')
-  expect(machine.calls.find(c => c.params?.id === 'profile.allow')?.params.params).toEqual({ cwd: '/work', name: 'default' })
+  expect(machine.calls.find(c => c.params?.id === 'profile.allow')?.params.params).toEqual({ cwd: '/work', name: 'default', expectedDir: profile.dir, expectedHash: 'one' })
   // A CLI reload has no window dispatch, focus change, thread activity or approval update.
   hash = 'updated'
   machine.setValue(PROFILE_CHANGED, { dir: profile.dir, revision: 1 })
@@ -174,8 +177,12 @@ it('recovers a cold project pane, then follows reloads and approval changes with
   machine.setValue(PROFILE_CHANGED, { dir: profile.dir, revision: 3, error: 'Allow the project first' })
   await ui.until(() => !!button($('.missing-pane'), 'Allow profile'), 'approval needed again')
   expect($('.scratches')).toBeNull()
-  allowed = true
   hash = 'three'
+  button($('.missing-pane'), 'Allow profile')!.click()
+  await ui.until(() => !!$('.missing-pane')?.textContent?.includes('Review it again'), 'stale approval rejected')
+  expect(allowed).toBe(false)
+  expect(machine.calls.filter(c => c.params?.id === 'profile.allow').at(-1)?.params.params.expectedHash).toBe('two')
+  allowed = true
   machine.setValue(PROFILES_ALLOWED, [{ dir: profile.dir, hash }])
   await ui.until(() => $('.scratches')?.textContent === 'three', 'allowed elsewhere')
   expect(machine.calls.some(c => c.params?.id === 'thread.send')).toBe(false)
@@ -183,9 +190,9 @@ it('recovers a cold project pane, then follows reloads and approval changes with
 
 it('develops only an approved local project and stops at its latest verified hash', async () => {
   const dir = '/work/.superego/profiles/notes'
-  const profile = { scope: 'project', name: 'notes', dir, allowed: true }
+  const profile = { scope: 'project', name: 'notes', dir, allowed: true, hash: 'original' }
   const settings = { values: {}, sections: [{ id: 'profiles', ui: 'profiles', title: 'Profiles', order: 1, settings: [], data: [
-    profile, { ...profile, dir: `${dir}2`, allowed: false }, { ...profile, dir: `${dir}3`, scope: 'user' },
+    profile, { ...profile, dir: `${dir}4`, hash: 'stale' }, { ...profile, dir: `${dir}2`, allowed: false }, { ...profile, dir: `${dir}3`, scope: 'user' },
   ] }] }
   let decline = true
   function desktop(id: string) {

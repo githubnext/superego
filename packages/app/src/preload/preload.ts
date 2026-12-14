@@ -103,7 +103,7 @@ contextBridge.executeInMainWorld({
   func: (raw: typeof bridge) => {
     const answer = (response: CallResult) => {
       if (response.ok) return response.result
-      throw Object.assign(new Error(response.error.message), { kind: response.error.kind })
+      throw Object.assign(new Error(response.error.message), { kind: response.error.kind, data: response.error.data })
     }
     const superego: SuperegoBridge = {
       ...raw,

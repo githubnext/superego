@@ -37,7 +37,7 @@ export type CommandLineInfo = {
 /** A notification from a machine's daemon, `$connection` when a link's state changes, or `$machines` with the whole list. */
 export type SuperegoEvent = { machine: MachineId; method: string; params: unknown }
 
-export type CallResult = { ok: true; result: unknown } | { ok: false; error: { kind: string; message: string } }
+export type CallResult = { ok: true; result: unknown } | { ok: false; error: { kind: string; message: string; data?: Record<string, unknown> } }
 
 export type SuperegoBridge = {
   call(machine: MachineId, method: string, params: unknown): Promise<unknown>

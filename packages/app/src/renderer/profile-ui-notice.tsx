@@ -107,29 +107,30 @@ function PaneIssue({ issue, thread, machine }: { issue: UnloadedUi; thread: Thre
   const registry = useRegistry()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
-  const { profile, problems, needsApproval } = issue
+  const { profile, problems, approvalHash } = issue
   const retry = async () => {
     setBusy(true)
     setError(undefined)
     try {
-      if (needsApproval) {
+      if (approvalHash) {
         const cwd = projectOfProfile(machine.id, profile)?.root ?? thread.cwd
-        await registry.router.dispatch('profile.allow', { cwd, name: profile.name }, { machine: machine.id, source: 'profile-ui' })
+        await registry.router.dispatch('profile.allow', { cwd, name: profile.name, expectedDir: profile.dir, expectedHash: approvalHash }, { machine: machine.id, source: 'profile-ui' })
       }
       await refreshProfileUi(registry, machine.id, profile)
     } catch (e) {
       console.error(`Allowing ${profile.name}:`, e)
       setError((e as Error).message)
+      if (approvalHash) await refreshProfileUi(registry, machine.id, profile)
     } finally { setBusy(false) }
   }
   return (
     <div className="pane-issue" role="alert">
       <div className="superego-selectable">
-        {needsApproval ? <>Allow the <b>{profile.name}</b> profile to run project code on {machine.label}?<div>{profile.dir}</div></>
+        {approvalHash ? <>Allow the <b>{profile.name}</b> profile to run project code on {machine.label}?<div>{profile.dir}</div></>
           : <><b>{profile.name}</b>{problems.map((problem, i) => <div key={i}>{problem}</div>)}</>}
         {error && <div className="setting__error">{error}</div>}
       </div>
-      <Button disabled={busy || machine.state !== 'connected'} onClick={() => void retry()}>{needsApproval ? 'Allow profile' : 'Retry'}</Button>
+      <Button disabled={busy || machine.state !== 'connected'} onClick={() => void retry()}>{approvalHash ? 'Allow profile' : 'Retry'}</Button>
     </div>
   )
 }

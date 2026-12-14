@@ -324,10 +324,10 @@ it('keeps a local registration on a syntax error but not a denied module or a re
   await ensureProfileUi(registry, 'local', p)
   expect(registry.installProfile).toHaveBeenCalledTimes(1)
   expect([...unloadedUis().values()][0]?.problems).toEqual(['Its UI didn’t load: bad syntax'])
-  moduleError = new RpcError('profile_not_allowed', 'changed during fetch')
+  moduleError = new RpcError('profile_not_allowed', 'changed during fetch', { data: { dir: p.dir, hash: 'new' } })
   await expect(ensureProfileUi(registry, 'local', p)).rejects.toThrow('changed during fetch')
   expect(registry.installProfile).toHaveBeenLastCalledWith('local', p, [])
-  expect([...unloadedUis().values()][0]?.needsApproval).toBe(true)
+  expect([...unloadedUis().values()][0]?.approvalHash).toBe('new')
   moduleError = undefined
   setLoader(async () => [{ name: 'fixed', setup() {} }])
   await ensureProfileUi(registry, 'local', p)
@@ -365,4 +365,25 @@ it('does not install remote UI revoked while its modules are loading', async () 
   await ensureProfileUi(registry, 'remote', p)
   expect(registry.installProfile).not.toHaveBeenCalled()
   expect(pendingUi('remote', p.dir)).toBeDefined()
+  expect(revokedUi()).toEqual([{ machine: 'remote', profile: p }])
+})
+
+it('does not offer approval for another directory or an unknown revision', async () => {
+  const p = { ...profile(), scope: 'project' as const }
+  for (const data of [{ dir: '/another', hash: 'one' }, { dir: p.dir }]) {
+    answer = () => { throw new RpcError('profile_not_allowed', 'review', { data }) }
+    await expect(ensureProfileUi({ installProfile: vi.fn() }, 'local', p)).rejects.toThrow('review')
+    expect([...unloadedUis().values()][0]?.approvalHash).toBeUndefined()
+  }
+})
+
+it('does not retain removed entries when another declared entry fails preflight', async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  files = { 'a.ts': 'one', 'b.ts': 'two' }
+  answer = () => ({ hash: 'one', entries: ['./a.ts', './b.ts'] })
+  await ensureProfileUi(registry, 'local', p)
+  answer = () => ({ hash: 'two', entries: [], failed: [{ dir: p.dir, path: './a.ts', error: "a.ts doesn't compile: syntax error" }] })
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenLastCalledWith('local', p, [])
 })

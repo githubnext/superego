@@ -1,6 +1,7 @@
 // The windows' IPC in the main process: a protocol channel held for the page that opened it, and given up when that
 // page is gone; and subscription notifications routed only to the window that opened the subscription.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RpcError } from '@superegotools/protocol'
 import type { CallResult } from '../src/shared/bridge.ts'
 
 const handlers = new Map<string, (event: unknown, ...args: never[]) => unknown>()
@@ -12,7 +13,7 @@ vi.mock('electron', () => ({
   },
 }))
 const { AppWindow } = await import('../src/main/app-windows.ts')
-const { createSubRouter, serveIpc } = await import('../src/main/ipc.ts')
+const { createSubRouter, serveIpc, toCallResult } = await import('../src/main/ipc.ts')
 const { isMainSubNotification } = await import('../src/main/machines.ts')
 const { CHANNEL } = await import('../src/shared/bridge.ts')
 
@@ -154,4 +155,9 @@ describe('subscription routing', () => {
     expect(watchSubs.has('local')).toBe(false)
     expect(isMainSubNotification('local', 'threads.changed', { sub: 'main-threads-sub', value: [] }, watchSubs, rejectedSubs)).toBe(false)
   })
+})
+
+it('keeps the denied project revision across IPC', () => {
+  const data = { dir: '/work/.superego/profiles/default', hash: 'one' }
+  expect(toCallResult(new RpcError('profile_not_allowed', 'changed', { data }))).toMatchObject({ error: { data } })
 })

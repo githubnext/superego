@@ -2,7 +2,7 @@
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
@@ -523,7 +523,7 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects
   useEffect(() => { if (connected) void router.load(machine.id) }, [machine.state, machine.machine?.id, offered])
   useEffect(() => { if (threads) onThreads(machine.id, threads) }, [threads])
   // Its listed threads' profiles' UI, loaded before any of them is shown: their marks in the sidebar, say.
-  useListedProfileUis(machine.id, connected, threads, useValue<unknown>(machine, PROFILES_ALLOWED))
+  useListedProfileUis(machine.id, connected, threads, useValue<unknown>(machine, PROFILES_ALLOWED), useValue<ProfileChange>(machine, PROFILE_CHANGED)?.revision)
   // Its installed extensions' UI, as the app's: their views and panes are there whatever threads there are.
   useInstalledUis(machine.id, connected, useValue<ProfileRef[]>(machine, INSTALLED_UIS))
   // The window's extensions, told to the machine: one whose work is all here is known there too (Settings, `without`).

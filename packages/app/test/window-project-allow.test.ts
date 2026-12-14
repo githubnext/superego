@@ -3,7 +3,7 @@
 // machine (PROFILES_ALLOWED), lists the project's profiles again and loads the one now allowed, so what it adds to its
 // project (its mention sources) is there at once, without a thread of it shown or the window reloaded.
 import { afterEach, expect, it } from 'vitest'
-import { PROFILES_ALLOWED, type Json } from '@superegotools/protocol'
+import { PROFILE_CHANGED, PROFILES_ALLOWED, type Json } from '@superegotools/protocol'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
 import { setLoader } from '../src/renderer/profile-ui.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -16,13 +16,14 @@ afterEach(async () => { await ui?.unmount() })
 
 it("loads a project's profile as it's allowed, what it adds there at once", async () => {
   let allowed = false
+  let offline = false
   const listed: unknown[] = []
   const machine = fakeMachine({
     threads: [testThread({ id: 't1', title: 'in the shop', profile: null, project: { root, name: 'shop' } })],
     values: { [PROFILES_ALLOWED]: [] },
     actions: [{ id: 'profile.list', title: 'List profiles' } as never],
     methods: {
-      'profile.list': (params: { cwd: string }) => { listed.push(params.cwd); return [{ ...ref, allowed }] },
+      'profile.list': (params: { cwd: string }) => { listed.push(params.cwd); if (offline) throw new Error("offline"); return [{ ...ref, allowed }] },
       'profile.ui': () => ({ hash: 'h1', entries: [{ dir: ref.dir, path: './ui.ts' }] }),
       'profile.module': () => ({ path: 'ui.ts', code: 'export default {}' }),
     },
@@ -47,4 +48,18 @@ it("loads a project's profile as it's allowed, what it adds there at once", asyn
   expect(mentions()).toEqual([root])
   expect(loaded).toEqual([ref.dir])
   expect(listed.every((cwd) => cwd === root)).toBe(true)
+  offline = true
+  const count = listed.length
+  machine.setValue(PROFILE_CHANGED, { dir: ref.dir, revision: 1 })
+  await ui.until(() => listed.length > count, 'listing failed')
+  expect(mentions()).toEqual([root])
+  offline = allowed = false
+  machine.setValue(PROFILE_CHANGED, { dir: ref.dir, revision: 2 })
+  await ui.until(() => !mentions().length, 'expired development removed the project scope')
+  allowed = true
+  machine.setValue(PROFILE_CHANGED, { dir: ref.dir, revision: 3 })
+  await ui.until(() => !!mentions().length, 'restored')
+  allowed = false
+  machine.setValue(PROFILES_ALLOWED, [])
+  await ui.until(() => !mentions().length, 'revoked without a visible profile thread')
 })

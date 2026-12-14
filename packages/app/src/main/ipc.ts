@@ -13,7 +13,7 @@ import type { AppWindow, HeldChannel } from './app-windows.ts'
 
 /** A failure as a window's call answers it: an RPC error keeps its kind. */
 export const toCallResult = (error: unknown): CallResult =>
-  ({ ok: false, error: { kind: error instanceof RpcError ? error.kind : 'error', message: error instanceof Error ? error.message : String(error) } })
+  ({ ok: false, error: { kind: error instanceof RpcError ? error.kind : 'error', message: error instanceof Error ? error.message : String(error), ...(error instanceof RpcError && error.data ? { data: error.data } : {}) } })
 
 const subKey = (machine: string, sub: string) => `${machine}\n${sub}`
 

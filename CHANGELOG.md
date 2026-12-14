@@ -6,6 +6,7 @@
 - Open panes stop retrying a changed project profile while a thread is running or approval is pending.
 - Saving a profile again while it reloads no longer ends profile development.
 - If a pane can’t load, you can approve its project profile or retry right in the pane without sending a message.
+- Local project panes keep their last working version through compile errors, but stop running when permission expires.
 - Opening a thread on an offline machine now shows which machine is offline and lets you retry, even after a reload.
 - When a machine needs Tailscale sign-in, you can open the sign-in page from any of its threads.
 - Lead: you can release an unconfirmed lane’s slot even when its machine can’t return thread history.
