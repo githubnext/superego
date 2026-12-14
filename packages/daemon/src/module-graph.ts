@@ -58,7 +58,7 @@ class JsxUnloaded extends RpcError {
  * A module whose code doesn't compile (its types, its JSX): nothing can run it, so nothing it imports runs through it.
  * What allowing vouches for (hashProfile) has its bytes and goes on; what loads it says why it doesn't.
  */
-class Uncompilable extends RpcError {
+export class Uncompilable extends RpcError {
   readonly file: string
   readonly reason: string
   constructor(file: string, reason: string) {
@@ -98,7 +98,7 @@ function read(file: string): Read {
 }
 
 /** The specifiers `file` imports, as it is now: none but a module's. */
-function importsIn(file: string): string[] {
+export function importsIn(file: string): string[] {
   const at = read(file)
   if (!CODE.test(file)) return []
   if (at.imports) return at.imports
@@ -125,16 +125,17 @@ export function resolveLocal(from: string, specifier: string): string | undefine
 /**
  * The local files `entries` run: they, and every file they import, and those import, … each once (by its real path),
  * in the order first met. Throws where a module's imports can't be told (importsOf); with `skipUncompilable`, but for a
- * module that doesn't compile, which is in it with nothing it imports.
+ * module that doesn't compile, which is in it with nothing it imports. `prior` replays one
+ * file's old imports solely to verify a pending edit, never to authorize a load.
  */
-export function graphNow(entries: string[], skipUncompilable = false): string[] {
+export function graphNow(entries: string[], skipUncompilable = false, prior?: { file: string; imports: string[] }): string[] {
   const seen = new Set<string>()
   const visit = (file: string) => {
     if (seen.has(file)) return
     seen.add(file)
     let imports: string[]
     try {
-      imports = importsIn(file)
+      imports = prior?.file === file ? prior.imports : importsIn(file)
     } catch (error) {
       if (skipUncompilable && error instanceof Uncompilable) return
       throw error

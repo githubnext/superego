@@ -1745,6 +1745,58 @@ describe('project profile development', () => {
     expect(await allowed()).toBe(false)
   })
 
+  it('refuses overlapping reads without waiting for or revoking the writer', async () => {
+    const { allowances, ref, hash, file, allowed } = await setup()
+    await allowances.startDevelopment(ref, hash)
+    const guard = allowances.guard(ref)!
+    await allowances.verifiedWrite(file, original, edited, async () => {
+      expect(await allowed()).toBe(false)
+      expect(() => guard(file)).toThrow(/changed while loading/)
+      writeFileSync(file, edited)
+      expect(await allowed()).toBe(false)
+      expect(await allowances.allowed(ref, hash)).toBe(false)
+      expect(allowances.development?.hash).toBe(hash)
+    })
+    expect(await allowed()).toBe(true)
+    allowances.stopDevelopment()
+  })
+
+  it('refuses a broken save whose actual bytes differ from the intended bytes', async () => {
+    const { allowances, ref } = await setup()
+    const path = join(ref.dir, 'pane.tsx')
+    const good = 'export default <div />'
+    writeFileSync(path, good)
+    await allowances.startDevelopment(ref, await allowances.allow(ref))
+    await allowances.verifiedWrite(path, good, 'export default <div>', async () => writeFileSync(path, 'export default <span>'))
+    expect(allowances.development).toBeNull()
+  })
+
+  it.each(['repair', 'sibling', 'dependency', 'new import', 'output', 'expired', 'revoked', 'stale'])('keeps a broken verified edit non-executable: %s', async (scenario) => {
+    const { allowances, ref, allowed } = await setup()
+    const path = join(ref.dir, 'pane.tsx')
+    const good = `import '../../../extra.ts'; export default <div />`
+    const broken = 'export default <div>'
+    writeFileSync(path, good)
+    const hash = await allowances.allow(ref)
+    await allowances.startDevelopment(ref, hash)
+    const save = (before: string, after: string) => allowances.verifiedWrite(path, before, after, async () => writeFileSync(path, after))
+    await save(good, broken)
+    expect(await allowed()).toBe(false)
+    await expect(allowances.allow(ref)).rejects.toMatchObject({ kind: 'busy' })
+    expect(allowances.development?.hash).toBe(hash)
+    expect(() => allowances.guard(ref)!(path)).toThrow(/changed while loading/)
+    if (scenario === 'sibling') write(ref.dir, { 'helper.ts': 'export const x = 1' })
+    if (scenario === 'dependency') write(project, { 'extra.ts': 'export const y = 1' })
+    if (scenario === 'output') writeFileSync(path, broken + ' ')
+    if (scenario === 'expired') vi.spyOn(Date, 'now').mockReturnValueOnce(allowances.development!.expiresAt)
+    if (scenario === 'revoked') allowances.stopDevelopment()
+    if (scenario === 'new import') write(project, { 'other.ts': 'export {}' })
+    await save(scenario === 'stale' ? good : broken, good + (scenario === 'new import' ? `; import '../../../other.ts'` : ' // repaired'))
+    expect(await allowed()).toBe(scenario === 'repair')
+    expect(!!allowances.development).toBe(scenario === 'repair')
+    allowances.stopDevelopment()
+  })
+
   it('drops a pending load and propagates the original error on a failed write', async () => {
     const { ref, hash, allowances, file } = await setup()
     await allowances.startDevelopment(ref, hash)

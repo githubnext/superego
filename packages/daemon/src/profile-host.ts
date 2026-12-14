@@ -143,6 +143,10 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     signal(dir)
     refresh(dir)
   }
+  function requireReady(dir: string) {
+    const blocked = allowances.blocked(dir)
+    if (blocked) throw new RpcError('busy', blocked.message)
+  }
   /** Profile loads, one at a time: two never set up the same extension at once, nor an older version last. */
   let loads: Promise<unknown> = Promise.resolve()
   /**
@@ -163,6 +167,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const revision = allowances.revision(ref.dir)
         const superseded = () => revision !== allowances.revision(ref.dir)
         try {
+          requireReady(ref.dir)
           const loaded = await reload(ref, superseded)
           if (superseded()) continue
           if (signalledErrors.has(ref.dir) || (loaded !== before && (before || failed))) signal(ref.dir)
@@ -369,8 +374,13 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const loaded = profiles.get(ref.dir)
         const description = loaded?.spec.description
         // One whose imports can't be told can't be allowed as it is: loading it says why.
-        const hash = await hashProfile(ref.dir).catch(() => undefined)
-        const allowed = hash ? await allowances.allowed(ref, hash) : false
+        const disk = await hashProfile(ref.dir).catch(() => undefined)
+        const runnable = disk ? await allowances.allowed(ref, disk) : false
+        // List only the last approved revision during a save or repair. The window can
+        // retain its registrations; profile.ui and profile.module refuse fresh loads.
+        const retained = allowances.blocked(ref.dir)
+        const hash = retained?.hash ?? disk
+        const allowed = !!retained || runnable
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
         const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
         return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...(problems.length ? { problems } : {}) }
@@ -591,8 +601,12 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       // A file outside the folder only as its UI imports it (none listed is: loadProfile leaves those out).
       const guard = from === loaded.dir ? allowances.guard(loaded) : undefined
       const module = await profileModule(from, path, () => uiFiles(loaded.ui))
+      requireReady(ref.dir)
       guard?.(join(from, module.path))
-      if (loaded.scope === 'project' && !await current(loaded)) throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading its UI`)
+      if (loaded.scope === 'project' && !await current(loaded)) {
+        requireReady(ref.dir)
+        throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading its UI`)
+      }
       return module
     },
   }

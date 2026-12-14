@@ -37,7 +37,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import type { DaemonExtension } from './extension.ts'
 import { RpcError, type Json, type ProfileUiEntry } from '@superegotools/protocol'
-import { CODE, digestOf, graphNow, graphOf, moduleAt, prepareJsx, profileImport, readingJsx, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
+import { CODE, Uncompilable, importsIn, digestOf, graphNow, graphOf, moduleAt, prepareJsx, profileImport, readingJsx, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
 
@@ -343,7 +343,8 @@ export async function hashProfile(dir: string): Promise<string> {
 
 // Take the manifest and its hash together, without yielding between the walk and import resolution.
 // Development needs an unambiguous mapping from a write path to one manifest entry.
-function snapshot(dir: string, strict = false) {
+type PendingEdit = { file: string; imports: string[]; files: Map<string, string>; message: string }
+function snapshot(dir: string, strict = false, prior?: PendingEdit) {
   const root = realpathSync(dir)
   const files = new Map<string, string>()
   const uncertain = (path: string) => new RpcError('profile_not_allowed', `Can't verify ${path} for profile development`)
@@ -378,11 +379,16 @@ function snapshot(dir: string, strict = false) {
   }
   walk(dir, false, new Set([root]))
   // What its code imports and the walk left out: a hidden file, or one outside its folder (a helper shared between profiles).
-  for (const file of graphNow(code, !strict)) if (!files.has(file)) add(within(root, file) ? relative(root, file) : file, file)
+  for (const file of graphNow(code, !strict, prior)) if (!files.has(file)) add(within(root, file) ? relative(root, file) : file, file)
   if (strict) for (const [file, digest] of files) {
     if (digestOf(file) !== digest) throw uncertain(file)
   }
   return { hash: hash.digest('hex').slice(0, 16), root, files }
+}
+
+function sameFiles(actual: ReturnType<typeof snapshot>, root: string, expected: Map<string, string>) {
+  return actual.root === root && actual.files.size === expected.size &&
+    [...expected].every(([key, value]) => actual.files.get(key) === value)
 }
 
 /** Which project profiles may run here: the hash each was allowed at (hashProfile). Kept in the daemon's data dir. */
@@ -391,7 +397,7 @@ export class Allowances {
   #path: string
   #allowed: Promise<Allowed> | undefined
   #saving: Promise<unknown> = Promise.resolve()
-  #session: undefined | { ref: ProfileRef; baseline: ReturnType<typeof snapshot>; expiresAt: number; timer: NodeJS.Timeout; writing: boolean }
+  #session: undefined | { ref: ProfileRef; baseline: ReturnType<typeof snapshot>; expiresAt: number; timer: NodeJS.Timeout; writing?: object; pending?: PendingEdit }
   onDevelopmentChange?: (dir: string) => void
 
   get development() {
@@ -411,7 +417,7 @@ export class Allowances {
     if (this.development) throw new RpcError('busy', 'Stop the current profile development session first')
     const duration = 60 * 60_000
     const timer = setTimeout(() => this.stopDevelopment(), duration).unref()
-    this.#session = { ref, baseline, expiresAt: Date.now() + duration, timer, writing: false }
+    this.#session = { ref, baseline, expiresAt: Date.now() + duration, timer }
     this.onDevelopmentChange?.(ref.dir)
     return this.development
   }
@@ -426,8 +432,25 @@ export class Allowances {
 
   /** Object identity distinguishes even a restart or a save back to the same bytes. */
   revision(dir: string): object | undefined {
-    if (this.development?.dir === dir) return this.#session!.baseline
+    if (this.development?.dir === dir) {
+      const session = this.#session!
+      return session.writing ?? session.pending ?? session.baseline
+    }
     return undefined
+  }
+
+  /** Neither state grants permission. While JSX is broken, re-resolve the last good imports
+   * solely to check the entire prior manifest. Never use that synthetic graph to run code. */
+  blocked(dir: string) {
+    const active = this.development
+    if (active?.dir !== dir) return
+    const { writing, pending, baseline } = this.#session!
+    if (writing) return { hash: active.hash, message: `Saving profile ${active.name}` }
+    if (!pending) return
+    try {
+      if (sameFiles(snapshot(dir, true, pending), baseline.root, pending.files)) return { hash: active.hash, message: pending.message }
+    } catch (error) { console.error(`Checking profile ${active.name}:`, error) }
+    this.stopDevelopment()
   }
 
   /** Capture at approval. A load can yield between modules (including top-level await in profile.ts).
@@ -437,7 +460,7 @@ export class Allowances {
     if (!session || session.ref.dir !== ref.dir || ref.scope !== 'project') return undefined
     const { baseline } = session
     return (file: string) => {
-      if (!this.development || this.#session !== session || session.baseline !== baseline ||
+      if (!this.development || this.#session !== session || session.writing || session.pending || session.baseline !== baseline ||
         !baseline.files.has(realpathSync(file)) || snapshot(ref.dir, true).hash !== baseline.hash) {
         throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading`)
       }
@@ -455,38 +478,49 @@ export class Allowances {
     const name = relative(ref.dir, path)
     const file = join(baseline.root, name)
     const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
-    const expected = new Map(baseline.files)
-    const matches = (actual: ReturnType<typeof snapshot>) => actual.root === baseline.root && actual.files.size === expected.size &&
-      [...expected].every(([key, value]) => actual.files.get(key) === value)
-    const check = () => {
+    const { pending } = session
+    const expected = new Map(pending?.files ?? baseline.files)
+    const verifyInput = () => {
+      if (session.writing || (pending && pending.file !== file) || name.split(/[\\/]/).some((part) => part.startsWith('.') || part === 'node_modules') ||
+        expected.get(file) !== (before === null ? undefined : digest(before))) return
       try {
-        const now = snapshot(ref.dir, true)
-        if (matches(now)) return now
+        const now = snapshot(ref.dir, true, pending)
+        if (!sameFiles(now, baseline.root, expected) || (!pending && now.hash !== baseline.hash)) return
+        return pending?.imports ?? (before === null ? [] : importsIn(file))
       } catch (error) { console.error(`Verifying ${path}:`, error) }
-      return undefined
     }
-    if (session.writing || name.split(/[\\/]/).some((part) => part.startsWith('.') || part === 'node_modules') ||
-      expected.get(file) !== (before === null ? undefined : digest(before)) || check()?.hash !== baseline.hash) {
+    const imports = verifyInput()
+    if (!imports) {
       this.stopDevelopment()
       return write()
     }
-    session.writing = true
+    session.writing = {}
     expected.set(file, digest(after))
     try {
       const result = await write()
-      if (this.development && this.#session === session) {
-        const now = check()
-        if (!now) this.stopDevelopment()
-        else {
-          session.baseline = now
-          this.onDevelopmentChange?.(ref.dir)
-        }
+      if (!this.development || this.#session !== session) return result
+      delete session.writing
+      let now
+      try { now = snapshot(ref.dir, true) }
+      catch (error) {
+        console.error(`Verifying ${path}:`, error)
+        if (error instanceof Uncompilable && error.file === file && /\.[jt]sx$/.test(file)) {
+          session.pending = { file, imports, files: expected, message: `${name} doesn't compile: ${error.reason}` }
+          if (this.blocked(ref.dir)) this.onDevelopmentChange?.(ref.dir)
+        } else this.stopDevelopment()
+        return result
+      }
+      if (!sameFiles(now, baseline.root, expected)) this.stopDevelopment()
+      else {
+        session.baseline = now
+        delete session.pending
+        this.onDevelopmentChange?.(ref.dir)
       }
       return result
     } catch (error) {
       if (this.#session === session) this.stopDevelopment()
       throw error
-    } finally { session.writing = false }
+    }
   }
 
   constructor(dataDir: string) { this.#path = join(dataDir, 'allowed-profiles.json') }
@@ -511,6 +545,7 @@ export class Allowances {
     const approved = await this.#of(ref)
     const active = this.development
     if (active?.dir === ref.dir) {
+      if (this.blocked(ref.dir) || !this.#session) return false
       // The caller may have hashed an older save. Only the disk, not that stale
       // argument, can invalidate the current revision.
       try {
@@ -530,6 +565,8 @@ export class Allowances {
     const save = this.#saving.then(async () => {
       // Resolve and hash together at the head of the persistence queue.
       const hash = await readingJsx(() => {
+        const blocked = this.blocked(ref.dir)
+        if (blocked) throw new RpcError('busy', blocked.message)
         if (expected && (ref.scope !== 'project' || ref.dir !== expected.dir || expected.discover().dir !== ref.dir)) {
           throw new RpcError('profile_not_allowed', 'The project profile changed. Review it again.')
         }

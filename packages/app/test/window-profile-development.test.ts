@@ -35,6 +35,16 @@ it('updates an open project pane from verified edits and asks in place after an 
     const save = (before: string, text: string) => peer.call('file.saveEditor', { thread, path, sub, before: source(before), content: source(text) })
     expect(await save('Second', 'Third')).toBe(true)
     await ui.until(() => pane() === 'Third', 'verified editor save')
+    const broken = '<span>'
+    expect(await save('Third', broken)).toBe(true)
+    const issue = () => document.querySelector('.pane-issue')?.textContent
+    await ui.until(() => !!issue()?.includes("doesn't compile"), 'compile error beside the working pane')
+    expect(pane()).toBe('Third')
+    await expect(peer.call('profile.module', { scope: 'project', dir, name: 'default', path: 'scratches/ui.tsx' })).rejects.toMatchObject({ kind: 'busy' })
+    expect(await save(broken, 'Fixed')).toBe(true)
+    await ui.until(() => pane() === 'Fixed' && !issue(), 'verified repair without approval')
+    expect(await save('Fixed', broken)).toBe(true)
+    await ui.until(() => !!issue()?.includes("doesn't compile"), 'another verified compile error')
     await writeFile(join(cwd, path), source('External'))
     await expect(peer.call('profile.reload', { cwd, name: 'default' })).rejects.toMatchObject({ kind: 'profile_not_allowed' })
     const allow = () => [...document.querySelectorAll<HTMLButtonElement>('.missing-pane button')].find(b => b.textContent === 'Allow profile')

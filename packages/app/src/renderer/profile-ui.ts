@@ -309,6 +309,7 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
     const replacing = machine === 'local' && !!was?.installed && !was.incomplete
       && JSON.stringify(previous.sort()) === JSON.stringify([...runnable, ...failed].map(entryKey).sort())
     let denied: Error | undefined
+    let busy: Error | undefined
     let compileErrors = failed.filter(f => f.error.includes(" doesn't compile: ")).length
     const sources = await collectProfileUi(profile.dir, entries, async (from, path) => {
       try { return await client(machine).call('profile.module', { ...profile, from, path }) }
@@ -316,6 +317,7 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
         // Collection normally turns a failed fetch into a per-file diagnostic. Approval is profile-wide.
         const error = e as Error & { kind?: string }
         if (error.kind === 'profile_not_allowed') denied = error
+        if (error.kind === 'busy') busy = error
         // profileModule prefixes transform errors with the source filename. Other invalid
         // requests (e.g. a path outside the profile) are not compile failures.
         if (error.kind === 'invalid' && /\.[cm]?[jt]sx?: /.test(error.message)) compileErrors++
@@ -323,6 +325,7 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
       }
     })
     if (denied) throw denied
+    if (busy) throw busy
     sources.problems.push(...failed.map(f => f.error))
     const entry: Known = { registry, machine, profile, version: daemonHash, sources, installed: false }
     if (machine !== 'local' && sources.entries.length) {
