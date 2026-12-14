@@ -93,7 +93,10 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     onEvent: (machine, method, params) => heard(machine, method, params),
     // The local daemon is a machine connected already: a configured one that turns out to be it is refused.
     others: () => local?.state === 'connected' && local.hello ? [{ label: local.label, id: local.hello.machine.id }] : [],
-    onChange: changed,
+    onChange() {
+      for (const [id, watches] of connections) if (linkOf(id) !== watches.link) stopWatches(id)
+      changed()
+    },
     ...(servePages ? { features: ['pages', 'page-capture'], serve: servePages } : {}),
   })
   const linkOf = (id: string) => id === 'local' ? local : remotes.get(id)
@@ -104,7 +107,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
   /** This computer, then every configured machine; disabled ones have no link. */
   function entries(): MachineEntry[] {
     const here = local && { ...local.entry(), colour: store.hereColour() }
-    return [
+    const entries: MachineEntry[] = [
       ...(here ? [here] : []),
       ...remotes.entries().map((entry): MachineEntry => {
         // Said of a machine that answered once: one never reached runs nothing we know of.
@@ -113,8 +116,14 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
         return { ...entry, ...(drift ? { drift } : {}), ...(update ? { update } : {}) }
       }),
     ]
+    for (const entry of entries) {
+      const problems = connections.get(entry.id)?.problems
+      if (problems?.size) entry.problems = [...(entry.problems ?? []), ...problems.values()]
+    }
+    return entries
   }
   function restartLocal() {
+    stopWatches('local')
     local?.stop()
     const link: Link = new Link({
       id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal, dataDir),
@@ -152,31 +161,69 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     threadsOf.set(machine, threads)
     tracked(machine, threads)
   }
+  type Watches = { link: Link; client: string | undefined; timers: Set<NodeJS.Timeout>; problems: Map<string, string> }
+  const connections = new Map<string, Watches>()
+  function stopWatches(machine: string) {
+    const watches = connections.get(machine)
+    if (!watches) return
+    for (const timer of watches.timers) clearTimeout(timer)
+    connections.delete(machine)
+    watchSubs.delete(machine)
+    rejectedSubs.delete(machine)
+  }
+
+  function startWatches(machine: string, link: Link) {
+    const client = link.hello?.client
+    const previous = connections.get(machine)
+    if (previous?.link === link && previous.client === client) return
+    stopWatches(machine)
+    const watches: Watches = { link, client, timers: new Set(), problems: new Map() }
+    connections.set(machine, watches)
+    const current = () => connections.get(machine) === watches && linkOf(machine) === link && link.state === 'connected' && link.hello?.client === client
+
+    // An opening can fail while the link stays up. Retry just that RPC, never an already opened subscription.
+    function follow<T>(what: string, method: string, params: unknown, subs: Map<string, string>, receive: (value: T) => void) {
+      let delay = 1000
+      async function open() {
+        let reply: { sub: string; value: T }
+        try {
+          reply = await link.call(method, params) as typeof reply
+        } catch (error) {
+          if (!current()) return
+          console.error(`${machine}: ${what} failed`, error)
+          const problem = `${what} failed: ${error instanceof Error ? error.message : String(error)}. Retrying…`
+          const timer = setTimeout(() => {
+            watches.timers.delete(timer)
+            if (current()) void open()
+          }, delay)
+          watches.timers.add(timer)
+          delay = Math.min(delay * 2, 30_000)
+          if (watches.problems.get(what) !== problem) {
+            watches.problems.set(what, problem)
+            changed()
+          }
+          return
+        }
+        if (!current()) return
+        subs.set(machine, reply.sub)
+        receive(reply.value)
+        if (watches.problems.delete(what)) changed()
+      }
+      void open()
+    }
+    follow<ThreadInfo[]>('Watching threads', 'threads.watch', {}, watchSubs, (value) => track(machine, value))
+    follow<ProviderRejection[] | null>('Watching sign-in failures', 'value.watch', { key: AUTH_REJECTED }, rejectedSubs, (value) => rejected(machine, value ?? []))
+  }
   const signIns = createSignInCatcher((machine, params) => linkOf(machine)?.call('auth.respond', params) ?? Promise.resolve())
   function heard(machine: string, method: string, params: unknown) {
     const link = linkOf(machine)
     if (!link) return
     if (method === '$machines') return changed()
     if (method === '$connection') {
+      if ((params as { state: string }).state === 'connected') startWatches(machine, link)
+      else stopWatches(machine)
       changed()
       connection(machine)
-      if ((params as { state: string }).state === 'connected') {
-        const client = link.hello?.client
-        const current = () => linkOf(machine) === link && link.state === 'connected' && link.hello?.client === client
-        void (link.call('threads.watch', {}) as Promise<{ sub: string; value: ThreadInfo[] }>).then(({ sub, value }) => {
-          if (!current()) return
-          watchSubs.set(machine, sub)
-          track(machine, value)
-        }).catch(() => {})
-        void (link.call('value.watch', { key: AUTH_REJECTED }) as Promise<{ sub: string; value: ProviderRejection[] | null }>).then(({ sub, value }) => {
-          if (!current()) return
-          rejectedSubs.set(machine, sub)
-          rejected(machine, value ?? [])
-        }).catch(() => {})
-      } else {
-        watchSubs.delete(machine)
-        rejectedSubs.delete(machine)
-      }
       return
     }
     const own = isMainSubNotification(machine, method, params, watchSubs, rejectedSubs)
@@ -340,6 +387,10 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     /** Every machine's threads, of the machines there are links to. */
     allThreads: () => [...threadsOf].flatMap(([machine, list]) => linkOf(machine) ? list.map((thread) => ({ machine, thread })) : []),
     /** Let every link go, and stop catching sign-ins: the app is quitting. */
-    stop() { signIns.close(); for (const link of allLinks()) link.stop() },
+    stop() {
+      signIns.close()
+      for (const machine of connections.keys()) stopWatches(machine)
+      for (const link of allLinks()) link.stop()
+    },
   }
 }
