@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { DECK_HISTORY_LIMIT, deckScope, type EndedCard } from '@superegotools/protocol'
+import { Activity, useEffect, useRef, useState } from 'react'
+import { DECK_HISTORY_LIMIT, deckScope, inputsOf, type EndedCard } from '@superegotools/protocol'
 import { ArrowRightIcon, ArrowUpIcon, Button, CardsIcon, CaretLeftIcon, CaretRightIcon, ChatCircleIcon, CheckIcon, ClockIcon, FileTextIcon, WarningIcon } from '@superegotools/ui'
 import {
   ago, Blocks, call, defineUiExtension, has, runViewAction, useAllCards, useAllProjects, useAllThreads, useMachines, useRegistry, useSelection,
@@ -31,9 +31,9 @@ function useHistory(active: boolean) {
   const machines = useMachines()
   const projects = useAllProjects()
   const threads = useAllThreads()
-  const scopes = active ? machines.filter(m => m.state === 'connected' && has(m, 'deck')).flatMap(m => {
+  const scopes = active ? machines.filter(m => m.state === 'connected' && has(m, 'deck')).sort((a, b) => a.id.localeCompare(b.id)).flatMap(m => {
     const ids = new Set([...(projects[m.id] ?? []).map(p => p.id), ...(threads[m.id] ?? []).filter(t => !t.hidden).map(deckScope)])
-    return [...ids].map(project => ({ machine: m.id, label: m.label, project }))
+    return [...ids].sort().map(project => ({ machine: m.id, label: m.label, project }))
   }) : []
   const key = JSON.stringify(scopes)
   const [result, setResult] = useState<{ items: Past[]; errors: string[] }>()
@@ -89,6 +89,20 @@ function Page() {
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
+  // Blocks owns its input state. Retain visited forms and edited replies, with effects
+  // disconnected while hidden. A new version or a finished card loses its key.
+  const [drafts, setDrafts] = useState<Set<string>>(() => new Set())
+  const retained = drafts.size ? [...open, ...later].filter(card => drafts.has(identity(card))) : []
+  const visitingForm = item && 'id' in item && (item.form || inputsOf(item.face).length)
+  if (retained.length !== drafts.size || (visitingForm && id && !drafts.has(id))) {
+    const keys = new Set(retained.map(identity))
+    if (visitingForm && id) keys.add(id)
+    setDrafts(keys)
+  }
+  function remember() {
+    if (id && !drafts.has(id)) setDrafts(new Set(drafts).add(id))
+  }
+  const faces = [...(item ? [item] : []), ...retained.filter(card => card !== item)]
   const counts = { Open: open.length, Later: later.length, History: result?.items.length }
   return <div className="cards-page" ref={root} tabIndex={-1}>
     <div className="cards-toolbar">
@@ -105,11 +119,14 @@ function Page() {
     {tab === 'History' && !!result?.errors.length && <div role="alert" className="cards-error superego-selectable">
       Couldn’t load history from {result.errors.join('; ')} <Button onClick={retry}>Retry</Button>
     </div>}
-    <div className="cards-scroll" key={id}>
-      {item ? <Focus card={item} depth={items.length} /> : <div className="cards-empty" role="status">
+    {faces.map(card => <Activity key={identity(card)} mode={card === item ? 'visible' : 'hidden'}>
+      <div className="cards-scroll"><Focus card={card} depth={items.length} remember={remember} /></div>
+    </Activity>)}
+    {!item && <div className="cards-scroll">
+      <div className="cards-empty" role="status">
         <CardsIcon size={30} aria-hidden />{tab === 'History' && !result ? 'Loading history…' : tab === 'History' && result?.errors.length ? 'History unavailable.' : empty[tab]}
-      </div>}
-    </div>
+      </div>
+    </div>}
     {next && <button className="cards-next" onClick={() => step(1)}>Next <Kind card={next} /><span>{next.title}</span><ArrowRightIcon size={16} /></button>}
   </div>
 }
@@ -119,7 +136,7 @@ function Kind({ card }: { card: Item }) {
   return <span className="cards-kind" data-tone={card.tone}><Icon size={15} aria-hidden />{card.kind}</span>
 }
 
-function Focus({ card, depth }: { card: Item; depth: number }) {
+function Focus({ card, depth, remember }: { card: Item; depth: number; remember(): void }) {
   const { select } = useSelection()
   const registry = useRegistry()
   const machine = useMachines().find(m => m.id === card.machine)
@@ -172,7 +189,7 @@ function Focus({ card, depth }: { card: Item; depth: number }) {
       e.preventDefault()
       if (text.trim() && !busy) void run('Couldn’t send reply', async () => { await reply.send(text.trim(), from); setText('') })
     }}>
-      <input disabled={busy} placeholder={reply.placeholder} aria-label="Reply" value={text} onChange={e => setText(e.target.value)} />
+      <input disabled={busy} placeholder={reply.placeholder} aria-label="Reply" value={text} onChange={e => { remember(); setText(e.target.value) }} />
       <Button type="submit" aria-label="Send" disabled={busy || !text.trim()}><ArrowUpIcon size={14} /></Button>
     </form>}
     {live && <div className="cards-actions">
@@ -184,7 +201,7 @@ function Focus({ card, depth }: { card: Item; depth: number }) {
         onClick={() => void run(`Couldn’t ${action.label}`, () => action.run())}>{action.label}</Button>)}
       {keeps && !live.waits && !live.actions?.some(a => a.ends) && <Button disabled={busy} onClick={() => void run('Couldn’t finish card', () => live.done())}>Done</Button>}
       {keeps && (live.later
-        ? <Button disabled={busy} onClick={() => void run('Couldn’t restore card', () => call(live.machine, 'deck.reopen', { project: live.project, key: live.id }))}>Restore</Button>
+        ? <Button disabled={busy} onClick={() => void run('Couldn’t restore card', () => call(live.machine, 'deck.forget', { project: live.project, key: live.id, version: live.version }))}>Restore</Button>
         : <Button variant="ghost" disabled={busy} onClick={() => void run('Couldn’t save card for later', () => live.putOff())}><ClockIcon size={15} />Later</Button>)}
       {keeps && !live.waits && <Button variant="ghost" disabled={busy} onClick={() => void run('Couldn’t dismiss card', () => live.dismiss())}>Dismiss</Button>}
     </div>}
