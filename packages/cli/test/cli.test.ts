@@ -175,7 +175,9 @@ describe('superego', () => {
     await superego(['extension', 'new', 'notes', '--user'])
     const profile = join(home, 'profiles', 'default')
     // In its folder (deep in it), no -P or --user needed.
-    expect(await superego(['extension', 'reload'], undefined, join(profile, 'notes'))).toMatch(new RegExp(`^Profile default \\(yours, ${profile}\\): the one you're in\\.`))
+    const reloaded = await superego(['extension', 'reload'], undefined, join(profile, 'notes'))
+    expect(reloaded).toContain(`Daemon loaded default (${profile}). Check the open pane for UI errors.`)
+    expect(reloaded).toMatch(new RegExp(`^Profile default \\(yours, ${profile}\\): the one you're in\\.`))
     const tested = await superego(['extension', 'test', 'notes.test.ts'], undefined, join(profile, 'notes'))
     expect(tested).toMatch(/^Profile default \(yours, .*\): the one you're in/)
     expect(tested).toContain('passed')

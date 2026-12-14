@@ -1,6 +1,8 @@
 // Settings → Agents & Profiles.
 import type { ProfileRef, SectionInfo } from '@superegotools/protocol'
-import { shipsWithApp } from '@superegotools/protocol'
+import { useHeardValue } from '../client.ts'
+import { DevelopmentButton, developmentStatus, useLocalDesktop } from '../profile-development.tsx'
+import { PROFILE_DEVELOPMENT, PROFILES_ALLOWED, type ProfileDevelopment, shipsWithApp } from '@superegotools/protocol'
 import { useUnloadedUis } from '../profile-ui.ts'
 import { profileScope, useApp, useRegistry, useRegistryVersion } from '../registry.tsx'
 
@@ -21,6 +23,10 @@ export function Profiles({ target, section }: { target: string; section: Section
   const app = useApp().name
   const registry = useRegistry()
   useRegistryVersion(registry)
+  const local = useLocalDesktop(target)
+  const active = useHeardValue<ProfileDevelopment>(local, PROFILE_DEVELOPMENT)
+  const approvals = useHeardValue<{ dir: string; hash: string }[]>(local, PROFILES_ALLOWED)
+  const canDevelop = local && active === null && registry.router.all(target).some(a => a.id === 'profile.develop')
   const unloaded = useUnloadedUis()
   const windowProblems = (dir: string) => {
     const scope = profileScope(target, { dir })
@@ -33,7 +39,10 @@ export function Profiles({ target, section }: { target: string; section: Section
       {profiles.map((profile) => {
         // A project's lives in <project>/.superego/profiles/<name>.
         const project = profile.scope === 'project' ? profile.dir.split('/').at(-4) : undefined
+        const session = project && active?.dir === profile.dir ? active : undefined
+        const approval = canDevelop && project && profile.allowed && approvals?.find(a => a.dir === profile.dir)
         const changes = [
+          session && developmentStatus(session),
           profile.model,
           profile.extends && `extends ${profile.extends.replace(/^user:/, 'your ').replace(/^app:/, `${app}'s `)}`,
           profile.extensions ? `${profile.extensions} extension${profile.extensions > 1 ? 's' : ''}` : undefined,
@@ -51,6 +60,8 @@ export function Profiles({ target, section }: { target: string; section: Section
               {[...profile.problems ?? [], ...windowProblems(profile.dir)].map((problem) => <div key={problem} className="setting__error superego-selectable">{problem}</div>)}
               {profile.error && <div className="setting__error">{profile.error}</div>}
             </div>
+            {session && <DevelopmentButton key={session.expiresAt} dir={session.dir} hash={session.hash} start={false} />}
+            {approval && <DevelopmentButton dir={approval.dir} hash={approval.hash} start />}
             {!profile.allowed && <span className="settings__note" title={`superego profile allow ${profile.name}, in ${project}`}>Not allowed yet</span>}
           </div>
         )

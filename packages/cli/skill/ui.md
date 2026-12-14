@@ -18,7 +18,8 @@ so its marks, slots, tool rows and pane kinds are there from the start.
 - Another machine's profile loads this way only if its UI was allowed here before; otherwise when a thread of it is
   opened, which asks.
 - It stays loaded until the window reloads, and shows only on its own threads.
-- After an edit, it reloads when a shown thread of it moves on: send that thread a message.
+- After an edit, run `superego extension reload` to refresh an open pane without switching windows or sending
+  a message. The command reports the daemon's result; check the pane for UI errors or missing approval.
 
 ## A first module
 

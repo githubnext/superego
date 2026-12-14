@@ -293,6 +293,12 @@ superego profile allow support     # in the project
 
 `profile new` allows what it scaffolds; allow again after editing. Your own profiles are never asked about.
 
+For one already approved local project profile, choose **Develop for 1 hour…** in Settings → Agents & Profiles
+and confirm on this computer. Verified Superego editor and agent edits to that profile can run without another
+prompt. Outside edits can end the session. Stop development in the sidebar or Settings and confirm to revoke it.
+Stopping, expiry or a daemon restart leaves only the original approval, not approval for the edits. It doesn't
+undo edits or code already run. Remote profiles and remote UI consent are separate.
+
 Allowing is the user's consent, never an agent's: from a thread's shell, `profile allow` and `allow-ui` are refused,
 and `profile new` and `extension new` leave a project's profile waiting. Tell the user to allow it in the window
 (where its thread asks, or Settings → Agents & Profiles) or in their own terminal.
@@ -315,7 +321,7 @@ superego profile revoke-ui default -m box    # Settings → Manage machines… l
   thread a message (a run in progress keeps what it started with). `superego extension reload` loads it now and says
   why if it can't. Daemon halves are torn down (their cleanup runs) and set up again.
 - The window loads a profile's UI as soon as it lists one of its threads, and again when a shown thread of it moves on
-  after a change ([ui.md](ui.md#when-the-ui-loads)).
+  after a change or the daemon signals a reload, even a refusal ([ui.md](ui.md#when-the-ui-loads)).
 
 ## Claude Agent
 

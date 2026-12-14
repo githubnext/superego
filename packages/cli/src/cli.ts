@@ -1229,7 +1229,8 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
     const params = profile ? { cwd: profile.dir, name: profile.name } : values.profile ? { name: values.profile } : {}
     const ref = await on(machine, (call) => call('action.run', { id: 'profile.reload', params, exposure: 'cli' })) as ProfileRef & { problems?: string[] }
     return print(ref, () => {
-      console.log(profile ? `${sayProfile(profile)}\nLoaded it again` : `Loaded ${ref.name} (${ref.dir}) again`)
+      if (profile) console.log(sayProfile(profile))
+      console.log(`Daemon loaded ${ref.name} (${ref.dir})${ref.problems?.length ? ' with problems' : ''}. Check the open pane for UI errors.`)
       for (const problem of ref.problems ?? []) console.log(`  problem: ${problem}`)
     })
   }

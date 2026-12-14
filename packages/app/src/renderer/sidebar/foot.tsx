@@ -20,6 +20,7 @@ import { ServiceNotice } from '../ServiceNotice.tsx'
 import { BuildNotice } from '../BuildNotice.tsx'
 import { UpdateNotice } from '../UpdateNotice.tsx'
 import { LayoutNotice } from '../layout-text.tsx'
+import { DevelopmentNotice } from '../profile-development.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { footLines, footRoom } from './foot-model.ts'
 import { footOf, keyOf, outsideWords, type At } from './model.ts'
@@ -83,7 +84,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const unreadWord = shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>
   return (
     <div className="psb-foot" ref={foot}>
-      <div className="psb-foot__notices"><AuthNotice /><MachineAuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+      <div className="psb-foot__notices"><AuthNotice /><MachineAuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><DevelopmentNotice /><RevokedUiNotice /></div>
       <ProblemNote problem={problem} onDismiss={dismiss} />
       <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
         {lines.length > 0 && (

@@ -374,13 +374,13 @@ export async function refreshProfileUi(registry: Pick<Registry, 'installProfile'
 }
 
 /** Load the UI of `thread`'s profile into the registry (once per version of its files), and redraw when it lands. */
-export function useProfileUi(machine: string | undefined, thread: ThreadInfo, allowedThere: unknown) {
+export function useProfileUi(machine: string | undefined, thread: ThreadInfo, allowedThere: unknown, revision?: number) {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const profile = thread.profile
   useEffect(() => {
     if (machine && profile) void refreshProfileUi(registry, machine, profile)
-  }, [machine, profile?.dir, thread.activeAt, thread.panes?.map((p) => p.id).join(), JSON.stringify(allowedThere)])
+  }, [machine, profile?.dir, thread.activeAt, thread.panes?.map((p) => p.id).join(), JSON.stringify(allowedThere), revision])
   useEffect(() => {
     if (!machine || !profile) return
     const refresh = () => { void refreshProfileUi(registry, machine, profile) }

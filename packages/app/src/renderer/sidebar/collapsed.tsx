@@ -21,6 +21,7 @@ import { ServiceNotice } from '../ServiceNotice.tsx'
 import { BuildNotice } from '../BuildNotice.tsx'
 import { UpdateNotice } from '../UpdateNotice.tsx'
 import { LayoutNotice } from '../layout-text.tsx'
+import { DevelopmentNotice } from '../profile-development.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { ThreadCard } from './card.tsx'
 import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word } from './model.ts'
@@ -163,5 +164,5 @@ function Foot({ outside }: { outside: readonly At[] }) {
 
 /** The notices the open sidebar's foot shows, kept out of sight here: there for ⚙'s dot (collapsed.css). */
 function Notices(): ReactNode {
-  return <div className="psb-col__notices" hidden><AuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+  return <div className="psb-col__notices" hidden><AuthNotice /><KeyAskNotice /><OwnerNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><DevelopmentNotice /><RevokedUiNotice /></div>
 }

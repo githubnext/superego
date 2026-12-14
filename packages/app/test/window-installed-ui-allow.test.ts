@@ -5,7 +5,7 @@
 // Allowed, it runs: its pane draws.
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
-import { INSTALLED_UIS, PROFILES_ALLOWED, RpcError, type Json } from '@superegotools/protocol'
+import { INSTALLED_UIS, PROFILE_CHANGED, PROFILE_DEVELOPMENT, PROFILES_ALLOWED, RpcError, type Json } from '@superegotools/protocol'
 import type { AllowedUi } from '@superegotools/client/profile-ui'
 import type { SuperegoEvent } from '../src/shared/bridge.ts'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
@@ -137,7 +137,6 @@ it('recovers a cold project pane, then follows reloads and approval changes with
       'thread.watch': () => new Promise(() => {}),
       'pane.focus': () => null,
       'profile.allow': () => { allowed = true },
-      'profile.reload': () => null,
       'profile.ui': () => {
         if (!allowed) throw new RpcError('profile_not_allowed', 'Allow the project first')
         return { hash, entries: [{ dir: profile.dir, path: './ui.tsx' }] }
@@ -160,15 +159,19 @@ it('recovers a cold project pane, then follows reloads and approval changes with
   button($('.missing-pane'), 'Allow profile')!.click()
   await ui.until(() => $('.scratches')?.textContent === 'one', 'the pane opens')
   expect(machine.calls.find(c => c.params?.id === 'profile.allow')?.params.params).toEqual({ cwd: '/work', name: 'default' })
+  // A CLI reload has no window dispatch, focus change, thread activity or approval update.
+  hash = 'updated'
+  machine.setValue(PROFILE_CHANGED, { dir: profile.dir, revision: 1 })
+  await ui.until(() => $('.scratches')?.textContent === 'updated', 'focused pane refreshed')
   hash = 'broken'
-  await ui.dispatch('profile.reload')
+  machine.setValue(PROFILE_CHANGED, { dir: profile.dir, revision: 2 })
   await ui.until(() => !!$('.pane-issue')?.textContent?.includes('Unexpected token'), 'compile error in the open pane')
-  expect($('.scratches')?.textContent).toBe('one')
+  expect($('.scratches')?.textContent).toBe('updated')
   hash = 'two'
   button($('.pane-issue'), 'Retry')!.click()
   await ui.until(() => $('.scratches')?.textContent === 'two' && !$('.pane-issue'), 'fixed pane')
   allowed = false
-  await ui.dispatch('profile.reload')
+  machine.setValue(PROFILE_CHANGED, { dir: profile.dir, revision: 3, error: 'Allow the project first' })
   await ui.until(() => !!button($('.missing-pane'), 'Allow profile'), 'approval needed again')
   expect($('.scratches')).toBeNull()
   allowed = true
@@ -176,4 +179,59 @@ it('recovers a cold project pane, then follows reloads and approval changes with
   machine.setValue(PROFILES_ALLOWED, [{ dir: profile.dir, hash }])
   await ui.until(() => $('.scratches')?.textContent === 'three', 'allowed elsewhere')
   expect(machine.calls.some(c => c.params?.id === 'thread.send')).toBe(false)
+})
+
+it('develops only an approved local project and stops at its latest verified hash', async () => {
+  const dir = '/work/.superego/profiles/notes'
+  const profile = { scope: 'project', name: 'notes', dir, allowed: true }
+  const settings = { values: {}, sections: [{ id: 'profiles', ui: 'profiles', title: 'Profiles', order: 1, settings: [], data: [
+    profile, { ...profile, dir: `${dir}2`, allowed: false }, { ...profile, dir: `${dir}3`, scope: 'user' },
+  ] }] }
+  let decline = true
+  function desktop(id: string) {
+    const fake = fakeMachine({ id,
+      actions: [{ id: 'profile.develop', title: 'Develop', runs: 'machine', expose: ['ui'] }],
+      values: { [PROFILE_DEVELOPMENT]: null, [PROFILES_ALLOWED]: settings.sections[0]!.data.map(p => ({ dir: p.dir, hash: 'original' })) },
+      methods: { 'profile.develop': () => { if (decline) throw new RpcError('consent', 'Request declined'); return null } },
+    })
+    const call = fake.call
+    fake.call = (method, params) => method === 'settings.watch' ? Promise.resolve({ sub: 'settings', value: settings }) : call(method, params)
+    return fake
+  }
+  const local = desktop('local')
+  const box = desktop('box')
+  ui = await mountUi({ window: true, machines: [local, box] })
+  $('.app__settings')!.click()
+  const agents = () => $$('.settings__nav [role="tab"]').find(t => t.textContent === 'Agents & Profiles')
+  await ui.until(() => !!agents(), 'settings')
+  agents()!.click()
+  const start = () => button($('.profiles'), 'Develop for 1 hour…')
+  await ui.until(() => !!start(), 'eligible project')
+  expect($$('.profiles button')).toHaveLength(1)
+  const picker = $('.settings__machine select')!
+  const pick = (id: string) => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(picker, id)
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  pick('box')
+  await ui.until(() => !!$('.profiles') && !$('.profiles button'), 'no remote development')
+  pick('local')
+  await ui.until(() => !!start(), 'back on this computer')
+  start()!.click()
+  await ui.until(() => $('.profiles [role="alert"]')?.textContent === 'Request declined', 'confirmation declined')
+  expect($('.profile-development')).toBeNull()
+  decline = false
+  start()!.click()
+  await ui.until(() => local.calls.filter(c => c.params?.id === 'profile.develop').length === 2, 'requested again')
+  const active = { dir, name: 'notes', hash: 'edited', expiresAt: Date.now() + 3600000 }
+  local.setValue(PROFILE_DEVELOPMENT, active)
+  await ui.until(() => !!$('.profile-development') && !!$('.profiles')?.textContent?.includes('Development until'), 'session live')
+  expect(start()).toBeUndefined()
+  button($('.profile-development'), 'Stop development…')!.click()
+  await ui.until(() => local.calls.filter(c => c.params?.id === 'profile.develop').length === 3, 'stop requested')
+  expect(local.calls.filter(c => c.params?.id === 'profile.develop').map(c => c.params.params)).toEqual([
+    { dir, hash: 'original', start: true }, { dir, hash: 'original', start: true }, { dir, hash: 'edited', start: false },
+  ])
+  local.setValue(PROFILE_DEVELOPMENT, null)
+  await ui.until(() => !!start() && !$('.profile-development'), 'session ended')
 })

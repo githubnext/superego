@@ -57,7 +57,7 @@ Then ([When changes apply](profiles.md#when-changes-apply)):
 - **A thread keeps the profile it started with.** A profile made after a thread started never reaches it, yours or the
   user's open ones. Start a new thread to use it (`superego -p "…"`), and tell the user to.
 - Edits reach the profile's threads on their next turn; `superego extension reload` loads them now.
-- A project's profile runs only once the user allows it, and again after any change. That's their consent: it's
+- A project's profile runs only once the user allows it, and again after changes outside a [local development session](profiles.md#allowing). That's their consent: it's
   refused from your shell, so tell them. Your own (`~/.superego/profiles`) need no allowing.
 
 ## Topics
