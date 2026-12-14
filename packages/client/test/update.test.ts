@@ -113,7 +113,7 @@ describe('updating a machine', () => {
     const script = updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }).replace('/opt/homebrew/bin:/usr/local/bin:', '')
     const bin = join(home, 'bin')
     mkdirSync(bin)
-    symlinkSync(execFileSync('/bin/sh', ['-c', 'command -v grep'], { encoding: 'utf8' }).trim(), join(bin, 'grep'))
+    for (const tool of ['grep', 'sed']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(bin, tool))
     expect(run(script, bin)).toEqual({ ok: false, out: 'superego update: Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)\n' })
   })
 

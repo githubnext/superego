@@ -30,12 +30,21 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
     '  /*/superego) export SUPEREGO_BIN="${w%/*}" ;;',
     '  *) fail "cannot determine install directory for $w: update it by hand" ;;',
     'esac',
+    // Only the installer marker naming this checkout can authorize takeover. A direct via CLI may
+    // have no wrapper, or be linked straight to its bin instead (pnpm link:cli).
+    'marker=',
+    'if [ -f "$w" ] && [ ! -L "$w" ]; then marker=$(sed -n "2s/^# Written by //p;2q" "$w") || fail "cannot read $w"; fi',
+    'case "$marker" in',
+    '  */scripts/install-machine.sh\\ --checkout) c=--checkout; named=${marker%/scripts/install-machine.sh --checkout} ;;',
+    '  */scripts/install-machine.sh) named=${marker%/scripts/install-machine.sh} ;;',
+    '  *) named= ;;',
+    'esac',
     ...'wrapper' in where ? [
       '[ -f "$w" ] || fail "no $w here: install Superego there with scripts/install-machine.sh"',
       '[ ! -L "$w" ] || fail "$w is a symbolic link: update it by hand"',
       // The app's own command line (install-machine.sh --release writes it as the app's Settings does), or an older
       // --release's.
-      `if grep -q "^ELECTRON_RUN_AS_NODE=1 exec '.*\\.app/Contents/MacOS/" "$w" || grep -qx "# Written by scripts/install-machine.sh --release" "$w"; then`,
+      `if [ -z "$named" ] && { grep -q "^ELECTRON_RUN_AS_NODE=1 exec '.*\\.app/Contents/MacOS/" "$w" || grep -qx "# Written by scripts/install-machine.sh --release" "$w"; }; then`,
       '  PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
       // Set up from the website, it has no gh: the app updates itself.
       '  command -v gh >/dev/null || fail "Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)"',
@@ -43,27 +52,24 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
       `  s=$(gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/scripts/install-machine.sh) || fail "could not fetch scripts/install-machine.sh from ${REPO} with gh"`,
       `  ${restartNow}exec bash -c "$s" install-machine.sh --release`,
       'fi',
-    ] : [],
-    // Only the installer marker naming this checkout can authorize takeover. A direct via CLI may
-    // have no wrapper, or be linked straight to its bin instead (pnpm link:cli).
-    'marker=',
-    'if [ -f "$w" ]; then marker=$(sed -n "2s/^# Written by //p;2q" "$w") || fail "cannot read $w"; fi',
-    'case "$marker" in',
-    '  */scripts/install-machine.sh\\ --checkout) c=--checkout; named=${marker%/scripts/install-machine.sh --checkout} ;;',
-    '  */scripts/install-machine.sh) named=${marker%/scripts/install-machine.sh} ;;',
-    '  *) named= ;;',
-    'esac',
-    ...'dir' in where ? [
+      'd=$named',
+      '[ -n "$d" ] || fail "$w was not written by scripts/install-machine.sh: update it by hand"',
+    ] : [
       'if [ -L "$w" ]; then',
       '  [ "$w" -ef "$d/app/bin/superego.ts" ] || fail "$w runs another install"',
-      '  c=',
       'elif [ -e "$w" ]; then',
       '  [ "$named" -ef "$d" ] || fail "$w runs another install"',
       'fi',
-    ] : [
-      'd=$named',
-      '[ -n "$d" ] || fail "$w was not written by scripts/install-machine.sh: update it by hand"',
     ],
+    // Match the installer's complete launch lines, not just the last exec: mise may run first.
+    String.raw`if [ -n "$named" ]; then
+  entry="node \"$named/app/bin/superego.ts\" \"\$@\""
+  body=$(sed '1,2d' "$w") || fail "cannot read $w"
+  mise=$(sed -n '3s/^if \[ -x "\([^"]*\)" \];.*/\1/p' "$w") || fail "cannot read $w"
+  launch="if [ -x \"$mise\" ]; then MISE_EXEC_AUTO_INSTALL=0 exec \"$mise\" exec -C \"$named\" -- $entry; fi"
+  [ "$body" = "exec $entry" ] || [ "$body" = "$launch
+exec $entry" ] || fail "$w runs another install: update it by hand"
+fi`,
     '[ -x "$d/scripts/install-machine.sh" ] || fail "no scripts/install-machine.sh in $d"',
     '[ -f "$d/scripts/machine-path.sh" ] || fail "no scripts/machine-path.sh in $d: update it by hand once (git pull there, then scripts/install-machine.sh)"',
     // Where git and its credential helper are, as the install script finds them.

@@ -254,7 +254,21 @@ if [ "$1" = pull ] && [ -f "$HOME/new-installer" ]; then mv "$HOME/new-installer
     const result = update(updateScript({ wrapper: '"$HOME/custom-bin/superego"' }))
     expect(readFileSync(cliPath(), 'utf8')).toBe(checkoutWrapper)
     expect(result).toMatchObject({ ok: true, out: expect.stringContaining(`Installed ${selected}`) })
+    // The freshly written wrapper has both the mise invocation and the direct fallback.
+    expect(update(updateScript({ wrapper: '"$HOME/custom-bin/superego"' })).ok).toBe(true)
     expect(readFileSync(selected, 'utf8')).toContain('install-machine.sh --checkout\n')
+  }, SCRIPTED)
+
+  it.each(['ssh', 'via'])('refuses a marker and executable naming different checkouts before pulling over %s', (route) => {
+    const { dir, wrapper, update } = upgrade()
+    const mise = `if [ -x "/bin/mise" ]; then MISE_EXEC_AUTO_INSTALL=0 exec "/bin/mise" exec -C "${dir}" -- node "/other/app/bin/superego.ts" "$@"; fi`
+    for (const other of [wrapper.replace(`${dir}/app`, '/other/app'), wrapper.replace('exec node', `${mise}\nexec node`)]) {
+      executable(cliPath(), other)
+      const result = update(updateScript(route === 'ssh' ? { wrapper: '"$HOME/.local/bin/superego"' } : { dir }))
+      expect(result).toMatchObject({ ok: false, out: expect.stringContaining('another install') })
+      expect(existsSync(join(home, 'new-installer'))).toBe(true)
+      expect(readFileSync(cliPath(), 'utf8')).toBe(other)
+    }
   }, SCRIPTED)
 
   it('refuses an ambiguous SSH destination before pulling', () => {

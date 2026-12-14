@@ -45,6 +45,28 @@ A machine on another version gets a dot beside its name in the sidebar and in Se
 agents are working; they resume after. A Mac running the app downloads it with `gh` there; without `gh` (set up from
 the website), update it in the app there, which updates itself.
 
+For a checkout installed with `--checkout`, keep it on a branch. Updates stop before pulling if the wrapper names
+one checkout but runs another, or if the checkout is detached at a release tag. For a custom bin directory, use the
+absolute path to its `superego` wrapper over SSH, or set `SUPEREGO_BIN` in the remote environment for `via`.
+
+#### One-time upgrade from v0.17.0
+
+Do not use automatic updates for these two cases. The old updater passes the same flags as a deliberate manual
+install, so even a newly pulled installer cannot tell the difference:
+
+- **SSH with a custom `--checkout` wrapper:** the v0.17.0 app or CLI starting the update passes `--checkout` without
+  the wrapper directory. If `SUPEREGO_BIN` is unset there, it can overwrite an unrelated `~/.local/bin/superego`.
+  Upgrade the initiating app or CLI first, or update the remote checkout by hand as below.
+- **`via` with a `--checkout` install detached at a release tag:** the remote v0.17.0 CLI checks out the newest tag
+  and passes `--release`, which can switch a Mac to the app. Updating the initiating client alone does not fix this.
+
+To migrate by hand, wait for agents to finish. On the remote machine, verify the intended checkout and wrapper,
+switch the checkout to the branch you want to follow if detached, then run `git pull --ff-only` there. Once the
+checkout has the updated CLI, run `SUPEREGO_BIN="$HOME/custom-bin" scripts/install-machine.sh --checkout` there,
+substituting the actual wrapper directory (`$HOME/.local/bin` by default). This explicitly takes over the service
+and daemon. A matching v0.17.0 `via` install already on a branch can update without this step: the new installer
+preserves its marker but won't replace a foreign service or daemon without an explicit `--checkout`.
+
 ### Log in
 
 ssh runs without a terminal, sharing one connection per host. A host that wants a password, a code or a hardware key
