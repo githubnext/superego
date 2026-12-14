@@ -13,11 +13,14 @@ import { serveConnection, versionMismatch } from './connection.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { threadFiles } from './files.ts'
 import type { DaemonContext, Host } from './host.ts'
+import { inProject } from './profile-writes.ts'
 import type { ProfileHost } from './profile-host.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import type { WindowImages } from './window-images.ts'
 
+// Only the socket which started the current session can present a local editor watch.
+const editorSessions = new WeakMap<Host, { owner: object; expiresAt: number; dir: string }>()
 const thread = str()
 const EXPOSURE = union([lit('ui'), lit('cli'), lit('outside')])
 const PROFILE_REF = { scope: union([lit('user'), lit('project'), lit('app')]), name: str(), dir: str(), source: opt(str()) }
@@ -39,6 +42,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'image.read': params({ thread, image: union([obj({ path: str() }), obj({ entry: num(), message: num(), block: num() })]), thumbnail: opt(bool()) }),
   'file.find': params({ thread, name: str() }),
   'file.locate': params({ thread, names: arr(str()) }),
+  'file.saveEditor': params({ thread, path: str(), sub: str(), before: str(), content: str() }),
   'file.watch': params({ thread, path: str() }),
   'profile.ui': params(PROFILE_REF),
   'profile.module': params({ ...PROFILE_REF, from: opt(str()), path: str() }),
@@ -91,6 +95,9 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   let from: string | undefined
   /** Who this connection's own calls are for. */
   const desktop = {}
+  // A desktop hello is self-reported. Only the connection that actually passed native confirmation
+  // may carry an editor save, and only for its own live file watch. Never through action.run/file.write.
+  const editors = new Map<string, { thread: string; file: string }>()
   let local = false
   const own = (): Caller => from ? { from } : local ? desktop : {}
   const relayed = relay.connect((machine, method, params) => notify('relay.event', { machine, method, params }))
@@ -100,6 +107,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   // connection's own, or one another machine passes on (`relay.as`).
   const handlers: Record<string, (params: any, caller: Caller) => unknown> = {
     async hello({ version, client: name, label, from: thread, features }: Methods['hello']['params']) {
+      if (editorSessions.get(host)?.owner === desktop) editorSessions.delete(host)
       if (version !== PROTOCOL_VERSION) throw versionMismatch(options.app, machine.hostname, version)
       if (typeof name === 'string') client = name
       from ??= typeof thread === 'string' && thread ? thread : undefined
@@ -201,11 +209,25 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       return { sub: id, value }
     },
     'settings.watch': serveSettings(settings, (params) => notify('settings.changed', params), subs)['settings.watch'],
-    async 'file.watch'({ thread: id, path }: Methods['file.watch']['params']) {
+    async 'file.saveEditor'({ thread, path, sub, before, content }: { thread: string; path: string; sub: string; before: string; content: string }, caller) {
+      const watch = editors.get(sub)
+      const session = editorSessions.get(host)
+      if (caller !== desktop || session?.owner !== desktop || watch?.thread !== thread) return false
+      const file = await files.resolve(thread, path)
+      const active = host.allowances.development
+      const cwd = host.mounted.get(thread)?.meta.cwd
+      if (editorSessions.get(host) !== session || !active || session.dir !== active.dir || session.expiresAt !== active.expiresAt ||
+          editors.get(sub) !== watch || watch.file !== file || !cwd || !inProject(active, cwd, file)) return false
+      await host.allowances.verifiedWrite(file, before, content, () => files.write(thread, file, content))
+      return true
+    },
+    async 'file.watch'({ thread: id, path }: Methods['file.watch']['params'], caller) {
       const watching = sub()
-      const { content, stop } = await files.watch(id, path, (content) => notify('file.changed', { sub: watching, content }))
-      subs.set(watching, stop)
-      return { sub: watching, content }
+      const { file, content, stop } = await files.watch(id, path, (content) => notify('file.changed', { sub: watching, content }))
+      const editor = caller === desktop && /[\\/]\.superego[\\/]profiles[\\/]/.test(file)
+      if (editor) editors.set(watching, { thread: id, file })
+      subs.set(watching, () => { editors.delete(watching); stop() })
+      return { sub: watching, content, ...(editor ? { editor: true } : {}) }
     },
     'value.watch': ({ key, scope }: Methods['value.watch']['params']) => {
       const id = sub()
@@ -239,7 +261,18 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       if (host.state.restarting && method !== 'hello') throw new RpcError('restarting', 'The daemon is restarting. Try again in a moment.')
       clients.touch(self)
       const resolved = connection.resolve(method, params)
-      return handler(parse ? parse(resolved) : resolved, caller)
+      const parsed = parse ? parse(resolved) : resolved
+      const result = handler(parsed, caller)
+      if (caller === desktop && (method === 'profile.develop' || (method === 'action.run' && (parsed as { id: string }).id === 'profile.develop'))) {
+        return Promise.resolve(result).then((session) => {
+          if (session) {
+            const { dir, expiresAt } = session as { dir: string; expiresAt: number }
+            editorSessions.set(host, { owner: desktop, dir, expiresAt })
+          } else editorSessions.delete(host)
+          return session
+        })
+      }
+      return result
     }
   }
   /**

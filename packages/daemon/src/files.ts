@@ -164,7 +164,7 @@ export function threadFiles({ cwdOf }: { cwdOf(thread: string): Promise<string> 
           if (now !== last) { last = now; changed(now) }
         }, 60)
       })
-      return { content: last, stop: () => { clearTimeout(timer); watcher.close() } }
+      return { file, content: last, stop: () => { clearTimeout(timer); watcher.close() } }
     },
   }
 }

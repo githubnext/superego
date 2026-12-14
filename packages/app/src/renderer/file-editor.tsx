@@ -12,7 +12,7 @@ import { Button, Menu } from '@superegotools/ui'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { machine as client, useAppSetting } from './client.ts'
+import { call, machine as client, useAppSetting } from './client.ts'
 import type { EditorSlotProps } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
 import { fileKind } from './lookups.ts'
@@ -96,7 +96,14 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
 
   // The window keeps what's typed and not yet saved (unsaved-files.tsx): this editor gone, it's shown again as the file
   // opens again, and leaving it asks.
-  const write = (content: string) => dispatch('file.write', { thread: thread.id, path, content }, { machine: machine.id, source: 'editor' }).then(() => {})
+  const editor = useRef<string>(undefined)
+  const write = async (content: string) => {
+    const params = { thread: thread.id, path, content }
+    if (editor.current && disk.current !== undefined && conflictRef.current === undefined) {
+      if (await call<boolean>(machine.id, 'file.saveEditor', { ...params, sub: editor.current, before: disk.current })) return
+    }
+    await dispatch('file.write', params, { machine: machine.id, source: 'editor' })
+  }
   const read = () => client(machine.id).call('file.read', { thread: thread.id, path }).then(({ content }) => content)
   const owner = useRef<UnsavedOwner>(undefined)
   const sync = () => {
@@ -230,9 +237,10 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
     peer.call('file.watch', { thread: thread.id, path }).then((result) => {
       if (stopped) return void peer.call('unwatch', { sub: result.sub }).catch(() => {})
       sub = result.sub
+      if ('editor' in result && result.editor === true) editor.current = sub
       applyRef.current(result.content)
     }, (error: Error) => setNote({ text: `Not following the file: ${error.message}`, error: true }))
-    return () => { stopped = true; off(); if (sub) void peer.call('unwatch', { sub }).catch(() => {}) }
+    return () => { stopped = true; editor.current = undefined; off(); if (sub) void peer.call('unwatch', { sub }).catch(() => {}) }
   }, [machine.id, connected, thread.id, path])
 
   // With auto-save off, its pane's tab says it has edits to save. (Turned on, the window's UnsavedFiles saves them.)

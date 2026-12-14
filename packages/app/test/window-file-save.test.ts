@@ -17,7 +17,7 @@ afterEach(async () => {
 })
 
 /** A machine with `notes.md` open in pane e1 of thread t1 (and another thread, t2): what's written to it, and telling the pane it changed on disk. */
-function machineWithFile() {
+function machineWithFile(editor = false) {
   let onDisk = 'Hello\n'
   let tell: ((method: string, params: unknown) => void) | undefined
   const base = fakeMachine({
@@ -27,7 +27,8 @@ function machineWithFile() {
     ],
     methods: {
       'file.read': () => ({ content: onDisk }),
-      'file.watch': () => ({ sub: 'w1', content: onDisk }),
+      'file.watch': () => ({ sub: 'w1', content: onDisk, editor }),
+      'file.saveEditor': ({ content }: { content: string }) => { onDisk = content; return true },
       'file.write': ({ content }: { content: string }) => { onDisk = content; return null },
       'pane.close': () => null,
       'pane.focus': () => null,
@@ -39,6 +40,7 @@ function machineWithFile() {
   const machine: TestMachine = { ...base, listen(listener) { tell = listener; return base.listen(listener) } }
   return {
     machine,
+    editorSaves: () => base.calls.filter((c) => c.method === 'file.saveEditor').map((c) => c.params),
     writes: () => base.calls.filter((c) => c.method === 'action.run' && c.params.id === 'file.write').map((c) => c.params.params.content as string),
     closes: () => base.calls.filter((c) => c.method === 'action.run' && c.params.id === 'pane.close').length,
     /** Someone else changes the file. */
@@ -71,6 +73,22 @@ const answer = async (label: string) => {
   await ui!.settle()
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+it('passes the live editor watch and each exact prior buffer to the local writer', async () => {
+  const file = machineWithFile(true)
+  await open(file, false)
+  for (const text of ['more', '!']) {
+    await type(text)
+    await ui!.key('mod+s')
+    await ui!.until(() => !dot() && saveButton()?.disabled === true, 'clean again')
+  }
+  const save = { thread: 't1', path: 'notes.md', sub: 'w1' }
+  expect(file.editorSaves()).toEqual([
+    { ...save, before: 'Hello\n', content: 'Hello\nmore' },
+    { ...save, before: 'Hello\nmore', content: 'Hello\nmore!' },
+  ])
+  expect(file.writes()).toEqual([])
+})
 
 it('saves as you type, with auto-save on: no Save button, no dot', async () => {
   const file = machineWithFile()
