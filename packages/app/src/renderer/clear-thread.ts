@@ -1,13 +1,13 @@
 // Starting a thread over (`/clear` in its composer, or Clear thread in ⌘K): a new thread like it takes its place, and
 // it's archived. Started first, so a thread that can't start (its profile gone, no model) leaves this one as it was;
-// then shown, pinned where it was pinned; then this one archived.
+// the daemon reserves this one for archiving before starting its replacement.
 import { arr, obj, opt, str, unknown, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { defineWindowAction, type WindowContext } from './actions.tsx'
 import { has } from './client.ts'
 import { startFrom } from './NewThread.tsx'
-import { isPinned, PINS, pinsOf } from './pins.ts'
+import { pinAt, PINS, pinsOf, unpin } from './pins.ts'
 import type { Registry } from './registry.tsx'
 import { takes } from './slash-commands.ts'
 import type { NewThreadStart } from './state.tsx'
@@ -32,8 +32,8 @@ export function startLike(registry: Registry, machine: MachineEntry, thread: Thr
 /** A failure after the new thread started: it stays, with what it was sent. */
 export class ArchiveFailed extends Error {
   readonly started: ThreadInfo
-  constructor(started: ThreadInfo, cause: unknown) {
-    super(`Started a new thread, but couldn't archive this one: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  constructor(started: ThreadInfo, cause: unknown, action = 'archive this one') {
+    super(`Started a new thread, but couldn't ${action}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     this.started = started
   }
 }
@@ -46,19 +46,22 @@ export async function clearThread(registry: Registry, c: WindowContext, at: { ma
   const machine = c.machines.find((m) => m.id === at.machine)
   if (!machine) throw new Error(`${at.machine} isn't one of this window's machines`)
   const { machine: _machine, ...start } = startLike(registry, machine, thread)
-  const created = await c.dispatch('thread.start', {
+  // Archiving may already have removed the original pin by the time the daemon answers.
+  const index = pinsOf(c.appSetting(PINS)).findIndex(pin => pin.machine === at.machine && pin.thread === at.thread)
+  const { created, archiveError } = await c.dispatch('thread.replace', {
+    thread: at.thread,
     ...start, ...first.prompt ? { prompt: first.prompt } : {}, ...first.attachments?.length ? { attachments: first.attachments } : {},
-  }, { machine: at.machine, source: 'clear' }) as ThreadInfo
+  }, { machine: at.machine, source: 'clear' }) as { created: ThreadInfo; archiveError?: string }
   const next = { machine: at.machine, thread: created.id }
   c.select(next)
-  try {
-    const pins = pinsOf(c.appSetting(PINS))
-    if (isPinned(pins, at)) {
-      await c.dispatch('app.settings.set', { key: PINS, value: pins.map((pin) => pin.machine === at.machine && pin.thread === at.thread ? next : pin) }, { machine: APP, source: 'clear' })
+  if (archiveError !== undefined) throw new ArchiveFailed(created, archiveError)
+  if (index !== -1) {
+    const pins = unpin(pinsOf(c.appSetting(PINS)), at)
+    try {
+      await c.dispatch('app.settings.set', { key: PINS, value: pinAt(pins, next, index) }, { machine: APP, source: 'clear' })
+    } catch (error) {
+      throw new ArchiveFailed(created, error, 'move the pin')
     }
-    await c.dispatch('thread.archive', { thread: at.thread }, { machine: at.machine, source: 'clear' })
-  } catch (error) {
-    throw new ArchiveFailed(created, error)
   }
   return created
 }

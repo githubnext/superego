@@ -76,3 +76,16 @@ it('leaves the composer alone when nothing was queued', async () => {
   expect(transcript()).not.toContain('Stopped:')
 })
 
+
+it('refuses archive and replacement /clear without taking queued messages', async () => {
+  const { id: thread } = await working('/clear')
+  await daemon.call('thread.send', { thread, text: 'keep me', whenBusy: 'followUp' })
+  await expect(daemon.call('thread.archive', { thread })).rejects.toMatchObject({ kind: 'busy' })
+  await ui.key('enter')
+  await ui.until(() => Boolean($('.composer__error')?.textContent), 'clear refused')
+  expect(typed()).toBe('/clear')
+  expect((await api.threads.list()).map(t => t.id)).toEqual([thread])
+  expect(ui.registry.window.selection?.thread).toBe(thread)
+  $('.composer__stop')!.click()
+  await ui.until(() => Boolean(typed()?.includes('keep me')), 'queued message returned')
+})

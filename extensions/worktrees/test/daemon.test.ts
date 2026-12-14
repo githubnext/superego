@@ -414,22 +414,32 @@ it("brings a thread back without its worktree when there's no checkout to restor
   await daemon.close()
 })
 
-it('stops what still runs from a worktree before archiving removes it, but leaves the daemon be', async () => {
+it.each(['cwd', 'server argument', 'late write', 'failed inspection'])('keeps a worktree without signalling: %s', async (scenario) => {
   repository()
-  const { spawn } = await import('node:child_process')
   const daemon = await open()
-  const thread = await start(daemon, { cwd: dir, title: 'Busy', options: { worktrees: true } })
+  const thread = await start(daemon, { cwd: dir, options: { worktrees: true } })
   const tree = treeOf(thread)!
-  // One working in it (a shell left there), one run from a file in it (a dev server), each in a group of its own.
-  const working = spawn('sleep', ['60'], { cwd: tree.path, detached: true, stdio: 'ignore' })
-  const serving = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', join(tree.path, 'server.js')], { cwd: dir, detached: true, stdio: 'ignore' })
-  const exited = (child: typeof working) => new Promise<void>((resolve) => child.once('exit', () => resolve()))
-  const ended = Promise.all([exited(working), exited(serving)])
-  await Promise.all([working, serving].map((child) => new Promise((resolve) => child.once('spawn', resolve))))
-  expect(Object.values((await archive(daemon, thread.id)).notes)[0]).toMatch(/^Removed the worktree/)
-  await ended
-  expect(existsSync(tree.path)).toBe(false)
-  await daemon.close()
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  const script = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  script('ps', `echo '999999 999999 node ${scenario === 'server argument' ? join(tree.path, 'server.js') : 'other'}'`)
+  script('lsof', scenario === 'failed inspection' ? 'exit 2' : scenario === 'late write' ? `echo new > '${tree.path}/late'; echo p999999; echo n/` : `echo p999999; echo 'n${scenario === 'cwd' ? tree.path : dir}'`)
+  vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw new Error('No signals') })
+  try {
+    const result = await archive(daemon, thread.id)
+    expect(kill).not.toHaveBeenCalled()
+    expect(result.notes.worktrees).toMatch(/^Kept the worktree/)
+    expect(existsSync(tree.path)).toBe(true)
+    if (scenario === 'late write') {
+      expect(result.notes.worktrees).toContain('uncommitted changes')
+      expect(existsSync(join(tree.path, 'late'))).toBe(true)
+    }
+  } finally {
+    kill.mockRestore()
+    vi.unstubAllEnvs()
+    await daemon.close()
+  }
 })
 
 it("is removed when the thread tools archive a thread, a thread's own only once its turn ends", async () => {

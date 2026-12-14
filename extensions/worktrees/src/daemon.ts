@@ -9,7 +9,7 @@
 // (`facts.worktrees`).
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, realpath, rename, stat } from 'node:fs/promises'
+import { mkdir, readdir, realpath, rename, lstat } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superegotools/daemon'
 import { obj, str } from '@earendil-works/pi-schema'
@@ -48,9 +48,10 @@ async function removeTree(path: string, signal: AbortSignal): Promise<void> {
 }
 
 /** git in `cwd`: its output, trimmed; its own message when it fails, and its exit status (`status`). */
-function git(cwd: string, args: string[]): Promise<string> {
+function git(cwd: string, args: string[], rejectWarnings = false): Promise<string> {
   return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, out, err) =>
-    error ? fail(Object.assign(new Error(String(err).trim() || error.message), { status: error.code })) : done(String(out).trim())))
+    error ? fail(Object.assign(new Error(String(err).trim() || error.message), { status: error.code }))
+      : rejectWarnings && err.trim() ? fail(new Error(err.trim())) : done(String(out).trim())))
 }
 
 /**
@@ -63,41 +64,21 @@ const orNo = <T>(fallback: T) => (error: Error & { status?: unknown }): T => {
   throw error
 }
 
-/** A command's output, or '' when it fails or takes longer than `ms`. */
-function run(command: string, args: string[], ms = 10_000): Promise<string> {
-  return new Promise((done) => execFile(command, args, { timeout: ms, maxBuffer: 16 * 1024 * 1024 }, (_error, out) => done(String(out ?? ''))))
-}
-
-/**
- * The processes still running from a worktree about to go (a dev server, a test daemon, an app started there), stopped
- * first: once its folder is gone they'd run on for good, parented to launchd. Those whose command names a file in it,
- * and those working in it (lsof, scoped to the folder). Never this daemon or its process group: an agent's own shell
- * there is the daemon's. Asked to end (SIGTERM), then made to after a few seconds (SIGKILL).
- */
-async function stopProcessesIn(path: string) {
-  if (process.platform === 'win32') return
-  const table = (await run('ps', ['-A', '-o', 'pid=,pgid=,command='])).split('\n')
-    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m): m is RegExpMatchArray => Boolean(m))
-    .map(([, pid, pgid, command]) => ({ pid: Number(pid), pgid: Number(pgid), command: command! }))
-  const own = table.find((p) => p.pid === process.pid)?.pgid
-  // By the path it's known by, and the real one (a temporary folder on macOS is under /private).
-  const real = await realpath(path).catch(() => path)
-  const inside = (file: string) => file === path || file === real || file.startsWith(`${path}/`) || file.startsWith(`${real}/`)
-  const pids = new Set(table.filter((p) => p.command.includes(`${path}/`) || p.command.includes(`${real}/`)).map((p) => p.pid))
-  // Every process's working folder, those in it kept: not lsof's +D, which walks every file under the folder first
-  // (seconds, with a node_modules in it).
-  let pid: number | undefined
-  for (const line of (await run('lsof', ['-a', '-d', 'cwd', '-n', '-P', '-Fpn'])).split('\n')) {
-    if (line.startsWith('p')) pid = Number(line.slice(1))
-    else if (line.startsWith('n') && pid !== undefined && inside(line.slice(1))) pids.add(pid)
-  }
-  const ours = (pid: number) => pid === process.pid || (own !== undefined && table.find((p) => p.pid === pid)?.pgid === own)
-  const doomed = [...pids].filter((pid) => pid > 1 && !ours(pid))
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
-  const signal = (pid: number, name: NodeJS.Signals) => { try { process.kill(pid, name) } catch {} }
-  for (const pid of doomed) signal(pid, 'SIGTERM')
-  for (let waited = 0; waited < 5000 && doomed.some(alive); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100))
-  for (const pid of doomed.filter(alive)) signal(pid, 'SIGKILL')
+/** Processes stops the jobs it owns in `archiving`. A remaining cwd or command match is a reason
+ * to keep the worktree, never authority to signal a process. Failed inspections aren't empty lists. */
+async function inUse(path: string) {
+  const inspect = (command: string, args: string[]) => new Promise<string>((done, fail) => {
+    execFile(command, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, out, err) => {
+      if (error || err.trim() || !out.trim()) fail(error ?? new Error(err.trim() || `${command} returned no processes`))
+      else done(out)
+    })
+  })
+  const paths = [path, await realpath(path)]
+  const commands = await inspect('ps', ['-Aww', '-o', 'command='])
+  if (paths.some(p => commands.includes(p))) return true
+  const folders = await inspect('lsof', ['-w', '-a', '-d', 'cwd', '-n', '-P', '-Fpn'])
+  if (!/^n\//m.test(folders)) throw new Error('Could not read working directories')
+  return folders.split('\n').some(line => paths.some(p => line === `n${p}` || line.startsWith(`n${p}/`)))
 }
 
 /** What deletes the worktrees moved aside in a folder, in the background (see sweepRemoved). */
@@ -107,13 +88,21 @@ type Sweeper = (folder: string) => void
  * A clean worktree, gone at once: moved aside and let go of by git, then deleted in the background. Deleting it in
  * place (`git worktree remove`) takes as long as its files do, many seconds with a node_modules in it.
  */
-async function removeWorktree(path: string, root: string, sweep: Sweeper) {
-  await stopProcessesIn(path)
+async function removeWorktree({ path, root, branch }: Worktree, sweep: Sweeper) {
+  const dirty = 'it has uncommitted changes'
+  const changed = async () => Boolean(await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], true))
+  if (await changed()) return dirty
+  if (await inUse(path)) return 'a process may still be using it'
+  const common = (cwd: string) => git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  if (await common(path) !== await common(root) || await git(path, ['symbolic-ref', 'HEAD']) !== `refs/heads/${branch}` || await git(path, ['rev-parse', '--show-toplevel']) !== await realpath(path)) {
+    return 'its checkout changed'
+  }
   const aside = join(dirname(path), `.${basename(path)}${REMOVING}${randomUUID().slice(0, 8)}`)
-  if (!await rename(path, aside).then(() => true, () => false)) return false
+  // Check again after process inspection. This narrows but cannot lock out an external writer.
+  if (await changed()) return dirty
+  await rename(path, aside)
   await git(root, ['worktree', 'prune']).catch(() => {})
   sweep(dirname(path))
-  return true
 }
 
 /** The folders being deleted now, so a sweep while one is doesn't start on it again. */
@@ -293,11 +282,20 @@ export default defineDaemonExtension({
       async archived(thread) {
         const tree = await state.get(thread.id)
         if (!tree || tree.removed) return
-        const exists = await stat(tree.path).then(() => true, () => false)
-        const clean = exists && (await git(tree.path, ['status', '--porcelain']).catch(() => 'unknown')) === ''
-        // Said, in a line, in what archiving answers (thread_archive tells the agent).
-        if (exists && !(clean && await removeWorktree(tree.path, tree.root, sweep))) {
-          return { note: clean ? `Kept the worktree ${tree.path}: it couldn't be removed.` : `Kept the worktree ${tree.path}: it has uncommitted changes.` }
+        let exists: boolean
+        try {
+          const entry = await lstat(tree.path).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error
+            return undefined
+          })
+          exists = Boolean(entry)
+          if (entry) {
+            const reason = entry.isDirectory() ? await removeWorktree(tree, sweep) : 'its checkout changed'
+            if (reason) return { note: `Kept the worktree ${tree.path}: ${reason}.` }
+          }
+        } catch (error) {
+          console.error(`worktrees: checking or removing ${tree.path} failed:`, error)
+          return { note: `Kept the worktree ${tree.path}: ${error instanceof Error ? error.message : String(error)}` }
         }
         // Deleted by hand, it's still git's until pruned, and so is its branch.
         if (!exists) await git(tree.root, ['worktree', 'prune']).catch(() => {})

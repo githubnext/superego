@@ -1101,6 +1101,97 @@
     ],
     "additionalProperties": false
   },
+  "thread.replace": {
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "thinking": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mimeType": {
+              "type": "string"
+            },
+            "data": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "mimeType",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "profile": {
+        "type": "string"
+      },
+      "noProfile": {
+        "type": "boolean"
+      },
+      "parent": {
+        "type": "string"
+      },
+      "parentAt": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "minLength": 1
+          },
+          "thread": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "machine",
+          "thread"
+        ],
+        "additionalProperties": false
+      },
+      "options": {
+        "type": "object",
+        "properties": {}
+      },
+      "without": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conversation": {
+        "type": "boolean"
+      },
+      "thread": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
   "thread.retry": {
     "type": "object",
     "properties": {

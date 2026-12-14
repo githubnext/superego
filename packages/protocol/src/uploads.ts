@@ -1,9 +1,9 @@
-// Where a call carries attachments: `thread.send` and `thread.start`, directly, run by `action.run`, or passed on
+// Where a call carries attachments: `thread.send`, `thread.start` and `thread.replace`, directly, run by `action.run`, or passed on
 // to another machine by `relay.call` (and, there, `relay.as`). Both ends need to know, the client to upload them first and the daemon to put
 // the uploads back in.
 import type { AttachmentRef } from './methods.ts'
 
-const CARRIERS = new Set(['thread.send', 'thread.start'])
+const CARRIERS = new Set(['thread.send', 'thread.start', 'thread.replace'])
 
 /** A call's attachments, from its own params or the params of the action it runs. */
 export function attachmentsIn(method: string, params: unknown): AttachmentRef[] | undefined {

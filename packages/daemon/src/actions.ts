@@ -44,14 +44,22 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   })
   /** Whether outside agents may start threads here now: of what's exposed to them, the one thing a setting holds back. */
   const outsideMayStart = () => settings.get(OUTSIDE_THREADS) === true
+  const startFields = {
+    cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
+    parent: opt(str()), parentAt: opt(obj({ machine: str({ minLength: 1 }), thread: str({ minLength: 1 }) })), options: opt(obj({}, { open: true })), without: opt(arr(str())),
+    conversation: opt(bool()),
+  }
+  router.register(defineAction({
+    id: 'thread.replace', title: 'Replace an idle thread', expose: ['ui'],
+    params: obj({ ...startFields, thread: str() }),
+    run({ thread, ...start }, { exposure, from, by }) {
+      return threads.replace(thread, { ...start as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) })
+    },
+  }))
   router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
     description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life.',
-    params: obj({
-      cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
-      parent: opt(str()), parentAt: opt(obj({ machine: str({ minLength: 1 }), thread: str({ minLength: 1 }) })), options: opt(obj({}, { open: true })), without: opt(arr(str())),
-      conversation: opt(bool()),
-    }),
+    params: obj(startFields),
     // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
     run(params, { exposure, from, by }) {
       if (exposure === 'outside' && !outsideMayStart()) {

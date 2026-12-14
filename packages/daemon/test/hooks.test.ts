@@ -212,6 +212,11 @@ it('refuses when an -ing hook says no; a hook that throws otherwise is logged, a
   const thread = await peer.call<ThreadInfo>('thread.start', { prompt: 'hi' })
   await done(peer, thread.id)
   await expect(peer.call('thread.archive', { thread: thread.id })).rejects.toMatchObject({ kind: 'busy', message: 'Still needed' })
+  // The new thread already received the prompt: return it alongside the refusal, not a retryable error.
+  const replacement = await peer.call<{ created: ThreadInfo; archiveError?: string }>('thread.replace', { thread: thread.id, prompt: 'fresh' })
+  expect(replacement.archiveError).toBe('Still needed')
+  expect(replacement.created.id).not.toBe(thread.id)
+  await done(peer, replacement.created.id)
   expect((await find(peer, thread.id))!.archived).toBeUndefined()
   refuse = false
   await peer.call('thread.archive', { thread: thread.id })
@@ -512,4 +517,33 @@ it('says what archiving did, a line from each extension whose hooks said one', a
   expect(await api.threads.archive(thread.id)).toEqual({ notes: { tickets: 'Closed #12. Unassigned.' } })
   expect(await api.threads.archive(thread.id)).toEqual({ notes: {} })
   await close()
+})
+
+it.each(['archive', 'send'])('excludes overlapping archive and input with %s first', async (first) => {
+  let entered!: () => void, release!: () => void
+  const paused = new Promise<void>(resolve => { entered = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  const calls: string[] = []
+  const pause = async (kind: string) => {
+    calls.push(kind)
+    if (first === kind) { entered(); await released }
+  }
+  const { peer, close } = await open([defineDaemonExtension({ name: 'pause', setup(api) {
+    api.thread({ archiving: () => pause('archive') })
+    api.beforeSend(() => pause('send'))
+  } })])
+  const { id: thread } = await peer.call<ThreadInfo>('thread.start', {})
+  const send = () => peer.call('thread.send', { thread, text: 'race' })
+  const archive = () => peer.call('thread.archive', { thread })
+  const underway = first === 'archive' ? archive() : send()
+  await paused
+  try {
+    await expect(first === 'archive' ? send() : archive()).rejects.toMatchObject({ kind: 'busy' })
+    expect(calls).toEqual([first])
+  } finally {
+    release()
+    await underway
+    if (first === 'send') await done(peer, thread)
+    await close()
+  }
 })

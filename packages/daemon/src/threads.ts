@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
-import { InboxDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
+import { InboxDoc, LiveDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
 import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superegotools/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
@@ -116,8 +116,27 @@ type Made = { profile?: ProfileRef; fork?: { conversation: Conversation; at: Ent
 
 export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
-  /** The threads being archived now that their run ended (see archiveWhenDone). */
+  // Shared during input preparation and submission, exclusive from the idle check through archive hooks
+  // and unmount. Never wait behind a hook: it may itself be trying to send to the same thread.
   const archiving = new Set<string>()
+  const entering = new Map<string, number>()
+  function input<A extends unknown[], R>(run: (id: string, ...args: A) => Promise<R>) {
+    return async (thread: string, ...args: A) => {
+      const id = String(Number(thread))
+      if (archiving.has(id)) throw new RpcError('busy', 'This thread is being archived')
+      entering.set(id, (entering.get(id) ?? 0) + 1)
+      try { return await run(id, ...args) } finally {
+        const left = entering.get(id)! - 1
+        if (left) entering.set(id, left)
+        else {
+          entering.delete(id)
+          const m = mounted.get(id)
+          if (m) archiveIfDone(id, m)
+        }
+      }
+    }
+  }
+  const resume = input(async (_id, m: Mounted) => m.conversation.submit({ type: 'continue' }, context))
   /** The transcript watches open on each thread, to end when it's cleared (clients then watch again). */
   const transcriptWatches = new Map<string, Set<() => unknown>>()
 
@@ -474,7 +493,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         const m = mounted.get(thread)
         if (!m || m.meta.archived || host.state.restarting || !waitingOn(thread, m)) continue
         try {
-          await m.conversation.submit({ type: 'continue' }, context)
+          await resume(thread, m)
           retried++
         } catch (error) {
           console.error(`Retrying thread ${thread} after sign-in:`, error)
@@ -824,7 +843,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * agent (`DaemonContext.exposure`); `from`, the thread it's from. Kept with it, as a `MESSAGE_ENTRY` (`answering`): every
    * input is one, a window's user's too (`{}`), so nothing else in a transcript passes for an input.
    */
-  async function submit(id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false }: { context?: string; failed?: boolean } = {}) {
+  const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false }: { context?: string; failed?: boolean } = {}) => {
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
     await ready(id, m, 'send to it')
@@ -837,7 +856,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const data: MessageData = { ...said, ...(told ? { context: 1 } : {}), ...(failed ? { failed: true as const } : {}) }
     const submission = await m.conversation.submit({ type: 'input', content, requestId, ...(whenBusy ? { whenBusy } : {}), entry: { kind: MESSAGE_ENTRY, data } }, context)
     return String(submission.id)
-  }
+  })
 
   /**
    * Its agent set up as it is now, to run (`doing`: what's refused for an archived one): its profile found (where it
@@ -880,7 +899,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * (the summary goes in at the next step while it works); another kind's agent is asked to, as it says (Claude Code's
    * `/compact`), and its turn says how it went. Refused when there's nothing old enough to compact yet.
    */
-  async function compact(id: string, instructions?: string) {
+  const compact = input(async (id: string, instructions?: string) => {
     const m = await get(id)
     await ready(id, m, 'compact it')
     const asked = instructions?.trim() || undefined
@@ -897,14 +916,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       throw new RpcError('invalid', 'Nothing to compact yet: the conversation is still short enough to keep whole')
     }
     return { compacted: true }
-  }
+  })
 
   /**
    * Run a thread's failed turn again (`thread.retry`), as one cut off by a restart goes on: `lean`, sent lean from now on
    * (only its newest images, its old tool output cut short: `ThreadMeta.lean`); `compact`, what came before its newest
    * stretch summarized first. For a thread stuck on a request too large for its provider, or failing the same way again.
    */
-  async function retry(id: string, { lean = false, compact: compacting = false }: { lean?: boolean; compact?: boolean } = {}) {
+  const retry = input(async (id: string, { lean = false, compact: compacting = false }: { lean?: boolean; compact?: boolean } = {}) => {
     const m = await get(id)
     await ready(id, m, 'retry it')
     if (m.live?.run) throw new RpcError('busy', 'It\'s working already')
@@ -913,7 +932,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (compacting) await compact(id)
     await m.conversation.submit({ type: 'continue' }, context)
     return { retried: true }
-  }
+  })
 
   /**
    * Start a fresh thread from one that can't go on (`thread.handoff`): in the same folder, with its profile, model and
@@ -1296,7 +1315,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * Start a thread over (`threads.clear`): stopped, then a new context, so the model sees nothing before it, and the
    * transcript starts after it. Windows showing it watch again, from there: a watch that ends `stopped` is watched again.
    */
-  async function clear(id: string) {
+  const clear = input(async (id: string) => {
     const m = await get(id)
     await m.conversation.abort(context)
     await m.conversation.reset(undefined, context)
@@ -1312,16 +1331,43 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     })
     for (const stop of transcriptWatches.get(id) ?? []) void stop()
     await tellPaneClosed(id, closed)
-  }
+  })
   /**
    * Put a thread away, unless an extension's `archiving` refuses; then its `archived` hooks clean up (a worktree, say).
    * Says what the extensions did, each in a line of its own (`notes`). Once archived, the thread is unmounted so its
    * live watch and conversation state aren't retained in memory.
    */
-  async function archive(id: string): Promise<{ notes: ArchiveNotes }> {
+  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>) {
+    const id = String(Number(thread))
+    const busy = () => new RpcError('busy', 'This thread is working. Wait for it to finish or stop it first.')
+    if (archiving.has(id) || entering.has(id)) throw busy()
+    archiving.add(id)
+    try {
+      if ((await metaOf(id)).archived) return await run(id, true)
+      // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
+      const { conversation } = await get(id)
+      const working = await conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id)
+        return Boolean(live.run || live.compactions?.length || (await tx.doc(InboxDoc, conversation.id)).items.some(i => i.mode !== 'write'))
+      }, context)
+      if (working) throw busy()
+      return await run(id, false)
+    } finally { archiving.delete(id) }
+  }
+  const archive = (thread: string) => reserved(thread, putAway)
+  // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
+  // return the new thread too: its prompt has already been sent and must not be offered again.
+  const replace = (thread: string, start: ThreadStart) => reserved(thread, async (id, archived) => {
+    if (archived) throw new RpcError('archived', 'This thread is archived')
+    const created = await startThread(start)
+    try { return { created, ...await putAway(id, false) } } catch (error) {
+      console.error(`Couldn't archive thread ${id}:`, error)
+      return { created, archiveError: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  async function putAway(id: string, archived: boolean): Promise<{ notes: ArchiveNotes }> {
     const notes: ArchiveNotes = {}
-    // Already away: nothing for the hooks to see (avoid mounting an already-archived thread).
-    if (!(await metaOf(id)).archived) {
+    if (!archived) {
       await withProfile(id)
       await ask('archiving', id, notes)
       // Cleaned up before clients see it archived: never shown put away with its worktree still there.
@@ -1343,7 +1389,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return { notes }
   }
   /** Bring a thread back, unless an extension's `unarchiving` refuses (or can't put back its worktree). */
-  async function unarchive(id: string) {
+  const unarchive = input(async (id: string) => {
     if (!(await get(id)).meta.archived) return
     await withProfile(id)
     const asked = await ask('unarchiving', id)
@@ -1354,7 +1400,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       throw error
     }
     await tell('unarchived', id)
-  }
+  })
   /**
    * Archive a thread once its run ends: how a thread archives itself, mid-turn, without its worktree going from under
    * the turn or the turn being cut short. Kept in its metadata, so a restart in between still archives it.
@@ -1364,8 +1410,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     archiveIfDone(id, await get(id))
   }
   function archiveIfDone(id: string, m: Mounted) {
-    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || archiving.has(id)) return
-    archiving.add(id)
+    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || entering.has(id) || archiving.has(id)) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
     void archive(id).then(async ({ notes }) => {
@@ -1374,7 +1419,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }, async (error) => {
       await updateMeta(id, (meta) => { delete meta.archiveWhenDone })
       await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
-    }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error)).finally(() => archiving.delete(id))
+    }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))
   }
   /**
    * Stop a thread (`thread.stop`): its run, and what waits its turn. The queue is taken out first, in one commit, so
@@ -1495,6 +1540,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (woken.held) await write(woken.held)
     return woken
   }
+  const wakeNotice = input(notice)
 
   const HOUR = 3_600_000
   /** Each thread's wakes, one at a time: a wake is counted against its budget, and done, before the next is weighed. */
@@ -1633,7 +1679,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (!wake) { await send(); return { woke: true } }
         return budgeted(id, { name: owner, title }, wake, send)
       },
-      notice: (id, said) => notice(id, { name: owner, title }, said),
+      notice: (id, said) => (said.wake ? wakeNotice : notice)(id, { name: owner, title }, said),
       answering: (conversationId, callId) => answering(conversationId, callId),
       noteRead: (reader, read) => noteRead(reader, read),
       parentRead: (thread) => (readAt.get(thread.id) ?? -1) >= thread.activeAt,
@@ -1717,7 +1763,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   return {
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }
