@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { driveLinuxRun, findRun, watchNpmRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { driveLinuxRun, findRun, watchNpmRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseNotes, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { macArtifactName } from '../src/package.ts'
 import { generateUpdateKey, parseSecretKey, verifyFile } from '../src/update-signature.ts'
 
 describe('releaseRepo', () => {
@@ -149,6 +150,22 @@ describe('watchNpmRun', () => {
 const app = { name: 'Superego' } as Parameters<typeof missingLinuxAssets>[0]['app']
 const x64 = ['Superego-linux-x64.AppImage', 'Superego-linux-x64.AppImage.sig', 'Superego-0.13.0-linux-x64.tar.gz', 'install-wsl.ps1', 'latest-linux.yml']
 const arm64 = ['Superego-linux-arm64.AppImage', 'Superego-linux-arm64.AppImage.sig', 'Superego-0.13.0-linux-arm64.tar.gz', 'latest-linux-arm64.yml']
+
+it('links the packaged ZIP in both places but adds downloads only on GitHub', () => {
+  const zip = macArtifactName(app, '0.19.0', 'arm64')
+  expect(zip).toBe('Superego-0.19.0-mac-arm64.zip')
+  const notes = '**Upgrade first.**\n\n### Core\n\n- New'
+  const { github, feed } = releaseNotes(releaseUrls('me/fork', 'v0.19.0'), '0.19.0', zip, notes)
+  const url = `https://github.com/me/fork/releases/download/v0.19.0/${zip}`
+  const guide = 'https://github.com/me/fork/blob/v0.19.0/docs/getting-started.md'
+  expect(github).toMatch(/^## Downloads/)
+  expect(github).toContain(`macOS (Apple Silicon) ZIP](${url})`)
+  expect(github).toContain('Linux (x64 and arm64)')
+  expect(github).toContain('Windows (WSL)')
+  expect(Array.from(github.matchAll(/\]\(([^)]+)\)/g), match => match[1])).toEqual([url, `${guide}#superego-on-linux`, `${guide}#superego-on-windows-wsl`])
+  expect(github.endsWith(`## What's new\n\n${notes}\n`)).toBe(true)
+  expect(JSON.parse(feed).releases[0].updateTo).toMatchObject({ url, notes })
+})
 
 describe('missingLinuxAssets', () => {
   it("is what the architectures' packages lack", () => {

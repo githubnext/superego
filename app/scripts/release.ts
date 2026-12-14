@@ -8,10 +8,10 @@
 //
 // On a Mac that can sign and notarize (see notary.ts), it releases the local main as it is now. Nothing leaves this
 // Mac until the app is notarized; then main and an annotated tag v<version> on the commit built are pushed, and a
-// GitHub release (gh) gets the zip and, as its notes, the version's section of CHANGELOG.md (Unreleased's notes, moved
+// GitHub release (gh) gets the zip and download links before the version's section of CHANGELOG.md (Unreleased's notes, moved
 // under the version and tightened first: the release stops early without it). Beside the zip goes update.json, the
 // feed the released app updates from (the app config's `updateFeed` is the newest release's): it names this version
-// and its zip, with the same notes.
+// and its zip, with only the changelog notes.
 //
 // Publishing it also starts release-npm.yml, which publishes the SDK's package, `@superegotools/sdk`, at the version
 // to npm (packages/sdk/npm.ts); the release watches that run first, and fails at the end if it did.
@@ -42,12 +42,12 @@
 // there is one, else main, and signs it if it has the key; `--out <dir>` copies the packages there (what GitHub
 // Actions does, without the key, for the Mac to sign and publish).
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superegotools/app/package'
-import { driveLinuxRun, type LinuxArch, watchNpmRun, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
+import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, macArtifactName } from '@superegotools/app/package'
+import { driveLinuxRun, type LinuxArch, watchNpmRun, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseNotes, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
 import { parseSecretKey, signFile, verifyFile } from '@superegotools/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
@@ -304,9 +304,9 @@ const commit = read('git', ['rev-parse', 'main'])
 console.log(`Releasing ${tag}: main at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
 // The environment carries what notary.ts read from this checkout's .env, which the worktree doesn't have.
 const { tree, files: [zip = ''] } = build(commit, ['--notarize', '--update-feed', urls.macFeed], (dist) => {
-  const name = readdirSync(dist).find((file) => file.startsWith(`Superego-${version}-`) && file.endsWith('.zip'))
-  if (!name) throw new Error(`No Superego-${version}-*.zip in ${dist}`)
-  return [join(dist, name)]
+  const file = join(dist, macArtifactName(app, version, 'arm64'))
+  if (!existsSync(file)) throw new Error(`No ${file}`)
+  return [file]
 }, { ...process.env, SUPEREGO_SIGN_IDENTITY: identity })
 
 if (!publish) {
@@ -316,10 +316,11 @@ if (!publish) {
 
 run('git', ['tag', '--annotate', tag, '-m', `Superego ${version}`, commit])
 const notesFile = join(tree, 'release-notes.md')
-writeFileSync(notesFile, `${notes}\n`)
+const release = releaseNotes(urls, version, basename(zip), notes!)
+writeFileSync(notesFile, release.github)
 // The feed, as the newest release's asset: the zip it names is this release's.
 const feed = join(tree, 'update.json')
-writeFileSync(feed, updateFeedJson({ version, notes: notes!, zipUrl: urls.file(basename(zip)) }))
+writeFileSync(feed, release.feed)
 try {
   run('git', ['push', 'origin', `${commit}:refs/heads/main`, `refs/tags/${tag}`])
   run('gh', ['release', 'create', tag, zip, feed, '--verify-tag', '--latest', '--title', `Superego ${version}`, '--notes-file', notesFile])

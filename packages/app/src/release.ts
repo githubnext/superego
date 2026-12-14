@@ -3,7 +3,7 @@
 // Linux packages built on GitHub Actions through (driveLinuxRun).
 import { execFileSync } from 'node:child_process'
 import type { AppConfig } from '@superegotools/protocol'
-import { linuxArtifactName, linuxUpdateFeedName } from './package.ts'
+import { linuxArtifactName, linuxUpdateFeedName, updateFeedJson } from './package.ts'
 
 /**
  * The GitHub repository whose newest release the app updates from: the one source of where a release goes, read from
@@ -22,10 +22,29 @@ export function releaseUrls(repo: string, tag: string) {
   return {
     /** The folder of the newest release's files: Linux's feed (latest-linux*.yml) and the Mac's (update.json). */
     feedFolder: `${base}/latest/download/`,
+    guide: `https://github.com/${repo}/blob/${tag}/docs/getting-started.md`,
     macFeed: `${base}/latest/download/update.json`,
     /** A file of this release, by name: what a feed names, so a release published meanwhile can't pair it with another. */
     file: (name: string) => `${base}/download/${tag}/${name}`,
   }
+}
+
+/** Only the ZIP ships with the initial release. Link to the tagged guide for the later uploads. */
+export function releaseNotes(urls: ReturnType<typeof releaseUrls>, version: string, zipName: string, notes: string) {
+  const zipUrl = urls.file(zipName)
+  const github = `## Downloads
+
+- [macOS (Apple Silicon) ZIP](${zipUrl}) — Unzip and move Superego.app to Applications.
+- [Linux (x64 and arm64) installation instructions](${urls.guide}#superego-on-linux)
+- [Windows (WSL) installation instructions](${urls.guide}#superego-on-windows-wsl)
+
+Linux packages and the Windows installer appear under Assets after the Mac ZIP.
+
+## What's new
+
+${notes}
+`
+  return { github, feed: updateFeedJson({ version, zipUrl, notes }) }
 }
 
 /**

@@ -2,9 +2,11 @@
 
 ## Install
 
-On a Mac with Apple Silicon, download `Superego-<version>-arm64.zip` from
+On a Mac with Apple Silicon, download `Superego-<version>-mac-arm64.zip` (older releases: `Superego-<version>-arm64.zip`) from
 [the latest release](https://github.com/githubnext/superego/releases/latest), unzip it and move Superego to
 Applications. It updates itself after that.
+
+### Superego on Linux
 
 On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE, which
 most desktops have: on Ubuntu, `sudo apt install fuse3`). Keep it in a folder you can write to, like your home folder:

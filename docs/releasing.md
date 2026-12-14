@@ -2,7 +2,7 @@
 
 A release is a signed, notarized `Superego.app` for Apple Silicon, zipped and attached to a GitHub release on
 `githubnext/superego`, with `update.json` beside it: the feed the released app updates itself from (see
-[Automatic updates](#automatic-updates)). The first install is by hand: download the zip and open the app. Beside them
+[Automatic updates](#automatic-updates)). The first install is by hand: unzip the download and move `Superego.app` to Applications. Beside them
 go the [Linux packages](#linux-packages), an AppImage and a tar.gz for x64 and for arm64, and the AppImage's feed for
 each (`latest-linux.yml`, `latest-linux-arm64.yml`): the AppImage updates itself too. And the SDK goes to npm as
 [`superego`](#npm), at the release's version, for profiles and extensions written outside the app.
@@ -141,9 +141,9 @@ export SUPEREGO_SIGN_IDENTITY="Developer ID Application: Mikkel Malmberg (DDB8SQ
 T=/tmp/sg-update-test && mkdir -p $T/feed $T/apps $T/home
 cd app && pnpm exec electron-vite build
 # The update. Its daemon code must differ from the first's to see the daemon restart onto it (a changed line will do).
-node scripts/package.ts --version 0.0.2-test && cp dist/Superego-0.0.2-test-arm64.zip $T/feed/
+node scripts/package.ts --version 0.0.2-test && cp dist/Superego-0.0.2-test-mac-arm64.zip $T/feed/
 node --input-type=module -e "import { updateFeedJson } from '@superegotools/app/package'; process.stdout.write(updateFeedJson({
-  version: '0.0.2-test', notes: '- A test', zipUrl: 'http://127.0.0.1:8765/Superego-0.0.2-test-arm64.zip' }))" > $T/feed/update.json
+  version: '0.0.2-test', notes: '- A test', zipUrl: 'http://127.0.0.1:8765/Superego-0.0.2-test-mac-arm64.zip' }))" > $T/feed/update.json
 # The app to update, with the local feed in it.
 node scripts/package.ts --version 0.0.1-test --update-feed http://127.0.0.1:8765/update.json
 ditto dist/mac-arm64/Superego.app $T/apps/Superego.app
@@ -384,7 +384,7 @@ without a prompt, where the [update signing key](#the-update-signing-key) is, to
    which runs on the app's Electron as Node).
 3. `notarytool submit --wait`. Anything but Accepted stops it, with Apple's log of what was wrong.
 4. `stapler staple`, so the app opens offline too, and `spctl --assess` to check Gatekeeper takes it.
-5. Zip it: `app/dist/Superego-<version>-arm64.zip`.
+5. Zip it: `app/dist/Superego-<version>-mac-arm64.zip`.
 
 Notarizing takes a few minutes. The version is `version` in [app/package.json](../app/package.json).
 
@@ -402,10 +402,11 @@ local `main` as it is when it starts, so merge first.
    zip's name, not into `app/package.json`. Nothing is committed for a release; the tag says which commit it was.
    If anything fails, nothing has left this Mac, and the worktree is kept to look at.
 4. An annotated tag `v<version>` on that commit, then pushes it and that commit to `main` on GitHub.
-5. `gh release create v<version> --latest` with the zip and `update.json`, titled `Superego <version>`, its notes the
-   `## <version>` section of `CHANGELOG.md` on main. `update.json` names this version and its zip
-   (`https://github.com/<repo>/releases/download/v<version>/Superego-<version>-arm64.zip`) with the same notes; as the
-   newest release's, it's what every released app finds at its feed. Then it removes the worktree.
+5. `gh release create v<version> --latest` with the zip and `update.json`, titled `Superego <version>`.
+   The generated Downloads section links the Apple Silicon ZIP directly and the tagged install guide for Linux
+   and Windows (WSL), since those assets arrive later. What's new follows with the `## <version>` section of
+   `CHANGELOG.md` on main. `update.json` contains only the changelog notes and points to the same ZIP
+   (`https://github.com/<repo>/releases/download/v<version>/Superego-<version>-mac-arm64.zip`). Then it removes the worktree.
 6. The npm package ([below](#npm)): it finds the Release npm run the release started and `gh run watch`es it. If it
    fails, it says so and goes on, and fails at the end, after the Linux packages.
 7. The Linux packages ([above](#releasing-superego)): it finds the Release Linux run the release started (polling a

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- GitHub releases now list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
+
 ## 0.18.0
 
 **Breaking change for extension authors:** cards replace asks in extension API 5.83. Replace `superego.asks` with `superego.cards`, `Ask` with `Card` (set `waits: true` for an ask), `AskOption` with `CardOption` and `useThreadAsks` with `useThreadCards`. Superego refuses extensions that still call `superego.asks` and shows why in Settings → Extensions & MCP and `superego extensions`.

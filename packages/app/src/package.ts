@@ -213,6 +213,8 @@ function linuxConfig(root: string, stage: string, app: AppConfig, arch: string) 
   }
 }
 
+export const macArtifactName = (app: AppConfig, version: string, arch: string) => `${app.name}-${version}-mac-${arch}.zip`
+
 /** Sign the bundle again (ad hoc) or notarize it, and zip it. */
 function finishMac(output: string, app: AppConfig, version: string, options: PackageOptions): string[] {
   // electron-builder names the folder by architecture (mac-arm64, mac): find the bundle it made.
@@ -225,7 +227,7 @@ function finishMac(output: string, app: AppConfig, version: string, options: Pac
   execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], { stdio: 'inherit' })
   if (options.notarize) notarize(bundle, options.notarize)
 
-  const zip = join(output, `${app.name}-${version}-${folder.split('-').at(-1)}.zip`)
+  const zip = join(output, macArtifactName(app, version, process.arch))
   rmSync(zip, { force: true })
   execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, zip])
   return [bundle, zip]
