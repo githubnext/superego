@@ -22,6 +22,7 @@
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
 - A separate daemon instance can no longer remove the default service. The CLI reports incomplete removals and whether a restarted daemon runs under the service.
 - Daemon takeover checks which install started, and uninstall reports inaccessible service files and refuses links.
+- Lead frees a lane’s slot when its start is refused and tells you how to release an unconfirmed start.
 - Lead keeps track of queued lanes across restarts and checks whether a lane started when another machine loses the reply.
 - Project pages, an experimental extension, off unless you turn it on in Settings → Extensions & MCP: a project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
 - With Project pages on, a project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.

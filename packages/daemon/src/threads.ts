@@ -1164,7 +1164,23 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made = {}) {
+  async function startThread(params: ThreadStart, how: Made = {}) {
+    // The same failure (no_model, a hook's refusal…) can also come from submit, after creation.
+    // Tell callers when they can safely retire a pending start, even across RPC.
+    let creating = false
+    try {
+      return await start(params, how, () => { creating = true })
+    } catch (error) {
+      if (!(error instanceof RpcError)) throw error
+      const { threadNotCreated: _, ...data } = error.data ?? {}
+      if (creating && !error.data?.threadNotCreated) throw error
+      throw new RpcError(error.kind, error.message, {
+        code: error.code, hint: error.hint, data: creating ? data : { ...data, threadNotCreated: true },
+      })
+    }
+  }
+
+  async function start({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, creating: () => void) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -1249,6 +1265,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (made?.cwd) draft.cwd = made.cwd
         if (made?.state !== undefined) ext[hook.owner] = clone(made.state)
       }
+      creating()
       id = await createThread({
         title: draft.title, cwd: draft.cwd, createdAt: Date.now(), root: draft.root, ...(Object.keys(ext).length ? { ext } : {}),
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),

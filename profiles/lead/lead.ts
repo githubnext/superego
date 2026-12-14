@@ -642,7 +642,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           parentAt: { machine: superego.machine.id, thread: leadThread.id },
           // The full ref: a branch there of the same short name would win over it.
           options: { worktrees: { base: main.ref } },
-        }).catch((error: unknown) => { throw machineError(error, link.label) })
+        })
         return { start, project, base: main.ref }
       }
 
@@ -704,7 +704,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       async function uncertain(leadId: string, request: Launching, reason: string) {
-        const words = `Can't confirm whether "${request.args.title ?? request.id}" started: ${reason}. Holding its slot while I check. Don’t restart it.`
+        const words = `Can't confirm whether "${request.args.title ?? request.id}" started: ${reason}. Holding its slot while I check. Don’t restart it. Only if you’ve verified it isn’t running, release the slot with \`superego do lead.releaseSlot --id ${leadId} --request ${request.id}\`.`
         if (!request.launching.warned) {
           console.error(`lead: ${leadId}: ${words}`)
           await post(leadId, words, { failed: true, wake: false, mark: (s) => ({ ...s, queue: s.queue?.map((q) =>
@@ -721,13 +721,26 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (!queue.some((q) => q.id === request.id && !q.launching)) throw new Error(`${request.id} is no longer waiting`)
           return { ...s, queue: queue.map((q) => q.id === request.id ? request : q) }
         })
+        let lane: ThreadInfo
         try {
-          const lane = await start(launch.id)
+          lane = await start(launch.id)
+        } catch (error) {
+          const reason = message(label ? machineError(error, label) : error)
+          // No marker (including older machines): a missing reply isn't evidence of refusal.
+          if (error instanceof RpcError && error.data?.threadNotCreated === true) {
+            const problem = `Couldn't start "${request.args.title ?? request.id}": ${reason}`
+            console.error(`lead: ${leadId}: ${problem}`)
+            if (launch.immediate) await keep(leadId, (s) => retire(s, request))
+            else await post(leadId, problem, { failed: true, mark: (s) => retire(s, request) })
+            return { refused: true, problem }
+          }
+          return { problem: await uncertain(leadId, request, reason) }
+        }
+        try {
           await register(leadId, request, lane, label)
           return { lane }
         } catch (error) {
-          const words = await uncertain(leadId, request, message(error))
-          return { problem: words }
+          return { problem: await uncertain(leadId, request, message(error)) }
         }
       }
 
@@ -1275,7 +1288,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               free.set(where, capOf() - busy - (reserved.get(where) ?? 0))
             }
             if (free.get(where)! <= 0) continue
-            free.set(where, free.get(where)! - 1)
             let prepared: { start: (id: string) => Promise<ThreadInfo>; project?: string }
             try {
               prepared = link
@@ -1288,6 +1300,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             }
             const launching = { id: randomUUID(), ...(prepared.project ? { project: prepared.project } : {}) }
             const result = await dispatch(leadThread.id, { ...next, launching }, prepared.start, link?.label)
+            if (result.refused) continue
+            free.set(where, free.get(where)! - 1)
             if (result.problem) problems[next.id] = result.problem
           }
         })
@@ -1805,6 +1819,30 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (context.from) throw new RpcError('forbidden', `A thread can't ${what}`)
         if (context.by) throw new RpcError('forbidden', `An extension (${context.by}) can't ${what}`)
       }
+      superego.action(defineAction({
+        id: 'lead.releaseSlot', title: 'Release an unconfirmed lane’s slot without stopping or restarting it', expose: ['cli'],
+        params: obj({ id: str(), request: str() }),
+        async run({ id, request }, context) {
+          byUser(context, 'release a lane slot')
+          await ownLead(id)
+          await withSlots(id, async () => {
+            const held = (await state.get(id))?.queue?.find((q): q is Launching => q.id === request && Boolean(q.launching))
+            if (!held) throw new RpcError('not_found', `No unconfirmed start ${request}`)
+            const where = held.args.machine
+            const link = where ? linkOf(where) : undefined
+            if (!where || link?.state === 'connected') {
+              const lane = await findLaunch(id, held, link)
+              if (lane) return register(id, held, lane, link?.label, true)
+            }
+            await post(id, `Released the slot for "${held.args.title ?? request}" at your request.`, {
+              wake: false, mark: (s) => retire(s, held),
+            })
+          })
+          void poke()
+          return null
+        },
+      }))
+
       superego.action(defineAction({
         id: 'lead.dropNote', title: "Drop a lane's held note", expose: ['ui'],
         params: obj({ id: str(), lane: str() }),

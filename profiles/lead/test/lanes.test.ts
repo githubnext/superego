@@ -515,6 +515,21 @@ it("lands nothing on short proof: a check run before the lane's last edit is nam
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
 }, 20_000)
 
+it('retires a queued start refused before creation and admits its successor', async () => {
+  const daemon = await up({ tickMs: 100, cap: 1 }, [
+    callTool('lane_start', { title: 'Bad', prompt: 'Bad', cwd: join(t.dir('lane-'), 'missing') }),
+    callTool('lane_start', { title: 'Good', prompt: 'Good' }), say('Queued.'), say('Done.'), say('Noted.'),
+  ])
+  const lead = await daemon.thread(undefined, { title: 'Lead' })
+  const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
+  await daemon.send(lead.id, 'Queue both')
+  await daemon.dispatch('thread.archive', { thread: a.id })
+  await daemon.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'successor started')
+  expect(await lanesOf(lead.id)).toMatchObject([{ title: 'Good' }])
+  const entries = JSON.parse(await daemon.transcript(lead.id)) as { kind: string; data?: { text?: string } }[]
+  expect(entries.filter((e) => e.kind === 'superego.note' && e.data?.text?.includes('No folder'))).toHaveLength(1)
+}, 20_000)
+
 it('holds an interrupted queued launch across restart without dispatching its successor', async () => {
   const daemon = t.daemon = await testDaemon({ profileName: 'lead', profile: interrupted('before'), extensions: bundled, model: [
     callTool('lane_start', { title: 'B', prompt: 'Do B' }), callTool('lane_start', { title: 'C', prompt: 'Do C' }), say('Queued.'), say('Noted.'),
@@ -530,6 +545,12 @@ it('holds an interrupted queued launch across restart without dispatching its su
     { args: { title: 'B' }, launching: { id: expect.any(String) } }, { args: { title: 'C' } },
   ] })
   expect((JSON.parse(await daemon.transcript(lead.id)) as { kind: string; data?: { text?: string } }[]).filter((e) => e.kind === 'superego.note' && e.data?.text?.includes('Interrupted before dispatch'))).toHaveLength(1)
+  const { queue } = await daemon.call<{ queue: { id: string }[] }>('lead.saved', { id: lead.id })
+  const release = (request: string) => daemon.dispatch('lead.releaseSlot', { id: lead.id, request })
+  await expect(release(queue[1]!.id)).rejects.toThrow()
+  await release(queue[0]!.id)
+  await expect(release(queue[0]!.id)).rejects.toThrow()
+  await daemon.until(async () => (await lanesOf(lead.id)).some((l) => l.title === 'C'), 'successor started')
 }, 20_000)
 
 it('recovers the right local start from its opening message, not its title', async () => {

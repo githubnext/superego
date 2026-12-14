@@ -32,25 +32,41 @@ export const profile = (options: LeadOptions) => ({
   'intent.ts': source('intent.ts'),
   'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}\nexport default lead(${JSON.stringify(options)})\n`,
 })
-/** Cut the reply at the start boundary, without changing either daemon's storage. */
-export const interrupted = (cut: 'before' | 'local' | 'remote') => ({
+/** Faults at dispatch, reply and registration, with real thread and profile stores. */
+export const interrupted = (cut: 'before' | 'local' | 'remote' | 'registration' | 'refusal') => ({
   ...profile({}),
   'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}
+import { RpcError } from 'superego'
+const cut = '${cut}'
 const shipped = lead({ tickMs: 100, cap: 1 })
 export default { ...shipped, setup(api) {
   let offline = false
   const stored = api.state()
   api.method('lead.saved', ({ id }) => stored.get(id))
   return shipped.setup({ ...api,
+    state: () => ({ ...stored, update(id, edit) {
+      return stored.update(id, previous => {
+        const next = edit(previous)
+        if (cut === 'registration' && offline && next?.remote && !previous?.remote) throw new Error('Registration write failed')
+        return next
+      })
+    } }),
     threads: { ...api.threads, async start(args) {
-      if (${cut === 'before'}) throw new Error('Interrupted before dispatch')
-      await api.threads.start(args)
-      throw new Error('Local reply lost')
+      if (cut === 'before' && args.title === 'B') throw new Error('Interrupted before dispatch')
+      const lane = await api.threads.start(args)
+      if (cut === 'local') throw new RpcError('no_model', 'Local reply lost')
+      return lane
     } },
     machines: { ...api.machines, async call(link, method, params) {
       if (offline && method === 'thread.history') throw new Error('Offline until restart')
+      if (cut === 'refusal' && method === 'thread.start' && params.title === 'Bad') {
+        params.options.worktrees.base = 'refs/missing'
+      }
       const result = await api.machines.call(link, method, params)
-      if (method === 'thread.start') { offline = params.prompt.startsWith('First'); throw new Error('Reply lost') }
+      if (method === 'thread.start') {
+        offline = params.prompt.startsWith('First')
+        if (cut === 'remote') throw new Error('Reply lost')
+      }
       return result
     } },
   })

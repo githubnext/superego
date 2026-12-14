@@ -595,15 +595,27 @@ it("lets only the user use the board's buttons: not a thread, nor an extension",
   await t.daemon!.dispatch('lead.clear', { id: lead.id })
 }, 30_000)
 
-it('tracks an accepted start after a lost reply and keeps its slot across restart', async () => {
+it('releases a refused remote worktree start for the next lane', async () => {
+  const { mac } = await t.upWithBox({}, [
+    callTool('lane_start', { prompt: 'Bad', title: 'Bad', machine: 'box' }),
+    callTool('lane_start', { prompt: 'Good', title: 'Good', machine: 'box' }), say('Noted.'),
+  ], 'echo', [], interrupted('refusal'))
+  const { here } = await project()
+  const lead = await mac.thread('Start both', { cwd: here, title: 'Lead' })
+  expect(await mac.transcript(lead.id)).toContain('refs/missing')
+  expect(await boxLanes()).toMatchObject([{ title: 'Good' }])
+  expect(await mac.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [] })
+}, 30_000)
+
+it.each(['remote', 'registration'] as const)('recovers an accepted start after %s failure and keeps its slot across restart', async (cut) => {
   const hold = t.hold('busy')
   const { mac } = await t.upWithBox({}, [
     callTool('lane_start', { prompt: 'First', title: 'Same', machine: 'box' }),
     callTool('lane_start', { prompt: 'Second', title: 'Same', machine: 'box' }), say('Noted.'),
-  ], [callTool('bash', { command: hold.command }), say('Done.')], [], interrupted('remote'))
+  ], [callTool('bash', { command: hold.command }), say('Done.')], [], interrupted(cut))
   const { here } = await project()
   const lead = await mac.thread('Start both', { cwd: here, title: 'Lead' })
-  expect(await mac.transcript(lead.id)).toContain('Reply lost')
+  expect(await mac.transcript(lead.id)).toContain(cut === 'remote' ? 'Reply lost' : 'Registration write failed')
   expect(await mac.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [
     { launching: { id: expect.any(String) } }, { args: { prompt: 'Second' } },
   ] })
@@ -614,6 +626,7 @@ it('tracks an accepted start after a lost reply and keeps its slot across restar
   const saved = await mac.call<{ remote?: object; queue: unknown[] }>('lead.saved', { id: lead.id })
   expect(Object.values(saved.remote ?? {})).toMatchObject([{ thread: lanes[0]!.id }])
   expect(saved.queue).toMatchObject([{ args: { prompt: 'Second' } }])
+  await mac.until(async () => (await told(lead.id, `thread ${lanes[0]!.id} on box`)) === 1, 'one registration notice')
   hold.release()
   await mac.until(async () => (await boxLanes()).length === 2, 'second started')
   await mac.until(async () => (await told(lead.id, 'from the queue')) === 1, 'queued reply recovered')
