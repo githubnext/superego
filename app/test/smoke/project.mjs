@@ -16,7 +16,7 @@ export default async function project(t) {
   const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
   const included = process.env.SUPEREGO_EXPERIMENTS === '1'
   const { extensions } = await t.call('extension.inspect', {})
-  for (const name of ['project-pages', 'artifacts', 'deck-page', 'schedules-page']) {
+  for (const name of ['project-pages', 'artifacts', 'cards', 'schedules-page']) {
     const entry = extensions.find((e) => e.name === name)
     if (included ? entry?.state !== 'off' : entry) t.fail(`${name}: expected ${included ? 'off' : 'absent'}, got ${JSON.stringify(entry)}`)
   }

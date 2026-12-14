@@ -99,7 +99,7 @@ turn on the extensions you need in Settings → Extensions & MCP. Released build
 |---|---|
 | `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, On deck and threads. Check the sidebar’s On deck group and waiting cards on Home too. |
 | `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too to open it from On deck beside its thread. |
-| `deck` | Deck entry point (`deck-page` in Settings) (`extensions/deck/src/ui.tsx`). The name `deck` is reserved by the core. |
+| `cards` | Cards entry point (`extensions/cards/src/ui.tsx`). |
 | `schedules-page` | Schedules page entry point (`extensions/schedules-page/src/ui.tsx`), separate from the shipped `schedules` extension. |
 
 The two page entry points are scaffolds: enabling one adds no row until its `setup(api)` calls

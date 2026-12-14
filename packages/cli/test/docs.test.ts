@@ -218,7 +218,7 @@ it("separates bundled extensions from source-only experiments in docs/developmen
   const names = (heading: RegExp) => tableAfter(page, heading).slice(1).map(([name]) => /^`([\w-]+)`$/.exec(name!)?.[1]).sort()
   const bundled = names(/^The bundled extensions, in `extensions\/`/)
   const experiments = names(/^### Source-only experiments/)
-  expect(experiments).toEqual(['artifacts', 'deck', 'project-pages', 'schedules-page'])
+  expect(experiments).toEqual(['artifacts', 'cards', 'project-pages', 'schedules-page'])
   expect([...bundled, ...experiments].sort()).toEqual(extensions)
 })
 

@@ -29,7 +29,7 @@ import app from '../../superego.config.ts'
 
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
   (await import('@superegotools/artifacts/ui')).default,
-  (await import('@superegotools/deck/ui')).default,
+  (await import('@superegotools/cards/ui')).default,
   (await import('@superegotools/schedules-page/ui')).default,
   (await import('@superegotools/project-pages/ui')).default,
 ] : []
