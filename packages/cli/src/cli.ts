@@ -646,10 +646,36 @@ function sayOwnership({ install, foreign, service }: ReturnType<typeof ownership
   }
 }
 
+async function restartDaemon(local: Machine, now: boolean) {
+  const before = await on(local, async (call, hello) => {
+    // This shell's environment goes along, as it would to a daemon this started: keys from `box run`, say. Only what is
+    // set, so a restart adds and never takes away.
+    const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => Boolean(e[1])))
+    const result = await call('daemon.restart', { build: hello.machine.build, interrupt: now, env })
+    if (!result.restarted) {
+      throw new RpcError('busy', 'Agents are working, so the daemon was not restarted.', { hint: `Wait for them, or: ${app.id} daemon restart --now (they resume after the restart).` })
+    }
+    return hello
+  })
+  await gone(before.machine.pid)
+  const after = await on(local, async (_call, hello) => hello)
+  return { before, after }
+}
+
+function handoverOf(installed: ServiceInstall, { machine }: Hello) {
+  return machine.keepsRunning.service === installed.kind
+    ? `Daemon ${machine.pid} runs under ${installed.kind}.`
+    : `Daemon ${machine.pid} is not running under ${installed.kind}. Check ${homePath(join(dataDir, 'daemon.log'))}, then run ${app.id} daemon restart.`
+}
+
 async function daemonCommand(sub: string | undefined, now: boolean, replace = false) {
   // The app's own daemon entry (Superego's sets up its bundled extensions); without one, a plain daemon: the core only,
   // as this package knows no app's extensions.
   if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superegotools/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
+  if (sub === 'uninstall') {
+    const removed = uninstallService({ app })
+    return print({ removed }, () => console.log(removed ? 'Removed the service. Its daemon is stopped.' : 'No service file to remove.'))
+  }
   const local: Machine = { id: 'local', label: 'This computer' }
   const running = await isListening(socket)
   if (sub === 'status') {
@@ -688,18 +714,7 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
       const hello = await on(local, async (_call, hello) => hello)
       return print({ restarted: true, build: hello.machine.build }, () => console.log(`Started daemon ${hello.machine.pid}, build ${hello.machine.build}.`))
     }
-    const before = await on(local, async (call, hello) => {
-      // This shell's environment goes along, as it would to a daemon this started: keys from `box run`, say. Only what is
-      // set, so a restart adds and never takes away.
-      const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => Boolean(e[1])))
-      const result = await call('daemon.restart', { build: hello.machine.build, interrupt: now, env })
-      if (!result.restarted) {
-        throw new RpcError('busy', 'Agents are working, so the daemon was not restarted.', { hint: `Wait for them, or: ${app.id} daemon restart --now (they resume after the restart).` })
-      }
-      return hello
-    })
-    await gone(before.machine.pid)
-    const after = await on(local, async (_call, hello) => hello)
+    const { before, after } = await restartDaemon(local, now)
     return print({ restarted: true, from: before.machine.build, build: after.machine.build }, () =>
       console.log(`Restarted: build ${before.machine.build} → ${after.machine.build}, pid ${after.machine.pid}.`))
   }
@@ -717,7 +732,7 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
     }
     const service = { command, log: join(dataDir, 'daemon.log'), ...(env.ELECTRON_RUN_AS_NODE ? { env: { ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE } } : {}) }
     let installed: ServiceInstall
-    let handover = 'It starts with the next connection.'
+    let handover: string
     let replaced = ''
     if (theirs.length) {
       // This install's service written over theirs, their daemon stopped and waited on, ours started (takeOver).
@@ -729,24 +744,25 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
       const after = await on(local, async (_call, hello) => hello)
       const what = theirs.some((part) => part.part === 'service') ? 'service' : 'daemon'
       replaced = ` Replaced ${homePath(theirs[0]!.install)}'s ${what}.`
-      handover = `Its daemon runs now, pid ${after.machine.pid}.`
+      handover = handoverOf(installed, after)
     } else {
       installed = installService({ app }, service)
       // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
       if (running) {
-        handover = await daemonCommand('restart', false).then(() => 'The running daemon now runs under it.', (error: unknown) =>
-          error instanceof RpcError && error.kind === 'busy' ? `Agents are working, so the running daemon is not under it yet: ${app.id} daemon restart` : Promise.reject(error))
-      } else if (!startService({ app })) handover = `Could not start it now; ${app.id} connect --start will.`
+        try {
+          const { after } = await restartDaemon(local, false)
+          handover = handoverOf(installed, after)
+        } catch (error) {
+          if (!(error instanceof RpcError && error.kind === 'busy')) throw error
+          handover = `Agents are working. Restart when they finish: ${app.id} daemon restart`
+        }
+      } else handover = startService({ app }) ? `Asked ${installed.kind} to start the daemon.` : `Could not start it now. Retry with ${app.id} connect --start.`
     }
     return print({ ...installed, handover, ...(theirs.length ? { replaced: theirs[0]!.install } : {}) }, () => {
       console.log(`Installed the ${installed.kind} service ${installed.file}.${replaced} ${handover}`)
       if (installed.lingering === true) console.log('Lingering is on: it starts at boot and keeps running after you log out.')
       for (const note of installed.notes) console.log(note)
     })
-  }
-  if (sub === 'uninstall') {
-    const removed = uninstallService({ app })
-    return print({ removed }, () => console.log(removed ? 'Removed the service, and stopped the daemon it ran.' : 'No service is installed.'))
   }
   throw new RpcError('usage', `Unknown: ${app.id} daemon ${sub}`)
 }

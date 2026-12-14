@@ -5,7 +5,7 @@ import { pidPath } from '../src/paths.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineApp } from '@superegotools/protocol'
 import {
-  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, systemdUnit, takeService,
+  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, stopServiceAsync, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,
 } from '../src/service.ts'
 
@@ -125,7 +125,7 @@ describe('installing a service', () => {
     calls.length = 0
     expect(uninstallService({ app, platform: 'linux', home: h, user: 'me', run })).toBe(true)
     expect(existsSync(servicePath({ app, platform: 'linux', home: h }))).toBe(false)
-    expect(calls).toEqual(['systemctl --user disable --now superego.service', 'systemctl --user daemon-reload'])
+    expect(calls).toEqual(['systemctl --user stop superego.service', 'systemctl --user disable superego.service', 'systemctl --user daemon-reload'])
     expect(uninstallService({ app, platform: 'linux', home: h, user: 'me', run })).toBe(false)
   })
 })
@@ -294,4 +294,57 @@ describe('keepsRunning, as hello reports it', () => {
   it('under launchd it is not known: the agent lasts as long as the login session', async () => {
     expect(await keepsRunning(app, 'launchd')).toEqual({ service: 'launchd', afterLogout: null })
   })
+})
+
+describe.each(['linux', 'darwin'] as const)('service removal on %s', (platform) => {
+  const fixture = () => {
+    const context = { app, platform, home: home(), ...recorder() }
+    const { file } = installService(context, { command: ['/daemon'], log: '/log' })
+    context.calls.length = 0
+    return { context, file }
+  }
+
+  it.each(['SUPEREGO_HOME', 'SUPEREGO_SOCKET'])('refuses %s before touching the default service', async (key) => {
+    const { context, file } = fixture()
+    const original = readFileSync(file)
+    vi.stubEnv(key, '/other')
+    try {
+      expect(() => uninstallService(context)).toThrow(/default instance/)
+      await expect(stopServiceAsync(context)).rejects.toThrow(/default instance/)
+      expect(context.calls).toEqual([])
+      expect(readFileSync(file)).toEqual(original)
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('retains the file on timeout with an unreachable manager, then retries', () => {
+    const { context, file } = fixture()
+    const run: Run = (_, args) => ({ code: 1, stdout: '', stderr: args.includes('show') || args.includes('print') ? 'offline' : 'ETIMEDOUT' })
+    expect(() => uninstallService({ ...context, run })).toThrow(/ETIMEDOUT.*offline/)
+    expect(existsSync(file)).toBe(true)
+    expect(uninstallService(context)).toBe(true)
+  })
+
+  it('keeps the file when the job still runs', () => {
+    const { context, file } = fixture()
+    const { run } = recorder({ 'launchctl bootout': { code: 5 }, 'launchctl print': { stdout: 'pid = 123' },
+      'systemctl --user stop': { code: 1 }, 'systemctl --user show': { stdout: 'ActiveState=active\nMainPID=123\n' } })
+    expect(() => uninstallService({ ...context, run })).toThrow(/123/)
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('accepts a verified inactive or unloaded job after a failed stop', () => {
+    const { context } = fixture()
+    const { run, calls } = recorder({ 'launchctl bootout': { code: 5 }, 'launchctl print': { code: 113 },
+      'systemctl --user stop': { code: 1 }, 'systemctl --user show': { stdout: 'ActiveState=inactive\nMainPID=0\n' } })
+    expect(uninstallService({ ...context, run })).toBe(true)
+    expect(calls[1]).toMatch(/show|print/)
+  })
+})
+
+it.each(['disable', 'daemon-reload'])('reports partial systemd %s failure', (step) => {
+  const context = { app, platform: 'linux' as const, home: home(), ...recorder() }
+  const { file } = installService(context, { command: ['/daemon'], log: '/log' })
+  const run: Run = (_, args) => ({ code: Number(args.includes(step)), stdout: '', stderr: 'denied' })
+  expect(() => uninstallService({ ...context, run })).toThrow(step === 'disable' ? /stopped.*disable.*denied/i : /removed.*daemon-reload.*denied/i)
+  expect(existsSync(file)).toBe(step === 'disable')
 })

@@ -14,10 +14,13 @@ export type RunResult = { code: number; stdout: string; stderr: string }
 export type Run = (command: string, args: string[]) => RunResult
 export type RunAsync = (command: string, args: string[]) => Promise<RunResult>
 
-export const realRun: Run = (command, args) => {
-  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 15_000 })
-  return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? result.error?.message ?? '' }
+const syncRunner = (timeout: number): Run => (command, args) => {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout })
+  return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: [result.stderr?.trim(), result.error?.message ?? result.signal].filter(Boolean).join(': ') }
 }
+
+export const realRun = syncRunner(15_000)
+const STOP_TIMEOUT = 90_000
 
 /** The same, without blocking: for what a running daemon, or the app's main process, asks. */
 const realRunAsync = (timeout = 15_000): RunAsync => (command, args) => new Promise<RunResult>((resolve) => {
@@ -330,9 +333,14 @@ export function installServiceAsync(context: ServiceContext, options: ServiceOpt
 
 export type ServiceOptions = { command: string[]; env?: Record<string, string>; log: string }
 
-function* installSteps(context: ServiceContext, options: ServiceOptions): Steps<ServiceInstall> {
+function defaultService(context: ServiceContext) {
   const c = resolve(context)
-  if (!isDefaultInstance(c.app)) throw new Error(`A service runs the default instance; unset ${envName(c.app, 'HOME')} and ${envName(c.app, 'SOCKET')} to install it`)
+  if (!isDefaultInstance(c.app)) throw new Error(`A service runs the default instance; unset ${envName(c.app, 'HOME')} and ${envName(c.app, 'SOCKET')} to change it`)
+  return c
+}
+
+function* installSteps(context: ServiceContext, options: ServiceOptions): Steps<ServiceInstall> {
+  const c = defaultService(context)
   const file = servicePath(context)
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
@@ -359,30 +367,44 @@ function* installSteps(context: ServiceContext, options: ServiceOptions): Steps<
   return { kind: c.kind, file, lingering: null, notes }
 }
 
-/** Remove the service, stopping its daemon. */
+const diagnostic = (result: RunResult) => result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`
+
+/** Remove our service file. Without one we have no claim on a job of the same name. */
 export function uninstallService(context: ServiceContext): boolean {
-  const c = resolve(context)
-  const file = servicePath(context)
+  const c = defaultService(context)
+  const file = servicePath(c)
   if (!existsSync(file)) return false
-  drive(stopSteps(context, true), c.run)
-  rmSync(file)
-  if (c.kind === 'systemd') c.run('systemctl', ['--user', 'daemon-reload'])
+  const stop = context.run ?? runnerFor(c.app, syncRunner(STOP_TIMEOUT))
+  const stopped = stop(...stopCommand(c))
+  if (stopped.code !== 0) {
+    // A failed bootout can mean the agent was never loaded. Only a positive answer counts:
+    // launchctl's service-not-found (not a missing domain), or an inactive unit with no pid.
+    const check = c.kind === 'launchd' ? c.run(...jobQuery(c))
+      : c.run('systemctl', ['--user', 'show', unitName(c.app), '--property=ActiveState,MainPID'])
+    const absent = c.kind === 'launchd' ? check.code === 113
+      : check.code === 0 && /^ActiveState=inactive$/m.test(check.stdout) && /^MainPID=0$/m.test(check.stdout)
+    if (!absent) throw new Error(`Could not confirm the ${c.kind} service stopped; kept ${file}. Stop: ${diagnostic(stopped)}. Status: ${diagnostic(check)}`)
+  }
+  if (c.kind === 'systemd') {
+    const disabled = c.run('systemctl', ['--user', 'disable', unitName(c.app)])
+    if (disabled.code !== 0) throw new Error(`Service stopped but could not disable it; kept ${file}: ${diagnostic(disabled)}`)
+  }
+  try { rmSync(file) } catch (error) { throw new Error(`Service stopped but could not remove ${file}: ${error}`) }
+  if (c.kind === 'systemd') {
+    const reload = c.run('systemctl', ['--user', 'daemon-reload'])
+    if (reload.code !== 0) throw new Error(`Service stopped and ${file} removed, but systemctl --user daemon-reload failed. Retry that command: ${diagnostic(reload)}`)
+  }
   return true
 }
 
-/**
- * Stop the service's daemon, without blocking, leaving the service installed: unloaded (launchd) or stopped (systemd)
- * until it's started again. Answers whether the manager did it. Up to a minute and a half: the daemon closes first.
- */
-export const stopServiceAsync = (context: ServiceContext) => driveAsync(stopSteps(context, false), runAsyncOf(context, 90_000))
+const stopCommand = (c: Resolved): [string, string[]] => c.kind === 'systemd'
+  ? ['systemctl', ['--user', 'stop', unitName(c.app)]]
+  : ['launchctl', ['bootout', `gui/${c.uid}/${launchdLabel(c.app)}`]]
 
-/** Stop the service's daemon; with `removing`, no longer started at login either (systemd: launchd's is the plist). */
-function* stopSteps(context: ServiceContext, removing: boolean): Steps<boolean> {
-  const c = resolve(context)
-  const done = c.kind === 'systemd'
-    ? yield ['systemctl', ['--user', ...(removing ? ['disable', '--now'] : ['stop']), unitName(c.app)]]
-    : yield ['launchctl', ['bootout', `gui/${c.uid}/${launchdLabel(c.app)}`]]
-  return done.code === 0
+/** Stop without removing the service. Allow time for the daemon to close. */
+export async function stopServiceAsync(context: ServiceContext): Promise<boolean> {
+  const result = await runAsyncOf(context, STOP_TIMEOUT)(...stopCommand(defaultService(context)))
+  return result.code === 0
 }
 
 /** Start the daemon through its service (a no-op when it is running). False when that did not work: start it yourself. */

@@ -14,6 +14,7 @@
 - GPT-6.3 Astra (`gpt-6.3-astra`) is in the model list, signed in with ChatGPT or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway (pi 1.10.0).
 - The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
+- A separate daemon instance can no longer remove the default service. The CLI reports incomplete removals and whether a restarted daemon runs under the service.
 - Project pages, an experimental extension, off unless you turn it on in Settings → Extensions & MCP: a project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
 - With Project pages on, a project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.
 - With Project pages on, the sidebar's On deck group lists the projects with cards waiting on you, and how many, and Home's Needs you lists those cards, beside failed runs.
