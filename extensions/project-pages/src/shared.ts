@@ -4,6 +4,6 @@ import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'project-pages', version: '1.0.0', api: '^5.83', title: 'Project pages', group: 'around', experimental: 'off',
-  description: 'A page for each project, opened from its row: its conversation, pinned panes, cards on deck and threads. On deck in the sidebar.',
+  description: 'Open a project to see its conversation, pinned panes, cards and threads. The sidebar lists projects with cards waiting for you.',
 } satisfies ExtensionAbout
 

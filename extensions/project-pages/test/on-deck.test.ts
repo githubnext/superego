@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// On deck, a project page's section (on-deck.tsx), and the sidebar's group (sidebar.tsx), with Project pages on: the project's cards, waiting ones first then the newest,
+// Cards, a project page's section (on-deck.tsx), and the sidebar's group (sidebar.tsx), with Project pages on: the project's cards, waiting ones first then the newest,
 // one drawn whole and the rest a line each that opens it in place, ‹ › along them; filtered by kind, Later (brought
 // back) and History (ended cards as they were, reopened). Only Done, Dismiss, an answer or an action that ends ends one:
 // a reply to one that doesn't wait, and opening its thread, leave it be.
@@ -53,7 +53,7 @@ const open = async (m: ReturnType<typeof fakeMachine>) => {
   await ui.until(() => $('.project-page')?.dataset.project === 'site', 'the page')
 }
 
-it('draws nothing with nothing on deck, open, put off or ended', async () => {
+it('draws nothing with no open, postponed or ended cards', async () => {
   await open(machine({}))
   await ui!.until(() => Boolean($('.project-page__sections')), 'the sections')
   await new Promise((r) => setTimeout(r, 50))
@@ -147,7 +147,7 @@ it('ends a card only by an answer, an action that ends, Done or Dismiss; a reply
   await ui!.until(() => !$('.project-page'), 'its thread')
   expect(m.deck('site').history).toHaveLength(3)
   await ui!.select({ project: 'site' })
-  await ui!.until(() => whole()?.dataset.card === 'b/quiz/stalled', 'still on deck')
+  await ui!.until(() => whole()?.dataset.card === 'b/quiz/stalled', 'still open')
   button('Dismiss', whole()!)!.click()
   await ui!.until(() => m.deck('site').history.length === 4, 'dismissed')
   expect(m.deck('site').history[3]).toMatchObject({ key: 'b/quiz/stalled', how: 'dismissed' })
@@ -241,6 +241,8 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
   const group = () => $$('.psb-deck .psb-deck-row').map((r) => `${r.dataset.deck} ${r.querySelector('.psb-deck-row__count')?.textContent}`)
   await ui.until(() => group().length === 2, 'the group')
   // The most waiting first; the proof doesn't wait, the loose thread's card is Home's.
+  expect($('.psb-deck')?.getAttribute('aria-label')).toBe('Cards')
+  expect($('.psb-deck__name')?.textContent).toBe('Cards')
   expect(group()).toEqual(['blog 2', 'site 1'])
   expect($('.psb-deck__total')?.textContent).toBe('3')
   // Above the projects.
@@ -251,7 +253,9 @@ it("groups the projects with cards waiting on you above the sidebar's projects, 
 
   $('.psb-deck-row[data-deck="site"]')!.click()
   await ui.until(() => $('.project-page')?.dataset.project === 'site', "site's page")
-  await ui.until(() => Boolean(whole()), 'its deck')
+  await ui.until(() => Boolean(whole()), 'its cards')
+  expect(deck()?.getAttribute('aria-label')).toBe('Cards')
+  expect($('.on-deck__head > span')?.textContent).toBe('Cards')
   expect($('.psb-deck-row[data-deck="site"]')!.classList.contains('is-selected') || $('.psb-deck-row[data-deck="site"]')!.getAttribute('aria-selected') === 'true').toBe(true)
   // Answered (it waits: no Dismiss): gone from the group.
   expect(whole()!.querySelector('.deck-card__dismiss')).toBeNull()

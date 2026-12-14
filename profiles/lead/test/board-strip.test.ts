@@ -48,10 +48,10 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   await t.daemon!.until(async () => (await t.lanesOf(lead.id)).some((l) => l.id === saves.id && l.status.state === 'blocked'), 'the lane asking')
 
   await w.until(() => Boolean(strip()) && rows().length === 2, 'the strip, with what waits', 10_000)
-  // Between On deck and Threads.
+  // Between Cards and Threads.
   const sections = [...$('.project-page__sections')!.querySelectorAll<HTMLElement>('.project-section')].map((s) => s.getAttribute('aria-label'))
   expect(sections.indexOf('Board')).toBeLessThan(sections.indexOf('Threads'))
-  if (sections.includes('On deck')) expect(sections.indexOf('On deck')).toBeLessThan(sections.indexOf('Board'))
+  if (sections.includes('Cards')) expect(sections.indexOf('Cards')).toBeLessThan(sections.indexOf('Board'))
   expect(strip()!.querySelector('.lead-strip__title')!.textContent).toBe('Polish')
   expect(strip()!.querySelector('.lead-strip__summary')!.textContent).toBe('Make the farm feel good.')
   expect(strip()!.querySelector('.lead-strip__needs')!.textContent).toBe('2 need you')

@@ -45,8 +45,8 @@ it('publishes files and pages, one card each, a new version for the same path', 
     publish('again', { path: './out/audit.html', title: 'Accessibility audit, fixed', summary: 'None left.' }),
   ], { pages: { capture: (t, { url, width, height }) => { captured.push(`${t} ${url} ${width}x${height}`); return { data: Buffer.from(png(width, height)).toString('base64'), mimeType: 'image/png', width, height, url } } } })
 
-  expect(text(results.get('html'))).toBe('Published “Accessibility audit” (out/audit.html, HTML page) as an Artifact card on the project’s deck.')
-  expect(text(results.get('again'))).toBe('Updated “Accessibility audit, fixed” (out/audit.html) to version 2: its Artifact card on the deck shows it now.')
+  expect(text(results.get('html'))).toBe('Published “Accessibility audit” (out/audit.html, HTML page) as an Artifact card in the project’s Cards section.')
+  expect(text(results.get('again'))).toBe('Updated “Accessibility audit, fixed” (out/audit.html) to version 2: its Artifact card now shows this version.')
   // One each, the HTML page at its second version (first published when it was), newest last.
   expect(list.map((a) => [a.type, a.path ?? a.url, a.version])).toEqual([
     ['markdown', 'notes.md', 1], ['image', 'mock.png', 1], ['pdf', 'spec.pdf', 1], ['page', 'http://localhost:5173/deck', 1], ['html', 'out/audit.html', 2],

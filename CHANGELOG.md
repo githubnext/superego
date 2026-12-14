@@ -4,6 +4,7 @@
 
 - On source-only Project pages, choose which machine opens a pinned pane.
 - Source-only Project pages list leads by machine, with the thread title and status alongside.
+- On source-only Project pages and in the sidebar, “On deck” is now “Cards”.
 - On source-only Project pages, choose a machine and message the project’s conversation there.
 - Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
 - The Schedules page waits for fresh data before showing controls after a reconnect.

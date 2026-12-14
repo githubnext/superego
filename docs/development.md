@@ -97,8 +97,8 @@ turn on the extensions you need in Settings → Extensions & MCP. Released build
 
 | Extension | What to test |
 |---|---|
-| `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, On deck and threads. Check the sidebar’s On deck group and waiting cards on Home too. |
-| `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too to open it from On deck beside its thread. |
+| `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, cards and threads. Check the sidebar’s Cards group and waiting cards on Home too. |
+| `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too and open it from the project’s Cards section. It should appear beside its thread. |
 | `cards` | Review open cards across machines, save them for later and browse finished cards in History. |
 | `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |
 

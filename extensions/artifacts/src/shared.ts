@@ -3,7 +3,7 @@ import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
   name: 'artifacts', version: '1.0.0', api: '^5.82', title: 'Artifacts', group: 'agent', experimental: 'off',
-  description: 'Publish a report, audit, mock or page the agent made as an Artifact card on the project’s deck, to open beside the thread.',
+  description: 'Publish a report, audit, mock or page as an Artifact card. Open it from the project’s Cards section to view it beside the thread.',
 } satisfies ExtensionAbout
 
 export const TOOL = 'publish_artifact'

@@ -1,4 +1,4 @@
-// On deck, a project page's section under its pins (above Threads): the project's cards (`useProjectCards`,
+// Cards, a project page's section under its pins (above Threads): the project's cards (`useProjectCards`,
 // every machine's), those that wait on you first, then the newest. One drawn whole (its kind, the thread it's from as
 // a link, its age, Later and Dismiss; its title, its face as blocks, its options, its actions, a reply box where it
 // takes words), the others a line each under it that opens it in place; ‹ › go along them. Filters: Open, each kind
@@ -15,7 +15,7 @@ import {
 } from '@superegotools/app/ui'
 import './on-deck.css'
 
-/** Where On deck goes among a project page's sections: first, right under its pins. */
+/** Where the Cards section goes among a project page's sections: first, right under its pins. */
 export const ON_DECK_ORDER = 10
 
 /** How many ended cards History asks each machine for. */
@@ -74,9 +74,9 @@ export function OnDeck({ project, machines }: ProjectSlotProps) {
   const reopened = (id: string) => { setFilter('open'); setAt({ id, index: 0 }) }
 
   return (
-    <section className="project-section on-deck" aria-label="On deck">
+    <section className="project-section on-deck" aria-label="Cards">
       <h2 className="project-section__title on-deck__head">
-        <span>On deck</span>
+        <span>Cards</span>
         {items.length > 1 && (
           <>
             <span className="project-section__count on-deck__place">{place + 1} of {items.length}</span>
@@ -117,7 +117,7 @@ function useHistory(project: string, machines: readonly MachineEntry[], again: s
       .then((answers) => {
         if (!live) return
         const failed = answers.flatMap((a, i) => a.status === 'rejected' ? [`${machines[i]!.label}: ${(a.reason as Error)?.message ?? String(a.reason)}`] : [])
-        if (failed.length) console.error(`On deck: couldn’t read History\n${failed.join('\n')}`)
+        if (failed.length) console.error(`Cards: couldn’t read History\n${failed.join('\n')}`)
         const list = answers.flatMap((a) => a.status === 'fulfilled' ? a.value : []).sort((a, b) => b.endedAt - a.endedAt)
         setState({ list, ...(failed.length ? { error: `Couldn’t read History from ${failed.join('; ')}` } : {}) })
       })
@@ -177,7 +177,7 @@ function useRunning() {
     setBusy(true)
     setError(undefined)
     try { await fn(); return true } catch (e) {
-      console.error(`On deck: ${doing}`, e)
+      console.error(`Cards: ${doing}`, e)
       setError(`${doing}: ${(e as Error)?.message ?? String(e)}`)
       return false
     } finally { setBusy(false) }

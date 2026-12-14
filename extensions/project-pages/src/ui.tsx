@@ -1,7 +1,7 @@
 // Project pages, UI half: a page for each project (page.tsx), which its row in the sidebar opens while this is on (the
-// core's `superego.projectPage`; off, a row opens the project's conversation, as before). On the page, its On deck
+// core's `superego.projectPage`; off, a row opens the project's conversation, as before). On the page, its Cards
 // (on-deck.tsx, the project's cards) and Threads, among the sections extensions draw there (`project.section`); in the
-// sidebar, On deck (sidebar.tsx, `sidebar.section`): the projects with cards waiting on you. With it on, a pane's ···
+// sidebar, Cards (sidebar.tsx, `sidebar.section`): the projects with cards waiting on you. With it on, a pane's ···
 // pins it to its project (the core's, as it offers that while a project's page is claimed), and Home's Needs you lists
 // the cards waiting on you (unread's, which asks whether this is on). Experimental, off until turned on.
 import { defineUiExtension } from '@superegotools/app/ui'

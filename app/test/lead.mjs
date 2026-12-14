@@ -204,7 +204,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`${back}.click()`)
   history(0)
   await until(`!${body}.textContent.includes('Farm upgrade')`, 'original plan restored')
-  // Its project's page, Project pages turned on: the board in brief, between On deck and Threads
+  // Its project's page, Project pages turned on: the board in brief, between Cards and Threads
   // (`lead-project-page`); Open the board there shows the conversation again, the board beside it. Off again after.
   if (process.env.SUPEREGO_EXPERIMENTS === '1') {
     await projectPages(t)
@@ -212,7 +212,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     await until(`document.querySelector('.project-page')?.dataset.project === ${JSON.stringify(farm.id)}`, "the project's page")
     await until(`(() => { const s = document.querySelector('.project-page .lead-strip'); return Boolean(s?.textContent.includes(${JSON.stringify(PLAN)}) && s.querySelector('.project-row')) })()`, 'the board in brief on its page', 30_000)
     const sections = await run(`[...document.querySelectorAll('.project-page .project-section')].map((s) => s.getAttribute('aria-label'))`)
-    if (sections.indexOf('Board') < 0 || sections.indexOf('Board') > sections.indexOf('Threads') || (sections.includes('On deck') && sections.indexOf('On deck') > sections.indexOf('Board'))) t.fail(`the board isn't between On deck and Threads: ${sections.join(', ')}`)
+    if (sections.indexOf('Board') < 0 || sections.indexOf('Board') > sections.indexOf('Threads') || (sections.includes('Cards') && sections.indexOf('Cards') > sections.indexOf('Board'))) t.fail(`the board isn't between Cards and Threads: ${sections.join(', ')}`)
     await run(`document.activeElement?.blur()`)
     await t.settled()
     await t.both('lead-project-page', `document.querySelector('.lead-strip').scrollIntoView({ block: 'center' })`)

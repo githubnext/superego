@@ -1,4 +1,4 @@
-// On deck, the sidebar's group above the projects (`sidebar.section`), while Project pages is on: each project with
+// Cards, the sidebar's group above the projects (`sidebar.section`), while Project pages is on: each project with
 // cards waiting on you (`useAllCards`, those that `wait`, not put off), how many, the most first; a row opens the
 // project's page, where its deck is. A count in its heading, of them all. None waiting: no group. Threads in no project
 // have theirs on Home's Needs you.
@@ -30,10 +30,10 @@ function Waiting() {
   if (!list.length) return null
   const total = list.reduce((sum, { count }) => sum + count, 0)
   return (
-    <section className="psb-deck" aria-label="On deck">
+    <section className="psb-deck" aria-label="Cards">
       <List>
         <ListItem className="psb-deck__head" leading={<HandIcon size={13} aria-hidden />} trailing={<span className="psb-deck__total">{total}</span>}>
-          <span className="psb-deck__name">On deck</span>
+          <span className="psb-deck__name">Cards</span>
         </ListItem>
         {list.map(({ row, count }) => (
           <ListItem key={row.id} className="psb-deck-row" data-deck={row.id} selected={paged === row.id}

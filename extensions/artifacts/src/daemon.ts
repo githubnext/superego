@@ -28,7 +28,7 @@ const PREVIEW_FIT = { maxWidth: 640, maxHeight: 400 }
 /** How long a web page's still may take before it's published without one. */
 const CAPTURE_MS = 10_000
 
-const PROMPT = `When you've made something for the user to look at as a whole (a report, an audit, a design mock, a page or document of findings), publish it with ${TOOL}: it shows as an Artifact card on the project's deck, with your title and summary, which the user opens beside the thread and replies to. Not for every file you write or change: only finished pieces meant to be read. Publish the same path again after changing it, rather than a new file: its card moves to the new version.`
+const PROMPT = `When you've made something for the user to look at as a whole (a report, an audit, a design mock, a page or document of findings), publish it with ${TOOL}: it shows as an Artifact card in the project’s Cards section, with your title and summary, which the user opens beside the thread and replies to. Not for every file you write or change: only finished pieces meant to be read. Publish the same path again after changing it, rather than a new file: its card moves to the new version.`
 
 const HTML = /\.html?$/i
 const MARKDOWN = /\.(md|markdown|mdx)$/i
@@ -137,8 +137,8 @@ export default defineDaemonExtension({
       name: 'artifacts',
       tools: [defineTool({
         name: TOOL,
-        description: 'Publish something you made for the user to look at (a report, an audit, a mock, a page) as an Artifact card on the '
-          + 'project\'s deck: your title, a summary, and Open, which shows it beside the thread. Give a file in the working folder '
+        description: 'Publish something you made for the user to look at (a report, an audit, a mock, a page) as an Artifact card in the '
+          + 'project’s Cards section: your title, a summary, and Open, which shows it beside the thread. Give a file in the working folder '
           + `(path: an HTML page, Markdown, an image or a PDF, up to ${MAX_BYTES / 1024 / 1024} MB) or a web address (url). Publishing the `
           + 'same path or url again updates its card to a new version. preview: a screenshot of it you already have, shown on the card '
           + '(a web page gets one taken for you; an image is its own).',
@@ -192,8 +192,8 @@ export default defineDaemonExtension({
             await kept.update(thread, (list = []) => [...list.filter((a) => a.key !== key), artifact])
             const where = checked.path ?? checked.url
             const said = before
-              ? `Updated “${artifact.title}” (${where}) to version ${version}: its Artifact card on the deck shows it now.`
-              : `Published “${artifact.title}” (${where}, ${TYPE_LABEL[checked.type]}) as an Artifact card on the project’s deck.`
+              ? `Updated “${artifact.title}” (${where}) to version ${version}: its Artifact card now shows this version.`
+              : `Published “${artifact.title}” (${where}, ${TYPE_LABEL[checked.type]}) as an Artifact card in the project’s Cards section.`
             return { output: [{ type: 'text', text: [said, ...notes].join('\n') }], details: artifact }
           })
         },
