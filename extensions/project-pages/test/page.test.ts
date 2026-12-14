@@ -76,7 +76,8 @@ it("opens from its row: its header, its conversation, then the sections in their
   expect($('.project-page__path')?.textContent).toBe('/dev/site')
   expect($$('.project-page__facts .project-fact').map((f) => f.textContent)).toEqual(['Site v2'])
   // The conversation: its title and where it stands.
-  expect($('.project-convo__said')?.textContent).toBe('Ship the site · Done: Landed the header')
+  expect($('.project-convo__title')?.textContent).toBe('Ship the site')
+  expect($('.project-convo__status')?.textContent).toContain('Done: Landed the header')
   // Sections around its Threads by their order; Threads lists every thread but the conversation, newest first.
   expect($$('.project-section .project-section__title > span:first-child').map((h) => h.textContent)).toEqual(['Reviews', 'Threads', 'Later'])
   expect($('.project-section .project-row__title')?.textContent).toBe('site on local')
@@ -233,6 +234,7 @@ it('sends once to the named conversation on the selected machine, not a thread w
   let finish!: () => void
   const pending = new Promise<void>((resolve) => { finish = resolve })
   const { here, box, window } = await onBox(true, () => pending)
+  expect($('.project-convo[aria-label^="Open conversation on Studio:"] .project-convo__role')?.textContent).toBe('')
   expect(enter({ shiftKey: true })).toBe(true)
   expect(enter({ isComposing: true })).toBe(true)
   await window.settle()
@@ -282,4 +284,27 @@ it('defaults to a reachable machine and leaves the prompt behind when changing p
   await window.setMachine('local', { state: 'disconnected' })
   await window.select({ project: 'site' })
   await window.until(() => $('.project-prompt [aria-label=Machine]')?.textContent === 'Studio', 'online Studio')
+})
+
+it('names each lead by machine and opens the chosen one', async () => {
+  const machines = [
+    { id: 'local', label: 'This computer', colour: 1, title: 'Project prompt' },
+    { id: 'mbp', label: 'mbp', colour: 6, title: 'Ship mobile layout' },
+    { id: 'workbox', label: 'workbox', colour: 2, title: 'Lifecycle fixes' },
+  ].map(({ id, label, colour, title }) => {
+    const project = site({ conversations: { [`${id}-daemon`]: 'talk' } })
+    return fakeMachine({ id, label, colour, extensions: ['project-pages'], features: [...FEATURES],
+      values: { projects: [project] as never }, methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+      threads: [inside('talk', { profile: lead, title })],
+    })
+  })
+  ui = await mountUi({ window: true, machines, extensions: [projectPages] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => $$('.project-convo').length === 3, 'three leads')
+  expect($$('.project-convo__machine').map((el) => el.textContent)).toEqual(['This computer', 'mbp', 'workbox'])
+  expect($$('.project-convo__role').map((el) => el.textContent)).toEqual(['Lead', 'Lead', 'Lead'])
+  const row = $('.project-convo[aria-label^="Open lead on mbp:"]')!
+  expect(row.querySelector<HTMLElement>('.project-convo__dot')?.style.color).toContain('--superego-machine-6')
+  row.click()
+  await ui.until(() => machines[1]!.calls.some((c) => c.method === 'thread.watch' && c.params.thread === 'talk'), 'opened on mbp')
 })

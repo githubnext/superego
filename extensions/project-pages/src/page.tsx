@@ -15,7 +15,7 @@ import {
   shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
   type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
 } from '@superegotools/app/ui'
-import { Button, ChatCircleIcon, ContextMenu, MachineName, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import { Button, machineStyle, ContextMenu, MachineName, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './page.css'
 
 /** Where Threads goes among the page's sections: those under it go above. */
@@ -175,21 +175,21 @@ function Conversations({ row }: { row: ProjectRow }) {
   )
 }
 
-/** A machine's conversation: its title and where it stands, its machine's chip where that isn't this computer. */
-function ConversationLine({ at, seat, onOpen }: { at: At; seat: Seat | undefined; onOpen(): void }) {
+function ConversationLine({ at, seat, onOpen }: { at: At; seat: Seat; onOpen(): void }) {
   const { thread } = at
+  const lead = thread.profile?.name === 'lead'
   const said = where(thread)
   return (
-    <button type="button" className={`project-convo ${seat?.online === false ? 'is-away' : ''}`} data-thread={keyOf(at)} onClick={onOpen}>
-      <ChatCircleIcon className="project-convo__icon" size={15} aria-hidden />
-      <span className="project-convo__label">Conversation</span>
-      <span className="project-convo__said">
-        <span className={`project-convo__title ${unread(thread) ? 'is-unread' : ''}`}>{thread.title}</span>
-        {said && <span className="project-convo__status"> · {said}</span>}
+    <button type="button" className={`project-convo ${seat.online ? '' : 'is-away'}`} data-thread={keyOf(at)} onClick={onOpen}
+      aria-label={`Open ${lead ? 'lead' : 'conversation'} on ${seat.label}: ${thread.title} · ${said}`}>
+      <span className="project-convo__dot" style={machineStyle(seat.colour)} aria-hidden />
+      <span className="project-convo__machine">{seat.label}</span>
+      <span className="project-convo__role">{lead && 'Lead'}</span>
+      <span className={`project-convo__title ${unread(thread) ? 'is-unread' : ''}`}>{thread.title}</span>
+      <span className="project-convo__status">
+        {statusShape(thread.status, thread.quiet) !== 'idle' && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
+        <span>{said}</span>
       </span>
-      <Chip seat={seat} />
-      {statusShape(thread.status, thread.quiet) !== 'idle' && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
-      <span className="project-convo__go">Open</span>
     </button>
   )
 }
