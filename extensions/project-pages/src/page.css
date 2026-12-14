@@ -7,7 +7,9 @@
 
 /* The header: the icon on a tile, the name over a line of what's true of it; New thread at the end. */
 .project-page__head { display: flex; align-items: flex-start; gap: var(--superego-space-4); }
-.project-page__icon { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--superego-surface); box-shadow: inset 0 0 0 1px var(--superego-line); font-size: 28px; line-height: 1; }
+.project-page__icon { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; overflow: hidden; font-size: 28px; line-height: 1; }
+.project-page__icon:not(:has(img)) { background: var(--superego-surface); box-shadow: inset 0 0 0 1px var(--superego-line); }
+.project-page__icon img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
 .project-page__icon .project-icon { color: var(--superego-muted); }
 .project-page__about { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .project-page__name { margin: 0; font-size: var(--superego-text-title); font-weight: 650; letter-spacing: -0.015em; line-height: 1.15; overflow-wrap: anywhere; }

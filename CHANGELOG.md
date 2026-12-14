@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Project images fill the header tile on source-only Project pages.
 - On source-only Project pages, choose which machine opens a pinned pane.
 - Source-only Project pages list leads by machine, with the thread title and status alongside.
 - On source-only Project pages and in the sidebar, “On deck” is now “Cards”.

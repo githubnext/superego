@@ -70,6 +70,27 @@ const withPins = (project: Project, pins: ProjectPin[] | undefined): Project => 
   return pins?.length ? { ...rest, pins } : rest
 }
 
+/** Remove only a transparent frame common to all four edges of a square app icon. */
+function fitHeaderImage({ target }: React.SyntheticEvent) {
+  if (!(target instanceof HTMLImageElement)) return
+  target.style.scale = ''
+  if (target.naturalWidth !== target.naturalHeight) return
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.drawImage(target, 0, 0, size, size)
+  const { data } = ctx.getImageData(0, 0, size, size)
+  let inset = size / 2
+  for (let i = 0; i < size * size && inset; i++) {
+    if (!data[i * 4 + 3]) continue
+    const x = i % size, y = Math.floor(i / size)
+    inset = Math.min(inset, x, y, size - 1 - x, size - 1 - y)
+  }
+  if (inset && inset < size / 2) target.style.scale = String(size / (size - 2 * inset))
+}
+
 /** Its icon, name and folder, what extensions say of it; New thread in it. */
 function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | undefined; project: Project | undefined; machines: MachineEntry[] }) {
   const { newThread } = useShell()
@@ -77,7 +98,7 @@ function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | 
   const paths = [...new Set(row.machines.map((m) => m.path))]
   return (
     <header className="project-page__head">
-      <span className="project-page__icon"><ProjectIcon machine={home?.id ?? 'local'} project={row} size={28} /></span>
+      <span className="project-page__icon" onLoadCapture={fitHeaderImage}><ProjectIcon machine={home?.id ?? 'local'} project={row} size={28} /></span>
       <div className="project-page__about">
         <h1 className="project-page__name superego-selectable">{row.name}</h1>
         <div className="project-page__facts">
