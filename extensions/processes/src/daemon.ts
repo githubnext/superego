@@ -476,8 +476,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       }))
       superego.action(defineAction({
         id: 'processes.stop', title: 'Stop a process', description: 'Stop a process and everything it started.',
-        expose: ['ui', 'cli'], params: obj(targetFields),
-        run: async (params) => { await fromLoaded; return answer(await runner.stop(find(params).id).catch(rpc)) },
+        expose: ['ui', 'cli'], params: obj({ ...targetFields, expectedRun: opt(int({ minimum: 1 })) }),
+        run: async (params) => { await fromLoaded; return answer(await runner.stop(find(params).id, params.expectedRun).catch(rpc)) },
       }))
       superego.action(defineAction({
         id: 'processes.remove', title: 'Remove a process', description: 'Forget a process that ended, and its output.',

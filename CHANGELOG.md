@@ -11,6 +11,7 @@
 - Phone: fix the iOS home-screen app's 62pt bottom cutoff on the thread composer, sidebar drawer, scrim and overlays (including when `visualViewport.height` reports full screen height while WebKit's CSS ICB omits the top safe area), the gap above the keyboard, the iOS 26 top bar and drawer header blur, and draft threads overlapping the top bar or overflowing horizontally.
 - Improve mobile conversation and Settings layout on phones: prevent wide Settings controls from crushing or overlapping descriptions, group Appearance theme samples and Shortcuts rows into inset cards, keep code block Wrap/Copy tools clear of code with touch-sized buttons, show disclosure chevrons and wider inline diffs on narrow screens, and enlarge touch targets for tool rows, All threads filter chips, pane headers and model pickers.
 - Schedules: unsaved schedules no longer run, and a failed result check retries the check without running the command again.
+- Schedules: commands still time out when saving fails, and cancelling or timing out a run leaves its replacement alone.
 - Fix the phone drawer's project rows overflowing their selected highlight, thread rows collapsing below 32px, and swiped action buttons clipping vertically, with roomier touch targets for drawer controls.
 - Processes: starting the same name twice at once no longer runs the wrong command or leaves a process that Stop can’t reach.
 - Processes: redefining a command cancels its retry, and archiving its thread or switching Processes off stops pending jobs too.

@@ -516,7 +516,8 @@ export function scheduler(host: SchedulerHost) {
         if (!current()) throw new Error('No longer watching this run')
         pending.timedOut = true
         touch(find(id))
-        await commit()
+        // Keep the timeout dirty on save failure, but don't leave the command running.
+        await commit().catch((error: unknown) => console.error(`schedules: saving ${id}'s timeout failed:`, error))
       }))
     }
     const heard = observe().then(

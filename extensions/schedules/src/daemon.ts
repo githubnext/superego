@@ -291,7 +291,7 @@ async function current(api: DaemonApi, id: string, run: number) {
 async function stop(api: DaemonApi, id: string, run: number) {
   const info = await current(api, id, run)
   if (info.state === 'failed' || info.state === 'exited') return info
-  return verify(await api.dispatch('processes.stop', { id }).catch(processesError) as ProcessInfo, id, run)
+  return verify(await api.dispatch('processes.stop', { id, expectedRun: run }).catch(processesError) as ProcessInfo, id, run)
 }
 
 /** Wait and read both address a reusable id. Check the run on both sides of the read. */

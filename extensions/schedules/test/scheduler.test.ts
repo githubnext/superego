@@ -687,3 +687,37 @@ it('retries a failed save of a completed effect without repeating the effect', a
   expect(world.saved[0]?.runs).toBe(1)
   expect(woken).toHaveLength(1)
 })
+
+it.each([false, true])('enforces timeout despite failed saves unless already cancelled: cancelled=%s', async cancelled => {
+  const { host, sched, commands, advance, woken } = world
+  const save = host.save
+  const stops: unknown[] = []
+  let expire!: () => void
+  const deadline = new Promise<void>(resolve => { expire = resolve })
+  host.finish = async (id, _seconds, run, _timedOut, beforeStop) => {
+    await deadline
+    await beforeStop()
+    stops.push([id, run])
+    return { exit: null, output: '', timedOut: true }
+  }
+  await sched.add(once, 'user')
+  await advance(MINUTE)
+  expect(world.saved[0]?.pending).toMatchObject({ process: 'p1', run: 1 })
+  if (cancelled) await sched.cancel(world.saved[0]!.id, { who: 'user' })
+  host.save = async () => { throw Error('disk full') }
+  expire()
+  await sched.checks()
+  if (cancelled) {
+    expect(commands[0]?.stopped).toBe(true)
+    expect(stops).toEqual([])
+    return
+  }
+  expect(stops).toEqual([['p1', 1]])
+  host.save = save
+  await advance(MINUTE)
+  await sched.checks()
+  expect(world.saved[0]).toMatchObject({ runs: 1, last: { timedOut: true }, ended: { why: 'done' } })
+  expect(stops).toHaveLength(1)
+  expect(commands).toHaveLength(1)
+  expect(woken).toHaveLength(1)
+})

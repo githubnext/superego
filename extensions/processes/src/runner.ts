@@ -359,9 +359,9 @@ export class Runner {
   }
 
   /** Stop it if it's live; resolves once all of it is gone and it's recorded so. */
-  stop(id: string): Promise<ProcessRecord> {
+  stop(id: string, expectedRun?: number): Promise<ProcessRecord> {
     return this.queued(id, async (record) => {
-      await this.halt(record)
+      if (expectedRun === undefined || record.run === expectedRun) await this.halt(record)
       return record
     })
   }

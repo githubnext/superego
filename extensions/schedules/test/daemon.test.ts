@@ -225,3 +225,15 @@ it('rejects replacement runs both at timeout and during the output read', async 
     await expect(finish(api as never, 'named', 0, 1, false, async () => {})).rejects.toThrow(/different run/)
   }
 })
+
+it('conditions the timeout stop on the run even after a matching list', async () => {
+  const { finish } = await import('../src/daemon.ts')
+  const process = { id: 'named', run: 1, state: 'running' }
+  const calls: unknown[] = []
+  const api = {
+    async call(method: string) { return method === 'processes.wait' ? { outcome: 'timeout', process } : [process] },
+    async dispatch(action: string, params: unknown) { calls.push([action, params]); return { ...process, run: 2 } },
+  }
+  await expect(finish(api as never, 'named', 0, 1, false, async () => {})).rejects.toThrow(/different run/)
+  expect(calls).toEqual([['processes.stop', { id: 'named', expectedRun: 1 }]])
+})

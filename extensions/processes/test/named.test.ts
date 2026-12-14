@@ -8,6 +8,8 @@ import type { ProcessInfo } from '../src/shared.ts'
 // Exercise concurrent daemon actions without leaving real children behind on a regression.
 const events: string[] = []
 let fail: () => void
+const restarting = gate()
+const resumeRestart = gate()
 vi.mock('../src/spawn.ts', () => ({
   async startDetached({ command }: { command: string }) {
     events.push(`start ${command}`)
@@ -15,7 +17,11 @@ vi.mock('../src/spawn.ts', () => ({
     let stop!: () => void
     const exited = new Promise((resolve) => {
       if (command === 'fail') fail = () => resolve({ code: 1, stopped: false })
-      stop = () => { events.push(`stop ${command}`); resolve({ code: 0, stopped: true }) }
+      stop = async () => {
+        events.push(`stop ${command}`)
+        if (command === 'gated') { restarting.resolve(); await resumeRestart.promise }
+        resolve({ code: 0, stopped: true })
+      }
     })
     return { child: { pid: 9000000 + events.length }, exited, stop }
   },
@@ -189,4 +195,26 @@ it('reopens admission after a veto, but not during post-veto cleanup', async () 
     await archive
     expect(events).toEqual(['start mine', 'stop mine'])
   } finally { done.resolve(); await daemon.close() }
+})
+
+it('checks the expected run inside Stop queued behind a restart', async () => {
+  events.length = 0
+  const daemon = await testDaemon({ extensions: [processesExtension()] })
+  const queued = vi.spyOn(Runner.prototype, 'stop')
+  try {
+    const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { owner: { machine: true }, name: 'dev', command: 'gated' })
+    const restart = daemon.dispatch('processes.restart', { id })
+    await restarting.promise
+    expect((await all(daemon))[0]?.run).toBe(1)
+    const stop = daemon.dispatch<ProcessInfo>('processes.stop', { id, expectedRun: 1 })
+    await vi.waitFor(() => expect(queued).toHaveBeenCalled())
+    resumeRestart.resolve()
+    await restart
+    expect(await stop).toMatchObject({ run: 2, state: 'running' })
+    expect(events).toEqual(['start gated', 'stop gated', 'start gated'])
+  } finally {
+    resumeRestart.resolve()
+    queued.mockRestore()
+    await daemon.close()
+  }
 })
