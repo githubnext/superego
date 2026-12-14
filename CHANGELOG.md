@@ -14,7 +14,7 @@
 - Improve mobile conversation and Settings layout on phones: prevent wide Settings controls from crushing or overlapping descriptions, group Appearance theme samples and Shortcuts rows into inset cards, keep code block Wrap/Copy tools clear of code with touch-sized buttons, show disclosure chevrons and wider inline diffs on narrow screens, and enlarge touch targets for tool rows, All threads filter chips, pane headers and model pickers.
 - Schedules: unsaved schedules no longer run, and a failed result check retries the check without running the command again.
 - Schedules: commands still time out when saving fails, and cancelling or timing out a run leaves its replacement alone.
-- Machine updates and service installs reuse your SSH login, and updates through a custom command keep your chosen checkout.
+- Machine updates and service installs reuse your SSH login, and updates keep your chosen checkout and command-line location.
 - Fix the phone drawer's project rows overflowing their selected highlight, thread rows collapsing below 32px, and swiped action buttons clipping vertically, with roomier touch targets for drawer controls.
 - Processes: starting the same name twice at once no longer runs the wrong command or leaves a process that Stop can’t reach.
 - Processes: redefining a command cancels its retry, and archiving its thread or switching Processes off stops pending jobs too.

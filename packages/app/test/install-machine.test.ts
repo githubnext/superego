@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { updateScript } from '@superegotools/client'
 import app from '../../../app/superego.config.ts'
 import { commandLine, script } from '../src/main/command-line.ts'
 
@@ -225,6 +226,70 @@ function fakeCheckout(dir: string, status: object | 'fails', { busy = false } = 
 }
 
 describe('a checkout', () => {
+  // A Mac with both installs. The pull delivers the current installer to the old CLI's checkout.
+  function upgrade(status: object = { running: true }) {
+    const dir = join(home, 'dev/my checkout')
+    const installer = fakeCheckout(dir, status)
+    const apps = join(home, 'Applications')
+    fakeApp(apps, {})
+    const bin = join(home, '.local/bin')
+    executable(join(bin, 'uname'), '#!/bin/sh\necho Darwin\n')
+    executable(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = pull ] && [ -f "$HOME/new-installer" ]; then mv "$HOME/new-installer" "scripts/install-machine.sh"; fi
+`)
+    cpSync(installer, join(home, 'new-installer'))
+    executable(installer, '#!/bin/sh\nexit 42\n')
+    const wrapper = `#!/bin/sh\n# Written by ${installer} --checkout\nexec node "${dir}/app/bin/superego.ts" "$@"\n`
+    const update = (input: string) => install([], { SUPEREGO_APPS: apps, PATH: `${bin}:/usr/bin:/bin` }, { input })
+    // v0.17.0 connect --update generates this branch path before the pull.
+    const legacyUpdate = () => update(`cd "${dir}" && git pull --ff-only && exec ./scripts/install-machine.sh`)
+    return { dir, wrapper, update, legacyUpdate }
+  }
+
+  it('updates the selected SSH wrapper, not the unrelated default', () => {
+    const { wrapper, update } = upgrade()
+    const selected = join(home, 'custom-bin/superego')
+    executable(selected, wrapper)
+    executable(cliPath(), checkoutWrapper)
+    const result = update(updateScript({ wrapper: '"$HOME/custom-bin/superego"' }))
+    expect(readFileSync(cliPath(), 'utf8')).toBe(checkoutWrapper)
+    expect(result).toMatchObject({ ok: true, out: expect.stringContaining(`Installed ${selected}`) })
+    expect(readFileSync(selected, 'utf8')).toContain('install-machine.sh --checkout\n')
+  }, SCRIPTED)
+
+  it('refuses an ambiguous SSH destination before pulling', () => {
+    const { wrapper, update } = upgrade()
+    executable(join(home, 'custom-bin/other'), wrapper)
+    expect(update(updateScript({ wrapper: '"$HOME/custom-bin/other"' }))).toMatchObject({ ok: false, out: expect.stringContaining('install directory') })
+    expect(existsSync(join(home, 'new-installer'))).toBe(true)
+  }, SCRIPTED)
+
+  it('keeps the checkout when v0.17.0 via pulls and calls the new installer without flags', () => {
+    const { wrapper, legacyUpdate } = upgrade()
+    executable(cliPath(), wrapper)
+    const result = legacyUpdate()
+    expect(result).toMatchObject({ ok: true, out: expect.stringContaining(`Installed ${cliPath()}`) })
+    expect(readFileSync(cliPath(), 'utf8')).toContain('install-machine.sh --checkout\n')
+    expect(ran()).toEqual(['daemon status --json', 'daemon restart'])
+  }, SCRIPTED)
+
+  it('does not let a no-flag upgrade replace a foreign service', () => {
+    const { wrapper, legacyUpdate } = upgrade({ running: true, foreign: [{ part: 'service', install: '/other' }] })
+    executable(cliPath(), wrapper)
+    const result = legacyUpdate()
+    expect(result).toMatchObject({ ok: false, out: expect.stringContaining('Not switched') })
+    expect(ran()).toEqual(['daemon status --json'])
+  }, SCRIPTED)
+
+  it('does not inherit checkout intent from a mismatched marker or executable', () => {
+    const { dir, wrapper, legacyUpdate } = upgrade()
+    for (const other of [wrapper.replace(`${dir}/scripts`, '/other/scripts'), wrapper.replace(`${dir}/app`, '/other/app')]) {
+      executable(cliPath(), other)
+      expect(legacyUpdate()).toMatchObject({ ok: false, out: expect.stringContaining('this Mac has') })
+      expect(readFileSync(cliPath(), 'utf8')).toBe(other)
+    }
+  }, SCRIPTED)
+
   it.skipIf(!mac)('refuses a Mac with the app, pointing at --release and --checkout', () => {
     const apps = join(home, 'Applications')
     fakeApp(apps, {})

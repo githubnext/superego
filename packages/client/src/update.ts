@@ -23,9 +23,16 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
   return [
     'fail() { echo "superego update: $*" >&2; exit 1; }',
     'c=',
-    ...'dir' in where ? [`d=${shellQuote(where.dir)}`, 'w="${SUPEREGO_BIN:-$HOME/.local/bin}/superego"'] : [
-      `w=${where.wrapper}`,
+    ...'dir' in where ? [`d=${shellQuote(where.dir)}`, 'w="${SUPEREGO_BIN:-$HOME/.local/bin}/superego"'] : [`w=${where.wrapper}`],
+    // The installer writes $SUPEREGO_BIN/superego after changing directory. Bind that destination
+    // before reading any takeover marker, including when ssh selected a non-default wrapper.
+    'case "$w" in',
+    '  /*/superego) export SUPEREGO_BIN="${w%/*}" ;;',
+    '  *) fail "cannot determine install directory for $w: update it by hand" ;;',
+    'esac',
+    ...'wrapper' in where ? [
       '[ -f "$w" ] || fail "no $w here: install Superego there with scripts/install-machine.sh"',
+      '[ ! -L "$w" ] || fail "$w is a symbolic link: update it by hand"',
       // The app's own command line (install-machine.sh --release writes it as the app's Settings does), or an older
       // --release's.
       `if grep -q "^ELECTRON_RUN_AS_NODE=1 exec '.*\\.app/Contents/MacOS/" "$w" || grep -qx "# Written by scripts/install-machine.sh --release" "$w"; then`,
@@ -36,7 +43,7 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
       `  s=$(gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/scripts/install-machine.sh) || fail "could not fetch scripts/install-machine.sh from ${REPO} with gh"`,
       `  ${restartNow}exec bash -c "$s" install-machine.sh --release`,
       'fi',
-    ],
+    ] : [],
     // Only the installer marker naming this checkout can authorize takeover. A direct via CLI may
     // have no wrapper, or be linked straight to its bin instead (pnpm link:cli).
     'marker=',

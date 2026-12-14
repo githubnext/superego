@@ -201,6 +201,13 @@ ours() {
   named=$(cd "${named%/app/bin/superego.ts}" 2> /dev/null && pwd -P) || return 1
   [[ $named == "$dir" ]]
 }
+# Older connect --update runs this freshly pulled script without --checkout. Keep this
+# checkout's recorded choice, but only an explicit flag can replace a foreign daemon/service.
+take_over=$checkout
+if [[ -z $release && -z $checkout && -f $cli && ! -L $cli ]] &&
+   [[ $(sed -n '2p;2q' "$cli") == "# Written by $dir/scripts/install-machine.sh --checkout" ]] && ours; then
+  checkout=1
+fi
 if [[ -z $checkout ]]; then
   if [[ $(uname -s) == Darwin ]] && app=$(apps_installed | head -n 1) && [[ -n $app ]]; then
     die "this Mac has $app. Update it: install-machine.sh --release. Or run this checkout instead: install-machine.sh --checkout"
@@ -211,7 +218,6 @@ if [[ -z $checkout ]]; then
 fi
 replaced=
 ours || replaced=$(was)
-take_over=$checkout
 
 cd "$dir"
 
