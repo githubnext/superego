@@ -116,9 +116,17 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   void publishAllowed()
   const setDevelopment = host.values.core(PROFILE_DEVELOPMENT, null as Json)
   const setChange = host.values.core(PROFILE_CHANGED, null as Json)
+  // A window retries on PROFILE_CHANGED. A running profile stays loaded when
+  // busy or denied, so profileErrors alone can't tell us what we already sent.
+  const signalledErrors = new Map<string, string>()
   let revision = 0
   function signal(dir?: string, error?: unknown) {
-    setChange({ revision: ++revision, ...(dir ? { dir } : {}), ...(error ? { error: (error as Error).message } : {}) })
+    const message = (error as Error | undefined)?.message
+    if (dir) {
+      if (message) signalledErrors.set(dir, message)
+      else signalledErrors.delete(dir)
+    }
+    setChange({ revision: ++revision, ...(dir ? { dir } : {}), ...(message ? { error: message } : {}) })
     settings.invalidate('profiles')
   }
   function refresh(dir: string) {
@@ -144,22 +152,25 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
    */
   async function profileOf(ref: ProfileRef): Promise<LoadedProfile> {
     const cached = profiles.get(ref.dir)
-    if (cached && await current(cached)) return cached
+    if (cached && await current(cached)) {
+      if (signalledErrors.has(ref.dir)) signal(ref.dir)
+      return cached
+    }
     const next = loads.then(async () => {
       const before = profiles.get(ref.dir)
-      const previous = profileErrors.get(ref.dir)?.error
+      const failed = profileErrors.has(ref.dir)
       for (;;) {
         const revision = allowances.revision(ref.dir)
         const superseded = () => revision !== allowances.revision(ref.dir)
         try {
           const loaded = await reload(ref, superseded)
           if (superseded()) continue
-          if (loaded !== before && (before || previous)) signal(ref.dir)
+          if (signalledErrors.has(ref.dir) || (loaded !== before && (before || failed))) signal(ref.dir)
           return loaded
         } catch (error) {
           if (superseded()) continue
           if (revision && !(error instanceof RpcError && error.kind === 'busy')) allowances.stopDevelopment()
-          if (previous !== (error as Error).message && (before || profileErrors.has(ref.dir))) signal(ref.dir, error)
+          if (signalledErrors.get(ref.dir) !== (error as Error).message && (before || profileErrors.has(ref.dir))) signal(ref.dir, error)
           throw error
         }
       }
@@ -536,6 +547,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     error: (dir: string) => profileErrors.get(dir)?.error,
     /** A profile whose folder is gone and no thread is bound to: what it set up let go of, its failure forgotten. */
     forget(dir: string) {
+      signalledErrors.delete(dir)
       unload(dir)
       if (profileErrors.delete(dir)) changed()
     },

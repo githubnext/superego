@@ -705,6 +705,52 @@ export default defineExtension({ name: 'slow', tools: [${slowTool(started, gate)
   await close()
 })
 
+it('signals each automatic refusal once under a run, but every explicit reload', async () => {
+  const profile = join(project, '.superego/profiles/default')
+  const gate = join(dir, 'gate')
+  const started = join(dir, 'started')
+  write(profile, {
+    'profile.ts': `export default { extensions: ['./slow.ts'] }`,
+    'slow.ts': `import { defineExtension, defineTool, obj } from 'superego'
+import { existsSync, writeFileSync } from 'node:fs'
+export default defineExtension({ name: 'slow', tools: [${slowTool(started, gate)}] })`,
+  })
+  const { peer, close } = await openSlow()
+  const ref = { scope: 'project', name: 'default', dir: profile }
+  const params = { cwd: project, name: ref.name }
+  const changed = async () => (await peer.call<{ value: { revision: number; error?: string } }>('value.watch', { key: PROFILE_CHANGED })).value
+  try {
+    await peer.call('profile.allow', params)
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, prompt: 'go' })
+    await until(() => existsSync(started))
+    write(profile, { 'change.txt': 'one' })
+    for (const kind of ['profile_not_allowed', 'busy']) {
+      const previous = await changed()
+      const fetch = () => expect(peer.call('profile.ui', ref)).rejects.toMatchObject({ kind })
+      await fetch()
+      const first = await changed()
+      expect(first).toMatchObject({ dir: profile, error: expect.any(String) })
+      expect(first).not.toEqual(previous)
+      await fetch()
+      expect(await changed()).toEqual(first)
+      for (let i = 1; i <= 2; i++) {
+        await expect(peer.call('profile.reload', params)).rejects.toMatchObject({ kind })
+        await fetch()
+        expect(await changed()).toEqual({ ...first, revision: first.revision + i })
+      }
+      if (kind === 'profile_not_allowed') await peer.call('profile.allow', params)
+    }
+    writeFileSync(gate, '')
+    await done(peer, thread.id)
+    await peer.call('profile.ui', ref)
+    expect((await changed()).error).toBeUndefined()
+    const { revision } = await changed()
+    await peer.call('profile.reload', params)
+    await peer.call('profile.reload', params)
+    expect((await changed()).revision).toBe(revision + 2)
+  } finally { writeFileSync(gate, ''); await close() }
+})
+
 it("doesn't load a profile again under a run: a change waits for the run to end", async () => {
   const profile = join(home, 'profiles', 'default')
   const gate = join(dir, 'gate')
