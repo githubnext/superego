@@ -14,7 +14,7 @@ import type { DaemonApi, DaemonExtension, MachineEntry, ProjectSettingInfo, Thre
 import { callTool, callTools, fail, say } from 'superego/testing'
 import { laneMachine, mayRunOn } from '../remote.ts'
 import { BOARD, LANES, type Board, type Lane } from '../shared.ts'
-import { daemonId, git, leadTest, ticks } from './harness.ts'
+import { daemonId, git, interrupted, leadTest, ticks } from './harness.ts'
 
 const t = leadTest()
 /** How many times `text` is in a thread's transcript, as its JSON has it (quotes and new lines escaped). */
@@ -593,4 +593,28 @@ it("lets only the user use the board's buttons: not a thread, nor an extension",
     await expect(api!.dispatch(id, { id: lead.id, ...params }), id).rejects.toThrow(`An extension (meddler) can't`)
   }
   await t.daemon!.dispatch('lead.clear', { id: lead.id })
+}, 30_000)
+
+it('tracks an accepted start after a lost reply and keeps its slot across restart', async () => {
+  const hold = t.hold('busy')
+  const { mac } = await t.upWithBox({}, [
+    callTool('lane_start', { prompt: 'First', title: 'Same', machine: 'box' }),
+    callTool('lane_start', { prompt: 'Second', title: 'Same', machine: 'box' }), say('Noted.'),
+  ], [callTool('bash', { command: hold.command }), say('Done.')], [], interrupted('remote'))
+  const { here } = await project()
+  const lead = await mac.thread('Start both', { cwd: here, title: 'Lead' })
+  expect(await mac.transcript(lead.id)).toContain('Reply lost')
+  expect(await mac.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [
+    { launching: { id: expect.any(String) } }, { args: { prompt: 'Second' } },
+  ] })
+  await mac.restart({ model: 'echo' })
+  await mac.until(async () => Boolean((await mac.call<{ remote?: object }>('lead.saved', { id: lead.id })).remote), 'first registered')
+  const lanes = await boxLanes()
+  expect(lanes).toHaveLength(1)
+  const saved = await mac.call<{ remote?: object; queue: unknown[] }>('lead.saved', { id: lead.id })
+  expect(Object.values(saved.remote ?? {})).toMatchObject([{ thread: lanes[0]!.id }])
+  expect(saved.queue).toMatchObject([{ args: { prompt: 'Second' } }])
+  hold.release()
+  await mac.until(async () => (await boxLanes()).length === 2, 'second started')
+  await mac.until(async () => (await told(lead.id, 'from the queue')) === 1, 'queued reply recovered')
 }, 30_000)

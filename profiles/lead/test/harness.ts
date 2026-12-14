@@ -32,6 +32,31 @@ export const profile = (options: LeadOptions) => ({
   'intent.ts': source('intent.ts'),
   'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}\nexport default lead(${JSON.stringify(options)})\n`,
 })
+/** Cut the reply at the start boundary, without changing either daemon's storage. */
+export const interrupted = (cut: 'before' | 'local' | 'remote') => ({
+  ...profile({}),
+  'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}
+const shipped = lead({ tickMs: 100, cap: 1 })
+export default { ...shipped, setup(api) {
+  let offline = false
+  const stored = api.state()
+  api.method('lead.saved', ({ id }) => stored.get(id))
+  return shipped.setup({ ...api,
+    threads: { ...api.threads, async start(args) {
+      if (${cut === 'before'}) throw new Error('Interrupted before dispatch')
+      await api.threads.start(args)
+      throw new Error('Local reply lost')
+    } },
+    machines: { ...api.machines, async call(link, method, params) {
+      if (offline && method === 'thread.history') throw new Error('Offline until restart')
+      const result = await api.machines.call(link, method, params)
+      if (method === 'thread.start') { offline = params.prompt.startsWith('First'); throw new Error('Reply lost') }
+      return result
+    } },
+  })
+} }`,
+})
+
 /** The bundled daemon extensions Lead works with. */
 export const bundled = [worktrees, agentUi, threadTools]
 
@@ -86,9 +111,9 @@ export function leadTest() {
      * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too,
      * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.
      */
-    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) => {
+    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options)) => {
       t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports] })
-      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
+      t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },
     /** How many times `text` is in a thread's transcript. */

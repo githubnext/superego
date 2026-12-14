@@ -7,9 +7,9 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonExtension, Json, Project, ThreadInfo, Worktree } from 'superego'
-import { callTool, say, type Turn } from 'superego/testing'
+import { callTool, say, testDaemon, type Turn } from 'superego/testing'
 import { BOARD, LANES, LANES_PROFILE, PANE, type Board, type Lane } from '../shared.ts'
-import { git, leadTest, ticks } from './harness.ts'
+import { bundled, git, interrupted, leadTest, ticks } from './harness.ts'
 
 const t = leadTest()
 const { up, said, lanesOf, showBoard, repo } = t
@@ -513,4 +513,36 @@ it("lands nothing on short proof: a check run before the lane's last edit is nam
   await t.daemon!.send(lead.id, 'Land it anyway')
   expect(await answered()).toMatch(/^Landed \[Fix\]/)
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
+}, 20_000)
+
+it('holds an interrupted queued launch across restart without dispatching its successor', async () => {
+  const daemon = t.daemon = await testDaemon({ profileName: 'lead', profile: interrupted('before'), extensions: bundled, model: [
+    callTool('lane_start', { title: 'B', prompt: 'Do B' }), callTool('lane_start', { title: 'C', prompt: 'Do C' }), say('Queued.'), say('Noted.'),
+  ] })
+  const lead = await daemon.thread(undefined, { title: 'Lead' })
+  const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
+  await daemon.send(lead.id, 'Queue B and C')
+  await daemon.dispatch('thread.archive', { thread: a.id })
+  await daemon.until(async () => (await said(lead.id, 'Interrupted before dispatch')) > 0, 'interrupted')
+  await daemon.restart({ model: 'echo' })
+  await ticks(4)
+  expect(await daemon.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [
+    { args: { title: 'B' }, launching: { id: expect.any(String) } }, { args: { title: 'C' } },
+  ] })
+  expect((JSON.parse(await daemon.transcript(lead.id)) as { kind: string; data?: { text?: string } }[]).filter((e) => e.kind === 'superego.note' && e.data?.text?.includes('Interrupted before dispatch'))).toHaveLength(1)
+}, 20_000)
+
+it('recovers the right local start from its opening message, not its title', async () => {
+  const daemon = t.daemon = await testDaemon({ profileName: 'lead', profile: interrupted('local'), extensions: bundled, model: [
+    callTool('lane_start', { title: 'Same', prompt: 'Do B' }), say('Queued.'), say('Done.'),
+  ] })
+  const lead = await daemon.thread(undefined, { title: 'Lead' })
+  const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Same' })
+  await daemon.send(lead.id, 'Queue B')
+  await daemon.dispatch('thread.archive', { thread: a.id })
+  await daemon.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'accepted start recovered')
+  const lanes = await lanesOf(lead.id)
+  expect(lanes).toHaveLength(1)
+  expect(await daemon.transcript(lead.id)).toContain(`Started [Same](thread:${lanes[0]!.id})`)
+  expect(await daemon.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [] })
 }, 20_000)
