@@ -1,4 +1,4 @@
-// processes, UI half: a thread's processes (its own and its folder's) as one quiet chip in its header ("● Failed · 3",
+// processes, UI half: a thread's servers (its own and its folder's) as one quiet chip in its header ("● Failed · 3",
 // a menu to show them or restart one), a mark on its row in the sidebar while one runs or failed unseen, and a pane
 // shaped like Changes: the list on top, the selected one's output below (live, in colour, following the end until
 // scrolled up). A report when one wakes the thread is a card with its last lines (a notice of kind `processes.report`,
@@ -247,7 +247,7 @@ function chipOf(list: ProcessInfo[]): { state: string; label: string } | undefin
 }
 
 function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
-  const list = useList(machine, thread)
+  const list = useList(machine, thread)?.filter((p) => p.kind === 'server' && (!ended(p.state) || p.state === 'failed'))
   const act = useAct(machine, thread.id)
   const restart = useRestart(machine, thread, act)
   const chip = list && chipOf(list)
@@ -256,15 +256,12 @@ function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
   const menu = (
     <>
       <ThreadMenuItem icon={TerminalIcon} keys="processes.show" onClick={() => show()}>Show processes</ThreadMenuItem>
-      {list.filter((p) => live(p.state) || p.state === 'failed' || p.state === 'idle').slice(0, 6).map((p) => {
-        const again = againOf(p)
-        return again
-          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} keys={ownRestart(p)} onClick={() => restart(p)}>{again} {shownTitle(p)}</ThreadMenuItem>
-          : <ThreadMenuItem key={p.id} icon={StopIcon} onClick={() => act('processes.stop', { id: p.id })}>Stop {shownTitle(p)}</ThreadMenuItem>
-      })}
+      {list.slice(0, 6).map((p) => (
+        <ThreadMenuItem key={p.id} icon={p.state === 'idle' ? PlayIcon : ArrowClockwiseIcon} keys={ownRestart(p)} onClick={() => restart(p)}>{againOf(p)} {shownTitle(p)}</ThreadMenuItem>
+      ))}
     </>
   )
-  const title = list.filter((p) => !ended(p.state) || p.state === 'failed').map((p) => `${shownTitle(p)}: ${stateText(p, Date.now())}`).join('\n')
+  const title = list.map((p) => `${shownTitle(p)}: ${stateText(p, Date.now())}`).join('\n')
   return (
     <HeaderChip title={title} menu={menu}>
       <span className={`processes-chip is-${chip.state}`}>

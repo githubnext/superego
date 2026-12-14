@@ -648,9 +648,9 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
     tools: [
       defineTool({
         name: 'process_start',
-        description: 'Start a process of this thread, on this machine, that the user sees in the Processes pane: a server (a dev '
-          + 'server, a watcher: meant to stay up) or a task (a test run or long build the user would want to watch, or one that '
-          + 'must keep running after your turn). Say which with `kind`. A one-off command you wait on and read (a script, a '
+        description: 'Start a process for this thread on this machine. Use `kind: "server"` for a dev server, app or watcher '
+          + 'meant to stay up. These appear in the thread header. Use `kind: "task"` for a test run or build that runs to '
+          + 'completion, even if it takes hours. Both appear in Processes. A one-off command you wait on and read (a script, a '
           + 'quick build, a grep) is plain bash with a timeout, not this. '
           + 'It runs on after your turn, its output kept; you are told when a task ends, or when a server fails. '
           + 'Answers its id at once, or after `wait` seconds for it to be ready (or exit) with its last lines.',
@@ -658,7 +658,7 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
           command: str({ minLength: 1, description: 'a shell command line, run in the user’s login shell' }),
           name: opt(str({ description: 'a short name, unique among this thread’s processes (dev, tests)' })),
           cwd: opt(str({ description: 'where it runs: the thread’s folder unless given (relative to it)' })),
-          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": meant to stay up, offered a Restart when it dies; "task": runs to completion, its end its result. Left out: a server given `ready`, else a task' })),
+          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": an app, dev server or watcher meant to stay up, shown in the header; "task": runs to completion, its end its result. Left out: a server given `ready`, else a task' })),
           ready: opt(str({ description: 'text, or /regex/, in its output that says it’s ready (a server’s “ready in”)' })),
           wait: opt(int({ minimum: 0, maximum: MOST_WAIT, description: 'seconds to wait for it to be ready (or to exit, without `ready`): 0, return at once' })),
           notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends: any end (a task’s default), only a failure (a server’s), never' })),
@@ -744,7 +744,7 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       }),
     ],
     sections: [section('processes', () =>
-      'Processes are for what the user would want to see, or what must outlive your turn: dev servers and watchers '
+      'Processes are for what the user would want to see, or what must outlive your turn: dev servers, apps and watchers meant to stay up '
       + '(process_start, `kind` "server"), test runs and long builds they would want to watch (`kind` "task"). A one-off '
       + 'command you wait on and read (a script, a quick build, a grep) is plain bash with a timeout; never `&` or `nohup`. '
       + "A process runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "

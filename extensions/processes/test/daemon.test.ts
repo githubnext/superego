@@ -193,8 +193,8 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     })
     const daemon = await testDaemon({ extensions: [processes, run], model: [say('Noted.')] })
     const thread = await daemon.thread()
-    const spec = { owner: { folder: thread.cwd }, name: 'run', command: 'echo up; sleep 0.3; exit 1', ready: 'up', restartAction: 'run.restart' }
-    expect(await daemon.call<ProcessInfo>('run.define', spec)).toMatchObject({ state: 'idle', restartAction: 'run.restart', by: { extension: 'run' } })
+    const spec = { owner: { folder: thread.cwd }, name: 'run', command: 'echo up; sleep 0.3; exit 1', keep: true, restartAction: 'run.restart' }
+    expect(await daemon.call<ProcessInfo>('run.define', spec)).toMatchObject({ state: 'idle', kind: 'server', restartAction: 'run.restart', by: { extension: 'run' } })
     const crash = await daemon.dispatch<ProcessInfo>('processes.restart', { owner: spec.owner, name: 'run' })
     await daemon.until(async () => (await daemon.transcript(thread)).includes('From process [run]'), 'the report', 10_000)
     const transcript = await daemon.transcript(thread)

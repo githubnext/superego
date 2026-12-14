@@ -79,7 +79,14 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   await until(`[...document.querySelectorAll('.processes-line')].some((l) => l.textContent.includes('localhost:5173'))`, 'the dev server’s output')
   await t.both('processes-dev')
 
-  step('the chip’s menu')
+  step('the chip’s tooltip and menu')
+  await t.hover('.processes-chip')
+  const tip = `document.querySelector('.superego-tooltip--detail')`
+  await until(`${tip}?.textContent.includes('dev:')`, 'the server in the tooltip')
+  const lines = await run(`${tip}.textContent`)
+  if (!lines.includes('npm run test:watch') || lines.includes('npm run build')) t.fail(`expected only the servers: ${lines}`)
+  t.contents().sendInputEvent({ type: 'mouseMove', x: 600, y: 400 })
+  await until(`!${tip}`, 'the tooltip closed')
   await run(`document.querySelector('.processes-chip')?.closest('button')?.click()`)
   await until(`[...document.querySelectorAll('.superego-menu__item')].some((i) => i.textContent.includes('Show processes'))`, 'the chip’s menu')
   await t.both('processes-menu')

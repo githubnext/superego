@@ -29,10 +29,10 @@ const machine = (list: ProcessInfo[]) => fakeMachine({
   },
 })
 
-it('says the most pressing state in the chip, and marks the row', async () => {
+it('keeps task failures on the row without overriding a running server in the header', async () => {
   ui = await mountUi({ extensions: [processes], machines: [machine([build, test])] })
   const chip = await ui.render({ slot: 'header.chips', thread: 't1' })
-  await ui.until(() => chip.text().includes('Failed · 2'), 'the chip')
+  await ui.until(() => chip.text() === 'Running', 'the chip')
   const mark = await ui.render({ slot: 'thread.badge', thread: 't1' })
   expect(mark.container.querySelector('.processes-badge.is-failed')).not.toBeNull()
 })
@@ -57,8 +57,10 @@ it('lists them in the pane, the folder’s under its heading, and shows the sele
 
 it('keeps to one process’s list without headings, and draws a report as a card', async () => {
   ui = await mountUi({ extensions: [processes], machines: [machine([build])] })
+  const chip = await ui.render({ slot: 'header.chips', thread: 't1' })
   const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
   await ui.until(() => pane.text().includes('pnpm build'), 'the list')
+  expect(chip.find('.processes-chip')).toBeNull()
   expect(pane.container.querySelector('.processes-group__title')).toBeNull()
   expect(ui.registry.entries.some((e) => e.kind === REPORT)).toBe(true)
 })
@@ -117,13 +119,13 @@ it('offers by its kind: a server Stop and Restart, a running task only Stop, a f
   expect(await buttons('p_run')).toEqual({ bar: ['Stop'], icons: ['Stop'] })
   expect(await buttons('p_done')).toEqual({ bar: ['Run again (quiet)', 'Remove'], icons: ['Run again', 'Remove'] })
   expect(await buttons('p_build')).toEqual({ bar: ['Run again (quiet)', 'Remove'], icons: ['Run again', 'Remove'] })
-  // The chip's menu: a running task's Stop, a server's Restart, a failed task's Run again.
+  // Only the two servers count or offer actions in the header.
   const chip = await ui.render({ slot: 'header.chips', thread: 't1' })
   await ui.until(() => chip.text().includes('Failed'), 'the chip')
-  await chip.click('Failed · 4')
-  await ui.until(() => document.body.textContent!.includes('Stop pnpm release'), 'its menu')
+  await chip.click('Failed · 2')
+  await ui.until(() => document.body.textContent!.includes('Restart pnpm test --watch'), 'its menu')
   const items = [...document.querySelectorAll('.superego-menu__item')].map((i) => i.textContent)
-  expect(items).toEqual(['Show processes', 'Restart pnpm test --watch', 'Stop pnpm release', 'Restart pnpm test --watch', 'Run again pnpm build'])
+  expect(items).toEqual(['Show processes', 'Restart pnpm test --watch', 'Restart pnpm test --watch'])
 })
 
 it('offers one with its own restart action by that action: its keys in the chip’s menu and the pane, run with the thread', async () => {

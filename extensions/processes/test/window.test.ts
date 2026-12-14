@@ -32,6 +32,7 @@ describe.skipIf(process.platform === 'win32')('a report in the transcript', () =
     expect(head.querySelector('.processes-report__how')!.textContent).toMatch(/^exited with 3 after \d+s · src\/a\.ts\(1,2\): error TS2322$/)
     // Open shows it in the pane, and leaves the fold as it was: it's beside the line, not in what folds.
     expect(report.contains($('.processes-report__open'))).toBe(false)
+    expect($('.processes-chip')).toBeNull()
     await ui.window!.click('Open')
     await ui.until(() => Boolean($('.processes-pane')), 'the pane')
     expect(report.open).toBe(false)
