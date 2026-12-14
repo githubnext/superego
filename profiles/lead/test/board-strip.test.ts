@@ -1,13 +1,14 @@
 // The board in brief on the project's page (board.tsx's `BoardStrip`; the page Project pages', on here), in a real
 // daemon and a whole window: drawn for the project whose conversation the lead is, once it has a plan (the plan's title
-// and summary, what waits on the user, each lane at work and where it stands), read only; Open the board opens it
+// and summary, what waits on the user, lane counts), read only; Open the board opens it
 // beside the conversation. A project whose conversation has no plan, or isn't a lead, has none.
 import { expect, it } from 'vitest'
 import type { Project, ThreadInfo } from 'superego'
 import { callTool, say } from 'superego/testing'
 import projectPages from '@superegotools/project-pages/ui'
 import { about as projectPagesAbout } from '@superegotools/project-pages/shared'
-import { PANE } from '../shared.ts'
+import { stripCounts } from '../board.tsx'
+import { EMPTY_BOARD, PANE } from '../shared.ts'
 import { leadTest } from './harness.ts'
 
 const t = leadTest()
@@ -47,7 +48,7 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   const saves = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: dir, title: 'Saves', prompt: 'Do the saves' })
   await t.daemon!.until(async () => (await t.lanesOf(lead.id)).some((l) => l.id === saves.id && l.status.state === 'blocked'), 'the lane asking')
 
-  await w.until(() => Boolean(strip()) && rows().length === 2, 'the strip, with what waits', 10_000)
+  await w.until(() => Boolean(strip()) && rows().length === 1 && Boolean(strip()?.querySelector('.lead-strip__progress [data-state=asking]')), 'the strip, with what waits', 10_000)
   // Between Cards and Threads.
   const sections = [...$('.project-page__sections')!.querySelectorAll<HTMLElement>('.project-section')].map((s) => s.getAttribute('aria-label'))
   expect(sections.indexOf('Board')).toBeLessThan(sections.indexOf('Threads'))
@@ -55,7 +56,9 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   expect(strip()!.querySelector('.lead-strip__title')!.textContent).toBe('Polish')
   expect(strip()!.querySelector('.lead-strip__summary')!.textContent).toBe('Make the farm feel good.')
   expect(strip()!.querySelector('.lead-strip__needs')!.textContent).toBe('2 need you')
-  expect(rows()).toEqual(['Ship the shop first? · Decision', 'Saves · asks'])
+  expect(rows()).toEqual(['Ship the shop first? · Decision'])
+  expect(strip()!.querySelector('.lead-strip__progress')!.textContent).toBe('Lanes1 asking')
+  expect($('.project-section[aria-label="Threads"] .project-row__button .project-row__title')?.textContent).toBe('Saves')
   // Read only: no options to answer there.
   expect(strip()!.querySelector('.ask-option, .lead-board__options')).toBeNull()
 
@@ -71,3 +74,11 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   await w.settle()
   expect(strip()).toBeNull()
 }, 30_000)
+
+it('counts each lane once, surfacing failures and stalls ahead of its thread status', () => {
+  const lanes = ['working', 'working', 'blocked', 'error', 'working', 'idle'].map((state, i) => ({ id: String(i), status: { state } } as ThreadInfo))
+  expect(stripCounts(lanes, {
+    ...EMPTY_BOARD, failed: { 0: { title: 'Build', since: 1 } }, stalled: { 0: { since: 1 }, 1: { since: 2 } },
+    queued: [{ id: 'next', title: 'Next', at: 1 }],
+  })).toEqual({ failed: 2, stalled: 1, asking: 1, working: 1, idle: 1, queued: 1 })
+})

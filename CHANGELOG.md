@@ -9,6 +9,7 @@
 - On source-only Project pages and in the sidebar, “On deck” is now “Cards”.
 - On source-only Project pages, choose a machine and message the project’s conversation there.
 - On source-only Project pages, see upcoming and paused schedules across machines and pause or resume them.
+- On source-only Project pages, Board summarizes lane status and decisions instead of repeating the Threads list.
 - Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
 - The Schedules page waits for fresh data before showing controls after a reconnect.
 - The source-only Schedules page lets you browse, pause and resume schedules across machines.
