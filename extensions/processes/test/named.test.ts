@@ -218,3 +218,74 @@ it('checks the expected run inside Stop queued behind a restart', async () => {
     await daemon.close()
   }
 })
+
+it.each(['veto', 'success'])('holds admission between the drain and archive publication: %s', async outcome => {
+  events.length = 0
+  const deciding = gate(), decide = gate(), cleaning = gate(), finish = gate()
+  // Worktrees runs before Processes in archived; a later archiving hook can still veto after the drain.
+  const earlier = defineDaemonExtension({ name: 'earlier', setup(s) {
+    s.thread({ async archived() { cleaning.resolve(); await finish.promise } })
+  } })
+  const later = defineDaemonExtension({ name: 'later', setup(s) {
+    s.thread({ async archiving() {
+      deciding.resolve()
+      await decide.promise
+      if (outcome === 'veto') throw new Error('not yet')
+    } })
+  } })
+  const daemon = await testDaemon({ extensions: [earlier, processesExtension(), later] })
+  const { id: thread, cwd: folder } = await daemon.thread()
+  const mine = await daemon.dispatch<ProcessInfo>('processes.define', { thread, name: 'mine', command: 'mine' })
+  const shared = await daemon.dispatch<ProcessInfo>('processes.define', { folder, name: 'shared', command: 'shared' })
+  const archive = daemon.dispatch('thread.archive', { thread })
+  const result = outcome === 'veto' ? expect(archive).rejects.toThrow(/not yet/) : archive
+  const blocked = async () => {
+    for (const { id } of [mine, shared]) await expect(daemon.dispatch('processes.restart', { id })).rejects.toMatchObject({ kind: 'archived' })
+    for (const owner of [{ thread }, { folder }]) await expect(daemon.dispatch('processes.start', { owner, command: 'late' })).rejects.toMatchObject({ kind: 'archived' })
+    expect(events).toEqual([])
+  }
+  try {
+    await deciding.promise
+    await blocked()
+    decide.resolve()
+    if (outcome === 'success') {
+      await cleaning.promise
+      await blocked()
+      finish.resolve()
+    }
+    await result
+    if (outcome === 'success') await blocked()
+    else {
+      await daemon.dispatch('processes.restart', { id: mine.id })
+      await daemon.dispatch('processes.restart', { id: shared.id })
+      expect(events).toEqual(['start mine', 'start shared'])
+    }
+  } finally {
+    decide.resolve(); finish.resolve()
+    await result
+    await daemon.close()
+  }
+})
+
+it('refuses restart before the drain without stopping the job, but another folder user can still start', async () => {
+  events.length = 0
+  const paused = gate(), release = gate()
+  const earlier = defineDaemonExtension({ name: 'earlier', setup(s) {
+    s.thread({ async archiving() { paused.resolve(); await release.promise; throw new Error('keep it') } })
+  } })
+  const daemon = await testDaemon({ extensions: [earlier, processesExtension()] })
+  const { id: thread, cwd: folder } = await daemon.thread()
+  await daemon.thread(undefined, { cwd: folder })
+  const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { thread, command: 'mine' })
+  const refused = expect(daemon.dispatch('thread.archive', { thread })).rejects.toThrow(/keep it/)
+  try {
+    await paused.promise
+    await expect(daemon.dispatch('processes.restart', { id })).rejects.toMatchObject({ kind: 'archived' })
+    await daemon.dispatch('processes.start', { folder, command: 'shared' })
+    expect(events).toEqual(['start mine', 'start shared'])
+  } finally {
+    release.resolve()
+    await refused
+    await daemon.close()
+  }
+})

@@ -5,7 +5,7 @@
 // Processes is switched off; what ended removed after a week.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
+import { archiveCheck, defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
 import { RpcError, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
 import { isAbsolute, resolve } from 'node:path'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
@@ -232,19 +232,31 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           fileTrouble = message
         },
       })
-      // `archived` runs before the daemon publishes the archive. Exclude those
-      // threads from both start admission and the last-user check in that gap.
-      const closing = new Map<string, string>()
-      const othersIn = async (cwd: string, except?: string) => (await superego.threads.list())
-        .some((t) => t.cwd === cwd && t.id !== except && !closing.has(t.id))
+      // The daemon holds admission across *all* hooks, including those after our
+      // drain, and releases it on refusal. Only remember completed folder exits.
+      const archiving = archiveCheck(superego)
+      const archived = new Map<string, string>()
+      function checkThread(thread: ThreadInfo) {
+        if (thread.archived || archived.has(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is archived.`)
+        if (archiving.thread(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is being archived.`)
+      }
+      async function usersIn(folder: string) {
+        const all = await Promise.all([false, true].map(hidden => superego.threads.list({ hidden })))
+        return all.flat().filter(t => t.cwd === folder && !archived.has(t.id))
+      }
+      async function checkFolder(folder: string) {
+        // Folder jobs can also exist independently of any thread. Only census
+        // shared users when a thread here is leaving or has left.
+        if (!archiving.inFolder(folder) && ![...archived.values()].includes(folder)) return
+        if ((await usersIn(folder)).some(t => !archiving.thread(t.id))) return
+        throw new RpcError('archived', `The last thread in ${folder} is archived or being archived.`)
+      }
       async function beforeStart(owner: Owner) {
         if ('thread' in owner) {
           let thread = await superego.threads.get(owner.thread)
           while (thread.continuedIn) thread = await superego.threads.get(thread.continuedIn)
-          if (thread.archived || closing.has(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is archived.`)
-        } else if ('folder' in owner && [...closing.values()].includes(owner.folder) && !await othersIn(owner.folder)) {
-          throw new RpcError('archived', `The last thread in ${owner.folder} is archived.`)
-        }
+          checkThread(thread)
+        } else if ('folder' in owner) await checkFolder(owner.folder)
         refuseOff()
       }
       const runner = new Runner(superego.dir, store, {
@@ -365,10 +377,10 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
             : 'restartAction is for an extension restarting its own process: it can\'t be given from the command line or a thread.')
         }
         let base: string
-        if ('folder' in owner) base = owner.folder
+        if ('folder' in owner) { await checkFolder(owner.folder); base = owner.folder }
         else if ('thread' in owner) {
           const thread = await superego.threads.get(owner.thread)
-          if (thread.archived || closing.has(thread.id)) throw new RpcError('archived', `Thread ${owner.thread} is archived.`)
+          checkThread(thread)
           base = thread.cwd
         } else base = superego.dataDir
         const cwd = p.cwd ? (isAbsolute(p.cwd) ? p.cwd : resolve(base, p.cwd)) : base
@@ -566,7 +578,9 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           owners.add(thread.id)
           for (let id = thread.continues; id; id = (await superego.threads.get(id)).continues) owners.add(id)
         }
-        const last = !await othersIn(thread.cwd, thread.id)
+        // Another reservation may still be vetoed. Only count confirmed departures
+        // here; the last concurrent archive checks again after vetoes.
+        const last = !(await usersIn(thread.cwd)).some(t => t.id !== thread.id)
         const count = await runner.drain((owner) => 'thread' in owner ? owners.has(owner.thread)
           : 'folder' in owner && last && owner.folder === thread.cwd)
         if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
@@ -575,18 +589,14 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         started(thread) { know(thread); publish([thread.id]) },
         turnStart(thread) { running.add(thread.id); know(thread) },
         turnEnd(thread) { running.delete(thread.id); reports.idle(thread.id) },
-        // Stop before worktree cleanup. A later hook can still veto, so only
-        // close admission permanently once past vetoes, draining any gap starts.
-        async archiving(thread) {
-          closing.set(thread.id, thread.cwd)
-          try { return await drainThread(thread) } finally { closing.delete(thread.id) }
-        },
+        // Stop before worktree cleanup; recheck shared folders on concurrent exits.
+        archiving: drainThread,
         async archived(thread) {
-          closing.set(thread.id, thread.cwd)
+          archived.set(thread.id, thread.cwd)
           forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id)
           try { return await drainThread(thread) } catch (error) { fail("couldn't stop its processes", error); throw error }
         },
-        unarchived(thread) { closing.delete(thread.id); know(thread); publish([thread.id]) },
+        unarchived(thread) { archived.delete(thread.id); know(thread); publish([thread.id]) },
       })
 
       // Switched off on this machine: what runs stops.

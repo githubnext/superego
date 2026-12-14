@@ -128,12 +128,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
   // Shared during input preparation and submission, exclusive from the idle check through archive hooks
   // and unmount. Never wait behind a hook: it may itself be trying to send to the same thread.
-  const archiving = new Set<string>()
+  const reservations = new Map<string, 'archive' | 'handoff'>()
   const entering = new Map<string, number>()
   function input<A extends unknown[], R>(run: (id: string, ...args: A) => Promise<R>) {
     return async (thread: string, ...args: A) => {
       const id = String(Number(thread))
-      if (archiving.has(id)) throw new RpcError('busy', 'This thread is being archived')
+      const reservedFor = reservations.get(id)
+      if (reservedFor) throw new RpcError('busy', reservedFor === 'archive' ? 'This thread is being archived' : 'This thread is being handed off')
       entering.set(id, (entering.get(id) ?? 0) + 1)
       try { return await run(id, ...args) } finally {
         const left = entering.get(id)! - 1
@@ -976,7 +977,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       return { thread: fresh.id }
     })
     return transfer(fresh.id)
-  })
+  }, { purpose: 'handoff' })
   /**
    * Branch a thread (`thread.fork`): a new one with its conversation up to an entry of its transcript, as pi-durable forks
    * it (the model sees what it saw then), in the same folder, with its profile, model, thinking, parent and what it goes
@@ -1386,10 +1387,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * live watch and conversation state aren't retained in memory.
    */
   const busy = () => new RpcError('busy', 'This thread is working. Wait for it to finish or stop it first.')
-  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>, refused = busy()) {
+  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>, { refused = busy(), purpose = 'archive' }: { refused?: RpcError; purpose?: 'archive' | 'handoff' } = {}) {
     const id = String(Number(thread))
-    if (archiving.has(id) || entering.has(id)) throw refused
-    archiving.add(id)
+    if (reservations.has(id) || entering.has(id)) throw refused
+    reservations.set(id, purpose)
     try {
       if ((await metaOf(id)).archived) return await run(id, true)
       // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
@@ -1400,7 +1401,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       }, context)
       if (working) throw refused
       return await run(id, false)
-    } finally { archiving.delete(id) }
+    } finally { reservations.delete(id) }
   }
   const archive = (thread: string) => reserved(thread, putAway)
   // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
@@ -1469,13 +1470,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   // the busy result itself. A hook refusal (even RpcError busy) remains terminal.
   const progressed = new WeakSet<Mounted>()
   function archiveIfDone(id: string, m: Mounted) {
-    if (archiving.has(id) && m.meta.archiveWhenDone) progressed.add(m)
-    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || entering.has(id) || archiving.has(id)) return
+    if (reservations.has(id) && m.meta.archiveWhenDone) progressed.add(m)
+    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || entering.has(id) || reservations.has(id)) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
     progressed.delete(m)
     const admission = busy()
-    void reserved(id, putAway, admission).then(async ({ notes }) => {
+    void reserved(id, putAway, { refused: admission }).then(async ({ notes }) => {
       progressed.delete(m)
       const said = Object.values(notes)
       if (said.length) await note(id, `Archived. ${said.join(' ')}`)
@@ -1830,6 +1831,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   return {
+    archiving: {
+      thread: (id: string) => reservations.get(String(Number(id))) === 'archive',
+      inFolder(cwd: string) {
+        for (const [id, purpose] of reservations) if (purpose === 'archive' && mounted.get(id)?.meta.cwd === cwd) return true
+        return false
+      },
+    },
     list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }

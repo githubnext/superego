@@ -18,6 +18,7 @@
 - Machine updates and service installs reuse your SSH login, and updates check that the command line runs the chosen checkout before pulling.
 - Fix the phone drawer's project rows overflowing their selected highlight, thread rows collapsing below 32px, and swiped action buttons clipping vertically, with roomier touch targets for drawer controls.
 - Processes: starting the same name twice at once no longer runs the wrong command or leaves a process that Stop can’t reach.
+- Processes: jobs can’t start or restart while their thread is being archived.
 - Processes: redefining a command cancels its retry, and archiving its thread or switching Processes off stops pending jobs too.
 - Settings: a failed save no longer changes what you see or gets applied by the next save.
 - Settings: clearing a secret no longer lets an older value return after restart, and a failed refresh retries once.

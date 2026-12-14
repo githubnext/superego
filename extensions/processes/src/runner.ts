@@ -332,6 +332,7 @@ export class Runner {
       if (live(record.state)) {
         if (policy === 'keep') return record
         if (policy !== 'restart') throw Object.assign(new Error(`${record.name} (${record.id}) is ${record.state} already: restart it (process_restart), or give another name.`), { code: 'busy' })
+        await this.host.beforeStart(record.owner)
         await this.halt(record)
       }
       if (known) {
@@ -353,6 +354,8 @@ export class Runner {
   /** Stop it if it's live, then start it (again). */
   restart(id: string): Promise<ProcessRecord> {
     return this.queued(id, async (record) => {
+      // A refused restart must not stop a running job before a possible veto.
+      await this.host.beforeStart(record.owner)
       await this.halt(record)
       return this.begin(record)
     })

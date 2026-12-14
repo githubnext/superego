@@ -99,6 +99,15 @@ function aboutOf(about: ExtensionAbout): ExtensionAbout {
   }
 }
 
+// Bundled extensions that own resources need the live admission decision, not
+// the last published ThreadInfo. Keep this daemon-only, off the profile SDK.
+const archiveChecks = new WeakMap<DaemonApi, Threads['archiving']>()
+export function archiveCheck(api: DaemonApi) {
+  const check = archiveChecks.get(api)
+  if (!check) throw new Error('No thread admission state for this extension')
+  return check
+}
+
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
 export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
   /** git between this machine's checkouts and another's (`machines.git`). */
@@ -1312,6 +1321,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         allowUpload: async (thread, site, files) => { refusePages(); return later.pages().allowUpload(thread, site, files) },
       },
     }
+    archiveChecks.set(api, threads.archiving)
     /** Torn down: resolves once everything it undoes has finished (see `ended`). */
     /** Torn down, saying why (`signal.reason`): the daemon stopping, else its profile let go of, unless its setup failed. */
     const teardown = (why: TeardownReason = host.state.closing || host.state.restarting ? 'stopping' : 'reload') => ending(extension.name, life.dispose(new Teardown(why)))
