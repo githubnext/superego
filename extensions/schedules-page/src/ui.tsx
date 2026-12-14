@@ -1,7 +1,8 @@
 // A window-wide view of the schedules each connected daemon owns. The sidebar stays live even with the page closed.
 import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { defineUiExtension, has, useDispatch, useMachines, useSelection, useThreads, useValueState, type MachineEntry } from '@superegotools/app/ui'
-import { ACTIONS, ALL_VALUE, PROBLEM_VALUE, visibleSchedule, type Schedule } from '@superegotools/schedules/shared'
+import { defineUiExtension, has, useMachines, useSelection, useThreads, useValueState, type MachineEntry } from '@superegotools/app/ui'
+import { ALL_VALUE, visibleSchedule, type Schedule } from '@superegotools/schedules/shared'
+import { status, useLiveSchedules, useToggle } from '@superegotools/schedules/live'
 import { Button, ClockIcon } from '@superegotools/ui'
 import { about } from './shared.ts'
 import './styles.css'
@@ -51,54 +52,20 @@ function Page() {
 }
 
 function Schedules({ machine }: { machine: MachineEntry }) {
-  const schedules = useValueState<Schedule[]>(machine, ALL_VALUE)
-  const trouble = useValueState<string>(machine, PROBLEM_VALUE)
+  const { list, problem } = useLiveSchedules(machine)
   const threads = useThreads(machine.id)
-  if (schedules.error || trouble.error) return <>
-    {schedules.error && <div role="alert">Couldn’t load schedules: {schedules.error.message}</div>}
-    {trouble.error && <div role="alert">Couldn’t check for schedule errors: {trouble.error.message}</div>}
-  </>
-  const { value: problem } = trouble
-  if (schedules.kept || trouble.kept || schedules.value === undefined || problem === undefined) return 'Loading…'
-  const list = schedules.value?.filter(visibleSchedule)
-  if (!list?.length) {
-    if (problem || schedules.value === null) return <div role="alert">{problem || 'Schedules unavailable.'}</div>
-    return 'No schedules yet.'
-  }
+  if (!list && !problem) return 'Loading…'
+  const visible = list?.filter(visibleSchedule)
+  if (!visible?.length && !problem) return 'No schedules yet.'
   return <>
     {problem && <div role="alert">{problem}</div>}
-    {list.map((s) => <Row key={s.id} machine={machine.id} schedule={s} title={threads?.find((t) => t.id === s.thread)?.title ?? s.thread} />)}
+    {visible?.map((s) => <Row key={s.id} machine={machine.id} schedule={s} title={threads?.find((t) => t.id === s.thread)?.title ?? s.thread} />)}
   </>
-}
-
-const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-function status(s: Schedule) {
-  if (s.command?.asks) return 'Waiting for your OK'
-  if (s.paused) return 'Paused'
-  if (s.pending?.process) return s.error ? 'Waiting for result' : 'Running'
-  if (s.pending) return 'Waiting for thread'
-  if (s.next === null) return 'No next run'
-  return 'at' in s.when ? date.format(s.next) : `${s.said} · Next ${date.format(s.next)}`
 }
 
 function Row({ machine, schedule: s, title }: { machine: string; schedule: Schedule; title: string }) {
   const { select } = useSelection()
-  const dispatch = useDispatch()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const toggle = async () => {
-    setBusy(true)
-    setError(undefined)
-    const action = s.paused ? ACTIONS.resume : ACTIONS.pause
-    try {
-      await dispatch(action, { id: s.id }, { machine })
-    } catch (e) {
-      console.error(`${action} failed:`, e)
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { busy, error, toggle } = useToggle(machine, s)
   return (
     <div className="schedules-page__row">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden>
