@@ -213,6 +213,36 @@ it("lets a project's profile replace the user's, or extend it", async () => {
   await close()
 })
 
+it('keeps inherited panes available to pane_open and overrides descriptions by kind', async () => {
+  const base = join(home, 'profiles', 'base')
+  const child = join(home, 'profiles', 'child')
+  write(base, {
+    'profile.ts': `export default { ui: ['./board.ts'], panes: { board: 'Open orders', order: 'Order by number' } }`,
+    'board.ts': 'export default {}',
+  })
+  write(child, {
+    'profile.ts': `export default { extends: 'user:base', ui: ['./sales.ts'], panes: { sales: 'Daily totals', order: 'Order by reference' } }`,
+    'sales.ts': 'export default {}',
+  })
+  // A further profile omitting panes inherits the whole map.
+  write(join(home, 'profiles', 'default'), { 'profile.ts': `export default { extends: 'user:child' }` })
+  const { peer, close } = await openCalling('pane_open', { kind: 'board' })
+  try {
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, prompt: 'Open the board' })
+    await done(peer, thread.id)
+    expect(await peer.call('profile.ui', thread.profile!)).toMatchObject({ entries: [
+      { dir: base, path: './board.ts' }, { dir: child, path: './sales.ts' },
+    ] })
+    const { value } = await peer.call<{ value: { entries: unknown[] } }>('thread.watch', { thread: thread.id })
+    const told = JSON.stringify(value.entries)
+    expect.soft(told).toContain('\\"board\\": Open orders')
+    expect(told).toContain('\\"sales\\": Daily totals')
+    expect(told).toContain('\\"order\\": Order by reference')
+    expect(told).not.toContain('Order by number')
+    expect((await peer.call<ThreadInfo[]>('thread.list', {}))[0]?.panes).toMatchObject([{ kind: 'board' }])
+  } finally { await close() }
+})
+
 describe("the app's own profiles", () => {
   const app = () => join(dir, 'app', 'profiles')
   const profileTs = (spec: string) => `import { defineProfile } from 'superego'\nexport default defineProfile(${spec})\n`
@@ -566,11 +596,13 @@ const slowTool = (started: string, gate: string) => `defineTool({
     },
   })`
 
-/** A daemon whose model calls slow_tool, then answers. */
-async function openSlow() {
-  const recording = join(dir, 'slow.jsonl')
+const openSlow = () => openCalling('slow_tool', {})
+
+/** A daemon whose model calls one tool, then answers. */
+async function openCalling(name: string, args: Record<string, string>) {
+  const recording = join(dir, 'call.jsonl')
   const turn = (message: unknown) => JSON.stringify({ at: 0, provider: 'x', model: 'x', message }) + '\n'
-  writeFileSync(recording, turn({ role: 'assistant', content: [{ type: 'toolCall', id: 'slow-1', name: 'slow_tool', arguments: {} }], stopReason: 'toolUse' })
+  writeFileSync(recording, turn({ role: 'assistant', content: [{ type: 'toolCall', id: 'slow-1', name, arguments: args }], stopReason: 'toolUse' })
     + turn({ role: 'assistant', content: [{ type: 'text', text: 'All done.' }], stopReason: 'stop' }))
   process.env.SUPEREGO_MODEL = 'replay:' + recording
   process.env.SUPEREGO_REPLAY_SPEED = '0'

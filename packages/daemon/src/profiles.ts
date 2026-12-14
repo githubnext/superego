@@ -569,6 +569,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     prompt: [base?.spec.prompt, spec.prompt].filter(Boolean).join('\n\n') || undefined,
     // Its own list, else the one it extends': a profile can take back what another left out.
     without: spec.without ?? base?.spec.without ?? [],
+    panes: { ...base?.spec.panes, ...spec.panes },
     options: { ...base?.spec.options, ...spec.options },
     // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,

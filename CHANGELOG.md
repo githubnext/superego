@@ -26,6 +26,7 @@
 - Daemon takeover checks which install started, and uninstall reports inaccessible service files and refuses links.
 - Lead frees a lane’s slot when its start is refused and tells you how to release an unconfirmed start.
 - Lead keeps track of queued lanes across restarts and checks whether a lane started when another machine loses the reply.
+- Agents can open panes inherited from another profile even when their own profile adds panes.
 - Project pages, an experimental extension, off unless you turn it on in Settings → Extensions & MCP: a project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
 - With Project pages on, a project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.
 - With Project pages on, the sidebar's On deck group lists the projects with cards waiting on you, and how many, and Home's Needs you lists those cards, beside failed runs.
