@@ -1,8 +1,8 @@
 # Cards
 
 (API ^5.82) `superego.cards(useCards)`: what your extension puts before the user about a thread: a question, a
-permission asked for, a proof of work, an artifact, a thread that stalled. `useCards` is a hook, drawn for each thread
-whose cards are wanted (the thread shown, a project's deck; it may use any other: `useValue`, `useDispatch`), returning
+permission request or a proof of work. `useCards` runs for each thread whose cards a view requests. It can call
+other hooks (`useValue`, `useDispatch`) and returns
 that thread's cards now (`Card[]`), or none. Agent UI's questions and forms, Claude Agent's and Antigravity's
 approvals, the browser's site and upload asks and the lead's decisions are cards.
 
@@ -20,7 +20,7 @@ Its **lifecycle is the core's**, kept by the daemon of the thread's machine, per
   `cardVersion(shows)` (from `superego/ui`) makes one from what it shows (its title, face, options: any JSON), the
   same for the same and another when any of it changes. A Later is forgotten once its card moves on or is gone.
 - **Ended**: Done, Dismiss, or answered. Gone while you show it at that version; shown again at a new one. One that
-  `waits` ends only answered: the deck offers it no Done or Dismiss, and refuses them (`deck.end`), as they'd leave
+  `waits` ends only answered: `deck.end` refuses Done and Dismiss, as they'd leave
   its thread waiting on nothing; Later puts it off elsewhere, never in its own thread.
 - **History**: each ended card kept whole, its face as it was, how it ended and the answer (the last 500 per project).
 
@@ -45,9 +45,9 @@ draw `<Question context question detail options picked>`, the same card answered
 |---|---|
 | `key`, `version` | stable across its versions (Later and Done are kept by it, with its thread and extension); changes whenever what it shows does |
 | `at` | when it was made, in ms: cards stand in this order, oldest first |
-| `kind`, `tone?` | the word it leads with (`'Question'`, `'Proof'`, `'Artifact'`, `'Stalled'`); `'ask'`, `'proof'`, `'artifact'`, `'problem'`, `'decision'` or `'permission'` |
+| `kind`, `tone?` | the word it leads with (`'Question'`, `'Proof'`, `'Stalled'`); `'ask'`, `'proof'`, `'artifact'`, `'problem'`, `'decision'` or `'permission'` |
 | `title`, `face` | what it's about, in a line (the question); what it shows (`Block[]`) |
-| `waits` | it waits on the user: drawn at its thread's end, answered by the composer ([above](#cards-that-wait)); a deck's "Needs you" |
+| `waits` | it waits on the user: drawn at its thread's end, answered by the composer ([above](#cards-that-wait)) |
 | `options` | `{ label, description?, deliberate? }` (`CardOption`), a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box). `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
 | `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
 | `aside` | (API ^5.69) beside the conversation, not holding it: its card answers it, but the composer stays the thread's (what's typed is a message) and the line above it passes it by. For what a thread asks while it goes on (a lead's decision) |
@@ -93,12 +93,7 @@ that keeps no deck (an older Superego: "Update <machine> to keep cards"), where 
 with a link back: `'on [the board](thread:<id>)'`): kept with the answer in History, and given to the card's own
 `pick` or `reply.send`, so its thread says "Answered on the board: Hold" rather than as if it was answered there. A
 card of yours should do the same with the `from` it's given (Agent UI's questions and forms do). `useAllCards()` gives
-`{ open, later }` the same way for every thread in use the window reaches, in a project or none (Home's Needs you).
-
-With the Project pages extension on (experimental, off until the user turns it on), the app shows them too: a
-project's page has **On deck** (every card of the project, those waiting first, filtered by kind, Later and History,
-each answered, put off, done or dismissed there), the sidebar an On deck group of the projects with cards waiting on
-you, and Home's Needs you the cards waiting on you everywhere. Either way, one that waits is drawn at its thread's end.
+`{ open, later }` the same way for every thread in use the window reaches, in a project or none.
 
 ## The deck
 

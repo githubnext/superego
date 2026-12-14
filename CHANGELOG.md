@@ -35,19 +35,13 @@
 - Claude Agent closes a newly started Claude Code process if setup stops or fails before the turn attaches.
 - GPT-6.3 Astra (`gpt-6.3-astra`) is in the model list, signed in with ChatGPT or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway (pi 1.10.0).
 - The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
-- Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
+- Extensions can show cards in a thread (`superego.cards`). Answer questions and permission requests in the thread or, for a lane, on the board.
 - A separate daemon instance can no longer remove the default service. The CLI reports incomplete removals and whether a restarted daemon runs under the service.
 - Daemon takeover checks which install started, and uninstall reports inaccessible service files and refuses links.
 - Lead frees a lane’s slot when its start is refused and tells you how to release an unconfirmed start.
 - Lead keeps track of queued lanes across restarts and checks whether a lane started when another machine loses the reply.
 - Agents can open panes inherited from another profile even when their own profile adds panes.
-- Project pages, an experimental extension, off unless you turn it on in Settings → Extensions & MCP: a project's row opens its page: its folder, branch and machines, its conversation, panes pinned to it (a pane's ··· → Pin to project, kept on every machine) and its threads.
-- With Project pages on, a project's page has On deck: its cards, those waiting on you first, one open in full to answer, put off for Later, mark done or dismiss (one waiting on you: answer it, or put it off), filtered by kind, with History to see how each ended and reopen it.
-- With Project pages on, the sidebar's On deck group lists the projects with cards waiting on you, and how many, and Home's Needs you lists those cards, beside failed runs.
-- With Project pages on, a project whose conversation is a lead shows its board in brief on its page: the plan, what waits on you and the lanes at work, with Open the board.
-- A lane's report is a Proof card, on its row of the board and on the project's deck: Land it, or send it back with your words, from the card. Stalled and failed lanes get cards too.
-- The agent's questions and forms, Claude Code's and Antigravity's permissions and the browser's site asks are cards: answered as before, and On deck too.
-- Agents can publish a report, audit, mock or page they made (`publish_artifact`): it shows as an Artifact card on the project's deck, with a preview, to open beside the thread or reply to.
+- On the board, you can land a lane’s report or send it back with feedback, and reply to stalled or failed lanes.
 - Extensions: asks are gone (`superego.asks`, `useThreadAsks`, `Ask`): use cards (`superego.cards` with `waits`, `useThreadCards`). An extension still asking is refused, saying so in Settings → Extensions & MCP and in `superego extensions`.
 - The thread header shows only apps, servers and watchers meant to stay up. Builds and tests stay in Processes.
 - @ suggestions show project leads by project and machine. Search by project, “lead” or thread title.

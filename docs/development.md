@@ -61,7 +61,7 @@ After changing daemon code, `superego daemon restart` runs it (the dev app offer
 The bundled extensions, in `extensions/`. Required ones can't be turned off; the rest can, per machine (Settings →
 Extensions & MCP) or per profile (`without`).
 
-| | |
+| Extension | Purpose |
 |---|---|
 | `threads` | a thread's details and model, the thread tools' rows and `thread:` links (UI; required) |
 | `worktrees` | a git worktree of its own for a thread that asks; the branch in the title bar (required) |
@@ -74,11 +74,9 @@ Extensions & MCP) or per profile (`without`).
 | `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |
 | `files` | the file tree beside the editor and quick open (`⌘P`) |
 | `images` | `show_images`, and the images in the thread |
-| `artifacts` | `publish_artifact`: a report, audit, mock or page the agent made, as an Artifact card on the project's deck, opened beside its thread |
 | `canvas` | Canvas: a board beside a thread of pages captured, images made from prompts (the image models the user sets up in Settings → Models & Providers → Image models, as `provider/model`: OpenAI's Images API or ChatGPT plan, Google's Nano Banana, OpenRouter's Images API, Replicate's predictions (each model's inputs mapped, any `owner/name` by its prompt alone); each provider behind one seam in `images.ts`, with what each model takes, its shapes, qualities and references, and OpenRouter's list kept by `catalog.ts`; picked per prompt; the prompt on the board between its references and its images, to edit and run again) and images dropped or pasted in, to move, mark up, prompt from and send to the agent, with the agent's notes to read and comment on; `canvas_add`, `canvas_generate`, `canvas_read`, `canvas_resolve` |
 | `unread` | `⌘U` and `⌘.`: what agents have for you that you haven't seen (UI) |
 | `focus` | focus mode (`⌘⇧F`): the sidebar narrowed to the threads you focus (`⌘⌥F`) and what needs you (UI) |
-| `project-pages` | a page for each project, opened from its row: its conversation, pinned panes, On deck and threads; On deck in the sidebar (UI; experimental, off until turned on) |
 | `links` | `⌃O`: the links in the thread (UI) |
 | `mermaid` | ```` ```mermaid ```` blocks drawn as diagrams, by Pele, in threads and rendered files (UI) |
 | `mentions` | `@` in the composer names another thread, a file, or an extension's thing (`composer.mention`) |
@@ -91,6 +89,16 @@ Extensions & MCP) or per profile (`without`).
 | `mcp-servers` | MCP servers for the agents in threads ([mcp.md](mcp.md)) |
 | `claude-agent` | threads that run the user's own Claude Code ([claude-agent.md](claude-agent.md)) |
 | `antigravity-agent` | threads that run the user's own Antigravity CLI (`agy acp`), experimental |
+
+### Source-only experiments
+
+Neither extension ships in releases. From a source checkout, run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh`, then
+turn on the extensions you need in Settings → Extensions & MCP. Released builds have no switch for these experiments.
+
+| Extension | What to test |
+|---|---|
+| `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, On deck and threads. Check the sidebar’s On deck group and waiting cards on Home too. |
+| `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too to open it from On deck beside its thread. |
 
 ## Environment
 
