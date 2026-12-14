@@ -289,3 +289,43 @@ it('refuses restart before the drain without stopping the job, but another folde
     await daemon.close()
   }
 })
+
+it.each(['thread', 'folder', 'drained'])('rechecks a due retry after an earlier archive hook: %s', async kind => {
+  events.length = 0
+  const paused = gate(), release = gate()
+  const earlier = defineDaemonExtension({ name: 'earlier', setup(s) {
+    s.thread({ async archiving() {
+      paused.resolve()
+      await release.promise
+      if (kind !== 'drained') throw new Error('keep it')
+    } })
+  } })
+  const daemon = await testDaemon({ extensions: [earlier, processesExtension()] })
+  const { id: thread, cwd: folder } = await daemon.thread()
+  const owner = kind === 'folder' ? { folder } : { thread }
+  const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { owner, command: 'fail', restart: 'on-failure', notify: 'never' })
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fail()
+    await vi.waitFor(async () => expect((await all(daemon))[0]?.retryAt).toBeDefined())
+    const archive = daemon.dispatch('thread.archive', { thread })
+    const result = kind === 'drained' ? archive : expect(archive).rejects.toThrow(/keep it/)
+    await paused.promise
+    vi.advanceTimersByTime(1100)
+    // Queued behind the due retry: it has encountered the reservation before we release it.
+    await expect(daemon.dispatch('processes.restart', { id })).rejects.toMatchObject({ kind: 'archived' })
+    expect(events).toEqual(['start fail'])
+    release.resolve()
+    await result
+    if (kind === 'drained') {
+      expect((await all(daemon))[0]?.retryAt).toBeUndefined()
+      await daemon.dispatch('thread.unarchive', { thread })
+      await daemon.dispatch('processes.stop', { id })
+      expect(events).toEqual(['start fail'])
+      return
+    }
+    await vi.waitFor(async () => expect((await all(daemon))[0]).toMatchObject({ state: 'running', run: 2 }))
+    expect((await all(daemon))[0]?.retryAt).toBeUndefined()
+    expect(events).toEqual(['start fail', 'start fail'])
+  } finally { release.resolve(); vi.useRealTimers(); await daemon.close() }
+})

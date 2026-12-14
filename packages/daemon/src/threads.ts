@@ -128,13 +128,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
   // Shared during input preparation and submission, exclusive from the idle check through archive hooks
   // and unmount. Never wait behind a hook: it may itself be trying to send to the same thread.
-  const reservations = new Map<string, 'archive' | 'handoff'>()
+  const reservations = new Map<string, { purpose: 'archive' | 'handoff'; released: Promise<void> }>()
   const entering = new Map<string, number>()
   function input<A extends unknown[], R>(run: (id: string, ...args: A) => Promise<R>) {
     return async (thread: string, ...args: A) => {
       const id = String(Number(thread))
       const reservedFor = reservations.get(id)
-      if (reservedFor) throw new RpcError('busy', reservedFor === 'archive' ? 'This thread is being archived' : 'This thread is being handed off')
+      if (reservedFor) throw new RpcError('busy', reservedFor.purpose === 'archive' ? 'This thread is being archived' : 'This thread is being handed off')
       entering.set(id, (entering.get(id) ?? 0) + 1)
       try { return await run(id, ...args) } finally {
         const left = entering.get(id)! - 1
@@ -1215,7 +1215,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     return info(id, await get(id))
   }
-  async function startInFolder({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, move: (folder: string) => void, creating: () => void) {
+  async function startInFolder({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, move: (folder: string) => Promise<void>, creating: () => void) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -1298,7 +1298,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         }
         took.push(hook)
         if (made?.state !== undefined) ext[hook.owner] = clone(made.state)
-        if (made?.cwd) { move(made.cwd); draft.cwd = made.cwd }
+        if (made?.cwd) { await move(made.cwd); draft.cwd = made.cwd }
       }
       creating()
       id = await createThread({
@@ -1390,7 +1390,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>, { refused = busy(), purpose = 'archive' }: { refused?: RpcError; purpose?: 'archive' | 'handoff' } = {}) {
     const id = String(Number(thread))
     if (reservations.has(id) || entering.has(id)) throw refused
-    reservations.set(id, purpose)
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    reservations.set(id, { purpose, released })
     try {
       if ((await metaOf(id)).archived) return await run(id, true)
       // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
@@ -1401,7 +1403,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       }, context)
       if (working) throw refused
       return await run(id, false)
-    } finally { reservations.delete(id) }
+    } finally {
+      reservations.delete(id)
+      release()
+      // A handoff can be refused without another watch update. Its release is
+      // progress for a deferred archive, just like the last input leaving.
+      const m = mounted.get(id)
+      if (purpose === 'handoff' && m) archiveIfDone(id, m)
+    }
   }
   const archive = (thread: string) => reserved(thread, putAway)
   // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
@@ -1832,9 +1841,12 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   return {
     archiving: {
-      thread: (id: string) => reservations.get(String(Number(id))) === 'archive',
+      thread(id: string) {
+        const reservation = reservations.get(String(Number(id)))
+        return reservation?.purpose === 'archive' ? reservation.released : undefined
+      },
       inFolder(cwd: string) {
-        for (const [id, purpose] of reservations) if (purpose === 'archive' && mounted.get(id)?.meta.cwd === cwd) return true
+        for (const [id, { purpose }] of reservations) if (purpose === 'archive' && mounted.get(id)?.meta.cwd === cwd) return true
         return false
       },
     },

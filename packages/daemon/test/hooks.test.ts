@@ -638,3 +638,31 @@ it('treats busy from an archive hook as a terminal refusal', async () => {
     expect(attempts).toBe(1)
   } finally { await close() }
 })
+
+it('archives once when a refused handoff releases the idle source', async () => {
+  let pause!: () => void, release!: () => void
+  const paused = new Promise<void>(resolve => { pause = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  let api!: DaemonApi
+  let transferring = false, attempts = 0
+  const { peer, close } = await open([defineDaemonExtension({ name: 'pause', setup(s) {
+    api = s
+    s.thread({
+      async starting() { if (transferring) { pause(); await released; throw new Error('no successor') } },
+      archiving() { attempts++ },
+    })
+  } })])
+  try {
+    const { id: thread } = await peer.call<ThreadInfo>('thread.start', { prompt: 'one' })
+    await done(peer, thread)
+    transferring = true
+    const handoff = peer.call('thread.handoff', { thread })
+    await paused
+    await api.threads.archive(thread, { whenIdle: true })
+    expect(attempts).toBe(0)
+    release()
+    await expect(handoff).rejects.toThrow(/no successor/)
+    await until(async () => (await api.threads.get(thread)).archived, 2000)
+    expect(attempts).toBe(1)
+  } finally { release(); await close() }
+})

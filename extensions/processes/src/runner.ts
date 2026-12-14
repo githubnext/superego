@@ -10,6 +10,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { adoptGroup, processTable, type JsonFile, type ProcessTable } from '@superegotools/daemon/sdk'
+import { RpcError } from '@superegotools/protocol'
 import { matcher, OutputLog, stripAnsi } from './log.ts'
 import { endedHow, kindOf, live, type Notify, type OutputMark, type Owner, type ProcessInfo, type ProcessKind, type ProcessState } from './shared.ts'
 import { exitFile, startDetached } from './spawn.ts'
@@ -71,6 +72,16 @@ const RECORD = 'record.json'
 
 /** What happens as it runs, for those waiting on it: output arriving, or its state changing. */
 export type ProcessEvent = { text?: string; state?: ProcessState }
+
+/** Explicit starts fail immediately. A due retry can try again when this
+ * reservation ends, if the drain hasn't cancelled it in the meantime. */
+export class ArchivePending extends RpcError {
+  readonly released: Promise<void>
+  constructor(message: string, released: Promise<void>) {
+    super('archived', message)
+    this.released = released
+  }
+}
 
 /** What the runner tells its host. */
 export type RunnerHost = {
@@ -424,13 +435,13 @@ export class Runner {
   /** Start a run of it: its output from here on, its state followed. */
   private async begin(record: ProcessRecord): Promise<ProcessRecord> {
     const state = this.liveOf(record.id)
-    clearTimeout(state.timer)
-    const generation = ++state.generation
     const folder = this.folderOf(record.id)
     await mkdir(folder, { recursive: true })
     const log = this.logOf(record)
     const boot = await this.bootNow()
     await this.host.beforeStart(record.owner)
+    clearTimeout(state.timer)
+    const generation = ++state.generation
     record.run++
     if (record.run > 1) await log.note(`\n${line(`run ${record.run} · ${clock(Date.now())}`)}`)
     record.start = await log.end()
@@ -577,11 +588,17 @@ export class Runner {
     const state = this.liveOf(record.id)
     clearTimeout(state.timer)
     const generation = state.generation
-    state.timer = setTimeout(() => {
+    const due = () => {
+      if (this.closed || this.records.get(record.id) !== record) return
       void this.queued(record.id, async () => {
-        if (state.generation === generation && record.state === 'failed' && record.retryAt !== undefined) await this.begin(record)
-      }).catch((error) => this.host.error(`couldn't restart ${record.id}`, error))
-    }, Math.max(0, (record.retryAt ?? 0) - Date.now()))
+        if (!this.closed && state.generation === generation && record.state === 'failed' && record.retryAt !== undefined) await this.begin(record)
+      }).catch(error => {
+        // Wait outside the per-record queue: archive needs that queue to drain.
+        if (error instanceof ArchivePending) return error.released.then(due)
+        this.host.error(`couldn't restart ${record.id}`, error)
+      })
+    }
+    state.timer = setTimeout(due, Math.max(0, (record.retryAt ?? 0) - Date.now()))
     state.timer.unref()
   }
 

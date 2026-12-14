@@ -10,7 +10,7 @@ import { RpcError, type NoticeAction, type ThreadInfo } from '@superegotools/pro
 import { isAbsolute, resolve } from 'node:path'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
-import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
+import { ArchivePending, checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
   lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
@@ -238,7 +238,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       const archived = new Map<string, string>()
       function checkThread(thread: ThreadInfo) {
         if (thread.archived || archived.has(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is archived.`)
-        if (archiving.thread(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is being archived.`)
+        const released = archiving.thread(thread.id)
+        if (released) throw new ArchivePending(`Thread ${thread.id} is being archived.`, released)
       }
       async function usersIn(folder: string) {
         const all = await Promise.all([false, true].map(hidden => superego.threads.list({ hidden })))
@@ -248,8 +249,14 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         // Folder jobs can also exist independently of any thread. Only census
         // shared users when a thread here is leaving or has left.
         if (!archiving.inFolder(folder) && ![...archived.values()].includes(folder)) return
-        if ((await usersIn(folder)).some(t => !archiving.thread(t.id))) return
-        throw new RpcError('archived', `The last thread in ${folder} is archived or being archived.`)
+        const pending: Promise<void>[] = []
+        for (const user of await usersIn(folder)) {
+          const released = archiving.thread(user.id)
+          if (!released) return
+          pending.push(released)
+        }
+        if (pending.length) throw new ArchivePending(`The last threads in ${folder} are being archived.`, Promise.race(pending))
+        throw new RpcError('archived', `The last thread in ${folder} is archived.`)
       }
       async function beforeStart(owner: Owner) {
         if ('thread' in owner) {

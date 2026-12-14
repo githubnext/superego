@@ -3,7 +3,7 @@
 // half done (folders half-deleted, merged branches kept) swept.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -512,4 +512,31 @@ it('keeps the original checkout for an unarchived fork even without a shell', as
     await send
     await daemon.call('thread.read', { thread, wait: true })
   } finally { release(); await daemon.close() }
+})
+
+it.each(['archive', 'storage'])('keeps a checkout used through a symlinked descendant during %s', async cleanup => {
+  repository()
+  const daemon = await open()
+  try {
+    const owner = await start(daemon, { cwd: dir, options: { worktrees: true } })
+    const bin = join(dir, 'bin')
+    await mkdir(bin)
+    await writeFile(join(bin, 'ps'), '#!/bin/sh\necho other\n', { mode: 0o755 })
+    await writeFile(join(bin, 'lsof'), '#!/bin/sh\necho n/\n', { mode: 0o755 })
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const alias = join(dir, 'alias')
+    await mkdir(join(owner.cwd, 'child'))
+    await symlink(owner.cwd, alias, 'dir')
+    const cwd = join(alias, 'child')
+    if (cleanup === 'storage') {
+      const dirty = join(owner.cwd, 'keep')
+      await writeFile(dirty, 'temporary')
+      await archive(daemon, owner.id)
+      await rm(dirty)
+    }
+    expect((await start(daemon, { cwd })).cwd).toBe(cwd)
+    if (cleanup === 'archive') expect((await archive(daemon, owner.id)).notes.worktrees).toContain('another thread')
+    else expect(await daemon.call('storage.removeWorktrees', {})).toMatchObject({ removed: 0, errors: [{ message: expect.stringContaining('another thread') }] })
+    expect(existsSync(cwd)).toBe(true)
+  } finally { vi.unstubAllEnvs(); await daemon.close() }
 })
