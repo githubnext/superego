@@ -64,3 +64,38 @@ it('excludes held and unapproved schedules from the active count even with the p
   await ui.until(() => body().includes('Thread archived') && body().includes('Waiting for your OK'), 'inactive status')
   expect($('.schedules-page .superego-button')).toBeNull()
 })
+
+it.each([
+  ['schedules.all', 'initial load'], ['schedules.problem', 'initial load'],
+  ['schedules.all', 'reconnect'], ['schedules.problem', 'reconnect'],
+])('hides controls when %s fails on %s and restores them on retry', async (key, phase) => {
+  const local = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [ci] }, threads: [testThread({ id: 't', title: 'Release notes' })] })
+  const remote = fakeMachine({ id: 'workbox', extensions: ['schedules'], values: { 'schedules.all': [digest] } })
+  const failure = new Error('Request timed out')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const call = remote.call
+  let failing = phase === 'initial load'
+  remote.call = async (method, params) => {
+    if (failing && method === 'value.watch' && (params as { key: string }).key === key) throw failure
+    return call(method, params)
+  }
+  ui = await mountUi({ window: true, machines: [local, remote], extensions: [page] })
+  $(row)!.click()
+  if (!failing) {
+    await ui.until(() => body().includes(digest.label), 'remote schedule')
+    await ui.setMachine(remote.id, { state: 'disconnected' })
+    await ui.until(() => !body().includes(digest.label), 'offline')
+    failing = true
+    await ui.setMachine(remote.id, { state: 'connected' })
+  }
+  await ui.until(() => !!$('.schedules-page section:last-child [role=alert]')?.textContent?.includes(failure.message), 'subscription failure')
+  expect(log).toHaveBeenCalledWith('value.watch failed', failure)
+  expect(body()).not.toContain(digest.label)
+  expect($('.schedules-page section:last-child button')).toBeNull()
+  expect(body()).toContain(ci.label)
+  if (key === 'schedules.all') expect(count()).toBe('1')
+  failing = false
+  await ui.until(() => body().includes(digest.label) && count() === '2', 'automatic recovery')
+  expect($('.schedules-page [role=alert]')).toBeNull()
+  expect($('.schedules-page section:last-child .superego-button')?.textContent).toBe('Pause')
+})

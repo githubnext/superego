@@ -176,6 +176,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
 
 // Everything an extension can import: the stable author surface (what profiles get as 'superego/ui') and the window's
 // own workings (their 'superego/unstable'). Bundled extensions take both from here.
+export { useValueState } from './client.ts'
 export * from './sdk-ui.ts'
 export * from './sdk-unstable.ts'
 // Blocks, for the bundled extensions that draw them (agent-ui): not in `superego/ui` or `superego/unstable` (yet).

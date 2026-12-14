@@ -333,8 +333,13 @@ export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
  *   const queue = useValue<Build[]>(machine, 'builds.queue', { scope: thread.id })
  */
 export function useValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
+  return useValueState<T>(machine, key, { scope }).value
+}
+
+/** A live value including watch failures and whether the answer came from an earlier subscription. */
+export function useValueState<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): WatchState<T | null> {
   const params = machine && (scope !== undefined ? { key, scope } : { key })
-  return useWatch<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP) as T | null | undefined
+  return useWatchState<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP) as WatchState<T | null>
 }
 const foldValue = (key: string) => (value: Json, _method: string, params: Notifications['value.changed']) => params.key === key ? params.value : value
 
@@ -345,9 +350,8 @@ const KEEP: WatchOptions = { keep: true }
  * of date (for what mustn't show meanwhile what that value has since ruled out: a card the deck ended).
  */
 export function useHeardValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
-  const params = machine && (scope !== undefined ? { key, scope } : { key })
-  const state = useWatchState<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP)
-  return state.kept ? undefined : state.value as T | null | undefined
+  const state = useValueState<T>(machine, key, { scope })
+  return state.kept ? undefined : state.value
 }
 
 /** Call any method on a machine, including an extension's own (`<extension>.<method>`). */

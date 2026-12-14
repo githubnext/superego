@@ -1,6 +1,6 @@
 // A window-wide view of the schedules each connected daemon owns. The sidebar stays live even with the page closed.
 import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { defineUiExtension, has, useDispatch, useMachines, useSelection, useThreads, useValue, type MachineEntry } from '@superegotools/app/ui'
+import { defineUiExtension, has, useDispatch, useMachines, useSelection, useThreads, useValueState, type MachineEntry } from '@superegotools/app/ui'
 import { ACTIONS, ALL_VALUE, PROBLEM_VALUE, type Schedule } from '@superegotools/schedules/shared'
 import { Button, ClockIcon } from '@superegotools/ui'
 import { about } from './shared.ts'
@@ -23,7 +23,8 @@ function Count() {
 
 // One hook per machine, withdrawing its contribution when it changes, disconnects or turns Schedules off.
 function Contribution({ machine, setTotal }: { machine: MachineEntry; setTotal: Dispatch<SetStateAction<number>> }) {
-  const list = useValue<Schedule[]>(machine, ALL_VALUE)
+  const schedules = useValueState<Schedule[]>(machine, ALL_VALUE)
+  const list = schedules.error || schedules.kept ? undefined : schedules.value
   const active = list?.filter((s) => !s.paused && !s.command?.asks && s.held === undefined).length ?? 0
   useLayoutEffect(() => {
     setTotal((n) => n + active)
@@ -50,12 +51,19 @@ function Page() {
 }
 
 function Schedules({ machine }: { machine: MachineEntry }) {
-  const list = useValue<Schedule[]>(machine, ALL_VALUE)
-  const problem = useValue<string | null>(machine, PROBLEM_VALUE)
+  const schedules = useValueState<Schedule[]>(machine, ALL_VALUE)
+  const trouble = useValueState<string>(machine, PROBLEM_VALUE)
   const threads = useThreads(machine.id)
+  if (schedules.error || trouble.error) return <>
+    {schedules.error && <div role="alert">Couldn’t load schedules: {schedules.error.message}</div>}
+    {trouble.error && <div role="alert">Couldn’t check for schedule errors: {trouble.error.message}</div>}
+  </>
+  const { value: list } = schedules
+  const { value: problem } = trouble
+  if (schedules.kept || trouble.kept || list === undefined || problem === undefined) return 'Loading…'
   if (!list?.length) {
     if (problem || list === null) return <div role="alert">{problem || 'Schedules unavailable.'}</div>
-    return list === undefined ? 'Loading…' : 'No schedules yet.'
+    return 'No schedules yet.'
   }
   return <>
     {problem && <div role="alert">{problem}</div>}

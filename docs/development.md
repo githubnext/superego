@@ -99,10 +99,10 @@ turn on the extensions you need in Settings → Extensions & MCP. Released build
 |---|---|
 | `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, On deck and threads. Check the sidebar’s On deck group and waiting cards on Home too. |
 | `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too to open it from On deck beside its thread. |
-| `cards` | Cards entry point (`extensions/cards/src/ui.tsx`). |
-| `schedules-page` | Schedules page entry point (`extensions/schedules-page/src/ui.tsx`), separate from the shipped `schedules` extension. |
+| `cards` | Review open cards across machines, save them for later and browse finished cards in History. |
+| `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |
 
-The two page entry points are scaffolds: enabling one adds no row until its `setup(api)` calls
+Both pages register a sidebar row in `setup(api)` with
 `api.destination({ id, label, icon: <Icon size={15} aria-hidden />, count: Count, component: Page })`.
 Use a unique id. `Count` is an optional React component (return a number or `null`); `Page` gets `{ close }`.
 The shell provides the sheet, title, back navigation and error boundary. Use `useSelection().select` to open a thread.
