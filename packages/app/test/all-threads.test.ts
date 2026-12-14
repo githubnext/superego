@@ -16,12 +16,12 @@ const lines = () => $$('.all-threads .palette__list > li').map((li) => li.matche
 const field = '.all-threads .palette__input'
 
 let ui: TestWindow | undefined
-afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(); vi.useRealTimers() })
 
-const now = Date.now()
+// Local noon keeps all the recent rows under Today, even when the suite runs just after midnight.
+const now = new Date(2026, 5, 10, 12).getTime()
+const yesterday = new Date(2026, 5, 9, 23, 59).getTime()
 const minutes = (n: number) => now - n * 60_000
-/** Midday yesterday (local time), so `old` is always Yesterday whatever time of day the test runs. */
-const yesterday = () => { const d = new Date(now); d.setDate(d.getDate() - 1); d.setHours(12, 0, 0, 0); return d.getTime() }
 const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
 const ledger: Project = { id: 'ledger', name: 'Ledger', settings: {}, conversations: { 'local-daemon': 'conv' }, conversationProfile: 'lead', createdAt: 1, updatedAt: 1, paths: ['/dev/ledger'], icon: '🧾' }
 const inside = (id: string, title: string, rest: Partial<ThreadInfo> = {}) => testThread({
@@ -33,9 +33,10 @@ const threads = (): ThreadInfo[] => [
   inside('lane', 'Deploy to GitHub Pages', { parent: 'conv', status: { state: 'working' }, activeAt: minutes(5), createdAt: minutes(200) }),
   outside('scratch', 'What is listening on 5173?', '/home/me/dev/scratch', { activeAt: minutes(12), createdAt: minutes(100) }),
   outside('mail', 'Mail', '/home/me', { activeAt: minutes(30), createdAt: minutes(400) }),
-  inside('old', 'Fix the date parsing', { activeAt: yesterday(), createdAt: yesterday() - 4 * 60 * 60_000 }),
+  inside('old', 'Fix the date parsing', { activeAt: yesterday, createdAt: yesterday - 4 * 60 * 60_000 }),
 ]
 const mount = async (methods: Record<string, (params: any) => unknown> = {}) => {
+  vi.useFakeTimers({ toFake: ['Date'], now, shouldAdvanceTime: true })
   const m = fakeMachine({
     threads: threads(), features: [...FEATURES],
     values: { projects: [ledger] as never },
@@ -53,11 +54,13 @@ const mount = async (methods: Record<string, (params: any) => unknown> = {}) => 
 }
 
 it('says the day: Today, Yesterday, the weekday, then the date', () => {
-  const noon = new Date(2026, 5, 10, 12).getTime()
-  expect(dayOf(noon - 60_000, noon)).toBe('Today')
-  expect(dayOf(noon - 24 * 3_600_000, noon)).toBe('Yesterday')
-  expect(dayOf(noon - 3 * 24 * 3_600_000, noon)).toBe(new Date(noon - 3 * 24 * 3_600_000).toLocaleDateString(undefined, { weekday: 'long' }))
-  expect(dayOf(noon - 30 * 24 * 3_600_000, noon)).not.toMatch(/day$/)
+  const midnight = new Date(2026, 5, 10).getTime()
+  expect(dayOf(midnight, midnight)).toBe('Today')
+  expect(dayOf(midnight - 1, midnight)).toBe('Yesterday')
+  expect(dayOf(now - 60_000, now)).toBe('Today')
+  expect(dayOf(now - 24 * 3_600_000, now)).toBe('Yesterday')
+  expect(dayOf(now - 3 * 24 * 3_600_000, now)).toBe(new Date(now - 3 * 24 * 3_600_000).toLocaleDateString(undefined, { weekday: 'long' }))
+  expect(dayOf(now - 30 * 24 * 3_600_000, now)).not.toMatch(/day$/)
   // The home folder is no place; another folder is said as from home.
   expect(folderOf('/home/me')).toBeUndefined()
   expect(folderOf('/Users/me/dev/scratch')).toBe('~/dev/scratch')
@@ -74,7 +77,7 @@ it('lists every thread flat, newest first under day headers, each ending with wh
     'What is listening on 5173? | ~/dev/scratch | 12m',
     'Mail |  | 30m',
     '# Yesterday',
-    'Fix the date parsing | Ledger | 1d'.replace('1d', $$('.all-threads__ago').at(-1)!.textContent!),
+    'Fix the date parsing | Ledger | 12h',
   ])
   // The one shown is lit; unread ones semibold.
   expect($('.navigator__row.is-active .palette__title')?.textContent).toBe('Mail')
