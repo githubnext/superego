@@ -170,6 +170,27 @@ it('keeps why its last call failed, until an answer comes', async () => {
   off()
 })
 
+it('only marks a kept answer stale when the shared subscription stops, until even an identical answer arrives', async () => {
+  const w = sharedWatch<number>('m', 'value.watch', { key: `k${++n}` }, fold, ['value.changed'], { keep: true })
+  const a = {}, b = {}
+  const off = w.subscribe(() => {})
+  w.want(a, true)
+  w.want(b, true)
+  await settle()
+  w.unwant(a)
+  await settle()
+  expect(w.state).toEqual({ value: 0 })
+  expect(unwatches()).toEqual([])
+  emit('$machines', [])
+  emit('$machines', [{ id: 'm', state: 'connected' }])
+  expect(watches()).toBe(2)
+  expect(w.state).toEqual({ value: 0, kept: true })
+  await settle()
+  expect(w.state).toEqual({ value: 0 })
+  off()
+  w.unwant(b)
+})
+
 it('starts a kept watch from the last value its predecessor heard, until its own answer comes', async () => {
   const key = `k${++n}`
   const watch = () => sharedWatch<number>('m', 'value.watch', { key }, fold, ['value.changed'], { keep: true })

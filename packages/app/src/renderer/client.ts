@@ -172,6 +172,8 @@ export class SharedWatch<T> {
       if (this.#stop === stop) this.#stop = undefined
       for (const off of offs) off()
       if (sub) void client.call('unwatch', { sub }).catch(() => {})
+      // A fast reconnect reuses this watch before release. Its last answer belongs to the stopped subscription.
+      if (this.options.keep && this.value !== undefined && !this.state.kept) this.#set({ ...this.state, kept: true })
     }
     this.#stop = stop
     ;(client.call as (method: string, params: unknown) => Promise<{ sub: string; value: T }>)(this.method, this.params).then((result) => {
@@ -219,7 +221,7 @@ export class SharedWatch<T> {
 
 /**
  * A watch as a component has it: its value (undefined until the first answer), why the last call failed, if it did, and
- * `kept` while that value is only an earlier watch's last (`WatchOptions.keep`), its own answer not in yet.
+ * `kept` while that value is from an earlier subscription (`WatchOptions.keep`), even on the same watch.
  */
 export type WatchState<T> = { value: T | undefined; error?: Error; kept?: true }
 const NO_WATCH: WatchState<never> = { value: undefined }

@@ -99,3 +99,31 @@ it.each([
   expect($('.schedules-page [role=alert]')).toBeNull()
   expect($('.schedules-page section:last-child .superego-button')?.textContent).toBe('Pause')
 })
+
+it.each(['schedules.all', 'schedules.problem'])('waits for a fresh %s before offering actions on fast reconnect', async key => {
+  const local = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [ci] } })
+  const remote = fakeMachine({ id: 'workbox', extensions: ['schedules'], values: { 'schedules.all': [digest] } })
+  let reconnecting = false
+  let release: (() => void) | undefined
+  const call = remote.call
+  remote.call = async (method, params) => {
+    if (reconnecting && method === 'value.watch' && (params as { key: string }).key === key) {
+      await new Promise<void>(resolve => { release = resolve })
+    }
+    return call(method, params)
+  }
+  ui = await mountUi({ window: true, machines: [local, remote], extensions: [page] })
+  $(row)!.click()
+  await ui.until(() => body().includes(digest.label) && count() === '2', 'both schedules')
+  await ui.setMachine(remote.id, { state: 'disconnected' })
+  reconnecting = true
+  await ui.setMachine(remote.id, { state: 'connected' })
+  await ui.until(() => !!release, 'replacement watch')
+  expect($('.schedules-page section:last-child .superego-button')).toBeNull()
+  expect(body()).toContain('Loading…')
+  expect(body()).toContain(ci.label)
+  if (key === 'schedules.all') expect(count()).toBe('1')
+  release!()
+  await ui.until(() => body().includes(digest.label) && count() === '2', 'fresh schedules')
+  expect($('.schedules-page section:last-child .superego-button')?.textContent).toBe('Pause')
+})

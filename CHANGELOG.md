@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Schedules page waits for fresh data before showing controls after a reconnect.
 - The source-only Schedules page lets you browse, pause and resume schedules across machines.
 - The source-only Cards view brings questions and other cards from all projects and machines together, waiting ones first.
 - GitHub releases now list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
