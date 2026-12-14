@@ -58,6 +58,7 @@ const boardOf = (value) => remote.on && value && typeof value === 'object' ? {
 } : value
 /** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
 const boards = new Map()
+let longPlan
 
 const handle = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machines'
@@ -87,7 +88,7 @@ app.on('web-contents-created', (_event, contents) => {
     if (channel === 'superego:event' && message?.method === '$machines') message = { ...message, params: withMachines(message.params) }
     if (channel === 'superego:event' && message?.method === 'value.changed' && message.params?.key === 'lead.board') {
       for (const watch of boards.values()) if (watch.sub === message.params.sub) watch.value = message.params.value
-      message = { ...message, params: { ...message.params, value: boardOf(message.params.value) } }
+      message = { ...message, params: { ...message.params, value: longPlan ? { ...message.params.value, plan: longPlan } : boardOf(message.params.value) } }
     }
     return send(channel, message, ...rest)
   }
@@ -152,6 +153,57 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)
+  // More landed than fits, with another screen of plans below the working lanes.
+  const watch = boards.get(lead.id)
+  const original = watch.value.plan
+  const history = (count) => {
+    const past = Array.from({ length: count }, (_, i) => ({ lanes: [{ ref: `Farm upgrade ${i + 1}`, landed: { sha: (0xabc0000 + i).toString(16) } }] }))
+    const future = { lanes: Array.from({ length: 40 }, (_, i) => `Next release ${i + 1}`) }
+    longPlan = count ? { ...original, waves: [...past, ...original.waves, future] } : undefined
+    t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watch.sub, key: 'lead.board', value: watch.value } })
+  }
+  const body = `document.querySelector('.lead-board__body')`
+  const back = `[...document.querySelectorAll('button')].find(b => b.textContent === 'Back to Now')`
+  const current = `(() => {
+    const b = ${body}, view = b.getBoundingClientRect(), now = b.querySelector('.lead-board__now').getBoundingClientRect()
+    return now.top >= view.top && b.querySelector('.is-live').getBoundingClientRect().bottom <= view.bottom && b.scrollTop > 500 && b.scrollHeight - b.scrollTop > b.clientHeight + 500
+  })()`
+  history(45)
+  await until(current, 'Now between long history and future')
+  const start = await run(`${body}.scrollTop`)
+  history(55)
+  await until(`${body}.scrollTop > ${start + 200} && ${current}`, 'following new landings')
+  await t.shot('lead-board-follow', `${body}.closest('[data-column]')`)
+  await run(`${body}.scrollTop = 0`)
+  await until(`Boolean(${back})`, 'away reading history')
+  history(60)
+  await until(`${body}.textContent.includes('Farm upgrade 60')`, 'another landing while reading')
+  await t.check(`${body}.scrollTop === 0`, 'still reading history')
+  await t.shot('lead-board-history', `${body}.closest('[data-column]')`)
+  await run(`${back}.click()`)
+  await until(`${current} && !${back}`, 'back to Now')
+  const here = await run(`${body}.scrollTop`)
+  await run(`${body}.scrollTop += 600`)
+  await until(`Boolean(${back})`, 'away reading plans')
+  await run(`${body}.scrollTop = ${here}`)
+  await until(`!${back}`, 'scrolling back resumes following')
+  history(65)
+  await until(`${body}.scrollTop > ${here + 100} && ${current}`, 'following after return')
+  // A keyboard inspection wins over following, without folding the proof on the next update.
+  const press = (key) => run(`${body}.closest('.lead-board').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))`)
+  await press('k')
+  await until(`${publishRow}.classList.contains('is-cursor')`, 'moved up from the first active lane')
+  await press(' ')
+  await until(`Boolean(${publishRow}.querySelector('.lead-board__proof'))`, 'proof opened by keyboard')
+  const reading = await run(`${body}.scrollTop`)
+  history(70)
+  await until(`${body}.textContent.includes('Farm upgrade 70')`, 'new landing during inspection')
+  await t.check(`${body}.scrollTop === ${reading} && Boolean(${publishRow}.querySelector('.lead-board__proof'))`, 'inspection preserved')
+  await press(' ')
+  await until(`!${publishRow}.querySelector('.lead-board__proof')`, 'proof closed by keyboard')
+  await run(`${back}.click()`)
+  history(0)
+  await until(`!${body}.textContent.includes('Farm upgrade')`, 'original plan restored')
   // Its project's page, Project pages turned on: the board in brief, between On deck and Threads
   // (`lead-project-page`); Open the board there shows the conversation again, the board beside it. Off again after.
   if (process.env.SUPEREGO_EXPERIMENTS === '1') {

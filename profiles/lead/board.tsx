@@ -447,7 +447,7 @@ function drawWires(list: HTMLElement, svg: SVGSVGElement, edges: Parameters<type
   svg.style.left = `${ox - R.left}px`
   svg.style.top = `${oy - R.top}px`
   svg.setAttribute('width', String(Math.ceil(R.width)))
-  svg.setAttribute('height', String(Math.ceil(list.scrollHeight)))
+  svg.setAttribute('height', String(Math.ceil(R.height)))
   const at = new Map<string, Placed>()
   for (const d of dots) {
     const r = d.getBoundingClientRect()
@@ -619,7 +619,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return next
   }), [])
 
-  const [cursor, setCursor] = useState<string>()
+  const body = useRef<HTMLDivElement>(null)
+  const [following, follow] = useState(true)
+  const [cursor, setSelection] = useState<{ key: string }>()
+  const setCursor = (key: string) => setSelection({ key })
+  const [pastFirst, setPastFirst] = useState(false)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   // Questions read whole ("more"), by item.
@@ -694,8 +698,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return node?.decision ? { kind: 'decision', decision: node.decision } : undefined
   }
 
-  const at = items.find((i) => i.key === cursor) ?? items[0]
-  useEffect(() => { if (cursor !== undefined && at && at.key !== cursor) setCursor(at.key) }, [cursor, at?.key])
+  const active = graph.rows.filter((r) => r.track > 0 && r.type === 'node' && r.node.state !== 'scheduled' && r.node.state !== 'queued')
+  // Preserve the first question's shortcuts unless following Now took it out of view.
+  const initial = pastFirst ? items.find((i) => i.key === active[0]?.key) : undefined
+  const at = items.find((i) => i.key === cursor?.key) ?? initial ?? items[0]
+  useEffect(() => { if (cursor && cursor.key !== at?.key) setSelection(undefined) }, [cursor, at?.key])
 
   // A lane named elsewhere in the window (a batch line's): its row, opened to its report, else the landed wave it's in.
   const shown = useRef(items)
@@ -713,31 +720,59 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return () => { rowsAsked.delete(show) }
   }, [thread.id])
 
-  // Keep the cursor in view within the board.
-  useEffect(() => {
-    const box = root.current?.querySelector<HTMLElement>('.lead-board__body')
-    const el = box?.querySelector<HTMLElement>(`[data-key="${CSS.escape(at?.key ?? '')}"]`)
-    if (!box || !el) return
-    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
-    if (top < box.scrollTop) box.scrollTop = top - 8
-    else if (top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + el.offsetHeight - box.clientHeight + 8
-  }, [at?.key])
+  // Only an explicit selection moves the viewport. The default cursor can change as lanes arrive.
+  useLayoutEffect(() => {
+    const box = body.current
+    if (!box || !cursor) return
+    const el = box.querySelector<HTMLElement>(`[data-key="${CSS.escape(cursor.key)}"]`)
+    if (!el) return
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top
+    if (box.scrollHeight > box.clientHeight) follow(false)
+    if (top < 0 || el.offsetHeight > box.clientHeight) box.scrollTop += top - 8
+    else if (top + el.offsetHeight > box.clientHeight) box.scrollTop += top + el.offsetHeight - box.clientHeight + 8
+  }, [cursor])
 
   // The wires: drawn as the graph changes (its edges, its rows), and as the pane or the list changes size.
   const edges = useRef(graph.edges)
   edges.current = graph.edges
   const shape = JSON.stringify([graph.edges, graph.rows.map((r) => r.key)])
   useLayoutEffect(() => { if (list && svg.current) drawWires(list, svg.current, edges.current) }, [list, shape])
-  useEffect(() => {
-    if (!list) return
+  const lastActive = active.at(-1)?.key
+  useLayoutEffect(() => {
+    const box = body.current
+    const now = list?.querySelector<HTMLElement>('.lead-board__now')
+    if (!box || !list || !now) return
+    const end = lastActive ? list.querySelector<HTMLElement>(`[data-key="${CSS.escape(lastActive)}"]`)! : now
+    // Leave some upcoming work in view, but never scroll past Now even if the live lanes alone fill the pane.
+    const target = () => {
+      const origin = box.getBoundingClientRect().top - box.scrollTop
+      const start = now.getBoundingClientRect().top - origin
+      const bottom = end.getBoundingClientRect().bottom - origin
+      return Math.max(0, Math.min(box.scrollHeight - box.clientHeight, start - 8,
+        Math.max(start - box.clientHeight * .45, bottom + 22 - box.clientHeight)))
+    }
+    const keep = () => {
+      if (!following) return
+      box.scrollTop = target()
+      const first = box.querySelector('.lead-board__row')
+      setPastFirst(Boolean(box.scrollTop > 0 && first && first.getBoundingClientRect().bottom <= box.getBoundingClientRect().top))
+    }
+    const scroll = () => follow(Math.abs(box.scrollTop - target()) < 32)
+    keep()
+    box.addEventListener('scroll', scroll)
     let frame = 0
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => { if (svg.current) drawWires(list, svg.current, edges.current) })
+      frame = requestAnimationFrame(() => {
+        if (svg.current) drawWires(list, svg.current, edges.current)
+        keep()
+      })
     })
-    observer.observe(list)
-    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
-  }, [list])
+    observer.observe(box)
+    for (const child of box.children) observer.observe(child)
+    for (const row of list.children) if (row !== svg.current) observer.observe(row)
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); box.removeEventListener('scroll', scroll) }
+  }, [list, shape, lastActive, following])
 
   // ── Doing things ────────────────────────────────────────────────────────────────────────────────────────────────────
   const on = { machine: machine.id }
@@ -907,11 +942,12 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** Fold or unfold what folds (a landed wave, the lanes past the last track, Answered); else inspect the lane. */
   const toggle = (item: Item | undefined) => {
     if (!item) return
+    setCursor(item.key)
     if (item.kind === 'section' || (item.kind === 'row' && item.row.type === 'more')) setFolded((f) => ({ ...f, [item.key]: !(f[item.key] ?? true) }))
     else setOpened((o) => ({ ...o, [item.key]: !o[item.key] }))
   }
   /** A click that opens (or closes) a lane's report and proof, as space does. */
-  const inspect = (item: Item) => (e: MouseEvent) => { e.stopPropagation(); setCursor(item.key); toggle(item) }
+  const inspect = (item: Item) => (e: MouseEvent) => { e.stopPropagation(); toggle(item) }
   const folds = (item: Item | undefined) => item?.kind === 'section' || (item?.kind === 'row' && (item.row.type === 'more' || item.row.type === 'wave'))
 
   const asks = (item: Item) => askingOf(item) !== undefined
@@ -996,7 +1032,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
     return <>
       <div className="lead-board__q">
-        <Words text={words} open={Boolean(expanded[item.key])} toggle={() => setExpanded((x) => ({ ...x, [item.key]: !x[item.key] }))}>
+        <Words text={words} open={Boolean(expanded[item.key])} toggle={() => { setCursor(item.key); setExpanded((x) => ({ ...x, [item.key]: !x[item.key] })) }}>
           {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
           <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
             onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
@@ -1079,8 +1115,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       onClick={(e) => {
         // Not a click in a portal (a lightbox, a menu) drawn from it.
         if (!e.currentTarget.contains(e.target as globalThis.Node)) return
-        setCursor(item.key)
         if (folds(item)) toggle(item)
+        else setCursor(item.key)
       }}>
       {mark && dot(row.key, row.track, mark)}
       {inner}
@@ -1250,7 +1286,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     }
     if (item.kind === 'section') {
       return (
-        <div key={item.key} data-key={item.key} className={`lead-board__row lead-board__sechead${item === at ? ' is-cursor' : ''}`} onClick={() => { setCursor(item.key); toggle(item) }}>
+        <div key={item.key} data-key={item.key} className={`lead-board__row lead-board__sechead${item === at ? ' is-cursor' : ''}`} onClick={() => toggle(item)}>
           <span className={`lead-board__chev${answeredOpen ? ' is-open' : ''}`}>▸</span>
           <span className="lead-board__sectitle">Answered</span>
           <span className="lead-board__meta">{answered.length}</span>
@@ -1354,6 +1390,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
           {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
         </PaneNote>
+        {!following && <PaneButton onClick={() => { follow(true); root.current?.focus() }}>Back to Now</PaneButton>}
         <PaneButton onClick={clearLanded} disabled={!landedNodes.length} title="What landed, is done or was dropped, off the plan with its reports (x)">Clear landed</PaneButton>
         <PaneItem label="More" icon={DotsThreeIcon} menu={<Menu.Item disabled={!clearable} onClick={clear}>Clear everything</Menu.Item>}>
           <Menu.Root>
@@ -1364,7 +1401,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           </Menu.Root>
         </PaneItem>
       </PaneHeader>
-      <div className="lead-board__body">
+      <div className="lead-board__overview">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
         {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
         {plan && (plan.title || plan.summary) && (
@@ -1374,6 +1411,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           </div>
         )}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
+      </div>
+      <div className="lead-board__body" ref={body}>
         {items.filter((i) => i.kind === 'own' || i.kind === 'loose').map(renderItem)}
         <div className="lead-board__metro" ref={setList} style={{ '--gutter': `${gutterOf(graph)}px` } as CSSProperties}>
           <svg ref={svg} className="lead-board__wires" aria-hidden />
@@ -1793,7 +1832,9 @@ export function leadBoard(options: BoardOptions = {}) {
       // in its row's wash, so a rail meets the ring itself with no halo.
       const css = `
         .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
-        .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 22px; line-height: 1.4; container-type: inline-size; }
+        .lead-board__overview { max-height: 35%; overflow: auto; overflow-wrap: anywhere; padding: 12px 14px 0; line-height: 1.4; }
+        .lead-board__overview:empty { display: none; }
+        .lead-board__body { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 14px 22px; line-height: 1.4; container-type: inline-size; }
         .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
         .lead-board__needing { color: var(--superego-status-blocked-text); }
         .lead-board__plan { margin-bottom: 2px; }

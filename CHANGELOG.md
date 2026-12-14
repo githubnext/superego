@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Lead board keeps the plan visible and follows current work until you scroll away.
+
 - Choose Other… on a thread question or board decision to answer it in your own words.
 
 - During profile development, you can fix a JSX compile error in the editor without approving the profile again.
