@@ -249,3 +249,21 @@ it('structurally shares ThreadInfo-like arrays by id even when items reorder', (
   expect(reordered[1]).toBe(a)
   expect(reordered[2]).toBe(c)
 })
+
+it('ignores a late failure from the previous connection while demand stays true', async () => {
+  let reject!: (error: Error) => void
+  vi.spyOn(window.superego, 'call').mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+  const w = fresh().watch()
+  const user = {}
+  const off = w.subscribe(() => {})
+  w.want(user, true)
+  emit('$machines', [{ id: 'm', state: 'disconnected' }])
+  emit('$machines', [{ id: 'm', state: 'connected' }])
+  await settle()
+  reject(new Error('previous connection closed'))
+  await settle()
+  expect(w.state).toEqual({ value: 0 })
+  w.unwant(user)
+  off()
+  await vi.advanceTimersByTimeAsync(1000)
+})

@@ -27,7 +27,8 @@ it("follows what the daemon offers as it changes, telling the renderer", async (
   for (let i = 0; i < 20 && link.has('ext:git'); i++) await settle()
   expect(link.has('ext:git')).toBe(false)
   // The entry again, with what it offers now, and the notification passed on.
-  const entries = events.filter((e) => e.method === '$connection').map((e) => e.params as MachineEntry)
+  expect(events.filter((e) => e.method === '$connection' && (e.params as MachineEntry).state === 'connected')).toHaveLength(1)
+  const entries = events.filter((e) => e.method === '$machines').map((e) => e.params as MachineEntry)
   expect(entries.at(-1)).toMatchObject({ state: 'connected', features: [], extensions: [] })
   expect(events.at(-1)).toEqual({ method: 'features.changed', params: { features: [], extensions: [] } })
   link.stop()

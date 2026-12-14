@@ -97,6 +97,7 @@ export function webBridge(): SuperegoBridge {
   const connect = () => {
     ready = new Promise((resolve, reject) => {
       let opened = false
+      let mismatch = false
       const ws = socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/rpc`)
       // Full past FULL unsent bytes, as a socket's write says; it takes more once the browser has sent down to ROOM.
       let waiting = false
@@ -143,6 +144,7 @@ export function webBridge(): SuperegoBridge {
         opened = true
         try {
           const hello = await next.call<Hello>('hello', { client: 'web', version: PROTOCOL_VERSION })
+          if (hello.version !== PROTOCOL_VERSION) throw new RpcError('version_mismatch', `${hello.machine.hostname} speaks protocol generation ${hello.version}, this page ${PROTOCOL_VERSION}.`)
           // A link gone quiet (a phone that slept, a network that changed) closes, and this reconnects.
           beat = setInterval(() => {
             if (Date.now() - next.lastReceived > SILENCE) ws.close()
@@ -158,7 +160,17 @@ export function webBridge(): SuperegoBridge {
           peer = next
           retry = 500
           resolve(next)
-        } catch (error) { reject(error) }
+        } catch (error) {
+          reject(error)
+          // A close during the handshake already rejected the call and scheduled another attempt.
+          if (ws.readyState !== WebSocket.OPEN) return
+          const errorKind = error instanceof RpcError ? error.kind : 'error'
+          mismatch = errorKind === 'version_mismatch'
+          const message = error instanceof Error ? error.message : String(error)
+          console.error('Web connection failed', error)
+          setEntry({ state: 'disconnected', errorKind, error: mismatch ? `${message} Reload this page.` : message })
+          ws.close()
+        }
       }
       ws.onclose = () => {
         clearInterval(beat)
@@ -167,6 +179,7 @@ export function webBridge(): SuperegoBridge {
         machinesSub = undefined
         away('disconnected')
         reject(new RpcError('disconnected', 'Not connected'))
+        if (mismatch) return
         const again = () => { setTimeout(connect, retry); retry = Math.min(retry * 2, 10_000) }
         // Refused at the door, or only the network? The socket doesn't say; the daemon does.
         if (opened) return again()

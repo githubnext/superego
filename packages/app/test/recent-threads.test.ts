@@ -132,3 +132,16 @@ it('preloads as the pointer rests, and lets go a while after it leaves', async (
   await act(() => root.unmount())
   expect(released).toEqual(['t', 't'])
 })
+
+it('renews a held preload on a reconnect without a render, not on offer refresh', async () => {
+  const release = preloadThread('m', 'held')
+  await settle()
+  const state = (state: string) => emit('', '$machines', [{ id: 'm', state }])
+  state('connected')
+  state('connecting')
+  state('connected')
+  state('connected')
+  await settle()
+  expect(watchedThreads()).toEqual(['held', 'held'])
+  release()
+})

@@ -62,3 +62,36 @@ it('pairs with the ticket in the address, after taking it out of the address, th
   expect(sockets).toEqual(['ws://box:1/rpc'])
   vi.unstubAllGlobals()
 })
+
+it.each(['hello', 'machines.watch', 'version_mismatch', 'wrong generation'])('closes a failed handshake: %s', async (failure) => {
+  vi.useFakeTimers()
+  vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box', protocol: 'https:' })
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  const mismatch = failure === 'version_mismatch' || failure === 'wrong generation'
+  const kind = mismatch ? 'version_mismatch' : 'busy'
+  const sockets: FakeSocket[] = []
+  vi.stubGlobal('WebSocket', class extends FakeSocket {
+    constructor() { super(); sockets.push(this) }
+    override close() { this.readyState = 3; super.close() }
+    override send(line: string) {
+      const { id, method } = JSON.parse(line)
+      if (sockets.length > 1 || method !== (mismatch ? 'hello' : failure)) return super.send(line)
+      if (failure === 'wrong generation') return this.receive({ jsonrpc: '2.0', id, result: { version: PROTOCOL_VERSION + 1, machine: { hostname: 'box' } } })
+      this.receive({ jsonrpc: '2.0', id, error: { code: -32000, message: failure, data: { kind } } })
+    }
+  })
+  try {
+    const { webBridge } = await import('../src/renderer/web-bridge.ts')
+    const bridge = webBridge()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sockets[0]?.readyState).toBe(3)
+    expect((await bridge.machines())[0]).toMatchObject({ state: 'disconnected', errorKind: kind, error: mismatch ? expect.stringMatching(/reload/i) : failure })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(sockets).toHaveLength(mismatch ? 1 : 2)
+    if (!mismatch) {
+      const [entry] = await bridge.machines()
+      expect(entry?.state).toBe('connected')
+      expect(entry?.error).toBeUndefined()
+    }
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+})

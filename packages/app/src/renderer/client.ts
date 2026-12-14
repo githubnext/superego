@@ -73,6 +73,8 @@ export class SharedWatch<T> {
   /** Whether each of its users wants it running now (connected, say): it runs while any of them does. */
   readonly #wanted = new Map<object, boolean>()
   #stop: (() => void) | undefined
+  #offMachines: (() => void) | undefined
+  #offline = false
   /** Trying again after a failed call, and how long it waits next time. */
   #retry: ReturnType<typeof setTimeout> | undefined
   #retryIn = RETRY_FIRST
@@ -100,6 +102,14 @@ export class SharedWatch<T> {
       if (!watches.has(this.id)) watches.set(this.id, this)
     }
     this.listeners.add(listener)
+    // Follow the bridge directly: React can batch a drop and return, and a preload never drops demand.
+    if (this.machineId !== APP) this.#offMachines ??= window.superego.onEvent((event) => {
+      if (event.method !== '$machines') return
+      const offline = !(event.params as MachineEntry[]).some((m) => m.id === this.machineId && m.state === 'connected')
+      if (offline === this.#offline) return
+      this.#offline = offline
+      this.#update()
+    })
     this.#run()
     return () => {
       this.listeners.delete(listener)
@@ -120,7 +130,7 @@ export class SharedWatch<T> {
     queueMicrotask(() => this.#update())
   }
 
-  get #on() { return [...this.#wanted.values()].some(Boolean) }
+  get #on() { return !this.#offline && [...this.#wanted.values()].some(Boolean) }
 
   #update() {
     if (this.#on) this.#run()
@@ -172,6 +182,7 @@ export class SharedWatch<T> {
       for (const { method, params } of early) if (params.sub === sub) next = this.fold(next, method, params)
       this.#heard(next)
     }).catch((error: unknown) => {
+      if (stopped) return
       // Not watching: tried again a while later (or at the next change: a subscriber, the connection), however it
       // failed, rather than showing what it had for good. What it had stays meanwhile, with why.
       stop()
@@ -192,6 +203,9 @@ export class SharedWatch<T> {
     clearTimeout(this.#release)
     clearTimeout(this.#retry)
     this.#stop?.()
+    this.#offMachines?.()
+    this.#offMachines = undefined
+    this.#offline = false
     this.#ended = true
     if (this.options.keep && this.value !== undefined) {
       keptValues.delete(this.id)

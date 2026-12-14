@@ -151,7 +151,7 @@ export class Link {
             offered = { features, extensions }
             if (answered && this.hello) {
               this.hello = { ...this.hello, ...offered }
-              this.#set(this.state)
+              this.#options.onEvent('$machines', this.entry())
             }
           }
           this.#options.onEvent(method, params)

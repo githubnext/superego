@@ -154,16 +154,22 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
   }
   const signIns = createSignInCatcher((machine, params) => linkOf(machine)?.call('auth.respond', params) ?? Promise.resolve())
   function heard(machine: string, method: string, params: unknown) {
-    if (!linkOf(machine)) return
+    const link = linkOf(machine)
+    if (!link) return
+    if (method === '$machines') return changed()
     if (method === '$connection') {
       changed()
       connection(machine)
       if ((params as { state: string }).state === 'connected') {
-        void (linkOf(machine)!.call('threads.watch', {}) as Promise<{ sub: string; value: ThreadInfo[] }>).then(({ sub, value }) => {
+        const client = link.hello?.client
+        const current = () => linkOf(machine) === link && link.state === 'connected' && link.hello?.client === client
+        void (link.call('threads.watch', {}) as Promise<{ sub: string; value: ThreadInfo[] }>).then(({ sub, value }) => {
+          if (!current()) return
           watchSubs.set(machine, sub)
           track(machine, value)
         }).catch(() => {})
-        void (linkOf(machine)!.call('value.watch', { key: AUTH_REJECTED }) as Promise<{ sub: string; value: ProviderRejection[] | null }>).then(({ sub, value }) => {
+        void (link.call('value.watch', { key: AUTH_REJECTED }) as Promise<{ sub: string; value: ProviderRejection[] | null }>).then(({ sub, value }) => {
+          if (!current()) return
           rejectedSubs.set(machine, sub)
           rejected(machine, value ?? [])
         }).catch(() => {})

@@ -129,9 +129,11 @@ export class Values {
     entry.scopes = { values: held, initial: null }
     const watched = (scope: string) => {
       if (held.has(scope)) return
+      // The set lives exactly until the last watcher leaves; a rewatch gets a new one.
+      const watchers = entry.watchers.get(scope)
       void load(scope).then((value) => {
         // Changed while it was read (that's newer), or no longer watched, or gone: left be.
-        if (held.has(scope) || !entry.watchers.has(scope) || entry.backing !== backing) return
+        if (held.has(scope) || entry.watchers.get(scope) !== watchers || entry.backing !== backing) return
         held.set(scope, value ?? empty)
         tellScope(entry, scope)
       }, (error: unknown) => console.error(`Value ${name}: reading ${scope} failed:`, error))
