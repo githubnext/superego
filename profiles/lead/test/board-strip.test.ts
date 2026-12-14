@@ -9,7 +9,7 @@ import projectPages from '@superegotools/project-pages/ui'
 import { about as projectPagesAbout } from '@superegotools/project-pages/shared'
 import { stripCounts } from '../board.tsx'
 import { EMPTY_BOARD, PANE } from '../shared.ts'
-import { leadTest } from './harness.ts'
+import { daemonId, leadTest } from './harness.ts'
 
 const t = leadTest()
 
@@ -19,12 +19,14 @@ const rows = () => [...strip()!.querySelectorAll<HTMLElement>('.project-row__but
   .map((r) => `${r.querySelector('.project-row__title')!.textContent} · ${r.querySelector('.project-row__detail')?.textContent ?? ''}`)
 
 it("shows the lead's board in brief on its project's page once it has a plan, and opens the board beside the conversation", async () => {
-  await t.up({ tickMs: 100 }, [
+  await t.upWithBox({ tickMs: 100 }, [
     callTool('board_plan', { title: 'Polish', summary: 'Make the farm **feel** good.\n\nThen sound.', waves: [{ lanes: ['Saves', 'Sound'] }] }),
     callTool('board_ask', { question: 'Some context.\n\nShip the shop first?', options: ['Ship', 'Wait'] }),
     say('Planned.'),
     callTool('ask_user', { question: 'Keep v2 saves loadable?', options: ['Migrate', 'Wipe'] }),
     say('Ok.'), say('Ok.'),
+  ], [
+    callTool('ask_user', { question: 'Enable sound?', options: ['Yes', 'No'] }),
   // The page is Project pages': on, in the daemon and the window.
   ], [projectPagesAbout])
   const dir = t.dir('lead-strip-')
@@ -62,6 +64,13 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
   // Read only: no options to answer there.
   expect(strip()!.querySelector('.ask-option, .lead-board__options')).toBeNull()
 
+  const parentAt = { machine: await daemonId(t.daemon!), thread: lead.id }
+  await t.box!.call('thread.start', { title: 'Other lead', parentAt: { ...parentAt, machine: 'other' } })
+  await t.box!.call('thread.start', { title: 'Sound', parentAt, prompt: 'Do the sound' })
+  await w.until(() => strip()?.querySelector('.lead-strip__needs')?.textContent === '3 need you', 'the remote question')
+  expect(strip()!.querySelector('.lead-strip__progress')!.textContent).toBe('Lanes2 asking')
+  expect(rows()).toEqual(['Ship the shop first? · Decision'])
+
   // Open the board: the conversation shown, the board beside it.
   ;[...strip()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Open the board')!.click()
   await w.until(() => !$('.project-page'), 'the conversation shown')
@@ -77,8 +86,16 @@ it("shows the lead's board in brief on its project's page once it has a plan, an
 
 it('counts each lane once, surfacing failures and stalls ahead of its thread status', () => {
   const lanes = ['working', 'working', 'blocked', 'error', 'working', 'idle'].map((state, i) => ({ id: String(i), status: { state } } as ThreadInfo))
-  expect(stripCounts(lanes, {
+  expect(stripCounts(new Map(lanes.map((t) => [t.id, t])), {
     ...EMPTY_BOARD, failed: { 0: { title: 'Build', since: 1 } }, stalled: { 0: { since: 1 }, 1: { since: 2 } },
     queued: [{ id: 'next', title: 'Next', at: 1 }],
   })).toEqual({ failed: 2, stalled: 1, asking: 1, working: 1, idle: 1, queued: 1 })
+})
+
+it('keeps failures, stalls and work separate for the same thread id across machines', () => {
+  const lane = { id: '7', status: { state: 'working' } } as ThreadInfo
+  const lanes = new Map([['7', lane], ['box/7', lane], ['other/7', lane]])
+  expect(stripCounts(lanes, {
+    ...EMPTY_BOARD, failed: { 'box/7': { title: 'Build', since: 1 } }, stalled: { '7': { since: 2 } },
+  })).toEqual({ failed: 1, stalled: 1, asking: 0, working: 1, idle: 0, queued: 0 })
 })

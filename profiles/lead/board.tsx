@@ -511,22 +511,28 @@ function LaneCard({ card }: { card: DeckCard }) {
   )
 }
 
-function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
-  const dispatch = useDispatch()
-  const { select } = useSelection()
+/** Live lane threads visible to this window. Only the full board also needs branch and proof reads. */
+function useBoardThreads(machine: MachineEntry, thread: ThreadInfo) {
   const all = useThreads(machine.id)
   const everywhere = useAllThreads()
   const machines = useMachines()
-  const labels = useMemo(() => machines.map((m) => m.label), [machines])
-  const mine = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
-  // Who asks and closes on the board: the project, by its name (the conversation is the project's).
-  const project = thread.project.name
   const local = useMemo(() => (all ?? []).filter((t) => t.parent === thread.id && !t.archived).sort((a, b) => a.createdAt - b.createdAt), [all, thread.id])
   // Its lanes on other machines, as this window sees them there: threads started for it (`parentAt`, by this machine's daemon id).
   const self = machine.machine?.id
   const seen = useMemo(() => machines.filter((m) => m.id !== machine.id && m.machine).flatMap((on) => (everywhere[on.id] ?? [])
     .filter((t) => self && t.parentAt?.machine === self && t.parentAt.thread === thread.id && !t.archived)
-    .map((info) => ({ on, info }))), [machines, everywhere, self, machine.id, thread.id])
+    .map((info) => ({ key: remoteKey(on.machine!.id, info.id), on, info }))), [machines, everywhere, self, machine.id, thread.id])
+  return { local, seen, machines }
+}
+
+function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
+  const dispatch = useDispatch()
+  const { select } = useSelection()
+  const { local, seen, machines } = useBoardThreads(machine, thread)
+  const labels = useMemo(() => machines.map((m) => m.label), [machines])
+  const mine = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
+  // Who asks and closes on the board: the project, by its name (the conversation is the project's).
+  const project = thread.project.name
   const reports = mine?.reports ?? []
   const decisions = mine?.decisions ?? []
   // The plan read tolerantly, as the daemon reads it: one of a shape it doesn't know (an older daemon's) is none, said.
@@ -562,8 +568,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const children = useMemo((): Child[] => {
     const there = new Map<string, Child>()
     const at = (on: MachineEntry | undefined, daemon: string, label: string) => ({ daemon, label: on?.label ?? label, ...(on?.colour ? { colour: on.colour } : {}) })
-    for (const { on, info } of [...seen].sort((a, b) => a.info.createdAt - b.info.createdAt)) {
-      const key = remoteKey(on.machine!.id, info.id)
+    for (const { key, on, info } of [...seen].sort((a, b) => a.info.createdAt - b.info.createdAt)) {
       const daemon = on.machine!.id
       const since = unreachable[daemon]
       there.set(key, {
@@ -1674,11 +1679,11 @@ function BoardDetails({ machine, thread }: SlotProps['details.section']) {
 const STRIP_ORDER = 30
 
 /** Count actual lanes once, not plan entries (which can also be gates or future work). */
-export function stripCounts(lanes: ThreadInfo[], board: Board) {
+export function stripCounts(lanes: Map<string, ThreadInfo>, board: Board) {
   const counts = { failed: 0, stalled: 0, asking: 0, working: 0, queued: board.queued.length, idle: 0 }
-  for (const { id, status } of lanes) {
-    if (board.failed?.[id] || status.state === 'error') counts.failed++
-    else if (board.stalled[id]) counts.stalled++
+  for (const [key, { status }] of lanes) {
+    if (board.failed?.[key] || status.state === 'error') counts.failed++
+    else if (board.stalled[key]) counts.stalled++
     else if (status.state === 'blocked') counts.asking++
     else if (status.state === 'working') counts.working++
     else counts.idle++
@@ -1694,11 +1699,12 @@ function BoardStrip({ conversation }: ProjectSlotProps) {
 function Strip({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const board = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
   const plan = useMemo(() => storedPlan(board?.plan).plan, [board?.plan])
-  const threads = useThreads(machine.id)
+  const { local, seen } = useBoardThreads(machine, thread)
   const { select } = useSelection()
   const { show, failed } = useShowBoard(machine, thread)
   if (!board || !plan) return null
-  const lanes = (threads ?? []).filter((t) => t.parent === thread.id && !t.archived)
+  const lanes = new Map(local.map((t) => [t.id, t]))
+  for (const { key, info } of seen) lanes.set(key, info)
   const counts = stripCounts(lanes, board)
   const decisions = board.decisions.filter((d) => !d.answer)
   const needs = decisions.length + counts.asking + counts.stalled + counts.failed
@@ -1715,7 +1721,7 @@ function Strip({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo 
         {plan.title && <span className="lead-strip__title superego-selectable">{plan.title}</span>}
         {summary && <span className="lead-strip__summary superego-selectable">{summary}</span>}
       </div>
-      {(lanes.length > 0 || counts.queued > 0) && (
+      {(lanes.size > 0 || counts.queued > 0) && (
         <div className="lead-strip__progress">
           Lanes
           {Object.entries(counts).map(([state, count]) => count > 0 && (
