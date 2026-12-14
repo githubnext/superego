@@ -17,6 +17,7 @@ AREAS=$(node test/smoke/areas.mjs "$@") || exit 2
 has() { [[ " $AREAS " == *" $1 "* ]]; }
 [ $# = 0 ] || echo "smoke: areas $AREAS"
 node scripts/build.ts
+node test/smoke/bundle.mjs
 # Beside the app's runs, needing nothing of them nor they of it, each with a data folder of its own: `superego extension
 # new` and `test` with only what the build carries, out of the repo's reach; and the providers' OAuth flows, which pi
 # loads by a path the bundle can't follow, loading in the build. Their results are checked once the app's runs pass.

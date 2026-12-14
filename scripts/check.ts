@@ -265,7 +265,7 @@ function changesKey(kind: string): string | undefined {
 /** What a pass is of besides its files: the command, where it runs, Node, and what's installed. */
 function around() {
   const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
-  return [label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
+  return [label, process.env.SUPEREGO_EXPERIMENTS === '1', relative(checkout, process.cwd()), process.version, process.platform, process.arch,
     existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']
 }
 

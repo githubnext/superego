@@ -69,11 +69,12 @@ it('lists the cards waiting on you first with Project pages on, in every project
     testThread({ id: 'loose', title: 'Loose', activeAt: 65, status: { state: 'idle' } }),
     ...threads,
   ]
+  const page = defineUiExtension({ name: 'project-pages', setup(api) { api.projectPage(() => null) } })
   const machine = (pages: boolean) => fakeMachine({ threads: listed, ...(pages ? { extensions: ['project-pages'] } : {}), values: { 'quiz.cards': {
     'in-site': [{ key: 'pick', at: 2, waits: true }, { key: 'proof', at: 9, kind: 'Proof' }],
     loose: [{ key: 'stuck', at: 3, waits: true, kind: 'Stalled', tone: 'problem' }],
   } as never } })
-  ui = await mountUi({ extensions: [unread, quiz], machines: [machine(true)] })
+  ui = await mountUi({ extensions: [unread, quiz, page], machines: [machine(true)] })
   let drawn = await ui.render({ slot: 'home.section' })
   const rows = () => [...drawn.container.querySelectorAll('.home-row')].map((r) => [r.querySelector('.home-row__title')?.textContent, r.querySelector('.home-row__meta')?.textContent])
   await ui.until(() => rows().length === 5, 'the cards and the threads')
@@ -83,7 +84,7 @@ it('lists the cards waiting on you first with Project pages on, in every project
   await ui.unmount()
 
   // Project pages off: the threads waiting on you or failed, the one asking with a card among them.
-  ui = await mountUi({ extensions: [unread, quiz], machines: [machine(false)] })
+  ui = await mountUi({ extensions: [unread, quiz, page], machines: [machine(false)] })
   drawn = await ui.render({ slot: 'home.section' })
   await ui.until(() => rows().length > 0, 'the threads')
   expect(rows().map(([title]) => title)).toEqual(['In site', 'asks', 'allow', 'failed'])

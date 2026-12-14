@@ -18,7 +18,6 @@ import files from '@superegotools/files/daemon'
 import git from '@superegotools/git/daemon'
 import github from '@superegotools/github/daemon'
 import images from '@superegotools/images/daemon'
-import artifacts from '@superegotools/artifacts/daemon'
 import canvas from '@superegotools/canvas/daemon'
 import { about as links } from '@superegotools/links/shared'
 import { about as mermaid } from '@superegotools/mermaid/shared'
@@ -35,11 +34,15 @@ import terminal from '@superegotools/terminal/daemon'
 import threadReports from '@superegotools/thread-reports/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
 import { about as unread } from '@superegotools/unread/shared'
-import { about as projectPages } from '@superegotools/project-pages/shared'
 import { about as focus } from '@superegotools/focus/shared'
 import browser from '@superegotools/browser/daemon'
 import worktrees from '@superegotools/worktrees/daemon'
 import app from '../superego.config.ts'
+
+const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
+  (await import('@superegotools/artifacts/daemon')).default,
+  (await import('@superegotools/project-pages/shared')).about,
+] : []
 
 // The window's build, for Web access: next to this file once built (out/main → out/renderer); from source, the last build.
 const webRoot = [join(import.meta.dirname, '../renderer'), join(import.meta.dirname, '../out/renderer')].find((dir) => existsSync(join(dir, 'index.html')))
@@ -54,7 +57,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
     // After archive vetoes, wait for owned shells to exit before checking the checkout.
-    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, artifacts, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, projectPages, browser,
+    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

@@ -7,7 +7,8 @@
 // project and none (each to its thread, where it's answered), a thread with one not listed again. The counts are the
 // sidebar's: each row's word, and the Superego row's.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, has, HomeRow, keyLabel, HomeSection, Picker, useAllCards, useAllThreads, useMachines, useProjects, useSelection, type DeckCard, type MachineEntry, type SlotProps, type Store } from '@superegotools/app/ui'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllCards, useAllThreads, useMachines, useProjects, useSelection, type DeckCard, type SlotProps, type Store } from '@superegotools/app/ui'
+import { useProjectPage } from '@superegotools/app/sdk-unstable'
 import { unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
 import { Glyph, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
@@ -105,12 +106,6 @@ function CardWord({ card }: { card: DeckCard }) {
 /** How many Needs you lists before "and N more" (⌘U lists them all). */
 const NEEDS_YOU_SHOWN = 8
 
-/**
- * Whether Needs you lists cards: while Project pages is on (a machine the window reaches runs it), whose On deck lists
- * them too. Off, it lists threads alone, as before there were cards (one waiting on a card is waiting, or says so).
- */
-const listsCards = (machines: readonly MachineEntry[]) => machines.some((m) => m.state === 'connected' && has(m, 'ext:project-pages'))
-
 const NO_CARDS: readonly DeckCard[] = []
 
 /**
@@ -118,7 +113,7 @@ const NO_CARDS: readonly DeckCard[] = []
  * waiting on you before them; nothing when none are.
  */
 function NeedsYou(props: SlotProps['home.section']) {
-  return listsCards(useMachines()) ? <WithCards {...props} /> : <Needs {...props} cards={NO_CARDS} />
+  return useProjectPage() ? <WithCards {...props} /> : <Needs {...props} cards={NO_CARDS} />
 }
 
 function WithCards(props: SlotProps['home.section']) {

@@ -1,7 +1,7 @@
 // A project's page, Project pages turned on (experimental, off until then): its row opens it (the row lit, the title bar
 // its name), Pin a pane pins Changes to it, the pin opens it beside the project's thread, and back comes to the page
 // again. Left as found: unpinned, the pane closed, Project pages off again (a row opening its conversation).
-import { projectPages } from '../harness.mjs'
+import { experiment, projectPages } from '../harness.mjs'
 import { sidebarOpen } from './common.mjs'
 
 export default async function project(t) {
@@ -14,6 +14,23 @@ export default async function project(t) {
   const [home] = await t.call('action.run', { id: 'project.list', params: {} })
   if (!home) t.fail('no project to open')
   const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
+  const included = process.env.SUPEREGO_EXPERIMENTS === '1'
+  const { extensions } = await t.call('extension.inspect', {})
+  for (const name of ['project-pages', 'artifacts']) {
+    const entry = extensions.find((e) => e.name === name)
+    if (included ? entry?.state !== 'off' : entry) t.fail(`${name}: expected ${included ? 'off' : 'absent'}, got ${JSON.stringify(entry)}`)
+  }
+  if (included) {
+    await experiment(t, 'artifacts', true)
+    await exercisePage(t, home, page)
+    await experiment(t, 'artifacts', false)
+  }
+  await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
+  await t.until(`!${page} && Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'off: its row opening its conversation')
+  await t.check(`!document.querySelector('.on-deck, .project-pin--add')`, 'no deck or pins')
+}
+
+async function exercisePage(t, home, page) {
   await projectPages(t)
   await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
   await t.until(`Boolean(${page}) && document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]')?.classList.contains('is-selected')`, "the project's page, its row lit")
@@ -39,6 +56,4 @@ export default async function project(t) {
   await t.until(`![...document.querySelectorAll('.app__main .panes__label-text')].some((l) => l.textContent === 'Changes')`, 'Changes closed')
 
   await projectPages(t, false)
-  await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
-  await t.until(`!${page} && Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'off: its row opening its conversation')
 }

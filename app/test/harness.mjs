@@ -44,8 +44,13 @@ export const threadRow = (title) => `(() => {
  * (`openApp`'s, a phone's, or a smoke area's).
  */
 export async function projectPages(t, on = true) {
-  await t.run(`window.superego.call('local', 'settings.set', { key: 'extensions.project-pages', value: ${on} })`)
-  await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.extensions?.some((e) => e.name === 'project-pages') === ${on})`, `Project pages ${on ? 'on' : 'off'}`)
+  await experiment(t, 'project-pages', on)
+}
+
+export async function experiment(t, name, on) {
+  if (process.env.SUPEREGO_EXPERIMENTS !== '1') throw new Error(`${name} requires SUPEREGO_EXPERIMENTS=1`)
+  await t.run(`window.superego.call('local', 'settings.set', { key: 'extensions.${name}', value: ${on} })`)
+  await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.extensions?.some((e) => e.name === '${name}') === ${on})`, `${name} ${on ? 'on' : 'off'}`)
 }
 
 /**

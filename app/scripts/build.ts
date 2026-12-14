@@ -25,6 +25,8 @@ for (const path of [...sources, 'node_modules/.pnpm/lock.yaml'].sort()) {
   hash.update(`${path}\0`)
   if (existsSync(join(root, path))) hash.update(readFileSync(join(root, path)))
 }
+const experiments = process.env.SUPEREGO_EXPERIMENTS === '1'
+hash.update(`experiments=${experiments}`)
 const inputs = hash.digest('hex')
 
 const [built, wrote] = existsSync(STAMP) ? readFileSync(STAMP, 'utf8').split('\n') : []
@@ -35,7 +37,7 @@ if (built === inputs && wrote === outputs() && existsSync(join(out, 'main/build.
   writeCommit(app, join(out, 'main'))
 } else {
   rmSync(STAMP, { force: true })
-  const build = spawnSync(join(app, 'node_modules/.bin/electron-vite'), ['build'], { cwd: app, stdio: 'inherit' })
+  const build = spawnSync(join(app, 'node_modules/.bin/electron-vite'), experiments ? ['build', '--mode', 'experiments'] : ['build'], { cwd: app, stdio: 'inherit' })
   if (build.status !== 0) process.exit(build.status ?? 1)
   writeFileSync(STAMP, `${inputs}\n${outputs()}\n`)
 }
