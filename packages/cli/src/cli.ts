@@ -662,7 +662,12 @@ async function restartDaemon(local: Machine, now: boolean) {
   return { before, after }
 }
 
-function handoverOf(installed: ServiceInstall, { machine }: Hello) {
+function handoverOf(installed: ServiceInstall, { machine }: Hello, command: string[], replacing = false) {
+  const running = machine.command && installOf(machine.command)
+  if (running ? running !== installOf(command) : replacing) {
+    const reason = running ? `Daemon ${machine.pid} runs ${homePath(running)}, not this install.` : `Could not verify daemon ${machine.pid}'s install.`
+    throw new Error(`Takeover incomplete. ${reason} Check ${app.id} daemon status.`)
+  }
   return machine.keepsRunning.service === installed.kind
     ? `Daemon ${machine.pid} runs under ${installed.kind}.`
     : `Daemon ${machine.pid} is not running under ${installed.kind}. Check ${homePath(join(dataDir, 'daemon.log'))}, then run ${app.id} daemon restart.`
@@ -674,7 +679,7 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
   if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superegotools/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
   if (sub === 'uninstall') {
     const removed = uninstallService({ app })
-    return print({ removed }, () => console.log(removed ? 'Removed the service. Its daemon is stopped.' : 'No service file to remove.'))
+    return print({ removed }, () => console.log(removed ? 'Removed the service.' : 'No service file to remove.'))
   }
   const local: Machine = { id: 'local', label: 'This computer' }
   const running = await isListening(socket)
@@ -744,14 +749,14 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
       const after = await on(local, async (_call, hello) => hello)
       const what = theirs.some((part) => part.part === 'service') ? 'service' : 'daemon'
       replaced = ` Replaced ${homePath(theirs[0]!.install)}'s ${what}.`
-      handover = handoverOf(installed, after)
+      handover = handoverOf(installed, after, command, true)
     } else {
       installed = installService({ app }, service)
       // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
       if (running) {
         try {
           const { after } = await restartDaemon(local, false)
-          handover = handoverOf(installed, after)
+          handover = handoverOf(installed, after, command)
         } catch (error) {
           if (!(error instanceof RpcError && error.kind === 'busy')) throw error
           handover = `Agents are working. Restart when they finish: ${app.id} daemon restart`

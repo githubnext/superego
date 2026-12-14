@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstatSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pidPath } from '../src/paths.ts'
@@ -8,6 +8,18 @@ import {
   installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceCommand, serviceHealth, serviceInstalled, servicePath, startDaemon, startService, stopServiceAsync, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,
 } from '../src/service.ts'
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) }
+})
+
+it('rejects unsupported platforms without manager calls', () => {
+  const context = { app, platform: 'win32' as const, home: home(), ...recorder() }
+  expect(() => uninstallService(context)).toThrow(/No service manager known for win32/)
+  expect(() => installService(context, { command: ['/daemon'], log: '/log' })).toThrow(/No service manager known for win32/)
+  expect(context.calls).toEqual([])
+})
 
 const app = defineApp({ name: 'Superego', id: 'superego', bundleId: 'com.example.superego' })
 const homes: string[] = []
@@ -304,6 +316,21 @@ describe.each(['linux', 'darwin'] as const)('service removal on %s', (platform) 
     return { context, file }
   }
 
+  it('reports inaccessible files before contacting the manager', () => {
+    const { context } = fixture()
+    vi.mocked(lstatSync).mockImplementationOnce(() => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) })
+    expect(() => uninstallService(context)).toThrow(/EACCES/)
+    expect(context.calls).toEqual([])
+  })
+
+  it('refuses a dangling link before contacting the manager', () => {
+    const { context, file } = fixture()
+    rmSync(file)
+    vi.mocked(lstatSync).mockReturnValueOnce({ isFile: () => false, isSymbolicLink: () => true } as ReturnType<typeof lstatSync>)
+    expect(() => uninstallService(context)).toThrow(/regular file/)
+    expect(context.calls).toEqual([])
+  })
+
   it.each(['SUPEREGO_HOME', 'SUPEREGO_SOCKET'])('refuses %s before touching the default service', async (key) => {
     const { context, file } = fixture()
     const original = readFileSync(file)
@@ -345,6 +372,6 @@ it.each(['disable', 'daemon-reload'])('reports partial systemd %s failure', (ste
   const context = { app, platform: 'linux' as const, home: home(), ...recorder() }
   const { file } = installService(context, { command: ['/daemon'], log: '/log' })
   const run: Run = (_, args) => ({ code: Number(args.includes(step)), stdout: '', stderr: 'denied' })
-  expect(() => uninstallService({ ...context, run })).toThrow(step === 'disable' ? /stopped.*disable.*denied/i : /removed.*daemon-reload.*denied/i)
+  expect(() => uninstallService({ ...context, run })).toThrow(step === 'disable' ? /could not disable.*kept.*denied/i : /removed.*daemon-reload.*denied/i)
   expect(existsSync(file)).toBe(step === 'disable')
 })

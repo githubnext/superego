@@ -48,7 +48,9 @@ export async function takeOver(context: ServiceContext, options: TakeOverOptions
     const job = await serviceJobAsync(context)
     if (job?.pid) waited.add(job.pid)
     installed = await installServiceAsync(context, service)
-    await stopServiceAsync(context)
+    try { await stopServiceAsync(context) } catch (error) {
+      throw new Error(`Takeover incomplete after writing the new service file. ${error instanceof Error ? error.message : error}`, { cause: error })
+    }
   }
   if (pid) {
     try { process.kill(pid, 'SIGTERM') } catch { /* gone with its service */ }

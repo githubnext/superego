@@ -30,14 +30,14 @@ async function daemon(stubborn = false): Promise<number> {
 }
 
 /** A Mac whose service another install wrote: each launchctl command recorded with what the service ran just then. */
-function mac() {
+function mac(print = 113, bootout = 0) {
   const home = temp()
   const dataDir = temp()
   const calls: { line: string; service: string[] | undefined }[] = []
   const run: Run = (command, args) => {
     const line = [command, ...args].join(' ')
     calls.push({ line, service: serviceCommand(context) })
-    return { code: line.startsWith('launchctl print') ? 113 : 0, stdout: '', stderr: '' }
+    return { code: line.startsWith('launchctl print') ? print : args[0] === 'bootout' ? bootout : 0, stdout: '', stderr: '' }
   }
   const context = { app, platform: 'darwin' as const, home, uid: 501, run }
   installService(context, { command: theirs, log: '/l' })
@@ -45,6 +45,18 @@ function mac() {
 }
 
 describe('taking the daemon over', () => {
+  it.each([0, 1])('refuses a failed bootout when print returns %i (idle or unknown)', async (code) => {
+    const { context, dataDir, calls, service } = mac(code, 5)
+    await expect(takeOver(context, { dataDir, service, working: 0, now: false })).rejects.toThrow(/launchd.*exit 5/)
+    expect(calls.map(({ line }) => line.split(' ')[1])).toEqual(['print', 'bootout', 'print'])
+  })
+
+  it('bootstraps after failed bootout only with a confirmed absent job', async () => {
+    const { context, dataDir, calls, service } = mac(113, 5)
+    await takeOver(context, { dataDir, service, working: 0, now: false })
+    expect(calls.at(-1)?.line).toContain('bootstrap')
+  })
+
   it("writes this install's service over the other's before stopping theirs: there's always one to start", async () => {
     const { context, dataDir, calls, service } = mac()
     const pid = await daemon()

@@ -3,7 +3,7 @@
 // process that the first connection started: it ends with a reboot. Every command that touches the system goes through
 // `run`, so tests write into a temp home and record the commands instead of installing anything.
 import { execFile, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { envName, type AppConfig, type KeepsRunning } from '@superegotools/protocol'
@@ -373,26 +373,21 @@ const diagnostic = (result: RunResult) => result.stderr.trim() || result.stdout.
 export function uninstallService(context: ServiceContext): boolean {
   const c = defaultService(context)
   const file = servicePath(c)
-  if (!existsSync(file)) return false
-  const stop = context.run ?? runnerFor(c.app, syncRunner(STOP_TIMEOUT))
-  const stopped = stop(...stopCommand(c))
-  if (stopped.code !== 0) {
-    // A failed bootout can mean the agent was never loaded. Only a positive answer counts:
-    // launchctl's service-not-found (not a missing domain), or an inactive unit with no pid.
-    const check = c.kind === 'launchd' ? c.run(...jobQuery(c))
-      : c.run('systemctl', ['--user', 'show', unitName(c.app), '--property=ActiveState,MainPID'])
-    const absent = c.kind === 'launchd' ? check.code === 113
-      : check.code === 0 && /^ActiveState=inactive$/m.test(check.stdout) && /^MainPID=0$/m.test(check.stdout)
-    if (!absent) throw new Error(`Could not confirm the ${c.kind} service stopped; kept ${file}. Stop: ${diagnostic(stopped)}. Status: ${diagnostic(check)}`)
+  let stat
+  try { stat = lstatSync(file) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
   }
+  if (!stat.isFile()) throw new Error(`Cannot remove ${file}: not a regular file.`)
+  drive(stopSteps(c), context.run ?? runnerFor(c.app, syncRunner(STOP_TIMEOUT)))
   if (c.kind === 'systemd') {
     const disabled = c.run('systemctl', ['--user', 'disable', unitName(c.app)])
-    if (disabled.code !== 0) throw new Error(`Service stopped but could not disable it; kept ${file}: ${diagnostic(disabled)}`)
+    if (disabled.code !== 0) throw new Error(`Could not disable the service; kept ${file}: ${diagnostic(disabled)}`)
   }
-  try { rmSync(file) } catch (error) { throw new Error(`Service stopped but could not remove ${file}: ${error}`) }
+  try { rmSync(file) } catch (error) { throw new Error(`Could not remove ${file}: ${error}`) }
   if (c.kind === 'systemd') {
     const reload = c.run('systemctl', ['--user', 'daemon-reload'])
-    if (reload.code !== 0) throw new Error(`Service stopped and ${file} removed, but systemctl --user daemon-reload failed. Retry that command: ${diagnostic(reload)}`)
+    if (reload.code !== 0) throw new Error(`${file} removed, but systemctl --user daemon-reload failed. Retry that command: ${diagnostic(reload)}`)
   }
   return true
 }
@@ -401,10 +396,21 @@ const stopCommand = (c: Resolved): [string, string[]] => c.kind === 'systemd'
   ? ['systemctl', ['--user', 'stop', unitName(c.app)]]
   : ['launchctl', ['bootout', `gui/${c.uid}/${launchdLabel(c.app)}`]]
 
+// A failed bootout can mean the agent was never loaded. A loaded but idle job
+// still owns the old definition: starting it would kickstart the wrong install.
+function* stopSteps(c: Resolved): Steps<void> {
+  const stop = yield stopCommand(c)
+  if (stop.code === 0) return
+  const check = yield c.kind === 'launchd' ? jobQuery(c)
+    : ['systemctl', ['--user', 'show', unitName(c.app), '--property=ActiveState,MainPID']]
+  const absent = c.kind === 'launchd' ? check.code === 113
+    : check.code === 0 && /^ActiveState=inactive$/m.test(check.stdout) && /^MainPID=0$/m.test(check.stdout)
+  if (!absent) throw new Error(`Could not confirm the ${c.kind} service stopped; kept ${servicePath(c)}. Stop: ${diagnostic(stop)}. Status: ${diagnostic(check)}`)
+}
+
 /** Stop without removing the service. Allow time for the daemon to close. */
-export async function stopServiceAsync(context: ServiceContext): Promise<boolean> {
-  const result = await runAsyncOf(context, STOP_TIMEOUT)(...stopCommand(defaultService(context)))
-  return result.code === 0
+export async function stopServiceAsync(context: ServiceContext): Promise<void> {
+  await driveAsync(stopSteps(defaultService(context)), runAsyncOf(context, STOP_TIMEOUT))
 }
 
 /** Start the daemon through its service (a no-op when it is running). False when that did not work: start it yourself. */
