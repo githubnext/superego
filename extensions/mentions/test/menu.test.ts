@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The @ menu's thread rows, in the window drawn whole over two machines: each thread by its status, its title (a
-// project's conversation by its project's name, its own title after), its project's icon and name, what it is there
+// project's conversation by its project's name, its machine after), its project's icon and name, what it is there
 // (a lane), its machine where that's another, and how long ago; a lead found by its project's name and by its own
 // title, a thread by its machine's name; and a row for the threads past the menu's, which offers them alone.
 import { afterEach, expect, it } from 'vitest'
@@ -38,9 +38,9 @@ const there = [
 ]
 const methods = { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) }
 
-const mount = async () => {
+const mount = async (remote: ThreadInfo[] = there, projects: Project[] = []) => {
   const local = fakeMachine({ id: 'local', label: 'Mac', threads: here, features: [...FEATURES], values: { projects: [project] as never }, methods })
-  const workbox = fakeMachine({ id: 'workbox', label: 'workbox', threads: there, features: [...FEATURES], values: { projects: [] as never }, methods })
+  const workbox = fakeMachine({ id: 'workbox', label: 'workbox', threads: remote, features: [...FEATURES], values: { projects: projects as never }, methods })
   ui = await mountUi({ window: true, extensions: [threads, mentionsUi], machines: [local, workbox], select: { thread: 'mine' } })
   await ui.until(() => Boolean(box()), 'the composer')
 }
@@ -51,7 +51,7 @@ it('draws each thread so it can be told apart, a lead as its project, and offers
   await ui!.until(() => rows().length === 6, 'the menu')
   // What waits on you and what works first, then the most recent; past five, a row for the rest.
   expect(rows()).toEqual([
-    'Site | conversation · Linux & Windows support | 3m',
+    'Site | Lead · Mac | 3m',
     'Port the shell | Site · lane | 20m',
     'Wayland clipboard | Site · lane on workbox | 45m',
     'Release notes | Site | 1h',
@@ -76,14 +76,14 @@ it('finds a lead by its project and by its own title, and a thread by its machin
   await ui!.type('.composer textarea', '@site')
   await ui!.until(() => rows()[0]?.startsWith('Site |') === true, 'the lead first')
   expect(rows().slice(0, 4)).toEqual([
-    'Site | conversation · Linux & Windows support | 3m',
+    'Site | Lead · Mac | 3m',
     'Port the shell | Site · lane | 20m',
     'Wayland clipboard | Site · lane on workbox | 45m',
     'Release notes | Site | 1h',
   ])
   await ui!.type('.composer textarea', '@linux')
   await ui!.until(() => rows().length === 1, 'the lead by its title')
-  expect(rows()[0]).toMatch(/^Site \| conversation · Linux/)
+  expect(rows()[0]).toBe('Site | Lead · Mac | 3m')
   await ui!.key('tab')
   await ui!.until(() => box().value === '@thread:lead ', 'the lead taken')
 
@@ -92,4 +92,15 @@ it('finds a lead by its project and by its own title, and a thread by its machin
   expect(rows().slice(0, 2)).toEqual(['Wayland clipboard | Site · lane on workbox | 45m', 'Dashboards | ops on workbox | 3h'])
   await ui!.key('enter')
   await ui!.until(() => box().value === '@thread:workbox/far ', 'taken with its machine')
+})
+
+it('distinguishes leads by machine when a remote thread shares the local lead’s id', async () => {
+  const conversations = { 'local-daemon': 'lead', 'workbox-daemon': '42' }
+  await mount([at('42', 'Build queue', 1), at('lead', 'Regular thread', 2)], [{ ...project, conversations }])
+  await ui!.type('.composer textarea', '@thread:lead')
+  await ui!.until(() => rows().length === 3, 'both leads and the ordinary thread matching by id')
+  expect(rows()).toEqual(['Site | Lead · Mac | 3m', 'Site | Lead · workbox | 1m', 'Regular thread | Site on workbox | 2m'])
+  await ui!.key('down')
+  await ui!.key('enter')
+  await ui!.until(() => box().value === '@thread:workbox/42 ', 'the remote lead taken')
 })

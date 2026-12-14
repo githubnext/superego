@@ -42,6 +42,7 @@
 - Agents can publish a report, audit, mock or page they made (`publish_artifact`): it shows as an Artifact card on the project's deck, with a preview, to open beside the thread or reply to.
 - Extensions: asks are gone (`superego.asks`, `useThreadAsks`, `Ask`): use cards (`superego.cards` with `waits`, `useThreadCards`). An extension still asking is refused, saying so in Settings → Extensions & MCP and in `superego extensions`.
 - The thread header shows only apps, servers and watchers meant to stay up. Builds and tests stay in Processes.
+- @ suggestions show project leads by project and machine. Search by project, “lead” or thread title.
 
 ## 0.17.0
 

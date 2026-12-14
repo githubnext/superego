@@ -80,14 +80,14 @@ export function placeThreads({ machine, here, machines, threads, projects = {} }
 
 /**
  * How well a thread matches `query`, finer than `score` so the order is plain to see: by its names (its title, and a
- * lead's project, which is what the window calls it), a prefix (6) above a word's start (5); then by where it is (its
+ * lead's project and role), a prefix (6) above a word's start (5); then by where it is (its
  * project, its machine's name, a prefix of its id) at a word's start (4); then its names again, inside a word (3) or
  * by initials (2); then where it is, inside a word (1). 0: no match.
  */
 export function threadMatch({ machine, thread, project, role }: ThreadPlace, query: string): number {
   const q = query.trim().toLowerCase()
   if (!q) return 1
-  const names = role === 'lead' ? [thread.title, project.name] : [thread.title]
+  const names = role === 'lead' ? [thread.title, project.name, 'Lead'] : [thread.title]
   const name = Math.max(...names.map((n) => score(n, q)))
   if (name >= 3) return name + 2
   const where = [project.name, machine.label]
@@ -114,17 +114,10 @@ export function rankThreads(places: readonly ThreadPlace[], query: string): { pl
       || b.place.thread.activeAt - a.place.thread.activeAt)
 }
 
-/**
- * What a thread's row says after its title (its label: a lead's is its project's name): where it's listed (its
- * project), what it is there (its conversation, with its own title where that's another; a lane), and its machine,
- * where that isn't the composer's (`machine`).
- */
+/** Always name a lead's machine: the same project can have a lead on each one. */
 export function threadWords({ machine, thread, project, role }: ThreadPlace, here: string): { label: string; detail: string } {
+  if (role === 'lead') return { label: project.name, detail: `Lead · ${machine.label}` }
   const on = machine.id !== here ? ` on ${machine.label}` : ''
-  if (role === 'lead') {
-    const title = thread.title.trim()
-    return { label: project.name, detail: `conversation${on}${title && title !== project.name ? ` · ${title}` : ''}` }
-  }
   return { label: thread.title, detail: `${project.name}${role === 'lane' ? ' · lane' : ''}${on}` }
 }
 

@@ -99,10 +99,9 @@ describe('threads, as @ finds and orders them', () => {
     expect(find('P').role).toBeUndefined()
     expect(find('B').project.name).toBe('Site')
   })
-  it('says a lead as its project, its own title after, and a lane and another machine as such', () => {
-    expect(threadWords(find('L'), 'local')).toEqual({ label: 'Site', detail: 'conversation · Linux & Windows support' })
-    expect(threadWords({ ...find('L'), thread: at(lead, { title: 'Site' }) }, 'local')).toEqual({ label: 'Site', detail: 'conversation' })
-    expect(threadWords(find('L'), 'm-9')).toEqual({ label: 'Site', detail: 'conversation on This Mac · Linux & Windows support' })
+  it('says a lead as its project, always naming its machine, and a lane and another machine as such', () => {
+    expect(threadWords(find('L'), 'local')).toEqual({ label: 'Site', detail: 'Lead · This Mac' })
+    expect(threadWords(find('L'), 'm-9')).toEqual({ label: 'Site', detail: 'Lead · This Mac' })
     expect(threadWords(find('A'), 'local')).toEqual({ label: 'Port the shell', detail: 'Site · lane' })
     expect(threadWords(find('F'), 'local')).toEqual({ label: 'Wayland clipboard', detail: 'Site · lane on workbox' })
     expect(threadWords(find('O'), 'local')).toEqual({ label: 'Dashboard numbers', detail: 'work' })

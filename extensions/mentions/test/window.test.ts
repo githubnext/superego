@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { MESSAGE_ENTRY } from '@superegotools/protocol'
+import { MESSAGE_ENTRY, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
 import { defineDaemonExtension } from '@superegotools/daemon'
 import { defineUiExtension } from '@superegotools/app/ui'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import files from '@superegotools/files/daemon'
 import filesUi from '@superegotools/files/ui'
 import threads from '@superegotools/threads/ui'
@@ -67,6 +67,24 @@ beforeEach(async () => {
   daemon = await testDaemon({ model: 'echo', extensions: [files, mentions, canvas, tickets], mentionLimit: 300 })
 })
 afterEach(async () => { await ui?.unmount(); await daemon.close(); await rm(dir, { recursive: true, force: true }) })
+
+it('offers the daemon’s named conversation by role from another thread', async () => {
+  await daemon.call('project.create', { path: dir, name: 'Superego' })
+  const lead = await daemon.call<ThreadInfo>('thread.start', { cwd: dir, profile: 'lead', conversation: true, title: 'Build queue' })
+  const here = await daemon.thread(undefined, { title: 'Here', cwd: dir })
+  // The test window normally invents a daemon id. Projects use the id from the real connection.
+  const local = daemonMachine(daemon, 'local', 'Mac')
+  const { sub, value } = await daemon.call<{ sub: string; value: MachineEntry[] }>('machines.watch', {})
+  await daemon.call('unwatch', { sub })
+  local.entry.machine = value.find((m) => m.id === 'local')!.machine!
+  ui = await mountUi({ window: true, extensions: [threads, mentionsUi], machines: [local], select: { thread: here.id } })
+  await ui.until(() => $('.thread__title')?.textContent === 'Here', 'the thread shown')
+  await ui.type('.composer textarea', '@lead')
+  await ui.until(() => offered().length === 1, 'the lead')
+  expect(offered()[0]).toContain('SuperegoLead · Mac')
+  await ui.key('enter')
+  await ui.until(() => ($('.composer textarea') as HTMLTextAreaElement).value === `@thread:${lead.id} `, 'the lead taken')
+})
 
 it('completes a thread and a file, tells the agent what they are, and draws them as links', async () => {
   const other = await daemon.thread(undefined, { title: 'Dates land a day early', cwd: dir })
