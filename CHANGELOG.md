@@ -2,51 +2,41 @@
 
 ## Unreleased
 
-- The Lead board keeps the plan visible and follows current work until you scroll away.
+## 0.18.0
 
-- Choose Other… on a thread question or board decision to answer it in your own words.
+**Breaking change for extension authors:** cards replace asks in extension API 5.83. Replace `superego.asks` with `superego.cards`, `Ask` with `Card` (set `waits: true` for an ask), `AskOption` with `CardOption` and `useThreadAsks` with `useThreadCards`. Superego refuses extensions that still call `superego.asks` and shows why in Settings → Extensions & MCP and `superego extensions`.
 
-- During profile development, you can fix a JSX compile error in the editor without approving the profile again.
-- Develop one approved local project profile for an hour from Settings → Agents & Profiles, and refresh open panes with `superego extension reload`.
-- Open panes stop retrying a changed project profile while a thread is running or approval is pending.
-- Saving a profile again while it reloads no longer ends profile development.
-- If a pane can’t load, you can approve its project profile or retry right in the pane without sending a message.
-- Local project panes keep their last working version through compile errors, but stop running when permission expires.
-- Opening a thread on an offline machine now shows which machine is offline and lets you retry, even after a reload.
-- When a machine needs Tailscale sign-in, you can open the sign-in page from any of its threads.
-- Lead: you can release an unconfirmed lane’s slot even when its machine can’t return thread history.
-- Archive and `/clear` refuse busy threads and keep worktrees that may still be in use instead of stopping unrelated processes.
-- Archive waits for terminal shells to exit and protects shared worktrees, including those opened through symlinks, from storage cleanup. Deferred archive waits for queued messages and handoffs.
-- The app retries failed thread and sign-in watches without waiting for a machine to reconnect.
-- Phone: keep composer completion menus (`@`, `$`, `/`) below the fixed header and tabs when the keyboard is open, with attachments or multiline input, so every item stays visible, scrollable and tappable.
-- Phone: fix long GitHub pull-request links and pane links in messages overflowing and scrolling the transcript sideways on narrow screens, keeping horizontal scrolling confined to code blocks and tables.
-- Phone: tighten the iOS home-screen app's extra top header and drawer clearance below the Dynamic Island (24pt to 12pt) while keeping bar icons and titles clear of the native status-bar blur.
-- Phone: fix the iOS home-screen app's 62pt bottom cutoff on the thread composer, sidebar drawer, scrim and overlays (including when `visualViewport.height` reports full screen height while WebKit's CSS ICB omits the top safe area), the gap above the keyboard, the iOS 26 top bar and drawer header blur, and draft threads overlapping the top bar or overflowing horizontally.
-- Improve mobile conversation and Settings layout on phones: prevent wide Settings controls from crushing or overlapping descriptions, group Appearance theme samples and Shortcuts rows into inset cards, keep code block Wrap/Copy tools clear of code with touch-sized buttons, show disclosure chevrons and wider inline diffs on narrow screens, and enlarge touch targets for tool rows, All threads filter chips, pane headers and model pickers.
-- Schedules: unsaved schedules no longer run, and a failed result check retries the check without running the command again.
-- Schedules: commands still time out when saving fails, and cancelling or timing out a run leaves its replacement alone.
-- Machine updates and service installs reuse your SSH login, and updates check that the command line runs the chosen checkout before pulling.
-- Fix the phone drawer's project rows overflowing their selected highlight, thread rows collapsing below 32px, and swiped action buttons clipping vertically, with roomier touch targets for drawer controls.
-- Processes: starting the same name twice at once no longer runs the wrong command or leaves a process that Stop can’t reach.
-- Processes: jobs can’t start or restart during archive. Pending retries resume if archive is refused before jobs stop.
-- Processes: redefining a command cancels its retry, and archiving its thread or switching Processes off stops pending jobs too.
-- Settings: a failed save no longer changes what you see or gets applied by the next save.
-- Settings: clearing a secret no longer lets an older value return after restart, and a failed refresh retries once.
-- Keep threads and extension values up to date across reconnects, and retry failed web connections unless the page needs a reload.
-- Threads now credit the extension that woke them, including when Stop withdraws a queued notice.
-- Claude Agent closes a newly started Claude Code process if setup stops or fails before the turn attaches.
-- GPT-6.3 Astra (`gpt-6.3-astra`) is in the model list, signed in with ChatGPT or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway (pi 1.10.0).
-- The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
-- Extensions can show cards in a thread (`superego.cards`). Answer questions and permission requests in the thread or, for a lane, on the board.
-- A separate daemon instance can no longer remove the default service. The CLI reports incomplete removals and whether a restarted daemon runs under the service.
-- Daemon takeover checks which install started, and uninstall reports inaccessible service files and refuses links.
-- Lead frees a lane’s slot when its start is refused and tells you how to release an unconfirmed start.
-- Lead keeps track of queued lanes across restarts and checks whether a lane started when another machine loses the reply.
-- Agents can open panes inherited from another profile even when their own profile adds panes.
-- On the board, you can land a lane’s report or send it back with feedback, and reply to stalled or failed lanes.
-- Extensions: asks are gone (`superego.asks`, `useThreadAsks`, `Ask`): use cards (`superego.cards` with `waits`, `useThreadCards`). An extension still asking is refused, saying so in Settings → Extensions & MCP and in `superego extensions`.
-- The thread header shows only apps, servers and watchers meant to stay up. Builds and tests stay in Processes.
-- @ suggestions show project leads by project and machine. Search by project, “lead” or thread title.
+**SDK on npm:** install `@superegotools/sdk` at your Superego version under the name `superego` to keep your imports unchanged. For this release, run `npm install --save-dev superego@npm:@superegotools/sdk@0.18.0`.
+
+### Core
+
+- **Answer in your own words.** Choose Other… on a thread question or a board decision.
+- **GPT-6.3 Astra** is available with ChatGPT sign-in or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway.
+- **Find a project lead with @.** Search by project, “lead” or thread title. Suggestions show the project and machine.
+- Open Tailscale sign-in from any thread on the machine that needs it. If a machine is offline, the thread names it and lets you retry.
+- Threads and extensions catch up after a reconnect. The app retries failed connections and sign-in checks automatically.
+- Archive and `/clear` refuse busy threads and protect shared worktrees. Deferred archive waits for queued messages and handoffs, and cleanup waits for terminal shells to exit.
+- Failed Settings saves no longer carry over to the next save. Cleared secrets stay cleared after a restart.
+- Machine updates and service installs reuse your SSH login. Before pulling, updates check that the CLI runs the checkout you chose.
+- A separate daemon can no longer remove the default service. The CLI reports incomplete removals and whether a restarted daemon runs as a service.
+
+### Phone
+
+- Fix the iPhone home-screen app cutting off the composer and drawer, leaving a gap above the keyboard or hiding controls behind the status bar.
+- Keep `@`, `$` and `/` suggestions within reach when the keyboard is open. Long links wrap instead of making the whole conversation scroll sideways.
+- Drawer actions, filters and model pickers are easier to tap. Settings controls leave room for descriptions, and Wrap and Copy no longer cover code.
+
+### Extensions
+
+- **Review work on the Lead board.** Land a lane’s report, send it back with feedback or reply to a stalled or failed lane. The plan stays visible and the board follows current work until you scroll away.
+- **Answer questions and permission requests on cards** in the thread or, for a lane, on the board. Threads now show which extension woke them.
+- Lead remembers queued lanes across restarts and checks whether a remote lane started if the reply gets lost. A refused start frees its slot automatically. You can release an unconfirmed slot yourself.
+- **Develop a local project profile for an hour** from Settings → Agents & Profiles. Approve the profile once, then refresh open panes with `superego extension reload`. Panes keep their last working version through compile errors and stop when permission expires.
+- If a pane fails to load, approve its project profile or retry right in the pane. Agents can open inherited panes even when their profile adds its own.
+- The thread header shows only long-running apps, servers and watchers. Find builds and tests in Processes.
+- Processes no longer mixes up commands started under the same name. Changing a command cancels its pending retry, and jobs can’t restart during archive.
+- Schedules no longer run unsaved changes or repeat a command when only its result check failed. Cancelling a run or hitting its timeout leaves its replacement alone.
+- Claude Agent closes Claude Code if setup stops or fails before the turn starts.
 
 ## 0.17.0
 
