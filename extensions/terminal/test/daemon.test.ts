@@ -111,6 +111,7 @@ it('stops the shell when its pane closes or its thread is archived', async () =>
   const three = await pidOf(archiving.thread, other.id)
   expect(three).not.toBe(two)
   await peer.call('thread.archive', { thread: archiving.thread })
+  expect([alive(two), alive(three)]).toEqual([false, false])
   await until(() => !alive(two) && !alive(three), 'both shells to stop as the thread was archived')
   await daemon.close()
 })
@@ -401,4 +402,33 @@ it('lets the agent read a terminal it opened itself, unmentioned', async () => {
 
 it('finds the terminals a message mentions', () => {
   expect(terminalMentions('look at @terminal:ab12cd34. and (@terminal:"x y") but not me@terminal:zz or @terminal:')).toEqual(['ab12cd34', 'x y'])
+})
+
+it('waits for the shell exit after vetoes and before checkout cleanup', async () => {
+  let exit!: (event: { exitCode: number }) => void
+  const events: string[] = []
+  let veto = true
+  const terminal = terminalExtension({
+    shell: () => ({ file: 'shell', args: [] }),
+    spawn: () => ({
+      pid: 999999, onData() {}, onExit(fn: typeof exit) { exit = fn },
+      kill() {
+        events.push('signal')
+        setImmediate(() => { events.push('exit'); exit({ exitCode: 0 }) })
+      },
+    }) as never,
+  })
+  const cleanup = defineDaemonExtension({ name: 'cleanup', setup(s) {
+    s.thread({ archiving() { if (veto) throw new Error('Not yet') }, archived() { events.push('cleanup') } })
+  } })
+  const daemon = await testDaemon({ extensions: [terminal, cleanup] })
+  try {
+    const { thread, pane } = await terminalPane(daemon.peer, daemon.dataDir)
+    await attach(daemon.peer, thread, pane)
+    await expect(daemon.call('thread.archive', { thread })).rejects.toThrow(/Not yet/)
+    expect(events).toEqual([])
+    veto = false
+    await daemon.call('thread.archive', { thread })
+    expect(events).toEqual(['signal', 'exit', 'cleanup'])
+  } finally { await daemon.close() }
 })

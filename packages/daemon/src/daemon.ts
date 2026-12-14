@@ -311,6 +311,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   registerStorage(host.router, settings, {
     dataDir: options.dataDir,
     ...(database ? { database: { file: databaseFile, compact: database.compact } } : {}),
+    async activeThreads() {
+      return (await Promise.all([false, true].map(hidden => threads.list({ hidden })))).flat()
+    },
     async threads() {
       const all = (await Promise.all([false, true].flatMap((archived) => [false, true].map((hidden) => threads.list({ archived, hidden }))))).flat()
       return Promise.all(all.map(async (t) => {

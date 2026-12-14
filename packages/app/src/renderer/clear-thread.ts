@@ -45,6 +45,7 @@ export async function clearThread(registry: Registry, c: WindowContext, at: { ma
   if (!takes('clear', thread)) throw new Error(thread.archived ? `${thread.title} is archived` : `${thread.title} isn't one the sidebar lists: it can't be started over here`)
   const machine = c.machines.find((m) => m.id === at.machine)
   if (!machine) throw new Error(`${at.machine} isn't one of this window's machines`)
+  if (!has(machine, 'thread-replace')) throw new Error(`Update Superego on ${machine.label} to clear this thread.`)
   const { machine: _machine, ...start } = startLike(registry, machine, thread)
   // Archiving may already have removed the original pin by the time the daemon answers.
   const index = pinsOf(c.appSetting(PINS)).findIndex(pin => pin.machine === at.machine && pin.thread === at.thread)

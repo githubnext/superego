@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineExtension, defineTool } from '@earendil-works/pi-durable'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { context } from '../src/host.ts'
+import { Harness, InboxDoc, LiveDoc, type ConversationId, type SubmissionId, defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, RpcError, str, type ExtensionsReport, type Json, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
@@ -546,4 +547,94 @@ it.each(['archive', 'send'])('excludes overlapping archive and input with %s fir
     if (first === 'send') await done(peer, thread)
     await close()
   }
+})
+
+it.each(['inbox', 'compaction', 'run'])('waits for the durable %s even with an idle watch, then archives once', async kind => {
+  const opening = vi.spyOn(Harness, 'open')
+  let api!: DaemonApi
+  let attempts = 0
+  const { peer, close } = await open([defineDaemonExtension({ name: 'wait', setup(s) {
+    api = s
+    s.thread({ archiving() { attempts++ } })
+  } })])
+  const harness = await opening.mock.results[0]!.value as Harness
+  opening.mockRestore()
+  try {
+    const { id } = await api.threads.start({})
+    const queue = (pending: boolean) => harness.commit(async tx => {
+      if (kind === 'run') {
+        const live = await tx.doc(LiveDoc, Number(id) as ConversationId)
+        if (pending) live.run = { taskId: 1, startedAt: Date.now(), inputs: [], turns: 0 } as never
+        else delete live.run
+        return
+      }
+      if (kind === 'compaction') {
+        const live = await tx.doc(LiveDoc, Number(id) as ConversationId)
+        if (pending) live.compactions = [{ taskId: 1 as never, trigger: 'manual', blocking: false, attempt: 1 }]
+        else delete live.compactions
+        return
+      }
+      const inbox = await tx.doc(InboxDoc, Number(id) as ConversationId)
+      inbox.items = pending ? [{ id: 1 as SubmissionId, mode: 'followUp', content: 'later' }] : []
+    }, context)
+    await queue(true)
+    await expect(peer.call('thread.replace', { thread: id })).rejects.toMatchObject({ kind: 'busy' })
+    expect(await listed(peer)).toHaveLength(1)
+    await api.threads.archive(id, { whenIdle: true })
+    await peer.call('thread.list', {})
+    expect(attempts).toBe(0)
+    await queue(false)
+    await until(async () => (await api.threads.get(id)).archived, 2000)
+    expect(attempts).toBe(1)
+    expect(JSON.stringify(await api.threads.entries(id, 10))).not.toContain("Couldn't archive")
+  } finally { await close() }
+})
+
+it('excludes archive while a handoff is starting its successor', async () => {
+  let pause!: () => void, release!: () => void
+  const paused = new Promise<void>(resolve => { pause = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  let transferring = false
+  const { peer, close } = await open([defineDaemonExtension({ name: 'pause', setup(s) {
+    s.thread({ async starting() { if (transferring) { pause(); await released } } })
+  } })])
+  const { id: thread } = await peer.call<ThreadInfo>('thread.start', { prompt: 'one' })
+  await done(peer, thread)
+  transferring = true
+  const handoff = peer.call<{ thread: string }>('thread.handoff', { thread })
+  try {
+    await Promise.race([paused, handoff])
+    await expect(peer.call('thread.archive', { thread })).rejects.toMatchObject({ kind: 'busy' })
+  } finally {
+    release()
+    await done(peer, (await handoff).thread)
+    await close()
+  }
+})
+
+it('retires an unsent replacement and leaves the original open on transform refusal', async () => {
+  const { peer, close } = await open([defineDaemonExtension({ name: 'reject', setup(s) {
+    s.beforeSend(() => { throw new Error('Not sent') })
+  } })])
+  try {
+    const { id: thread } = await peer.call<ThreadInfo>('thread.start', {})
+    await expect(peer.call('thread.replace', { thread, prompt: 'one' })).rejects.toThrow(/Not sent/)
+    expect((await listed(peer)).map(t => t.id)).toEqual([thread])
+  } finally { await close() }
+})
+
+it('treats busy from an archive hook as a terminal refusal', async () => {
+  let api!: DaemonApi
+  let attempts = 0
+  const { close } = await open([defineDaemonExtension({ name: 'keep', setup(s) {
+    api = s
+    s.thread({ archiving() { attempts++; throw new RpcError('busy', 'Still needed') } })
+  } })])
+  try {
+    const { id } = await api.threads.start({})
+    await api.threads.archive(id, { whenIdle: true })
+    await until(async () => JSON.stringify(await api.threads.entries(id, 10)).includes('Still needed'))
+    expect((await api.threads.get(id)).archived).toBeUndefined()
+    expect(attempts).toBe(1)
+  } finally { await close() }
 })

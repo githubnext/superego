@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, realpath, rename, lstat } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superegotools/daemon'
+import { defineAction, defineDaemonExtension, removingCheckout, slugOf, titleOf } from '@superegotools/daemon'
 import { obj, str } from '@earendil-works/pi-schema'
 import { RpcError } from '@superegotools/protocol'
 import { about, MERGED, STATUS, type Worktree, type WorktreeChanges, type WorktreeStatus } from './shared.ts'
@@ -64,23 +64,6 @@ const orNo = <T>(fallback: T) => (error: Error & { status?: unknown }): T => {
   throw error
 }
 
-/** Processes stops the jobs it owns in `archiving`. A remaining cwd or command match is a reason
- * to keep the worktree, never authority to signal a process. Failed inspections aren't empty lists. */
-async function inUse(path: string) {
-  const inspect = (command: string, args: string[]) => new Promise<string>((done, fail) => {
-    execFile(command, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, out, err) => {
-      if (error || err.trim() || !out.trim()) fail(error ?? new Error(err.trim() || `${command} returned no processes`))
-      else done(out)
-    })
-  })
-  const paths = [path, await realpath(path)]
-  const commands = await inspect('ps', ['-Aww', '-o', 'command='])
-  if (paths.some(p => commands.includes(p))) return true
-  const folders = await inspect('lsof', ['-w', '-a', '-d', 'cwd', '-n', '-P', '-Fpn'])
-  if (!/^n\//m.test(folders)) throw new Error('Could not read working directories')
-  return folders.split('\n').some(line => paths.some(p => line === `n${p}` || line.startsWith(`n${p}/`)))
-}
-
 /** What deletes the worktrees moved aside in a folder, in the background (see sweepRemoved). */
 type Sweeper = (folder: string) => void
 
@@ -92,7 +75,6 @@ async function removeWorktree({ path, root, branch }: Worktree, sweep: Sweeper) 
   const dirty = 'it has uncommitted changes'
   const changed = async () => Boolean(await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], true))
   if (await changed()) return dirty
-  if (await inUse(path)) return 'a process may still be using it'
   const common = (cwd: string) => git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (await common(path) !== await common(root) || await git(path, ['symbolic-ref', 'HEAD']) !== `refs/heads/${branch}` || await git(path, ['rev-parse', '--show-toplevel']) !== await realpath(path)) {
     return 'its checkout changed'
@@ -290,7 +272,10 @@ export default defineDaemonExtension({
           })
           exists = Boolean(entry)
           if (entry) {
-            const reason = entry.isDirectory() ? await removeWorktree(tree, sweep) : 'its checkout changed'
+            const reason = entry.isDirectory() ? await removingCheckout(tree.path, async () => {
+              const all = await Promise.all([false, true].map(hidden => superego.threads.list({ hidden })))
+              return all.flat().filter(t => t.id !== thread.id)
+            }, () => removeWorktree(tree, sweep)) : 'its checkout changed'
             if (reason) return { note: `Kept the worktree ${tree.path}: ${reason}.` }
           }
         } catch (error) {

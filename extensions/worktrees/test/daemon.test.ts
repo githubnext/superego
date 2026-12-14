@@ -488,3 +488,28 @@ it('counts what a run left uncommitted in its worktree as the run ends, clean ag
   await daemon.until(async () => !('dirty' in (treeOf(await find(daemon, thread.id)) ?? {})), 'clean')
   await daemon.close()
 })
+
+it('keeps the original checkout for an unarchived fork even without a shell', async () => {
+  repository()
+  let entered!: () => void, release!: () => void
+  const paused = new Promise<void>(resolve => { entered = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  const daemon = await open([defineDaemonExtension({ name: 'pause', setup(s) {
+    s.beforeSend(async ({ text }) => { if (text === 'wait') { entered(); await released } })
+  } })], { model: 'echo' })
+  try {
+    const owner = await start(daemon, { cwd: dir, options: { worktrees: true }, prompt: 'one' })
+    await daemon.call('thread.read', { thread: owner.id, wait: true })
+    const { value } = await daemon.call<{ value: { entries: { id: number }[] } }>('thread.watch', { thread: owner.id })
+    const { thread } = await daemon.call<{ thread: string }>('thread.fork', { thread: owner.id, at: value.entries.at(-1)!.id })
+    const send = daemon.call('thread.send', { thread, text: 'wait' })
+    await paused
+    expect((await archive(daemon, owner.id)).notes.worktrees).toContain('another thread')
+    expect(existsSync(owner.cwd)).toBe(true)
+    expect(await daemon.call('storage.removeWorktrees', {})).toMatchObject({ removed: 0 })
+    expect(existsSync(owner.cwd)).toBe(true)
+    release()
+    await send
+    await daemon.call('thread.read', { thread, wait: true })
+  } finally { release(); await daemon.close() }
+})

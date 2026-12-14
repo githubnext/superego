@@ -14,7 +14,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { closingShell, defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { withoutOwnVariables } from '@superegotools/daemon/own-env'
 import { RpcError, type Pane } from '@superegotools/protocol'
 import { asJob, firstProcess, type Shell } from './launch.ts'
@@ -136,13 +136,16 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         else statuses.delete(thread)
         superego.invalidate()
       }
+      const archived = new Set<string>()
       const kill = (thread: string, pane?: string) => {
+        const exits: Promise<void>[] = []
         for (const [key, terminal] of terminals) {
           if (pane ? key !== keyOf(thread, pane) : !key.startsWith(`${thread}/`)) continue
-          terminal.kill()
+          exits.push(terminal.kill())
           terminals.delete(key)
         }
         publish(thread)
+        return Promise.all(exits)
       }
 
       /** The terminal of a thread's pane, started or not: the pane must be there, and be a terminal. */
@@ -151,7 +154,7 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         const known = terminals.get(key)
         if (known) return known
         const info = await superego.threads.get(thread)
-        if (info.archived) throw new RpcError('archived', 'This thread is archived')
+        if (info.archived || archived.has(thread)) throw new RpcError('archived', 'This thread is archived')
         if (!info.panes?.some((p) => p.id === pane && p.kind === TERMINAL)) throw new RpcError('not_found', `No terminal pane ${pane} beside this thread`)
         // Made while that was asked: the first one made wins.
         if (terminals.has(key)) return terminals.get(key)!
@@ -292,15 +295,26 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
       superego.thread({
         paneClosed: (thread, pane) => {
           if (pane.kind !== TERMINAL) return
-          kill(thread.id, pane.id)
+          void kill(thread.id, pane.id)
           programs.delete(keyOf(thread.id, pane.id))
           forget(keyOf(thread.id, pane.id))
           void point(thread.id, (ids) => ids.delete(pane.id))
         },
-        archived: (thread) => {
-          kill(thread.id)
+        unarchived: thread => { archived.delete(thread.id) },
+        archived: async (thread) => {
+          archived.add(thread.id)
+          // A shell can ignore HUP. Keep its folder reserved until exit even if
+          // we stop waiting and let archive finish.
+          const exited = closingShell(thread.cwd, kill(thread.id))
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const timeout = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 3000) })
+          const stopped = await Promise.race([exited, timeout]).finally(() => clearTimeout(timer))
           void point(thread.id, (ids) => ids.clear())
           for (const key of resumes?.keys() ?? []) if (key.startsWith(`${thread.id}/`)) forget(key)
+          if (stopped === false) {
+            console.error(`Terminal: shell exit not confirmed for thread ${thread.id}`)
+            return { note: 'A terminal shell may still be running.' }
+          }
         },
       })
       // Stopping: the shells end, and what would bring their programs back is kept, for the next start.

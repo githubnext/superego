@@ -125,3 +125,16 @@ it('is no command in the New thread dialog, nor while a card claims the composer
   await ui.settle()
   expect(offered()).toEqual([])
 })
+
+it('keeps the draft and asks for an update on machines without safe replacement', async () => {
+  const old = await daemon.thread(undefined, { cwd: dir, title: 'Older' })
+  const older = { ...daemon, features: daemon.features.filter(f => f !== 'thread-replace') }
+  ui = await mountUi({ window: true, machines: [older], select: { thread: old.id } })
+  await ui.until(() => titled() === 'Older', 'the thread shown')
+  await ui.type('.composer textarea', '/clear keep me')
+  await ui.key('enter')
+  await ui.until(() => Boolean($('.composer__error')?.textContent), 'update required')
+  expect($('.composer__error')?.textContent).toContain('Update')
+  expect(box().value).toBe('/clear keep me')
+  expect((await listed()).map(t => t.id)).toEqual([old.id])
+})

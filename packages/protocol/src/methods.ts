@@ -125,9 +125,9 @@ export function unsigned(text: string, from: ThreadId): string {
  * `project.folder`, and the `machine.projectsDir` setting. `project-delete-folders`: `deleteFolders` on `project.remove`
  * (also permanently delete the project's folder(s) on disk). `deck`: the `deck.*` actions and the `deck` value, the
  * core's keeping of cards (deck.ts). `ui-problems`: the `extension.uiProblems` method, what a window says is wrong with
- * the extensions' UI, in `extension.inspect`.
+ * the extensions' UI, in `extension.inspect`. `thread-replace`: the `thread.replace` action for `/clear`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string

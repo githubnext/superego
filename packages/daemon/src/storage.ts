@@ -11,6 +11,8 @@
 //   branch stays, so unarchiving makes it again.
 // - `storage.compact`: the database checkpointed and vacuumed.
 // One at a time: a second waits for the first.
+import { realpath } from 'node:fs/promises'
+import { removingCheckout } from './checkout-use.ts'
 import { execFile } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { arr, bool, int, obj, opt, RpcError, str, type Json, type Router } from '@superegotools/protocol'
@@ -39,6 +41,7 @@ export type StorageHost = {
   database?: { file: string; compact(): Promise<void> }
   /** Every thread, listed or hidden, in use or archived. */
   threads(): Promise<StoredThread[]>
+  activeThreads(): Promise<{ cwd: string }[]>
   /** A thread's worktree removed here: its state says so (at `commit`, its tip), so unarchiving makes it again. */
   forgetWorktree(thread: string, commit: string | undefined): Promise<void>
 }
@@ -134,7 +137,7 @@ export async function measure(path: string): Promise<{ bytes: number; files: num
 /** git in `cwd`: its output, or its own message as the error. */
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, out, err) =>
-    error ? fail(new Error(String(err).trim() || error.message)) : done(String(out).trim())))
+    error ? fail(new Error(String(err).trim() || error.message)) : err.trim() ? fail(new Error(err.trim())) : done(String(out).trim())))
 }
 
 /** Delete a file or folder and everything in it, never following a symbolic link; one that's gone already is fine. */
@@ -154,6 +157,8 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
     queue = next.catch(() => {})
     return next
   }
+
+  const statusOf = (path: string) => git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'])
 
   /** Each thread by id, and each worktree path by the thread whose it is. */
   async function census() {
@@ -208,7 +213,7 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
         if (!entry.isDirectory() || entry.name.startsWith('.')) continue
         const owner = known.trees.get(path)
         if (owner && !owner.archived) { active.push({ bytes, count: 1 }); continue }
-        const status = await git(path, ['status', '--porcelain']).then((out) => ({ changes: out ? out.split('\n').length : 0 }), (error: Error) => ({ changes: null, error: error.message }))
+        const status = await statusOf(path).then((out) => ({ changes: out ? out.split('\n').length : 0 }), (error: Error) => ({ changes: null, error: error.message }))
         leftover.push({ path, bytes, ...(owner ? { thread: owner.id } : {}), ...status })
       }
     }
@@ -295,17 +300,25 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
       for (const tree of targets) {
         if (tree.changes !== 0 && !dirty) { skipped.push({ path: tree.path, changes: tree.changes }); continue }
         try {
-          // Where git keeps its record of it, and what it's at, before it goes: then git lets go of it (prune).
-          const common = await git(tree.path, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => undefined)
-          const head = await git(tree.path, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).catch(() => undefined)
-          await remove(tree.path)
-          removed++
-          bytes += tree.bytes
-          if (common) await git(dirname(tree.path), ['--git-dir', common, 'worktree', 'prune']).catch((error: Error) => {
-            console.error(`Storage: git worktree prune for ${tree.path} failed:`, error.message)
-            errors.push({ path: tree.path, message: `Removed, but git still lists it: ${error.message}` })
+          await removingCheckout(tree.path, host.activeThreads, async () => {
+            // Where git keeps its record of it, and what it's at, before it goes: then git lets go of it (prune).
+            const common = await git(tree.path, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => undefined)
+            const head = await git(tree.path, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).catch(() => undefined)
+            if (!dirty) {
+              if (!common || !head) throw new Error('Could not verify the checkout')
+              if (await git(tree.path, ['rev-parse', '--show-toplevel']) !== await realpath(tree.path)) throw new Error('Its checkout changed')
+              const status = await statusOf(tree.path)
+              if (status) { skipped.push({ path: tree.path, changes: status.split('\n').length }); return }
+            }
+            await remove(tree.path)
+            removed++
+            bytes += tree.bytes
+            if (common) await git(dirname(tree.path), ['--git-dir', common, 'worktree', 'prune']).catch((error: Error) => {
+              console.error(`Storage: git worktree prune for ${tree.path} failed:`, error.message)
+              errors.push({ path: tree.path, message: `Removed, but git still lists it: ${error.message}` })
+            })
+            if (tree.thread) await host.forgetWorktree(tree.thread, head)
           })
-          if (tree.thread) await host.forgetWorktree(tree.thread, head)
         } catch (error) {
           console.error(`Storage: removing the worktree ${tree.path} failed:`, error)
           errors.push({ path: tree.path, message: (error as Error).message })

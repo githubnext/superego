@@ -11,6 +11,7 @@ import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadActivity, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
+import { usingFolder } from './checkout-use.ts'
 import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type CatalogEntry, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { renameIn } from './renamed.ts'
@@ -121,7 +122,7 @@ export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attac
  * project profiles); `fork`, its conversation another's up to entry `at` (with that one's `cleared` and `lean`); `note`,
  * said first in its transcript.
  */
-type Made = { profile?: ProfileRef; fork?: { conversation: Conversation; at: EntryId; cleared?: number; lean?: boolean }; note?: string }
+type Made = { replacement?: boolean; profile?: ProfileRef; fork?: { conversation: Conversation; at: EntryId; cleared?: number; lean?: boolean }; note?: string }
 
 export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
@@ -948,31 +949,34 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * parent, its first message a handoff its model writes from the old one's transcript (handoff.ts). The old one links
    * to it, and it takes over: the old one's children (they report to it now) and its extensions' state (its worktree).
    */
-  async function handoff(id: string) {
+  const handoff = (thread: string) => reserved(thread, async id => {
     const m = await get(id)
     if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to start a fresh thread from it.' })
     if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be continued in another')
     if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be continued from here`)
-    if (m.live?.run) throw new RpcError('busy', 'It\'s working: stop it first')
     if (m.meta.continuedIn) throw new RpcError('invalid', `It's continued in thread ${m.meta.continuedIn} already`)
     const old = info(id, m)
     const transcript = transcriptOf((await m.conversation.context(context)).messages)
     const written = await writeHandoff(id, transcript)
     const fresh = await startFrom(id, m, 'continued')
-    const ext = clone(m.meta.ext)
-    await updateMeta(fresh.id, (meta) => {
-      meta.continues = id
-      if (ext) meta.ext = { ...ext, ...meta.ext }
+    const transfer = input(async (next: string) => {
+      if ((await metaOf(next)).archived) throw new RpcError('archived', 'The new thread was archived before handoff')
+      const ext = clone(m.meta.ext)
+      await updateMeta(fresh.id, (meta) => {
+        meta.continues = id
+        if (ext) meta.ext = { ...ext, ...meta.ext }
+      })
+      await updateMeta(id, (meta) => {
+        meta.continuedIn = fresh.id
+        delete meta.ext
+      })
+      for (const [child, c] of mounted) if (c.meta.parent === id) await updateMeta(child, (meta) => { meta.parent = fresh.id })
+      await note(id, `Continued in ${linkTo(fresh)}.`)
+      await submit(fresh.id, handoffMessage(linkTo(old), written), randomUUID(), undefined, [], { from: id })
+      return { thread: fresh.id }
     })
-    await updateMeta(id, (meta) => {
-      meta.continuedIn = fresh.id
-      delete meta.ext
-    })
-    for (const [child, c] of mounted) if (c.meta.parent === id) await updateMeta(child, (meta) => { meta.parent = fresh.id })
-    await note(id, `Continued in ${linkTo(fresh)}.`)
-    await submit(fresh.id, handoffMessage(linkTo(old), written), randomUUID(), undefined, [], { from: id })
-    return { thread: fresh.id }
-  }
+    return transfer(fresh.id)
+  })
   /**
    * Branch a thread (`thread.fork`): a new one with its conversation up to an entry of its transcript, as pi-durable forks
    * it (the model sees what it saw then), in the same folder, with its profile, model, thinking, parent and what it goes
@@ -981,7 +985,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * extensions' state (its worktree, which the fork works in without owning). Archived or working, it can be forked:
    * what's committed is.
    */
-  async function fork(id: string, { before, at }: { before?: number | undefined; at?: number | undefined }) {
+  const fork = input(async (id: string, { before, at }: { before?: number | undefined; at?: number | undefined }) => {
     const m = await get(id)
     if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be forked`)
     if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be forked')
@@ -997,7 +1001,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...(kept !== undefined ? { fork: { conversation: m.conversation, at: kept, cleared: m.meta.cleared, lean: m.meta.lean } } : {}),
     })
     return { thread: fresh.id }
-  }
+  })
   /**
    * A thread made from thread `id` (`m`), as a handoff or a fork makes one: titled as it is with ` (<suffix>)` (once),
    * in its folder (where it works: not a worktree of its own), with its very profile (`profileFor`), model, thinking
@@ -1189,7 +1193,28 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
   }
 
-  async function start({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, creating: () => void) {
+  async function start(params: ThreadStart, how: Made, creating: () => void) {
+    const id = await usingFolder(folderOf(params.cwd), move => startInFolder(params, how, move, creating))
+    const { parent, from, by, exposure, prompt, attachments } = params
+    const sender = parent ?? from
+    if (prompt?.trim() || attachments?.length) {
+      try {
+        await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) })
+      } catch (error) {
+        // A transform can refuse the first message after publication. Retire that
+        // empty replacement through normal hooks; leave the source and draft alone.
+        if (how.replacement) {
+          try { await archive(id) } catch (cleanup) {
+            console.error(`Could not retire replacement ${id}:`, cleanup)
+            throw new Error(`${error}. Could not archive thread ${id}: ${cleanup}`)
+          }
+        }
+        throw error
+      }
+    }
+    return info(id, await get(id))
+  }
+  async function startInFolder({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, move: (folder: string) => void, creating: () => void) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -1271,8 +1296,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
           throw refusal(hook.owner, error)
         }
         took.push(hook)
-        if (made?.cwd) draft.cwd = made.cwd
         if (made?.state !== undefined) ext[hook.owner] = clone(made.state)
+        if (made?.cwd) { move(made.cwd); draft.cwd = made.cwd }
       }
       creating()
       id = await createThread({
@@ -1294,10 +1319,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // Kept from its project by a broken projects.json or project file: said in the thread, which started without it.
     const trouble = hidden ? undefined : host.projects.problemAt(root)
     if (trouble) await note(id, trouble).catch((error: Error) => console.error(`Thread ${id}: telling it of its project's trouble failed: ${error.message}`))
-    // From its parent, when one starts it, or the thread whose agent's shell asked.
-    const sender = parent ?? from
-    if (prompt?.trim() || attachments?.length) await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) })
-    return info(id, await get(id))
+    return id
   }
   /**
    * A new thread with `meta`: its id, once extensions were told it's there (`started`). `conversation`: the user started
@@ -1363,10 +1385,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * Says what the extensions did, each in a line of its own (`notes`). Once archived, the thread is unmounted so its
    * live watch and conversation state aren't retained in memory.
    */
-  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>) {
+  const busy = () => new RpcError('busy', 'This thread is working. Wait for it to finish or stop it first.')
+  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>, refused = busy()) {
     const id = String(Number(thread))
-    const busy = () => new RpcError('busy', 'This thread is working. Wait for it to finish or stop it first.')
-    if (archiving.has(id) || entering.has(id)) throw busy()
+    if (archiving.has(id) || entering.has(id)) throw refused
     archiving.add(id)
     try {
       if ((await metaOf(id)).archived) return await run(id, true)
@@ -1376,7 +1398,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         const live = await tx.doc(LiveDoc, conversation.id)
         return Boolean(live.run || live.compactions?.length || (await tx.doc(InboxDoc, conversation.id)).items.some(i => i.mode !== 'write'))
       }, context)
-      if (working) throw busy()
+      if (working) throw refused
       return await run(id, false)
     } finally { archiving.delete(id) }
   }
@@ -1385,8 +1407,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   // return the new thread too: its prompt has already been sent and must not be offered again.
   const replace = (thread: string, start: ThreadStart) => reserved(thread, async (id, archived) => {
     if (archived) throw new RpcError('archived', 'This thread is archived')
-    const created = await startThread(start)
-    try { return { created, ...await putAway(id, false) } } catch (error) {
+    const created = await startThread(start, { replacement: true })
+    try {
+      const { notes } = await putAway(id, false)
+      const said = Object.values(notes)
+      if (said.length) await note(created.id, `Archived the previous thread. ${said.join(' ')}`)
+      return { created, notes }
+    } catch (error) {
       console.error(`Couldn't archive thread ${id}:`, error)
       return { created, archiveError: error instanceof Error ? error.message : String(error) }
     }
@@ -1416,7 +1443,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
   /** Bring a thread back, unless an extension's `unarchiving` refuses (or can't put back its worktree). */
   const unarchive = input(async (id: string) => {
-    if (!(await get(id)).meta.archived) return
+    const { meta } = await get(id)
+    if (meta.archived) await usingFolder(meta.cwd, () => restore(id))
+  })
+  async function restore(id: string) {
     await withProfile(id)
     const asked = await ask('unarchiving', id)
     try {
@@ -1426,7 +1456,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       throw error
     }
     await tell('unarchived', id)
-  })
+  }
   /**
    * Archive a thread once its run ends: how a thread archives itself, mid-turn, without its worktree going from under
    * the turn or the turn being cut short. Kept in its metadata, so a restart in between still archives it.
@@ -1435,14 +1465,25 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     await updateMeta(id, (m) => { m.archiveWhenDone = true })
     archiveIfDone(id, await get(id))
   }
+  // A watch update can arrive during the durable read. Only retry on progress, not on
+  // the busy result itself. A hook refusal (even RpcError busy) remains terminal.
+  const progressed = new WeakSet<Mounted>()
   function archiveIfDone(id: string, m: Mounted) {
+    if (archiving.has(id) && m.meta.archiveWhenDone) progressed.add(m)
     if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || entering.has(id) || archiving.has(id)) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
-    void archive(id).then(async ({ notes }) => {
+    progressed.delete(m)
+    const admission = busy()
+    void reserved(id, putAway, admission).then(async ({ notes }) => {
+      progressed.delete(m)
       const said = Object.values(notes)
       if (said.length) await note(id, `Archived. ${said.join(' ')}`)
     }, async (error) => {
+      if (error === admission) {
+        if (progressed.delete(m)) archiveIfDone(id, m)
+        return
+      }
       await updateMeta(id, (meta) => { delete meta.archiveWhenDone })
       await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
     }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))

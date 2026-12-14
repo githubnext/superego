@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineApp, PROTOCOL_VERSION, type Json, type RpcPeer, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
 import { openDatabase } from '../src/database.ts'
@@ -141,6 +141,19 @@ describe('storage', () => {
     // A thread in use's is refused by name, and never in the sweep.
     const refused = await peer.call<{ removed: number; errors: { path: string; message: string }[] }>('storage.removeWorktrees', { paths: [inUse] })
     expect(refused).toMatchObject({ removed: 0, errors: [{ path: inUse, message: 'It belongs to a thread in use.' }] })
+
+    const bin = join(dir, 'bin')
+    await mkdir(bin)
+    await writeFile(join(bin, 'ps'), '#!/bin/sh\necho other\n', { mode: 0o755 })
+    const inspect = (body: string) => writeFile(join(bin, 'lsof'), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    try {
+      await inspect(`echo 'n${clean}'`)
+      expect(await peer.call('storage.removeWorktrees', { paths: [clean], dirty: true })).toMatchObject({ removed: 0, errors: [{ message: expect.stringContaining('process') }] })
+      await inspect(`echo new > '${clean}/late'; echo n/`)
+      expect(await peer.call('storage.removeWorktrees', { paths: [clean] })).toMatchObject({ removed: 0 })
+      await rm(join(clean, 'late'))
+    } finally { vi.unstubAllEnvs() }
 
     // Without paths: the clean ones; the dirty one is skipped, said.
     const swept = await peer.call<{ removed: number; bytes: number; skipped: { path: string; changes: number }[]; errors: unknown[] }>('storage.removeWorktrees', {})

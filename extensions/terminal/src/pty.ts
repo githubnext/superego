@@ -161,8 +161,13 @@ export class Terminal {
     this.#sweep(false)
     const pty = this.#pty
     this.#pty = undefined
-    try { pty?.kill('SIGHUP') } catch { /* gone already */ }
     this.#readers.clear()
+    if (!pty) return Promise.resolve()
+    // Register before signalling, including for a synchronous exit.
+    return new Promise<void>(resolve => {
+      pty.onExit(() => resolve())
+      try { pty.kill('SIGHUP') } catch (error) { console.error('terminal: stopping shell:', error) }
+    })
   }
 
   /** The shell printed `bytes`: kept, passed on, and read for reports (answering a program that asks about status). */
