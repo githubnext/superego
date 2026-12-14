@@ -389,3 +389,31 @@ it('preflights every key before replacing a section and retires even a reused sp
   stale()
   expect(await registry.snapshot()).toEqual(before)
 })
+
+it('keeps the current value across restart if legacy cleanup blocks a clear', async () => {
+  const store = new MemorySettingsStore({ token: 'old' })
+  const secrets = new MemorySecretStore()
+  await secrets.set('token', 'current')
+  const open = () => {
+    const registry = new SettingsRegistry(store, secrets)
+    registry.register({ id: 'mail', title: 'Mail', settings: [{ key: 'token', title: 'Token', type: { type: 'secret' } }] })
+    return registry
+  }
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('full')).mockRejectedValueOnce(new Error('full'))
+  const registry = open()
+  const heard = vi.fn()
+  registry.onSecretChange(heard)
+  try {
+    await expect(registry.setSecret('token', null)).rejects.toThrow('full')
+    expect(error).toHaveBeenCalledOnce()
+  } finally { error.mockRestore() }
+  await registry.close()
+  const before = registry.get('token')
+  const reopened = open()
+  await reopened.close()
+  expect([before, reopened.get('token')]).toEqual([true, true])
+  expect(await reopened.secret('token')).toBe('current')
+  expect(heard).not.toHaveBeenCalled()
+  expect(store.load()).toEqual({})
+})

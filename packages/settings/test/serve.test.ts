@@ -104,3 +104,29 @@ it('reports active refresh failures, recovers and ignores failures after disconn
     expect(error).toHaveBeenCalledOnce()
   } finally { error.mockRestore() }
 })
+
+it.each(['recover', 'persist', 'dispose'])('retries an active refresh once without another change: %s', async mode => {
+  const registry = new SettingsRegistry()
+  const data = vi.fn<() => Promise<Json>>().mockResolvedValue(1)
+  registry.register({ id: 's', title: 'S', settings: [], data })
+  await flush()
+  const subs = new Map<string, () => unknown>()
+  const notify = vi.fn()
+  const { sub } = await serveSettings(registry, notify, subs)['settings.watch']({})
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.useFakeTimers()
+  try {
+    data.mockRejectedValueOnce(new Error('broken')).mockResolvedValue(2)
+    if (mode === 'persist') data.mockRejectedValue(new Error('still broken'))
+    registry.invalidate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(error).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(1)
+    if (mode === 'dispose') { subs.get(sub)!(); subs.delete(sub) }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(data).toHaveBeenCalledTimes(mode === 'dispose' ? 2 : 3)
+    expect(notify).toHaveBeenCalledTimes(mode === 'recover' ? 1 : 0)
+    if (mode === 'recover') expect(notify.mock.calls[0]![0].value.sections[0].data).toBe(2)
+  } finally { vi.useRealTimers(); error.mockRestore() }
+})

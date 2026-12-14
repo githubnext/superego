@@ -16,7 +16,8 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
       // slow, and two at once could finish out of turn, the watcher left with the older.
       let reading = true
       let again = false
-      const push = async () => {
+      let retry: ReturnType<typeof setTimeout> | undefined
+      const push = async (canRetry: boolean) => {
         if (reading) { again = true; return }
         reading = true
         try {
@@ -28,12 +29,20 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
               const json = JSON.stringify(value)
               if (json !== last) { notify({ sub, value }); last = json }
             } catch (error) {
-              if (subs.has(sub)) console.error('Settings: refreshing watch failed:', error)
+              if (!subs.has(sub)) return
+              console.error('Settings: refreshing watch failed:', error)
+              if (!again && canRetry) retry = setTimeout(() => { void push(false) }, 250)
             }
+            // A change during this read gets its own retry budget.
+            canRetry = true
           } while (again && subs.has(sub))
         } finally { reading = false }
       }
-      const off = registry.onChange(() => { void push() })
+      const unsubscribe = registry.onChange(() => {
+        clearTimeout(retry)
+        void push(true)
+      })
+      const off = () => { clearTimeout(retry); unsubscribe() }
       subs.set(sub, off)
       try {
         // Fold changes during startup into the reply: the client can't bind sub until it arrives.

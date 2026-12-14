@@ -293,19 +293,23 @@ export class SettingsRegistry {
     if (value === null) {
       if (spec && !isSecret(spec)) throw new RpcError('invalid_setting', `${spec.title} isn't a secret: change it with settings.set`)
       if (!this.#secrets.has(key) && !(key in this.#values)) return
-    } else {
-      if (!spec) throw new RpcError('unknown_setting', `No secret ${key}`, { hint: 'Its extension declares it (a setting of type secret), once it is set up.' })
-      if (!isSecret(spec)) throw new RpcError('invalid_setting', `${spec.title} isn't a secret: change it with settings.set`)
-      const disabled = spec.disabled?.()
-      if (disabled) throw new RpcError('setting_disabled', `${spec.title}: ${disabled}`)
-      check(spec, this.#type(spec), value)
-      // As pasted, with the line break or spaces around it that no key or token has.
-      value = value.trim()
-      // Its extension's word on it, which could quote it: never the secret itself, as errors are logged.
-      const invalid = spec.validate?.(value)?.split(value).join('•••')
-      if (invalid) throw new RpcError('invalid_setting', `${spec.title}: ${invalid}`)
+      // Once the store is empty, registration would import any remaining legacy value.
+      await this.#removePlain(key)
+      try { await this.#secrets.set(key, undefined) }
+      catch (error) { this.invalidate(); throw error } // Cleanup may have cleared a migration problem.
+      return this.#secretChanged(key)
     }
-    await this.#secrets.set(key, value ?? undefined)
+    if (!spec) throw new RpcError('unknown_setting', `No secret ${key}`, { hint: 'Its extension declares it (a setting of type secret), once it is set up.' })
+    if (!isSecret(spec)) throw new RpcError('invalid_setting', `${spec.title} isn't a secret: change it with settings.set`)
+    const disabled = spec.disabled?.()
+    if (disabled) throw new RpcError('setting_disabled', `${spec.title}: ${disabled}`)
+    check(spec, this.#type(spec), value)
+    // As pasted, with the line break or spaces around it that no key or token has.
+    value = value.trim()
+    // Its extension's word on it, which could quote it: never the secret itself, as errors are logged.
+    const invalid = spec.validate?.(value)?.split(value).join('•••')
+    if (invalid) throw new RpcError('invalid_setting', `${spec.title}: ${invalid}`)
+    await this.#secrets.set(key, value)
     // The secret store has committed independently. Report its change even if file cleanup fails.
     try { await this.#removePlain(key) }
     finally { this.#secretChanged(key) }
