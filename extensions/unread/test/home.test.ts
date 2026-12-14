@@ -89,3 +89,14 @@ it('lists the cards waiting on you first with Project pages on, in every project
   await ui.until(() => rows().length > 0, 'the threads')
   expect(rows().map(([title]) => title)).toEqual(['In site', 'asks', 'allow', 'failed'])
 })
+
+it('keeps Home thread-only when a remote advertises Project pages but the window has no page extension', async () => {
+  const remote = fakeMachine({
+    id: 'workbox', extensions: ['project-pages'], threads,
+    values: { 'quiz.cards': { asks: [{ key: 'pick', at: 2, waits: true }] } as never },
+  })
+  ui = await mountUi({ extensions: [unread, quiz], machines: [fakeMachine({ id: 'local' }), remote] })
+  const drawn = await ui.render({ slot: 'home.section' })
+  const titles = [...drawn.container.querySelectorAll('.home-row__title')].map((row) => row.textContent)
+  expect(titles).toEqual(['asks', 'allow', 'failed'])
+})
