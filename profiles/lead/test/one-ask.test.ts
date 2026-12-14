@@ -63,6 +63,36 @@ it("asks a decision once: on the board and on its card in the lead's thread, ans
   expect(asked()!.querySelector('.ask-option.is-picked')?.textContent).toContain('Keep the pill')
 }, 30_000)
 
+it('answers the selected decision in words without sending or losing the thread draft', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_ask', { question: 'Ship today?', options: ['Yes', 'No'] }),
+    callTool('board_ask', { question: 'Where should we announce it?', options: ['Blog', 'Newsletter'] }),
+    say('On the board.'), say('Noted.'),
+  ])
+  const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.decisions.length === 2, 'both decisions')
+  const { id } = watched.value.decisions[1]!
+  await showBoard(lead, { window: true })
+  const other = () => $(`[data-ask="${decisionAsk(id)}"] .ask-other`)
+  const box = () => $('.composer textarea') as HTMLTextAreaElement
+  await t.window!.until(() => Boolean(other()), 'second decision')
+  await t.window!.type('.composer textarea', 'Message for later')
+  other()!.click()
+  await t.window!.until(() => box().value === '' && document.activeElement === box(), 'ready to answer')
+  await t.window!.key('escape')
+  await t.window!.until(() => box().value === 'Message for later', 'cancelled')
+  other()!.click()
+  await t.window!.until(() => box().value === '', 'answer again')
+  await t.window!.type('.composer textarea', 'Release notes')
+  await t.window!.key('enter')
+  await watched.until((b) => b.decisions[1]?.answer?.text === 'Release notes', 'answered in words')
+  expect(watched.value.decisions[1]!.answer?.on).toBe('thread')
+  expect(watched.value.decisions[0]!.answer).toBeFalsy()
+  await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: Where should we announce it?\\n→ Release notes`)) === 1, 'the lead told once')
+  await t.window!.until(() => !other() && box().value === 'Message for later', 'draft restored')
+}, 30_000)
+
 it("answers a decision on its card in the lead's thread: the board shows it answered there", async () => {
   await up({ tickMs: 100 }, [
     callTool('board_plan', { waves: [{ lanes: [{ ref: 'Ship', kind: 'gate' }] }] }),

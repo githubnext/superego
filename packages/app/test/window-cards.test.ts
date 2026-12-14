@@ -54,7 +54,7 @@ const scope = `thread-${thread.id}`
 it("draws a thread's waiting cards, every extension's, oldest first, the composer answering the oldest, and ends each answered", async () => {
   const said: Said = []
   const machine = fakeMachine({ threads: [thread], values: {
-    'quiz.cards': { 1: [{ key: 'b', at: 2, waits: true }, { key: 'proof', at: 0 }, { key: 'd', at: 4, waits: true, kind: 'Decision', options: false, reply: false, actions: true }] },
+    'quiz.cards': { 1: [{ key: 'b', at: 2, waits: true }, { key: 'proof', at: 0 }, { key: 'd', at: 4, waits: true, kind: 'Decision', reply: false, actions: true }] },
     'asker.cards': { 1: [{ key: 'a', at: 1, waits: true }, { key: 'c', at: 3, waits: true }] },
   } })
   ui = await mountUi({ window: true, extensions: [carding(said), carding(said, 'asker')], machines: [machine], select: { thread: thread.id } })
@@ -65,6 +65,7 @@ it("draws a thread's waiting cards, every extension's, oldest first, the compose
   const [, b, , d] = shown()
   expect(b!.dataset.card).toBe('1/quiz/b')
   expect(b!.querySelector('.ask__label')!.textContent).toContain('Question')
+  expect(d!.querySelector('.ask-other')).toBeNull()
   expect(d!.querySelector('.ask__label')!.textContent).toContain('Decision')
   expect(b!.querySelector('.ask__question')!.textContent).toBe('b?')
   // Its face, as blocks.
@@ -91,7 +92,7 @@ it("draws a thread's waiting cards, every extension's, oldest first, the compose
   await ui.until(() => shown().length === 2 && !shown().some((c) => c.dataset.ask === 'b'), 'gone')
 
   // Picked from its card: answered, with the option.
-  machine.setValue('quiz.cards', [{ key: 'b', at: 2, waits: true }, { key: 'd', at: 4, waits: true, kind: 'Decision', options: false, reply: false, actions: true }, { key: 'e', at: 5, waits: true }], '1')
+  machine.setValue('quiz.cards', [{ key: 'b', at: 2, waits: true }, { key: 'd', at: 4, waits: true, kind: 'Decision', reply: false, actions: true }, { key: 'e', at: 5, waits: true }], '1')
   // A new version of the one ended would show again; this one's the same, so it doesn't.
   await ui.until(() => shown().length === 3, 'e drawn')
   expect(shown().map((c) => c.dataset.ask)).toEqual(['c', 'd', 'e'])

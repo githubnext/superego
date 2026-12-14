@@ -201,7 +201,6 @@ const OWNERLESS: Owner = { extension: '', optional: true }
 
 /** A waiting card as its thread draws and answers it: its title the question, its face under it, its kind and actions on its card. */
 function asWaiting(card: DeckCard, machine: MachineEntry, thread: ThreadInfo): Waiting {
-  const fallback = card.options?.length ? 'Pick an answer above' : 'Answer it above'
   return {
     // Its title as written (a command, a path), not Markdown.
     id: card.key, at: card.at, line: card.title, ...(card.title ? { question: <span className="superego-selectable">{card.title}</span> } : {}),
@@ -209,7 +208,7 @@ function asWaiting(card: DeckCard, machine: MachineEntry, thread: ThreadInfo): W
     ...(card.options ? { options: card.options } : {}),
     ...(card.safe !== undefined ? { safe: card.safe } : {}),
     ...(card.pick ? { pick: card.pick } : {}),
-    reply: card.reply ?? { placeholder: `${fallback}…`, send: () => Promise.reject(new Error(`${card.kind} takes no answer in words: ${fallback.toLowerCase()}.`)) },
+    ...(card.reply ? { reply: card.reply } : {}),
     card: {
       id: card.id, kind: card.kind, ...(card.tone ? { tone: card.tone } : {}), face: card.face, ...(card.form ? { form: card.form } : {}),
       actions: card.actions ?? [], extension: card.extension, machine, thread,

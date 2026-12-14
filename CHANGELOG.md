@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose Other… on a thread question or board decision to answer it in your own words.
+
 - During profile development, you can fix a JSX compile error in the editor without approving the profile again.
 - Develop one approved local project profile for an hour from Settings → Agents & Profiles, and refresh open panes with `superego extension reload`.
 - Open panes stop retrying a changed project profile while a thread is running or approval is pending.

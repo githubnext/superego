@@ -262,6 +262,9 @@
 .ask__face .blocks-code pre { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-actions { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); }
 
+.ask-actions .ask-other { margin-left: -12px; color: var(--superego-accent); }
+.ask:has(.ask-option__key:not(:empty)) .ask-other { margin-left: 22px; }
+
 /* The answers offered: a row each, its key at the left (⌃1–⌃9 for the one the composer answers). */
 .ask-options { display: flex; flex-direction: column; margin: 0 -8px; }
 .ask-option { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
@@ -279,7 +282,8 @@
 
 /* Above the composer, joined to it: what it answers, in a line; pressed, the transcript goes to it. */
 .answering { display: flex; flex-direction: column; padding: 7px 16px; }
-.answering__line { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; text-align: left; cursor: pointer; }
+.answering__row { display: flex; align-items: center; gap: 8px; }
+.answering__line { flex: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; text-align: left; cursor: pointer; }
 .answering__word { flex: none; font-weight: 500; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
 .answering__text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .answering__line:hover .answering__text { text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }

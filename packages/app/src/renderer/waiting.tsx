@@ -1,7 +1,7 @@
 // What a thread waits on the user for: its extensions' cards that wait (`Card.waits`: an agent's questions and forms,
 // Claude Agent's approvals, the browser's site and upload asks). Every extension's, oldest first, drawn in full at the
 // end of the thread's transcript, where the agent asked, their context scrolling with the rest (`WaitingList`); and
-// above the composer, one line saying which one the composer answers, the oldest, and taking you back to it
+// above the composer, one line saying which one the composer answers, by default the oldest, and taking you back to it
 // (`Answering`). The line holds the composer: what's typed there answers (`reply`), ⌃1–⌃9 pick an option, and from an
 // empty box ↑/↓ move a highlight through the options (shown on the card) that ⏎ picks. A thread's body keeps its board
 // of them (`WaitingBoard`), each extension's put there by cards.tsx (`WaitingCards`), read by the cards and the line:
@@ -79,7 +79,7 @@ export type Waiting = {
   options?: readonly CardOption[]
   safe?: number
   pick?(index: number, from?: AnsweredFrom): Promise<unknown>
-  reply: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
+  reply?: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
   card: CardShown
 }
 
@@ -90,6 +90,7 @@ type Held = Waiting & { key: string; owner: Owner }
 export class WaitingBoard {
   private hosts = new Map<string, Held[]>()
   private listeners = new Set<() => void>()
+  private selected: string | undefined
   private sorted: Held[] = []
   /** The option the composer's ↑/↓ highlight, on which card (by its `key`). */
   highlight: { key: string; index: number } | undefined
@@ -111,6 +112,7 @@ export class WaitingBoard {
     // Oldest first; made at once, as each extension lists them.
     this.sorted = [...this.hosts.values()].flat().map((held, order) => ({ held, order })).sort((a, b) => a.held.at - b.held.at || a.order - b.order).map(({ held }) => held)
     const keys = new Set(this.sorted.map((held) => held.key))
+    if (this.selected && !keys.has(this.selected)) this.selected = undefined
     for (const key of this.errors.keys()) if (!keys.has(key)) this.errors.delete(key)
     if (this.highlight && !keys.has(this.highlight.key)) this.highlight = undefined
     this.changed()
@@ -119,11 +121,15 @@ export class WaitingBoard {
   /** Every card waiting, oldest first. */
   get list(): readonly Held[] { return this.sorted }
 
-  /** The ones that hold the composer (not `aside`), oldest first: the first is the one it answers. */
-  get holding(): readonly Held[] { return this.sorted.filter((held) => !held.aside) }
+  /** Other… temporarily targets a specific card, even one that normally leaves the composer alone. */
+  get defaultCard() { return this.sorted.find((held) => !held.aside) }
+  get answered() { return this.sorted.find((held) => held.key === this.selected) ?? this.defaultCard }
 
-  /** The card the composer answers: the oldest not `aside`. */
-  get answered(): Held | undefined { return this.sorted.find((held) => !held.aside) }
+  select(held?: Held) {
+    this.selected = held?.key
+    this.highlight = undefined
+    this.changed()
+  }
 
   setHighlight(key: string, index: number | undefined) {
     if (index === undefined ? this.highlight?.key !== key : this.highlight?.key === key && this.highlight.index === index) return
@@ -175,11 +181,10 @@ export function WaitingList({ keys = true }: { keys?: boolean } = {}) {
   const board = useBoard()
   if (!board?.list.length) return null
   const { list } = board
-  const answered = board.answered
   return (
     <div className="asks">
       {list.map((held, index) => (
-        <WaitingCard key={held.key} board={board} held={held} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} answers={keys && held === answered} />
+        <WaitingCard key={held.key} board={board} held={held} composer={keys} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} />
       ))}
     </div>
   )
@@ -188,7 +193,8 @@ export function WaitingList({ keys = true }: { keys?: boolean } = {}) {
 /** The glyph a card leads with, by its tone. */
 const toneShape = (tone: CardTone | undefined): GlyphShape => tone === 'problem' ? 'error' : tone === 'permission' ? 'permission' : 'question'
 
-function WaitingCard({ board, held, place, answers }: { board: WaitingBoard; held: Held; place: string | undefined; answers: boolean }) {
+function WaitingCard({ board, held, place, composer }: { composer: boolean; board: WaitingBoard; held: Held; place: string | undefined }) {
+  const answers = composer && board.answered === held
   const { card } = held
   const error = board.errors.get(held.key)
   const busy = board.busy.has(held.key)
@@ -200,6 +206,14 @@ function WaitingCard({ board, held, place, answers }: { board: WaitingBoard; hel
           keys={answers} active={answers && board.highlight?.key === held.key ? board.highlight.index : undefined}
           busy={busy} pick={held.pick ? (index) => board.pick(held, index) : undefined} />
       </Contained>
+      {composer && held.reply && (held.aside || Boolean(held.options?.length)) && (
+        <div className="ask-actions">
+          <Button variant="ghost" className="ask-other" disabled={busy} onClick={(event) => {
+            board.select(held)
+            event.currentTarget.closest('.thread')?.querySelector<HTMLTextAreaElement>('.dock .composer textarea')?.focus()
+          }}>{held.options?.length ? 'Other…' : 'Answer…'}</Button>
+        </div>
+      )}
       {card.actions.length > 0 && (
         <div className="ask-actions">
           {card.actions.map((action) => (
@@ -298,18 +312,18 @@ function reveal(from: Element | null, id: string) {
 }
 
 // ── Above the composer ────────────────────────────────────────────────────────────────────────────────────────────
-/**
- * While anything waits: "Answering: <what>", "1 of 3" when more wait, holding the composer for the oldest. An `aside`
- * card is passed by: the composer stays the thread's.
- */
+/** The composer answers the oldest non-aside card unless another is explicitly selected. */
 export function Answering() {
   const board = useBoard()
-  const first = board?.answered
-  if (!board || !first) return null
-  return <AnsweringOne key={first.key} board={board} held={first} count={board.holding.length} />
+  const held = board?.answered
+  if (!board || !held) return null
+  return <AnsweringOne key={held.key} board={board} held={held} />
 }
 
-function AnsweringOne({ board, held, count }: { board: WaitingBoard; held: Held; count: number }) {
+function AnsweringOne({ board, held }: { board: WaitingBoard; held: Held }) {
+  const selected = held !== board.defaultCard
+  const holding = selected ? board.list : board.list.filter((card) => !card.aside)
+  const fallback = held.options?.length ? 'Pick an answer above' : 'Answer it above'
   const line = useRef<HTMLButtonElement>(null)
   const own = board.highlight?.key === held.key ? board.highlight.index : undefined
   // Typing an answer in words drops the highlight: ⏎ then sends what's typed.
@@ -319,16 +333,21 @@ function AnsweringOne({ board, held, count }: { board: WaitingBoard; held: Held;
   useEffect(() => { if (own !== undefined && active === undefined) board.setHighlight(held.key, undefined) }, [own, active])
   useEffect(() => () => board.setHighlight(held.key, undefined), [held.key])
   useComposerClaim({
-    placeholder: held.reply.placeholder,
+    draftKey: held.card.id,
+    placeholder: held.reply?.placeholder ?? `${fallback}…`,
     submit: async (typed) => {
       const { held: now } = latest.current
       // One answer at a time: what's typed while one is sent isn't a second, but comes back to the composer, saying so.
       if (board.busy.has(now.key)) throw new Error('Still sending your answer: try again once it’s sent.')
-      return await board.answer(now, () => now.reply.send(typed))
+      return await board.answer(now, async () => {
+        if (!now.reply) throw new Error(`${now.card.kind} takes no answer in words: ${fallback.toLowerCase()}.`)
+        return now.reply.send(typed)
+      })
     },
     keyDown(event, typed) {
       const { held: now, active: at } = latest.current
       const move = keyMove(event, typed, at, now.options ?? [], now.safe)
+      if (!move && selected && event.key === 'Escape') { board.select(); return true }
       if (!move) return false
       if ('pick' in move) board.pick(now, move.pick)
       else board.setHighlight(now.key, move.active)
@@ -338,11 +357,14 @@ function AnsweringOne({ board, held, count }: { board: WaitingBoard; held: Held;
   const error = board.errors.get(held.key)
   return (
     <div className="answering dock__join">
-      <button ref={line} type="button" className="answering__line" title="Show it" onClick={() => reveal(line.current, held.id)}>
-        <span className="answering__word">Answering:</span>
-        <span className="answering__text">{lineOf(held)}</span>
-        {count > 1 && <span className="answering__count">1 of {count}</span>}
-      </button>
+      <div className="answering__row">
+        <button ref={line} type="button" className="answering__line" title="Show it" onClick={() => reveal(line.current, held.id)}>
+          <span className="answering__word">Answering:</span>
+          <span className="answering__text">{lineOf(held)}</span>
+          {holding.length > 1 && <span className="answering__count">{holding.indexOf(held) + 1} of {holding.length}</span>}
+        </button>
+        {selected && <Button variant="ghost" onClick={() => board.select()}>Cancel</Button>}
+      </div>
       {error && <div className="answering__error superego-selectable" role="alert">{error}</div>}
     </div>
   )

@@ -126,9 +126,16 @@ it('stacks several in the order asked, the composer answering the oldest; a form
   // Only the one the composer answers shows its keys; any can be answered by a click.
   expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
   expect(cards()[2]!.querySelector('.ask-option__key')!.textContent).toBe('')
-  option('no', cards()[2])!.click()
-  await ui!.until(() => cards().length === 2 && line() === 'Answering:First?1 of 2', 'the third answered')
   await ui!.type('.composer textarea', 'yes')
+  cards()[2]!.querySelector<HTMLButtonElement>('.ask-other')!.click()
+  await ui!.until(() => line().includes('Third?3 of 3'), 'answering the third')
+  expect(document.activeElement).toBe(box())
+  expect(box().value).toBe('')
+  await ui!.type('.composer textarea', 'Only on Fridays')
+  await ui!.key('enter')
+  await ui!.until(() => cards().length === 2 && line() === 'Answering:First?1 of 2', 'the third answered')
+  expect((await history(thread)).find((c) => c.key.endsWith('/c'))?.answer).toEqual({ text: 'Only on Fridays' })
+  expect(box().value).toBe('yes')
   await ui!.key('enter')
   await ui!.until(() => cards().length === 1 && line() === 'Answering:Pick a layout', 'the form next')
   const form = cards()[0]!

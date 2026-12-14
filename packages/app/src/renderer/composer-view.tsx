@@ -32,7 +32,7 @@ import type { Message } from './transcript.tsx'
  * Something above the composer that wants what is typed: an answer to a question, say. The newest claim wins. `keyDown`
  * sees the composer's keys first (with what's typed) and returns true for those it took: picking an option, say.
  */
-export type ComposerClaim = { placeholder: string; submit(text: string): Promise<unknown>; keyDown?(event: KeyboardEvent, text: string): boolean }
+export type ComposerClaim = { draftKey?: string; placeholder: string; submit(text: string): Promise<unknown>; keyDown?(event: KeyboardEvent, text: string): boolean }
 const ClaimContext = createContext<(claim: ComposerClaim) => () => void>(() => () => {})
 
 /** While mounted (and given a claim), the composer's text goes to `claim.submit` instead of the thread. */
@@ -43,11 +43,12 @@ export function useComposerClaim(claim: ComposerClaim | undefined) {
   useEffect(() => {
     if (!claim) return
     return register({
+      ...(claim.draftKey ? { draftKey: claim.draftKey } : {}),
       get placeholder() { return latest.current?.placeholder ?? '' },
       submit: (text) => latest.current!.submit(text),
       keyDown: (event, text) => latest.current?.keyDown?.(event, text) ?? false,
     })
-  }, [Boolean(claim), register])
+  }, [Boolean(claim), claim?.draftKey, register])
 }
 
 /** The composer, to what's above it (`composer.above`): what's typed, and ways to put words in it. */
@@ -175,7 +176,9 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   }, [])
   const claim = claims.at(-1)
   // A draft per thread, kept until it's sent: switching threads or reloading doesn't lose it.
-  const [text, setText] = useLocalState(`draft.${machine.id}.${thread.id}`, '', { shared: true })
+  // A pending answer is neither the message in progress nor another card's answer.
+  const draft = claim?.draftKey ? `answer.${machine.id}.${claim.draftKey}` : `draft.${machine.id}.${thread.id}`
+  const [text, setText] = useLocalState(draft, '', { shared: true })
   const [error, setError] = useState<{ kind?: string; message: string }>()
   const input = useRef<HTMLTextAreaElement>(null)
   /** The box takes the keyboard, the caret at `caret` (else after what it holds), once what was just put in it is drawn. */
@@ -281,7 +284,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     if (command?.command === 'compact') return compact(value, command.rest)
     if (command?.command === 'archive') return archive(value, command.rest)
     setText('')
-    setFiles([])
+    if (!claim) setFiles([])
     if (sendingItems.length) setComposerItems(where, [])
     setError(undefined)
     try {
@@ -300,7 +303,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
       if (!(error instanceof ArchiveFailed)) {
         setText(value)
-        setFiles(sending)
+        if (!claim) setFiles(sending)
         if (sendingItems.length) setComposerItems(where, [...sendingItems, ...composerItems(where)])
       }
       setError(error as { kind?: string; message: string })
