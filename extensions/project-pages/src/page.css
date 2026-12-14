@@ -51,6 +51,13 @@
 /* Pins: chips that open their pane beside the conversation; Pin a pane after them, dashed. */
 .project-pins { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); }
 .project-pin { display: inline-flex; align-items: center; gap: 7px; max-width: 240px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line); color: var(--superego-text); font: inherit; cursor: default; }
+.project-pin-split { display: inline-flex; max-width: 100%; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line); }
+.project-pin-split .project-pin { min-width: 0; padding-right: 8px; border-radius: var(--superego-radius) 0 0 var(--superego-radius); background: transparent; box-shadow: none; }
+.project-pin-split .project-pin--picker { flex: none; padding: 0 8px; border-radius: 0 var(--superego-radius) var(--superego-radius) 0; box-shadow: inset 1px 0 var(--superego-line); }
+.project-pin__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
+.project-pin-machines { max-width: min(360px, 95vw); }
+.project-pin-machines .project-pin-menu__row { overflow-wrap: anywhere; }
+.project-pin-machines [data-highlighted] .project-pin__dot { outline: 1px solid var(--superego-accent-text); }
 .project-pin svg { flex: none; color: var(--superego-muted); }
 .project-pin:hover:not(:disabled), .project-pin[data-popup-open] { background: var(--superego-hover); }
 .project-pin:disabled { color: var(--superego-faint); }

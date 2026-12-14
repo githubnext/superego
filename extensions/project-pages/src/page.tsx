@@ -11,11 +11,11 @@ import { useMemo, useRef, useState, type ComponentType } from 'react'
 import { statusLabel, statusShape, unread, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
   ComposerBox, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
-  newestRecord, openPin, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
+  newestRecord, openPin, paneKind, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
   shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
   type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
 } from '@superegotools/app/ui'
-import { Button, machineStyle, ContextMenu, MachineName, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import { Button, CaretDownIcon, machineStyle, ContextMenu, MachineName, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './page.css'
 
 /** Where Threads goes among the page's sections: those under it go above. */
@@ -205,11 +205,12 @@ const where = (thread: ThreadInfo) => statusShape(thread.status, thread.quiet) =
 function Pinned({ row, pins }: { row: ProjectRow; pins: readonly ProjectPin[] }) {
   const target = pinTarget(row)
   if (!pins.length && !target) return null
+  const destinations = row.machines.map((seat) => ({ seat, at: seat.id === target?.machine ? target : pinTarget(row, seat.id) }))
   return (
     <section className="project-page__pinned" aria-label="Pinned">
       <h2 className="project-section__title">Pinned</h2>
       <div className="project-pins">
-        {pins.map((pin, index) => <PinButton key={pin.id} row={row} pin={pin} index={index} count={pins.length} target={target} />)}
+        {pins.map((pin, index) => <PinButton key={pin.id} row={row} pin={pin} index={index} count={pins.length} target={target} destinations={destinations} />)}
         {target && <AddPin row={row} target={target} pins={pins} />}
       </div>
     </section>
@@ -226,26 +227,53 @@ function useProjectAction(row: ProjectRow) {
   }
 }
 
-function PinButton({ row, pin, index, count, target }: { row: ProjectRow; pin: ProjectPin; index: number; count: number; target: At | undefined }) {
+type PinDestination = { seat: Seat; at: At | undefined }
+
+function PinButton({ row, pin, index, count, target, destinations }: {
+  row: ProjectRow; pin: ProjectPin; index: number; count: number; target: At | undefined; destinations: PinDestination[]
+}) {
   const registry = useRegistry()
   const { select } = useSelection()
   const run = useProjectAction(row)
-  const where = target && { machine: target.machine, thread: target.thread }
-  const title = pinTitle(registry, pin, where)
-  const Icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }> = pinIcon(registry, pin.kind, where) ?? SquareSplitHorizontalIcon
-  const open = () => {
-    if (!target) return
-    void openPin(registry.router.dispatch, select, target, pin).catch((error: unknown) => sayFailure('Projects', `Couldn’t open ${title}`, error))
-  }
+  const title = pinTitle(registry, pin, target)
+  const Icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }> = pinIcon(registry, pin.kind, target) ?? SquareSplitHorizontalIcon
+  const split = destinations.length > 1
+  const choices = destinations.map(({ seat, at }) => {
+    const reason = !seat.online ? 'Offline' : !at ? 'No thread' : !paneKind(registry, pin.kind, at) ? 'Pane unavailable' : undefined
+    const open = !at || reason ? undefined : () => {
+      void openPin(registry.router.dispatch, select, at, pin).catch((error: unknown) => sayFailure('Projects', `Couldn’t open ${title} on ${seat.label}`, error))
+    }
+    const hint = target?.machine === seat.id ? (reason ? `Default · ${reason}` : 'Default') : reason
+    return { seat, reason, hint, open }
+  })
+  const primary = choices.find(({ seat }) => seat.id === target?.machine)
+  const label = split && primary ? `Open ${title} on ${primary.seat.label}` : title
+  const tooltip = !primary ? 'No thread on a reachable machine' : primary.reason ? `${label}: ${primary.reason}` : label
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger>
-        <button type="button" className="project-pin" data-pin={pin.id} data-kind={pin.kind} disabled={!target} title={target ? undefined : 'No machine with this project is reachable'} onClick={open}>
-          <Icon size={14} aria-hidden /><span className="project-pin__title">{title}</span>
-        </button>
+        <span className={split ? 'project-pin-split' : undefined}>
+          <button type="button" className="project-pin" data-pin={pin.id} data-kind={pin.kind} disabled={!primary?.open}
+            aria-label={label} title={tooltip} onClick={primary?.open}>
+            <Icon size={14} aria-hidden /><span className="project-pin__title">{title}</span>
+            {split && primary && <span className="project-pin__dot" style={machineStyle(primary.seat.colour)} aria-hidden />}
+          </button>
+          {split && <Menu.Root>
+            <Menu.Trigger className="project-pin project-pin--picker" aria-label={`Choose machine for ${title}`}>
+              <CaretDownIcon size={11} aria-hidden />
+            </Menu.Trigger>
+            <Menu.Popup className="project-pin-machines">
+              {choices.map(({ seat, open, hint }) => (
+                <Menu.Item key={seat.id} disabled={!open} hint={hint} onClick={open}>
+                  <span className="project-pin-menu__row"><span className="project-pin__dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}</span>
+                </Menu.Item>
+              ))}
+            </Menu.Popup>
+          </Menu.Root>}
+        </span>
       </ContextMenu.Trigger>
       <ContextMenu.Popup className="project-pin-menu">
-        <Menu.Item disabled={!target} onClick={open}>Open</Menu.Item>
+        <Menu.Item disabled={!primary?.open} onClick={primary?.open}>Open</Menu.Item>
         <Menu.Separator />
         <Menu.Item disabled={index === 0} onClick={() => run('project.movePin', { pin: pin.id, to: index - 1 }, `Moving ${title}`)}>Move left</Menu.Item>
         <Menu.Item disabled={index === count - 1} onClick={() => run('project.movePin', { pin: pin.id, to: index + 1 }, `Moving ${title}`)}>Move right</Menu.Item>

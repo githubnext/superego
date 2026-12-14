@@ -17,10 +17,10 @@ export function newestRecord(records: readonly (Project | undefined)[]): Project
 
 /**
  * The thread a project's pins open beside: its conversation (the one its row opens, else any machine's) on a machine
- * the window reaches, else its newest thread at the top level there. None: nothing of it is within reach.
+ * the window reaches, else its newest thread at the top level there. With a machine specified, never look elsewhere.
  */
-export function pinTarget(row: ProjectRow): At | undefined {
-  const online = (at: At | undefined) => Boolean(at && row.machines.some((m) => m.id === at.machine && m.online))
+export function pinTarget(row: ProjectRow, machine?: string): At | undefined {
+  const online = (at: At | undefined) => Boolean(at && (machine === undefined || at.machine === machine) && row.machines.some((m) => m.id === at.machine && m.online))
   if (online(row.lead)) return row.lead
   const lead = row.leads.find(online)
   if (lead) return lead

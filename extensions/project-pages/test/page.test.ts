@@ -308,3 +308,67 @@ it('names each lead by machine and opens the chosen one', async () => {
   row.click()
   await ui.until(() => machines[1]!.calls.some((c) => c.method === 'thread.watch' && c.params.thread === 'talk'), 'opened on mbp')
 })
+
+const plan = { id: 'plan', kind: 'notes', title: 'Plan', params: { path: 'plan.md' } }
+
+it('opens a single-machine pin directly, without a machine picker', async () => {
+  const here = machine(site({ pins: [plan] }))
+  ui = await mountUi({ window: true, machines: [here], extensions: [projectPages, extension] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => !!$('.project-pin[data-pin]'), 'the pin')
+  expect($('.project-pin--picker, .project-pin__dot')).toBeNull()
+  $('.project-pin[data-pin]')!.click()
+  await ui.until(() => actions(here, 'pane.focus').length === 1, 'focus')
+  expect(actions(here, 'pane.focus')).toEqual([{ thread: 'site-lead', pane: 'notes-1' }])
+})
+
+const remote = (id: string, list: ThreadInfo[], conversation?: string) => fakeMachine({
+  id, label: id, colour: id === 'mbp' ? 6 : 2, extensions: ['project-pages'], features: [...FEATURES], threads: list,
+  values: { projects: [site({ conversations: conversation ? { [`${id}-daemon`]: conversation } : {} })] as never },
+  methods: {
+    'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }),
+    'pane.open': () => ({ id: 'remote-plan', kind: 'notes' }), 'pane.focus': () => null,
+  },
+})
+
+it.each(['chosen', 'newest'])('opens and focuses on the selected machine’s %s thread', async (thread) => {
+  const here = machine(site({ pins: [plan] }))
+  const mbp = remote('mbp', [inside('chosen'), inside('newest', { activeAt: now - 100 }), inside('child', { parent: 'newest', activeAt: now })], thread === 'chosen' ? thread : undefined)
+  const box = remote('workbox', [inside('other')])
+  ui = await mountUi({ window: true, machines: [here, mbp, box], extensions: [projectPages, extension] })
+  await ui.select({ project: 'site' })
+  await ui.until(() => !!$('.project-pin--picker'), 'split pin')
+  expect($('.project-pin[data-pin]')?.title).toBe('Open Plan on local')
+  expect($('.project-pin[data-pin]')?.getAttribute('aria-label')).toBe('Open Plan on local')
+  $('.project-pin--picker')!.click()
+  await ui.until(() => !!item('mbp'), 'picker')
+  expect(item('localDefault')).toBeTruthy()
+  expect(item('mbp')?.querySelector<HTMLElement>('.project-pin__dot')?.style.color).toContain('--superego-machine-6')
+  item('mbp')!.click()
+  await ui.until(() => actions(mbp, 'pane.focus').length === 1, 'remote focus')
+  expect(actions(mbp, 'pane.open')).toEqual([{ thread, kind: 'notes', title: 'Plan', params: plan.params }])
+  expect(actions(mbp, 'pane.focus')).toEqual([{ thread, pane: 'remote-plan' }])
+  expect(actions(here, 'pane.open')).toEqual([])
+  expect(actions(box, 'pane.open')).toEqual([])
+})
+
+it('disables offline, empty and unsupported destinations rather than falling back', async () => {
+  const here = machine(site({ pins: [plan] }))
+  const mbp = remote('mbp', [inside('chosen', { profile: lead })])
+  const box = remote('workbox', [])
+  const studio = remote('Studio', [inside('other')])
+  ui = await mountUi({ window: true, machines: [here, mbp, box, studio], extensions: [projectPages], profile: { ref: lead, extensions: [extension] } })
+  await ui.installProfile('mbp', lead, [extension])
+  await ui.select({ project: 'site' })
+  await ui.until(() => !!$('.project-pin--picker'), 'split pin')
+  $('.project-pin--picker')!.click()
+  await ui.until(() => !!item('mbp'), 'online mbp')
+  await ui.setMachine('mbp', { state: 'disconnected' })
+  await ui.until(() => !!item('mbpOffline'), 'offline while open')
+  for (const label of ['mbpOffline', 'workboxNo thread', 'StudioPane unavailable']) {
+    expect(item(label)?.hasAttribute('data-disabled'), label).toBe(true)
+    item(label)!.click()
+  }
+  await ui.settle()
+  for (const m of [here, mbp, box, studio]) expect(actions(m, 'pane.open')).toEqual([])
+})
