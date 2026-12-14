@@ -2,7 +2,8 @@
 // schedules, UI half: what a thread's schedules look like in details (⌘I) and the sidebar's mark, what the chip says,
 // and a firing's context read back out of its message.
 import { afterEach, expect, it, vi } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import { daemonMachine, fakeMachine, mountUi, testDaemon, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import { schedulesExtension } from '../src/daemon.ts'
 import schedules, { commandResult, describe, metaWords, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
 import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'
@@ -148,7 +149,7 @@ it("lists on Home what runs next, soonest first, paused and held ones left out; 
     schedule({ id: 's_late', label: 'Nightly report', next: NOW + 5 * HOUR }),
     schedule({ id: 's_soon', label: 'Check CI', next: NOW + 21 * MINUTE, action: 'notify' }),
     schedule({ id: 's_paused', label: 'Paused', paused: true }),
-    schedule({ id: 's_held', label: 'Held', held: NOW }),
+    schedule({ id: 's_held', thread: 'old', label: 'Held', held: NOW }),
   ]
   const machine = fakeMachine({ extensions: ['schedules'], threads: [testThread({ id: 't1', title: 'Deploys' })], values: { 'schedules.all': all } })
   ui = await mountUi({ extensions: [schedules], machines: [machine] })
@@ -164,6 +165,11 @@ it("lists on Home what runs next, soonest first, paused and held ones left out; 
   expect(heading.title).toBe('All schedules')
   heading.click()
   await ui.until(() => Boolean(document.querySelector('.schedules-all')), 'All schedules')
+  await ui.until(() => document.querySelectorAll('.schedules-all .schedules-row').length === 3, 'visible rows')
+  expect(document.querySelectorAll('.schedules-all .schedules-thread')).toHaveLength(1)
+  machine.setValue('schedules.all', [schedule({ held: NOW })])
+  await ui.until(() => Boolean(document.querySelector('.schedules-all .schedules-list__empty')), 'held only')
+  expect(document.querySelector('.schedules-all .schedules-thread')).toBeNull()
   await overlay.unmount()
   await home.unmount()
   await ui.unmount()
@@ -172,3 +178,24 @@ it("lists on Home what runs next, soonest first, paused and held ones left out; 
   await ui.settle()
   expect(none.container.innerHTML).toBe('')
 })
+
+it('resumes a restored schedule from the notice on the owning machine', async () => {
+  const daemon = await testDaemon({ model: 'echo', extensions: [schedulesExtension()] })
+  try {
+    const { id: thread } = await daemon.thread('hello')
+    const { id } = await daemon.dispatch<Schedule>('schedules.add', { thread, when: 'every 30m', message: 'Check release CI' })
+    await daemon.dispatch('thread.archive', { thread })
+    await daemon.dispatch('thread.unarchive', { thread })
+    const remote = daemonMachine(daemon, 'workbox')
+    ui = await mountUi({ window: true, extensions: [schedules], machines: [fakeMachine(), remote], select: { machine: remote.id, thread } })
+    const button = () => document.querySelector<HTMLButtonElement>('.notice[data-by="schedules"] .notice__actions button')
+    await ui.until(() => button()?.textContent === 'Resume', 'resume notice')
+    button()!.click()
+    await daemon.until(async () => (await daemon.call<Schedule[]>('schedules.list', { thread }))[0]?.paused === false, 'remote resume')
+    expect(ui.calls).toContainEqual({ machine: remote.id, method: 'action.run', params: expect.objectContaining({ id: 'schedules.resume', params: { id } }) })
+  } finally {
+    await ui?.unmount()
+    ui = undefined
+    await daemon.close()
+  }
+}, 30_000)

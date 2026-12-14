@@ -7,8 +7,8 @@
 //
 // Missed runs (the machine asleep, Superego not running) fire once, late, saying how late and how many were skipped; a
 // one-shot fires however late. A repeating one whose end passed meanwhile ends instead, saying so. An archived thread's
-// schedules wait (`held`) until it's back: a repeating one goes on from then, a one-shot that came due meanwhile waits
-// paused, the thread told. Two wakes in a row whose run failed pause it (no burning tokens on a broken thread), as does
+// schedules wait (`held`) up to 30 days. On return, active ones stay paused until the user chooses to resume.
+// Two wakes in a row whose run failed pause it (no burning tokens on a broken thread), as does
 // the thread's wake budget (the core's) being spent.
 //
 // A schedule with a command runs it first, each time, as a process of its thread (host.start), without waiting for the
@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto'
 import { RpcError, type ThreadInfo } from '@superegotools/protocol'
 import {
-  CAPS, COMMAND_TIMEOUT, REMINDER, runWords, SCHEDULED, WAKE_IFS, wakeIfWords,
+  CAPS, COMMAND_TIMEOUT, REMINDER, runWords, SCHEDULED, visibleSchedule, WAKE_IFS, wakeIfWords,
   type Action, type Command, type CommandRun, type EndedWhy, type Facts, type Reminder, type Schedule, type WakeIf, type When,
 } from './shared.ts'
 import { clockTime, DAY, firstRun, howWords, MINUTE, nextAfter, parseAt, parseWhen, repeats, runsBetween, shortDuration, shortestGap, shortWhen, WhenError } from './when.ts'
@@ -184,7 +184,7 @@ export function upcoming(s: Pick<Schedule, 'when' | 'next' | 'runs' | 'maxRuns' 
 
 /** What its thread's facts say: its soonest run, and how many it has. */
 export function factsOf(list: Schedule[]): Facts | undefined {
-  const going = list.filter((s) => live(s) && !s.held)
+  const going = list.filter(visibleSchedule)
   if (!going.length) return undefined
   const soonest = going.filter((s) => !idle(s) && s.next !== null).sort((a, b) => a.next! - b.next!)[0]
   return {
@@ -623,8 +623,13 @@ export function scheduler(host: SchedulerHost) {
     }
   }
 
-  /** Its next run from now, going on (resumed, back from archived): an interval's from now, the calendar's next. */
-  const goOn = (s: Schedule, now: number) => repeats(s.when) ? nextAfter(s.when, now) : now
+  /** Keep future times, skip missed repeats and run a past one-shot only on explicit request. */
+  function nextOnResume(s: Schedule, now: number) {
+    if (s.next === null) return null
+    if (!repeats(s.when)) return Math.max(s.next, now)
+    const next = s.next > now ? s.next : nextAfter(s.when, now)
+    return next !== null && s.ends !== undefined && next > s.ends ? null : next
+  }
 
   return {
     load(list: Schedule[]) {
@@ -640,9 +645,9 @@ export function scheduler(host: SchedulerHost) {
     list: (thread?: string) => [...all.values()].filter((s) => !thread || s.thread === thread),
     get: (id: string) => all.get(id),
     /** A thread's schedules that are going (paused ones too), soonest first. */
-    active: (thread: string) => of(thread).filter((s) => live(s)).sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)),
+    active: (thread: string) => of(thread).filter(visibleSchedule).sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)),
     /** Every thread's schedules that are going, soonest first. */
-    going: () => [...all.values()].filter((s) => live(s)).sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)),
+    going: () => [...all.values()].filter(visibleSchedule).sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)),
     facts: (thread: string) => factsOf(of(thread)),
     /** The soonest a schedule comes due, for the timer. */
     soonest() {
@@ -755,10 +760,11 @@ export function scheduler(host: SchedulerHost) {
       const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       const now = host.now()
+      if (s.held !== undefined) throw invalid('Its thread is archived.')
+      s.next = nextOnResume(s, now)
+      if (s.next === null) throw invalid(`${s.label} has no runs left.`)
       s.paused = false
       s.failures = 0
-      // A repeating one goes on from now; a one-shot past its time fires now (not late: it waited on purpose).
-      if (s.next !== null && s.next <= now) s.next = goOn(s, now)
       await commit(s)
       await due()
       await commit()
@@ -788,7 +794,10 @@ export function scheduler(host: SchedulerHost) {
       s.command = { ...s.command, ok: true }
       delete s.command.asks
       const now = host.now()
-      if (!s.paused && s.next !== null && s.next <= now) s.next = goOn(s, now)
+      if (!s.paused) {
+        s.next = nextOnResume(s, now)
+        if (s.next === null) throw invalid(`${s.label} has no runs left.`)
+      }
       await commit(s)
       await due()
       await commit()
@@ -818,21 +827,30 @@ export function scheduler(host: SchedulerHost) {
     archived: (thread: string) => serial(async () => {
       const now = host.now()
       // A command running is stopped by Processes, as the thread's own processes are.
-      for (const s of of(thread).filter(live)) { s.held = now; delete s.pending; touch(s) }
+      for (const s of of(thread).filter(visibleSchedule)) { s.held = now; delete s.pending; touch(s) }
       await commit()
     }),
     unarchived: (thread: string) => serial(async () => {
       const now = host.now()
-      const missed: Schedule[] = []
-      for (const s of of(thread).filter((s) => live(s) && s.held !== undefined)) {
+      const restored: Schedule[] = []
+      for (const s of of(thread)) {
+        if (!live(s) || s.held === undefined) continue
+        if (now - s.held > HELD_FOR) { end(s, 'archived', 'its thread stayed archived'); continue }
         delete s.held
         touch(s)
-        if (s.next === null || s.next > now) continue
-        if (repeats(s.when)) s.next = goOn(s, now)
-        else if (!s.paused) { s.paused = true; missed.push(s) }
+        if (nextOnResume(s, now) === null) { end(s, 'ends'); continue }
+        if (idle(s)) continue
+        s.paused = true
+        restored.push(s)
       }
       await commit()
-      for (const s of missed) {
+      for (const s of restored) {
+        if (repeats(s.when) || s.next! > now) {
+          await tell(thread, `Thread restored. ${s.label} is paused.`, {
+            agent: false, actions: [{ label: 'Resume', action: 'schedules.resume', params: { id: s.id }, style: 'primary' }],
+          })
+          continue
+        }
         await tell(thread, `${s.label} was due ${shortWhen(s.next!, now)}, while this thread was archived. It's paused: run it now, or cancel it.`, {
           agent: false, actions: [{ label: 'Run now', action: 'schedules.run', params: { id: s.id }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
         })

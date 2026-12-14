@@ -17,7 +17,7 @@ const digest = { ...ci, label: 'Weekly blog digest', said: 'Friday at 09:00', wh
 it('counts active schedules across machines, targets the owner for actions and opens its thread', async () => {
   const local = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [ci] }, threads: [testThread({ id: 't', title: 'Release notes' })] })
   const remote = fakeMachine({
-    id: 'workbox', extensions: ['schedules'], threads: [testThread({ id: 't', title: 'December post' })], values: { 'schedules.all': [digest] },
+    id: 'workbox', extensions: ['schedules'], threads: [testThread({ id: 't', title: 'December post' })], values: { 'schedules.all': [{ ...ci, id: 'old', thread: 'old', held: next, label: 'Hidden' }, digest] },
     methods: {
       'schedules.pause': (): void => remote.setValue('schedules.all', [{ ...digest, paused: true }]),
       'schedules.resume': () => { throw new Error('Schedule expired') },
@@ -29,6 +29,7 @@ it('counts active schedules across machines, targets the owner for actions and o
   $(row)!.click()
   await ui.until(() => body().includes('December post'), 'remote schedule')
   expect(body()).toContain('Every 30 minutes · Next')
+  expect(body()).not.toContain('Hidden')
   $('.schedules-page section:last-child .superego-button')!.click()
   await ui.until(() => count() === '1' && body().includes('Paused') && !$('.schedules-page section:last-child .superego-button:disabled'), 'live pause')
   expect(remote.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'schedules.pause', params: { id: digest.id } }) })
@@ -61,7 +62,11 @@ it('excludes held and unapproved schedules from the active count even with the p
   machine.setValue('schedules.all', [{ ...ci, held: next }, { ...digest, id: 's2', command: { asks: true } }])
   await ui.until(() => count() === '0', 'inactive schedules')
   $(row)!.click()
-  await ui.until(() => body().includes('Thread archived') && body().includes('Waiting for your OK'), 'inactive status')
+  await ui.until(() => body().includes('Waiting for your OK'), 'inactive status')
+  expect(body()).not.toContain(ci.label)
+  machine.setValue('schedules.all', [{ ...ci, held: next }])
+  await ui.until(() => body().includes('No schedules yet.'), 'held only')
+  expect(body()).not.toContain(ci.label)
   expect($('.schedules-page .superego-button')).toBeNull()
 })
 

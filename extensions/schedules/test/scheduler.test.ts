@@ -147,7 +147,7 @@ it('ends a repeating one whose end passed while away, without firing', async () 
   expect(notices[0]!.text).toMatch(/^Watch ended: its end, 17:00, passed while this machine was asleep\.$/)
 })
 
-it("holds an archived thread's schedules, and on its return goes on, asking about a one-shot it missed", async () => {
+it("holds an archived thread's schedules, and on its return offers to resume, asking about a one-shot it missed", async () => {
   const { sched, woken, notices, advance } = world
   const every = await sched.add({ thread: '1', when: 'every 30m', message: 'Poll.' }, 'agent')
   const once = await sched.add({ thread: '1', when: 'in 1h', message: 'Review the PR.', label: 'Review PR' }, 'user')
@@ -156,9 +156,12 @@ it("holds an archived thread's schedules, and on its return goes on, asking abou
   await advance(2 * HOUR)
   expect(woken).toEqual([])
   await sched.unarchived('1')
-  expect(sched.get(every.id)).toMatchObject({ next: world.now + 30 * MINUTE })
+  expect(sched.get(every.id)).toMatchObject({ paused: true })
   expect(sched.get(once.id)).toMatchObject({ paused: true })
   expect(notices).toEqual([{
+    thread: '1', agent: false, text: 'Thread restored. Poll is paused.',
+    actions: [{ label: 'Resume', action: 'schedules.resume', params: { id: every.id }, style: 'primary' }],
+  }, {
     thread: '1', agent: false, text: "Review PR was due 15:00, while this thread was archived. It's paused: run it now, or cancel it.",
     actions: [{ label: 'Run now', action: 'schedules.run', params: { id: once.id }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: once.id } }],
   }])
@@ -720,4 +723,39 @@ it.each([false, true])('enforces timeout despite failed saves unless already can
   expect(stops).toHaveLength(1)
   expect(commands).toHaveLength(1)
   expect(woken).toHaveLength(1)
+})
+
+it('restores only eligible schedules and keeps previous pauses and command approvals intact', async () => {
+  const { sched, notices, advance, set } = world
+  set('2', { agent: { kind: 'claude-agent', title: 'Claude Agent' } })
+  const add = { thread: '2', when: 'every 30m', message: 'Poll' }
+  const approval = await sched.add({ ...add, command: 'make check' }, 'agent')
+  const paused = await sched.add(add, 'user')
+  await sched.pause(paused.id)
+  const expired = await sched.add({ ...add, ends: 'in 1h' }, 'user')
+  const future = await sched.add({ ...add, when: 'in 3h' }, 'user')
+  notices.length = 0
+  await sched.archived('2')
+  await advance(2 * HOUR)
+  await sched.unarchived('2')
+  expect(notices).toHaveLength(1)
+  expect(notices[0]?.actions).toMatchObject([{ action: 'schedules.resume', params: { id: future.id } }])
+  expect(sched.get(expired.id)?.ended?.why).toBe('ends')
+  expect(sched.get(approval.id)?.command?.asks).toBe(true)
+  expect(sched.get(paused.id)?.paused).toBe(true)
+  await sched.archived('2')
+  await expect(sched.resume(future.id)).rejects.toThrow(/archived/)
+  await sched.unarchived('2')
+  expect(notices).toHaveLength(1)
+  expect(await sched.resume(future.id)).toMatchObject({ next: START + 3 * HOUR, paused: false })
+})
+
+it('ends held schedules after 30 days even when restored before the next tick', async () => {
+  const { sched, notices, host } = world
+  const s = await sched.add({ thread: '1', when: 'in 1h', message: 'Review' }, 'user')
+  await sched.archived('1')
+  host.now = () => START + 31 * 24 * HOUR
+  await sched.unarchived('1')
+  expect(sched.list()[0]).toMatchObject({ id: s.id, ended: { why: 'archived' } })
+  expect(notices).toEqual([])
 })

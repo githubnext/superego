@@ -176,9 +176,9 @@ export type Schedule = {
   /** Runs it missed (the machine asleep, the daemon down, the thread busy past another), all told. */
   missed: number
   lastRun?: number
-  /** Paused by the user (or after its wakes failed twice): it doesn't fire until resumed. */
+  /** Paused by the user, after restore or after two failed wakes: it doesn't fire until resumed. */
   paused: boolean
-  /** Its thread is archived (since then): it doesn't fire until the thread is back. */
+  /** Held out of live lists since its thread was archived. */
   held?: number
   /** Who made it: the thread's agent, the user, or another extension (its name). */
   by: string
@@ -212,3 +212,6 @@ export type ScheduleDetails = {
   id: string; label: string; said: string; action: Action; next: number | null; times: number[]; how: string; every?: number; until?: string; maxRuns: number; ends?: number
   command?: { run: string; when: string; asks?: boolean }
 }
+
+/** Live lists include paused schedules. Older daemons also send held schedules. */
+export const visibleSchedule = (s: Schedule) => !s.ended && s.held === undefined

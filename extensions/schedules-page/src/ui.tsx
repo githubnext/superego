@@ -1,7 +1,7 @@
 // A window-wide view of the schedules each connected daemon owns. The sidebar stays live even with the page closed.
 import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { defineUiExtension, has, useDispatch, useMachines, useSelection, useThreads, useValueState, type MachineEntry } from '@superegotools/app/ui'
-import { ACTIONS, ALL_VALUE, PROBLEM_VALUE, type Schedule } from '@superegotools/schedules/shared'
+import { ACTIONS, ALL_VALUE, PROBLEM_VALUE, visibleSchedule, type Schedule } from '@superegotools/schedules/shared'
 import { Button, ClockIcon } from '@superegotools/ui'
 import { about } from './shared.ts'
 import './styles.css'
@@ -25,7 +25,7 @@ function Count() {
 function Contribution({ machine, setTotal }: { machine: MachineEntry; setTotal: Dispatch<SetStateAction<number>> }) {
   const schedules = useValueState<Schedule[]>(machine, ALL_VALUE)
   const list = schedules.error || schedules.kept ? undefined : schedules.value
-  const active = list?.filter((s) => !s.paused && !s.command?.asks && s.held === undefined).length ?? 0
+  const active = list?.filter((s) => !s.paused && !s.command?.asks && visibleSchedule(s)).length ?? 0
   useLayoutEffect(() => {
     setTotal((n) => n + active)
     return () => setTotal((n) => n - active)
@@ -58,11 +58,11 @@ function Schedules({ machine }: { machine: MachineEntry }) {
     {schedules.error && <div role="alert">Couldn’t load schedules: {schedules.error.message}</div>}
     {trouble.error && <div role="alert">Couldn’t check for schedule errors: {trouble.error.message}</div>}
   </>
-  const { value: list } = schedules
   const { value: problem } = trouble
-  if (schedules.kept || trouble.kept || list === undefined || problem === undefined) return 'Loading…'
+  if (schedules.kept || trouble.kept || schedules.value === undefined || problem === undefined) return 'Loading…'
+  const list = schedules.value?.filter(visibleSchedule)
   if (!list?.length) {
-    if (problem || list === null) return <div role="alert">{problem || 'Schedules unavailable.'}</div>
+    if (problem || schedules.value === null) return <div role="alert">{problem || 'Schedules unavailable.'}</div>
     return 'No schedules yet.'
   }
   return <>
@@ -73,7 +73,6 @@ function Schedules({ machine }: { machine: MachineEntry }) {
 
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 function status(s: Schedule) {
-  if (s.held !== undefined) return 'Thread archived'
   if (s.command?.asks) return 'Waiting for your OK'
   if (s.paused) return 'Paused'
   if (s.pending?.process) return s.error ? 'Waiting for result' : 'Running'
@@ -113,7 +112,7 @@ function Row({ machine, schedule: s, title }: { machine: string; schedule: Sched
         {s.error && <div role="alert">{s.error}</div>}
         {error && <div role="alert">{error}</div>}
       </div>
-      {s.held === undefined && !s.command?.asks && <Button disabled={busy} onClick={toggle}>{s.paused ? 'Resume' : 'Pause'}</Button>}
+      {!s.command?.asks && <Button disabled={busy} onClick={toggle}>{s.paused ? 'Resume' : 'Pause'}</Button>}
     </div>
   )
 }

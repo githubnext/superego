@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
 - The Schedules page waits for fresh data before showing controls after a reconnect.
 - The source-only Schedules page lets you browse, pause and resume schedules across machines.
 - The source-only Cards view brings questions and other cards from all projects and machines together, waiting ones first.

@@ -10,6 +10,7 @@
 .schedules-popup__title { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); margin: 0 6px 4px; }
 
 .schedules-list { display: flex; flex-direction: column; gap: 2px; }
+.schedules-all__groups > .schedules-list__empty:not(:only-child) { display: none; }
 .schedules-list__empty { font-size: var(--superego-text-sm); color: var(--superego-muted); padding: 4px 6px; }
 .schedules-list__error { font-size: var(--superego-text-sm); color: var(--superego-status-error); padding: 4px 6px; overflow-wrap: anywhere; }
 

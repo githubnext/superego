@@ -24,7 +24,7 @@ import {
 import { SegmentedControl } from '@superegotools/ui'
 import { ClockFace, PlayGlyph } from './clock.tsx'
 import {
-  about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD,
+  about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, visibleSchedule, UNDERSTAND_METHOD,
   wakeIfWords, type Action, type Facts, type Reminder, type Schedule, type ScheduleDetails, type Understood, type WakeIf,
 } from './shared.ts'
 import { clockTime, dayWord, howWords, relative, repeats, shortWhen, HOUR } from './when.ts'
@@ -255,7 +255,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** A thread's schedules, each with its buttons: hover's icons, or (`sheet`) a row of buttons under it. */
 function ScheduleList({ machine, thread, sheet = false, onEdit }: { machine: MachineEntry; thread: ThreadInfo; sheet?: boolean; onEdit(id: string): void }) {
-  const list = useValue<Schedule[]>(machine, THREAD_VALUE, { scope: thread.id })
+  const list = useValue<Schedule[]>(machine, THREAD_VALUE, { scope: thread.id })?.filter(visibleSchedule)
   if (list === undefined) return <div className="schedules-list__empty">Loading…</div>
   if (!list?.length) return <div className="schedules-list__empty">No schedules.</div>
   return <Rows machine={machine} list={list} thread={() => thread} sheet={sheet} onEdit={onEdit} />
@@ -456,14 +456,17 @@ function AllOverlay({ open }: { open: Open }) {
   const edit = (machine: string, thread: string, id: string) => { open.all.set(false); open.form.set({ machine, thread, id }) }
   return (
     <Dialog title="All schedules" onClose={() => open.all.set(false)} className="schedules-all">
-      {machines.map((m) => <MachineSchedules key={m.id} machine={m} named={machines.length > 1} onEdit={edit} onGo={() => open.all.set(false)} />)}
+      <div className="schedules-all__groups">
+        {machines.map((m) => <MachineSchedules key={m.id} machine={m} named={machines.length > 1} onEdit={edit} onGo={() => open.all.set(false)} />)}
+        {machines.length !== 1 && <div className="schedules-list__empty">No schedules.</div>}
+      </div>
     </Dialog>
   )
 }
 
 /** A machine's schedules, by thread, soonest first: each thread's name goes to it. */
 export function MachineSchedules({ machine, named, onEdit, onGo }: { machine: MachineEntry; named: boolean; onEdit(machine: string, thread: string, id: string): void; onGo(): void }) {
-  const list = useValue<Schedule[]>(machine, ALL_VALUE)
+  const list = useValue<Schedule[]>(machine, ALL_VALUE)?.filter(visibleSchedule)
   const problem = useValue<string | null>(machine, PROBLEM_VALUE)
   const threads = useThreads(machine.id)
   if (problem) return <>{named && <h4 className="schedules-machine__name">{machine.label}</h4>}<Problem text={problem} />{list?.length ? <Grouped machine={machine} list={list} threads={threads} onEdit={onEdit} onGo={onGo} /> : null}</>
@@ -487,7 +490,7 @@ function Grouped({ machine, list, threads, onEdit, onGo }: { machine: MachineEnt
     return (
       <div key={id} className="schedules-thread">
         <button type="button" className="schedules-thread__title" onClick={() => { select({ machine: machine.id, thread: id }); onGo() }}>
-          {thread?.title ?? (schedules[0]!.held !== undefined ? 'An archived thread' : id)}
+          {thread?.title ?? id}
         </button>
         <Rows machine={machine} list={schedules} thread={() => thread ?? { status: { state: 'idle' } }} sheet={false} onEdit={(sid) => onEdit(machine.id, id, sid)} />
       </div>
@@ -589,7 +592,7 @@ const NEXT_UP_SHOWN = 5
 
 /** The schedules that run next, soonest first: none paused, held for an archived thread, or without a next run. */
 export const nextUp = (list: readonly Schedule[], count = NEXT_UP_SHOWN): Schedule[] =>
-  list.filter((s) => s.next !== null && !s.paused && s.held === undefined && !s.ended).sort((a, b) => a.next! - b.next!).slice(0, count)
+  list.filter((s) => s.next !== null && !s.paused && !s.command?.asks && visibleSchedule(s)).sort((a, b) => a.next! - b.next!).slice(0, count)
 
 /** On Home: what runs next, on each machine that has schedules (named, with several); its heading opens All schedules. */
 function NextUp({ machines, open }: SlotProps['home.section'] & { open: Open }) {

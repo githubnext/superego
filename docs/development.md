@@ -102,6 +102,11 @@ turn on the extensions you need in Settings → Extensions & MCP. Released build
 | `cards` | Review open cards across machines, save them for later and browse finished cards in History. |
 | `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |
 
+Archiving a thread hides its schedules from live lists and counts for up to 30 days, then ends them.
+Restoring the thread leaves previously active schedules paused. Choose Resume in the thread to skip missed repeats,
+or Run now or Cancel for a missed one-time schedule. Manual pauses and command approvals still apply.
+`schedules.list` includes held and ended records.
+
 Both pages register a sidebar row in `setup(api)` with
 `api.destination({ id, label, icon: <Icon size={15} aria-hidden />, count: Count, component: Page })`.
 Use a unique id. `Count` is an optional React component (return a number or `null`); `Page` gets `{ close }`.
