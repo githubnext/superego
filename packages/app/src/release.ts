@@ -163,6 +163,7 @@ export const NPM_WORKFLOW = 'release-npm.yml'
 /** A run of a release's workflow (release-linux.yml, release-npm.yml), as `gh run list --json` has it. */
 export interface WorkflowRun {
   databaseId: number
+  displayTitle: string
   event: string
   headSha: string
   status: string
@@ -170,17 +171,35 @@ export interface WorkflowRun {
   createdAt: string
   url?: string
 }
-export const RUN_FIELDS = 'databaseId,event,headSha,status,conclusion,createdAt,url'
+export const RUN_FIELDS = 'databaseId,displayTitle,event,headSha,status,conclusion,createdAt,url'
 
-/**
- * The run of a release's workflow the release started: the newest of `runs` from `event`, on `headSha` if given (a
- * published release's runs are on its tag's commit), and none of `exclude` (the runs there were before a dispatch:
- * workflow_dispatch's are on main, whatever they build).
- */
-export function findRun(runs: WorkflowRun[], { event, headSha, exclude = [] }: { event: 'release' | 'workflow_dispatch'; headSha?: string; exclude?: number[] }): WorkflowRun | undefined {
+/** A commit can have several release tags. Both workflows put the exact tag in their run-name. */
+export function findRun(runs: WorkflowRun[], { displayTitle, headSha }: { displayTitle: string; headSha: string }): WorkflowRun | undefined {
   return runs
-    .filter((run) => run.event === event && (headSha === undefined || run.headSha === headSha) && !exclude.includes(run.databaseId))
+    .filter((run) => run.event === 'release' && run.displayTitle === displayTitle && run.headSha === headSha)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+}
+
+function publishedRun(gh: Gh, repo: string, workflow: typeof LINUX_WORKFLOW | typeof NPM_WORKFLOW, tag: string, headSha: string) {
+  const title = workflow === LINUX_WORKFLOW ? 'Release Linux' : 'Release npm'
+  const runs = readGhJson<WorkflowRun[]>(gh, ['run', 'list', '--repo', repo, '--workflow', workflow, '--event', 'release', '--limit', '50', '--json', RUN_FIELDS])
+  return findRun(runs, { displayTitle: `${title} ${tag}`, headSha })
+}
+
+/** Only the dispatch response distinguishes simultaneous requests for the same version and arch.
+ * Don't use readGhJson here: retrying an unreadable response would start another build. */
+function dispatchLinux(gh: Gh, repo: string, version: string, arch: LinuxArchChoice): string {
+  const output = gh.read(['api', `repos/${repo}/actions/workflows/${LINUX_WORKFLOW}/dispatches`, '-f', 'ref=main',
+    '-f', `inputs[version]=${version}`, '-f', `inputs[arch]=${arch}`, '-F', 'return_run_details=true'])
+  const error = `No valid run ID returned for Release Linux v${version} (${arch}). Check gh run list --repo ${repo} --workflow ${LINUX_WORKFLOW} before dispatching again.`
+  let id: number
+  try {
+    id = JSON.parse(output).workflow_run_id
+  } catch (cause) {
+    throw new Error(error, { cause })
+  }
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(error)
+  return String(id)
 }
 
 export type LinuxArch = 'x64' | 'arm64'
@@ -262,7 +281,7 @@ export const readGhText = (gh: Pick<Gh, 'read'>, args: string[]): string => read
 
 /**
  * The Linux packages of the release `tag` of `repo`, built on GitHub Actions and published from here: finds the run of
- * release-linux.yml the release started (`start`: published, by the tag's commit), dispatches one (workflow_dispatch,
+ * release-linux.yml the release started (`start`: published, by tag and commit), dispatches one (workflow_dispatch,
  * for `arch`), or takes the one given; then, if `wait`, watches it to the end, downloads its artifacts into
  * `downloads`, has `publish` sign, feed and upload each architecture's (`dir`: its artifact's folder, `files`: its
  * packages there, AppImage first), and checks the release has them all. Throws, saying what failed, when any of it does.
@@ -284,28 +303,23 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
 }): Promise<void> {
   const version = tag.replace(/^v/, '')
   let id: string
-  let url: string
-  if (typeof start === 'object' && 'run' in start) {
+  let runUrl: string | undefined
+  if (start === 'dispatch') {
+    id = dispatchLinux(gh, repo, version, arch)
+    log(`Started Release Linux for ${tag} (${arch}).`)
+  } else if ('run' in start) {
     id = start.run
-    url = `https://github.com/${repo}/actions/runs/${id}`
   } else {
-    const event = start === 'dispatch' ? 'workflow_dispatch' : 'release'
-    const list = () => readGhJson<WorkflowRun[]>(gh, ['run', 'list', '--repo', repo, '--workflow', LINUX_WORKFLOW, '--event', event, '--limit', '50', '--json', RUN_FIELDS])
-    let exclude: number[] = []
-    if (start === 'dispatch') {
-      exclude = list().map((run) => run.databaseId)
-      gh.read(['workflow', 'run', LINUX_WORKFLOW, '--repo', repo, '-f', `version=${version}`, '-f', `arch=${arch}`])
-      log(`Started Release Linux for ${tag} (${arch}).`)
-    }
     let run: WorkflowRun | undefined
     for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
       if (attempt) await sleep(interval)
-      run = findRun(list(), { event, ...(start === 'dispatch' ? { exclude } : { headSha: start.published }) })
+      run = publishedRun(gh, repo, LINUX_WORKFLOW, tag, start.published)
     }
     if (!run) throw new Error(`No Release Linux run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${LINUX_WORKFLOW}).`)
     id = String(run.databaseId)
-    url = run.url ?? `https://github.com/${repo}/actions/runs/${id}`
+    runUrl = run.url
   }
+  const url = runUrl ?? `https://github.com/${repo}/actions/runs/${id}`
   log(`Release Linux for ${tag}: ${url}`)
   if (!wait) {
     log(`Not waiting for it (--no-wait-linux). Once it's done, publish its packages: pnpm release ${version} --linux-run ${id}${arch === 'both' ? '' : ` --arch ${arch}`}`)
@@ -339,7 +353,7 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
 
 /**
  * The npm package of the release `tag` of `repo` (release-npm.yml, which its publishing started): its run found by the
- * tag's commit (`published`) and watched to the end. Throws, saying what failed and how to publish it again, when it
+ * tag and commit (`published`) and watched to the end. Throws, saying what failed and how to publish it again, when it
  * doesn't show up or fails.
  */
 export async function watchNpmRun({ gh, repo, tag, published, sleep, log, findAttempts = 24, interval = 5000 }: {
@@ -356,7 +370,7 @@ export async function watchNpmRun({ gh, repo, tag, published, sleep, log, findAt
   let run: WorkflowRun | undefined
   for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
     if (attempt) await sleep(interval)
-    run = findRun(readGhJson<WorkflowRun[]>(gh, ['run', 'list', '--repo', repo, '--workflow', NPM_WORKFLOW, '--event', 'release', '--limit', '50', '--json', RUN_FIELDS]), { event: 'release', headSha: published })
+    run = publishedRun(gh, repo, NPM_WORKFLOW, tag, published)
   }
   if (!run) throw new Error(`No Release npm run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${NPM_WORKFLOW}). Publish it: ${again}`)
   const url = run.url ?? `https://github.com/${repo}/actions/runs/${run.databaseId}`

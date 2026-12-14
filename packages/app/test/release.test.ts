@@ -97,33 +97,45 @@ describe('linuxSigningKey', () => {
 
 
 const run = (id: number, fields: Partial<WorkflowRun> = {}): WorkflowRun => ({
-  databaseId: id, event: 'release', headSha: 'abc', status: 'queued', createdAt: `2026-01-01T00:00:${String(id).padStart(2, '0')}Z`, ...fields,
+  databaseId: id, displayTitle: 'Release Linux v0.13.0', event: 'release', headSha: 'abc', status: 'queued', createdAt: `2026-01-01T00:00:${String(id).padStart(2, '0')}Z`, ...fields,
 })
 
 describe('findRun', () => {
-  it("is the newest run of the release's commit from its publishing", () => {
-    const runs = [run(1, { headSha: 'old' }), run(2), run(3, { event: 'workflow_dispatch' }), run(4)]
-    expect(findRun(runs, { event: 'release', headSha: 'abc' })?.databaseId).toBe(4)
-    expect(findRun(runs, { event: 'release', headSha: 'new' })).toBeUndefined()
-  })
-
-  it('is the dispatched run that was not there before', () => {
-    const runs = [run(1, { event: 'workflow_dispatch' }), run(2, { event: 'workflow_dispatch' }), run(3)]
-    expect(findRun(runs, { event: 'workflow_dispatch', exclude: [1] })?.databaseId).toBe(2)
-    expect(findRun(runs, { event: 'workflow_dispatch', exclude: [1, 2] })).toBeUndefined()
+  it('takes the newest exact title, commit and event, never a prefix or dispatch', () => {
+    const runs = [run(1), run(2), run(3, { event: 'workflow_dispatch' }), run(4, { headSha: 'old' }), run(5, { displayTitle: 'Release Linux v0.13.01' })]
+    expect(findRun(runs, { displayTitle: 'Release Linux v0.13.0', headSha: 'abc' })?.databaseId).toBe(2)
+    expect(findRun(runs, { displayTitle: 'Release Linux v0.13.0', headSha: 'new' })).toBeUndefined()
   })
 })
 
+const stale = (workflow: string) => [
+  run(51, { displayTitle: `Release ${workflow} v0.12.0`, status: 'completed', conclusion: 'success' }),
+  run(52, { displayTitle: `Release ${workflow} v0.13.0-beta`, status: 'completed', conclusion: 'failure' }),
+]
+
 describe('watchNpmRun', () => {
-  const runs = JSON.stringify([run(7, { headSha: 'old' }), run(8, { url: 'https://github.com/o/r/actions/runs/8' })])
+  const runs = JSON.stringify([...stale('npm'), run(7, { displayTitle: 'Release npm v0.13.0', headSha: 'old' }), run(8, { displayTitle: 'Release npm v0.13.0', url: 'https://github.com/o/r/actions/runs/8' })])
   const lines: string[] = []
   const options = { repo: 'o/r', tag: 'v0.13.0', published: 'abc', sleep: async () => {}, log: (line: string) => lines.push(line), findAttempts: 2 }
 
   it("watches the release's run to its end", async () => {
     const watched: string[][] = []
-    await watchNpmRun({ ...options, gh: { read: () => runs, stream: (args) => { watched.push(args) } } })
+    let listed = 0
+    const read = (args: string[]) => {
+      expect(args.join(' ')).toContain('--workflow release-npm.yml --event release')
+      expect(args.at(-1)?.split(',')).toContain('displayTitle')
+      return ++listed === 1 ? JSON.stringify(stale('npm')) : runs
+    }
+    await watchNpmRun({ ...options, gh: { read, stream: (args) => { watched.push(args) } } })
     expect(watched).toEqual([['run', 'watch', '8', '--repo', 'o/r', '--exit-status']])
     expect(lines).toEqual(['Release npm for v0.13.0: https://github.com/o/r/actions/runs/8', 'v0.13.0 is on npm.'])
+  })
+
+  it('never watches or reports success for another tag on the same commit', async () => {
+    const effects: unknown[] = []
+    await expect(watchNpmRun({ ...options, log: line => effects.push(line), gh: { read: () => JSON.stringify(stale('npm')), stream: args => effects.push(args) } }))
+      .rejects.toThrow('No Release npm run')
+    expect(effects).toEqual([])
   })
 
   it('fails saying where, and how to publish it again', async () => {
@@ -203,7 +215,7 @@ describe('gh reads', () => {
 
   it('finds the published run though its first listing has an escape sequence before it', async () => {
     let listed = 0
-    const runs = JSON.stringify([{ databaseId: 42, event: 'release', headSha: 'abc', status: 'completed', createdAt: '2026-01-01T00:00:00Z' }])
+    const runs = JSON.stringify([{ databaseId: 42, displayTitle: 'Release Linux v0.13.0', event: 'release', headSha: 'abc', status: 'completed', createdAt: '2026-01-01T00:00:00Z' }])
     const lines: string[] = []
     await driveLinuxRun({
       gh: { read: () => ++listed === 1 ? `\x1b[s${runs}` : runs, stream: () => {} },
@@ -227,16 +239,16 @@ describe('driveLinuxRun', () => {
   const options = { repo: 'o/r', tag: 'v0.13.0', app, downloads: '/dl', sleep: async () => {}, log: () => {}, interval: 0 }
   const answer = (runs: () => WorkflowRun[], assets: string[] = [...x64, ...arm64]) => (args: string) => {
     if (args.startsWith('run list')) return JSON.stringify(runs())
-    if (args.startsWith('workflow run')) return ''
     if (args.startsWith('release view')) return assets.join('\n')
     throw new Error(`unexpected gh ${args}`)
   }
 
   it("finds the published run, watches it, downloads its packages, publishes each architecture's and checks the release", async () => {
     let listed = 0
-    const { gh, calls } = mockGh(answer(() => ++listed < 3 ? [] : [run(42, { headSha: 'abc', url: 'https://run/42' })]))
+    const { gh, calls } = mockGh(answer(() => ++listed < 3 ? stale('Linux') : [...stale('Linux'), run(42, { headSha: 'abc', url: 'https://run/42' })]))
     const published: [string, string[]][] = []
     await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: (arch, files) => published.push([arch, files]) })
+    expect(calls[0]).toMatch(/--workflow release-linux.yml --event release .*displayTitle/)
     expect(calls.filter((call) => !call.startsWith('run list'))).toEqual([
       'run watch 42 --repo o/r --exit-status',
       'run download 42 --repo o/r --dir /dl/superego-linux-x64 --name superego-linux-x64',
@@ -249,18 +261,34 @@ describe('driveLinuxRun', () => {
     ])
   })
 
-  it('dispatches a run for --linux-only, for its architecture, and takes the one that was not there before', async () => {
+  it('does not watch, download or publish if only other tags appear', async () => {
+    const { gh, calls } = mockGh(answer(() => stale('Linux')))
+    await expect(driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: () => { throw new Error('published') } })).rejects.toThrow('No Release Linux run')
+    expect(calls.every(call => call.startsWith('run list'))).toBe(true)
+  })
+
+  it('uses the returned dispatch id even when another identical build starts later', async () => {
     let dispatched = false
     const { gh, calls } = mockGh((args) => {
-      if (args.startsWith('workflow run')) dispatched = true
-      return answer(() => [run(5, { event: 'workflow_dispatch' }), ...(dispatched ? [run(6, { event: 'workflow_dispatch' })] : [])], arm64)(args)
+      if (args.startsWith('api ') || args.startsWith('workflow run')) {
+        dispatched = true
+        return JSON.stringify({ workflow_run_id: 6 })
+      }
+      return answer(() => (dispatched ? [5, 6, 7] : [5]).map(id => run(id, { event: 'workflow_dispatch', displayTitle: 'Release Linux 0.13.0 (arm64)' })), arm64)(args)
     })
     const published: string[] = []
     await driveLinuxRun({ ...options, gh, arch: 'arm64', start: 'dispatch', wait: true, publish: (arch) => published.push(arch) })
-    expect(calls).toContain('workflow run release-linux.yml --repo o/r -f version=0.13.0 -f arch=arm64')
+    expect(calls).toHaveLength(4)
+    expect(calls).toContain('api repos/o/r/actions/workflows/release-linux.yml/dispatches -f ref=main -f inputs[version]=0.13.0 -f inputs[arch]=arm64 -F return_run_details=true')
     expect(calls).toContain('run watch 6 --repo o/r --exit-status')
     expect(calls).toContain('run download 6 --repo o/r --dir /dl/superego-linux-arm64 --name superego-linux-arm64')
     expect(published).toEqual(['arm64'])
+  })
+
+  it.each(['', '{}', '{"workflow_run_id":0}'])('never repeats or guesses a dispatch without a valid ID (%s)', async output => {
+    const { gh, calls } = mockGh(() => output)
+    await expect(driveLinuxRun({ ...options, gh, arch: 'both', start: 'dispatch', wait: true, publish: () => {} })).rejects.toThrow(/run ID/)
+    expect(calls).toHaveLength(1)
   })
 
   it('takes the run --linux-run names', async () => {

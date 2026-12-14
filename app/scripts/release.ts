@@ -17,7 +17,7 @@
 // to npm (packages/sdk/npm.ts); the release watches that run first, and fails at the end if it did.
 //
 // Publishing it starts the Linux packages' build on GitHub Actions (release-linux.yml), unsigned: the update signing key
-// never goes to GitHub. The release then finds that run (by the tag's commit), watches it to the end, downloads its
+// never goes to GitHub. The release then finds that run (by tag and commit), watches it to the end, downloads its
 // packages, has each AppImage signed on the machine with the key (SUPEREGO_SIGN_HOST, default workbox, over ssh:
 // remoteSignArgs), checks the signature here by the key the commit's app trusts, writes each architecture's feed and
 // uploads them all, then checks the release has every Linux file; failing, and saying what, if any of it does. It
@@ -168,7 +168,7 @@ function signRemotely(appImage: string): string {
 
 /**
  * The Linux packages of the release, built unsigned by GitHub Actions (release-linux.yml): its run found (the one the
- * release's publishing started, by its commit), dispatched (`--linux-only`) or given (`--linux-run`), watched to the
+ * release's publishing started, by tag and commit), dispatched (`--linux-only`) or given (`--linux-run`), watched to the
  * end (unless `--no-wait-linux`), its packages downloaded, each AppImage signed on the signing machine, its feed
  * written, all uploaded, and the release checked for them. Exits non-zero, saying what failed, if any of it does.
  */

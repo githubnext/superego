@@ -28,7 +28,7 @@ Actions, which runs `pnpm release 0.3.0 --no-publish` on an x64 runner and on an
 ([Linux packages](#linux-packages)) and keeps each architecture's AppImage and tar.gz (and x64's `install-wsl.ps1`) as
 an artifact, unsigned: the [signing key](#the-update-signing-key) never goes to GitHub. `pnpm release` on the Mac:
 
-1. finds that run (by the tag's commit) and watches it to the end (`gh run watch`);
+1. finds that run (by tag and commit) and watches it to the end (`gh run watch`);
 2. downloads its artifacts (`gh run download`);
 3. has each AppImage signed on the machine with the key: workbox by default (`SUPEREGO_SIGN_HOST`; the key at
    `SUPEREGO_SIGN_KEY` there, default `~/.config/superego/update-signing.key`). The AppImage goes there over ssh with
@@ -44,7 +44,7 @@ It checks ssh reaches the signing machine without a prompt, and the key is there
 of it fails, it exits non-zero saying what; the Mac's release is out by then, so finish with `--linux-only`. That
 builds an existing release's packages again (one that failed, or an architecture it has none for), one architecture
 or both, replacing what's there: it dispatches the workflow (as `gh workflow run release-linux.yml -f version=0.3.0
--f arch=arm64` does), then the same steps. `--linux-run <id>` takes a run there already instead (one
+-f arch=arm64` does), then follows the run ID GitHub returns. `--linux-run <id>` takes a run there already instead (one
 `--no-wait-linux` left; its artifacts are kept 14 days).
 
 Or on a Linux machine of that architecture with the key (workbox), all of it by hand:
