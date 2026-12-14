@@ -74,7 +74,7 @@ it("opens from its row: its header, its conversation, then the sections in their
   expect(title()).toBe('Site')
   expect($('.project-page__name')?.textContent).toBe('Site')
   expect($('.project-page__path')?.textContent).toBe('/dev/site')
-  expect($$('.project-page__facts .project-fact').map((f) => f.textContent)).toEqual(['Site v2', 'local'])
+  expect($$('.project-page__facts .project-fact').map((f) => f.textContent)).toEqual(['Site v2'])
   // The conversation: its title and where it stands.
   expect($('.project-convo__said')?.textContent).toBe('Ship the site · Done: Landed the header')
   // Sections around its Threads by their order; Threads lists every thread but the conversation, newest first.
@@ -108,7 +108,7 @@ it('lists the newest record’s pins, each opening beside the conversation, move
   await ui.select({ project: 'site' })
   await ui.until(() => $$('.project-pin[data-pin]').length === 2, 'the pins')
   expect($$('.project-pin[data-pin]').map((p) => p.textContent)).toEqual(['Plan', 'Notes'])
-  expect($$('.project-page__machine').map((p) => p.textContent)).toEqual(['local', 'workbox'])
+  expect($('.project-prompt [aria-label=Machine]')?.textContent).toBe('local')
 
   $('.project-pin[data-pin="p1"]')!.click()
   await ui.until(() => actions(here, 'pane.focus').length === 1, 'opened and brought forward')
@@ -194,4 +194,92 @@ it('with Project pages off (its machine not running it), the row opens the conve
   // A page asked for shows nothing.
   await ui.select({ project: 'site' })
   expect($('.project-page')).toBeNull()
+})
+
+const promptBox = '.project-prompt textarea'
+const enter = (init: KeyboardEventInit = {}) => $(promptBox)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }))
+const send = () => $('.project-prompt .composer__send') as HTMLButtonElement
+
+async function onBox(existing: boolean, deliver: () => unknown) {
+  const here = machine(site())
+  const project = site({ paths: ['/box/site'], conversations: existing ? { 'box-daemon': 'chosen' } : {}, conversationProfile: 'custom' })
+  const box = fakeMachine({ id: 'box', label: 'Studio', colour: 4, features: [...FEATURES], extensions: ['project-pages'],
+    values: { projects: [project] as never }, threads: [inside('decoy', { profile: lead }), ...(existing ? [inside('chosen')] : [])],
+    methods: {
+      'thread.watch': () => new Promise(() => {}), 'thread.send': deliver,
+      'thread.start': () => {
+        const made = inside('created')
+        box.setThreads([made])
+        box.setValue('projects', [{ ...project, conversations: { 'box-daemon': made.id } }] as never)
+        return made
+      },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [here, box], extensions: [projectPages] })
+  await ui.select({ project: 'site' })
+  const picker = () => $('.project-prompt [aria-label=Machine]')
+  await ui.until(() => !!picker(), 'machine picker')
+  picker()!.click()
+  const studio = () => $$('.machine-menu [role=menuitemradio]').find((el) => el.textContent?.includes('Studio'))
+  await ui.until(() => !!studio(), 'Studio')
+  studio()!.click()
+  await ui.until(() => picker()?.textContent === 'Studio', 'selected Studio')
+  expect(picker()?.querySelector<HTMLElement>('.superego-machine')?.style.color).toContain('--superego-machine-4')
+  await ui.type(promptBox, 'Review\nthis')
+  return { here, box, window: ui }
+}
+
+it('sends once to the named conversation on the selected machine, not a thread with the lead profile', async () => {
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => { finish = resolve })
+  const { here, box, window } = await onBox(true, () => pending)
+  expect(enter({ shiftKey: true })).toBe(true)
+  expect(enter({ isComposing: true })).toBe(true)
+  await window.settle()
+  expect(actions(box, 'thread.send')).toEqual([])
+  enter(); enter()
+  await window.until(() => send().disabled, 'pending')
+  finish()
+  await window.until(() => !$('.project-page'), 'the conversation')
+  await window.until(() => box.calls.some((c) => c.method === 'thread.watch' && c.params.thread === 'chosen'), 'watching the selected lead')
+  expect(actions(box, 'thread.send')).toEqual([{ thread: 'chosen', text: 'Review\nthis', requestId: expect.any(String) }])
+  expect(actions(box, 'thread.start')).toEqual([])
+  expect(actions(here, 'thread.send')).toEqual([])
+})
+
+it('starts the missing conversation with the prompt and that machine’s project profile', async () => {
+  const { box, window } = await onBox(false, () => null)
+  send().click()
+  await window.until(() => !$('.project-page'), 'created conversation')
+  await window.until(() => box.calls.some((c) => c.method === 'thread.watch' && c.params.thread === 'created'), 'watching the new lead')
+  expect(actions(box, 'thread.start')).toEqual([{ conversation: true, prompt: 'Review\nthis', cwd: '/box/site', profile: 'custom', title: 'Site' }])
+  expect(actions(box, 'thread.send')).toEqual([])
+})
+
+it('keeps the failed prompt and does not fall back to another machine on disconnect', async () => {
+  const { here, box, window } = await onBox(true, () => { throw new Error('Delivery failed') })
+  send().click()
+  await window.until(() => !!$('.project-prompt [role=alert]'), 'delivery error')
+  expect($('.project-prompt [role=alert]')?.textContent).toContain('Delivery failed')
+  expect(send().disabled).toBe(false)
+  await window.setMachine('box', { state: 'disconnected' })
+  await window.until(() => send().disabled, 'offline')
+  expect($('.project-prompt')?.textContent).toContain('Studio')
+  expect(($(promptBox) as HTMLTextAreaElement).value).toBe('Review\nthis')
+  enter()
+  await window.settle()
+  expect(actions(box, 'thread.send')).toHaveLength(1)
+  expect(actions(here, 'thread.send')).toEqual([])
+})
+
+it('defaults to a reachable machine and leaves the prompt behind when changing projects', async () => {
+  const { here, window } = await onBox(true, () => null)
+  here.setValue('projects', [site(), site({ id: 'docs', name: 'Docs', paths: ['/docs'], conversations: {} })] as never)
+  await window.select({ project: 'docs' })
+  await window.until(() => $('.project-page')?.dataset.project === 'docs', 'Docs')
+  expect(($(promptBox) as HTMLTextAreaElement).value).toBe('')
+  expect($('.project-prompt [aria-label=Machine]')).toBeNull()
+  await window.setMachine('local', { state: 'disconnected' })
+  await window.select({ project: 'site' })
+  await window.until(() => $('.project-prompt [aria-label=Machine]')?.textContent === 'Studio', 'online Studio')
 })

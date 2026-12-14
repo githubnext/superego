@@ -16,14 +16,15 @@
 .project-page__new { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .app.is-narrow .project-page__new { display: none; }
 
-/* Its machines, among the facts (the core's .project-fact pills): a dot in each machine's colour, hollow while away. */
-.project-page__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.project-page__machine { color: var(--superego-text); }
-.project-page__machine:not([style]) .project-page__dot { color: var(--superego-status-success); }
-.project-page__machine.is-away { color: var(--superego-faint); }
-.project-page__machine.is-away .project-page__dot { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+/* The project prompt, centered above the existing conversations. */
+.project-prompt { width: min(680px, 100%); align-self: center; }
+/* The action row sits below the words rather than over them, with room for the machine at the left. */
+.project-prompt .composer__action { position: static; align-items: center; gap: 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.project-prompt .composer__send { margin-left: auto; }
+.app .project-prompt.new-thread__composer .composer .superego-textarea { padding-right: 0; min-height: 76px; }
+.project-prompt .composer .superego-textarea::-webkit-scrollbar-track { margin-bottom: 0; }
+.project-machine-menu [data-highlighted] .superego-machine { color: inherit !important; }
 
-/* The conversation: a line of its own, set in a card, the first thing under the header. */
 .project-page__conversation { display: flex; flex-direction: column; gap: 6px; }
 .project-convo { display: flex; align-items: center; gap: var(--superego-space-2); width: 100%; min-height: 44px; padding: 8px 10px 8px 14px; border: 0; border-radius: var(--superego-radius); background: var(--superego-surface); box-shadow: inset 0 0 0 1px var(--superego-line); color: var(--superego-text); font: inherit; text-align: left; cursor: default; }
 .project-convo:hover:not(:disabled) { background: color-mix(in srgb, var(--superego-surface) 70%, var(--superego-hover)); }

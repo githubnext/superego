@@ -28,15 +28,15 @@ export function draftMachines(at: string, cwd: string | undefined, machines: rea
 }
 
 /** The machine as a composer's quiet control, beside Attach; its menu names each in its colour, those out of reach greyed, "offline". */
-export function MachineMenu({ choices, value, onChange, disabled }: { choices: readonly MachineChoice[]; value: MachineEntry; onChange(choice: MachineChoice): void; disabled?: boolean | undefined }) {
+export function MachineMenu({ choices, value, onChange, disabled, conversation }: { conversation?: boolean; choices: readonly MachineChoice[]; value: MachineEntry; onChange(choice: MachineChoice): void; disabled?: boolean | undefined }) {
   return (
     <Menu.Root>
       <Menu.Trigger className="superego-button superego-button--ghost dock__action start-chip" aria-label="Machine" disabled={disabled}>
-        <span className="start-chip__text">{value.label}</span><CaretDownIcon size={9} aria-hidden />
+        {conversation ? <MachineName className="start-chip__text" machine={value} /> : <span className="start-chip__text">{value.label}</span>}<CaretDownIcon size={9} aria-hidden />
       </Menu.Trigger>
-      <Menu.Popup className="machine-menu">
+      <Menu.Popup className={conversation ? 'machine-menu project-machine-menu' : 'machine-menu'}>
         <Menu.Group>
-          <Menu.GroupLabel>Start on</Menu.GroupLabel>
+          <Menu.GroupLabel>{conversation ? 'Message on' : 'Start on'}</Menu.GroupLabel>
           <Menu.RadioGroup value={value.id} onValueChange={(id: string) => {
             const choice = choices.find((c) => c.machine.id === id)
             if (choice && id !== value.id) onChange(choice)

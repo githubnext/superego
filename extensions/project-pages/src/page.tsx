@@ -1,20 +1,21 @@
 // A project's page: what its row in the sidebar opens while Project pages is on, in the main area (the core's place
 // `{ project }`, which back and forward reach; claimed by `superego.projectPage`). Its header: the project's icon, name
-// and folder, what extensions say of it (`project.facts`: its branch, worktrees left uncommitted), the machines it's on,
-// and New thread. Then its conversation, a line per machine it runs on saying where it stands, which opens it (or, not
-// started, its empty conversation). Then its pinned panes (`ProjectRecord.pins`, the core's, the same on every machine),
+// and folder, what extensions say of it (`project.facts`: its branch, worktrees left uncommitted), and New thread.
+// Then a prompt for its conversation on a machine, and a line per conversation saying where it stands, which opens it.
+// Then its pinned panes (`ProjectRecord.pins`, the core's, the same on every machine),
 // each opening beside the conversation, and Pin a pane. Then the sections extensions draw (`project.section`), its own
 // On deck (order 10) and Threads (order 50, room above it for others) among them: every machine's threads of it, newest
 // first. Its conversations' profiles draw in its slots too, each given its conversation (a lead's board, between On
 // deck and Threads).
-import { useMemo, useState, type ComponentType } from 'react'
+import { useMemo, useRef, useState, type ComponentType } from 'react'
 import { statusLabel, statusShape, unread, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
+  ComposerBox, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
   newestRecord, openPin, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
   shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
   type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
 } from '@superegotools/app/ui'
-import { Button, ChatCircleIcon, ContextMenu, machineStyle, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import { Button, ChatCircleIcon, ContextMenu, MachineName, Menu, PlusIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './page.css'
 
 /** Where Threads goes among the page's sections: those under it go above. */
@@ -42,7 +43,8 @@ export function ProjectPage({ id }: ProjectPageProps) {
       <div className="project-page__scroll">
         <div className="project-page" data-project={id}>
           <Head row={row} home={home} project={project} machines={entries} />
-          <Conversations row={row} />
+          <ProjectPrompt key={id} row={row} machines={entries} />
+          {row.leads.length > 0 && <Conversations row={row} />}
           <Pinned row={row} pins={newest?.pins ?? []} />
           {project && <div className="project-page__sections"><Slot name="project.section" props={{ project, machines: entries }} profiles={drawnBy(talks, { project, machines: entries })} /></div>}
         </div>
@@ -68,7 +70,7 @@ const withPins = (project: Project, pins: ProjectPin[] | undefined): Project => 
   return pins?.length ? { ...rest, pins } : rest
 }
 
-/** Its icon, name and folder, what extensions say of it, the machines it's on; New thread in it. */
+/** Its icon, name and folder, what extensions say of it; New thread in it. */
 function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | undefined; project: Project | undefined; machines: MachineEntry[] }) {
   const { newThread } = useShell()
   const online = row.machines.find((m) => m.online)
@@ -81,11 +83,6 @@ function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | 
         <div className="project-page__facts">
           {home && <span className="project-page__path superego-selectable" title={paths.join('\n')}>{shortPath(home.path)}</span>}
           {project && <Slot name="project.facts" props={{ project, machines }} profiles={drawnBy(conversationsOf(row, machines), { project, machines })} />}
-          {row.machines.map((seat) => (
-            <span key={seat.id} className={`project-fact project-page__machine ${seat.online ? '' : 'is-away'}`} data-machine={seat.id} title={seat.online ? seat.path : `${seat.label} is offline`}>
-              <span className="project-page__dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}
-            </span>
-          ))}
         </div>
       </div>
       <Button variant="primary" className="project-page__new" disabled={!online} onClick={() => online && newThread({ machine: online.id, cwd: online.path })}>
@@ -95,30 +92,85 @@ function Head({ row, home, project, machines }: { row: ProjectRow; home: Seat | 
   )
 }
 
-/**
- * Its conversation: a line for the one its row opens, or on several machines a line each, saying where it stands (its
- * title, and its status or when it was last active); none anywhere, a line that starts it.
- */
+/** Keep the target even if it goes away. Never send a draft to a different machine on reconnect. */
+function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEntry[] }) {
+  const projects = useAllProjects()
+  const threads = useAllThreads()
+  const { dispatch } = useRegistry().router
+  const open = useOpenConversation()
+  const choices = machines.map((machine) => ({ machine, online: machine.state === 'connected' }))
+  const [picked, pick] = useState(() => choices.find((c) => c.online && c.machine.id === row.lead?.machine)?.machine
+    ?? choices.find((c) => c.online)?.machine ?? machines[0]!)
+  const choice = choices.find((c) => c.machine.id === picked.id)
+  const machine = choice?.machine ?? picked
+  const project = projects[machine.id]?.find((p) => p.id === row.id)
+  const seat = row.machines.find((m) => m.id === machine.id)
+  const listed = threads[machine.id]
+  const [text, setText] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const sending = useRef(false)
+  const daemon = machine.machine?.id
+  const ready = choice?.online && daemon && project && seat && listed !== undefined
+  const send = async () => {
+    const prompt = (input.current?.value ?? text).trim()
+    if (!ready || !prompt || sending.current) return
+    sending.current = true
+    setPending(true)
+    setError('')
+    const options = { machine: machine.id, source: 'project page' }
+    // Read the full list: a sidebar filter may hide the conversation, not make it a new one.
+    const named = conversationOn(project, daemon)
+    let thread = listed.find((t) => t.id === named && !t.archived)
+    try {
+      if (thread) {
+        if (thread.project.id !== row.id) throw new Error(`The conversation on ${machine.label} doesn’t belong to ${row.name}`)
+        await dispatch('thread.send', { thread: thread.id, text: prompt, requestId: crypto.randomUUID() }, options)
+      } else {
+        const draft = leadDraft(machine.id, project)
+        if (!draft) throw new Error(`${row.name} has no folder on ${machine.label}`)
+        thread = await dispatch('thread.start', { ...startParams(draft, { prompt }), conversation: true }, options) as ThreadInfo
+      }
+    } catch (failure) {
+      console.error(`Messaging ${row.name} on ${machine.label} failed`, failure)
+      setError(failure instanceof Error ? failure.message : String(failure))
+      sending.current = false
+      setPending(false)
+      return
+    }
+    // A pane failing to open after delivery isn't a failed send.
+    // Don't pull the user back if they've moved on while it was sending.
+    if (!input.current) return
+    setText('')
+    await open(row, { ...seat, lead: { machine: machine.id, thread } }).catch((cause: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}’s conversation`, cause))
+  }
+  const target = choices.length === 1 && choice ? <MachineName machine={machine} /> : (
+    <MachineMenu conversation choices={choices} value={machine} disabled={pending} onChange={(next) => { pick(next.machine); setError('') }} />
+  )
+  return (
+    <ComposerBox className="project-prompt new-thread__composer" where={{ machine, cwd: seat?.path ?? '' }}
+      text={text} setText={setText} inputRef={input} disabled={pending} aria-label="Message" placeholder={`Message ${row.name}…`}
+      open={false} files={[]} setFiles={() => {}} onError={setError} error={error && <span role="alert">{error}</span>}
+      footer={false} action={<>
+        {target}{!choice?.online && <span role="status">Offline</span>}
+        <SendButton disabled={!ready || pending || !text.trim()} onClick={() => void send()} />
+      </>}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+        event.preventDefault()
+        if (!event.repeat) void send()
+      }} />
+  )
+}
+
+/** Keep each existing conversation and its status one click away. */
 function Conversations({ row }: { row: ProjectRow }) {
-  const openConversation = useOpenConversation()
-  const several = row.leads.length > 1
-  const open = (seat?: Seat) => void openConversation(row, seat).catch((error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}’s conversation`, error))
-  const seats = several ? row.machines.filter((m) => m.lead) : []
-  const lead = row.lead
+  const open = useOpenConversation()
   return (
     <div className="project-page__conversation">
-      {several
-        ? seats.map((seat) => <ConversationLine key={seat.id} at={seat.lead!} seat={seat} onOpen={() => open(seat)} />)
-        : lead
-          ? <ConversationLine at={lead} seat={row.machines.find((m) => m.id === lead.machine)} onOpen={() => open(row.machines.find((m) => m.id === lead.machine))} />
-          : (
-            <button type="button" className="project-convo" disabled={!row.machines.some((m) => m.online)} onClick={() => open()}>
-              <ChatCircleIcon className="project-convo__icon" size={15} aria-hidden />
-              <span className="project-convo__label">Conversation</span>
-              <span className="project-convo__said">Not started</span>
-              <span className="project-convo__go">Start</span>
-            </button>
-          )}
+      {row.machines.map((seat) => seat.lead && <ConversationLine key={seat.id} at={seat.lead} seat={seat}
+        onOpen={() => void open(row, seat).catch((error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}’s conversation`, error))} />)}
     </div>
   )
 }
