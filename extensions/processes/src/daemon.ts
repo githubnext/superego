@@ -373,18 +373,6 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           throw new RpcError('unavailable', 'Processes is switched off on this machine: turn it on in Settings → Extensions & MCP.')
         }
       }
-      /** Start one; a live one of its name: an error, kept as it is, or restarted, as `ifRunning` says. */
-      async function start(spec: ProcessSpec, ifRunning: 'error' | 'keep' | 'restart' = 'error'): Promise<ProcessRecord> {
-        refuseOff()
-        const known = spec.name ? runner.find(spec.owner, spec.name) : undefined
-        if (known && live(known.state)) {
-          if (ifRunning === 'keep') return known
-          if (ifRunning === 'error') throw new RpcError('busy', `${known.name} (${known.id}) is ${known.state} already: restart it (process_restart), or give another name.`)
-          runner.define(spec)
-          return runner.restart(known.id)
-        }
-        return runner.start(spec)
-      }
       function find({ id, owner, thread, folder, name }: { id?: string; owner?: Owner; thread?: string; folder?: string; name?: string }): ProcessRecord {
         if (id) {
           const record = runner.records.get(id)
@@ -452,18 +440,23 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       const rpc = (error: unknown): never => {
         if (error instanceof RpcError) throw error
         const { code, message } = error as { code?: string; message: string }
-        throw new RpcError(code === 'not_found' ? 'not_found' : 'failed', message)
+        throw new RpcError(code === 'not_found' || code === 'busy' ? code : 'failed', message)
       }
 
       superego.action(defineAction({
         id: 'processes.start', title: 'Start a process', description: 'Start a command as a process of a thread, a folder or the machine.',
         expose: ['ui', 'cli'], params: obj({ ...specFields, ifRunning: opt(oneOf(['error', 'keep', 'restart'] as const)) }),
-        run: async (params, context) => { await fromLoaded; return answer(await start(await specOf(params, byOf(context)), params.ifRunning).catch(rpc)) },
+        run: async (params, context) => {
+          await fromLoaded
+          const spec = await specOf(params, byOf(context))
+          refuseOff()
+          return runner.start(spec, params.ifRunning).then(answer, rpc)
+        },
       }))
       superego.action(defineAction({
         id: 'processes.define', title: 'Define a process', description: 'Put a process, idle, to start later (its Start in the pane); a stopped one’s command changed.',
         expose: ['ui', 'cli'], params: obj(specFields),
-        run: async (params, context) => { await fromLoaded; refuseOff(); return answer(runner.define(await specOf(params, byOf(context)))) },
+        run: async (params, context) => { await fromLoaded; refuseOff(); return runner.define(await specOf(params, byOf(context))).then(answer, rpc) },
       }))
       superego.action(defineAction({
         id: 'processes.restart', title: 'Restart a process', description: 'Start a process again, stopping it first if it runs.',
@@ -531,8 +524,9 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         threadOf: (conversationId) => superego.threads.of(conversationId as never)!,
         start: async (thread, args) => {
           await fromLoaded
-          const record = await start(await specOf({ ...args, thread }, { thread }))
-          return record
+          const spec = await specOf({ ...args, thread }, { thread })
+          refuseOff()
+          return runner.start(spec)
         },
         async find(thread, ref) {
           await fromLoaded

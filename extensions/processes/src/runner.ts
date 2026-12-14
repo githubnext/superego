@@ -270,9 +270,14 @@ export class Runner {
   }
 
   /** One change of `id` at a time, in order. */
-  private queued<T>(id: string, work: () => Promise<T>): Promise<T> {
+  private queued<T>(id: string, work: (record: ProcessRecord) => Promise<T>): Promise<T> {
     const state = this.liveOf(id)
-    const done = state.queue.then(work, work)
+    const done = state.queue.then(async () => {
+      // A removal ahead of us may have retired this id. Never spawn an untracked record.
+      const record = this.get(id)
+      if (!live(record.state)) await state.finished
+      return work(record)
+    })
     state.queue = done.catch(() => {})
     return done
   }
@@ -302,8 +307,14 @@ export class Runner {
     return [...this.records.values()].find((p) => p.name === name && sameOwner(p.owner, owner))
   }
 
-  /** A record for `spec`: the one of its owner by its name if there is one (its definition updated), else a new one. */
-  private recordFor(spec: ProcessSpec): ProcessRecord {
+  define(spec: ProcessSpec) { return this.put(spec, 'define') }
+
+  start(spec: ProcessSpec, ifRunning: 'error' | 'keep' | 'restart' = 'error') {
+    return this.put(spec, ifRunning)
+  }
+
+  /** Reserve a new name synchronously. Existing definitions change only in their turn, after any old group stops. */
+  private put(spec: ProcessSpec, policy: 'define' | 'error' | 'keep' | 'restart'): Promise<ProcessRecord> {
     const known = spec.name ? this.find(spec.owner, spec.name) : undefined
     const definition = {
       owner: spec.owner, cwd: spec.cwd, command: spec.command, env: spec.env ?? {}, grace: spec.grace ?? DEFAULT_GRACE,
@@ -312,38 +323,32 @@ export class Runner {
       ...(spec.notify ? { notify: spec.notify } : {}), ...(spec.kind ? { kindGiven: true } : {}),
       ...(spec.restartAction ? { restartAction: spec.restartAction } : {}),
     } satisfies Partial<ProcessRecord>
-    if (known) {
-      delete known.ready
-      delete known.notify
-      delete known.kindGiven
-      delete known.restartAction
-      Object.assign(known, definition, spec.by ? { by: spec.by } : {})
-      return known
-    }
-    const record: ProcessRecord = {
+    const record: ProcessRecord = known ?? {
       id: newId(), ...definition, by: spec.by ?? {}, state: 'idle', run: 0, base: 0, start: 0, createdAt: Date.now(),
     }
-    this.records.set(record.id, record)
-    return record
-  }
-
-  /** Put a process's definition, without starting it: a new one idle, a known one's next run changed. */
-  define(spec: ProcessSpec): ProcessRecord {
-    const record = this.recordFor(spec)
-    this.touch(record)
-    return record
-  }
-
-  /** Start a process by its spec; a live one of its name is the caller's to decide on first (`start` in the daemon). */
-  start(spec: ProcessSpec): Promise<ProcessRecord> {
-    const record = this.recordFor(spec)
-    return this.queued(record.id, () => this.begin(record))
+    if (!known) this.records.set(record.id, record)
+    return this.queued(record.id, async () => {
+      if (live(record.state)) {
+        if (policy === 'keep') return record
+        if (policy !== 'restart') throw Object.assign(new Error(`${record.name} (${record.id}) is ${record.state} already: restart it (process_restart), or give another name.`), { code: 'busy' })
+        await this.halt(record)
+      }
+      if (known) {
+        delete record.ready
+        delete record.notify
+        delete record.kindGiven
+        delete record.restartAction
+        Object.assign(record, definition, spec.by ? { by: spec.by } : {})
+      }
+      if (policy !== 'define') return this.begin(record)
+      this.touch(record)
+      return record
+    })
   }
 
   /** Stop it if it's live, then start it (again). */
   restart(id: string): Promise<ProcessRecord> {
-    const record = this.get(id)
-    return this.queued(id, async () => {
+    return this.queued(id, async (record) => {
       await this.halt(record)
       return this.begin(record)
     })
@@ -351,8 +356,7 @@ export class Runner {
 
   /** Stop it if it's live; resolves once all of it is gone and it's recorded so. */
   stop(id: string): Promise<ProcessRecord> {
-    const record = this.get(id)
-    return this.queued(id, async () => {
+    return this.queued(id, async (record) => {
       await this.halt(record)
       return record
     })
@@ -360,16 +364,17 @@ export class Runner {
 
   /** Forget an ended (or idle) one, and its output. */
   async remove(id: string) {
-    const record = this.get(id)
-    if (live(record.state)) throw new Error(`${id} is ${record.state}: stop it first`)
-    clearTimeout(this.lives.get(id)?.timer)
-    delete record.retryAt
-    this.records.delete(id)
-    this.lives.delete(id)
-    this.listeners.delete(id)
-    await this.save()
-    await rm(this.folderOf(id), { recursive: true, force: true })
-    this.host.changed(record, true)
+    return this.queued(id, async (record) => {
+      if (live(record.state)) throw new Error(`${id} is ${record.state}: stop it first`)
+      clearTimeout(this.lives.get(id)?.timer)
+      delete record.retryAt
+      this.records.delete(id)
+      this.lives.delete(id)
+      this.listeners.delete(id)
+      await this.save()
+      await rm(this.folderOf(id), { recursive: true, force: true })
+      this.host.changed(record, true)
+    })
   }
 
   get(id: string): ProcessRecord {
@@ -474,7 +479,8 @@ export class Runner {
     const state = this.liveOf(record.id)
     clearTimeout(state.timer)
     if (record.retryAt !== undefined) { delete record.retryAt; this.touch(record) }
-    if (!live(record.state) || !state.group) return
+    if (!live(record.state)) return
+    if (!state.group) throw new Error(`Cannot stop ${record.id}: no process group`)
     record.stopped = true
     record.state = 'stopping'
     this.touch(record)
@@ -539,10 +545,11 @@ export class Runner {
   private schedule(record: ProcessRecord) {
     const state = this.liveOf(record.id)
     clearTimeout(state.timer)
+    const generation = state.generation
     state.timer = setTimeout(() => {
-      if (this.records.get(record.id) === record && record.state === 'failed' && record.retryAt !== undefined) {
-        void this.queued(record.id, () => this.begin(record)).catch((error) => this.host.error(`couldn't restart ${record.id}`, error))
-      }
+      void this.queued(record.id, async () => {
+        if (state.generation === generation && record.state === 'failed' && record.retryAt !== undefined) await this.begin(record)
+      }).catch((error) => this.host.error(`couldn't restart ${record.id}`, error))
     }, Math.max(0, (record.retryAt ?? 0) - Date.now()))
     state.timer.unref()
   }
