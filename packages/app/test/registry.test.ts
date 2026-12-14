@@ -47,6 +47,20 @@ describe('the UI registry', () => {
     expect(settingsView(registry, 'orders', 'local')).toBeUndefined()
   })
 
+  it("warns when a profile claims the project's page but accepts its section", () => {
+    const registry = createRegistry(app, [], () => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      registry.installProfile('box', profile, [defineUiExtension({ name: 'orders', setup(superego) {
+        superego.projectPage(Other)
+        superego.slot('project.section', Order)
+      } })])
+      expect(warn).toHaveBeenCalledWith("Profile extension orders: a project's page from a profile's UI isn't supported")
+      expect(registry.projectPages).toEqual([])
+      expect(registry.slots['project.section']).toMatchObject([{ component: Order, owner: { profile: profileScope('box', profile) } }])
+    } finally { warn.mockRestore() }
+  })
+
   it("marks a profile's slot that reaches its threads' children, and finds a child's parent's profile here or on another machine", () => {
     const registry = createRegistry(app, [], () => {})
     registry.installProfile('local', profile, [defineUiExtension({ name: 'leads', setup(superego) {

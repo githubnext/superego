@@ -259,7 +259,11 @@ it (`Project.pins`, the core's, the same on every machine: `project.pin` `{ id, 
 claimed), then a section each from the `project.section` slot (the app's: `{ project, machines }`, `project` as the
 first machine the window reaches has it, `machines` those with a folder of it): its On deck (its [cards](cards.md)) at
 order 10 and its Threads at order 50; give yours a lower `order` to go above Threads. With no page claimed, these
-slots aren't drawn. (API ^5.83) A profile's `project.section` and `project.facts` are drawn on the page of a project
+slots aren't drawn.
+
+**Profiles** can't claim a project's page. Calling `superego.projectPage` from a profile's UI logs a console warning
+and registers no page. Use `superego.slot('project.section', Component)` instead, or `project.facts` for a header fact.
+(API ^5.83) A profile's `project.section` and `project.facts` are drawn on the page of a project
 whose conversation runs that profile, with `conversation` too (`{ machine, thread }`, that conversation): the Lead
 profile's board strip is one, at order 30. (API ^5.83) The `sidebar.section` slot (`{}`) draws a group of your own
 above the sidebar's projects, while nothing focuses or narrows it: Project pages' On deck, the projects with cards

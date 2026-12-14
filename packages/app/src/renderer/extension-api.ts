@@ -599,7 +599,8 @@ export type UiApi = {
    * one), a project's row in the sidebar (and ⌘1–⌘9, the collapsed column, next and previous project) opens the
    * project's page, `useSelection().select({ project })`, a place back and forward reach, and the main area draws
    * `component` for it. One per window, the first set up; none on: a row opens the project's conversation, and a page
-   * asked for shows nothing. The bundled Project pages extension's.
+   * asked for shows nothing. A profile's UI can't claim the page: this warns and does nothing. Use the
+   * `project.section` or `project.facts` slot instead.
    */
   projectPage(component: ComponentType<ProjectPageProps>): void
   /**
