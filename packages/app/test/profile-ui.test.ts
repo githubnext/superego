@@ -262,6 +262,33 @@ it('remembers "Not now" for those sources: asks again when they change, when rev
   expect(pendingUi('remote', p.dir)).toMatchObject({ hash: await hashOf(p.dir, ['./a.ts']), declined: false })
 })
 
+it.each([true, false])('refreshes once after a slow project import only if the listing is current (%s)', async (current) => {
+  const registry = { installProfile: vi.fn() }
+  const p = { ...profile(), scope: 'project' as const }
+  let start!: () => void, release!: () => void
+  const started = new Promise<void>(resolve => { start = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  files = { 'a.ts': 'old' }
+  answer = () => { reads++; return { hash: files['a.ts'], entries: ['./a.ts'] } }
+  setLoader(async (_profile, sources) => {
+    start()
+    await gate
+    return [{ name: [...sources.modules.values()][0]!.code, setup() {} }]
+  })
+  let alive = true
+  const list = () => loadListedProfileUis(registry, 'local', [p], () => alive)
+  const first = list()
+  await started
+  files['a.ts'] = 'new'
+  const pending = [list(), list()]
+  alive = current
+  release()
+  await Promise.all([first, ...pending])
+  expect(registry.installProfile.mock.calls.at(-1)?.[2][0].name).toBe(current ? 'new' : 'old')
+  expect(reads).toBe(current ? 2 : 1)
+})
+
 it("loads listed threads' profile UIs once per profile; another machine's only if allowed there before", async () => {
   const registry = { installProfile: vi.fn() }
   let asked = 0

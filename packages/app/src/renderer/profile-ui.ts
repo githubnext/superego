@@ -383,10 +383,12 @@ function ensureOnce(registry: Pick<Registry, 'installProfile'>, machine: string,
 }
 
 /** A change during a fetch needs another read, not just the result already on its way. */
-export async function refreshProfileUi(registry: Pick<Registry, 'installProfile'>, machine: string, profile: ProfileRef) {
+export async function refreshProfileUi(registry: Pick<Registry, 'installProfile'>, machine: string, profile: ProfileRef, currentListing?: () => boolean) {
   const under = loading.get(keyOf(machine, profile.dir))
   if (under) await under
-  await ensureOnce(registry, machine, profile)
+  // A newer listing may have withdrawn the project while the previous import finished.
+  if (currentListing && !currentListing()) return
+  await ensureOnce(registry, machine, profile, !!currentListing)
 }
 
 /** Load the UI of `thread`'s profile into the registry (once per version of its files), and redraw when it lands. */
@@ -472,7 +474,7 @@ async function reconcileProjects(registry: Registry, machine: string, roots: str
       changed()
     }
     const refs = projects.filter(p => p.allowed).map(({ scope, name, dir, source }): ProfileRef => ({ scope, name, dir, ...(source ? { source } : {}) }))
-    await loadListedProfileUis(registry, machine, refs)
+    await loadListedProfileUis(registry, machine, refs, current)
     return true
   }))
   if (current() && lists.every(Boolean)) clearProblem(machine, what)
@@ -510,10 +512,13 @@ export function useInstalledUis(machine: string, connected: boolean, refs: Profi
 }
 
 /** What `useListedProfileUis` does once the profiles listed change: done when each of them is (or waits to be allowed). */
-export async function loadListedProfileUis(registry: Pick<Registry, 'installProfile'>, machine: string, profiles: ProfileRef[]) {
+export async function loadListedProfileUis(registry: Pick<Registry, 'installProfile'>, machine: string, profiles: ProfileRef[], currentListing?: () => boolean) {
   if (machine !== 'local') await allowedList().catch(() => undefined)
   const remoteAllowed = (profile: ProfileRef) => allowed.some((a) => a.machine === machine && allowedAs(a.profile) === allowedAs(profile))
-  await Promise.all(profiles.filter((p) => machine === 'local' || remoteAllowed(p)).map((p) => ensureOnce(registry, machine, p, true)))
+  // Thread lists share a pending read. A fresh project listing can reflect a newer revision.
+  await Promise.all(profiles.filter((p) => machine === 'local' || remoteAllowed(p)).map((p) => currentListing
+    ? refreshProfileUi(registry, machine, p, currentListing)
+    : ensureOnce(registry, machine, p, true)))
 }
 
 // ── Waiting for this computer's say ─────────────────────────────────────────────────────────────────────────────────
