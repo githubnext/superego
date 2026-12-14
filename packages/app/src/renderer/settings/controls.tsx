@@ -99,7 +99,7 @@ export const Setting = memo(function Setting({ setting, value, apply, mixed, not
     case 'secret': control = <SecretField label={setting.title} isSet={value === true} placeholder={setting.placeholder} disabled={disabled} apply={(next) => { setError(undefined); return apply(next).catch((e: Error) => { setError(e.message); throw e }) }} />; break
   }
   return (
-    <div className={options ? 'setting setting--choices' : 'setting'} data-key={setting.key}>
+    <div className={options ? 'setting setting--choices' : 'setting'} data-key={setting.key} data-pending={optimistic.pending || undefined}>
       <div className="setting__label">
         <div>{setting.title}</div>
         {(setting.description || setting.disabled) && <div className="settings__note">{setting.disabled ?? setting.description}</div>}

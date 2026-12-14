@@ -53,9 +53,16 @@ export default async function settings(t, s) {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'faux/faux-1')
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
-  await t.until(`!document.querySelector('[data-key="agent.model"]')?.textContent.includes('Mixed')`, 'model set on all machines')
+  // The optimistic choice hides Mixed before the second daemon has saved it. Wait for the merged watches.
+  await t.until(`(() => {
+    const row = document.querySelector('[data-key="agent.model"]:not([data-pending])')
+    return row?.querySelector('select')?.value === 'faux/faux-1' && !row.textContent.includes('Mixed')
+  })()`, 'model set on all machines')
   s.second = await t.run(`window.superego.machines().then((list) => list.find((m) => m.label === 'Second').id)`)
-  const secondModel = await t.run(`window.superego.call('${s.second}', 'settings.watch', {}).then((r) => r.value.values['agent.model'])`)
+  const secondModel = await t.run(`window.superego.call('${s.second}', 'settings.watch', {}).then(async ({ sub, value }) => {
+    await window.superego.call('${s.second}', 'unwatch', { sub })
+    return value.values['agent.model']
+  })`)
   if (secondModel !== 'faux/faux-1') t.fail(`second machine model is ${secondModel}`)
   await t.until(`window.superego.machines().then((list) => list.filter((m) => m.state === 'connected').length === 2)`, 'both machines connected')
   await t.run(`(() => {

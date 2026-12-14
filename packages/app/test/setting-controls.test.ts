@@ -160,6 +160,10 @@ it('checks none when the machines differ, saying so, the first in the Tab order'
   expect(container.querySelector('.setting__label')?.textContent).toContain('Mixed: the machines differ.')
   await act(async () => radios()[1]!.click())
   expect(checked()).toEqual(['BetaThe second.'])
+  // Even a resolved write isn't confirmation from the machines' watches.
+  expect(container.querySelector('.setting')?.hasAttribute('data-pending')).toBe(true)
+  await draw(MODE, 'b', async () => {})
+  expect(container.querySelector('.setting')?.hasAttribute('data-pending')).toBe(false)
 })
 
 it('draws the options of a layout setting, as cards', async () => {
