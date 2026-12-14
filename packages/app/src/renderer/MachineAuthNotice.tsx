@@ -1,6 +1,7 @@
 // One notice for each machine waiting on a browser sign-in check (Tailscale SSH check mode): opens the auth URL in the
 // system browser (desktop) or a new tab (mobile/web), or retries to get a fresh URL. Dismissed, it stays away until the
 // auth URL changes, and clears automatically once the machine connects. At the sidebar's foot.
+import { useState } from 'react'
 import { Button, IconButton, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -28,9 +29,39 @@ export function openAuthUrl(url: string) {
   if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
 }
 
+function Retry({ machine }: { machine: MachineEntry }) {
+  const dispatch = useRegistry().router.dispatch
+  const [failure, setFailure] = useState<string>()
+  const retry = async () => {
+    setFailure(undefined)
+    try {
+      await dispatch('machine.reconnect', { id: machine.id }, { machine: APP, source: 'notice' })
+    } catch (error) {
+      console.error(error)
+      setFailure(String(error))
+    }
+  }
+  return <>
+    <Button onClick={retry}>Retry</Button>
+    {failure && <span role="alert">{failure}</span>}
+  </>
+}
+
+/** The selected machine can be known before this window has any of its threads. */
+export function ThreadConnection({ machine }: { machine: MachineEntry }) {
+  const authUrl = machineAuthUrl(machine)
+  const connecting = machine.state === 'connecting'
+  return <div className="thread__connection" role="status">
+    {authUrl ? <>
+      <span>{machine.label}</span>
+      <Button variant="primary" onClick={() => openAuthUrl(authUrl)}>Sign in to Tailscale</Button>
+    </> : <span title={machine.error}>{connecting ? `Connecting to ${machine.label}…` : `${machine.label} is offline`}</span>}
+    {!connecting && machine.state !== 'disabled' && <Retry machine={machine} />}
+  </div>
+}
+
 export function MachineAuthNotice() {
   const machines = useMachines()
-  const dispatch = useRegistry().router.dispatch
   const [dismissed, setDismissed] = useLocalState<string[]>('machineAuth.dismissed', [], { shared: true })
   const all = machines.flatMap((machine) => {
     const authUrl = machineAuthUrl(machine)
@@ -51,9 +82,7 @@ export function MachineAuthNotice() {
           </div>
           <div className="service-notice__actions">
             <Button variant="primary" onClick={() => openAuthUrl(authUrl)}>Open sign-in</Button>
-            <Button onClick={() => void dispatch('machine.reconnect', { id: machine.id }, { machine: APP, source: 'notice' }).catch((error) => console.error(error))}>
-              Retry
-            </Button>
+            <Retry machine={machine} />
           </div>
         </div>
       ))}

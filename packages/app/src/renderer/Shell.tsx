@@ -19,6 +19,7 @@ import { forgetWindows } from './local-state.ts'
 import { LayoutEditor, LayoutViews } from './layout-text.tsx'
 import { withContextMenu, withMenuButton } from './view-menu.tsx'
 import { refreshFontsSoon } from './fonts.ts'
+import { ThreadConnection } from './MachineAuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
 import { ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
@@ -256,6 +257,11 @@ export function Shell() {
                 <ThreadView key={`${selection.machine}/${selection.thread}`} machine={machine} thread={thread} />
               </SwipeEdgeRef.Provider></StripSlot.Provider>
             )
+            // The sidebar can select a remembered thread before its machine has sent a list this session.
+            : selection && machine && (machine.state !== 'connected' || !allThreads[machine.id])
+            ? <div className="sheet sheet--page"><div className="app__empty">
+                {machine.state === 'connected' ? 'Loading…' : <ThreadConnection key={machine.id} machine={machine} />}
+              </div></div>
             : setup ? <div className="sheet sheet--page"><SetupPage key={setup} machine={setup} /></div>
             : <div className="sheet sheet--page"><div className="app__empty">Select or start a thread.</div></div>}
         </main>}

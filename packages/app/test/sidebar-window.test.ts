@@ -10,7 +10,7 @@
 // to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
+import { defineAction as appAction, obj, str, FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -625,10 +625,50 @@ it("starts a new thread in the project from its right-click", async () => {
   await ui!.until(() => $('.new-thread__project[aria-checked="true"]')?.dataset.project === 'site' && $('.new-thread__path')?.textContent === '/dev/site', 'in its folder')
 })
 
+it('opens a cached conversation after a cold reload and follows its machine back online', async () => {
+  await mountTwo()
+  await ui!.until(() => Boolean(leadLine('site', 'workbox')), 'workbox heard')
+  await ui!.unmount()
+  const kept = localStorage.getItem('superego.machines.heard')!
+  const { here, box } = twoMachines()
+  const { machine: _machine, ...entry } = box.entry
+  // A reload keeps the sidebar, but workbox has not answered in this window.
+  const clear = vi.spyOn(localStorage, 'clear').mockImplementation(() => {
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key)
+    localStorage.setItem('superego.machines.heard', kept)
+  })
+  try {
+    ui = await mountUi({ window: true, machines: [here, { ...box, entry: { ...entry, features: [], state: 'disconnected' } }], select: { thread: 'loose' } })
+  } finally { clear.mockRestore() }
+  const seat = () => leadLine('site', 'workbox')!
+  await ui.until(() => Boolean(seat()?.textContent?.includes('offline')), 'cached seat')
+  seat().click()
+  await ui.until(() => !title().includes('Loose'), 'left the local thread')
+  expect($('.app__main')?.textContent).toContain('workbox is offline')
+  const reconnected: string[] = []
+  ui.registry.router.register(appAction({
+    id: 'machine.reconnect', title: 'Reconnect', runs: 'app', expose: ['ui'], params: obj({ id: str() }),
+    run({ id }) { reconnected.push(id); return null },
+  }))
+  await ui.window!.click('Retry')
+  await ui.until(() => reconnected.includes('workbox'), 'retry the selected machine')
+  const authUrl = 'https://login.tailscale.com/a/check'
+  await ui.setMachine('workbox', { state: 'needs-login', errorKind: 'tailscale_auth', authUrl })
+  await ui.until(() => Boolean($('.app__main')?.textContent?.includes('Sign in to Tailscale')), 'sign-in')
+  await ui.setMachine('workbox', { state: 'disconnected' })
+  await ui.until(() => Boolean($('.app__main')?.textContent?.includes('workbox is offline')), 'offline again')
+  expect($('.app__main')?.textContent).not.toContain('Sign in')
+  const watching = () => box.calls.some(({ method, params }) => method === 'thread.watch' && params.thread === 'box-lead')
+  expect(watching()).toBe(false)
+  await ui.setMachine('workbox', box.entry)
+  await ui.until(() => title().includes('Load tests') && watching(), 'same conversation live')
+  expect($('.app__main .thread__connection')).toBeNull()
+})
+
 it('offers Tailscale sign-in from a machine conversation and its other threads, even after dismissal', async () => {
   await mountTwo()
   const lead = () => leadLine('site', 'workbox')!
-  const action = () => $('.thread__auth button')
+  const action = () => $('.thread__connection button')
   const authUrl = 'https://login.tailscale.com/a/check'
   await ui!.setMachine('workbox', { state: 'needs-login', errorKind: 'tailscale_auth', authUrl })
   await ui!.until(() => Boolean($('.machine-auth-notice')) && lead().textContent!.includes('sign in'), 'sign-in cue')
@@ -650,10 +690,10 @@ it('offers Tailscale sign-in from a machine conversation and its other threads, 
   await ui!.until(() => title().includes('Profile the daemon') && Boolean(action()), 'ordinary thread')
   for (const patch of [{ authUrl: '' }, { authUrl: 'javascript:alert(1)' }, { state: 'disconnected' as const, authUrl }]) {
     await ui!.setMachine('workbox', patch)
-    await ui!.until(() => lead().textContent!.includes('offline') && !action(), 'plain offline')
+    await ui!.until(() => lead().textContent!.includes('offline') && action()?.textContent === 'Retry', 'plain offline')
   }
   await ui!.setMachine('workbox', { state: 'needs-login', authUrl })
-  await ui!.until(() => Boolean(action()), 'sign-in returns')
+  await ui!.until(() => action()?.textContent === 'Sign in to Tailscale', 'sign-in returns')
   await ui!.setMachine('workbox', { state: 'connected' })
   await ui!.until(() => !action() && !lead().classList.contains('is-stale'), 'workbox reconnected')
   expect(lead().textContent).not.toContain('sign in')
