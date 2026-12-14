@@ -9,8 +9,8 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { Markdown } from './Markdown.tsx'
-import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, type PendingUi } from './profile-ui.ts'
-import { useRegistry } from './registry.tsx'
+import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, refreshProfileUi, useUnloadedUis, type PendingUi, type UnloadedUi } from './profile-ui.ts'
+import { profileScope, projectOfProfile, useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
 
 /** A size in bytes, as people say it. */
@@ -102,15 +102,60 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
   )
 }
 
+/** The daemon's permission to run a project is separate from this window's consent to remote UI. */
+function PaneIssue({ issue, thread, machine }: { issue: UnloadedUi; thread: ThreadInfo; machine: MachineEntry }) {
+  const registry = useRegistry()
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const { profile, problems, needsApproval } = issue
+  const retry = async () => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      if (needsApproval) {
+        const cwd = projectOfProfile(machine.id, profile)?.root ?? thread.cwd
+        await registry.router.dispatch('profile.allow', { cwd, name: profile.name }, { machine: machine.id, source: 'profile-ui' })
+      }
+      await refreshProfileUi(registry, machine.id, profile)
+    } catch (e) {
+      console.error(`Allowing ${profile.name}:`, e)
+      setError((e as Error).message)
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="pane-issue" role="alert">
+      <div className="superego-selectable">
+        {needsApproval ? <>Allow the <b>{profile.name}</b> profile to run project code on {machine.label}?<div>{profile.dir}</div></>
+          : <><b>{profile.name}</b>{problems.map((problem, i) => <div key={i}>{problem}</div>)}</>}
+        {error && <div className="setting__error">{error}</div>}
+      </div>
+      <Button disabled={busy || machine.state !== 'connected'} onClick={() => void retry()}>{needsApproval ? 'Allow profile' : 'Retry'}</Button>
+    </div>
+  )
+}
+
+/** A failed replacement can leave the previous component mounted. Keep the error next to it. */
+export function PaneLoadError({ scope, machine, thread }: Pick<PaneProps, 'machine' | 'thread'> & { scope: string }) {
+  const issue = useUnloadedUis().get(scope)
+  return issue ? <PaneIssue issue={issue} thread={thread} machine={machine} /> : null
+}
+
 /**
  * A pane whose kind nothing here registers. Where UI waiting to be allowed bears on the thread (its profile's, the
  * machine's installed extensions'), the kind may be one of theirs: said, with each to allow right there.
  */
 export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; thread: ThreadInfo; kind: string }) {
-  const pending = usePendingUis(machine.id, thread)
-  const dispatch = useRegistry().router.dispatch
+  const waiting = usePendingUis(machine.id, thread)
+  const pending = window.superego.web ? [] : waiting
+  const registry = useRegistry()
+  const dispatch = registry.router.dispatch
+  const issues = [...useUnloadedUis().values()].filter((issue) => issue.machine === machine.id && (issue.profile.extension || issue.profile.dir === thread.profile?.dir))
+  if (thread.profile) {
+    const problems = registry.profileProblems[profileScope(machine.id, thread.profile)]
+    if (problems?.length) issues.push({ machine: machine.id, profile: thread.profile, problems })
+  }
   const [error, setError] = useState<string>()
-  if (!pending.length || window.superego.web) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
+  if (!pending.length && !issues.length) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
   const allow = (p: PendingUi) => {
     setError(undefined)
     void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => {
@@ -120,14 +165,15 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
   }
   return (
     <div className="pane-empty missing-pane">
-      <div>No pane of kind “{kind}” here yet. It may come from UI waiting to be allowed:</div>
+      {issues.map((issue, i) => <PaneIssue key={`${issue.profile.dir}:${i}`} issue={issue} machine={machine} thread={thread} />)}
+      {!!pending.length && <div>No pane of kind “{kind}” here yet. It may come from UI waiting to be allowed:</div>}
       {pending.map((p) => (
         <div key={p.profile.dir} className="missing-pane__ui">
           <span>{whose(machine.label, p)}</span>
           <Button variant="primary" onClick={() => allow(p)}>Allow</Button>
         </div>
       ))}
-      <div className="settings__note">Allowed, it runs with this window’s full access, to every machine.</div>
+      {!!pending.length && <div className="settings__note">Allowed, it runs with this window’s full access, to every machine.</div>}
       {error && <div className="setting__error">{error}</div>}
     </div>
   )

@@ -22,7 +22,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ProfileInfo, ProfileRef, ThreadInfo } from '@superegotools/protocol'
 import {
-  allowedAs, collectProfileUi, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
+  allowedAs, collectProfileUi, entriesOf, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
 } from '@superegotools/client/profile-ui'
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
@@ -67,7 +67,7 @@ function moduleUrl(code: string): string {
 }
 
 /** Load a profile's UI halves: an entry that doesn't load is told to `problem`, and the rest load without it. */
-export type LoadUi = (profile: ProfileRef, sources: ProfileUiSources, problem: (message: string) => void) => Promise<UiExtension[]>
+export type LoadUi = (profile: ProfileRef, sources: ProfileUiSources, problem: (message: string, error?: unknown) => void) => Promise<UiExtension[]>
 
 /** Load a profile's UI halves from the sources fetched: each module from its own URL (`moduleUrl`), its imports pointed at the others'. */
 const loadProfileUi: LoadUi = async (profile, sources, problem) => {
@@ -91,7 +91,7 @@ const loadProfileUi: LoadUi = async (profile, sources, problem) => {
       if (!module.default?.name || typeof module.default.setup !== 'function') throw new Error(`${entryOf(sources, entry)} must export default defineUiExtension({ name, setup })`)
       extensions.push(module.default)
     } catch (error) {
-      problem(`${entryOf(sources, entry)}: ${(error as Error).message}`)
+      problem(`${entryOf(sources, entry)}: ${(error as Error).message}`, error)
     }
   }
   return extensions
@@ -108,6 +108,7 @@ let declined: AllowedUi[] = []
 let allowedLoad: Promise<AllowedUi[]> | undefined
 function allowedList() {
   return allowedLoad ??= (async () => {
+    const initial = allowed
     window.superego.onEvent((event) => {
       if (event.machine !== APP) return
       if (event.method === 'profileUi.allowed') { allowed = event.params as AllowedUi[]; void settle() }
@@ -118,7 +119,7 @@ function allowedList() {
       window.superego.call(APP, 'profileUi.allowed', {}) as Promise<AllowedUi[] | null>,
       window.superego.call(APP, 'profileUi.declined', {}) as Promise<AllowedUi[] | null>,
     ])
-    allowed = yes ?? []
+    if (allowed === initial) allowed = yes ?? []
     declined = no ?? []
     changed()
     return allowed
@@ -148,6 +149,7 @@ type Known = {
   /** This window's hash of `sources`; for this computer's own profiles, none (its daemon decides). */
   hash?: string
   installed: boolean
+  incomplete?: boolean
 }
 
 /** The installed extensions with a UI each machine has (INSTALLED_UIS), by `keyOf`: their UI is installed as the app's. */
@@ -165,7 +167,7 @@ function changed() { version++; for (const listener of listeners) listener() }
  * The profile UIs with files that didn't load here, by `keyOf`, with what went wrong with each (not fetched: refused or
  * not there; or not run: a bad import, no extension exported, a throw as it runs): said on their rows in Settings.
  */
-export type UnloadedUi = { machine: string; profile: ProfileRef; problems: string[] }
+export type UnloadedUi = { machine: string; profile: ProfileRef; problems: string[]; needsApproval?: boolean }
 let unloaded = new Map<string, UnloadedUi>()
 /** The profile UIs that didn't load, by `profileScope`. */
 export const unloadedUis = (): ReadonlyMap<string, UnloadedUi> => unloaded
@@ -182,30 +184,46 @@ let load: LoadUi = loadProfileUi
 export const setLoader = (next: LoadUi) => { load = next }
 
 /** Say what of a profile's UI didn't load (on its row in Settings, and the console), or that all of it did. */
-function sayUnloaded(entry: Pick<Known, 'machine' | 'profile'>, problems: string[]) {
+function sayUnloaded(entry: Pick<Known, 'machine' | 'profile'>, problems: string[], needsApproval = false, quiet = false) {
   const key = keyOf(entry.machine, entry.profile.dir)
   const said = unloaded.get(key)?.problems ?? []
-  if (said.length === problems.length && said.every((p, i) => p === problems[i])) return
-  for (const problem of problems) if (!said.includes(problem)) console.error(`The ${entry.profile.name} profile's UI: ${problem}`)
+  if (!!unloaded.get(key)?.needsApproval === needsApproval && said.length === problems.length && said.every((p, i) => p === problems[i])) return
+  for (const problem of problems) if (!quiet && !said.includes(problem)) console.error(`The ${entry.profile.name} profile's UI: ${problem}`)
   unloaded = new Map(unloaded)
-  if (problems.length) unloaded.set(key, { machine: entry.machine, profile: entry.profile, problems })
+  if (problems.length) unloaded.set(key, { machine: entry.machine, profile: entry.profile, problems, ...(needsApproval ? { needsApproval } : {}) })
   else unloaded.delete(key)
   changed()
 }
 
-async function install(entry: Known) {
+async function install(entry: Known, replacing = false) {
   const key = keyOf(entry.machine, entry.profile.dir)
+  const installed = installedUis.has(key)
   // A file that doesn't load here (a bad import, no extension exported, a throw as it runs) is broken: said on its row
   // in Settings, with those that weren't fetched, until it loads. The others load without it.
   const problems = entry.sources.problems.map((problem) => `Its UI didn’t load: ${problem}`)
-  const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources, (problem) => problems.push(`Its UI didn’t load: ${problem}`)).catch((error: Error & { kind?: string }) => {
+  let syntaxErrors = 0
+  const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources, (problem, error) => {
+    if (error instanceof SyntaxError) syntaxErrors++
+    problems.push(`Its UI didn’t load: ${problem}`)
+  }).catch((error: Error) => {
+    if (replacing && error instanceof SyntaxError) {
+      syntaxErrors++
+      problems.push(`Its UI didn’t load: ${error.message}`)
+      return []
+    }
     sayUnloaded(entry, [...problems, `Its UI didn’t load: ${error.message}`])
-    throw Object.assign(error, { kind: error.kind ?? 'invalid' })
+    throw Object.assign(error, { kind: 'invalid' })
   }) : []
+  if (installed && !installedUis.has(key)) return
+  // Consent or the pending version can change while imports resolve.
+  if (entry.hash && (known.get(key) !== entry || !isAllowed(allowed, entry.machine, entry.profile, entry.hash))) return
   sayUnloaded(entry, problems)
+  if (replacing && syntaxErrors && syntaxErrors === problems.length) return
   // What fails to start is said by the registry, on its row too.
-  if (installedUis.has(key)) entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
-  else entry.registry.installProfile(entry.machine, entry.profile, extensions)
+  const failed = installed
+    ? entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
+    : entry.registry.installProfile(entry.machine, entry.profile, extensions)
+  entry.incomplete = !!failed?.length || !!problems.length
   entry.installed = true
   if (revokedRan.delete(keyOf(entry.machine, entry.profile.dir))) revokedList = [...revokedRan.values()]
 }
@@ -235,11 +253,11 @@ export function dismissRevokedUi(list: RevokedUi[]) {
 }
 
 /** Let what runs follow the allowed list: allowed ones that wait start, revoked ones are taken out (see RevokedUi). */
-async function settle() {
+function settle() {
   for (const entry of known.values()) {
     if (!entry.hash) continue
     const ok = isAllowed(allowed, entry.machine, entry.profile, entry.hash)
-    if (ok && !entry.installed) await install(entry).catch((error) => console.error(`The ${entry.profile.name} profile's UI didn't load`, error))
+    if (ok && !entry.installed) void install(entry).then(changed, (error) => console.error(`The ${entry.profile.name} profile's UI didn't load`, error))
     else if (!ok && entry.installed) {
       entry.registry.installProfile(entry.machine, entry.profile, [])
       entry.installed = false
@@ -261,34 +279,71 @@ const GONE = new Set(['not_found', 'invalid', 'profile_not_allowed'])
  * checked), for another machine's once allowed here for exactly these sources. Let go of it when the profile can't run
  * there now, or its sources changed from what was allowed.
  */
-export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>, machine: string, profile: ProfileRef) {
+export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>, machine: string, profile: ProfileRef, quiet = false) {
   const key = keyOf(machine, profile.dir)
+  const was = known.get(key)
+  const installed = installedUis.has(key)
+  const removed = () => installed && !installedUis.has(key)
+  const forget = () => {
+    known.delete(key)
+    if (was?.installed) registry.installProfile(machine, profile, [])
+    changed()
+  }
   try {
     const { hash: daemonHash, entries } = await client(machine).call('profile.ui', profile)
-    if (known.get(key)?.version === daemonHash) return
-    const sources = await collectProfileUi(profile.dir, entries, (from, path) => client(machine).call('profile.module', { ...profile, from, path }))
-      .catch((error: Error & { kind?: string }) => { throw Object.assign(error, { kind: error.kind ?? 'invalid' }) })
+    if (was?.version === daemonHash && !was.incomplete && !unloaded.has(key)) return
+    // Only a local UI with the same entry points, still served by its daemon, can survive a
+    // compile error. Never carry registrations across a removal or a remote source change.
+    const replacing = machine === 'local' && !!was?.installed && !was.incomplete
+      && JSON.stringify(was.sources.entries) === JSON.stringify(entriesOf(profile.dir, entries))
+    let denied: Error | undefined
+    let compileErrors = 0
+    const sources = await collectProfileUi(profile.dir, entries, async (from, path) => {
+      try { return await client(machine).call('profile.module', { ...profile, from, path }) }
+      catch (e) {
+        // Collection normally turns a failed fetch into a per-file diagnostic. Approval is profile-wide.
+        const error = e as Error & { kind?: string }
+        if (error.kind === 'profile_not_allowed') denied = error
+        // profileModule prefixes transform errors with the source filename. Other invalid
+        // requests (e.g. a path outside the profile) are not compile failures.
+        if (error.kind === 'invalid' && /\.[cm]?[jt]sx?: /.test(error.message)) compileErrors++
+        throw error
+      }
+    })
+    if (denied) throw denied
     const entry: Known = { registry, machine, profile, version: daemonHash, sources, installed: false }
-    if (machine !== 'local' && entries.length) {
+    if (machine !== 'local' && sources.entries.length) {
       entry.hash = await hashProfileUi(sources)
       await allowedList()
     }
-    const was = known.get(key)
-    // What wasn't fetched is said whether or not it runs here yet.
-    if (entry.hash && !isAllowed(allowed, machine, profile, entry.hash)) sayUnloaded(entry, sources.problems.map((problem) => `Its UI didn’t load: ${problem}`))
-    if (!entry.hash || isAllowed(allowed, machine, profile, entry.hash)) await install(entry)
-    else if (was?.installed) registry.installProfile(machine, profile, [])
-    // Only once it's in (or waits to be allowed): a load that failed is tried again.
-    known.set(key, entry)
-    changed()
-  } catch (error) {
-    const was = known.get(key)
-    if (GONE.has((error as { kind?: string }).kind ?? '') && was) {
-      known.delete(key)
-      if (was.installed) registry.installProfile(machine, profile, [])
-      changed()
+    if (removed()) return
+    if (replacing && compileErrors && compileErrors === sources.problems.length) {
+      sayUnloaded(entry, sources.problems.map((problem) => `Its UI didn’t load: ${problem}`))
+      return
     }
-    throw error
+    if (entry.hash) {
+      if (was?.installed && was.hash === entry.hash && !was.incomplete && !sources.problems.length) {
+        was.version = daemonHash
+        sayUnloaded(was, [])
+        return
+      }
+      if (was?.installed) forget()
+      known.set(key, entry)
+    }
+    if (entry.hash && !isAllowed(allowed, machine, profile, entry.hash)) {
+      sayUnloaded(entry, sources.problems.map((problem) => `Its UI didn’t load: ${problem}`))
+    } else {
+      await install(entry, replacing)
+      if (!entry.hash && entry.installed) known.set(key, entry)
+    }
+    changed()
+  } catch (e) {
+    const error = e as Error & { kind?: string }
+    if (removed()) return
+    if (GONE.has(error.kind ?? '')) forget()
+    const approval = error.kind === 'profile_not_allowed' && profile.scope === 'project'
+    sayUnloaded({ machine, profile }, [`Its UI didn’t load: ${error.message}`], approval, quiet && GONE.has(error.kind ?? ''))
+    throw e
   }
 }
 
@@ -303,23 +358,38 @@ function ensureOnce(registry: Pick<Registry, 'installProfile'>, machine: string,
   if (provided.has(key)) return Promise.resolve()
   const under = loading.get(key)
   if (under) return under
-  const done = ensureProfileUi(registry, machine, profile)
-    .catch((error: Error & { kind?: string }) => {
-      if (!quiet || !GONE.has(error.kind ?? '')) console.error(`The ${profile.name} profile's UI didn't load`, error)
-    })
+  // ensureProfileUi reports failures to the pane and console.
+  const done = ensureProfileUi(registry, machine, profile, quiet)
+    .catch(() => undefined)
     .finally(() => loading.delete(key))
   loading.set(key, done)
   return done
 }
 
+/** A change during a fetch needs another read, not just the result already on its way. */
+export async function refreshProfileUi(registry: Pick<Registry, 'installProfile'>, machine: string, profile: ProfileRef) {
+  const under = loading.get(keyOf(machine, profile.dir))
+  if (under) await under
+  await ensureOnce(registry, machine, profile)
+}
+
 /** Load the UI of `thread`'s profile into the registry (once per version of its files), and redraw when it lands. */
-export function useProfileUi(machine: string | undefined, thread: ThreadInfo) {
+export function useProfileUi(machine: string | undefined, thread: ThreadInfo, allowedThere: unknown) {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const profile = thread.profile
   useEffect(() => {
-    if (machine && profile) void ensureOnce(registry, machine, profile)
-  }, [machine, profile?.dir, thread.activeAt])
+    if (machine && profile) void refreshProfileUi(registry, machine, profile)
+  }, [machine, profile?.dir, thread.activeAt, thread.panes?.map((p) => p.id).join(), JSON.stringify(allowedThere)])
+  useEffect(() => {
+    if (!machine || !profile) return
+    const refresh = () => { void refreshProfileUi(registry, machine, profile) }
+    const off = registry.router.router.onDispatch(({ id }) => {
+      if (id === 'profile.reload' || id === 'extension.reload') refresh()
+    })
+    window.addEventListener('focus', refresh)
+    return () => { off(); window.removeEventListener('focus', refresh) }
+  }, [machine, profile?.dir, registry])
 }
 
 /**
@@ -428,7 +498,7 @@ const pendingKey = (pending: Pick<PendingUi, 'machine' | 'profile' | 'hash'>) =>
 
 export function pendingUi(machine: string, dir: string): PendingUi | undefined {
   const entry = known.get(keyOf(machine, dir))
-  if (!entry?.hash || entry.installed) return undefined
+  if (!entry?.hash || entry.installed || isAllowed(allowed, machine, entry.profile, entry.hash)) return undefined
   const modules = [...entry.sources.modules.values()]
   const pending = { machine, profile: entry.profile, hash: entry.hash }
   return {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- If a pane can’t load, you can approve its project profile or retry right in the pane without sending a message.
 - Opening a thread on an offline machine now shows which machine is offline and lets you retry, even after a reload.
 - When a machine needs Tailscale sign-in, you can open the sign-in page from any of its threads.
 - Lead: you can release an unconfirmed lane’s slot even when its machine can’t return thread history.

@@ -1717,7 +1717,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 .pane-mat-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
 .pane-empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); text-align: center; }
-.missing-pane { display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2); }
+.pane-issue { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--superego-space-2); padding: var(--superego-space-3); overflow: auto; overflow-wrap: anywhere; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.missing-pane { overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2); }
 .missing-pane__ui { display: flex; align-items: center; gap: var(--superego-space-3); }
 .missing-pane__ui b { color: var(--superego-text); font-weight: 500; }
 .pane-scroll { flex: 1; overflow: auto; }

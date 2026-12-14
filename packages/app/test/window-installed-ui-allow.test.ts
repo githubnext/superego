@@ -5,7 +5,7 @@
 // Allowed, it runs: its pane draws.
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
-import { INSTALLED_UIS, type Json } from '@superegotools/protocol'
+import { INSTALLED_UIS, PROFILES_ALLOWED, RpcError, type Json } from '@superegotools/protocol'
 import type { AllowedUi } from '@superegotools/client/profile-ui'
 import type { SuperegoEvent } from '../src/shared/bridge.ts'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
@@ -123,4 +123,57 @@ it('allows every UI waiting from the one notice, or puts them all off', async ()
   button($('.profile-ui-notice'), 'Allow')!.click()
   await ui.until(() => Boolean($('.board-pane')) && !$('.profile-ui-notice'), 'both run')
   expect(allowed.map((a) => [a.machine, a.profile.name])).toEqual([['box', 'board'], ['box', 'clock']])
+})
+
+it('recovers a cold project pane, then follows reloads and approval changes without a send', async () => {
+  const profile = { scope: 'project' as const, name: 'default', dir: '/work/.superego/profiles/default' }
+  let allowed = false
+  let hash = 'one'
+  const machine = fakeMachine({
+    id: 'local', label: 'This Mac',
+    threads: [testThread({ id: 't1', profile, panes: [{ id: 'p1', kind: 'scratches' }] })],
+    values: { [PROFILES_ALLOWED]: [] },
+    methods: {
+      'thread.watch': () => new Promise(() => {}),
+      'pane.focus': () => null,
+      'profile.allow': () => { allowed = true },
+      'profile.reload': () => null,
+      'profile.ui': () => {
+        if (!allowed) throw new RpcError('profile_not_allowed', 'Allow the project first')
+        return { hash, entries: [{ dir: profile.dir, path: './ui.tsx' }] }
+      },
+      'profile.module': () => {
+        if (hash === 'broken') throw new RpcError('invalid', 'ui.tsx: Unexpected token (12:5)')
+        return { path: 'ui.tsx', code: hash }
+      },
+    },
+  })
+  setLoader(async (_profile, sources) => {
+    const code = [...sources.modules.values()][0]!.code
+    return [defineUiExtension({
+      name: 'scratches',
+      setup(api) { api.pane('scratches', { title: 'Scratches', component: () => createElement('div', { className: 'scratches' }, code) }) },
+    })]
+  })
+  ui = await mountUi({ window: true, machines: [machine], select: { machine: 'local', thread: 't1' } })
+  await ui.until(() => !!button($('.missing-pane'), 'Allow profile'), 'approval in the missing pane')
+  button($('.missing-pane'), 'Allow profile')!.click()
+  await ui.until(() => $('.scratches')?.textContent === 'one', 'the pane opens')
+  expect(machine.calls.find(c => c.params?.id === 'profile.allow')?.params.params).toEqual({ cwd: '/work', name: 'default' })
+  hash = 'broken'
+  await ui.dispatch('profile.reload')
+  await ui.until(() => !!$('.pane-issue')?.textContent?.includes('Unexpected token'), 'compile error in the open pane')
+  expect($('.scratches')?.textContent).toBe('one')
+  hash = 'two'
+  button($('.pane-issue'), 'Retry')!.click()
+  await ui.until(() => $('.scratches')?.textContent === 'two' && !$('.pane-issue'), 'fixed pane')
+  allowed = false
+  await ui.dispatch('profile.reload')
+  await ui.until(() => !!button($('.missing-pane'), 'Allow profile'), 'approval needed again')
+  expect($('.scratches')).toBeNull()
+  allowed = true
+  hash = 'three'
+  machine.setValue(PROFILES_ALLOWED, [{ dir: profile.dir, hash }])
+  await ui.until(() => $('.scratches')?.textContent === 'three', 'allowed elsewhere')
+  expect(machine.calls.some(c => c.params?.id === 'thread.send')).toBe(false)
 })

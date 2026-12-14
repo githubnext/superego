@@ -48,7 +48,7 @@ import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PAN
 import { WebViewPane } from './web-view.tsx'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
-import { MissingPane } from './profile-ui-notice.tsx'
+import { MissingPane, PaneLoadError } from './profile-ui-notice.tsx'
 import { useProjectPinning } from './project-pins.ts'
 import { useProjectPage } from './project-page.tsx'
 
@@ -1168,11 +1168,13 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
   if (!kind) return <MissingPane machine={machine} thread={thread} kind={pane.kind} />
   const Component = kind.component
+  const scope = kind.owner.profile ?? kind.owner.installed
   // A view open as a pane is drawn for its thread: its placement hooks read and change that thread's places. A web page
   // in it is kept for the pane, drawn or not (kept-web-views.ts).
   return (
     <ViewScopeProvider value={{ machine: machine.id, thread }}>
       <WebViewPane.Provider value={{ machine: machine.id, thread: thread.id, pane: pane.id }}>
+        {scope && <PaneLoadError scope={scope} machine={machine} thread={thread} />}
         <Contained name={whose(kind, pane.kind)} scope={kind.owner.profile}><Component machine={machine} thread={thread} pane={pane} /></Contained>
       </WebViewPane.Provider>
     </ViewScopeProvider>

@@ -8,6 +8,7 @@ import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
 import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, pendingUis, reopenUi, resetProfileUi, revokedUi, setLoader, unloadedUis } from '../src/renderer/profile-ui.ts'
 
 let answer: () => unknown
+let moduleError: RpcError | undefined
 let files: Record<string, string>
 let allowed: AllowedUi[]
 let declined: AllowedUi[]
@@ -16,6 +17,7 @@ let listeners: ((event: SuperegoEvent) => void)[]
 let older: boolean
 beforeEach(() => {
   resetProfileUi()
+  moduleError = undefined
   older = false
   files = {}
   allowed = []
@@ -32,6 +34,7 @@ beforeEach(() => {
         return { ...said, entries: said.entries.map((path) => typeof path === 'string' ? { dir: (params as { dir: string }).dir, path } : path) }
       }
       if (method === 'profile.module') {
+        if (moduleError) throw moduleError
         const { dir, from: given, path: asked } = params as { dir: string; from: string; path: string }
         const from = older ? dir : given
         const path = asked.replace(/^\.\//, '')
@@ -308,4 +311,58 @@ it("lists a machine's UIs waiting to be allowed: with a thread, its profile's an
   // Allowed: no longer waiting.
   await allowList([{ machine: 'remote', profile: extension, hash: pendingUi('remote', extension.dir)!.hash, files: [], at: 0 }])
   expect(pendingUis('remote', { profile: own }).map((p) => p.profile.dir)).toEqual([own.dir])
+})
+
+it('keeps a local registration on a syntax error but not a denied module or a removed entry', async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = { ...profile(), scope: 'project' as const }
+  files = { 'a.ts': 'one' }
+  answer = () => ({ hash: 'one', entries: ['./a.ts'] })
+  await ensureProfileUi(registry, 'local', p)
+  answer = () => ({ hash: 'two', entries: ['./a.ts'] })
+  setLoader(async (_p, _sources, problem) => { problem('bad syntax', new SyntaxError()); return [] })
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenCalledTimes(1)
+  expect([...unloadedUis().values()][0]?.problems).toEqual(['Its UI didn’t load: bad syntax'])
+  moduleError = new RpcError('profile_not_allowed', 'changed during fetch')
+  await expect(ensureProfileUi(registry, 'local', p)).rejects.toThrow('changed during fetch')
+  expect(registry.installProfile).toHaveBeenLastCalledWith('local', p, [])
+  expect([...unloadedUis().values()][0]?.needsApproval).toBe(true)
+  moduleError = undefined
+  setLoader(async () => [{ name: 'fixed', setup() {} }])
+  await ensureProfileUi(registry, 'local', p)
+  answer = () => ({ hash: 'three', entries: [] })
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenLastCalledWith('local', p, [])
+  expect(unloadedUis().size).toBe(0)
+})
+
+it('never retains remote registrations when replacement sources cannot compile', async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  files = { 'a.ts': 'code' }
+  allowed = [{ machine: 'remote', profile: p, hash: await hashOf(p.dir, ['./a.ts']), files: [], at: 0 }]
+  answer = () => ({ hash: 'one', entries: ['./a.ts'] })
+  await ensureProfileUi(registry, 'remote', p)
+  expect(registry.installProfile).toHaveBeenLastCalledWith('remote', p, [expect.anything()])
+  answer = () => ({ hash: 'two', entries: ['./a.ts'] })
+  moduleError = new RpcError('invalid', 'a.ts: Unexpected token')
+  await ensureProfileUi(registry, 'remote', p)
+  expect(registry.installProfile).toHaveBeenLastCalledWith('remote', p, [])
+  expect(pendingUi('remote', p.dir)).toBeUndefined()
+})
+
+it('does not install remote UI revoked while its modules are loading', async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  files = { 'a.ts': 'code' }
+  answer = () => ({ hash: 'one', entries: ['./a.ts'] })
+  allowed = [{ machine: 'remote', profile: p, hash: await hashOf(p.dir, ['./a.ts']), files: [], at: 0 }]
+  setLoader(async () => {
+    await allowList([])
+    return [{ name: 'revoked', setup() {} }]
+  })
+  await ensureProfileUi(registry, 'remote', p)
+  expect(registry.installProfile).not.toHaveBeenCalled()
+  expect(pendingUi('remote', p.dir)).toBeDefined()
 })
