@@ -66,13 +66,15 @@ export type SchedulerHost = {
   tz?(): string
   /** A new schedule's id (`s_<rand>`, unless a test names them). */
   id?(): string
-  /** Start a schedule's command, as a process of its thread, in its folder: the process's id. */
-  start(s: Schedule & { command: Command }): Promise<string>
+  /** Start a schedule's command, as a process of its thread, in its folder: the process and its run number. */
+  start(s: Schedule & { command: Command }): Promise<{ id: string; run: number }>
   /** Wait up to `seconds` for that process to end, stopping it then: how it went, and its output (plain). */
-  finish(process: string, seconds: number): Promise<CommandOutcome>
+  finish(process: string, seconds: number, run: number, timedOut: boolean, beforeStop: () => Promise<void>): Promise<CommandOutcome>
   /** Stop it: its schedule paused, changed or ended while it ran. */
-  stop(process: string): Promise<void>
+  stop(process: string, run: number): Promise<void>
 }
+
+export class UnknownRun extends Error {}
 
 /** How a command's run went: its exit (null: a signal), whether it was stopped past its timeout or by someone, its output. */
 export type CommandOutcome = { exit: number | null; timedOut?: boolean; stopped?: boolean; output: string }
@@ -212,11 +214,23 @@ export function scheduler(host: SchedulerHost) {
   }
   const touched = new Set<string>()
   const touch = (s: Schedule) => touched.add(s.thread)
-  async function commit() {
-    if (!touched.size) return
+  // Requests are candidates until saved. Effects already performed stay dirty until a save succeeds.
+  function snapshot(candidate: Schedule) {
+    const copy = new Map(all)
+    copy.set(candidate.id, candidate)
+    return [...copy.values()]
+  }
+  async function commit(candidate?: Schedule) {
+    if (!candidate && !touched.size) return
+    await host.save(candidate ? snapshot(candidate) : [...all.values()])
+    if (candidate) {
+      const previous = all.get(candidate.id)
+      all.set(candidate.id, candidate)
+      if (previous?.pending?.process && !candidate.pending) drop(previous)
+      touch(candidate)
+    }
     const threads = [...touched]
     touched.clear()
-    await host.save([...all.values()])
     host.changed(threads)
   }
   const find = (id: string) => {
@@ -242,10 +256,10 @@ export function scheduler(host: SchedulerHost) {
 
   /** Its firing waiting goes: its command, if it's running, is stopped (and what it says then is let go). */
   function drop(s: Schedule) {
-    const process = s.pending?.process
+    const { process, run } = s.pending ?? {}
     delete s.pending
-    if (process) {
-      host.stop(process).catch((error: unknown) => console.error(`schedules: stopping ${s.id}'s command (${process}) failed:`, error))
+    if (process && run) {
+      host.stop(process, run).catch((error: unknown) => console.error(`schedules: stopping ${s.id}'s command (${process}) failed:`, error))
     }
   }
 
@@ -450,7 +464,7 @@ export function scheduler(host: SchedulerHost) {
   async function check(s: Schedule, info: ThreadInfo) {
     const pending = s.pending!
     const command = s.command!
-    if (pending.process) return
+    if (pending.process) { watch(s); return }
     const may = mayRun(command, info)
     if (may !== true) {
       drop(s)
@@ -464,46 +478,70 @@ export function scheduler(host: SchedulerHost) {
       }
       return
     }
-    let process: string
+    // If the daemon dies between dispatch and saving the receipt, reload must not dispatch again.
+    const fallback = { ...s, paused: true, error: 'The command may have run. Check Processes before resuming.' }
+    delete fallback.pending
+    await host.save(snapshot(fallback))
     try {
-      process = await host.start(s as Schedule & { command: Command })
+      const started = await host.start(s as Schedule & { command: Command })
+      if (!started.id || !started.run) throw new UnknownRun(fallback.error)
+      pending.process = started.id
+      pending.run = started.run
     } catch (error) {
-      // It stays due, and starts again with the next tick; its row says why it didn't.
-      const message = error instanceof Error ? error.message : String(error)
       console.error(`schedules: starting ${s.id}'s command in ${s.thread} failed:`, error)
-      s.error = message
+      s.paused = true
+      delete s.pending
+      s.error = error instanceof Error ? error.message : String(error)
       touch(s)
       return
     }
     delete s.error
-    pending.process = process
     pending.deadline = host.now() + command.timeout * 1000
     touch(s)
-    watch(s.id, process, command.timeout)
+    watch(s)
   }
 
-  /** The commands running, as they're heard: for a test to wait on. */
-  const watching = new Set<Promise<unknown>>()
-  /** Torn down: what a command's run comes to is the next instance's to hear (it hears it again as it loads). */
+  // One observer per firing, not per process id: Processes reuses ids across runs.
+  const watching = new Map<NonNullable<Schedule['pending']>, Promise<unknown>>()
   let closed = false
-  /** Hear how `process` (`id`'s command) goes, within `seconds`; then, in turn, what its schedule does. */
-  function watch(id: string, process: string, seconds: number) {
-    const heard = host.finish(process, Math.max(0, Math.ceil(seconds))).then(
-      (outcome) => closed ? undefined : serial(async () => { await checked(id, process, outcome); await commit() }),
-      (error: unknown) => closed ? undefined : serial(async () => {
+  function watch(schedule: Schedule) {
+    const { id, pending } = schedule
+    if (closed || !pending?.process || watching.has(pending)) return
+    const { process, run, deadline } = pending
+    const current = () => !closed && all.get(id)?.pending === pending
+    const observe = async () => {
+      if (!run) throw new UnknownRun(`No run number for ${process}.`)
+      const seconds = Math.max(0, Math.ceil(((deadline ?? host.now()) - host.now()) / 1000))
+      return host.finish(process, seconds, run, !!pending.timedOut, () => serial(async () => {
+        if (!current()) throw new Error('No longer watching this run')
+        pending.timedOut = true
+        touch(find(id))
+        await commit()
+      }))
+    }
+    const heard = observe().then(
+      outcome => serial(async () => {
+        if (!current()) return
+        await checked(id, process, outcome)
+        await commit()
+      }),
+      (error: unknown) => serial(async () => {
+        if (!current()) return
         console.error(`schedules: hearing how ${id}'s command (${process}) went failed:`, error)
-        const s = all.get(id)
-        if (s?.pending?.process !== process) return
-        // It starts again with the next tick; its row says why.
+        const s = find(id)
         s.error = error instanceof Error ? error.message : String(error)
-        delete s.pending.process
-        delete s.pending.deadline
+        // A transient failure leaves the receipt intact. Never stop or consume a replacement run.
+        if (error instanceof UnknownRun) {
+          s.paused = true
+          delete s.pending
+          await tell(s.thread, `${s.label} paused: ${s.error}`, { agent: false })
+        }
         touch(s)
         await commit()
       }),
     ).catch((error: unknown) => console.error(`schedules: ${id}'s command's run failed:`, error))
-    watching.add(heard)
-    void heard.finally(() => watching.delete(heard))
+    watching.set(pending, heard)
+    void heard.finally(() => watching.delete(pending))
   }
 
   /** `id`'s command ran (`process`): kept as its last run; a match fires it, else the run is done, quietly. */
@@ -522,7 +560,10 @@ export function scheduler(host: SchedulerHost) {
     s.last = run
     const pending = s.pending
     delete pending.process
+    delete pending.run
+    delete pending.timedOut
     delete pending.deadline
+    delete s.error
     touch(s)
     if (!run.matched) {
       await complete(s, now, firing(s, now), false)
@@ -588,13 +629,12 @@ export function scheduler(host: SchedulerHost) {
     load(list: Schedule[]) {
       for (const s of list) all.set(s.id, s)
       // Commands that ran as the daemon stopped run on (Processes keeps them): heard again, within what's left of their time.
-      const now = host.now()
-      for (const s of list) if (s.pending?.process && live(s)) watch(s.id, s.pending.process, ((s.pending.deadline ?? now) - now) / 1000)
+      for (const s of list) if (s.pending?.process && live(s)) watch(s)
     },
     /** Once what's under way is done, hearing no more of the commands running: for teardown. */
     settled: () => { closed = true; return chain.then(() => undefined) },
     /** Once the commands running now have been heard, and what that did is done: for a test. */
-    checks: async () => { await Promise.all([...watching]); await chain },
+    checks: async () => { await Promise.all([...watching.values()]); await chain },
     /** Every schedule, or a thread's, ended ones too. */
     list: (thread?: string) => [...all.values()].filter((s) => !thread || s.thread === thread),
     get: (id: string) => all.get(id),
@@ -628,9 +668,7 @@ export function scheduler(host: SchedulerHost) {
       const asks = command ? await allowed(input.thread, by) : false
       const s: Schedule = { id: newId(), thread: input.thread, ...rest, ...(command ? { command: { ...command, by } } : {}), runs: 0, missed: 0, paused: false, by, created: now }
       if (asks) asking(s)
-      all.set(s.id, s)
-      touch(s)
-      await commit()
+      await commit(s)
       if (asks) await ask(s)
       return s
     }),
@@ -640,7 +678,7 @@ export function scheduler(host: SchedulerHost) {
      * condition). A new time counts from now; the same words keep the time it has. Throws `invalid` saying what's wrong.
      */
     update: (id: string, change: ScheduleChange, who: string = 'user') => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       const now = host.now()
       const said = change.when?.trim()
@@ -685,57 +723,56 @@ export function scheduler(host: SchedulerHost) {
       // Its error was the old one's; a firing waiting goes with the new time (a new time, it waits no longer), and a
       // command running goes with its old words.
       delete s.error
-      if (retimed || again || (s.pending?.process && (rewritten || !command))) drop(s)
-      touch(s)
-      await commit()
+      if (retimed || again || (s.pending?.process && (rewritten || !command))) delete s.pending
+      await commit(s)
       if (fresh && asks) await ask(s, rewritten ? {} : { changedBy: who })
       return s
     }),
 
     /** Cancel it: `reason` is said in the thread (and to the agent, unless it's the agent's own). */
     cancel: (id: string, { reason, who }: { reason?: string; who: 'agent' | 'user' | string }) => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) return s
-      end(s, 'cancelled', reason)
-      await commit()
+      s.ended = { at: host.now(), why: 'cancelled', ...(reason ? { reason } : {}) }
+      s.next = null
+      delete s.pending
+      await commit(s)
       const why = reason ? `: ${reason.replace(/\.$/, '')}` : who === 'user' ? ': cancelled by you' : ''
       // The agent's own: said for the record, its turn tells the user what matters.
       await tell(s.thread, `${s.label} stopped${why}.`, { agent: who !== 'agent', ...(who === 'agent' ? { quiet: true } : {}) })
       return s
     }),
     pause: (id: string) => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       s.paused = true
-      drop(s)
-      touch(s)
-      await commit()
+      delete s.pending
+      await commit(s)
       return s
     }),
     resume: (id: string) => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       const now = host.now()
       s.paused = false
       s.failures = 0
       // A repeating one goes on from now; a one-shot past its time fires now (not late: it waited on purpose).
       if (s.next !== null && s.next <= now) s.next = goOn(s, now)
-      touch(s)
-      await commit()
+      await commit(s)
       await due()
       await commit()
       return s
     }),
     /** Fire it now (a wake once its thread is free), whatever its time; paused, it stays paused after. */
     run: (id: string) => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       if (s.held !== undefined) throw invalid('Its thread is archived.')
       if (s.command?.asks) throw invalid(`${s.label} waits for your OK to run its command: allow it first.`)
       const now = host.now()
-      s.pending ??= { since: now, due: now, missed: 0 }
-      s.pending.now = true
-      touch(s)
+      if (s.pending?.process) return s
+      s.pending = { ...(s.pending ?? { since: now, due: now, missed: 0 }), now: true }
+      await commit(s)
       await deliver(s.thread)
       await commit()
       return s
@@ -743,16 +780,15 @@ export function scheduler(host: SchedulerHost) {
 
     /** The user's OK for its command: it runs from now on (one past its time, now). */
     allow: (id: string, asked?: number) => serial(async () => {
-      const s = find(id)
+      const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
       if (!s.command) throw invalid(`${s.label} runs no command.`)
       if (asked !== undefined && s.command.asks && asked !== s.command.asked) throw invalid(`${s.label}'s command changed since you were asked: allow it as it is now.`)
-      s.command.ok = true
+      s.command = { ...s.command, ok: true }
       delete s.command.asks
       const now = host.now()
       if (!s.paused && s.next !== null && s.next <= now) s.next = goOn(s, now)
-      touch(s)
-      await commit()
+      await commit(s)
       await due()
       await commit()
       return s

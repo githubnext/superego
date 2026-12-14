@@ -38,7 +38,7 @@ function setUp() {
     save: async (all) => { saved = structuredClone(all) },
     changed: (ids) => { changed.push(ids) },
     limits: () => ({ minInterval: 5, maxRuns: 48, days: 7, perThread: 10 }),
-    start: async (s) => { const id = `p${commands.length + 1}`; commands.push({ id, schedule: s.id, run: s.command.run }); return id },
+    start: async (s) => { const id = `p${commands.length + 1}`; commands.push({ id, schedule: s.id, run: s.command.run }); return { id, run: 1 } },
     finish: (process, seconds) => new Promise((resolve) => { Object.assign(commands.find((c) => c.id === process)!, { seconds, done: resolve }) }),
     stop: async (process) => { commands.find((c) => c.id === process)!.stopped = true },
   }
@@ -559,4 +559,131 @@ it('hears a command that ran on through a restart, within what was left of its t
   await again.checks()
   expect(again.get(s.id)).toMatchObject({ runs: 1, last: { exit: 0 } })
   void sched
+})
+
+const once = { thread: '1', when: 'in 1m', message: 'Check', command: 'fake' }
+
+it('never publishes or runs a rejected add, edit or resume after storage recovers', async () => {
+  const { host, sched, advance, commands, changed } = world
+  const save = host.save
+  const paused = await sched.add(once, 'user')
+  await sched.pause(paused.id)
+  const kept = await sched.add(once, 'user')
+  changed.length = 0
+  host.save = async () => { throw Error('disk full') }
+  await expect(sched.add(once, 'user')).rejects.toThrow('disk full')
+  await expect(sched.resume(paused.id)).rejects.toThrow('disk full')
+  await expect(sched.update(kept.id, { command: 'rejected' })).rejects.toThrow('disk full')
+  expect(changed).toEqual([])
+  host.save = save
+  await advance(MINUTE)
+  expect(commands.map(c => c.run)).toEqual(['fake'])
+  expect(world.saved).toHaveLength(2)
+})
+
+it('retries observation alone across ticks and reload, keeping the original deadline', async () => {
+  const { host, sched, commands, advance, woken } = world
+  const s = await sched.add(once, 'user')
+  const heard: unknown[] = []
+  host.finish = async (process, seconds) => {
+    heard.push([process, seconds])
+    if (heard.length < 3) throw Error('read failed')
+    return { exit: 1, output: 'failed' }
+  }
+  await advance(MINUTE)
+  await sched.checks()
+  await advance(10_000)
+  await sched.checks()
+  await sched.settled()
+  const again = scheduler(host)
+  again.load(structuredClone(world.saved))
+  await again.tick()
+  await again.checks()
+  expect(commands).toHaveLength(1)
+  expect(heard).toEqual([['p1', 60], ['p1', 50], ['p1', 50]])
+  expect(again.get(s.id)).toMatchObject({ runs: 1, ended: { why: 'done' } })
+  expect(woken).toHaveLength(1)
+})
+
+it('does not repeat a launch if its process receipt could not be saved', async () => {
+  const { host, sched, commands, advance } = world
+  const s = await sched.add(once, 'user')
+  const save = host.save
+  host.save = async all => { if (commands.length) throw Error('disk full'); await save(all) }
+  await expect(advance(MINUTE)).rejects.toThrow('disk full')
+  await sched.settled()
+  host.save = save
+  const again = scheduler(host)
+  again.load(structuredClone(world.saved))
+  await again.tick()
+  expect(commands).toHaveLength(1)
+  expect(again.get(s.id)?.paused).toBe(true)
+})
+
+it('ignores late results from an earlier run of the same process', async () => {
+  const { host, sched, advance, woken } = world
+  let run = 0
+  host.start = async () => ({ id: 'named', run: ++run })
+  const replies: ((outcome: CommandOutcome) => void)[] = []
+  host.finish = () => new Promise(resolve => replies.push(resolve))
+  const s = await sched.add(once, 'user')
+  await advance(MINUTE)
+  await sched.pause(s.id)
+  await sched.resume(s.id)
+  expect(world.saved[0]?.pending).toMatchObject({ process: 'named', run: 2 })
+  replies[0]!({ exit: 1, output: 'old' })
+  replies[1]!({ exit: 0, output: 'new' })
+  await sched.checks()
+  expect(woken).toEqual([])
+  expect(sched.get(s.id)?.last?.line).toBe('new')
+})
+
+it('keeps a timeout across a failed output read and reload', async () => {
+  const { host, sched, commands, advance, woken } = world
+  const s = await sched.add(once, 'user')
+  host.finish = async (_id, _seconds, _run, timedOut, beforeStop) => {
+    if (!timedOut) {
+      await beforeStop()
+      throw Error('log offline')
+    }
+    return { exit: null, output: '', timedOut }
+  }
+  await advance(MINUTE)
+  await sched.checks()
+  await sched.settled()
+  const again = scheduler(host)
+  again.load(structuredClone(world.saved))
+  await again.checks()
+  expect(again.get(s.id)?.last?.timedOut).toBe(true)
+  expect(commands).toHaveLength(1)
+  expect(woken).toHaveLength(1)
+})
+
+it('pauses a legacy receipt without a run number instead of guessing or stopping the current run', async () => {
+  const { host, sched, commands, advance, notices } = world
+  const s = await sched.add(once, 'user')
+  await advance(MINUTE)
+  await sched.settled()
+  const kept = structuredClone(world.saved)
+  delete kept[0]!.pending!.run
+  const again = scheduler(host)
+  again.load(kept)
+  await again.checks()
+  await again.tick()
+  expect(again.get(s.id)?.paused).toBe(true)
+  expect(notices.at(-1)?.text).toMatch(/No run number/)
+  expect(commands).toHaveLength(1)
+  expect(commands[0]?.stopped).toBeUndefined()
+})
+
+it('retries a failed save of a completed effect without repeating the effect', async () => {
+  const { host, sched, advance, woken } = world
+  await sched.add({ ...once, command: '' }, 'user')
+  const save = host.save
+  host.save = async () => { throw Error('disk full') }
+  await expect(advance(MINUTE)).rejects.toThrow('disk full')
+  host.save = save
+  await sched.tick()
+  expect(world.saved[0]?.runs).toBe(1)
+  expect(woken).toHaveLength(1)
 })

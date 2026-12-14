@@ -234,7 +234,7 @@ export function describe(s: Schedule, thread: Pick<ThreadInfo, 'status'>, now: n
     ? `${howOf(s)}${s.until ? ` until ${s.until}` : ''}`
     : capital(sheet ? dayWord(onceAt(s), now) : `${dayWord(onceAt(s), now)} ${clockTime(onceAt(s))}`)
   const state = s.command?.asks ? 'waiting for your OK' : s.paused ? 'paused'
-    : s.pending?.process ? 'running'
+    : s.pending?.process ? s.error ? 'waiting for the result' : 'running'
     : s.pending ? thread.status.state === 'blocked' ? 'waiting for your answer' : 'waiting for the thread'
     : repeats(s.when) && s.next !== null && !sheet ? `next ${shortWhen(s.next, now)}` : undefined
   const runs = repeats(s.when) ? s.runs ? `Run ${s.runs} of ${s.maxRuns}` : `Up to ${s.maxRuns} runs` : undefined
@@ -309,7 +309,7 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
                   <Button variant="primary" onClick={() => act(s.id, ACTIONS.allow, { asked: s.command!.asked })}>Allow</Button>
                 </div>
               )}
-              {s.error && <div className="schedules-row__error">{s.command && !s.pending?.found ? 'Couldn’t run' : 'Couldn’t send'}: {s.error}</div>}
+              {s.error && <div className="schedules-row__error">{s.pending?.process ? 'Couldn’t read the result: ' : s.paused ? '' : s.command && !s.pending?.found ? 'Couldn’t run: ' : 'Couldn’t send: '}{s.error}</div>}
             </div>
             {sheet && <div className="schedules-row__time">{s.paused ? 'Paused' : s.next !== null ? clockTime(s.next) : ''}</div>}
             {sheet && <div className="schedules-row__buttons">{buttons.map((b) => <Button key={b.label} onClick={b.run}>{b.label}</Button>)}</div>}

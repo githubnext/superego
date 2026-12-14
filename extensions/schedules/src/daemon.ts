@@ -15,7 +15,7 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superegotools/protocol'
-import { scheduler, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
+import { scheduler, UnknownRun, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
 import {
   about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,
   type Command, type Schedule, type ScheduleDetails,
@@ -55,6 +55,7 @@ function line(s: Schedule, now: number) {
   const when = `${howWords(s.when)}${doesWords(s)}`
   const next = s.ended ? `ended (${s.ended.why}${s.ended.reason ? `: ${s.ended.reason}` : ''})`
     : s.command?.asks ? "waiting for the user's OK to run its command"
+    : s.error ? `${s.paused ? 'paused' : 'retrying'}: ${s.error}`
     : s.paused ? 'paused' : s.pending?.process ? 'its command is running' : s.pending ? 'due, waiting for this thread to be free'
     : s.next !== null ? `next ${dayWord(s.next, now)} ${clockTime(s.next)}` : ''
   const runs = repeats(s.when) ? `, run ${s.runs} of up to ${s.maxRuns}` : ''
@@ -147,11 +148,11 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       async start(s) {
         const started = await superego.dispatch('processes.start', {
           thread: s.thread, name: processName(s), command: s.command.run, notify: 'never', ifRunning: 'restart',
-        }).catch(processesError) as { id: string }
-        return started.id
+        }).catch(processesError) as ProcessInfo
+        return started
       },
-      finish: (process, seconds) => finish(superego, process, seconds),
-      async stop(process) { await superego.dispatch('processes.stop', { id: process }).catch(processesError) },
+      finish: (...args) => finish(superego, ...args),
+      async stop(id, run) { await stop(superego, id, run) },
     })
     const failed = (what: string) => (error: unknown) => console.error(`schedules: ${what} failed:`, error)
     /** The timer, to the soonest run or the minute's tick, whichever is sooner. */
@@ -269,20 +270,43 @@ function processesError(error: unknown): never {
   if (error instanceof RpcError && (error.kind === 'unknown_action' || error.kind === 'not_found') && /processes\./.test(error.message)) {
     throw new RpcError('failed', "Processes isn't on here, and a schedule's command runs as one of its processes (Settings → Extensions & MCP).")
   }
+  if (error instanceof RpcError && error.kind === 'not_found' && error.message.startsWith('No process ')) throw new UnknownRun(error.message)
   throw error
 }
 
-/** A process Processes runs for a schedule, heard to its end: waited for up to `seconds`, stopped then. */
-async function finish(superego: DaemonApi, process: string, seconds: number): Promise<CommandOutcome> {
-  type Info = { state: string; exitCode?: number | null; stopped?: boolean }
-  const waited = await superego.call('processes.wait', { id: process, for: 'exit', timeout: Math.min(seconds, COMMAND_TIMEOUT.most) }).catch(processesError) as { outcome: string; process: Info }
-  let info = waited.process
-  const timedOut = waited.outcome === 'timeout'
-  if (timedOut) info = await superego.dispatch('processes.stop', { id: process }).catch(processesError) as Info
-  const { text } = await superego.call('processes.read', { id: process, plain: true, own: true }).catch(processesError) as { text: string }
-  // Its failure is the schedule's to say (its row, its wake): not marked on the thread's row as a process's would be.
+type ProcessInfo = { id: string; run: number; state: string; exitCode?: number | null; stopped?: boolean }
+
+function verify(info: ProcessInfo | undefined, id: string, run: number) {
+  if (!info) throw new UnknownRun(`Process ${id} is gone.`)
+  if (info.id !== id || info.run !== run) throw new UnknownRun(`Process ${id} now has a different run.`)
+  if (info.state === 'lost' || info.state === 'idle') throw new UnknownRun(`Process ${id} has no result.`)
+  return info
+}
+
+async function current(api: DaemonApi, id: string, run: number) {
+  const list = await api.call('processes.list', { all: true }).catch(processesError) as ProcessInfo[]
+  return verify(list.find(p => p.id === id), id, run)
+}
+
+async function stop(api: DaemonApi, id: string, run: number) {
+  const info = await current(api, id, run)
+  if (info.state === 'failed' || info.state === 'exited') return info
+  return verify(await api.dispatch('processes.stop', { id }).catch(processesError) as ProcessInfo, id, run)
+}
+
+/** Wait and read both address a reusable id. Check the run on both sides of the read. */
+export async function finish(api: DaemonApi, id: string, seconds: number, run: number, timedOut: boolean, beforeStop: () => Promise<void>): Promise<CommandOutcome> {
+  const waited = await api.call('processes.wait', { id, for: 'exit', timeout: Math.min(seconds, COMMAND_TIMEOUT.most) }).catch(processesError) as { outcome: string; process: ProcessInfo }
+  let info = verify(waited.process, id, run)
+  if (waited.outcome === 'timeout') {
+    await beforeStop()
+    timedOut = true
+    info = await stop(api, id, run)
+  }
+  const { text } = await api.call('processes.read', { id, plain: true, own: true }).catch(processesError) as { text: string }
+  await current(api, id, run)
   if (info.state === 'failed') {
-    await superego.dispatch('processes.seen', { id: process }).catch((error: unknown) => console.error(`schedules: marking ${process} seen failed:`, error))
+    await api.dispatch('processes.seen', { id }).catch((error: unknown) => console.error(`schedules: marking ${id} seen failed:`, error))
   }
   return { exit: typeof info.exitCode === 'number' ? info.exitCode : null, ...(timedOut ? { timedOut } : {}), ...(!timedOut && info.stopped ? { stopped: true } : {}), output: text }
 }

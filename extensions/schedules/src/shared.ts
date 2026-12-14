@@ -191,7 +191,7 @@ export type Schedule = {
   pending?: {
     since: number; due: number; missed: number; now?: boolean; told?: boolean; reminded?: boolean
     /** Its command runs, as this process, until `deadline` (epoch ms): then it's stopped. */
-    process?: string; deadline?: number
+    process?: string; run?: number; deadline?: number; timedOut?: boolean
     /** Its command's run matched: how (for the agent's words and the reminder), and its last lines. */
     found?: { said: string; line?: string; process: string; tail: string }
   }

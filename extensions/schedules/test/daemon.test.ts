@@ -209,3 +209,19 @@ it("says when its file doesn't read: kept aside, the threads it names told, Sett
   await problem.until((p) => typeof p === 'string' && p.includes('kept as'), 'the problem')
   expect(await daemon.call('schedules.list', {})).toEqual([])
 }, 30_000)
+
+it('rejects replacement runs both at timeout and during the output read', async () => {
+  const { finish } = await import('../src/daemon.ts')
+  const process = { id: 'named', run: 2, state: 'exited' }
+  for (const replaced of ['wait', 'read']) {
+    const api = {
+      async call(method: string) {
+        if (method === 'processes.wait') return replaced === 'wait' ? { outcome: 'timeout', process } : { outcome: 'exited', process: { ...process, run: 1 } }
+        if (method === 'processes.read') return { text: 'wrong' }
+        return [process]
+      },
+      async dispatch() { throw Error('must not stop or mark the replacement seen') },
+    }
+    await expect(finish(api as never, 'named', 0, 1, false, async () => {})).rejects.toThrow(/different run/)
+  }
+})
