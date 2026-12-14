@@ -1,0 +1,66 @@
+// @vitest-environment happy-dom
+// Exercise the companion without loading the shipped UI or any other destination.
+import { afterEach, expect, it, vi } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import page from '../src/ui.tsx'
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(); vi.restoreAllMocks() })
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const row = '.psb-destination[data-destination="schedules-page"]'
+const count = () => $(`${row} .psb-count`)?.textContent
+const body = () => $('.schedules-page')?.textContent ?? ''
+const next = new Date(2026, 11, 18, 9).getTime()
+const ci = { id: 's1', thread: 't', label: 'Check release CI', said: 'Every 30 minutes', next, when: { every: 1800000, anchor: next }, paused: false }
+const digest = { ...ci, label: 'Weekly blog digest', said: 'Friday at 09:00', when: { cron: '0 9 * * 5', tz: 'UTC' } }
+
+it('counts active schedules across machines, targets the owner for actions and opens its thread', async () => {
+  const local = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [ci] }, threads: [testThread({ id: 't', title: 'Release notes' })] })
+  const remote = fakeMachine({
+    id: 'workbox', extensions: ['schedules'], threads: [testThread({ id: 't', title: 'December post' })], values: { 'schedules.all': [digest] },
+    methods: {
+      'schedules.pause': (): void => remote.setValue('schedules.all', [{ ...digest, paused: true }]),
+      'schedules.resume': () => { throw new Error('Schedule expired') },
+      'thread.watch': () => new Promise(() => {}),
+    },
+  })
+  ui = await mountUi({ window: true, machines: [local, remote], extensions: [page] })
+  await ui.until(() => count() === '2', 'active count')
+  $(row)!.click()
+  await ui.until(() => body().includes('December post'), 'remote schedule')
+  expect(body()).toContain('Every 30 minutes · Next')
+  $('.schedules-page section:last-child .superego-button')!.click()
+  await ui.until(() => count() === '1' && body().includes('Paused') && !$('.schedules-page section:last-child .superego-button:disabled'), 'live pause')
+  expect(remote.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'schedules.pause', params: { id: digest.id } }) })
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  $('.schedules-page section:last-child .superego-button')!.click()
+  await ui.until(() => body().includes('Schedule expired'), 'resume failure')
+  expect(log).toHaveBeenCalledWith('schedules.resume failed:', expect.any(Error))
+  log.mockRestore()
+  $('.schedules-page section:last-child .schedules-page__meta button')!.click()
+  await ui.until(() => !$('.schedules-page') && remote.calls.some((c) => c.method === 'thread.watch' && c.params.thread === digest.thread), 'remote thread')
+})
+
+it('only watches enabled machines and distinguishes empty from unreadable', async () => {
+  const local = fakeMachine({ extensions: ['schedules-page'] })
+  const remote = fakeMachine({ id: 'workbox', extensions: ['schedules'], values: { 'schedules.all': [] } })
+  ui = await mountUi({ window: true, machines: [local, remote], extensions: [page] })
+  $(row)!.click()
+  await ui.until(() => body().includes('No schedules yet.'), 'empty')
+  expect(body()).toContain('Schedules is off')
+  expect(local.calls.some((c) => c.method === 'value.watch' && c.params.key.startsWith('schedules.'))).toBe(false)
+  remote.setValue('schedules.problem', 'Unreadable file')
+  await ui.until(() => body().includes('Unreadable file'), 'problem')
+  expect(body()).not.toContain('No schedules yet.')
+})
+
+it('excludes held and unapproved schedules from the active count even with the page closed', async () => {
+  const machine = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [ci] } })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [page] })
+  await ui.until(() => count() === '1', 'active schedule')
+  machine.setValue('schedules.all', [{ ...ci, held: next }, { ...digest, id: 's2', command: { asks: true } }])
+  await ui.until(() => count() === '0', 'inactive schedules')
+  $(row)!.click()
+  await ui.until(() => body().includes('Thread archived') && body().includes('Waiting for your OK'), 'inactive status')
+  expect($('.schedules-page .superego-button')).toBeNull()
+})
