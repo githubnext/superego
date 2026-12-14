@@ -56,6 +56,8 @@ export { OUTSIDE_THREADS } from './actions.ts'
 export type { DaemonContext }
 
 export type DaemonOptions = {
+  /** Local human confirmation (native dialog by default). */
+  confirmDevelopment?: (dir: string, start: boolean) => Promise<boolean>
   app: AppConfig
   dataDir: string
   /** Defaults to `settings.json` in `dataDir`. */

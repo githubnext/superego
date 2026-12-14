@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { bool, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, DEFAULT_PROFILE_SETTING, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superegotools/protocol'
+import { bool, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, DEFAULT_PROFILE_SETTING, Lifetime, PROFILE_CHANGED, PROFILE_DEVELOPMENT, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superegotools/protocol'
+import { confirmDevelopment } from './profile-confirm.ts'
 import { describeProfile } from './extension-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
@@ -33,6 +34,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   const { registry, mounted, changed, profileSources, allowances, profileKeys, settings, router, folderOf } = host
   /** The profiles loaded, by folder. */
   const profiles = new Map<string, LoadedProfile>()
+  const deferred = new Set<string>()
   /** Profiles that failed to load, and why: until they load. */
   const profileErrors = new Map<string, { ref: ProfileRef; error: string }>()
   const shared = new Map<string, Shared>()
@@ -96,13 +98,14 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   const partsOf = (profile: LoadedProfile) => [...profile.extensions, ...(holds.get(profile.dir)?.uses.flatMap((use) => use.parts) ?? [])]
   /** Whether a profile is still as it was loaded: its files, and those of the one it extends, unchanged. */
   const current = async (profile: LoadedProfile) =>
-    (await Promise.all(Object.entries(profile.versions).map(([dir, hash]) => hashProfile(dir).then((now) => now === hash, () => false)))).every(Boolean)
+    (await Promise.all(Object.entries(profile.versions).map(([dir, hash]) => hashProfile(dir).then((now) => now === hash, () => false)))).every(Boolean) && await allowances.allowed(profile, profile.hash)
   /** Whether a thread of one of these profiles is mid-run: its profile isn't loaded again under it. */
   const running = (dirs: Set<string>) => [...mounted.values()].some((m) => m.live?.run && m.meta.profile && dirs.has(m.meta.profile.dir))
   /** Let go of everything a profile set up: what it shares stays for the other profiles that have it. */
   function unload(dir: string) {
     holds.get(dir)?.release()
     holds.delete(dir)
+    deferred.delete(dir)
     if (profiles.delete(dir)) changed()
   }
   // The project profiles allowed here, for the window (PROFILES_ALLOWED): it loads one's UI as it's allowed.
@@ -111,6 +114,27 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     console.error(`Reading the allowed profiles: ${error.message}`)
   })
   void publishAllowed()
+  const setDevelopment = host.values.core(PROFILE_DEVELOPMENT, null as Json)
+  const setChange = host.values.core(PROFILE_CHANGED, null as Json)
+  let revision = 0
+  function signal(dir?: string, error?: unknown) {
+    setChange({ revision: ++revision, ...(dir ? { dir } : {}), ...(error ? { error: (error as Error).message } : {}) })
+    settings.invalidate('profiles')
+  }
+  function refresh(dir: string) {
+    const cached = profiles.get(dir)
+    if (!cached) return
+    if (running(new Set([dir]))) { deferred.add(dir); return }
+    deferred.delete(dir)
+    void profileOf(cached).catch((error) => console.error(`Profile ${cached.name}:`, error))
+  }
+  allowances.onDevelopmentChange = (dir) => {
+    const active = allowances.development
+    setDevelopment(active)
+    void publishAllowed()
+    signal(dir)
+    refresh(dir)
+  }
   /** Profile loads, one at a time: two never set up the same extension at once, nor an older version last. */
   let loads: Promise<unknown> = Promise.resolve()
   /**
@@ -121,13 +145,30 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   async function profileOf(ref: ProfileRef): Promise<LoadedProfile> {
     const cached = profiles.get(ref.dir)
     if (cached && await current(cached)) return cached
-    const next = loads.then(() => reload(ref))
+    const next = loads.then(async () => {
+      const before = profiles.get(ref.dir)
+      const previous = profileErrors.get(ref.dir)?.error
+      try {
+        const loaded = await reload(ref)
+        if (loaded !== before && (before || previous)) signal(ref.dir)
+        return loaded
+      } catch (error) {
+        if (allowances.development?.dir === ref.dir && !(error instanceof RpcError && error.kind === 'busy')) allowances.stopDevelopment()
+        if (previous !== (error as Error).message && (before || profileErrors.has(ref.dir))) signal(ref.dir, error)
+        throw error
+      }
+    })
     loads = next.catch(() => {})
     return next
   }
   async function reload(ref: ProfileRef): Promise<LoadedProfile> {
     const cached = profiles.get(ref.dir)
-    if (cached && (await current(cached) || running(new Set([ref.dir])))) return cached
+    if (cached && await current(cached)) return cached
+    if (cached && running(new Set([ref.dir]))) {
+      if (ref.scope !== 'project') return cached
+      if (!await allowances.allowed(ref, await hashProfile(ref.dir))) throw new RpcError('profile_not_allowed', `Allow the changed profile ${ref.name} first`)
+      throw new RpcError('busy', `Profile ${ref.name} changed while a thread was running. Try again once it finishes.`)
+    }
     let loaded: LoadedProfile
     try {
       if (!existsSync(join(ref.dir, 'profile.ts'))) throw new RpcError('not_found', `No profile ${ref.name} at ${ref.dir}`)
@@ -147,7 +188,6 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       .filter((use) => loaded.daemon.some((d) => d.file === use.file && d.key !== use.key))
       .flatMap((use) => [...use.profiles]).filter((dir) => dir !== ref.dir))
     if (running(others)) {
-      if (cached) return cached
       throw new RpcError('busy', `Profile ${ref.name} has an extension a running thread has another version of`, { hint: 'Try again once it finishes.' })
     }
     unload(ref.dir)
@@ -164,9 +204,11 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         life.add(release)
       }
       for (const extension of loaded.extensions) life.add(install(extension))
+      if (ref.scope === 'project' && !await current(loaded)) throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading`)
     } catch (error) {
       release()
       profileErrors.set(ref.dir, { ref, error: (error as Error).message })
+      if (error instanceof RpcError) throw error
       throw new RpcError('invalid', `Profile ${ref.name}: ${(error as Error).message}`)
     }
     holds.set(ref.dir, { uses, release })
@@ -328,19 +370,47 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     },
   }))
   router.register(defineAction({
+    id: 'profile.develop', title: 'Start or stop profile development', expose: ['ui'], consent: true,
+    params: obj({ dir: str(), hash: str(), start: bool() }),
+    async run({ dir, hash, start }, { localDesktop, exposure, from, by }) {
+      if (!localDesktop || from || by || (exposure && exposure !== 'ui')) throw new RpcError('consent', 'Use the desktop app on this computer')
+      const active = allowances.development
+      const ref = start ? listProfiles(join(dir, '../../..'), profileSources.roots()).find((item) => item.scope === 'project' && item.dir === dir) : undefined
+      if (start && (!ref || active || !(await allowances.allowed(ref, hash)) || await hashProfile(dir) !== hash)) throw new RpcError('profile_not_allowed', 'Choose an approved project profile and stop any other session first')
+      if (!start && (!active || active.dir !== dir || active.hash !== hash)) throw new RpcError('invalid', 'This session has changed')
+      const confirm = host.options.confirmDevelopment ?? confirmDevelopment
+      if (!await confirm(dir, start)) throw new RpcError('consent', 'Profile development request declined')
+      if (ref) return allowances.startDevelopment(ref, hash)
+      if (active?.expiresAt !== allowances.development?.expiresAt) throw new RpcError('invalid', 'This session has changed')
+      allowances.stopDevelopment()
+      return null
+    },
+  }))
+  router.register(defineAction({
     id: 'profile.reload', title: 'Load a profile again', expose: ['ui', 'cli'],
     params: obj({ cwd: opt(str()), name: opt(str()) }),
     // What changed in its files loads now, as its next turn would load it (not under a thread that's running it); its
     // extensions torn down and set up again. Fails with why it doesn't load.
     async run({ cwd, name }) {
-      const dir = folderOf(cwd)
-      const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
-      if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
-      // The installed extensions as their files are now too (asked for: under a run too): a profile's threads have them.
-      await later.installed().sync({ force: true })
-      // What loads without it (a UI file that can't, a key nothing reads), said with it.
-      const { problems } = await profileOf(ref)
-      return { ...ref, ...(problems.length ? { problems } : {}) }
+      let target: string | undefined
+      try {
+        const dir = folderOf(cwd)
+        const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
+        if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
+        target = ref.dir
+        // The installed extensions as their files are now too (asked for: under a run too): a profile's threads have them.
+        await later.installed().sync({ force: true })
+        // What loads without it (a UI file that can't, a key nothing reads), said with it.
+        const loaded = await profileOf(ref)
+        if (!await current(loaded)) throw new RpcError('busy', `Profile ${ref.name} changed. Try again once its threads finish.`)
+        const { problems } = loaded
+        signal(target)
+        return { ...ref, ...(problems.length ? { problems } : {}) }
+      } catch (error) {
+        console.error('Reloading profile:', error)
+        signal(target, error)
+        throw error
+      }
     },
   }))
   /** Sources changed: what profiles there are may have, and the window's list of them. */
@@ -443,6 +513,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
 
   return {
     profileOf, partsOf, declareSettings, defaultFor, defaultRefFor, lists,
+    afterRun(dir: string) { if (deferred.has(dir)) refresh(dir) },
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],
@@ -456,6 +527,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     },
     /** Let go of every profile, as the daemon closes: what they share goes with the last. */
     unloadAll() {
+      delete allowances.onDevelopmentChange
+      allowances.stopDevelopment()
       offConversationProfiles()
       for (const dir of [...holds.keys()]) unload(dir)
     },
@@ -490,7 +563,11 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const from = given === undefined || given === asked.dir ? loaded.dir : given
       if (from !== loaded.dir && !loaded.ui.some((entry) => entry.dir === from)) throw new RpcError('invalid', `${from} isn't the ${ref.name} profile's, nor one it extends`)
       // A file outside the folder only as its UI imports it (none listed is: loadProfile leaves those out).
-      return profileModule(from, path, () => uiFiles(loaded.ui))
+      const guard = from === loaded.dir ? allowances.guard(loaded) : undefined
+      const module = await profileModule(from, path, () => uiFiles(loaded.ui))
+      guard?.(join(from, module.path))
+      if (loaded.scope === 'project' && !await current(loaded)) throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading its UI`)
+      return module
     },
   }
 }

@@ -358,6 +358,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       // A run starting or ending, as the extensions' hooks hear it (one resumed after a restart was running already).
       const running = Boolean(entry.live?.run)
       if (running !== wasRunning) tellLater(running ? 'turnStart' : 'turnEnd', key)
+      if (wasRunning && !running && entry.meta.profile) profiles.afterRun(entry.meta.profile.dir)
       if (running && !wasRunning) void claimConversation(key, entry, 'run')
       archiveIfDone(key, entry)
     })

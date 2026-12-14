@@ -20,6 +20,13 @@ export const INSTALLED_UIS = 'extensions.uis'
  */
 export const PROFILES_ALLOWED = 'profile.allowed'
 
+/** One temporary local project approval, or null. expiresAt is Unix milliseconds. */
+export const PROFILE_DEVELOPMENT = 'profile.development'
+export type ProfileDevelopment = { dir: string; name: string; hash: string; expiresAt: number }
+/** Invalidate profile UI on change, including denial. A signal, never permission to load remote UI. */
+export const PROFILE_CHANGED = 'profile.changed'
+export type ProfileChange = { revision: number; dir?: string; error?: string }
+
 /** The machine setting of the user's default profile: what new threads start with where their project has none of its own. */
 export const DEFAULT_PROFILE_SETTING = 'profile.default'
 

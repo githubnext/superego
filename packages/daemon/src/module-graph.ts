@@ -100,7 +100,11 @@ function read(file: string): Read {
 /** The specifiers `file` imports, as it is now: none but a module's. */
 function importsIn(file: string): string[] {
   const at = read(file)
-  return at.imports ??= CODE.test(file) ? importsOf(javascriptOf(file, readFileSync(file, 'utf8')), file).map((i) => i.specifier) : []
+  if (!CODE.test(file)) return []
+  if (at.imports) return at.imports
+  const bytes = readFileSync(file)
+  if (createHash('sha256').update(bytes).digest('hex') !== at.digest) throw new RpcError('invalid', `${file} changed while reading its imports`)
+  return at.imports = importsOf(javascriptOf(file, bytes.toString('utf8')), file).map((i) => i.specifier)
 }
 
 /** A digest of `file`'s bytes as they are now. */
@@ -123,7 +127,7 @@ export function resolveLocal(from: string, specifier: string): string | undefine
  * in the order first met. Throws where a module's imports can't be told (importsOf); with `skipUncompilable`, but for a
  * module that doesn't compile, which is in it with nothing it imports.
  */
-function graphNow(entries: string[], skipUncompilable = false): string[] {
+export function graphNow(entries: string[], skipUncompilable = false): string[] {
   const seen = new Set<string>()
   const visit = (file: string) => {
     if (seen.has(file)) return
@@ -151,13 +155,16 @@ function versionNow(file: string): string {
   return hash.digest('hex').slice(0, 16)
 }
 
+/** A verified save can introduce the first JSX file. Prepare before the session, not midway through verification. */
+export async function prepareJsx() { sucrase ??= await import('sucrase') }
+
 /** What `read` gives, loading sucrase first should it meet JSX. */
-async function readingJsx<T>(read: () => T): Promise<T> {
+export async function readingJsx<T>(read: () => T): Promise<T> {
   try {
     return read()
   } catch (error) {
     if (!(error instanceof JsxUnloaded)) throw error
-    sucrase ??= await import('sucrase')
+    await prepareJsx()
     return read()
   }
 }

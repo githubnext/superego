@@ -24,6 +24,8 @@ export const context = BACKGROUND_CONTEXT
  * thread's shell (its hello said so): an agent asked, not the user.
  */
 export type DaemonContext = {
+  /** Direct desktop connection here, not proof of user consent. */
+  localDesktop?: true
   source: string; notify(event: string, params: unknown): void; exposure?: Exposure; from?: string
   /** (API ^5.21) The extension that dispatched it (`superego.dispatch`, `machines.call`); absent for a client's. */
   by?: string

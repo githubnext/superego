@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DATA_VIEWS, PROFILES_ALLOWED, defineApp, MESSAGE_ENTRY, PROTOCOL_VERSION, type Hello, type DataViewInfo, type ExtensionsReport, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { DATA_VIEWS, PROFILE_CHANGED, PROFILE_DEVELOPMENT, PROFILES_ALLOWED, defineApp, MESSAGE_ENTRY, PROTOCOL_VERSION, type Hello, type DataViewInfo, type ExtensionsReport, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 import { hashProfile, loadProfile, Allowances, type ProfileRef } from '../src/profiles.ts'
@@ -17,9 +17,9 @@ let dir: string
 let home: string
 let project: string
 
-const open = async (dataDir = home, setupTimeout?: number, appProfiles?: string) => {
+const open = async (dataDir = home, setupTimeout?: number, appProfiles?: string, confirmDevelopment?: () => Promise<boolean>) => {
   process.env.SUPEREGO_MODEL = 'faux'
-  const daemon = await openDaemon({ app: SUPEREGO, dataDir, defaultCwd: dir, ...(setupTimeout ? { setupTimeout } : {}), ...(appProfiles ? { appProfiles } : {}) })
+  const daemon = await openDaemon({ app: SUPEREGO, dataDir, defaultCwd: dir, ...(confirmDevelopment ? { confirmDevelopment } : {}), ...(setupTimeout ? { setupTimeout } : {}), ...(appProfiles ? { appProfiles } : {}) })
   const server = await listen(daemon, join(dataDir, 'superego.sock'))
   const { peer, socket } = await connectSocket(join(dataDir, 'superego.sock'))
   await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
@@ -726,6 +726,7 @@ export default defineDaemonExtension({
   write(profile, { 'slow.ts': slow('two') })
   const ref = { scope: 'user', name: 'default', dir: profile }
   await peer.call('profile.ui', ref)
+  await expect(peer.call('profile.reload', { cwd: project })).rejects.toMatchObject({ kind: 'busy' })
   expect(await peer.call('action.run', { id: 'slow.version', params: {} })).toBe('one')
   writeFileSync(gate, '')
   await done(peer, thread.id)
@@ -1535,4 +1536,113 @@ it("lists a profile's threads to an extension that reads them as it's set up, be
   await daemon.close()
   // A bundled one, as the daemon stops, is told so.
   expect(stopped).toBe('stopping')
+})
+
+describe('project profile development', () => {
+  const original = `import '../../../shared.ts'\nexport default {}\n`
+  const edited = original + '// edited\n'
+  async function setup() {
+    const ref: ProfileRef = { scope: 'project', dir: join(project, '.superego/profiles/p'), name: 'p' }
+    write(project, { 'shared.ts': 'export {}', 'extra.ts': 'export {}' })
+    write(ref.dir, { 'profile.ts': original, 'helper.ts': 'export {}' })
+    const allowances = new Allowances(home)
+    const hash = await allowances.allow(ref)
+    const file = join(ref.dir, 'profile.ts')
+    return { allowances, ref, file, hash, allowed: async () => allowances.allowed(ref, await hashProfile(ref.dir)) }
+  }
+
+  it('needs direct local desktop consent, not a relay, CLI, extension, agent or a remote desktop; publishes state and denial', async () => {
+    const { ref, hash, file } = await setup()
+    const confirm = vi.fn(async () => true)
+    const starts = vi.spyOn(Allowances.prototype, 'startDevelopment')
+    const { peer, close } = await open(home, undefined, undefined, confirm)
+    try {
+      const params = { dir: ref.dir, hash, start: true }
+      const start = () => peer.call('profile.develop', params)
+      const hello = (label: string, from?: string) => peer.call('hello', { client: 'superego-app', label, from, version: PROTOCOL_VERSION })
+      const read = async (key: string) => (await peer.call<{ value: unknown }>('value.watch', { key })).value
+      await expect(start()).rejects.toMatchObject({ kind: 'consent' })
+      await hello('another computer')
+      await expect(start()).rejects.toMatchObject({ kind: 'consent' })
+      await hello(hostname())
+      for (const caller of [{}, { extension: 'test' }, { from: 'thread' }]) {
+        await expect(peer.call('relay.as', { caller, method: 'profile.develop', params })).rejects.toMatchObject({ kind: 'consent' })
+      }
+      expect(confirm).not.toHaveBeenCalled()
+      confirm.mockResolvedValueOnce(false)
+      await expect(start()).rejects.toMatchObject({ kind: 'consent' })
+      expect(await read(PROFILE_DEVELOPMENT)).toBeNull()
+      await start()
+      expect(await read(PROFILE_DEVELOPMENT)).toMatchObject({ dir: ref.dir, hash, expiresAt: expect.any(Number) })
+      await peer.call('profile.develop', { ...params, start: false })
+      expect(await read(PROFILE_DEVELOPMENT)).toBeNull()
+      await start()
+      await peer.call('profile.reload', { cwd: project, name: 'p' })
+      expect(await read(PROFILE_CHANGED)).toMatchObject({ dir: ref.dir })
+      // Stand in for the internal writer, never a daemon RPC.
+      const store = starts.mock.contexts.at(-1) as Allowances
+      await store.verifiedWrite(file, original, edited, async () => writeFileSync(file, edited))
+      await peer.call('profile.reload', { cwd: project, name: 'p' })
+      const next = await hashProfile(ref.dir)
+      expect(await read(PROFILE_DEVELOPMENT)).toMatchObject({ hash: next })
+      expect(await read(PROFILES_ALLOWED)).toEqual([{ dir: ref.dir, hash: next }])
+      writeFileSync(file, edited + '// pulled')
+      await expect(peer.call('profile.reload', { cwd: project, name: 'p' })).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+      expect(await read(PROFILE_CHANGED)).toMatchObject({ dir: ref.dir, error: expect.any(String) })
+      expect(await read(PROFILE_DEVELOPMENT)).toBeNull()
+      await hello(hostname(), 'thread')
+      await expect(peer.call('action.run', { id: 'profile.develop', params })).rejects.toMatchObject({ kind: 'consent' })
+    } finally { starts.mockRestore(); await close() }
+  })
+
+  it('advances one approved profile by exact edits only, in memory until revoked', async () => {
+    const { allowances, ref, hash, file, allowed } = await setup()
+    const other = { ...ref, name: 'other', dir: join(dirname(ref.dir), 'other') }
+    write(other.dir, { 'profile.ts': original })
+    await expect(allowances.startDevelopment(other, hash)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+    await expect(allowances.startDevelopment({ ...ref, scope: 'user' }, hash)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+    await allowances.startDevelopment(ref, hash)
+    const otherHash = await allowances.allow(other)
+    await expect(allowances.startDevelopment(other, otherHash)).rejects.toMatchObject({ kind: 'busy' })
+    const save = (path: string, before: string | null, text: string) => allowances.verifiedWrite(path, before, text, async () => writeFileSync(path, text))
+    await save(join(other.dir, 'profile.ts'), original, edited)
+    expect(await allowances.allowed(other, await hashProfile(other.dir))).toBe(false)
+    await save(file, original, edited)
+    expect(await allowed()).toBe(true)
+    await save(join(ref.dir, 'new.ts'), null, 'export {}')
+    expect(await allowed()).toBe(true)
+    expect(await new Allowances(home).allowed(ref, await hashProfile(ref.dir))).toBe(false)
+    allowances.stopDevelopment()
+    expect(await allowed()).toBe(false)
+  })
+
+  it('drops a pending load and propagates the original error on a failed write', async () => {
+    const { ref, hash, allowances, file } = await setup()
+    await allowances.startDevelopment(ref, hash)
+    const guard = allowances.guard(ref)!
+    await expect(allowances.verifiedWrite(file, original, edited, async () => {
+      writeFileSync(file, edited)
+      throw new Error('save failed')
+    })).rejects.toThrow('save failed')
+    expect(() => guard(file)).toThrow(/changed while loading/)
+    expect(allowances.development).toBeNull()
+  })
+
+  it.each(['baseline', 'input', 'output', 'sibling', 'dependency', 'new import', 'symlink', 'revoked', 'concurrent', 'expired'])('does not bless a write after an unverified change: %s', async (scenario) => {
+    const { allowances, ref, hash, file, allowed } = await setup()
+    await allowances.startDevelopment(ref, hash)
+    const after = scenario === 'new import' ? edited + `import '../../../extra.ts'` : edited
+    if (scenario === 'baseline') writeFileSync(file, original + '// pulled')
+    await allowances.verifiedWrite(file, scenario === 'input' ? 'stale' : original, after, async () => {
+      writeFileSync(file, scenario === 'output' ? edited + '// other' : after)
+      if (scenario === 'sibling') write(ref.dir, { 'helper.ts': 'export const a = 1' })
+      if (scenario === 'dependency') write(project, { 'shared.ts': 'export const a = 1' })
+      if (scenario === 'symlink') { await rm(file); write(project, { 'link.ts': edited }); symlinkSync(join(project, 'link.ts'), file) }
+      if (scenario === 'revoked') allowances.stopDevelopment()
+      if (scenario === 'concurrent') await allowances.verifiedWrite(file, edited, edited, async () => {})
+      if (scenario === 'expired') vi.spyOn(Date, 'now').mockReturnValueOnce(allowances.development!.expiresAt)
+    })
+    expect(allowances.development).toBeNull()
+    expect(await allowed()).toBe(false)
+  })
 })

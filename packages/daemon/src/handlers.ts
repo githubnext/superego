@@ -90,7 +90,9 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   /** The thread whose agent's shell this client runs in, as its hello said: what it does is that agent's, not the user's. */
   let from: string | undefined
   /** Who this connection's own calls are for. */
-  const own = (): Caller => from ? { from } : {}
+  const desktop = {}
+  let local = false
+  const own = (): Caller => from ? { from } : local ? desktop : {}
   const relayed = relay.connect((machine, method, params) => notify('relay.event', { machine, method, params }))
   /** A new watch's id: it lasts until unwatched, or the connection ends. */
   const sub = () => randomUUID()
@@ -100,7 +102,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     async hello({ version, client: name, label, from: thread, features }: Methods['hello']['params']) {
       if (version !== PROTOCOL_VERSION) throw versionMismatch(options.app, machine.hostname, version)
       if (typeof name === 'string') client = name
-      from = typeof thread === 'string' && thread ? thread : undefined
+      from ??= typeof thread === 'string' && thread ? thread : undefined
       // What it offers back: an agent's own command line hosts nothing.
       const offers = !from && Array.isArray(features) ? features.filter((f): f is string => typeof f === 'string') : undefined
       clients.hello(self, client, typeof label === 'string' ? label : undefined, from, offers)
@@ -109,6 +111,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       const info = clients.get(self)
       const { command, ...rest } = machine
       const here = info?.via === 'socket' && !info.elsewhere
+      local = here && name === `${options.app.id}-app` && label === host.machine.hostname
       return {
         version: PROTOCOL_VERSION, ...extensions.offer(), api: EXTENSION_API, machine: { ...(here && command ? { ...rest, command } : rest), keepsRunning: served.keepsRunning() }, client: self,
         methods: [...new Set([...peer.methods, ...router.list().map((a) => a.id), ...extensions.methodIds()])],
@@ -229,7 +232,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     /** What this window's UI halves say is wrong with the extensions here, for `extension.inspect`, while it's connected. */
     'extension.uiProblems': async (said: Methods['extension.uiProblems']['params']) => { extensions.uiProblems(self, said); return null },
   }
-  const ctx = (caller: Caller): DaemonContext => ({ notify: (event, params) => notify(event as keyof Notifications, params as never), source: caller.extension ?? client, ...(caller.extension ? { by: caller.extension } : {}), ...(caller.from ? { from: caller.from } : {}) })
+  const ctx = (caller: Caller): DaemonContext => ({ ...(caller === desktop ? { localDesktop: true } : {}), notify: (event, params) => notify(event as keyof Notifications, params as never), source: caller.extension ?? client, ...(caller.extension ? { by: caller.extension } : {}), ...(caller.from ? { from: caller.from } : {}) })
   const open = (method: string, handler: (params: any, caller: Caller) => unknown) => {
     const parse = parsers.get(method)
     return (params: unknown, caller: Caller) => {

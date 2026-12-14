@@ -29,15 +29,15 @@
 // of its files change.
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import * as nodeModule from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import type { DaemonExtension } from './extension.ts'
 import { RpcError, type Json, type ProfileUiEntry } from '@superegotools/protocol'
-import { CODE, digestOf, graphOf, moduleAt, profileImport, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
+import { CODE, digestOf, graphNow, graphOf, moduleAt, prepareJsx, profileImport, readingJsx, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
 
@@ -337,18 +337,35 @@ export function relocated(ref: ProfileRef, cwds: string[], roots: UserRoot[]): P
  * imports can't be told.
  */
 export async function hashProfile(dir: string): Promise<string> {
-  const root = real(dir)
+  return readingJsx(() => snapshot(dir).hash)
+}
+
+// Take the manifest and its hash together, without yielding between the walk and import resolution.
+// Development needs an unambiguous mapping from a write path to one manifest entry.
+function snapshot(dir: string, strict = false) {
+  const root = realpathSync(dir)
+  const files = new Map<string, string>()
+  const uncertain = (path: string) => new RpcError('profile_not_allowed', `Can't verify ${path} for profile development`)
+  if (strict && root !== join(realpathSync(resolve(dir, '../../..')), '.superego', 'profiles', basename(dir))) throw uncertain(dir)
   const hash = createHash('sha256')
-  const hashed = new Set<string>()
-  const add = (name: string, file: string) => { hashed.add(file); hash.update(name).update('\0').update(digestOf(file)).update('\0') }
+  const add = (name: string, file: string) => {
+    const digest = digestOf(file)
+    if (strict) {
+      if (files.has(file) || statSync(file).nlink !== 1 || createHash('sha256').update(readFileSync(file)).digest('hex') !== digest) throw uncertain(file)
+    }
+    files.set(file, digest)
+    hash.update(name).update('\0').update(digest).update('\0')
+  }
   const code: string[] = []
   const walk = (at: string, hidden: boolean, folders: Set<string>) => {
     for (const entry of readdirSync(at).sort((a, b) => a.localeCompare(b))) {
       if (entry === 'node_modules' || entry === '.git') continue
       const path = join(at, entry)
       const file = real(path)
+      if (strict && file !== join(root, relative(dir, path))) throw uncertain(path)
       let stat
-      try { stat = statSync(file) } catch { continue }
+      try { stat = statSync(file) } catch { if (strict) throw uncertain(path); continue }
+      if (strict && !stat.isDirectory() && !stat.isFile()) throw uncertain(path)
       const dot = hidden || entry.startsWith('.')
       // A symlinked folder is walked as its own, once along the way (a link to a folder above it isn't a loop).
       if (stat.isDirectory()) { if (!folders.has(file)) walk(path, dot, new Set([...folders, file])) }
@@ -360,28 +377,157 @@ export async function hashProfile(dir: string): Promise<string> {
   }
   walk(dir, false, new Set([root]))
   // What its code imports and the walk left out: a hidden file, or one outside its folder (a helper shared between profiles).
-  for (const file of await graphOf(code, { skipUncompilable: true })) if (!hashed.has(file)) add(within(root, file) ? relative(root, file) : file, file)
-  return hash.digest('hex').slice(0, 16)
+  for (const file of graphNow(code, !strict)) if (!files.has(file)) add(within(root, file) ? relative(root, file) : file, file)
+  if (strict) for (const [file, digest] of files) {
+    if (digestOf(file) !== digest) throw uncertain(file)
+  }
+  return { hash: hash.digest('hex').slice(0, 16), root, files }
 }
 
 /** Which project profiles may run here: the hash each was allowed at (hashProfile). Kept in the daemon's data dir. */
 type Allowed = Record<string, { hash: string }>
 export class Allowances {
   #path: string
-  #allowed: Allowed | undefined
+  #allowed: Promise<Allowed> | undefined
+  #saving: Promise<unknown> = Promise.resolve()
+  #session: undefined | { ref: ProfileRef; baseline: ReturnType<typeof snapshot>; expiresAt: number; timer: NodeJS.Timeout; writing: boolean }
+  onDevelopmentChange?: (dir: string) => void
+
+  get development() {
+    const session = this.#session
+    if (!session) return null
+    if (Date.now() >= session.expiresAt) { this.stopDevelopment(); return null }
+    const { ref, expiresAt, baseline } = session
+    return { dir: ref.dir, name: ref.name, hash: baseline.hash, expiresAt }
+  }
+
+  async startDevelopment(ref: ProfileRef, expected: string) {
+    const all = await this.#load()
+    if (ref.scope !== 'project' || all[ref.dir]?.hash !== expected) throw new RpcError('profile_not_allowed', 'Allow this project profile first')
+    await prepareJsx()
+    const baseline = snapshot(ref.dir, true)
+    if (baseline.hash !== expected || all[ref.dir]?.hash !== expected) throw new RpcError('profile_not_allowed', 'The profile changed. Allow it again first.')
+    if (this.development) throw new RpcError('busy', 'Stop the current profile development session first')
+    const duration = 60 * 60_000
+    const timer = setTimeout(() => this.stopDevelopment(), duration).unref()
+    this.#session = { ref, baseline, expiresAt: Date.now() + duration, timer, writing: false }
+    this.onDevelopmentChange?.(ref.dir)
+    return this.development
+  }
+
+  stopDevelopment() {
+    const session = this.#session
+    if (!session) return
+    clearTimeout(session.timer)
+    this.#session = undefined
+    this.onDevelopmentChange?.(session.ref.dir)
+  }
+
+  /** Capture at approval. A load can yield between modules (including top-level await in profile.ts).
+   * Never continue it against a different session, revision or unaccounted entry point. */
+  guard(ref: ProfileRef) {
+    const session = this.#session
+    if (!session || session.ref.dir !== ref.dir || ref.scope !== 'project') return undefined
+    const { baseline } = session
+    return (file: string) => {
+      if (!this.development || this.#session !== session || session.baseline !== baseline ||
+        !baseline.files.has(realpathSync(file)) || snapshot(ref.dir, true).hash !== baseline.hash) {
+        throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading`)
+      }
+    }
+  }
+
+  /** Internal only. The writer supplies the exact input it edited (null for creation) and output bytes BEFORE
+   * writing. Never infer either from a watcher, shell command, or post-write read. A write still saves normally
+   * when not eligible; only an exact transition of the approved manifest advances temporary consent. */
+  async verifiedWrite<T>(path: string, before: string | Uint8Array | null, after: string | Uint8Array, write: () => Promise<T>): Promise<T> {
+    const active = this.development
+    const session = this.#session
+    if (!active || !session || resolve(path) !== path || !within(active.dir, path)) return write()
+    const { baseline, ref } = session
+    const name = relative(ref.dir, path)
+    const file = join(baseline.root, name)
+    const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+    const expected = new Map(baseline.files)
+    const matches = (actual: ReturnType<typeof snapshot>) => actual.root === baseline.root && actual.files.size === expected.size &&
+      [...expected].every(([key, value]) => actual.files.get(key) === value)
+    const check = () => {
+      try {
+        const now = snapshot(ref.dir, true)
+        if (matches(now)) return now
+      } catch (error) { console.error(`Verifying ${path}:`, error) }
+      return undefined
+    }
+    if (session.writing || name.split(/[\\/]/).some((part) => part.startsWith('.') || part === 'node_modules') ||
+      expected.get(file) !== (before === null ? undefined : digest(before)) || check()?.hash !== baseline.hash) {
+      this.stopDevelopment()
+      return write()
+    }
+    session.writing = true
+    expected.set(file, digest(after))
+    try {
+      const result = await write()
+      if (this.development && this.#session === session) {
+        const now = check()
+        if (!now) this.stopDevelopment()
+        else {
+          session.baseline = now
+          this.onDevelopmentChange?.(ref.dir)
+        }
+      }
+      return result
+    } catch (error) {
+      if (this.#session === session) this.stopDevelopment()
+      throw error
+    } finally { session.writing = false }
+  }
+
   constructor(dataDir: string) { this.#path = join(dataDir, 'allowed-profiles.json') }
-  async #load() { return this.#allowed ??= JSON.parse(await readFile(this.#path, 'utf8').catch(() => '{}')) as Allowed }
+  #load(): Promise<Allowed> {
+    return this.#allowed ??= readFile(this.#path, 'utf8').then((text) => JSON.parse(text) as Allowed, (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return {} as Allowed
+      throw error
+    })
+  }
   async #of(ref: ProfileRef) { return (await this.#load())[ref.dir] }
   /** Every project profile allowed here: its folder, and the hash it was allowed at. */
-  async list() { return Object.entries(await this.#load()).map(([dir, { hash }]) => ({ dir, hash })).sort((a, b) => a.dir.localeCompare(b.dir)) }
-  async allowed(ref: ProfileRef, hash: string) { return ref.scope !== 'project' || (await this.#of(ref))?.hash === hash }
+  async list() {
+    const all = await this.#load()
+    const active = this.development
+    return Object.entries(all).map(([dir, { hash }]) => ({ dir, hash: active?.dir === dir ? active.hash : hash })).sort((a, b) => a.dir.localeCompare(b.dir))
+  }
+  async allowed(ref: ProfileRef, hash: string) { return (await this.permission(ref, hash)) !== false }
+
+  /** Persistent consent, refusal, or a temporary permission bound to this exact session and revision. */
+  async permission(ref: ProfileRef, hash: string) {
+    if (ref.scope !== 'project') return true
+    const approved = await this.#of(ref)
+    const active = this.development
+    if (active?.dir === ref.dir) {
+      if (active.hash === hash) {
+        try {
+          const now = snapshot(ref.dir, true)
+          if (now.root === this.#session!.baseline.root && now.hash === hash) return this.guard(ref) ?? false
+        } catch (error) { console.error(`Checking profile ${ref.name}:`, error) }
+        this.stopDevelopment()
+        return false
+      }
+      this.stopDevelopment()
+    }
+    return approved?.hash === hash
+  }
   /** Allow it as it is now: its folder, and every file its code imports (hashProfile). */
   async allow(ref: ProfileRef) {
     const all = await this.#load()
     const hash = await hashProfile(ref.dir)
-    all[ref.dir] = { hash }
-    await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
-    return hash
+    const save = this.#saving.then(async () => {
+      await writeAtomic(this.#path, JSON.stringify({ ...all, [ref.dir]: { hash } }, null, 2) + '\n')
+      all[ref.dir] = { hash }
+      if (this.development?.dir === ref.dir) this.stopDevelopment()
+      return hash
+    })
+    this.#saving = save.catch(() => {}) // The caller gets the failure; a later approval can still save.
+    return save
   }
 }
 
@@ -462,8 +608,10 @@ const fresh = versionedUrl
 export const loadModule = (file: string) => load(fresh(file))
 
 /** What a profile's profile.ts says, as it is now. */
-async function specOf(ref: ProfileRef): Promise<LoadedSpec> {
-  const spec = (await load(fresh(join(ref.dir, 'profile.ts'))) as { default?: LoadedSpec }).default
+async function specOf(ref: ProfileRef, guard?: (file: string) => void): Promise<LoadedSpec> {
+  const entry = join(ref.dir, 'profile.ts')
+  guard?.(entry)
+  const spec = (await load(fresh(entry)) as { default?: LoadedSpec }).default
   if (!spec || typeof spec !== 'object') throw new RpcError('invalid', `${join(ref.dir, 'profile.ts')} must export default defineProfile({ … })`)
   return spec
 }
@@ -476,8 +624,9 @@ async function specOf(ref: ProfileRef): Promise<LoadedSpec> {
 export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, seen = new Set<string>()): Promise<Set<string>> {
   if (seen.has(ref.dir) || !profileThere(ref)) return new Set()
   seen.add(ref.dir)
-  if (ref.scope === 'project' && !(await allowances.allowed(ref, await hashProfile(ref.dir)))) return new Set()
-  const spec = await specOf(ref)
+  const permission = ref.scope === 'project' ? await allowances.permission(ref, await hashProfile(ref.dir)) : true
+  if (!permission) return new Set()
+  const spec = await specOf(ref, permission === true ? undefined : permission)
   const files = new Set((spec.extensions ?? []).map((path) => resolve(ref.dir, path)))
   const [scope, name] = spec.extends?.split(':') ?? []
   const base = !name ? undefined : scope === 'app' ? appProfile(roots, name) : scope === 'user' ? userProfile(roots, name) : undefined
@@ -488,12 +637,14 @@ export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances
 /** Load a profile (and what it extends) fresh from disk; refuses a project's profile that isn't allowed as it is now. */
 export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, keys: ProfileKeys = new Map(), below: ProfileRef[] = []): Promise<LoadedProfile> {
   const hash = await hashProfile(ref.dir)
-  if (!(await allowances.allowed(ref, hash))) {
+  const permission = await allowances.permission(ref, hash)
+  if (!permission) {
     throw new RpcError('profile_not_allowed', `The profile ${ref.name} in ${dirname(dirname(dirname(ref.dir)))} runs that project's code: allow it first (again, if it changed since)`, {
       hint: `Look it over, then: superego profile allow ${ref.name}`,
     })
   }
-  const spec = await specOf(ref)
+  const guard = permission === true ? undefined : permission
+  const spec = await specOf(ref, guard)
   const problems: string[] = []
   for (const [key, value] of Object.entries(spec)) {
     if (value === undefined || CORE_KEYS.has(key)) continue
@@ -545,6 +696,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
       })
     }
     if (!existsSync(file)) throw new RpcError('not_found', `${path} in profile ${ref.name} doesn't exist`)
+    guard?.(file)
     const key = fresh(file)
     const module = await load(key) as { default?: Extension | DaemonExtension }
     const extension = module.default
@@ -574,6 +726,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,
   }
+  guard?.(join(ref.dir, 'profile.ts'))
   const withoutFrom = spec.without ? `${ref.scope}:${ref.name}` : base?.withoutFrom
   return {
     ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions,
