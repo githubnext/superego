@@ -393,7 +393,7 @@ async function updateMachine(machine: Machine & { config: MachineConfig }, now: 
       hint: `Wait for them, or: ${app.id} machines update ${machine.label} --now (they resume after the restart).`,
     })
   }
-  await runUpdate(machine.config, app, { now, onOutput: (text) => process.stderr.write(text) })
+  await runUpdate(machine.config, app, { dataDir, now, onOutput: (text) => process.stderr.write(text) })
   const after = await on(machine, async (_call, hello) => hello)
   const short = (commit?: string) => commit?.slice(0, 7) ?? 'unknown'
   print({ updated: true, from: before && versionOf(before.hello), to: versionOf(after) }, () =>
@@ -402,6 +402,7 @@ async function updateMachine(machine: Machine & { config: MachineConfig }, now: 
 
 /** Run this checkout's install script, as `<id> machines update` asks through a machine's `via` command. */
 function updateHere(now: boolean) {
+  if (options.executable || options.appImage) throw new RpcError('invalid', `Update ${app.name} from the app on that machine.`)
   const child = spawn('/bin/sh', ['-c', updateScript({ dir: resolve(options.appDir, '..') }, now)], { stdio: 'inherit' })
   child.once('close', (code) => process.exit(code ?? 1))
 }

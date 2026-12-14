@@ -6,6 +6,8 @@
 // updates itself.
 import { spawn } from 'node:child_process'
 import { remoteCommand, RpcError, type AppConfig } from '@superegotools/protocol'
+import { controlPath, shellQuote } from './ssh.ts'
+import { sshLinkArgs } from './transports.ts'
 import type { MachineConfig } from './shared.ts'
 
 /** Where releases and the install script are, for a machine on releases without a checkout. */
@@ -17,12 +19,11 @@ const REPO = 'githubnext/superego'
  * install script (which only warns) runs; `now` lets the install restart the daemon though threads are working there.
  */
 export function updateScript(where: { dir: string } | { wrapper: string }, now = false): string {
-  const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
   const restartNow = now ? 'SUPEREGO_RESTART_NOW=1 ' : ''
   return [
     'fail() { echo "superego update: $*" >&2; exit 1; }',
     'c=',
-    ...'dir' in where ? [`d=${quote(where.dir)}`] : [
+    ...'dir' in where ? [`d=${shellQuote(where.dir)}`, 'w="${SUPEREGO_BIN:-$HOME/.local/bin}/superego"'] : [
       `w=${where.wrapper}`,
       '[ -f "$w" ] || fail "no $w here: install Superego there with scripts/install-machine.sh"',
       // The app's own command line (install-machine.sh --release writes it as the app's Settings does), or an older
@@ -35,10 +36,26 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
       `  s=$(gh api -H "Accept: application/vnd.github.raw" repos/${REPO}/contents/scripts/install-machine.sh) || fail "could not fetch scripts/install-machine.sh from ${REPO} with gh"`,
       `  ${restartNow}exec bash -c "$s" install-machine.sh --release`,
       'fi',
-      `d=$(sed -n 's|^# Written by \\(.*\\)/scripts/install-machine\\.sh\\( --checkout\\)\\{0,1\\}$|\\1|p' "$w" | head -n 1)`,
+    ],
+    // Only the installer marker naming this checkout can authorize takeover. A direct via CLI may
+    // have no wrapper, or be linked straight to its bin instead (pnpm link:cli).
+    'marker=',
+    'if [ -f "$w" ]; then marker=$(sed -n "2s/^# Written by //p;2q" "$w") || fail "cannot read $w"; fi',
+    'case "$marker" in',
+    '  */scripts/install-machine.sh\\ --checkout) c=--checkout; named=${marker%/scripts/install-machine.sh --checkout} ;;',
+    '  */scripts/install-machine.sh) named=${marker%/scripts/install-machine.sh} ;;',
+    '  *) named= ;;',
+    'esac',
+    ...'dir' in where ? [
+      'if [ -L "$w" ]; then',
+      '  [ "$w" -ef "$d/app/bin/superego.ts" ] || fail "$w runs another install"',
+      '  c=',
+      'elif [ -e "$w" ]; then',
+      '  [ "$named" -ef "$d" ] || fail "$w runs another install"',
+      'fi',
+    ] : [
+      'd=$named',
       '[ -n "$d" ] || fail "$w was not written by scripts/install-machine.sh: update it by hand"',
-      // Installed --checkout (over the app, say): updated so too.
-      'grep -q "^# Written by .*/scripts/install-machine\\.sh --checkout$" "$w" && c=--checkout',
     ],
     '[ -x "$d/scripts/install-machine.sh" ] || fail "no scripts/install-machine.sh in $d"',
     '[ -f "$d/scripts/machine-path.sh" ] || fail "no scripts/machine-path.sh in $d: update it by hand once (git pull there, then scripts/install-machine.sh)"',
@@ -48,6 +65,7 @@ export function updateScript(where: { dir: string } | { wrapper: string }, now =
     '[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "$d has uncommitted changes: commit or discard them there first"',
     // At a release's tag: to the newest, whose install script runs (an older one only warns that it can't pull).
     'if ! git symbolic-ref -q HEAD >/dev/null && git describe --tags --exact-match --match "v*" >/dev/null 2>&1; then',
+    '  [ -z "$c" ] || fail "$d was installed with --checkout and is at a release tag: switch to a branch before updating"',
     '  git fetch --tags --force || fail "git fetch failed in $d"',
     '  t=$(git tag --list "v*" --sort=-v:refname | head -n 1)',
     '  echo "Updating $d to $t"',
@@ -67,8 +85,13 @@ export function wrapperOf(command: string): string {
   return `"${program.replace(/^~\//, '$HOME/').replace(/["`\\]/g, '')}"`
 }
 
+function sshScript(target: string, script: string, dataDir?: string) {
+  const control = dataDir && controlPath(dataDir, target)
+  return { program: 'ssh', args: sshLinkArgs(target, `sh -c ${shellQuote(script)}`, control) }
+}
+
 /** How to run the update on a machine: the program and its arguments, run here. */
-export function updateCommand(config: MachineConfig, app: AppConfig, now = false): { program: string; args: string[] } {
+export function updateCommand(config: MachineConfig, app: AppConfig, now = false, dataDir?: string): { program: string; args: string[] } {
   if (config.via) {
     const pattern = /\bconnect(\s+--start)?(?=['"]?\s*$)/
     if (!pattern.test(config.via)) {
@@ -78,7 +101,7 @@ export function updateCommand(config: MachineConfig, app: AppConfig, now = false
   }
   // sh, whatever the login shell there is.
   const script = updateScript({ wrapper: wrapperOf(config.command ?? remoteCommand(app)) }, now)
-  return { program: 'ssh', args: ['-T', '-o', 'BatchMode=yes', config.target, `sh -c '${script.replaceAll("'", `'\\''`)}'`] }
+  return sshScript(config.target, script, dataDir)
 }
 
 /**
@@ -86,14 +109,14 @@ export function updateCommand(config: MachineConfig, app: AppConfig, now = false
  * program and its arguments, run here. Over ssh, the machine's own wrapper; through a `via` command, its `connect`
  * becomes `daemon install`.
  */
-export function serviceCommand(config: MachineConfig, app: AppConfig): { program: string; args: string[] } {
+export function serviceCommand(config: MachineConfig, app: AppConfig, dataDir?: string): { program: string; args: string[] } {
   if (config.via) {
     const pattern = /\bconnect(\s+--start)?(?=['"]?\s*$)/
     if (!pattern.test(config.via)) throw new RpcError('invalid', `Can't tell how to reach ${app.id} through \`${config.via}\`: run ${app.id} daemon install there`)
     return { program: '/bin/sh', args: ['-c', config.via.replace(pattern, 'daemon install')] }
   }
   const script = `exec ${wrapperOf(config.command ?? remoteCommand(app))} daemon install`
-  return { program: 'ssh', args: ['-T', '-o', 'BatchMode=yes', config.target, `sh -c '${script.replaceAll("'", `'\\''`)}'`] }
+  return sshScript(config.target, script, dataDir)
 }
 
 /**
@@ -125,11 +148,11 @@ function runOn({ program, args }: { program: string; args: string[] }, kind: str
  * Update a machine, passing on what the update prints as it goes. Rejects with the reason it gave up (the last line it
  * said), once it ends badly.
  */
-export async function runUpdate(config: MachineConfig, app: AppConfig, { now = false, onOutput }: { now?: boolean; onOutput(text: string): void }): Promise<void> {
-  await runOn(updateCommand(config, app, now), 'update_failed', onOutput)
+export async function runUpdate(config: MachineConfig, app: AppConfig, { dataDir, now = false, onOutput }: { dataDir?: string; now?: boolean; onOutput(text: string): void }): Promise<void> {
+  await runOn(updateCommand(config, app, now, dataDir), 'update_failed', onOutput)
 }
 
 /** Install the daemon's service on a machine (see `serviceCommand`): what it said, or why it failed. */
-export async function installServiceOn(config: MachineConfig, app: AppConfig): Promise<string> {
-  return (await runOn(serviceCommand(config, app), 'install_failed', () => {})).trim()
+export async function installServiceOn(config: MachineConfig, app: AppConfig, dataDir?: string): Promise<string> {
+  return (await runOn(serviceCommand(config, app, dataDir), 'install_failed', () => {})).trim()
 }

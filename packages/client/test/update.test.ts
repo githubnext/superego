@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { defineApp } from '@superegotools/protocol'
+import { controlPath } from '../src/ssh.ts'
+import { sshLinkArgs } from '../src/transports.ts'
 import type { MachineConfig } from '../src/shared.ts'
 import { installServiceOn, runUpdate, serviceCommand, updateCommand, updateScript, wrapperOf } from '../src/update.ts'
 
@@ -115,13 +117,22 @@ describe('updating a machine', () => {
     expect(run(script, bin)).toEqual({ ok: false, out: 'superego update: Superego there is the app, which updates itself: open it there (Superego → Check for Updates…)\n' })
   })
 
-  it('updates a checkout installed --checkout so again', () => {
+  it.each(['dir', 'wrapper'])('keeps --checkout on a branch through %s', (route) => {
     const checkout = cloned()
     writeFileSync(join(home, '.local/bin/superego'), `#!/bin/sh\n# Written by ${checkout}/scripts/install-machine.sh --checkout\nexec node "${checkout}/app/bin/superego.ts" "$@"\n`)
-    const { ok, out } = run(updateScript({ wrapper: wrapperOf('~/.local/bin/superego connect --start') }))
+    const { ok, out } = run(updateScript(route === 'dir' ? { dir: checkout } : { wrapper: wrapperOf('~/.local/bin/superego connect --start') }))
     expect(ok).toBe(true)
     expect(out).toContain(`Updating ${checkout}`)
     expect(out).toMatch(/installed \w+ now= args=--checkout\n/)
+  }, SCRIPTED)
+
+  it.each(['dir', 'wrapper'])('leaves an explicit checkout at a release tag untouched through %s', (route) => {
+    const checkout = cloned()
+    git(checkout, 'checkout', '-q', '--detach', 'v0.1.0')
+    writeFileSync(join(home, '.local/bin/superego'), `#!/bin/sh\n# Written by ${checkout}/scripts/install-machine.sh --checkout\nexec node "${checkout}/app/bin/superego.ts" "$@"\n`)
+    const result = run(updateScript(route === 'dir' ? { dir: checkout } : { wrapper: wrapperOf('~/.local/bin/superego') }))
+    expect(result).toMatchObject({ ok: false, out: expect.stringContaining('--checkout') })
+    expect(git(checkout, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'one'))
   }, SCRIPTED)
 
   it('refuses a checkout with changes, a pull that fails, and a wrapper it did not write', () => {
@@ -135,13 +146,19 @@ describe('updating a machine', () => {
     expect(run(updateScript({ wrapper: wrapperOf('~/.local/bin/superego') }))).toMatchObject({ ok: false, out: expect.stringContaining('was not written by scripts/install-machine.sh') })
   }, SCRIPTED)
 
-  it('reaches the machine as it is reached: ssh with sh, or its via command asking connect for --update', () => {
-    const ssh = updateCommand(machine({ command: '~/.local/bin/superego connect --start' }), app)
-    expect(ssh.program).toBe('ssh')
-    expect(ssh.args.slice(0, 4)).toEqual(['-T', '-o', 'BatchMode=yes', 'mbp'])
-    expect(ssh.args[4]).toMatch(/^sh -c '/)
-    expect(ssh.args[4]).toContain('$HOME/.local/bin/superego')
-    expect(updateCommand(machine({ via: "ssh -J jump box 'superego connect --start'" }), app, true).args[1]).toBe("ssh -J jump box 'superego connect --update --now'")
+  it.each([undefined, '/tmp/a path 50%'])('uses link arguments for update and install with data dir %s', (dataDir) => {
+    const config = machine({ command: '~/.local/bin/superego connect --start' })
+    const control = dataDir && controlPath(dataDir, config.target)
+    const update = updateCommand(config, app, false, dataDir)
+    const command = update.args.at(-1)!
+    expect(command).toMatch(/^sh -c '/)
+    expect(command).toContain('$HOME/.local/bin/superego')
+    expect(update).toEqual({ program: 'ssh', args: sshLinkArgs(config.target, command, control) })
+    expect(serviceCommand(config, app, dataDir)).toEqual({ program: 'ssh', args: sshLinkArgs(config.target, `sh -c 'exec "$HOME/.local/bin/superego" daemon install'`, control) })
+  })
+
+  it('asks connect for --update through via', () => {
+    expect(updateCommand(machine({ via: "ssh -J jump box 'superego connect --start'" }), app, true, home).args[1]).toBe("ssh -J jump box 'superego connect --update --now'")
     expect(() => updateCommand(machine({ via: 'docker exec -i box nc localhost 9' }), app)).toThrow(/Can't tell how to run the update/)
   })
 
@@ -157,9 +174,7 @@ describe('updating a machine', () => {
   })
 
   it('installs the service there the way the machine is reached, saying what it said', async () => {
-    const ssh = serviceCommand(machine({ command: '~/.local/bin/superego connect --start' }), app)
-    expect(ssh.args).toEqual(['-T', '-o', 'BatchMode=yes', 'mbp', `sh -c 'exec "$HOME/.local/bin/superego" daemon install'`])
-    expect(serviceCommand(machine({ via: "ssh -J jump box 'superego connect --start'" }), app).args[1]).toBe("ssh -J jump box 'superego daemon install'")
+    expect(serviceCommand(machine({ via: "ssh -J jump box 'superego connect --start'" }), app, home).args[1]).toBe("ssh -J jump box 'superego daemon install'")
     expect(() => serviceCommand(machine({ via: 'docker exec -i box nc localhost 9' }), app)).toThrow(/run superego daemon install there/)
     const stub = join(home, 'stub.sh')
     writeFileSync(stub, 'case "$*" in *"daemon install"*) [ -n "$FAIL" ] && { echo "superego: no service manager here" >&2; exit 1; }; echo "Installed the systemd service."; exit 0;; esac; exit 2\n')

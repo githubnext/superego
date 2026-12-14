@@ -268,7 +268,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     const set = (patch: Partial<MachineUpdate>) => { updates.set(id, Object.assign(update, patch)); publishUpdates() }
     set({})
     try {
-      await runUpdate(config, appConfig, { now: busy > 0, onOutput: (text) => set({ log: (update.log + text).slice(-20_000) }) })
+      await runUpdate(config, appConfig, { dataDir, now: busy > 0, onOutput: (text) => set({ log: (update.log + text).slice(-20_000) }) })
       // The daemon there restarted: reach the new one now, rather than when the old link notices.
       restartLink(id)
       await waitUntil(() => {
@@ -346,7 +346,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       async run({ id }) {
         const config = store.get(id)
         if (!config) throw new RpcError('not_found', `No machine ${id}`)
-        const said = await installServiceOn(config, appConfig)
+        const said = await installServiceOn(config, appConfig, dataDir)
         // Its daemon may have been handed over to the service: reach that one, and hear whether it keeps running now.
         restartLink(id)
         return { said }
