@@ -1110,3 +1110,64 @@ it('keeps the narrow drawer open when folding Inactive, Pinned, or Threads headi
   row('site')!.click()
   await ui.until(() => !$('.app__drawer .psb'), 'drawer closed after picking a project')
 })
+
+function drag(row: HTMLElement, text: string, files: File[] = [], internal = false) {
+  const types = ['text/plain', ...(files.length ? ['Files'] : []), ...(internal ? ['application/x-superego-internal'] : [])]
+  const dataTransfer = { types, files, getData: () => text }
+  return row.dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }))
+}
+const typed = () => ($('.dock textarea, .thread-draft textarea') as HTMLTextAreaElement | null)?.value
+const picture = () => new File(['abc'], 'photo.png', { type: 'image/png' })
+
+it('drops into the named machine and its thread, or an empty conversation, without sending', async () => {
+  const { here, box } = await mountTwo()
+  expect(drag(row('field')!, 'ignore', [], true)).toBe(true)
+  expect(drag(row('field')!, 'ignore', [new File(['pdf'], 'file.pdf', { type: 'application/pdf' })])).toBe(true)
+  expect(drag(row('field')!, 'first')).toBe(false)
+  await ui!.until(() => typed() === 'first', 'empty conversation')
+  expect(document.activeElement).toBe($('.thread-draft textarea'))
+  drag(row('field')!, 'https://example.org', [picture()])
+  await ui!.until(() => !!$('.thread-draft .attachment'), 'picture')
+  drag(leadLine('site', 'workbox')!, 'remote')
+  await ui!.until(() => typed() === 'remote', 'remote conversation')
+  drag($('.psb [data-thread="workbox/lane-a"]')!, 'lane')
+  await ui!.until(() => typed() === 'lane', 'remote lane')
+  drag($('.psb [data-thread="local/lane-a"]')!, 'local')
+  await ui!.until(() => typed() === 'local', 'same id here')
+  drag(row('field')!, 'second')
+  await ui!.until(() => typed() === 'first\n\nsecond', 'append')
+  expect($('.thread-draft .attachment')).toBeTruthy()
+  expect([...here.calls, ...box.calls].filter((c) => ['thread.start', 'thread.send'].includes(String(c.params.id)))).toEqual([])
+})
+
+it('keeps staged thread images across navigation, preferring pixels over browser text', async () => {
+  await mount()
+  await ui!.until(() => !!row('site'), 'site')
+  drag(row('site')!, 'data:image/png;base64,YWJj')
+  await ui!.until(() => !!$('.dock .attachment'), 'inline browser image')
+  row('tuna')!.click()
+  await ui!.until(() => !$('.dock .attachment'), 'other thread')
+  drag(row('site')!, 'URL', [picture()])
+  await ui!.until(() => $$('.dock .attachment').length === 2, 'both attachments')
+  expect(typed()).toBe('')
+})
+
+it('reports unreadable files and does not redirect a late read to the next conversation', async () => {
+  await mount()
+  await ui!.until(() => !!row('site'), 'site')
+  const big = Object.defineProperty(picture(), 'size', { value: 21 * 1024 * 1024 })
+  drag(row('site')!, '', [big])
+  await ui!.until(() => document.body.textContent?.includes('larger than 20 MB') === true, 'read error')
+  let reader!: FileReader
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) { reader = this })
+  try {
+    drag(row('site')!, '', [picture()])
+    await ui!.until(() => !!reader, 'read started')
+    drag(row('tuna')!, 'elsewhere')
+    await ui!.until(() => typed() === 'elsewhere', 'navigated')
+    reader.onload?.call(reader, new ProgressEvent('load') as ProgressEvent<FileReader>)
+    await ui!.until(() => document.body.textContent?.includes('destination changed') === true, 'cancelled read')
+    expect($('.dock .attachment')).toBeNull()
+    expect(typed()).toBe('elsewhere')
+  } finally { read.mockRestore() }
+})

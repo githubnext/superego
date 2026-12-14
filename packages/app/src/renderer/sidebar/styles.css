@@ -205,3 +205,9 @@
 .psb .psb-destination.is-selected { color: var(--superego-accent); }
 .psb-count:not(:empty) { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 10px; font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; background: var(--superego-hover); }
 .psb-destination.is-selected .psb-count { background: var(--superego-accent); color: var(--superego-bg); }
+
+.app [data-prompt-drop] {
+  background: color-mix(in srgb, var(--superego-accent) 16%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--superego-accent) 55%, transparent);
+  outline-offset: -1px;
+}

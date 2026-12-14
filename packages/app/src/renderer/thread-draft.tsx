@@ -238,7 +238,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
         <h1 className="thread-draft__title">{heading}</h1>
         {at && <p className="thread-draft__where superego-selectable">{at}</p>}
       </header>
-      <ComposerBox className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
+      <ComposerBox dropTarget={draftId(draft)} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
         action={<SendButton disabled={busy || !sendable} onClick={() => void send()} />}
         footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} /></> }}

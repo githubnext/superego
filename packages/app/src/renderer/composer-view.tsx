@@ -16,6 +16,8 @@ import { useShortcut } from './keys.ts'
 import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
+import { threadTarget } from './sidebar/drop.ts'
+import { usePromptState } from './prompt-state.ts'
 import { ComposerBox, SendButton } from './composer-box.tsx'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
@@ -197,8 +199,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const paneFocused = shownPanes(registry, { machine: machine.id, thread }).some((pane) => pane.id === thread.pane)
   useEffect(() => { if (autoFocusOnOpen(input.current) && !paneFocused) input.current?.focus() }, [thread.id])
   // Files going with the next message: picked, dropped on the composer or pasted into it.
-  const [files, setFiles] = useState<Attachment[]>([])
-  useEffect(() => { setFiles([]) }, [thread.id])
+  const target = threadTarget(machine.id, thread.id)
+  const [files, setFiles] = usePromptState<Attachment[]>(target, [])
   // What panes put in it (an element picked in a page), kept for the thread while the window's open; put in, it takes
   // the keyboard.
   const where = useMemo(() => ({ machine: machine.id, thread: thread.id }), [machine.id, thread.id])
@@ -302,8 +304,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       if (command) console.error('Clearing the thread failed', error)
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
       if (!(error instanceof ArchiveFailed)) {
-        setText(value)
-        if (!claim) setFiles(sending)
+        setText((typed) => typed ? afterTyped(value, [typed]) : value)
+        if (!claim) setFiles((files) => [...sending, ...files])
         if (sendingItems.length) setComposerItems(where, [...sendingItems, ...composerItems(where)])
       }
       setError(error as { kind?: string; message: string })
@@ -399,7 +401,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     <ClaimContext.Provider value={register}>
     <ComposerContext.Provider value={composer}>
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
-    <ComposerBox className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
+    <ComposerBox dropTarget={target} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}

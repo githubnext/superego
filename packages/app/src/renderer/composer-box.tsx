@@ -11,6 +11,8 @@ import type { HeldItem } from './composer-items.ts'
 import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
+import { sayFailure } from './sidebar/state.ts'
+import { usePromptDrop } from './sidebar/drop.ts'
 import { readAttachment } from './attachments.ts'
 import { insertWords, sortDrop } from './dropped-paths.ts'
 import { askFor, complete, completing, menuFor, type Completion, type ComposerWhere, type Offered } from './composer.ts'
@@ -62,6 +64,7 @@ export function availableCompletionsHeight(box: HTMLElement, menu: HTMLElement):
 }
 
 export type ComposerBoxProps = {
+  dropTarget?: string
   where: ComposerWhere
   /** On the outermost element, which files are dropped on: `dock` under a thread. */
   className: string
@@ -97,7 +100,7 @@ export type ComposerBoxProps = {
   shortcut?: string | undefined
 }
 
-export function ComposerBox({ where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
+export function ComposerBox({ dropTarget, where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
   const registry = useRegistry()
   const input = useRef<HTMLTextAreaElement | null>(null)
   const setInput = (node: HTMLTextAreaElement | null) => {
@@ -108,12 +111,21 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
   const [dragging, setDragging] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const narrow = useNarrow()
+  const generation = useRef(0)
+  useLayoutEffect(() => () => { generation.current++ }, [dropTarget, where.machine.id, where.machine.machine?.id, open, disabled])
   const attach = async (list: FileList | File[]) => {
+    const current = generation.current
     try {
       const read = await Promise.all([...list].map(readAttachment))
+      if (generation.current !== current) throw new Error('The destination changed while reading the files')
       setFiles((was) => [...was, ...read])
-    } catch (e) { onError((e as Error).message) }
+    } catch (error) {
+      if (generation.current !== current) return sayFailure('Attachments', 'Couldn’t attach files', error)
+      console.error('Couldn’t attach files', error)
+      onError(error instanceof Error ? error.message : String(error))
+    }
   }
+  usePromptDrop(dropTarget, input, open && !disabled, setText, attach)
   /** Files dropped on it: attached, or with ⌥ held, their paths typed in place of what's selected (where it has them). */
   const drop = (list: FileList, typePaths: boolean) => {
     const { paths, attach: rest } = sortDrop([...list], typePaths, window.superego.pathForFile)

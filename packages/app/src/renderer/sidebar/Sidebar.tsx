@@ -67,6 +67,8 @@ import {
   under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
+import { draftId } from '../history.ts'
+import { promptDrop, stage, threadDrop, threadTarget, type Drop } from './drop.ts'
 import { failure, focusStore, sayFailure, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
 import { Foot } from './foot.tsx'
 import { ThreadCard } from './card.tsx'
@@ -236,8 +238,9 @@ export function useOpenProject() {
   const { select } = useSelection()
   const page = useProjectPage()
   const openConversation = useOpenConversation()
-  return async (row: ProjectRow, on?: Seat) => {
-    if (on || !page) return openConversation(row, on)
+  return async (row: ProjectRow, on?: Seat, drop?: Drop) => {
+    if (on || !page) return openConversation(row, on, drop)
+    if (drop) stage(`project:${row.id}`, drop)
     select({ project: row.id })
   }
 }
@@ -252,9 +255,10 @@ export function useOpenConversation() {
   const { draftThread } = useShell()
   const registry = useRegistry()
   const otherLeadsOf = useOtherLeads()
-  return async (row: ProjectRow, on?: Seat) => {
+  return async (row: ProjectRow, on?: Seat, drop?: Drop) => {
     const lead = on ? on.lead : row.lead
     if (lead) {
+      if (drop) stage(threadTarget(lead.machine, lead.thread.id), drop)
       select({ machine: lead.machine, thread: lead.thread.id })
       if (!row.machines.find((m) => m.id === lead.machine)?.online) return
       for (const kind of conversationPanes(registry, { machine: lead.machine, thread: lead.thread })) {
@@ -267,6 +271,7 @@ export function useOpenConversation() {
     if (!seat) throw new Unreachable(row.id, row.name)
     const draft = leadDraft(seat.id, { name: row.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(row.id, seat.id))
     if (!draft) throw new Error(`${row.name} has no folder on ${seat.label}`)
+    if (drop) stage(draftId(draft), drop)
     draftThread(draft)
   }
 }
@@ -492,7 +497,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
         <RowMenu row={row} failed={failed} onLead={(seat) => open(`Opening ${row.name} on ${seat.label}`, seat)}>
-          <ListItem data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
+          <ListItem {...promptDrop((drop) => openProject(row, undefined, drop))} data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || paged === row.id || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
@@ -585,7 +590,7 @@ function LeadLine({ project, seat, line, selected, onOpen }: { project: string; 
   const lead = line.at
   const word = wordOf({ leads: [lead], threads: seat.family }, selection)
   return (
-    <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
+    <ListItem {...threadDrop(lead, onOpen)} data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">{seat.signIn ? 'sign in' : 'offline'}</span>}>
       <span className="psb-other__name" title={lead.thread.title}>
@@ -613,7 +618,7 @@ export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: 
   const swipe = useLineSwipe(line.at)
   return (
     <Carded at={line.at}>
-      <ListItem {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''}`} selected={selected}
+      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''}`} selected={selected}
         data-thread={keyOf(line.at)} {...placed(line)}
         leading={<Mark thread={thread} />}
         onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
@@ -905,12 +910,13 @@ const PinnedRow = memo(function PinnedRow({ at, where, machine, selected, failed
   at: PinnedAt; where: string; machine: { id: string; label: string; colour?: number | undefined } | undefined
   selected: boolean; failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
 }) {
+  const open = () => onSelect({ machine: at.machine, thread: at.thread.id })
   return (
     <ThreadMenu at={at} failed={failed}>
       <Carded at={at}>
       <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={selected} data-pin={`${at.machine}/${at.thread.id}`}
         leading={<Mark thread={at.thread} />}
-        onKeyDown={lineKeys} onClick={() => onSelect({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
+        {...threadDrop(at, open)} onKeyDown={lineKeys} onClick={open} trailing={ago(at.thread.activeAt)}>
         <span className="psb-other__name">
           <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
           <span className="psb-other__where">{where}</span>

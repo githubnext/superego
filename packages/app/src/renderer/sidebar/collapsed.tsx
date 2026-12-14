@@ -28,6 +28,7 @@ import { ThreadCard } from './card.tsx'
 import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word } from './model.ts'
 import { Mark, useDrafted, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+import { promptDrop, threadDrop } from './drop.ts'
 import { sayFailure } from './state.ts'
 import { withUnder } from './foot-model.ts'
 import './collapsed.css'
@@ -85,7 +86,7 @@ function Group({ row: given }: { row: ProjectRow }) {
     <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned && !row.open ? 'is-idle' : ''}`} data-project={row.id}>
       <Tooltip content={word.text ? `${row.name} · ${word.text}` : row.name}>
         <button type="button" className={`psb-col__project ${lit ? 'is-on' : ''}`} aria-label={row.name} aria-current={lit || undefined}
-          onClick={() => void openProject(row).catch(failed)}>
+          {...promptDrop((drop) => openProject(row, undefined, drop))} onClick={() => void openProject(row).catch(failed)}>
           <ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={18} />
           {badge && <span className={`psb-col__badge psb-col__badge--${badge}`} aria-hidden />}
         </button>
@@ -106,9 +107,11 @@ function Threads({ threads, more }: { threads: readonly At[]; more: number }) {
       {threads.map((at) => {
         const machine = machines.find((m) => m.id === at.machine)
         const on = selection?.machine === at.machine && selection.thread === at.thread.id
+        const open = () => select({ machine: at.machine, thread: at.thread.id })
         const button = (
           <button type="button" className={`psb-col__thread ${on ? 'is-on' : ''} ${unread(at.thread) ? 'is-unread' : ''}`} data-thread={keyOf(at)}
-            aria-label={at.thread.title} aria-current={on || undefined} onClick={() => select({ machine: at.machine, thread: at.thread.id })}>
+            {...threadDrop(at, open)}
+            aria-label={at.thread.title} aria-current={on || undefined} onClick={open}>
             <Mark thread={at.thread} />
           </button>
         )

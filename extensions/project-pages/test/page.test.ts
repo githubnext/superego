@@ -372,3 +372,39 @@ it('disables offline, empty and unsupported destinations rather than falling bac
   await ui.settle()
   for (const m of [here, mbp, box, studio]) expect(actions(m, 'pane.open')).toEqual([])
 })
+
+it.each([true, false])('stages a sidebar image in the chosen machine’s page prompt (existing: %s)', async (existing) => {
+  const { box, window } = await onBox(existing, () => null)
+  if (!existing) await window.type(promptBox, '')
+  const files = [new File(['abc'], 'photo.png', { type: 'image/png' })]
+  const dataTransfer = { types: ['Files', 'text/plain'], files, getData: () => 'https://example.org' }
+  $('.psb [data-project="site"]')!.dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }))
+  files.length = 0
+  await window.until(() => !!$('.project-prompt .attachment'), 'image preview')
+  expect(document.activeElement).toBe($(promptBox))
+  expect([...actions(box, 'thread.start'), ...actions(box, 'thread.send')]).toEqual([])
+  send().click()
+  await window.until(() => !$('.project-page'), 'conversation')
+  const delivered = actions(box, existing ? 'thread.send' : 'thread.start')[0]
+  if (!existing) expect(delivered).not.toHaveProperty('prompt')
+  expect(delivered).toMatchObject({
+    ...(existing ? { thread: 'chosen', text: 'Review\nthis' } : { conversation: true }),
+    attachments: [{ name: 'photo.png', mimeType: 'image/png', data: 'YWJj' }],
+  })
+})
+
+it('opens the central prompt for a text drop and restores the draft after leaving', async () => {
+  const here = machine(site())
+  ui = await mountUi({ window: true, machines: [here], extensions: [projectPages], select: { thread: 'older' } })
+  const row = () => $('.psb [data-project="site"]')!
+  await ui.until(() => !!row(), 'Site')
+  for (const text of ['first', 'second']) {
+    const dataTransfer = { types: ['text/plain'], files: [], getData: () => text }
+    row().dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }))
+    await ui.until(() => ($(promptBox) as HTMLTextAreaElement)?.value.endsWith(text), 'focused prompt')
+    expect(document.activeElement).toBe($(promptBox))
+    if (text === 'first') await ui.select({ machine: 'local', thread: 'older' })
+  }
+  expect(($(promptBox) as HTMLTextAreaElement).value).toBe('first\n\nsecond')
+  expect([...actions(here, 'thread.start'), ...actions(here, 'thread.send')]).toEqual([])
+})

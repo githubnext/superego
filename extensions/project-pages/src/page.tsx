@@ -8,9 +8,9 @@
 // first. Its conversations' profiles draw in its slots too, each given its conversation (a lead's board, between On
 // deck and Threads).
 import { useMemo, useRef, useState, type ComponentType } from 'react'
-import { statusLabel, statusShape, unread, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
+import { statusLabel, statusShape, unread, type Attachment, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
-  ComposerBox, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
+  ComposerBox, usePromptState, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
   newestRecord, openPin, paneKind, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
   shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
   type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
@@ -120,23 +120,26 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
   const { dispatch } = useRegistry().router
   const open = useOpenConversation()
   const choices = machines.map((machine) => ({ machine, online: machine.state === 'connected' }))
-  const [picked, pick] = useState(() => choices.find((c) => c.online && c.machine.id === row.lead?.machine)?.machine
+  const targetKey = `project:${row.id}`
+  const [picked, pick] = usePromptState(`${targetKey}:machine`, choices.find((c) => c.online && c.machine.id === row.lead?.machine)?.machine
     ?? choices.find((c) => c.online)?.machine ?? machines[0]!)
   const choice = choices.find((c) => c.machine.id === picked.id)
   const machine = choice?.machine ?? picked
   const project = projects[machine.id]?.find((p) => p.id === row.id)
   const seat = row.machines.find((m) => m.id === machine.id)
   const listed = threads[machine.id]
-  const [text, setText] = useState('')
+  const [text, setText] = usePromptState(`${targetKey}:text`, '')
+  const [files, setFiles] = usePromptState<Attachment[]>(`${targetKey}:files`, [])
   const input = useRef<HTMLTextAreaElement>(null)
-  const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const [error, setError] = usePromptState(`${targetKey}:error`, '')
+  const [pending, setPending] = usePromptState(`${targetKey}:pending`, false)
   const sending = useRef(false)
   const daemon = machine.machine?.id
-  const ready = choice?.online && daemon && project && seat && listed !== undefined
+  const replaced = picked.machine && daemon && picked.machine.id !== daemon
+  const ready = choice?.online && !replaced && daemon && project && seat && listed !== undefined
   const send = async () => {
     const prompt = (input.current?.value ?? text).trim()
-    if (!ready || !prompt || sending.current) return
+    if (!ready || (!prompt && !files.length) || pending || sending.current) return
     sending.current = true
     setPending(true)
     setError('')
@@ -147,11 +150,11 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
     try {
       if (thread) {
         if (thread.project.id !== row.id) throw new Error(`The conversation on ${machine.label} doesn’t belong to ${row.name}`)
-        await dispatch('thread.send', { thread: thread.id, text: prompt, requestId: crypto.randomUUID() }, options)
+        await dispatch('thread.send', { thread: thread.id, text: prompt, ...(files.length ? { attachments: files } : {}), requestId: crypto.randomUUID() }, options)
       } else {
         const draft = leadDraft(machine.id, project)
         if (!draft) throw new Error(`${row.name} has no folder on ${machine.label}`)
-        thread = await dispatch('thread.start', { ...startParams(draft, { prompt }), conversation: true }, options) as ThreadInfo
+        thread = await dispatch('thread.start', { ...startParams(draft, { prompt, attachments: files }), conversation: true }, options) as ThreadInfo
       }
     } catch (failure) {
       console.error(`Messaging ${row.name} on ${machine.label} failed`, failure)
@@ -162,20 +165,23 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
     }
     // A pane failing to open after delivery isn't a failed send.
     // Don't pull the user back if they've moved on while it was sending.
-    if (!input.current) return
     setText('')
+    setFiles([])
+    sending.current = false
+    setPending(false)
+    if (!input.current) return
     await open(row, { ...seat, lead: { machine: machine.id, thread } }).catch((cause: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}’s conversation`, cause))
   }
   const target = choices.length === 1 && choice ? <MachineName machine={machine} /> : (
     <MachineMenu conversation choices={choices} value={machine} disabled={pending} onChange={(next) => { pick(next.machine); setError('') }} />
   )
   return (
-    <ComposerBox className="project-prompt new-thread__composer" where={{ machine, cwd: seat?.path ?? '' }}
+    <ComposerBox dropTarget={targetKey} className="project-prompt new-thread__composer" where={{ machine, cwd: seat?.path ?? '' }}
       text={text} setText={setText} inputRef={input} disabled={pending} aria-label="Message" placeholder={`Message ${row.name}…`}
-      open={false} files={[]} setFiles={() => {}} onError={setError} error={error && <span role="alert">{error}</span>}
+      files={files} setFiles={setFiles} onError={setError} error={replaced ? <span role="alert">{machine.label}’s identity changed</span> : error && <span role="alert">{error}</span>}
       footer={false} action={<>
         {target}{!choice?.online && <span role="status">Offline</span>}
-        <SendButton disabled={!ready || pending || !text.trim()} onClick={() => void send()} />
+        <SendButton disabled={!ready || pending || (!text.trim() && !files.length)} onClick={() => void send()} />
       </>}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return

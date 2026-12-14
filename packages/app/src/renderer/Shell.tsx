@@ -48,6 +48,7 @@ import { useWindowContext } from './window-context.ts'
 import { AppMenuButton, overlay, useWindowControls } from './window-controls.tsx'
 import { bindings, shortcutOf, useActions, useShortcut, type Keymap } from './keys.ts'
 import { useDestinations, useThread, useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
+import { markInternal, threadTarget, useDropDestination } from './sidebar/drop.ts'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { CollapsedSidebar } from './sidebar/collapsed.tsx'
 
@@ -81,6 +82,7 @@ export function Shell() {
   const editProject = useEditProjectDialog()
   const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread } = useShell()
   const { draft } = useDraft()
+  useDropDestination(draft ? draftId(draft) : paged ? `project:${paged}` : selection && threadTarget(selection.machine, selection.thread))
   const allThreads = useAllThreads()
   const history = useHistory()
   // The sidebar's rows, for what walks them (⌘⇧[ ⌘⇧], ⌘1–⌘9) as for the sidebar itself.
@@ -180,7 +182,7 @@ export function Shell() {
   // one column under a bar of its own, the sidebar a drawer.
   return (
     <OverflowProvider value={narrow ? null : overflow}>
-    <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${collapsed ? 'is-collapsed' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${overlay ? 'has-overlay' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
+    <div onDragStartCapture={markInternal} className={`app ${sideOpen ? 'has-sidebar' : ''} ${collapsed ? 'is-collapsed' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${overlay ? 'has-overlay' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
       style={narrow ? undefined : sidebarEdge.style} ref={setApp}>
       {!narrow && (
         <header className="app__drag app__titlebar overflow-bar" ref={overflow.setBar}>
