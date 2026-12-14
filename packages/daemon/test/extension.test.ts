@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import { AUTH_REJECTED, DATA_VIEWS, defineAction, defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, str, type ActionInfo, type ExtensionsReport, type MessageOrigin, type SettingsSnapshot, type DataViewInfo, type Hello, type Notifications, type ThreadInfo, type Block } from '@superegotools/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, defineAction, defineApp, MESSAGE_ENTRY, NOTE_ENTRY, obj, PROTOCOL_VERSION, str, type ActionInfo, type ExtensionsReport, type MessageOrigin, type SettingsSnapshot, type DataViewInfo, type Hello, type Notifications, type ThreadInfo, type Block } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension, type LiveValue, type ScopedValue, type ThreadState } from '../src/index.ts'
 import { answeredBy } from '../src/threads.ts'
 import { until } from './until.ts'
@@ -462,11 +462,16 @@ it('tells the message a tool call answers: the user message before the call, not
 })
 
 it("doesn't take a user message nobody sent for the input a call answers: walks back past it, else refuses", () => {
-  const said = (kind: string, text: string, data?: MessageOrigin) => ({ kind, ...(data ? { data } : {}), model: [{ role: 'user', content: [{ type: 'text', text }] }] }) as never
+  const said = (kind: string, text: string, data?: MessageOrigin & { wake?: boolean }) => ({ kind, ...(data ? { data } : {}), model: [{ role: 'user', content: [{ type: 'text', text }] }] }) as never
   const calls = (id: string) => ({ kind: 'pi.assistant', model: [{ role: 'assistant', content: [{ type: 'toolCall', id, name: 'x', arguments: {} }] }] }) as never
   // Newest first: an outside agent asked; the run compacted, reset and was continued before the model called c1.
   const entries = [calls('c1'), said('pi.user', 'continue'), said('pi.reset', 'handoff'), said('pi.compaction', 'summary'), said(MESSAGE_ENTRY, 'set up my servers', { exposure: 'outside' })]
   expect(answeredBy(entries, 'c1')).toEqual({ exposure: 'outside' })
+  const wake = said(NOTE_ENTRY, 'review', { by: 'github', wake: true })
+  const notice = said(NOTE_ENTRY, 'update', { by: 'status' })
+  expect(answeredBy([calls('c1'), notice, wake, said(MESSAGE_ENTRY, 'watch')], 'c1')).toEqual({ by: 'github' })
+  expect(answeredBy([calls('c1'), said(NOTE_ENTRY, 'unknown', { wake: true }), said(MESSAGE_ENTRY, 'watch')], 'c1')).toBeUndefined()
+  expect(answeredBy([calls('c1'), notice, said(MESSAGE_ENTRY, 'watch')], 'c1')).toEqual({})
   // No input before the call at all: not the user's.
   expect(answeredBy([calls('c1'), said('pi.compaction', 'summary')], 'c1')).toBeUndefined()
 })

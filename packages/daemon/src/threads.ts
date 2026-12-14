@@ -51,12 +51,18 @@ export const noticeForAgent = (from: string, text: string) => {
 }
 
 const originOf = ({ by, from, exposure }: MessageOrigin): MessageOrigin => ({ ...(by ? { by } : {}), ...(from ? { from } : {}), ...(exposure ? { exposure } : {}) })
-/** Whose a message waiting its turn is (its entry's origin); none for what isn't a message. */
-const queuedOrigin = (item: InboxItem) => item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : undefined
+/** Only submitted messages and notices that woke the agent are inputs, queued or already placed.
+ * `null`: an input without a known sender. Never attribute it to an earlier message. */
+function inputOrigin(entry?: { kind: string; data?: unknown }): MessageOrigin | null | undefined {
+  if (entry?.kind === MESSAGE_ENTRY) return originOf((entry.data ?? {}) as MessageOrigin)
+  const note = entry?.kind === NOTE_ENTRY ? entry.data as Note | undefined : undefined
+  if (note?.wake) return note.by ? { by: note.by } : null
+  return undefined
+}
 
 /**
  * How the message tool call `callId` answers came, by a thread's transcript, newest entry first: the input before the
- * model's message that made the call, a `MESSAGE_ENTRY`'s origin (`{}` for a window's user's). Every input is one; any
+ * model's message that made the call (`{}` for a window's user). Any
  * other user-role message (a compaction's summary, a reset's handoff, a hook's continuation) isn't an input, and the
  * walk goes on past it. Undefined when the call isn't among them, or no input is before it: refused, for a guard.
  */
@@ -68,7 +74,10 @@ export function answeredBy(entries: readonly Pick<EntryRecord, 'kind' | 'data' |
         found = message.role === 'assistant' && Array.isArray(message.content) && message.content.some((c: { type?: string; id?: string }) => c.type === 'toolCall' && c.id === callId)
         continue
       }
-      if (message.role === 'user' && entry.kind === MESSAGE_ENTRY) return originOf((entry.data ?? {}) as MessageOrigin)
+      if (message.role === 'user') {
+        const origin = inputOrigin(entry)
+        if (origin !== undefined) return origin ?? undefined
+      }
     }
   }
   return undefined
@@ -1040,7 +1049,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (picked.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
       throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
     }
-    return runCompletion(agent.models, picked.ref, { ...request, tier }, signal)
+    return runCompletion(agent.models, picked.ref, { ...request, tier }, signal, scripted ? 'turn' : 'side')
   }
 
   /** The runner of a thread's kind of agent (`ThreadMeta.agent`): none for Superego's own; refused when its kind isn't here. */
@@ -1466,7 +1475,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (item.mode === 'write') continue
       const back = await yoursBack(id, item)
       if (back) returned.push(back)
-      else withdrawn.push(queuedOrigin(item) ?? {})
+      else withdrawn.push(inputOrigin(item.entry) ?? {})
     }
     if (withdrawn.length) {
       await note(id, `Stopped: ${await withdrawnFrom(withdrawn)} withdrawn.`)
@@ -1479,7 +1488,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * (no `by` or `from`); undefined for another thread's or an extension's.
    */
   async function yoursBack(id: string, item: Exclude<InboxItem, { mode: 'write' }>): Promise<ReturnedMessage | undefined> {
-    const origin = queuedOrigin(item)
+    const origin = inputOrigin(item.entry)
     if (!origin || origin.by || origin.from) return undefined
     const content = item.content as ReturnedMessage['content']
     const { attachments, gone } = await attachmentsIn(attachmentsDir(options.dataDir, id), content)

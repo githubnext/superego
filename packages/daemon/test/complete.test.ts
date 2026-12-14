@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineApp, PROTOCOL_VERSION, RpcError, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
+import { until } from './until.ts'
 import { pickModel, runCompletion, type CompletionRequest } from '../src/complete.ts'
 
 const ref = (value: string): ModelRef => ({ provider: value.split('/')[0]!, modelId: value.split('/').slice(1).join('/') })
@@ -169,6 +170,9 @@ describe('superego.complete', () => {
     const line = (thread: string, text: string, side?: true) => JSON.stringify({ at: 0, provider: 'x', model: 'x', thread, ...(side ? { side } : {}), message: { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' } })
     await writeFile(turns, [line('Request: a poster', 'Three directions', true), line('Request: a poster', 'A turn')].join('\n') + '\n')
     const { api, thread } = await open(`replay:${turns}`)
+    await api.threads.send(thread.id, 'Request: a poster')
+    await until(async () => (await api.threads.entries(thread.id, 10)).some((entry) => entry.kind === 'pi.assistant'))
+    expect((await api.threads.entries(thread.id, 10)).find((entry) => entry.kind === 'pi.assistant')).toMatchObject({ model: [{ content: [{ text: 'A turn' }] }] })
     expect(await api.complete({ thread: thread.id, system: 'x', prompt: 'Request: a poster\nCount: 3' })).toMatchObject({ text: 'Three directions' })
     // Taken: none left for it.
     await expect(api.complete({ thread: thread.id, system: 'x', prompt: 'Request: a poster\nCount: 3' })).rejects.toMatchObject({ kind: 'scripted' })

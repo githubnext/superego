@@ -67,7 +67,7 @@ export function pickModel({ tier, quick, base, offered, fallback = true }: {
  * refused its credentials), `model_failed` (anything else it said), `no_model` (no such model here).
  */
 export async function runCompletion(
-  models: Pick<Models, 'getModel' | 'getProvider' | 'completeSimple'>, ref: ModelRef, request: CompletionRequest, owner?: AbortSignal,
+  models: Pick<Models, 'getModel' | 'getProvider' | 'completeSimple'>, ref: ModelRef, request: CompletionRequest, owner?: AbortSignal, replay: 'turn' | 'side' = 'side',
 ): Promise<Completion> {
   const tier = request.tier ?? 'quick'
   const model = models.getModel(ref.provider, ref.modelId)
@@ -89,7 +89,10 @@ export async function runCompletion(
   try {
     reply = await models.completeSimple(model, {
       systemPrompt: request.system, messages: [{ role: 'user', content: request.prompt, timestamp: Date.now() }],
-    }, { maxTokens: request.maxTokens ?? MAX_TOKENS[tier], signal })
+    }, {
+      maxTokens: request.maxTokens ?? MAX_TOKENS[tier], signal,
+      ...(ref.provider === 'replay' ? { metadata: { replay } } : {}),
+    })
   } catch (error) {
     throw stopped() ?? failed(error instanceof Error ? error.message : String(error))
   }

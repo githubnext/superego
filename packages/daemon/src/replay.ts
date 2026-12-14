@@ -63,21 +63,23 @@ export function replayProvider(path: string, tokensPerSecond = 120) {
   const turns: (Recorded | undefined)[] = readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Recorded)
   const total = turns.length
   const faux = fauxProvider({ provider: 'replay', api: 'replay', models: [{ id: 'replay', name: `Replay (${total} turns)`, reasoning: true }], tokensPerSecond })
-  const step: FauxResponseStep = (context) => {
+  const step: FauxResponseStep = (context, options) => {
     faux.appendResponses([step])
     const asked = firstAsked(context.messages)
-    const side = turns.findIndex((t) => t?.side && t.thread !== undefined && asked.includes(t.thread))
-    const next = side >= 0 ? side : turns.findIndex((t) => t && !t.side && (t.thread === undefined || asked.includes(t.thread)))
+    const next = options?.metadata?.replay === 'side'
+      ? turns.findIndex((t) => matchesSide(t, asked))
+      : turns.findIndex((t) => t && !t.side && (t.thread === undefined || asked.includes(t.thread)))
     const turn = turns[next]?.message
     if (!turn) return fauxAssistantMessage(`Replay finished: all ${total} recorded turns${turns.some(Boolean) ? ' for this thread' : ''} were used.`)
     turns[next] = undefined
     return fauxAssistantMessage(withIds(turn.content, context.messages) as Parameters<typeof fauxAssistantMessage>[0], { stopReason: turn.stopReason, ...(turn.errorMessage ? { errorMessage: turn.errorMessage } : {}) })
   }
   faux.setResponses([step])
-  answering.set(faux.provider, (prompt) => turns.some((t) => t?.side && t.thread !== undefined && prompt.includes(t.thread)))
+  answering.set(faux.provider, (prompt) => turns.some((t) => matchesSide(t, prompt)))
   return faux
 }
 
+const matchesSide = (t: Recorded | undefined, prompt: string) => t?.side && t.thread !== undefined && prompt.includes(t.thread)
 const answering = new WeakMap<object, (prompt: string) => boolean>()
 /** Whether `provider`, a replay's, has a side turn (`side`) for a side call asking `prompt`. */
 export const replayAnswers = (provider: object | undefined, prompt: string) => Boolean(provider && answering.get(provider)?.(prompt))

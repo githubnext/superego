@@ -25,7 +25,7 @@ import type { ToolCallRecord } from '@superegotools/daemon'
 import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './asks.ts'
 import { explain, NOT_INSTALLED, signedOut } from './claude.ts'
 import { assistantMessage, contentOf, partialAnswer, resultText, toolCall, toolResultMessage, type Block, type StreamEvent } from './messages.ts'
-import { ClaudeProcess, type ClaudeProcesses, type Content } from './session.ts'
+import { ClaudeProcess, type ClaudeProcesses, type Content, type TurnHandlers } from './session.ts'
 import { limitSaid, SERVER, SETTING_SOURCES, type Answer, type Approval, type ClaudeAgentOptions, type SubagentSteps } from './shared.ts'
 import { appendedPrompt, offeredTools, runTool } from './tools.ts'
 
@@ -290,7 +290,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   // this turn goes on: a thread started over starts a new one), else a new one, resuming the session.
   const { resume: _, ...kept } = options
   const key = JSON.stringify({ ...kept, env: undefined, head, tools: tools.map((t) => t.name) })
-  const { process: claude } = await host.processes.take(thread, key, (onClosed) => new ClaudeProcess({ thread, key, options, tools, onClosed }))
 
   // Every write in order, one at a time: a published partial never lands after the entry that replaced it.
   let writes: Promise<unknown> = Promise.resolve()
@@ -473,7 +472,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       }
     }).catch((error: unknown) => { if (!runtime.signal.aborted) runtime.report(error) })
   }
-  const inbox = await runtime.watchDoc(InboxDoc, conversationId, context)
 
   // ── The turn: from the prompt to Claude Code's answer to all it was given ────────────────────────────────────────
   let failure: string | undefined
@@ -590,7 +588,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     end.resolve()
   }
 
-  claude.attach({
+  const handlers: TurnHandlers = {
     message: async (said) => {
       // Stopped: nothing more is kept, but the turn Claude Code was asked to end has ended once its result comes.
       if (runtime.signal.aborted) {
@@ -614,7 +612,21 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       return run
     },
     ended: (error) => { broke = error; end.resolve() },
-  })
+  }
+
+  runtime.signal.throwIfAborted()
+  const { process: claude, reused } = await host.processes.take(thread, key, (onClosed) => new ClaudeProcess({ thread, key, options, tools, onClosed }))
+  let inbox
+  try {
+    inbox = await runtime.watchDoc(InboxDoc, conversationId, context)
+    runtime.signal.throwIfAborted()
+    claude.attach(handlers)
+  } catch (error) {
+    // Until attach, only a reused process has an idle timer.
+    if (!reused) claude.close()
+    inbox?.stop()
+    throw error
+  }
   // Stop: Claude Code is asked to end its turn, as the user would ask it; one that doesn't, or would still run messages
   // it was given, goes.
   const stop = () => {
@@ -630,9 +642,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     })
   }
   runtime.signal.addEventListener('abort', stop, { once: true })
-  inbox?.start(async () => steer())
-
   try {
+    inbox?.start(async () => steer())
     given.add(claude.send(prompt))
     // What was sent before the turn started, as steers (none, usually): given too.
     steer()

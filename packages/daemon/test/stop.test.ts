@@ -93,3 +93,16 @@ it('stops a thread with nothing queued: nothing given back, nothing said, no one
   expect(heard).toEqual([])
   await close()
 })
+
+it('attributes a withdrawn wake to its extension, not the user or Superego', async () => {
+  const { peer, api, heard, close } = await open()
+  try {
+    const { id } = await peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'go' })
+    await until(async () => await state(peer, id) === 'working')
+    await api.threads.notice(id, { text: 'Update', wake: true })
+    expect(await peer.call('thread.stop', { thread: id })).toEqual({ returned: [] })
+    await until(() => heard.length === 1)
+    expect(heard).toEqual([{ thread: id, withdrawn: [{ by: 'waiter' }] }])
+    expect((await entries(peer, id)).find((e) => e.kind === NOTE_ENTRY)?.data?.text).toBe('Stopped: 1 queued message from the waiter extension withdrawn.')
+  } finally { await close() }
+})

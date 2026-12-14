@@ -19,6 +19,8 @@
 - Settings: a failed save no longer changes what you see or gets applied by the next save.
 - Settings: clearing a secret no longer lets an older value return after restart, and a failed refresh retries once.
 - Keep threads and extension values up to date across reconnects, and retry failed web connections unless the page needs a reload.
+- Threads now credit the extension that woke them, including when Stop withdraws a queued notice.
+- Claude Agent closes a newly started Claude Code process if setup stops or fails before the turn attaches.
 - GPT-6.3 Astra (`gpt-6.3-astra`) is in the model list, signed in with ChatGPT or an OpenAI key, and through Azure, OpenCode, OpenRouter and Vercel AI Gateway (pi 1.10.0).
 - The SDK on npm is `@superegotools/sdk` (npm refused `superego`): install it as `superego`, with `npm install --save-dev superego@npm:@superegotools/sdk@<your Superego's version>`.
 - Extensions can show cards about a thread (`superego.cards`): their face as blocks, waiting ones at the thread's end answered like questions, and Superego keeping each project's Later, Done and History of them.
