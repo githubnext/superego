@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 const included = process.env.SUPEREGO_EXPERIMENTS === '1'
 for (const dir of ['out/main', 'out/renderer']) {
-  const markers = ['project-pages', 'artifacts.list', dir === 'out/main' ? 'publish_artifact' : '.on-deck']
+  const markers = ['deck-page', 'schedules-page', 'project-pages', 'artifacts.list', dir === 'out/main' ? 'publish_artifact' : '.on-deck']
   const found = new Set()
   for (const file of readdirSync(dir, { recursive: true })) {
     if (!/\.(js|css)$/.test(file)) continue

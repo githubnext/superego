@@ -47,7 +47,7 @@ import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { AppMenuButton, overlay, useWindowControls } from './window-controls.tsx'
 import { bindings, shortcutOf, useActions, useShortcut, type Keymap } from './keys.ts'
-import { useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
+import { useDestinations, useThread, useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { CollapsedSidebar } from './sidebar/collapsed.tsx'
 
@@ -70,6 +70,8 @@ export function Shell() {
   const machines = useMachines()
   const { selection, machine, thread, project } = useSelection()
   // A project's page, while an extension draws one (`superego.projectPage`); asked for with none on, nothing shows.
+  const { active, previous, close } = useDestinations()
+  const back = useThread(active && previous?.machine, active && previous?.thread)
   const Page = useProjectPage()
   const paged = Page ? project : undefined
   const inspecting = useInspecting()
@@ -122,7 +124,7 @@ export function Shell() {
     setDrawer(false)
     openSheet(false)
     setPanePicker(false)
-  }, [selection?.machine, selection?.thread, narrow])
+  }, [selection?.machine, selection?.thread, active, narrow])
   // The installed fonts take seconds to list: read them in the background, for Settings' font pickers.
   useEffect(refreshFontsSoon, [])
   const openCommands = () => { picked.current = true; setDrawer(false); setNavigator(false); setPanePicker(false); setPalette(true) }
@@ -188,10 +190,14 @@ export function Shell() {
           <PlacedViews place="titlebar" frame={withContextMenu('titlebar')} />
           {tab === 'settings'
             ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">Settings</span></span>
+            : active ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{active.label}</span></span>
             : draft ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{draftTitle(draft)}</span></span>
             : paged !== undefined ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{model.all.find((row) => row.id === paged)?.name ?? 'Project'}</span></span>
             : selection && thread && machine && <ThreadTitle machine={machine} thread={thread} />}
           <span className="app__titlebar-end">
+            {tab !== 'settings' && active && <Button className="destination-back" onClick={close}>
+              <ArrowLeftIcon size={14} aria-hidden /><span>{previous ? `Back to thread${back ? ` · ${back.title}` : ''}` : 'Close'}</span>
+            </Button>}
             <span className="app__strip" ref={setStrip} />
             {tab !== 'settings' && selection && thread && machine && <ThreadTools machine={machine} thread={thread} />}
           </span>
@@ -211,7 +217,7 @@ export function Shell() {
                 over the drawer's edge. */}
             <div className={`app__mobilebar ${drawer ? 'is-covered' : ''}`}>
               <BaseUI.Drawer.Trigger render={<Button className="app__barbutton" aria-label="Projects" />}><ListIcon size={20} aria-hidden /></BaseUI.Drawer.Trigger>
-              {thread && machine
+              {active ? <Button onClick={close}><ArrowLeftIcon size={14} aria-hidden />{active.label}</Button> : thread && machine
                 ? (
                   <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${thread.title}: the thread's tools`}>
                     <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{thread.title}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
@@ -249,7 +255,9 @@ export function Shell() {
             </BaseUI.Drawer.Portal>
             </BaseUI.Drawer.Root>
           )}
-          {draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
+          {active ? <div className="sheet sheet--page" data-destination={active.id}>
+            <Contained key={active.id} name={active.owner.extension}><active.component close={close} /></Contained>
+          </div> : draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
             : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension}><Page.component id={paged} /></Contained>
             : selection && thread && machine
             ? (

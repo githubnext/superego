@@ -102,6 +102,15 @@ export type EditorSlotProps = { machine: MachineEntry; thread: ThreadInfo; path:
  */
 export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[]; conversation?: { machine: MachineEntry; thread: ThreadInfo } }
 
+/** A window-wide page. The count component may subscribe to live data; render null for no badge. */
+export type Destination = {
+  id: string
+  label: string
+  icon: ReactNode
+  count?: ComponentType
+  component: ComponentType<{ close(): void }>
+}
+
 /** (API ^5.83) What a project's page is drawn with (`superego.projectPage`): the project, by its id, the same on every machine. */
 export type ProjectPageProps = { id: string }
 
@@ -603,6 +612,8 @@ export type UiApi = {
    * `project.section` or `project.facts` slot instead.
    */
   projectPage(component: ComponentType<ProjectPageProps>): void
+  /** Experimental, app extensions only. Adds a sidebar footer row and takes the main area while selected. */
+  destination(page: Destination): void
   /**
    * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in
    * `order`. A profile's draws in its own threads; (API ^5.72) with `children`, in the threads they started too (their

@@ -18,7 +18,7 @@ export type ThreadDraft = {
 }
 
 /** A place the main area shows: a thread, a draft, a project's page (by the project's id, the same on every machine), or Settings. */
-export type Place = { thread: { machine: string; thread: string } } | { draft: ThreadDraft } | { project: string } | { settings: true }
+export type Place = { thread: { machine: string; thread: string } } | { draft: ThreadDraft } | { project: string } | { settings: true } | { destination: string }
 
 /** Whether two drafts are the same one: on a machine, in a folder, to start the same way (however they're shown). */
 export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : draftId(a) === draftId(b)
@@ -34,6 +34,7 @@ export const emptyHistory: History = { places: [], at: -1 }
 
 export function samePlace(a: Place | undefined, b: Place | undefined): boolean {
   if (!a || !b) return a === b
+  if ('destination' in a || 'destination' in b) return 'destination' in a && 'destination' in b && a.destination === b.destination
   if ('settings' in a || 'settings' in b) return 'settings' in a && 'settings' in b
   if ('draft' in a || 'draft' in b) return 'draft' in a && 'draft' in b && sameDraft(a.draft, b.draft)
   if ('project' in a || 'project' in b) return 'project' in a && 'project' in b && a.project === b.project
@@ -48,13 +49,13 @@ export function replace(history: History, place: Place): History {
 }
 
 /**
- * The window now shows `place`. Already where history is, nothing changes. Leaving Settings for the place shown before
+ * The window now shows `place`. Already where history is, nothing changes. Leaving Settings or a destination for the place shown before
  * it is going back (closing it); anywhere else is a new place after this one, and what was ahead is dropped.
  */
 export function visit(history: History, place: Place): History {
   const { places, at } = history
   if (samePlace(places[at], place)) return history
-  if (places[at] && 'settings' in places[at] && samePlace(places[at - 1], place)) return { places, at: at - 1 }
+  if (places[at] && ('settings' in places[at] || 'destination' in places[at]) && samePlace(places[at - 1], place)) return { places, at: at - 1 }
   const next = [...places.slice(0, at + 1), place].slice(-LIMIT)
   return { places: next, at: next.length - 1 }
 }

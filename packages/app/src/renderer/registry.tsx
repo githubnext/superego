@@ -22,7 +22,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superegotools/ui/themes'
 import type {
-  BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, ProjectPageProps, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
+  BehaviourSlot, Destination, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, ProjectPageProps, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
 import type { Card } from './extension-api.ts'
@@ -152,6 +152,7 @@ export type Registry = {
   commands: Owned<ComposerCommand>[]
   /** Narrowings of the sidebar's list (`superego.sidebarFilter`): each a hook, drawn by the shell's state. */
   sidebarFilters: Owned<{ use: () => SidebarFilter | undefined }>[]
+  destinations: Owned<Destination>[]
   /**
    * Projects' pages (`superego.projectPage`): the first whose extension is on draws one (project-page.tsx's
    * `useProjectPage`).
@@ -210,7 +211,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'sidebar.section': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.section': [], 'project.facts': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], projectPages: [], cards: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], projectPages: [], destinations: [], cards: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -488,6 +489,13 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       sidebarFilter(use) {
         if (profile) return console.warn(`Profile extension ${extension.name}: narrowing the sidebar from a profile's UI isn't supported`)
         windowWide(() => { add(registry.sidebarFilters, { use }) })
+      },
+      destination(page) {
+        if (profile) return console.warn(`Profile extension ${extension.name}: destinations are window-wide`)
+        windowWide(() => {
+          if (!page.id.trim() || registry.destinations.some((d) => d.id === page.id)) throw new Error(`Invalid or duplicate destination: ${page.id}`)
+          add(registry.destinations, page)
+        })
       },
       projectPage(component) {
         if (profile) return console.warn(`Profile extension ${extension.name}: a project's page from a profile's UI isn't supported`)

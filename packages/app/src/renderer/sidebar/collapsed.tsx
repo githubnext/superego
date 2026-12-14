@@ -10,9 +10,10 @@
 import { type ReactNode } from 'react'
 import { unread } from '@superegotools/protocol'
 import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superegotools/ui'
+import { Contained } from '../contained.tsx'
 import { useRegistry, useApp } from '../registry.tsx'
 import { useShortcut } from '../keys.ts'
-import { useMachines, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
+import { useMachines, useDestinations, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
 import { ProjectIcon } from '../project-icon.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
@@ -130,6 +131,7 @@ function Foot({ outside }: { outside: readonly At[] }) {
   const { thread } = useSelection()
   const { selection } = useLit()
   const settings = useSettingsDialog()
+  const destinations = useDestinations()
   const { openSettings } = useShell()
   const dispatch = useRegistry().router.dispatch
   const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
@@ -140,6 +142,14 @@ function Foot({ outside }: { outside: readonly At[] }) {
   const open = () => void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => sayFailure(app.name, `Couldn’t open ${app.name}`, error))
   return (
     <div className="psb-col__foot">
+      {destinations.pages.map((page) => (
+        <Tooltip key={page.id} content={page.label}>
+          <button type="button" className={`psb-col__destination ${!settings.open && destinations.active === page ? 'is-on' : ''}`}
+            aria-label={page.label} aria-current={(!settings.open && destinations.active === page) || undefined} onClick={() => destinations.open(page.id)}>
+            <Contained inline name={page.owner.extension}>{page.icon}</Contained>
+          </button>
+        </Tooltip>
+      ))}
       {agent ? (
         // With no threads of its own, a bare button, as ⚙ is; with some, a group as a project's.
         <div className={`psb-col__group psb-col__superego ${shown.length ? '' : 'is-bare'} ${lit && shown.length ? 'is-open' : ''}`}>

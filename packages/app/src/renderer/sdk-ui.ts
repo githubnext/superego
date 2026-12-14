@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  AnsweredFrom, Card, CardAction, CardOption, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, ProjectPageProps, ProjectSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  AnsweredFrom, Card, CardAction, CardOption, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, Destination, ProjectPageProps, ProjectSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'

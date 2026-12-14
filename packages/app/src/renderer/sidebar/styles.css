@@ -169,8 +169,8 @@
 .psb-foot__unread { color: var(--superego-accent); }
 .psb-foot__unread:is(.psb-foot__unread--question, .psb-foot__unread--permission) { color: var(--superego-status-blocked-text); }
 .psb-foot__unread--error { color: var(--superego-status-error-text); }
-.psb .psb-settings { height: 28px; min-height: 28px; padding: 0 8px 0 7px; gap: 9px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
-.psb .psb-settings .superego-list-item__leading { display: grid; place-items: center; width: 16px; }
+.psb :is(.psb-settings, .psb-destination) { height: 28px; min-height: 28px; padding: 0 8px 0 7px; gap: 9px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+.psb :is(.psb-settings, .psb-destination) .superego-list-item__leading { display: grid; place-items: center; width: 16px; }
 .psb .psb-settings.is-selected { color: var(--superego-text); }
 /* On a phone, Commands at its end: a ghost ⌘, there's no ⌘K to press. */
 .psb-settings .psb-commands { width: 28px; height: 28px; min-height: 28px; margin-right: -6px; border-radius: 7px; box-shadow: none; background: none; color: var(--superego-muted); }
@@ -196,7 +196,12 @@
 .app__drawer .psb__problem .psb__problem-dismiss { width: 30px; height: 30px; min-height: 30px; }
 .app__drawer .psb-empty__new { min-height: 36px; }
 .app__drawer .psb-empty .psb-folder { height: var(--psb-line); }
-.app__drawer .psb .psb-settings { height: 40px; min-height: 40px; }
+.app__drawer .psb :is(.psb-settings, .psb-destination) { height: 40px; min-height: 40px; }
 .app__drawer .psb-settings .psb-commands { width: 34px; height: 34px; min-height: 34px; margin-right: -5px; border-radius: 8px; }
 .app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 :root[data-keyboard] .app__drawer .psb-foot { padding-bottom: 10px; }
+
+.psb .psb-destination { color: var(--superego-text); }
+.psb .psb-destination.is-selected { color: var(--superego-accent); }
+.psb-count:not(:empty) { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 10px; font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; background: var(--superego-hover); }
+.psb-destination.is-selected .psb-count { background: var(--superego-accent); color: var(--superego-bg); }

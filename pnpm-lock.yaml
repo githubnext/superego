@@ -231,6 +231,9 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../packages/daemon
+      '@superegotools/deck':
+        specifier: workspace:*
+        version: link:../extensions/deck
       '@superegotools/files':
         specifier: workspace:*
         version: link:../extensions/files
@@ -273,6 +276,9 @@ importers:
       '@superegotools/schedules':
         specifier: workspace:*
         version: link:../extensions/schedules
+      '@superegotools/schedules-page':
+        specifier: workspace:*
+        version: link:../extensions/schedules-page
       '@superegotools/skills':
         specifier: workspace:*
         version: link:../extensions/skills
@@ -544,6 +550,28 @@ importers:
       '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+
+  extensions/deck:
+    dependencies:
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superegotools/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@types/react':
         specifier: ^19
         version: 19.3.0
@@ -913,6 +941,31 @@ importers:
       '@superegotools/processes':
         specifier: workspace:*
         version: link:../processes
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+
+  extensions/schedules-page:
+    dependencies:
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superegotools/schedules':
+        specifier: workspace:*
+        version: link:../schedules
+      '@superegotools/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

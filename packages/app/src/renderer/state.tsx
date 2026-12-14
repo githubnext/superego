@@ -8,7 +8,7 @@ import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList
 import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { drawsFor, uiProblemsOf, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
-import type { SidebarFilter } from './extension-api.ts'
+import type { Destination, SidebarFilter } from './extension-api.ts'
 import { useImageRechecks } from './images.tsx'
 import { useInstalledUis, useListedProfileUis } from './profile-ui.ts'
 import { emptyHistory, replace, step, visit, type History, type Place, type ThreadDraft } from './history.ts'
@@ -57,6 +57,16 @@ export type Showable = Selection | { project: string }
  * threads that have its extension): whether a thread shows, and who narrows it, by what they call it.
  */
 export type Narrowing = { shows(machine: string, thread: ThreadInfo): boolean; by: { extension: string; title?: string; footer?: SidebarFilter['footer'] }[] }
+
+type Destinations = {
+  pages: Owned<Destination>[]
+  active: Owned<Destination> | undefined
+  previous: Selection | undefined
+  open(id: string): void
+  close(): void
+}
+const DestinationsContext = createContext<Destinations | undefined>(undefined)
+export const useDestinations = () => need(useContext(DestinationsContext))
 
 type ShellState = {
   machines: MachineEntry[]
@@ -266,7 +276,17 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [threads, setThreads] = useState<Record<string, ThreadInfo[] | undefined>>({})
   // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
   // after a reload too.
-  const [shownHeld, setHeld] = useLocalState<Held | null>('shown', null)
+  const [held, keep] = useLocalState<Held | null>('shown', null)
+  // Destinations are transient. Keep the return place on disk, but don't mark a covered thread read or route actions to it.
+  const registry = useRegistry()
+  useRegistryVersion(registry)
+  const pages = useMemo(() => registry.destinations.filter(({ owner }) => !owner.optional ||
+    machines.some((m) => m.state === 'connected' && has(m, `ext:${owner.extension}`))), [registry.version, machines])
+  const [requested, request] = useState<Owned<Destination>>()
+  const active = requested && pages.includes(requested) ? requested : undefined
+  useEffect(() => { if (requested && !active) request(undefined) }, [requested, active])
+  const shownHeld = active ? null : held
+  const setHeld = useCallback((next: Held | null) => { request(undefined); keep(next) }, [keep])
   const selection = shownHeld && 'thread' in shownHeld ? shownHeld.thread : undefined
   const draft = shownHeld && 'draft' in shownHeld ? shownHeld.draft : undefined
   const project = shownHeld && 'project' in shownHeld ? shownHeld.project : undefined
@@ -280,6 +300,15 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [newThread, setNewThread] = useState<NewThreadStart>()
   const [newProject, setNewProject] = useState<NewProjectStart>()
   const [editProject, setEditProject] = useState<ProjectAt>()
+  const destinations = useMemo<Destinations>(() => ({
+    pages, active, previous: held && 'thread' in held ? held.thread : undefined,
+    open(id) {
+      setSettingsOpen(false)
+      setNewThread(undefined)
+      request(pages.find((page) => page.id === id))
+    },
+    close: () => request(undefined),
+  }), [pages, active, held, setSettingsOpen])
   const select = useCallback((next: Showable | undefined) => {
     setSettingsOpen(false)
     setNewThread(undefined)
@@ -321,8 +350,6 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const pins = useMemo(() => pinsOf(pinsValue), [pinsValue])
   // Extensions' narrowings of the list (`superego.sidebarFilter`), as their hooks say now (`FilterHost`): each
   // applies to the threads that have its extension. Narrowed, the Pinned section is left out.
-  const registry = useRegistry()
-  useRegistryVersion(registry)
   const [filters, setFilters] = useState<ReadonlyMap<FilterEntry, SidebarFilter>>(new Map())
   const onFilter = useCallback((entry: FilterEntry, filter: SidebarFilter | undefined) => setFilters((all) => {
     if (all.get(entry) === filter) return all
@@ -402,7 +429,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     shown: shown ?? (archived?.id === selection?.thread ? archived : undefined) ?? hidden?.find((t) => t.id === selection?.thread),
   })
   const [history, setHistory] = useState<History>(emptyHistory)
-  const place: Place | undefined = settingsOpen ? { settings: true } : draft ? { draft } : project ? { project }
+  const place: Place | undefined = settingsOpen ? { settings: true } : active ? { destination: active.id } : draft ? { draft } : project ? { project }
     : selection ? { thread: { machine: selection.machine, thread: selection.thread } } : undefined
   // A draft that started its thread: that thread takes its place in history.
   const replacing = useRef(false)
@@ -411,9 +438,10 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     const instead = replacing.current
     replacing.current = false
     setHistory((h) => instead ? replace(h, place) : visit(h, place))
-  }, [settingsOpen, selection?.machine, selection?.thread, draft && JSON.stringify(draft), project])
+  }, [settingsOpen, active, selection?.machine, selection?.thread, draft && JSON.stringify(draft), project])
   // A project's page is there while some machine has the project (or had it, as last heard).
-  const exists = (p: Place) => 'settings' in p || ('project' in p ? machines.some((m) => (projectLists[m.id] ?? heard[m.id]?.projects)?.some((x) => x.id === p.project))
+  const exists = (p: Place) => 'destination' in p ? pages.some((page) => page.id === p.destination)
+    : 'settings' in p || ('project' in p ? machines.some((m) => (projectLists[m.id] ?? heard[m.id]?.projects)?.some((x) => x.id === p.project))
     : 'draft' in p ? machines.some((m) => m.id === p.draft.machine)
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
@@ -427,6 +455,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setNewThread(undefined)
       if ('settings' in to.place) return setSettingsOpen(true)
       setSettingsOpen(false)
+      if ('destination' in to.place) return destinations.open(to.place.destination)
       setHeld(to.place)
     },
     select,
@@ -459,14 +488,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarKept(next.state)
       setSidebarOpenTight(next.openTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, destinations, shownHeld, draft, registry.version])
   return (
     <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><ThreadStoreContext.Provider value={threadStore}><SelectionMachineContext.Provider value={selectionMachineState}><SelectionContext.Provider value={selectionState}>
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
       {registry.sidebarFilters.map((entry) => <FilterHost key={filterKey(entry)} entry={entry} onFilter={onFilter} />)}
       <Notifications />
-      {children}
+      <DestinationsContext.Provider value={destinations}>{children}</DestinationsContext.Provider>
     </Context.Provider>
     </SelectionContext.Provider></SelectionMachineContext.Provider></ThreadStoreContext.Provider></SettingsContext.Provider></MachinesContext.Provider>
   )

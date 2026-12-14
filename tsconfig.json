@@ -34,6 +34,8 @@
     { "path": "extensions/browser" },
     { "path": "extensions/unread" },
     { "path": "extensions/focus" },
+    { "path": "extensions/deck" },
+    { "path": "extensions/schedules-page" },
     { "path": "extensions/project-pages" },
     { "path": "extensions/worktrees" },
     { "path": "extensions/superego-agent" },

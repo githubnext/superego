@@ -41,6 +41,8 @@ import app from '../superego.config.ts'
 
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
   (await import('@superegotools/artifacts/daemon')).default,
+  (await import('@superegotools/deck/shared')).about,
+  (await import('@superegotools/schedules-page/shared')).about,
   (await import('@superegotools/project-pages/shared')).about,
 ] : []
 

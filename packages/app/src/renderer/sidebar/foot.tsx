@@ -10,8 +10,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, shortcutAttributes, SuperegoMark } from '@superegotools/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
+import { Contained } from '../contained.tsx'
 import { useApp, useRegistry } from '../registry.tsx'
-import { useSelection, useSettingsDialog, useShell } from '../state.tsx'
+import { useDestinations, useSelection, useSettingsDialog, useShell } from '../state.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
 import { MachineAuthNotice } from '../MachineAuthNotice.tsx'
@@ -51,6 +52,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const app = useApp()
   const { openSettings } = useShell()
   const settings = useSettingsDialog()
+  const destinations = useDestinations()
   const { selection, select, thread } = useSelection()
   const dispatch = useRegistry().router.dispatch
   const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
@@ -101,6 +103,14 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
           </List>
         )}
         <List className="psb-foot__rows">
+          {destinations.pages.map((page) => (
+            <ListItem key={page.id} className="psb-destination" data-destination={page.id}
+              selected={!settings.open && destinations.active === page} onClick={() => destinations.open(page.id)}
+              leading={<Contained inline name={page.owner.extension}>{page.icon}</Contained>}
+              trailing={page.count && <Contained inline name={page.owner.extension}><span className="psb-count"><page.count /></span></Contained>}>
+              {page.label}
+            </ListItem>
+          ))}
           {agent ? (
             <ListItem {...shortcutAttributes(superegoKeys)} className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={Boolean(shown) && isSuperego(thread)} onClick={openSuperego}
               {...(count ? { 'aria-expanded': open } : {})} onKeyDown={foldKeys}

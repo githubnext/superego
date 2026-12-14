@@ -34,11 +34,11 @@
 .psb-col__thread.is-unread:not(:has(> *))::before { background: var(--superego-muted); opacity: 1; }
 .psb-col__more { height: 16px; padding: 0 4px; border: 0; border-radius: 5px; background: none; font: 600 9.5px var(--superego-font); color: var(--superego-faint); cursor: default; }
 .psb-col__more:hover { background: var(--superego-hover); color: var(--superego-text); }
-:is(.psb-col__project, .psb-col__thread, .psb-col__more, .psb-col__settings):focus-visible { outline: none; box-shadow: var(--superego-focus); }
+:is(.psb-col__project, .psb-col__thread, .psb-col__more, .psb-col__settings, .psb-col__destination):focus-visible { outline: none; box-shadow: var(--superego-focus); }
 .psb-col__foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 8px; }
-.psb-col__settings { position: relative; display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--superego-muted); cursor: default; }
-.psb-col__settings:hover { background: var(--superego-hover); color: var(--superego-text); }
-.psb-col__settings.is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+:is(.psb-col__settings, .psb-col__destination) { position: relative; display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--superego-muted); cursor: default; }
+:is(.psb-col__settings, .psb-col__destination):hover { background: var(--superego-hover); color: var(--superego-text); }
+:is(.psb-col__settings, .psb-col__destination).is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
 /* A notice (an update, a machine to sign in to): a dot on ⚙, the notice itself in the open sidebar's foot. */
 .psb-col__notices:has(> :not(template)) + * .psb-col__settings::after,
 .psb-col__notices:has(> :not(template)) + .psb-col__settings::after { content: ''; position: absolute; top: 3px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-accent); box-shadow: 0 0 0 2px var(--superego-ground); }

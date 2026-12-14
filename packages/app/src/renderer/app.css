@@ -2249,3 +2249,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .project-icon--emoji { display: inline-grid; place-items: center; line-height: 1; }
 .project-icon--image { display: block; object-fit: contain; border-radius: 3px; }
 .project-icon__broken { display: contents; }
+
+.app__titlebar .destination-back { max-width: 40vw; overflow: hidden; background: none; box-shadow: none; color: var(--superego-muted); }
+.destination-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app.is-narrow .sheet[data-destination] { margin-top: var(--phone-top); overflow: hidden; }
+.app__titlebar .destination-back:hover { background: var(--superego-hover); color: var(--superego-text); }

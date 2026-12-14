@@ -3,6 +3,7 @@
 ## Unreleased
 
 - GitHub releases now list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
+- Source-only experiments can open a page from the sidebar and return to the previous thread.
 
 ## 0.18.0
 

@@ -92,13 +92,22 @@ Extensions & MCP) or per profile (`without`).
 
 ### Source-only experiments
 
-Neither extension ships in releases. From a source checkout, run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh`, then
+None of these extensions ship in releases. From a source checkout, run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh`, then
 turn on the extensions you need in Settings → Extensions & MCP. Released builds have no switch for these experiments.
 
 | Extension | What to test |
 |---|---|
 | `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, On deck and threads. Check the sidebar’s On deck group and waiting cards on Home too. |
 | `artifacts` | `publish_artifact` creates an Artifact card. Enable `project-pages` too to open it from On deck beside its thread. |
+| `deck` | Deck entry point (`deck-page` in Settings) (`extensions/deck/src/ui.tsx`). The name `deck` is reserved by the core. |
+| `schedules-page` | Schedules page entry point (`extensions/schedules-page/src/ui.tsx`), separate from the shipped `schedules` extension. |
+
+The two page entry points are scaffolds: enabling one adds no row until its `setup(api)` calls
+`api.destination({ id, label, icon: <Icon size={15} aria-hidden />, count: Count, component: Page })`.
+Use a unique id. `Count` is an optional React component (return a number or `null`); `Page` gets `{ close }`.
+The shell provides the sheet, title, back navigation and error boundary. Use `useSelection().select` to open a thread.
+Keep page imports and styles in the experimental packages, never in shipped Schedules. Neither page needs Project pages.
+`SUPEREGO_EXPERIMENTS=1 pnpm smoke project` checks the local test bundle; omit the flag to check exclusion.
 
 ## Environment
 
