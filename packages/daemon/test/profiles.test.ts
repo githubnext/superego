@@ -1551,6 +1551,89 @@ describe('project profile development', () => {
     return { allowances, ref, file, hash, allowed: async () => allowances.allowed(ref, await hashProfile(ref.dir)) }
   }
 
+  it.each(['save', 'restart'])('retries a gated load without revoking its successor after a second %s', async (scenario) => {
+    const { ref, hash, file } = await setup()
+    const starts = vi.spyOn(Allowances.prototype, 'startDevelopment')
+    const { peer, close } = await open(home, undefined, undefined, async () => true)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const waiting = vi.fn(() => gate)
+    vi.stubGlobal('waitForProfile', waiting)
+    try {
+      await peer.call('hello', { client: 'superego-app', label: hostname(), version: PROTOCOL_VERSION })
+      await peer.call('profile.develop', { dir: ref.dir, hash, start: true })
+      const store = starts.mock.contexts.at(-1) as Allowances
+      const save = (before: string, after: string) => store.verifiedWrite(file, before, after, async () => writeFileSync(file, after))
+      const gated = `await globalThis.waitForProfile()\n${original}`
+      await save(original, gated)
+      const pending = peer.call('profile.ui', ref)
+      await until(() => waiting.mock.calls.length)
+      if (scenario === 'restart') {
+        store.stopDevelopment()
+        writeFileSync(file, original)
+        await store.startDevelopment(ref, hash)
+        await save(original, edited)
+      } else await save(gated, edited)
+      expect(await store.allowed(ref, hash)).toBe(false)
+      release()
+      await pending
+      expect(store.development?.hash).toBe(await hashProfile(ref.dir))
+      // No thread: expiry still withdraws temporary permission and signals the window.
+      const read = async (key: string) => (await peer.call<{ value: unknown }>('value.watch', { key })).value
+      const previous = await read(PROFILE_CHANGED)
+      vi.spyOn(Date, 'now').mockReturnValueOnce(store.development!.expiresAt)
+      expect(store.development).toBeNull()
+      expect(await read(PROFILE_DEVELOPMENT)).toBeNull()
+      expect(await read(PROFILES_ALLOWED)).toEqual([{ dir: ref.dir, hash }])
+      expect(await read(PROFILE_CHANGED)).not.toEqual(previous)
+      await expect(peer.call('profile.ui', ref)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+    } finally { release(); vi.unstubAllGlobals(); starts.mockRestore(); await close() }
+  })
+
+  it('approves only the displayed directory and revision', async () => {
+    const cwd = join(project, 'src')
+    const name = 'test'
+    const expectedDir = join(project, '.superego/profiles/test')
+    write(expectedDir, { 'profile.ts': original })
+    const { peer, close } = await open()
+    try {
+      const [listed] = await peer.call<ProfileInfo[]>('profile.list', { cwd })
+      const params = { cwd, name, expectedDir, expectedHash: listed!.hash }
+      await expect(peer.call('profile.ui', { scope: 'project', dir: expectedDir, name })).rejects.toMatchObject({ data: { dir: expectedDir, hash: listed!.hash } })
+      write(expectedDir, { 'profile.ts': edited })
+      await expect(peer.call('profile.allow', params)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+      write(join(cwd, '.superego/profiles/test'), { 'profile.ts': original })
+      await expect(peer.call('profile.allow', params)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+      expect(await new Allowances(home).list()).toEqual([])
+      await peer.call('profile.allow', { ...params, cwd: project, expectedHash: await hashProfile(expectedDir) })
+    } finally { await close() }
+  })
+
+  it('reports a declared TSX failure only under consent, then repair and deliberate removal', async () => {
+    const { ref } = await setup()
+    const good = `export default <div />`
+    const broken = `export default <div>{</div>`
+    const path = './ui.tsx'
+    write(ref.dir, { 'profile.ts': `export default { ui: ['${path}'] }`, 'ui.tsx': good })
+    const { peer, close } = await open()
+    const approve = () => peer.call('profile.allow', { cwd: project, name: ref.name })
+    const ui = () => peer.call('profile.ui', ref)
+    try {
+      await approve()
+      expect(await ui()).toMatchObject({ entries: [{ path }] })
+      write(ref.dir, { 'ui.tsx': broken })
+      await expect(ui()).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+      await approve()
+      expect(await ui()).toMatchObject({ entries: [], failed: [{ dir: ref.dir, path, error: expect.stringContaining("doesn't compile") }] })
+      write(ref.dir, { 'ui.tsx': good })
+      await approve()
+      expect(await ui()).toEqual({ hash: expect.any(String), entries: [{ dir: ref.dir, path }] })
+      write(ref.dir, { 'profile.ts': 'export default {}' })
+      await approve()
+      expect(await ui()).toEqual({ hash: expect.any(String), entries: [] })
+    } finally { await close() }
+  })
+
   it('needs direct local desktop consent, not a relay, CLI, extension, agent or a remote desktop; publishes state and denial', async () => {
     const { ref, hash, file } = await setup()
     const confirm = vi.fn(async () => true)

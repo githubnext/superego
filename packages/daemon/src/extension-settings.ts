@@ -62,13 +62,18 @@ export function pickPreset(settings: SettingsRegistry, extensions: ExtensionAbou
 export async function describeProfile(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, keys: ProfileKeys, found: string[] = []): Promise<Json> {
   const about = { ...ref, ...(found.length ? { problems: found } : {}) }
   let allowed: boolean
-  try { allowed = await allowances.allowed(ref, await hashProfile(ref.dir)) } catch (error) { return { ...about, allowed: false, error: (error as Error).message } }
-  if (!allowed) return { ...about, allowed }
+  let hash: string
+  try {
+    hash = await hashProfile(ref.dir)
+    allowed = await allowances.allowed(ref, hash)
+  } catch (error) { return { ...about, allowed: false, error: (error as Error).message } }
+  const revision: Record<string, string> = ref.scope === 'project' ? { hash } : {}
+  if (!allowed) return { ...about, ...revision, allowed }
   try {
     const { spec, problems } = await loadProfile(ref, roots, allowances, keys)
     const all = [...found, ...problems]
     return {
-      ...ref, allowed,
+      ...ref, ...revision, allowed,
       ...(all.length ? { problems: all } : {}),
       ...(spec.description ? { description: spec.description } : {}),
       ...(spec.model ? { model: spec.model } : {}),
@@ -78,6 +83,6 @@ export async function describeProfile(ref: ProfileRef, roots: UserRoot[], allowa
       without: spec.without ?? [],
     }
   } catch (error) {
-    return { ...about, allowed, error: (error as Error).message }
+    return { ...about, ...revision, allowed, error: (error as Error).message }
   }
 }

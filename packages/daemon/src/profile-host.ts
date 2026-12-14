@@ -148,20 +148,26 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     const next = loads.then(async () => {
       const before = profiles.get(ref.dir)
       const previous = profileErrors.get(ref.dir)?.error
-      try {
-        const loaded = await reload(ref)
-        if (loaded !== before && (before || previous)) signal(ref.dir)
-        return loaded
-      } catch (error) {
-        if (allowances.development?.dir === ref.dir && !(error instanceof RpcError && error.kind === 'busy')) allowances.stopDevelopment()
-        if (previous !== (error as Error).message && (before || profileErrors.has(ref.dir))) signal(ref.dir, error)
-        throw error
+      for (;;) {
+        const revision = allowances.revision(ref.dir)
+        const superseded = () => revision !== allowances.revision(ref.dir)
+        try {
+          const loaded = await reload(ref, superseded)
+          if (superseded()) continue
+          if (loaded !== before && (before || previous)) signal(ref.dir)
+          return loaded
+        } catch (error) {
+          if (superseded()) continue
+          if (revision && !(error instanceof RpcError && error.kind === 'busy')) allowances.stopDevelopment()
+          if (previous !== (error as Error).message && (before || profileErrors.has(ref.dir))) signal(ref.dir, error)
+          throw error
+        }
       }
     })
     loads = next.catch(() => {})
     return next
   }
-  async function reload(ref: ProfileRef): Promise<LoadedProfile> {
+  async function reload(ref: ProfileRef, superseded: () => boolean): Promise<LoadedProfile> {
     const cached = profiles.get(ref.dir)
     if (cached && await current(cached)) return cached
     if (cached && running(new Set([ref.dir]))) {
@@ -179,10 +185,12 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('invalid', `Profile ${ref.name} didn't load in ${host.inTime}: one of its modules hangs as it loads`)), host.setupTimeout) }),
       ]).finally(() => clearTimeout(timer))
     } catch (error) {
+      if (superseded()) throw error
       unload(ref.dir)
       profileErrors.set(ref.dir, { ref, error: (error as Error).message })
       throw error
     }
+    if (superseded()) return loaded // Discard before setup; the queue retries.
     // Another version of a file it has, set up for other profiles too: they let go of it, and load this one next time.
     const others = new Set([...shared.values()]
       .filter((use) => loaded.daemon.some((d) => d.file === use.file && d.key !== use.key))
@@ -207,10 +215,12 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (ref.scope === 'project' && !await current(loaded)) throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading`)
     } catch (error) {
       release()
+      if (superseded()) throw error
       profileErrors.set(ref.dir, { ref, error: (error as Error).message })
       if (error instanceof RpcError) throw error
       throw new RpcError('invalid', `Profile ${ref.name}: ${(error as Error).message}`)
     }
+    if (superseded()) { release(); return loaded }
     holds.set(ref.dir, { uses, release })
     profiles.set(ref.dir, loaded)
     profileErrors.delete(ref.dir)
@@ -348,21 +358,25 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const loaded = profiles.get(ref.dir)
         const description = loaded?.spec.description
         // One whose imports can't be told can't be allowed as it is: loading it says why.
-        const allowed = await Promise.resolve().then(async () => allowances.allowed(ref, await hashProfile(ref.dir))).catch(() => false)
+        const hash = await hashProfile(ref.dir).catch(() => undefined)
+        const allowed = hash ? await allowances.allowed(ref, hash) : false
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
         const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
-        return { ...ref, ...(description ? { description } : {}), allowed, ...brought, ...(problems.length ? { problems } : {}) }
+        return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...(problems.length ? { problems } : {}) }
       }))
     },
   }))
   router.register(defineAction({
     id: 'profile.allow', title: 'Allow a project profile to run', expose: ['ui', 'cli'], consent: true,
-    params: obj({ cwd: opt(str()), name: opt(str()) }),
-    async run({ cwd, name }) {
+    params: obj({ cwd: opt(str()), name: opt(str()), expectedDir: opt(str()), expectedHash: opt(str()) }),
+    async run({ cwd, name, expectedDir, expectedHash }) {
       const dir = folderOf(cwd)
       const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
-      const hash = await allowances.allow(ref)
+      if ((expectedDir === undefined) !== (expectedHash === undefined)) throw new RpcError('invalid', 'Provide both expectedDir and expectedHash')
+      const hash = await allowances.allow(ref, expectedDir === undefined ? undefined : {
+        dir: expectedDir, hash: expectedHash!, discover: () => findProfile(dir, profileSources.roots(), ref.name),
+      })
       await publishAllowed()
       // Settings → Agents & Profiles says whether each may run.
       settings.invalidate('profiles')
@@ -548,7 +562,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const loaded = await profileOf(known ? refOf(known) : refOf(ref))
       // Of every folder along its `extends`: a change to the UI it carries from another is a change to its UI.
       const hash = createHash('sha256').update(JSON.stringify(Object.entries(loaded.versions).sort(([a], [b]) => a.localeCompare(b)))).digest('hex').slice(0, 16)
-      return { hash, entries: loaded.ui }
+      return { hash, entries: loaded.ui, ...(loaded.failedUi.length ? { failed: loaded.failedUi } : {}) }
     },
     /**
      * One module of a profile's UI (see profileModule), from its folder (unset: as a window without `profile-ui-extends`

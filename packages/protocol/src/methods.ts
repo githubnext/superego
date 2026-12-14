@@ -363,6 +363,8 @@ export type ProfileUiEntry = { dir: string; path: string; scope?: string }
  * bring, by their titles) and its problems: what's wrong with it that doesn't stop it loading (a key nothing reads).
  */
 export type ProfileInfo = ProfileRef & {
+  /** Project revision for profile.allow, paired with dir. */
+  hash?: string
   description?: string; allowed: boolean; extensions?: string[]; brings?: Record<string, string[]>; problems?: string[]
   /** The kind of agent its threads run on (an extension's: `claude-agent`), once loaded; unset, Superego's own. */
   agent?: string
@@ -624,7 +626,7 @@ export type Methods = {
    * A profile's UI halves: their entry modules, those of the profiles it extends first, and a hash that changes when any
    * of their files do.
    */
-  'profile.ui': { params: ProfileRef; result: { hash: string; entries: ProfileUiEntry[] } }
+  'profile.ui': { params: ProfileRef; result: { hash: string; entries: ProfileUiEntry[]; failed?: (ProfileUiEntry & { error: string })[] } }
   /**
    * One module of a profile's UI, as JavaScript (types stripped), from `from`: the profile's folder (unset, as a daemon
    * without `profile-ui-extends` takes it) or that of one it extends (an entry's `dir`); `path` is in that folder. Its

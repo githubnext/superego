@@ -162,6 +162,7 @@ export type LoadedProfile = ProfileRef & {
   daemon: ProfileDaemonExtension[]
   /** Its UI's entry modules, each in its own profile's folder: those of the profiles it extends first, then its own. */
   ui: ProfileUiEntry[]
+  failedUi: (ProfileUiEntry & { error: string })[]
   /** What its files hash to: a change means reloading it, and (for a project's) allowing it again. */
   hash: string
   /** What it's made of: its own folder, and those of what it extends. A change in any means loading it again. */
@@ -423,6 +424,12 @@ export class Allowances {
     this.onDevelopmentChange?.(session.ref.dir)
   }
 
+  /** Object identity distinguishes even a restart or a save back to the same bytes. */
+  revision(dir: string): object | undefined {
+    if (this.development?.dir === dir) return this.#session!.baseline
+    return undefined
+  }
+
   /** Capture at approval. A load can yield between modules (including top-level await in profile.ts).
    * Never continue it against a different session, revision or unaccounted entry point. */
   guard(ref: ProfileRef) {
@@ -504,23 +511,32 @@ export class Allowances {
     const approved = await this.#of(ref)
     const active = this.development
     if (active?.dir === ref.dir) {
-      if (active.hash === hash) {
-        try {
-          const now = snapshot(ref.dir, true)
-          if (now.root === this.#session!.baseline.root && now.hash === hash) return this.guard(ref) ?? false
-        } catch (error) { console.error(`Checking profile ${ref.name}:`, error) }
-        this.stopDevelopment()
-        return false
-      }
+      // The caller may have hashed an older save. Only the disk, not that stale
+      // argument, can invalidate the current revision.
+      try {
+        const now = snapshot(ref.dir, true)
+        if (now.root === this.#session!.baseline.root && now.hash === active.hash) {
+          return hash === active.hash && (this.guard(ref) ?? false)
+        }
+      } catch (error) { console.error(`Checking profile ${ref.name}:`, error) }
       this.stopDevelopment()
+      if (active.hash === hash) return false
     }
     return approved?.hash === hash
   }
   /** Allow it as it is now: its folder, and every file its code imports (hashProfile). */
-  async allow(ref: ProfileRef) {
+  async allow(ref: ProfileRef, expected?: { dir: string; hash: string; discover: () => ProfileRef }) {
     const all = await this.#load()
-    const hash = await hashProfile(ref.dir)
     const save = this.#saving.then(async () => {
+      // Resolve and hash together at the head of the persistence queue.
+      const hash = await readingJsx(() => {
+        if (expected && (ref.scope !== 'project' || ref.dir !== expected.dir || expected.discover().dir !== ref.dir)) {
+          throw new RpcError('profile_not_allowed', 'The project profile changed. Review it again.')
+        }
+        const now = snapshot(ref.dir).hash
+        if (expected && now !== expected.hash) throw new RpcError('profile_not_allowed', 'The project profile changed. Review it again.')
+        return now
+      })
       await writeAtomic(this.#path, JSON.stringify({ ...all, [ref.dir]: { hash } }, null, 2) + '\n')
       all[ref.dir] = { hash }
       if (this.development?.dir === ref.dir) this.stopDevelopment()
@@ -640,6 +656,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   const permission = await allowances.permission(ref, hash)
   if (!permission) {
     throw new RpcError('profile_not_allowed', `The profile ${ref.name} in ${dirname(dirname(dirname(ref.dir)))} runs that project's code: allow it first (again, if it changed since)`, {
+      data: { dir: ref.dir, hash },
       hint: `Look it over, then: superego profile allow ${ref.name}`,
     })
   }
@@ -681,10 +698,13 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   // One that can't load in the window (outside its folder, not there, a module that doesn't compile or imports what it
   // can't) is left out, said in its problems: the rest of its UI loads without it.
   const ui: ProfileUiEntry[] = [...base?.ui ?? []]
+  const failedUi = [...base?.failedUi ?? []]
   for (const path of spec.ui ?? []) {
     const problem = await uiEntryProblem(ref.dir, path)
-    if (problem) problems.push(`ui: ${problem}`)
-    else ui.push({ dir: ref.dir, path, ...scope })
+    if (problem) {
+      problems.push(`ui: ${problem}`)
+      failedUi.push({ dir: ref.dir, path, ...scope, error: problem })
+    } else ui.push({ dir: ref.dir, path, ...scope })
   }
   // Its own files only: an extension for several profiles is installed (installed.ts), not listed by each.
   const prefix = `${ref.scope}:${ref.name}`
@@ -729,7 +749,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   guard?.(join(ref.dir, 'profile.ts'))
   const withoutFrom = spec.without ? `${ref.scope}:${ref.name}` : base?.withoutFrom
   return {
-    ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions,
+    ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, failedUi, hash, versions,
     ...(withoutFrom ? { withoutFrom } : {}),
   }
 }
