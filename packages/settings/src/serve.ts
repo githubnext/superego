@@ -14,7 +14,7 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
       let last = ''
       // One snapshot read at a time, again once it's read if something changed meanwhile: they're read in parts, some
       // slow, and two at once could finish out of turn, the watcher left with the older.
-      let reading = false
+      let reading = true
       let again = false
       const push = async () => {
         if (reading) { again = true; return }
@@ -22,19 +22,35 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
         try {
           do {
             again = false
-            // Sections' data read again only where what it depends on changed.
-            const value = await registry.snapshot({ cached: true })
-            const json = JSON.stringify(value)
-            if (json !== last && subs.has(sub)) { last = json; notify({ sub, value }) }
+            try {
+              const value = await registry.snapshot({ cached: true })
+              if (!subs.has(sub)) return
+              const json = JSON.stringify(value)
+              if (json !== last) { notify({ sub, value }); last = json }
+            } catch (error) {
+              if (subs.has(sub)) console.error('Settings: refreshing watch failed:', error)
+            }
           } while (again && subs.has(sub))
         } finally { reading = false }
       }
-      // One that fails (the daemon closing under it) tells nothing.
-      const off = registry.onChange(() => { push().catch(() => {}) })
+      const off = registry.onChange(() => { void push() })
       subs.set(sub, off)
-      const value = await registry.snapshot()
-      last = JSON.stringify(value)
-      return { sub, value }
+      try {
+        // Fold changes during startup into the reply: the client can't bind sub until it arrives.
+        let value
+        let cached = false
+        do {
+          again = false
+          value = await registry.snapshot({ cached })
+          cached = true
+          last = JSON.stringify(value)
+        } while (again && subs.has(sub))
+        reading = false
+        return { sub, value }
+      } catch (error) {
+        if (subs.delete(sub)) off()
+        throw error
+      }
     },
     async 'settings.set'({ key, value }: { key: string; value: Json }) {
       await registry.set(key, value)

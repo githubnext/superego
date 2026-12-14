@@ -203,8 +203,10 @@ describe('upsert', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     settings.register({ id: 'other', title: 'Other', settings: [{ key: 'other.x', title: 'X', default: 'a', type: { type: 'string' } }] })
     settings.register({ id: 'mail', title: 'Mail', settings: [{ key: 'mail.token', title: 'Token', type: { type: 'secret' } }] })
-    await settings.set('other.x', 'changed meanwhile')
+    await flush()
+    const changing = settings.set('other.x', 'changed meanwhile')
     release()
+    await changing
     await settings.close()
     log.mockRestore()
     expect(store.values).toEqual({ 'other.x': 'changed meanwhile' })
@@ -299,3 +301,91 @@ describe('SettingsRegistry data', () => {
   })
 })
 
+const switches = { id: 'extensions', title: 'Extensions', settings: ['on', 'other'].map(key => ({ key, title: key, default: false, type: { type: 'boolean' as const } })) }
+
+it.each([true, false])('drains accepted changes against only committed values (first fails: %s)', async (fails) => {
+  const store = new MemorySettingsStore({ old: 1 })
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const save = store.save.bind(store)
+  const saves = vi.spyOn(store, 'save').mockImplementationOnce(async values => {
+    await gate
+    if (fails) throw new Error('disk full')
+    await save(values)
+  })
+  const registry = new SettingsRegistry(store)
+  const offers = () => registry.get<boolean>('on') ? ['enabled'] : []
+  registry.register({ ...switches, data: offers })
+  const warm = await registry.snapshot()
+  const changed = vi.fn()
+  registry.onChange(changed)
+  const first = registry.change({ on: true, other: true })
+  const second = registry.migrate(({ old, ...rest }) => ({ ...rest, moved: old! }))
+  const closed = vi.fn()
+  const closing = registry.close().then(closed)
+  await expect(registry.set('on', false)).rejects.toMatchObject({ kind: 'closing' })
+  await flush()
+  expect(closed).not.toHaveBeenCalled()
+  expect(offers()).toEqual([])
+  expect(await registry.snapshot({ cached: true })).toEqual(warm)
+  expect(saves).toHaveBeenCalledTimes(1)
+  release()
+  if (fails) await expect(first).rejects.toThrow('disk full')
+  else await first
+  await closing
+  expect(store.load()).toEqual(fails ? { moved: 1 } : { moved: 1, on: true, other: true })
+  await second
+  expect(changed).toHaveBeenCalledTimes(fails ? 1 : 2)
+  expect(new SettingsRegistry(store).isSet('on')).toBe(!fails)
+})
+
+it('does not carry a failed migration into a later set', async () => {
+  const store = new MemorySettingsStore({ old: true })
+  const registry = new SettingsRegistry(store)
+  registry.register(switches)
+  vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('full'))
+  await expect(registry.migrate(() => ({}))).rejects.toThrow('full')
+  await registry.set('on', true)
+  expect(store.load()).toEqual({ old: true, on: true })
+})
+
+it('retains a failed cleanup for retry and drains the entire secret write on close', async () => {
+  const store = new MemorySettingsStore({ token: 'old' })
+  const registry = new SettingsRegistry(store, new MemorySecretStore())
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const saves = vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('full'))
+  registry.register({ id: 'mail', title: 'Mail', settings: [{ key: 'token', title: 'Token', type: { type: 'secret' } }] })
+  await flush()
+  expect(error).toHaveBeenCalledOnce()
+  error.mockRestore()
+  expect((await registry.snapshot()).sections[0]!.settings[0]!.problem).toMatch(/full/)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  saves.mockImplementationOnce(async values => { await gate; store.values = values })
+  const retry = registry.setSecret('token', 'new')
+  const closed = vi.fn()
+  const closing = registry.close().then(closed)
+  await flush()
+  expect(closed).not.toHaveBeenCalled()
+  release()
+  await closing
+  expect(store.load()).toEqual({})
+  await retry
+})
+
+it('preflights every key before replacing a section and retires even a reused spec’s disposer', async () => {
+  const registry = new SettingsRegistry()
+  const stale = registry.register(switches)
+  const key = switches.settings[0]!
+  const before = await registry.snapshot()
+  const changed = vi.fn()
+  registry.onChange(changed)
+  expect(() => registry.upsert({ ...switches, settings: [key, { key: 'token', title: 'Token', type: { type: 'secret' } }] })).toThrow(/secret store/)
+  expect(registry.spec(key.key)).toBe(key)
+  expect(() => registry.upsert({ ...switches, settings: [key, key] })).toThrow(/already registered/)
+  expect(await registry.snapshot()).toEqual(before)
+  expect(changed).not.toHaveBeenCalled()
+  registry.upsert(switches)
+  stale()
+  expect(await registry.snapshot()).toEqual(before)
+})

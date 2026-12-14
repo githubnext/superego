@@ -181,7 +181,7 @@ export class SettingsRegistry {
   #listeners = new Set<() => void>()
   #queued = false
   #closed = false
-  #saving = new Set<Promise<void>>()
+  #tail = Promise.resolve()
   #profiles: ProfileOptions = () => []
   /** Sections' data as last read, by section id, with the settings it depends on (undefined: unknown, so any). */
   #data = new Map<string, { value: Promise<Json | undefined>; reads: Set<string> | undefined }>()
@@ -211,13 +211,29 @@ export class SettingsRegistry {
   /** Add a section; its keys must be new. Returns a function that removes it again. */
   register(section: SectionSpec): () => void {
     if (this.#sections.has(section.id)) throw new Error(`Settings section ${section.id} is already registered`)
+    return this.#install(section)
+  }
+
+  /** Replace only after the whole declaration passes, discounting the outgoing section's keys. */
+  upsert(section: SectionSpec): () => void {
+    return this.#install(section, this.#sections.get(section.id))
+  }
+
+  #install(input: SectionSpec, outgoing?: SectionSpec): () => void {
+    if (this.#closed) throw new RpcError('closing', 'Settings are closed')
+    // Each installation owns its disposer, even when given the same declaration twice.
+    const section = { ...input, settings: [...input.settings] }
+    const replacing = new Set(outgoing?.settings.map(setting => setting.key))
+    const seen = new Set<string>()
     for (const setting of section.settings) {
-      if (this.#settings.has(setting.key)) throw new Error(`Setting ${setting.key} is already registered`)
+      if (seen.has(setting.key) || (this.#settings.has(setting.key) && !replacing.has(setting.key))) throw new Error(`Setting ${setting.key} is already registered`)
+      seen.add(setting.key)
       if (isSecret(setting) && !this.#secrets) throw new Error(`Setting ${setting.key} is a secret, and there's no secret store here: secrets are a machine's settings`)
       // A masked text field was a key kept in the clear: gone for `secret`, said rather than drawn plainly.
       if (typeof setting.type === 'object' && setting.type.type === 'string' && 'secret' in setting.type) throw new Error(`Setting ${setting.key}: a string setting is no longer masked (secret: true); make it { type: 'secret' } to keep it in the keychain`)
       if (isSecret(setting) && !SECRET_KEY.test(setting.key)) throw new Error(`Secret ${JSON.stringify(setting.key)}: a secret's key is lowercase letters, digits, ".", "_" and "-"`)
     }
+    for (const key of replacing) this.#settings.delete(key)
     this.#sections.set(section.id, section)
     for (const setting of section.settings) {
       this.#settings.set(setting.key, setting)
@@ -230,16 +246,6 @@ export class SettingsRegistry {
       for (const setting of section.settings) this.#settings.delete(setting.key)
       this.invalidate()
     }
-  }
-
-  /** Add a section, or replace the one with its id (and its keys): for sections a client declares on every start. */
-  upsert(section: SectionSpec): () => void {
-    const existing = this.#sections.get(section.id)
-    if (existing) {
-      this.#sections.delete(section.id)
-      for (const setting of existing.settings) this.#settings.delete(setting.key)
-    }
-    return this.register(section)
   }
 
   /**
@@ -277,7 +283,11 @@ export class SettingsRegistry {
    * Set a secret (`value`, trimmed), or clear it (`null`). Setting one needs it registered (a `secret` setting); clearing works
    * for any key that has a value, so one whose extension is gone can still be cleared. Listeners hear the key.
    */
-  async setSecret(key: string, value: string | null): Promise<void> {
+  setSecret(key: string, value: string | null): Promise<void> {
+    return this.#enqueue(() => this.#setSecret(key, value))
+  }
+
+  async #setSecret(key: string, value: string | null): Promise<void> {
     const spec = this.#settings.get(key)
     if (!this.#secrets) throw new RpcError('unknown_setting', `No secret ${key}: there's no secret store here`)
     if (value === null) {
@@ -295,18 +305,19 @@ export class SettingsRegistry {
       const invalid = spec.validate?.(value)?.split(value).join('•••')
       if (invalid) throw new RpcError('invalid_setting', `${spec.title}: ${invalid}`)
     }
-    if (this.#closed) throw new RpcError('closing', `Settings are closed: ${key} wasn't changed`)
-    const saving = this.#secrets.set(key, value ?? undefined)
-    this.#saving.add(saving)
-    try { await saving } finally { this.#saving.delete(saving) }
-    // Set (or cleared) here: what's left of it in the settings file from before it was a secret goes now.
-    this.#problems.delete(key)
+    await this.#secrets.set(key, value ?? undefined)
+    // The secret store has committed independently. Report its change even if file cleanup fails.
+    try { await this.#removePlain(key) }
+    finally { this.#secretChanged(key) }
+  }
+
+  async #removePlain(key: string) {
     if (key in this.#values) {
       const { [key]: _gone, ...rest } = this.#values
+      await this.#store.save(rest)
       this.#values = rest
-      await this.#store.save(this.#values)
     }
-    this.#secretChanged(key)
+    this.#problems.delete(key)
   }
 
   #secretChanged(key: string) {
@@ -321,25 +332,24 @@ export class SettingsRegistry {
    * Failing, it stays where it was, and says why.
    */
   #moveIntoStore(key: string) {
-    if (!(key in this.#values)) return
-    const value = this.#values[key]
-    const move = (async () => {
-      if (typeof value === 'string' && value.trim() && !this.#secrets!.has(key)) await this.#secrets!.set(key, value.trim())
-      // The settings as they are now, less this one: others changed while it moved stay changed.
-      const { [key]: _gone, ...rest } = this.#values
-      this.#values = rest
-      await this.#store.save(this.#values)
-    })().then(() => {
-      this.#problems.delete(key)
-      console.log(`Settings: ${key} is a secret now: moved out of the settings into the secret store`)
+    void this.#enqueue(async () => {
+      if (!this.isSecret(key) || !(key in this.#values)) return
+      const value = this.#values[key]
+      let moved = false
+      try {
+        if (typeof value === 'string' && value.trim() && !this.#secrets!.has(key)) {
+          await this.#secrets!.set(key, value.trim())
+          moved = true
+        }
+        await this.#removePlain(key)
+        console.log(`Settings: ${key} is a secret now: moved out of the settings into the secret store`)
+      } catch (error) {
+        this.#problems.set(key, `Couldn't move it into the secret store (${error instanceof Error ? error.message : String(error)}), so it's still in the settings file in the clear: set it again here.`)
+        console.error(`Settings: moving ${key} into the secret store failed; it stays in the settings for now:`, error)
+        if (!moved) { this.invalidate(); return }
+      }
       this.#secretChanged(key)
-    }, (error: unknown) => {
-      this.#problems.set(key, `Couldn't move it into the secret store (${error instanceof Error ? error.message : String(error)}), so it's still in the settings file in the clear: set it again here.`)
-      console.error(`Settings: moving ${key} into the secret store failed; it stays in the settings for now:`, error)
-      this.invalidate()
     })
-    this.#saving.add(move)
-    void move.finally(() => this.#saving.delete(move))
   }
 
   /** Hear each secret set or cleared, by its key. */
@@ -356,7 +366,12 @@ export class SettingsRegistry {
    * Change several settings at once, saved together and heard as one change: each to its value, or back to its default
    * (`undefined`: no value chosen). Refused whole when one is.
    */
-  async change(changes: Record<string, Json | undefined>): Promise<void> {
+  change(changes: Record<string, Json | undefined>): Promise<void> {
+    const pending = { ...changes }
+    return this.#enqueue(() => this.#change(pending))
+  }
+
+  async #change(changes: Record<string, Json | undefined>) {
     const next = { ...this.#values }
     for (const [key, value] of Object.entries(changes)) {
       const spec = this.#settings.get(key)
@@ -371,11 +386,13 @@ export class SettingsRegistry {
       next[key] = value
     }
     const keys = Object.keys(changes)
-    if (this.#closed) throw new RpcError('closing', `Settings are closed: ${keys.join(', ')} ${keys.length === 1 ? "wasn't" : "weren't"} changed`)
+    await this.#commit(next, keys)
+  }
+
+  async #commit(next: Record<string, Json>, keys?: string[]) {
+    await this.#store.save(next)
     this.#values = next
-    const saving = this.#store.save(this.#values)
-    this.#saving.add(saving)
-    try { await saving } finally { this.#saving.delete(saving) }
+    if (!keys) return this.invalidate()
     // The data of the sections that may depend on them is read again, the rest kept.
     for (const [id, { reads }] of this.#data) if (!reads || keys.some((key) => reads.has(key))) this.#data.delete(id)
     this.#notify()
@@ -387,20 +404,26 @@ export class SettingsRegistry {
    * they may hold keys none declares (now, or yet: a window's).
    */
   async migrate(migrate: (values: Readonly<Record<string, Json>>) => Record<string, Json> | undefined): Promise<void> {
-    const next = migrate(this.#values)
-    if (!next) return
-    if (this.#closed) throw new RpcError('closing', 'Settings are closed: the migration wasn\'t saved')
-    this.#values = next
-    const saving = this.#store.save(this.#values)
-    this.#saving.add(saving)
-    try { await saving } finally { this.#saving.delete(saving) }
-    this.invalidate()
+    return this.#enqueue(async () => {
+      const next = migrate(structuredClone(this.#values))
+      if (!next) return
+      await this.#commit(next)
+    })
   }
 
-  /** No more changes (a `set` from now on is refused); resolves once those being saved are. */
-  async close(): Promise<void> {
+  // Queue the derivation too: the next writer must start from the last successful save.
+  #enqueue(write: () => Promise<void>): Promise<void> {
+    if (this.#closed) return Promise.reject(new RpcError('closing', 'Settings are closed'))
+    const run = this.#tail.then(write)
+    // The caller receives the rejection; later writes and close only wait for settlement.
+    this.#tail = run.catch(() => {})
+    return run
+  }
+
+  /** No more changes; drain everything accepted before close, including secret cleanup. */
+  close(): Promise<void> {
     this.#closed = true
-    await Promise.allSettled(this.#saving)
+    return this.#tail
   }
 
   /**
