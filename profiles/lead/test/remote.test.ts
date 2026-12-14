@@ -631,3 +631,21 @@ it.each(['remote', 'registration'] as const)('recovers an accepted start after %
   await mac.until(async () => (await boxLanes()).length === 2, 'second started')
   await mac.until(async () => (await told(lead.id, 'from the queue')) === 1, 'queued reply recovered')
 }, 30_000)
+
+it('holds a lost reply while history fails but lets the user release the slot without replay', async () => {
+  const { mac } = await t.upWithBox({}, [
+    callTool('lane_start', { prompt: 'First', title: 'First', machine: 'box' }),
+    callTool('lane_start', { prompt: 'Second', title: 'Second', machine: 'box' }), say('Noted.'),
+  ], 'echo', [], interrupted('remote'))
+  const { here } = await project()
+  const { id } = await mac.thread('Start both', { cwd: here, title: 'Lead' })
+  await ticks(5)
+  expect(await boxLanes()).toMatchObject([{ title: 'First' }])
+  const { queue } = await mac.call<{ queue: { id: string }[] }>('lead.saved', { id })
+  expect(queue).toMatchObject([{ launching: { id: expect.any(String) } }, { args: { prompt: 'Second' } }])
+  await mac.dispatch('lead.releaseSlot', { id, request: queue[0]!.id })
+  await mac.until(async () => (await told(id, 'from the queue')) === 1, 'successor registered')
+  expect(await told(id, 'Offline until restart')).toBe(1)
+  expect((await boxLanes()).map((l) => l.title).sort()).toEqual(['First', 'Second'])
+  expect(await mac.call('lead.saved', { id })).toMatchObject({ queue: [] })
+}, 30_000)

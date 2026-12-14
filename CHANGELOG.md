@@ -4,6 +4,7 @@
 
 - Opening a thread on an offline machine now shows which machine is offline and lets you retry, even after a reload.
 - When a machine needs Tailscale sign-in, you can open the sign-in page from any of its threads.
+- Lead: you can release an unconfirmed lane’s slot even when its machine can’t return thread history.
 - Archive and `/clear` refuse busy threads and keep worktrees that may still be in use instead of stopping unrelated processes.
 - Phone: keep composer completion menus (`@`, `$`, `/`) below the fixed header and tabs when the keyboard is open, with attachments or multiline input, so every item stays visible, scrollable and tappable.
 - Phone: fix long GitHub pull-request links and pane links in messages overflowing and scrolling the transcript sideways on narrow screens, keeping horizontal scrolling confined to code blocks and tables.

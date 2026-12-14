@@ -1830,11 +1830,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             if (!held) throw new RpcError('not_found', `No unconfirmed start ${request}`)
             const where = held.args.machine
             const link = where ? linkOf(where) : undefined
+            let warning = ''
             if (!where || link?.state === 'connected') {
-              const lane = await findLaunch(id, held, link)
+              // Only the user's explicit release can stand in for a failed lookup, never for registration.
+              const lane = await findLaunch(id, held, link).catch((error: unknown) => {
+                warning = ` Couldn't verify the start: ${message(error)}`
+                console.error(`lead: ${id}: ${request}:${warning}`)
+              })
               if (lane) return register(id, held, lane, link?.label, true)
             }
-            await post(id, `Released the slot for "${held.args.title ?? request}" at your request.`, {
+            await post(id, `Released the slot for "${held.args.title ?? request}" at your request.${warning}`, {
               wake: false, mark: (s) => retire(s, held),
             })
           })
