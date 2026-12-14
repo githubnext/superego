@@ -3,7 +3,7 @@
 // header (name, folder, what extensions say of it, its machines), its conversation's line, its pins (the newest record's,
 // each opening beside the conversation; moved, unpinned and added from the page), the sections extensions draw
 // (`project.section`, in their order around its Threads), and a pane's ··· pinning it to its project.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
 import { createElement } from 'react'
@@ -378,8 +378,20 @@ it.each([true, false])('stages a sidebar image in the chosen machine’s page pr
   if (!existing) await window.type(promptBox, '')
   const files = [new File(['abc'], 'photo.png', { type: 'image/png' })]
   const dataTransfer = { types: ['Files', 'text/plain'], files, getData: () => 'https://example.org' }
-  $('.psb [data-project="site"]')!.dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }))
-  files.length = 0
+  let finish!: () => void
+  const original = FileReader.prototype.readAsDataURL
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, file) {
+    finish = () => original.call(this, file)
+  })
+  try {
+    $('.psb [data-project="site"]')!.dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }))
+    files.length = 0
+    await window.until(() => !!$('.project-prompt .composer__reading'), 'reading')
+    expect(send().disabled).toBe(true)
+    await window.key('enter')
+    send().click()
+    finish()
+  } finally { read.mockRestore() }
   await window.until(() => !!$('.project-prompt .attachment'), 'image preview')
   expect(document.activeElement).toBe($(promptBox))
   expect([...actions(box, 'thread.start'), ...actions(box, 'thread.send')]).toEqual([])

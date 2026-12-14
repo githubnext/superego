@@ -18,7 +18,7 @@ import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
 import { threadTarget } from './sidebar/drop.ts'
 import { usePromptState } from './prompt-state.ts'
-import { ComposerBox, SendButton } from './composer-box.tsx'
+import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
@@ -200,6 +200,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   useEffect(() => { if (autoFocusOnOpen(input.current) && !paneFocused) input.current?.focus() }, [thread.id])
   // Files going with the next message: picked, dropped on the composer or pasted into it.
   const target = threadTarget(machine.id, thread.id)
+  const reads = useAttachmentReads(target)
   const [files, setFiles] = usePromptState<Attachment[]>(target, [])
   // What panes put in it (an element picked in a page), kept for the thread while the window's open; put in, it takes
   // the keyboard.
@@ -272,6 +273,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
    * `plain`: as a message, not read as a command again).
    */
   const send = async (whenBusy: 'steer' | 'followUp' = 'steer', typed?: string, plain = false) => {
+    if (reads.blocked()) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const value = (typed ?? input.current?.value ?? text).trim()
     const sending = claim ? [] : files
@@ -401,7 +403,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     <ClaimContext.Provider value={register}>
     <ComposerContext.Provider value={composer}>
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
-    <ComposerBox dropTarget={target} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
+    <ComposerBox reads={reads} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
@@ -410,25 +412,25 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         error.kind === 'no_model' ? <NoModel machine={machine} back={{ machine: machine.id, thread: thread.id }} />
           // Its profile gone from under it: another picked for it.
           : error.kind === 'profile_missing' ? <ProfileSwitch machine={machine.id} thread={thread} onSwitched={() => void send()} />
-          : error.kind === 'profile_not_allowed' && thread.profile ? <>{error.message} <Button onClick={() => void allowAndSend(thread.profile!.name)}>Allow and send</Button></>
+          : error.kind === 'profile_not_allowed' && thread.profile ? <>{error.message} <Button disabled={reads.pending} onClick={() => void allowAndSend(thread.profile!.name)}>Allow and send</Button></>
           : error.message
       )}
       action={archived
         ? <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
         : busy && !claim
           ? sendable && (
-            <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled} onClick={() => void send()}>
+            <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled || reads.pending} onClick={() => void send()}>
               <ArrowElbowRightIcon size={13} weight="bold" aria-hidden />Steer
             </Button>
           )
           : (
-            <SendButton label={claim ? 'Answer' : 'Send'} disabled={disabled || !sendable} onClick={() => void send()} />
+            <SendButton label={claim ? 'Answer' : 'Send'} disabled={disabled || reads.pending || !sendable} onClick={() => void send()} />
           )}
       // Under the box, quietly: attach at the left; while the agent works, Queue and Stop at the right.
       footer={!archived && {
         end: <>
           {busy && !claim && sendable && (
-            <Button variant="ghost" className="dock__action composer__queue" disabled={disabled} onClick={() => void send('followUp')}>
+            <Button variant="ghost" className="dock__action composer__queue" disabled={disabled || reads.pending} onClick={() => void send('followUp')}>
               <ListIcon size={13} aria-hidden />Queue<kbd>{keyLabel('ctrl+enter')}</kbd>
             </Button>
           )}

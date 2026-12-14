@@ -185,7 +185,7 @@ export { Blocks, type BlocksHost, type BlocksProps } from './blocks/blocks.tsx'
 export { ProjectSettingsDialog, ProjectSettingsForm } from './project-settings.tsx'
 // The native composer and conversation defaults for the bundled Project pages extension.
 export { usePromptState } from './prompt-state.ts'
-export { ComposerBox } from './composer-box.tsx'
+export { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 export { MachineMenu } from './machine-pick.tsx'
 export { startParams } from './NewThread.tsx'
 export { leadDraft } from './sidebar/draft.ts'

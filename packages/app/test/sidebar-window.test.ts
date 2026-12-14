@@ -52,6 +52,7 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   values: { projects: projects as never, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
+    'thread.send': () => null,
     'pane.open': () => { if (paneFails) { paneFails = false; throw new Error('the daemon is busy') } return null },
     // Lead's own UI (its board) isn't under test.
     'profile.ui': () => ({ hash: 'none', entries: [] }),
@@ -1165,9 +1166,77 @@ it('reports unreadable files and does not redirect a late read to the next conve
     await ui!.until(() => !!reader, 'read started')
     drag(row('tuna')!, 'elsewhere')
     await ui!.until(() => typed() === 'elsewhere', 'navigated')
-    reader.onload?.call(reader, new ProgressEvent('load') as ProgressEvent<FileReader>)
     await ui!.until(() => document.body.textContent?.includes('destination changed') === true, 'cancelled read')
+    reader.onload?.call(reader, new ProgressEvent('load') as ProgressEvent<FileReader>)
+    await Promise.resolve()
+    expect($('.composer__reading')).toBeNull()
     expect($('.dock .attachment')).toBeNull()
     expect(typed()).toBe('elsewhere')
+  } finally { read.mockRestore() }
+})
+
+it.each(['site', 'sketch'])('keeps rapid drops together until an explicit send to %s', async (id) => {
+  const m = await mount(machine([...PROJECTS, project('sketch', 'Sketch', 0)]))
+  await ui!.until(() => !!row(id), 'project')
+  const sent = () => m.calls.filter((c) => ['thread.send', 'thread.start'].includes(String(c.params.id)))
+  const finish: (() => void)[] = []
+  const original = FileReader.prototype.readAsDataURL
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, file) {
+    finish.push(() => original.call(this, file))
+  })
+  try {
+    drag(row(id)!, 'first')
+    drag(row(id)!, '', [picture()])
+    drag(row(id)!, 'second')
+    drag(row(id)!, '', [new File(['def'], 'other.png', { type: 'image/png' })])
+    await ui!.until(() => finish.length === 2 && typed() === 'first\n\nsecond', 'both batches')
+    expect($('.composer__reading')).toBeTruthy()
+    expect($('.composer__send')?.matches(':disabled')).toBe(true)
+    await ui!.key('enter')
+    finish[1]!()
+    await ui!.key('ctrl+enter')
+    expect(sent()).toEqual([])
+    finish[0]!()
+    await ui!.until(() => !$('.composer__reading'), 'reads complete')
+    expect($$('.attachment__name').map((el) => el.textContent)).toEqual(['photo.png', 'other.png'])
+    expect(sent()).toEqual([])
+    await ui!.key('enter')
+    await ui!.until(() => sent().length === 1, 'explicit send')
+    expect(sent()[0]?.params.params).toMatchObject({ [id === 'site' ? 'text' : 'prompt']: 'first\n\nsecond', attachments: [{ name: 'photo.png' }, { name: 'other.png' }] })
+    await ui!.until(() => !$('.composer__files') && !typed(), 'cleared')
+  } finally { read.mockRestore() }
+})
+
+it.each(['click', 'drop'])('reports a drop superseded before mount by a %s and never replays it', async (via) => {
+  await mount()
+  await ui!.until(() => !!row('field'), 'project')
+  drag(row('field')!, 'never delivered')
+  if (via === 'click') row('site')!.click()
+  else drag(row('site')!, 'here')
+  await ui!.until(() => document.body.textContent?.includes('destination changed') === true, 'superseded')
+  await ui!.until(() => typed() === (via === 'click' ? '' : 'here'), 'second destination')
+  row('field')!.click()
+  await ui!.until(() => !!$('.thread-draft textarea'), 'back')
+  expect(typed()).toBe('')
+})
+
+it.each(['error', 'abort'] as const)('unblocks a draft after a reader %s without sending it', async (event) => {
+  const m = await mount()
+  await ui!.until(() => !!row('site'), 'project')
+  drag(row('site')!, 'still here')
+  await ui!.until(() => typed() === 'still here', 'draft')
+  let reader!: FileReader
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) { reader = this })
+  try {
+    drag($('.dock')!, '', [picture()])
+    await ui!.key('enter')
+    expect($('.composer__reading')).toBeTruthy()
+    reader.dispatchEvent(new ProgressEvent(event))
+    await ui!.until(() => !!$('.composer__error') && !$('.composer__reading'), 'read failed')
+    expect(typed()).toBe('still here')
+    expect(m.calls.some((c) => c.params.id === 'thread.send')).toBe(false)
+    await ui!.key('enter')
+    await ui!.until(() => typed() === '' && !$('.composer__error'), 'sent')
+    expect(m.calls.find((c) => c.params.id === 'thread.send')?.params.params).not.toHaveProperty('attachments')
   } finally { read.mockRestore() }
 })

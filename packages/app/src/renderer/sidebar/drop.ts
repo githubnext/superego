@@ -1,4 +1,4 @@
-import { useLayoutEffect, type DragEvent, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type DragEvent, type RefObject } from 'react'
 import { afterTyped } from '../composer-items.ts'
 import { createStore } from '../local-state.ts'
 import { sayFailure } from './state.ts'
@@ -72,30 +72,40 @@ export function threadDrop(at: At, open: () => void) {
 }
 
 // Only the addressed composer may take the drop, including when clicking the row would stay in place.
-const waiting = createStore<(Drop & { target: string }) | null>('sidebar.drop', null)
+const waiting = createStore<{ target: string; drops: Drop[] } | null>('sidebar.drop', null)
+export const awaitingDrop = (target: string) => waiting.get()?.target === target
+function discardOther(target: string | undefined) {
+  const pending = waiting.get()
+  if (!pending || pending.target === target) return
+  waiting.set(null)
+  failed(new Error('The destination changed before the drop reached the prompt'))
+}
 export function stage(target: string, drop: Drop) {
-  waiting.set({ target, ...drop })
+  discardOther(target)
+  waiting.set({ target, drops: [...(waiting.get()?.drops ?? []), drop] })
 }
 export function useDropDestination(target: string | undefined) {
-  useLayoutEffect(() => {
-    const pending = waiting.get()
-    if (pending && pending.target !== target) waiting.set(null)
-  }, [target])
+  useLayoutEffect(() => discardOther(target), [target])
 }
 
 export function usePromptDrop(target: string | undefined, input: RefObject<HTMLTextAreaElement | null>, enabled: boolean,
-  setText: (update: (text: string) => string) => void, attach: (files: File[]) => Promise<void>) {
+  setText: (update: (text: string) => string) => void, attach: (files: File[]) => void) {
   const pending = waiting.use()
+  const frame = useRef<number | undefined>(undefined)
+  const cancelFocus = () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current) }
+  useLayoutEffect(() => cancelFocus, [target, enabled])
   useLayoutEffect(() => {
     if (!pending || pending.target !== target || waiting.get() !== pending) return
     waiting.set(null)
     const box = input.current
     if (!box || !enabled) return failed(new Error('The prompt is unavailable'))
     box.focus()
-    if (pending.text) setText((typed) => afterTyped(typed, [pending.text]))
-    if (pending.files.length) void attach(pending.files)
+    const words = pending.drops.map((drop) => drop.text).filter(Boolean)
+    if (words.length) setText((typed) => afterTyped(typed, words))
+    for (const drop of pending.drops) if (drop.files.length) attach(drop.files)
     // After the controlled value and any pane's initial focus have landed.
-    requestAnimationFrame(() => {
+    cancelFocus()
+    frame.current = requestAnimationFrame(() => {
       if (input.current !== box || !box.isConnected) return
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)

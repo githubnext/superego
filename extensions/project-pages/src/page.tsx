@@ -10,7 +10,7 @@
 import { useMemo, useRef, useState, type ComponentType } from 'react'
 import { statusLabel, statusShape, unread, type Attachment, type Project, type ProjectPin, type ThreadInfo } from '@superegotools/protocol'
 import {
-  ComposerBox, usePromptState, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
+  ComposerBox, useAttachmentReads, usePromptState, conversationOn, leadDraft, MachineMenu, SendButton, startParams, useAllThreads,
   newestRecord, openPin, paneKind, paneMenu, pinIcon, pinTarget, pinTitle, ProjectIcon, ProjectSection, ProjectSectionRow, profileScope, sayFailure, SeatChip as Chip,
   shortPath, Slot, ago, isLane, keyOf, useAllProjects, useLayout, useMachines, useOpenConversation, useRegistry, useSelection, useShell, useSidebarModel,
   type MachineEntry, type ProjectPageProps, type ProjectRow, type ProjectSlotProps, type SidebarAt as At, type SidebarSeat as Seat,
@@ -129,6 +129,7 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
   const seat = row.machines.find((m) => m.id === machine.id)
   const listed = threads[machine.id]
   const [text, setText] = usePromptState(`${targetKey}:text`, '')
+  const reads = useAttachmentReads(targetKey)
   const [files, setFiles] = usePromptState<Attachment[]>(`${targetKey}:files`, [])
   const input = useRef<HTMLTextAreaElement>(null)
   const [error, setError] = usePromptState(`${targetKey}:error`, '')
@@ -139,7 +140,7 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
   const ready = choice?.online && !replaced && daemon && project && seat && listed !== undefined
   const send = async () => {
     const prompt = (input.current?.value ?? text).trim()
-    if (!ready || (!prompt && !files.length) || pending || sending.current) return
+    if (reads.blocked() || !ready || (!prompt && !files.length) || pending || sending.current) return
     sending.current = true
     setPending(true)
     setError('')
@@ -176,12 +177,12 @@ function ProjectPrompt({ row, machines }: { row: ProjectRow; machines: MachineEn
     <MachineMenu conversation choices={choices} value={machine} disabled={pending} onChange={(next) => { pick(next.machine); setError('') }} />
   )
   return (
-    <ComposerBox dropTarget={targetKey} className="project-prompt new-thread__composer" where={{ machine, cwd: seat?.path ?? '' }}
+    <ComposerBox reads={reads} className="project-prompt new-thread__composer" where={{ machine, cwd: seat?.path ?? '' }}
       text={text} setText={setText} inputRef={input} disabled={pending} aria-label="Message" placeholder={`Message ${row.name}…`}
       files={files} setFiles={setFiles} onError={setError} error={replaced ? <span role="alert">{machine.label}’s identity changed</span> : error && <span role="alert">{error}</span>}
       footer={false} action={<>
         {target}{!choice?.online && <span role="status">Offline</span>}
-        <SendButton disabled={!ready || pending || (!text.trim() && !files.length)} onClick={() => void send()} />
+        <SendButton disabled={!ready || pending || reads.pending || (!text.trim() && !files.length)} onClick={() => void send()} />
       </>}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return

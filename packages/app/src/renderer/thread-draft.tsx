@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment, Project, ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { ComposerBox, SendButton } from './composer-box.tsx'
+import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
 import { draftId, type ThreadDraft } from './history.ts'
@@ -59,11 +59,14 @@ function keepFiles(key: string, files: Attachment[]) {
 function useDraftFiles(key: string): [Attachment[], (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => void] {
   const stored = `draft.files.${key}`
   const [files, setFiles] = useState<Attachment[]>(() => keptFiles.get(stored) ?? readLocalState<Attachment[]>(stored, [], { shared: true }))
-  const set = (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => setFiles((was) => {
-    const value = typeof next === 'function' ? next(was) : next
+  // Persist immediately: starting the thread can unmount this draft before React runs an updater.
+  const latest = useRef(files)
+  const set = (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => {
+    const value = typeof next === 'function' ? next(latest.current) : next
+    latest.current = value
     keepFiles(key, value)
-    return value
-  })
+    setFiles(value)
+  }
   return [files, set]
 }
 
@@ -129,6 +132,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const { started, moved } = useDraft()
   const [text, setText] = useLocalState(`draft.new.${draftKey(draft)}`, '', { shared: true })
   const [picks, setPicks] = useLocalState(`draft.how.${draftKey(draft)}`, draftHow(draft), { shared: true })
+  const reads = useAttachmentReads(draftId(draft))
   const [files, setFiles] = useDraftFiles(draftKey(draft))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Failure>()
@@ -199,6 +203,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   }
   /** Start it with what's typed, or with `given` (a suggestion picked). */
   const send = async ({ allow = false, given }: { allow?: boolean; given?: string } = {}) => {
+    if (reads.blocked()) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const prompt = (given ?? input.current?.value ?? text).trim()
     if ((!prompt && !files.length) || busy) return
@@ -238,9 +243,9 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
         <h1 className="thread-draft__title">{heading}</h1>
         {at && <p className="thread-draft__where superego-selectable">{at}</p>}
       </header>
-      <ComposerBox dropTarget={draftId(draft)} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
+      <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
-        action={<SendButton disabled={busy || !sendable} onClick={() => void send()} />}
+        action={<SendButton disabled={busy || reads.pending || !sendable} onClick={() => void send()} />}
         footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {
@@ -267,7 +272,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
           {error.kind === 'no_model' ? <NoModel machine={machine} />
             : error.kind === 'model_unavailable' ? <NoModel machine={machine} said={error.message} />
             : <p>{error.message}</p>}
-          {error.kind === 'profile_not_allowed' && <Button onClick={() => void send({ allow: true })}>Allow and start</Button>}
+          {error.kind === 'profile_not_allowed' && <Button disabled={reads.pending} onClick={() => void send({ allow: true })}>Allow and start</Button>}
         </div>
       )}
     </div></DraftSheet>

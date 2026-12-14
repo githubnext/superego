@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MESSAGE_ENTRY } from '@superegotools/protocol'
 import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
@@ -97,10 +97,21 @@ it('sends the files picked in the prompt with the first message', async () => {
   const picker = $<HTMLInputElement>('.new-thread input[type=file]')!
   const view = picker.ownerDocument.defaultView as unknown as typeof globalThis
   Object.defineProperty(picker, 'files', { configurable: true, value: [new view.File(['a note'], 'note.txt', { type: 'text/plain' })] })
-  picker.dispatchEvent(new view.Event('change', { bubbles: true }))
-  await ui.until(() => $('.new-thread .attachment__name')?.textContent === 'note.txt', 'the file waiting in the prompt')
-
   await ui.type('.new-thread [aria-label="Prompt"]', 'read this')
+  let finish!: () => void
+  const original = FileReader.prototype.readAsDataURL
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, file) {
+    finish = () => original.call(this, file)
+  })
+  try {
+    picker.dispatchEvent(new view.Event('change', { bubbles: true }))
+    await ui.key('enter')
+    await ui.key('mod+enter')
+    expect($('.new-thread .composer__reading')).toBeTruthy()
+    finish()
+  } finally { read.mockRestore() }
+  await ui.until(() => $('.new-thread .attachment__name')?.textContent === 'note.txt', 'the file waiting in the prompt')
+  expect(await local.call('thread.list', {})).toEqual([])
   await ui.key('enter')
   await ui.until(() => !$('.new-thread'), 'started')
   const [thread] = await local.call<{ id: string; cwd: string }[]>('thread.list', {})

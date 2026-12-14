@@ -12,7 +12,7 @@ import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
 import { sayFailure } from './sidebar/state.ts'
-import { usePromptDrop } from './sidebar/drop.ts'
+import { awaitingDrop, usePromptDrop } from './sidebar/drop.ts'
 import { readAttachment } from './attachments.ts'
 import { insertWords, sortDrop } from './dropped-paths.ts'
 import { askFor, complete, completing, menuFor, type Completion, type ComposerWhere, type Offered } from './composer.ts'
@@ -63,8 +63,47 @@ export function availableCompletionsHeight(box: HTMLElement, menu: HTMLElement):
   return Math.max(0, Math.floor(boxRect.top - COMPLETIONS_GAP - (topLimit + COMPLETIONS_EDGE)))
 }
 
+// Start reads concurrently, but publish batches in drop order. The ref closes the gate
+// synchronously; the rendered flag keeps it closed until the files render with it.
+export function useAttachmentReads(target?: string) {
+  const current = useRef<{ controller: AbortController; tail: Promise<void> } | null>(null)
+  const [pending, setPending] = useState(false)
+  const cancel = () => {
+    const queue = current.current
+    if (!queue) return
+    current.current = null
+    queue.controller.abort()
+    setPending(false)
+    sayFailure('Attachments', 'Couldn’t attach files', new Error('The destination changed while reading the files'))
+  }
+  const enqueue = (files: File[], add: (files: Attachment[]) => void, fail: (message: string) => void) => {
+    const queue = current.current ??= { controller: new AbortController(), tail: Promise.resolve() }
+    setPending(true)
+    const batch = Promise.allSettled(files.map((file) => readAttachment(file, queue.controller.signal)))
+    const done = queue.tail.then(async () => {
+      const results = await batch
+      if (current.current !== queue) return
+      const read: Attachment[] = []
+      for (const result of results) {
+        if (result.status === 'fulfilled') read.push(result.value)
+        else {
+          console.error('Couldn’t attach file', result.reason)
+          fail(result.reason instanceof Error ? result.reason.message : String(result.reason))
+        }
+      }
+      if (read.length) add(read)
+      if (queue.tail === done) {
+        current.current = null
+        setPending(false)
+      }
+    })
+    queue.tail = done
+  }
+  return { target, pending, cancel, enqueue, blocked: () => pending || !!current.current || (target !== undefined && awaitingDrop(target)) }
+}
+
 export type ComposerBoxProps = {
-  dropTarget?: string
+  reads: ReturnType<typeof useAttachmentReads>
   where: ComposerWhere
   /** On the outermost element, which files are dropped on: `dock` under a thread. */
   className: string
@@ -100,7 +139,7 @@ export type ComposerBoxProps = {
   shortcut?: string | undefined
 }
 
-export function ComposerBox({ dropTarget, where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
+export function ComposerBox({ reads, where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
   const registry = useRegistry()
   const input = useRef<HTMLTextAreaElement | null>(null)
   const setInput = (node: HTMLTextAreaElement | null) => {
@@ -111,21 +150,9 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
   const [dragging, setDragging] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const narrow = useNarrow()
-  const generation = useRef(0)
-  useLayoutEffect(() => () => { generation.current++ }, [dropTarget, where.machine.id, where.machine.machine?.id, open, disabled])
-  const attach = async (list: FileList | File[]) => {
-    const current = generation.current
-    try {
-      const read = await Promise.all([...list].map(readAttachment))
-      if (generation.current !== current) throw new Error('The destination changed while reading the files')
-      setFiles((was) => [...was, ...read])
-    } catch (error) {
-      if (generation.current !== current) return sayFailure('Attachments', 'Couldn’t attach files', error)
-      console.error('Couldn’t attach files', error)
-      onError(error instanceof Error ? error.message : String(error))
-    }
-  }
-  usePromptDrop(dropTarget, input, open && !disabled, setText, attach)
+  useLayoutEffect(() => reads.cancel, [reads.target, where.machine.id, where.machine.machine?.id, where.cwd, open, disabled])
+  const attach = (list: FileList | File[]) => reads.enqueue([...list], (read) => setFiles((was) => [...was, ...read]), onError)
+  usePromptDrop(reads.target, input, open && !disabled, setText, attach)
   /** Files dropped on it: attached, or with ⌥ held, their paths typed in place of what's selected (where it has them). */
   const drop = (list: FileList, typePaths: boolean) => {
     const { paths, attach: rest } = sortDrop([...list], typePaths, window.superego.pathForFile)
@@ -136,7 +163,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
       setText(next.text)
       requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret); setCaret(next.caret) })
     }
-    if (rest.length) void attach(rest)
+    if (rest.length) attach(rest)
   }
 
   // Completing a word as it's typed, as extensions offer: ↑↓ pick, ⇥ or ⏎ takes one (⏎ runs a command), esc leaves the
@@ -214,6 +241,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
     requestAnimationFrame(() => { input.current?.setSelectionRange(next.caret, next.caret); input.current?.focus(); setCaret(next.caret) })
   }
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && event.repeat && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); return }
     if (menu && word && !event.metaKey && !event.altKey && !event.ctrlKey) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -251,7 +279,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
   // The box: the words, what goes with them, and the one button at their end.
   const box = (
     <div className="dock__box" ref={dockBox}>
-      {(files.length > 0 || items.length > 0) && open && (
+      {(files.length > 0 || items.length > 0 || reads.pending) && open && (
         <div className="composer__files">
           {files.map((file, index) => (
             <span key={`${file.name}-${index}`} className="attachment">
@@ -260,6 +288,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
               <button type="button" className="attachment__remove" aria-label={`Remove ${file.name}`} onClick={() => setFiles((was) => was.filter((_, i) => i !== index))}>×</button>
             </span>
           ))}
+          {reads.pending && <span className="composer__reading" role="status"><PaperclipIcon size={14} aria-hidden />Reading files…</span>}
           {items.map((item) => <ItemChip key={item.id} item={item} onRemove={() => onRemoveItem?.(item.id)} />)}
         </div>
       )}
@@ -280,7 +309,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
       <div className="composer" ref={composer}>
         <TextArea ref={setInput} {...shortcutAttributes(shortcut)} rows={1} value={text} disabled={disabled} aria-label={aria['aria-label']} autoFocus={autoFocus} autoComplete="off"
           onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onPaste={(e) => { if (open && e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
+          onPaste={(e) => { if (open && !disabled && e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files) } }}
           placeholder={placeholder} />
         {action && <div className="composer__action" ref={actionBox}>{action}</div>}
       </div>
@@ -301,7 +330,7 @@ export function ComposerBox({ dropTarget, where, className, text, setText, files
           </div>
         )
         : box}
-      {open && footer && <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) void attach(e.target.files); e.target.value = '' }} />}
+      {open && footer && <input ref={picker} type="file" multiple hidden onChange={(e) => { if (open && !disabled && e.target.files?.length) attach(e.target.files); e.target.value = '' }} />}
       {footer && (
         <div className="dock__footer">
           {open && !narrow && (

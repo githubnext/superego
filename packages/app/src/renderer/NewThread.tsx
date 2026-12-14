@@ -23,7 +23,7 @@ import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { APP } from '../shared/app-settings.ts'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
-import { ComposerBox } from './composer-box.tsx'
+import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { NO_PICKS, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
@@ -260,6 +260,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const [chosen, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : undefined)
   const cwd = seat ? seat.path : chosen ?? folders[0] ?? ''
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
+  const reads = useAttachmentReads()
   const [files, setFiles] = useState<Attachment[]>([])
   const [error, setError] = useState<Failure>()
   /** The profile, model and thinking picked (start-how.tsx). */
@@ -325,7 +326,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   }
 
   const create = async ({ allow = false } = {}) => {
-    if (!machine || busy) return
+    if (reads.blocked() || !machine || busy) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const text = (prompt.current?.value ?? draft).trim()
     setBusy(true)
@@ -372,8 +373,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     // On a phone, Start at the bar's trailing edge, as iOS puts a sheet's confirming action, and no foot.
     // The prompt is kept as a draft however it's closed (`newThread.draft`); attached files aren't, so with any a
     // phone's swipe asks before throwing them away.
-    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={files.length > 0}
-      actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy} onClick={() => void create()}>Start</Button>}>
+    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={reads.pending || files.length > 0}
+      actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy || reads.pending} onClick={() => void create()}>Start</Button>}>
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
           {choices.length > 0 && (
@@ -426,7 +427,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
 
           <div className="new-thread__field" data-field="prompt">
             <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(choiceKeys(KEYS.prompt))}</kbd></span>
-            <ComposerBox className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
+            <ComposerBox reads={reads} className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
               inputRef={prompt} aria-label="Prompt" autoFocus={first === 'prompt'} placeholder="What should it work on? (optional)" disabled={busy}
               onError={(message) => setError({ message })}
               onKeyDown={(event) => {
@@ -470,7 +471,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
             {error.kind === 'no_model' && machine ? <NoModel machine={machine} before={onClose} />
               : error.kind === 'model_unavailable' && machine ? <NoModel machine={machine} before={onClose} said={error.message} />
               : <p>{error.message}</p>}
-            {error.kind === 'profile_not_allowed' && <Button onClick={() => void create({ allow: true })}>Allow and start</Button>}
+            {error.kind === 'profile_not_allowed' && <Button disabled={reads.pending} onClick={() => void create({ allow: true })}>Allow and start</Button>}
           </div>
         )}
       </div>
@@ -482,7 +483,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
       {!narrow && (
         <footer className="new-thread__foot">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!machine || busy} onClick={() => void create()}>Start <kbd>{keyLabel('mod+enter')}</kbd></Button>
+          <Button variant="primary" disabled={!machine || busy || reads.pending} onClick={() => void create()}>Start <kbd>{keyLabel('mod+enter')}</kbd></Button>
         </footer>
       )}
     </Dialog>

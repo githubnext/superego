@@ -6,7 +6,7 @@ import type { Attachment } from '@superegotools/protocol'
 export const ATTACHMENT_LIMIT = 20 * 1024 * 1024
 
 /** A picked, dropped or pasted file, ready to send. */
-export function readAttachment(file: File): Promise<Attachment> {
+export function readAttachment(file: File, signal?: AbortSignal): Promise<Attachment> {
   if (file.size > ATTACHMENT_LIMIT) return Promise.reject(new Error(`${file.name} is larger than ${ATTACHMENT_LIMIT / 1024 / 1024} MB`))
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -16,6 +16,10 @@ export function readAttachment(file: File): Promise<Attachment> {
       const name = file.name && file.name !== 'image.png' ? file.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${file.type.split('/')[1] ?? 'png'}`
       resolve({ name, mimeType: file.type || 'application/octet-stream', data: url.slice(url.indexOf(',') + 1) })
     }
+    const abort = () => reader.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    reader.onloadend = () => signal?.removeEventListener('abort', abort)
+    reader.onabort = () => reject(new Error(`Cancelled reading ${file.name}`))
     reader.onerror = () => reject(reader.error ?? new Error(`Couldn't read ${file.name}`))
     reader.readAsDataURL(file)
   })
