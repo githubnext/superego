@@ -3,13 +3,15 @@
 // end-to-end execution through fake-agy on both session/new and session/resume.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineDaemonExtension } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { AgyProcess, AgyProcesses, type SessionUpdate } from '../src/acp.ts'
-import { MCP_SERVER_NAME, ThreadMcpTransport, type McpToolCallContext, type McpToolDefinition, type McpToolProvider } from '../src/mcp.ts'
+import { BRIDGE_SCRIPT, MCP_SERVER_NAME, ThreadMcpTransport, type McpToolCallContext, type McpToolDefinition, type McpToolProvider } from '../src/mcp.ts'
 import { turnTask } from '../src/turn.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
@@ -252,6 +254,99 @@ describe('ThreadMcpTransport', () => {
     expect(transport.closed).toBe(true)
     expect(() => transport.serverConfig).toThrow(/closed/)
     await expect(fetch(url, { method: 'POST', body: '{}' })).rejects.toThrow()
+  })
+
+  it('resolves waiting stdio callers promptly with matching ids on HTTP 400/401/404 without leaking credentials', async () => {
+    const transport = await startTransport('t-http-errors')
+    const realToken = transport.serverConfig.env.find((e) => e.name === 'SUPEREGO_MCP_TOKEN')!.value
+    const wrongToken = 'secret-wrong-token-do-not-leak'
+
+    const spawnRawBridge = (url: string, token: string) => {
+      const child = spawn(process.execPath, ['-e', BRIDGE_SCRIPT], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SUPEREGO_MCP_URL: url, SUPEREGO_MCP_TOKEN: token },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      let stdoutAll = ''
+      let stderrAll = ''
+      let buf = ''
+      const pending = new Map<string, (msg: { id?: unknown; error?: { code: number; message: string } }) => void>()
+      child.stdout.on('data', (chunk: string) => {
+        stdoutAll += chunk
+        buf += chunk
+        let at: number
+        while ((at = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, at).trim()
+          buf = buf.slice(at + 1)
+          if (!line) continue
+          const msg = JSON.parse(line) as { id?: unknown; error?: { code: number; message: string } }
+          const key = JSON.stringify(msg.id)
+          const resolve = pending.get(key)
+          if (resolve) { pending.delete(key); resolve(msg) }
+        }
+      })
+      child.stderr.on('data', (chunk: string) => { stderrAll += chunk })
+      const done = new Promise<void>((resolve) => { child.once('close', () => resolve()) })
+      return {
+        send(id: string | number, method: string) {
+          return new Promise<{ id?: unknown; error?: { code: number; message: string } }>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(`Timed out waiting for id=${String(id)}`)), 3000)
+            pending.set(JSON.stringify(id), (msg) => { clearTimeout(timer); resolve(msg) })
+            child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: {} })}\n`)
+          })
+        },
+        output: () => ({ stdout: stdoutAll, stderr: stderrAll }),
+        async close() { child.stdin.end(); await done },
+      }
+    }
+
+    // 1. 401 Unauthorized from ThreadMcpTransport (which returns HTTP 401 with id: null)
+    const unauthBridge = spawnRawBridge(transport.url!, wrongToken)
+    try {
+      const r1 = await unauthBridge.send(1, 'initialize')
+      expect(r1).toEqual({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Unauthorized' } })
+      const r0 = await unauthBridge.send(0, 'ping')
+      expect(r0).toEqual({ jsonrpc: '2.0', id: 0, error: { code: -32000, message: 'Unauthorized' } })
+      const rStr = await unauthBridge.send('req-auth', 'tools/list')
+      expect(rStr).toEqual({ jsonrpc: '2.0', id: 'req-auth', error: { code: -32000, message: 'Unauthorized' } })
+      const { stdout, stderr } = unauthBridge.output()
+      expect(stdout).not.toContain(wrongToken)
+      expect(stderr).not.toContain(wrongToken)
+      expect(stdout).not.toContain(realToken)
+      expect(stderr).not.toContain(realToken)
+    } finally {
+      await unauthBridge.close()
+    }
+
+    // 2. 400 Bad Request with id: null JSON-RPC error body, and 404 with empty body
+    let mode: '400' | '404' = '400'
+    const server: Server = createServer((_req, res) => {
+      if (mode === '400') {
+        const body = JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request body too large' } })
+        res.writeHead(400, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
+        res.end(body)
+      } else {
+        res.writeHead(404)
+        res.end()
+      }
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const port = (server.address() as AddressInfo).port
+    const errBridge = spawnRawBridge(`http://127.0.0.1:${port}/rpc`, wrongToken)
+    try {
+      const r400 = await errBridge.send(42, 'tools/call')
+      expect(r400).toEqual({ jsonrpc: '2.0', id: 42, error: { code: -32600, message: 'Request body too large' } })
+      mode = '404'
+      const r404 = await errBridge.send(43, 'tools/call')
+      expect(r404).toEqual({ jsonrpc: '2.0', id: 43, error: { code: -32000, message: 'MCP bridge rejected (404)' } })
+      const { stdout, stderr } = errBridge.output()
+      expect(stdout).not.toContain(wrongToken)
+      expect(stderr).not.toContain(wrongToken)
+    } finally {
+      await errBridge.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it('works end-to-end through fake-agy on session/new, reused turns, session/resume, concurrency, and cancellation', async () => {

@@ -4,6 +4,7 @@ import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
+import { ThreadMcpTransport } from '../src/mcp.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 let fake: FakeAgy
@@ -138,5 +139,114 @@ describe('AgyProcesses', () => {
     expect(processes.has('t')).toBe(false)
     expect(fake.spawns()).toBe(2)
     await processes.closeAll()
+  })
+
+  it('closes processes and MCP transports created during closeAll() or close(thread), and refuses take after closeAll()', async () => {
+    fake = fakeAgy()
+    const processes = new AgyProcesses()
+
+    // 1. close(thread) while async make is in flight closes the spawned process and its MCP transport.
+    let releaseThread!: () => void
+    const threadGate = new Promise<void>((r) => { releaseThread = r })
+    let spawnedForClose: AgyProcess | undefined
+    let mcpForClose: ThreadMcpTransport | undefined
+    const pendingClose = processes.take('t-close', 'k', async (onClosed) => {
+      mcpForClose = await ThreadMcpTransport.start({ thread: 't-close', version: '0' })
+      await threadGate
+      spawnedForClose = new AgyProcess({ thread: 't-close', key: 'k', executable: fake.path, args: [], version: '0', mcp: mcpForClose, onClosed })
+      return spawnedForClose
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    processes.close('t-close')
+    releaseThread()
+    await expect(pendingClose).rejects.toMatchObject({ code: ENDED, message: 'Antigravity was closed' })
+    expect(spawnedForClose?.closed).toBe(true)
+    expect(mcpForClose?.closed).toBe(true)
+    expect(processes.has('t-close')).toBe(false)
+
+    // After per-thread close, the thread can still take a fresh process later.
+    const fresh = await processes.take('t-close', 'k', (onClosed) => new AgyProcess({ thread: 't-close', key: 'k', executable: fake.path, args: [], version: '0', onClosed }))
+    expect(fresh.reused).toBe(false)
+    await fresh.process.ready
+
+    // 2. closeAll() while async make is in flight waits for spawn cleanup and closes both process and MCP transport.
+    let releaseAll!: () => void
+    const allGate = new Promise<void>((r) => { releaseAll = r })
+    let spawnedDuringShutdown: AgyProcess | undefined
+    let mcpDuringShutdown: ThreadMcpTransport | undefined
+    const pendingAll = processes.take('t-all', 'k', async (onClosed) => {
+      mcpDuringShutdown = await ThreadMcpTransport.start({ thread: 't-all', version: '0' })
+      await allGate
+      spawnedDuringShutdown = new AgyProcess({ thread: 't-all', key: 'k', executable: fake.path, args: [], version: '0', mcp: mcpDuringShutdown, onClosed })
+      return spawnedDuringShutdown
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    let closeAllDone = false
+    const closingAll = processes.closeAll().then(() => { closeAllDone = true })
+    await new Promise((r) => setTimeout(r, 20))
+    // closeAll() must not settle while an in-flight spawn hasn't been cleaned up yet.
+    expect(closeAllDone).toBe(false)
+    releaseAll()
+    await expect(pendingAll).rejects.toMatchObject({ code: ENDED, message: 'Antigravity was closed' })
+    await closingAll
+    expect(spawnedDuringShutdown?.closed).toBe(true)
+    expect(mcpDuringShutdown?.closed).toBe(true)
+    expect(fresh.process.closed).toBe(true)
+    expect(processes.has('t-all')).toBe(false)
+    expect(processes.has('t-close')).toBe(false)
+
+    // 3. take() after closeAll() rejects immediately without invoking make.
+    let called = false
+    await expect(processes.take('t-after', 'k', (onClosed) => {
+      called = true
+      return new AgyProcess({ thread: 't-after', key: 'k', executable: fake.path, args: [], version: '0', onClosed })
+    })).rejects.toMatchObject({ code: ENDED, message: 'Antigravity was closed' })
+    expect(called).toBe(false)
+  })
+
+  it('serializes concurrent take() calls for the same thread without leaking processes or transports', async () => {
+    fake = fakeAgy()
+    const processes = new AgyProcesses()
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => { releaseFirst = r })
+    let makeCalls = 0
+    const created: { process: AgyProcess; mcp: ThreadMcpTransport }[] = []
+
+    const makeAsync = (key: string, gate?: Promise<void>) => async (onClosed: (p: AgyProcess) => void) => {
+      makeCalls++
+      const mcp = await ThreadMcpTransport.start({ thread: 't-conc', version: '0' })
+      if (gate) await gate
+      const process = new AgyProcess({ thread: 't-conc', key, executable: fake.path, args: [], version: '0', mcp, onClosed })
+      created.push({ process, mcp })
+      return process
+    }
+
+    // Two concurrent takes with the same key: second waits and reuses first, only one spawn.
+    const firstP = processes.take('t-conc', 'k1', makeAsync('k1', firstGate))
+    const secondP = processes.take('t-conc', 'k1', makeAsync('k1'))
+    // Third concurrent take with a different key: closes the first and spawns a replacement cleanly.
+    const thirdP = processes.take('t-conc', 'k2', makeAsync('k2'))
+    await new Promise((r) => setTimeout(r, 20))
+    releaseFirst()
+
+    const [first, second, third] = await Promise.all([firstP, secondP, thirdP])
+    expect(first.reused).toBe(false)
+    expect(second).toEqual({ process: first.process, reused: true })
+    expect(third.reused).toBe(false)
+    expect(third.process).not.toBe(first.process)
+    expect(makeCalls).toBe(2)
+
+    await first.process.done
+    await created[0]!.mcp.close()
+    expect(first.process.closed).toBe(true)
+    expect(created[0]!.mcp.closed).toBe(true)
+    await third.process.ready
+    expect(third.process.closed).toBe(false)
+    expect(fake.spawns()).toBeGreaterThanOrEqual(1)
+    expect(fake.spawns()).toBeLessThanOrEqual(2)
+
+    await processes.closeAll()
+    expect(third.process.closed).toBe(true)
+    expect(created[1]!.mcp.closed).toBe(true)
   })
 })

@@ -3,6 +3,7 @@
 // title, with a line above the composer about the one it answers: Allow, Deny, and "Always allow …" when Antigravity
 // offers to remember it. ⌃1–⌃3 pick them, ↑ from an empty composer highlights Allow (never Always, a deliberate pick).
 // ACP's answer carries no words, so what's typed in the composer denies it and goes to the thread as its next message.
+import { useEffect, useRef } from 'react'
 import { STATUS_WORDS, useDispatch, useValue, type Card, type MachineEntry } from '@superegotools/app/ui'
 import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
 import { about, ANSWER, SESSION_RECOVERY_KIND, WAITING, type Approval, type Choice } from './shared.ts'
@@ -32,6 +33,14 @@ export function useApprovals({ machine, thread }: Here): Card[] {
   const dispatch = useDispatch()
   const on = { machine: machine.id, source: about.name }
   const answer = (approval: Approval, choice: Choice) => dispatch(ANSWER, { id: approval.id, choice }, on)
+  // Remember follow-ups already sent for a waiting approval so retrying a failed deny never duplicates the message.
+  const sentFollowUp = useRef(new Map<string, { text: string; requestId: string; sent: boolean }>())
+  useEffect(() => {
+    const live = new Set(waiting.map((a) => a.id))
+    for (const id of sentFollowUp.current.keys()) {
+      if (!live.has(id)) sentFollowUp.current.delete(id)
+    }
+  }, [waiting])
   return waiting.map((approval): Card => {
     const recovery = isRecovery(approval)
     const choices = choicesOf(approval)
@@ -46,8 +55,21 @@ export function useApprovals({ machine, thread }: Here): Card[] {
         reply: {
           placeholder: 'Or tell Antigravity what to do instead…',
           async send(typed) {
-            await answer(approval, 'deny')
-            await dispatch('thread.send', { thread: thread.id, text: typed, requestId: crypto.randomUUID(), whenBusy: 'followUp' }, on)
+            let state = sentFollowUp.current.get(approval.id)
+            if (!state?.sent) {
+              const requestId = state && state.text === typed ? state.requestId : crypto.randomUUID()
+              state = { text: typed, requestId, sent: false }
+              sentFollowUp.current.set(approval.id, state)
+              await dispatch('thread.send', { thread: thread.id, text: typed, requestId, whenBusy: 'followUp' }, on)
+              state.sent = true
+            }
+            try {
+              await answer(approval, 'deny')
+              sentFollowUp.current.delete(approval.id)
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : String(error)
+              throw new Error(`Follow-up sent, but couldn't deny the approval: ${detail}`)
+            }
           },
         },
       }),

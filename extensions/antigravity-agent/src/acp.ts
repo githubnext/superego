@@ -410,28 +410,87 @@ export const IDLE_MS = 5 * 60_000
 /** Each thread's running `agy`, at most one. */
 export class AgyProcesses {
   #running = new Map<string, AgyProcess>()
+  #taking = new Map<string, Promise<void>>()
+  #inflight = new Set<Promise<void>>()
+  #closing = new Set<Promise<void>>()
+  #closeEpochs = new Map<string, number>()
+  #closed = false
+
+  #trackCleanup(process: AgyProcess) {
+    const cleanup = Promise.all([process.done, process.mcp?.close()]).then(() => {}, () => {}).finally(() => {
+      this.#closing.delete(cleanup)
+    })
+    this.#closing.add(cleanup)
+    return cleanup
+  }
 
   /** `thread`'s `agy` for a turn: the one running, when started as this turn would start it (`key`), else a new one. */
   async take(thread: string, key: string, make: (onClosed: (process: AgyProcess) => void) => AgyProcess | Promise<AgyProcess>): Promise<{ process: AgyProcess; reused: boolean }> {
+    if (this.#closed) throw new AcpError('Antigravity was closed', ENDED)
+    const epoch = this.#closeEpochs.get(thread) ?? 0
+    const prev = this.#taking.get(thread) ?? Promise.resolve()
+    const run = prev.catch(() => {}).then(() => this.#take(thread, key, epoch, make))
+    const settled = run.then(() => {}, () => {})
+    this.#taking.set(thread, settled)
+    this.#inflight.add(settled)
+    void settled.finally(() => {
+      if (this.#taking.get(thread) === settled) this.#taking.delete(thread)
+      this.#inflight.delete(settled)
+    })
+    return run
+  }
+
+  async #take(
+    thread: string,
+    key: string,
+    epoch: number,
+    make: (onClosed: (process: AgyProcess) => void) => AgyProcess | Promise<AgyProcess>,
+  ): Promise<{ process: AgyProcess; reused: boolean }> {
+    const stale = () => this.#closed || (this.#closeEpochs.get(thread) ?? 0) !== epoch
+    if (stale()) throw new AcpError('Antigravity was closed', ENDED)
     const running = this.#running.get(thread)
     // A turn stopped just now may still be letting go of it.
     await running?.free
+    if (stale()) throw new AcpError('Antigravity was closed', ENDED)
     if (running && !running.closed && running.key === key && this.#running.get(thread) === running) return { process: running, reused: true }
     running?.close()
-    const made = await make((process) => { if (this.#running.get(process.thread) === process) this.#running.delete(process.thread) })
-    this.#running.set(thread, made)
+    const made = await make((process) => {
+      if (this.#running.get(process.thread) === process) this.#running.delete(process.thread)
+      this.#trackCleanup(process)
+    })
+    if (stale()) {
+      made.close()
+      await this.#trackCleanup(made)
+      throw new AcpError('Antigravity was closed', ENDED)
+    }
+    if (!made.closed) {
+      const existing = this.#running.get(thread)
+      if (existing && existing !== made) existing.close()
+      this.#running.set(thread, made)
+    } else {
+      this.#trackCleanup(made)
+    }
     return { process: made, reused: false }
   }
 
   has(thread: string) { return this.#running.has(thread) }
 
-  /** End `thread`'s `agy`, if it runs. */
-  close(thread: string) { this.#running.get(thread)?.close() }
+  /** End `thread`'s `agy`, if it runs (and abort any in-flight spawn for it). */
+  close(thread: string) {
+    this.#closeEpochs.set(thread, (this.#closeEpochs.get(thread) ?? 0) + 1)
+    this.#running.get(thread)?.close()
+  }
 
-  /** End them all, and wait until they're gone. */
+  /** End them all, including any still starting, and wait until they're gone. */
   async closeAll() {
-    const all = [...this.#running.values()]
-    for (const process of all) process.close()
-    await Promise.all(all.map((process) => Promise.all([process.done, process.mcp?.close()])))
+    this.#closed = true
+    while (this.#running.size > 0 || this.#inflight.size > 0 || this.#closing.size > 0) {
+      const all = [...this.#running.values()]
+      for (const process of all) {
+        this.#trackCleanup(process)
+        process.close()
+      }
+      await Promise.all([...this.#inflight, ...this.#closing])
+    }
   }
 }

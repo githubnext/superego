@@ -17,6 +17,7 @@
 - Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
 - Process reports and Run config errors fit on one line. Click to see the details.
 - Claude Agent detects missing or failed Superego tool bridges (showing Tools offline with a safe reconnect) and displays Claude Code’s reported sign-in method and source.
+- Antigravity approval replies keep your draft and show the error if sending the follow-up or denying the approval fails, without sending duplicate follow-ups on retry.
 - Lead handles small, clear edits directly instead of starting a lane.
 - Lead's decisions show what they're about: screenshots, each option's look and a link to the mockup, on the board and on the decision's card.
 - Clicking a lane on Lead's board opens it read-only beside the board. ⌘-click goes to it.

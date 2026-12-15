@@ -34,17 +34,22 @@ const run: Approval = {
   always: 'Always allow cat',
 }
 
-/** The thread shown in a window, its approvals waiting; `answer` stands in for the daemon's. */
-async function shown(waiting: Approval[], answer: (params: { id: string; choice: string }) => unknown = () => null) {
+/** The thread shown in a window, its approvals waiting; `answer` and `send` stand in for the daemon's. */
+async function shown(
+  waiting: Approval[],
+  answer: (params: { id: string; choice: string }) => unknown = () => null,
+  send: (params: { thread: string; text: string; requestId?: string; whenBusy?: string }) => unknown = () => ({ submission: 's1' }),
+) {
   const machine = fakeMachine({
     extensions: ['antigravity-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: waiting } } as never,
-    methods: { [ANSWER]: answer, 'thread.send': () => ({ submission: 's1' }) },
+    methods: { [ANSWER]: answer, 'thread.send': send },
   })
   ui = await mountUi({ window: true, extensions: [antigravityUi], machines: [machine], select: { thread: thread.id } })
   await ui.until(() => Boolean($('.thread .ask') && $('.dock .answering')), 'the approval waiting')
   return machine
 }
 const answered = (machine: ReturnType<typeof fakeMachine>) => machine.calls.filter((c) => c.method === 'action.run' && (c.params as { id: string }).id === ANSWER).map((c) => (c.params as { params: unknown }).params)
+const sentMessages = (machine: ReturnType<typeof fakeMachine>) => machine.calls.filter((c) => c.method === 'action.run' && (c.params as { id: string }).id === 'thread.send').map((c) => (c.params as { params: { thread: string; text: string; requestId?: string; whenBusy?: string } }).params)
 
 it('shows what Antigravity asks at the end of the thread, with Allow, Deny and Always, and answers it', async () => {
   const machine = await shown([run])
@@ -87,11 +92,71 @@ it('denies with what is typed in the composer, sending it on as the thread\'s ne
   const machine = await shown([run])
   await ui!.type('.composer textarea', 'Use rg instead')
   await ui!.key('enter')
-  await ui!.until(() => machine.calls.some((c) => c.method === 'action.run' && (c.params as { id: string }).id === 'thread.send'), 'the message')
+  await ui!.until(() => sentMessages(machine).length === 1 && answered(machine).length === 1, 'the message and deny')
   expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }])
-  expect(machine.calls.find((c) => (c.params as { id: string }).id === 'thread.send')!.params).toMatchObject({ params: { thread: thread.id, text: 'Use rg instead', whenBusy: 'followUp' } })
+  expect(sentMessages(machine)[0]).toMatchObject({ thread: thread.id, text: 'Use rg instead', whenBusy: 'followUp' })
   await ui!.until(() => machine.deck('thread-1').history.length === 1, 'kept')
   expect(machine.deck('thread-1').history[0]).toMatchObject({ how: 'answered', answer: { text: 'Use rg instead' } })
+})
+
+it('preserves the approval, draft, and visible error when thread.send fails on a composer reply', async () => {
+  let failSend = true
+  let machine!: ReturnType<typeof fakeMachine>
+  machine = await shown(
+    [run],
+    () => {
+      machine.setValue(WAITING, [], thread.id)
+      return null
+    },
+    () => {
+      if (failSend) throw new Error('Thread is offline')
+      return { submission: 's1' }
+    },
+  )
+  await ui!.type('.composer textarea', 'Use rg instead')
+  // ui.test.ts runs in node env (for fake.ts), so flush React's ChangeEventPlugin fallback before Enter.
+  await ui!.key('shift')
+  await ui!.key('enter')
+  await ui!.until(() => Boolean($('.thread .ask .ask__error') && $('.dock .answering__error')), 'the send error')
+  expect(answered(machine)).toEqual([])
+  expect($('.thread .ask .ask__error')!.textContent).toBe('Thread is offline')
+  expect($('.dock .answering__error')!.textContent).toBe('Thread is offline')
+  expect($<HTMLTextAreaElement>('.composer textarea')!.value).toBe('Use rg instead')
+  expect(machine.deck('thread-1').history).toEqual([])
+
+  // Retry once thread.send recovers: reuses requestId, completes both send and deny, and clears the waiting card.
+  failSend = false
+  await ui!.key('enter')
+  await ui!.until(() => answered(machine).length === 1 && !$('.thread .ask'), 'denied on retry')
+  expect(sentMessages(machine)).toHaveLength(2)
+  expect(sentMessages(machine)[1]!.requestId).toBe(sentMessages(machine)[0]!.requestId)
+  expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }])
+})
+
+it('reports partial failure and avoids duplicate follow-ups when deny fails after thread.send succeeds', async () => {
+  let failDeny = true
+  const machine = await shown(
+    [run],
+    () => {
+      if (failDeny) throw new Error('Daemon busy')
+      return null
+    },
+  )
+  await ui!.type('.composer textarea', 'Use rg instead')
+  await ui!.key('shift')
+  await ui!.key('enter')
+  await ui!.until(() => Boolean($('.thread .ask .ask__error') && $('.dock .answering__error')), 'the partial failure error')
+  expect(sentMessages(machine)).toHaveLength(1)
+  expect($('.thread .ask .ask__error')!.textContent).toBe("Follow-up sent, but couldn't deny the approval: Daemon busy")
+  expect($('.dock .answering__error')!.textContent).toBe("Follow-up sent, but couldn't deny the approval: Daemon busy")
+  expect($<HTMLTextAreaElement>('.composer textarea')!.value).toBe('Use rg instead')
+
+  // Retrying skips thread.send (no duplicate follow-up) and only retries the deny.
+  failDeny = false
+  await ui!.key('enter')
+  await ui!.until(() => answered(machine).length === 2, 'retried deny')
+  expect(sentMessages(machine)).toHaveLength(1)
+  expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }, { id: 'call_1', choice: 'deny' }])
 })
 
 it('shows a session recovery card with Retry and Start fresh when resuming fails', async () => {
