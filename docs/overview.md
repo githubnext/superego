@@ -108,7 +108,8 @@ does, and before opening an app (Zoom, Okta Verify, mail): Open, Always for this
 **Processes.** What a thread runs that lasts longer than a command (a server, a watcher, a long build), started by its
 agent (`process_start`) or by an extension for its folder: each with its state, and the selected one's output, live.
 They run on through Superego's updates and restarts; the thread is woken with the last lines when a build ends or a
-server fails. The chip in the title bar says how they stand. Archiving a thread stops its own, and its folder's with
+server fails after the turn that started it (one that ends while its agent is still at work is its agent's to read).
+Ordinary commands, even slow ones, are the agent's shell's. The chip in the title bar says how they stand. Archiving a thread stops its own, and its folder's with
 the last thread there. An agent waits on a job's end (`process_wait`) rather than sleeping and checking; a command it
 runs with no timeout stops after 15 minutes.
 

@@ -16,7 +16,7 @@ afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close
 describe.skipIf(process.platform === 'win32')('a report in the transcript', () => {
   it.each(['server', 'task'])('folds a %s to one line and opens to its last lines on a click', async (kind) => {
     daemon = await testDaemon({ extensions: [processes], model: [
-      callTool('process_start', { command: 'echo building; echo "src/a.ts(1,2): error TS2322"; exit 3', name: 'build', kind }),
+      callTool('process_start', { command: 'sleep 1; echo building; echo "src/a.ts(1,2): error TS2322"; exit 3', name: 'build', kind }),
       say('Started it.'),
       say('It failed.'),
     ] })

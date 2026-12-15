@@ -2,7 +2,9 @@
 // message saying how, with its last lines. Batched per thread (until none came for 5s, 30s at most), and held while
 // the thread is in a run: what goes is decided when that run ends. Not sent when the thread learnt it meanwhile (it
 // waited on the process, or read its logs), nor to an archived thread; to the thread that continues one (a handoff).
-// Best-effort, as thread reports are: what waits is in memory, and `process_wait` is the reliable way to know.
+// One the agent started that ends within the run that started it is never reported (daemon.ts's `ended`): it's a step of
+// that run, the agent's to wait on or read. Best-effort, as thread reports are: what waits is in memory, and
+// `process_wait` is the reliable way to know.
 import type { ThreadInfo } from '@superegotools/protocol'
 
 export type ReportsHost = {

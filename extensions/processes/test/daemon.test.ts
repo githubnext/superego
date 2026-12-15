@@ -26,9 +26,9 @@ const asker = defineDaemonExtension({
 })
 
 describe.skipIf(process.platform === 'win32')('processes', () => {
-  it('starts a build for the agent, and wakes the thread with how it ended', async () => {
+  it('starts a build for the agent, and wakes the thread with how it ended after its turn', async () => {
     const daemon = await testDaemon({ extensions: [processes], model: [
-      callTool('process_start', { command: 'echo building; echo "src/a.ts(1,2): error"; exit 3', name: 'build' }),
+      callTool('process_start', { command: 'sleep 1; echo building; echo "src/a.ts(1,2): error"; exit 3', name: 'build' }),
       say('Started it.'),
       say('It failed: a.ts.'),
     ] })
@@ -52,6 +52,25 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     // Seen in the pane: no longer marked on the row.
     await daemon.dispatch('processes.seen', { id: build.id })
     await daemon.until(async () => (await daemon.facts(thread)).processes === undefined, 'the mark gone')
+    await daemon.close()
+  })
+
+  it('posts no report of a job the agent started that ended while it was still at work in that turn', async () => {
+    const daemon = await testDaemon({ extensions: [processes], model: [
+      callTool('process_start', { command: 'echo quick; exit 2', name: 'quick' }),
+      // Still at work as it ends: waiting on another.
+      callTool('process_start', { command: 'sleep 1', name: 'slow', wait: 10 }),
+      say('Done.'),
+      say('Noted.'),
+    ] })
+    const thread = await daemon.thread('Check it')
+    expect((await one(daemon, thread.id)).state).toBe('failed')
+    // A job ending after the turn is still reported: once it's in, the quick one's would have been too.
+    await daemon.dispatch('processes.start', { thread: thread.id, command: 'exit 5', name: 'later' })
+    await daemon.until(async () => (await daemon.info(thread)).status.msg === 'Noted.', 'the later one reported', 10_000)
+    const transcript = await daemon.transcript(thread)
+    expect(transcript).toContain('From process [later]')
+    expect(transcript).not.toContain('From process [quick]')
     await daemon.close()
   })
 

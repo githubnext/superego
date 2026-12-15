@@ -287,6 +287,9 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           const wake = notify === 'exit' || (notify === 'failure' && record.state === 'failed')
           if (!wake || record.state === 'lost') return
           const owner = record.owner
+          // Over within the run of its thread's agent that started it: the agent's own step, that it waits on or reads
+          // as it goes on, not news to post into the thread. Only what outlives that run is reported.
+          if ('thread' in owner && record.by.thread === owner.thread && record.startedAt !== undefined && record.startedAt >= (running.get(owner.thread) ?? Infinity)) return
           if ('thread' in owner) reports.report(owner.thread, record.id)
           // A folder's: the thread working there is told.
           else if ('folder' in owner) {
@@ -298,7 +301,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       }, shell ? { shell } : {})
 
       // ── Reports ─────────────────────────────────────────────────────────────────────────────────────────────────
-      const running = new Set<string>()
+      /** Threads in a run, by when it started. */
+      const running = new Map<string, number>()
       /** The thread working in `folder`: of those there (not archived, not continued elsewhere), the last active. */
       async function workingIn(folder: string): Promise<string | undefined> {
         const there = (await superego.threads.list()).filter((t) => t.cwd === folder && !t.archived && !t.continuedIn)
@@ -594,7 +598,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       }
       superego.thread({
         started(thread) { know(thread); publish([thread.id]) },
-        turnStart(thread) { running.add(thread.id); know(thread) },
+        turnStart(thread) { running.set(thread.id, Date.now()); know(thread) },
         turnEnd(thread) { running.delete(thread.id); reports.idle(thread.id) },
         // Stop before worktree cleanup; recheck shared folders on concurrent exits.
         archiving: drainThread,
@@ -685,20 +689,20 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
     tools: [
       defineTool({
         name: 'process_start',
-        description: 'Start a process for this thread on this machine. Use `kind: "server"` for a dev server, app or watcher '
-          + 'meant to stay up. These appear in the thread header. Use `kind: "task"` for a test run or build that runs to '
-          + 'completion, even if it takes hours. Both appear in Processes. A one-off command you wait on and read (a script, a '
-          + 'quick build, a grep) is plain bash with a timeout, not this. '
-          + 'It runs on after your turn, its output kept; you are told when a task ends, or when a server fails. '
+        description: 'Start a background job for this thread on this machine, one that keeps running beside the thread while you go on: '
+          + 'a dev server, app or watcher (`kind: "server"`, shown in the thread header), or a long build or test run you don\'t want to '
+          + 'block on (`kind: "task"`). Not for an ordinary command, even one that takes a minute or two: run that with your shell tool '
+          + 'and a timeout. It runs on after your turn, its output kept. Once the turn that started it is over, you are told when a task '
+          + 'ends or a server fails; one that ends while you are still working is not reported: process_wait for it, or read process_logs. '
           + 'Answers its id at once, or after `wait` seconds for it to be ready (or exit) with its last lines.',
         parameters: obj({
           command: str({ minLength: 1, description: 'a shell command line, run in the user’s login shell' }),
           name: opt(str({ description: 'a short name, unique among this thread’s processes (dev, tests)' })),
           cwd: opt(str({ description: 'where it runs: the thread’s folder unless given (relative to it)' })),
-          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": an app, dev server or watcher meant to stay up, shown in the header; "task": runs to completion, its end its result. Left out: a server given `ready`, else a task' })),
+          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": an app, dev server or watcher meant to stay up, shown in the header; "task": a long build or test run that ends, its end its result. Left out: a server given `ready`, else a task' })),
           ready: opt(str({ description: 'text, or /regex/, in its output that says it’s ready (a server’s “ready in”)' })),
           wait: opt(int({ minimum: 0, maximum: MOST_WAIT, description: 'seconds to wait for it to be ready (or to exit, without `ready`): 0, return at once' })),
-          notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends: any end (a task’s default), only a failure (a server’s), never' })),
+          notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends after your turn: any end (a task’s default), only a failure (a server’s), never' })),
           env: opt(map(str())),
         }),
         executionMode: 'sequential',
@@ -781,14 +785,15 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       }),
     ],
     sections: [section('processes', () =>
-      'Processes are for what the user would want to see, or what must outlive your turn: dev servers, apps and watchers meant to stay up '
-      + '(process_start, `kind` "server"), test runs and long builds they would want to watch (`kind` "task"). A one-off '
-      + 'command you wait on and read (a script, a quick build, a grep) is plain bash with a timeout; never `&` or `nohup`. '
-      + "A process runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "
-      + 'process_wait waits for it, process_logs reads its output.\n'
+      'Processes are background jobs that keep running beside the thread: dev servers, apps and watchers (process_start, `kind` '
+      + '"server"), and a long build or test run you don\'t want to block on (`kind` "task"). An ordinary command, even one that '
+      + 'takes a minute or two (a test run, a build, git, a script), is your shell tool with a timeout, its output read there, not a '
+      + "process; never `&` or `nohup` it. A process runs on this machine; its localhost is this machine's. process_wait waits for "
+      + "one, process_logs reads its output. Once your turn is over, you're told when a task ends or a server fails; one that ends "
+      + "while you're still working isn't reported, so wait for it or read its logs.\n"
       + 'Wait on events, never `sleep N` then a check (or a loop of them) in bash: each check is a turn of yours, each sleep '
-      + 'overshoots. A long job: process_start it as a task, then process_wait for its `exit` or for text in its output, or '
-      + "end your turn to be told when it ends. One you didn't start (on another machine, in CI, a file still to appear): "
+      + 'overshoots. A job too long to block on: process_start it as a task, then process_wait for its `exit` or for text in its '
+      + "output, or end your turn to be told when it ends. One you didn't start (on another machine, in CI, a file still to appear): "
       + 'process_start a command that blocks until it is done (`gh run watch --exit-status`, `while kill -0 PID; do sleep 5; done`, '
       + '`until test -e done.flag; do sleep 5; done`, over ssh if it is there) and wait on that. Hours away: schedule, with '
       + '`command` and `wakeIf`, if you have it.')],
