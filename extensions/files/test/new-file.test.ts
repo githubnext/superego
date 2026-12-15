@@ -98,7 +98,10 @@ describe('on this machine', () => {
     await name('todo.md')
     await ui.until(() => Boolean($('[data-column] .file-editor .cm-content')), 'the editor')
     await ui.until(() => document.activeElement === $('[data-column] .file-editor .cm-content'), 'its text focused')
-    // ⌥⌘N from the folder pane's tab.
+    // The editor is now in front. Switch back to the folder before using ⌥⌘N.
+    const folder = $('.files-folder')!.closest<HTMLElement>('[data-column]')!
+    $(`.strip__tab[data-pane="${folder.dataset.column}"]`)!.click()
+    await ui.until(() => !folder.hasAttribute('inert'), 'folder in front')
     $('[data-column] .files-tree__row')!.focus()
     expect(await ui.press('mod+alt+n')).toBe('files.new')
     await ui.until(() => document.activeElement === field(), 'the name field, focused')

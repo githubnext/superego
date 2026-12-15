@@ -29,6 +29,7 @@ async function shown() {
   })
   const extensions = [defineUiExtension({ name: 'kinds', setup: (superego) => { superego.pane('plain', { title: 'Plain', component: Nothing }) } })]
   ui = await mountUi({ window: true, machines: [machine], extensions, select: { thread: 'paned' } })
+  await ui.dispatch('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, { machine: 'app' })
   await ui.until(() => Boolean($('.strip__map-lens')) && parseFloat($('.strip__map-lens')!.style.width) > 0, 'the map')
   return machine
 }
