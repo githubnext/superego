@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.ts",
+    "test": "node --test downloads.test.js",
     "dev": "node dev.ts"
   },
   "dependencies": {

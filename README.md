@@ -5,8 +5,27 @@
 A desktop app for running coding agents, with a daemon on each machine that keeps them running when the app is closed.
 The same window works in a browser and on a phone.
 
-- **Download:** [the latest release](https://github.com/githubnext/superego/releases/latest) (macOS Apple Silicon, Linux AppImage / tar.gz for x64 and arm64) or [install on Windows (WSL)](https://githubnext.github.io/superego/docs/#superego-on-windows-wsl)
-- **Docs:** [githubnext.github.io/superego](https://githubnext.github.io/superego/docs/)
+[All downloads](https://githubnext.github.io/superego/#install) · [Docs](https://githubnext.github.io/superego/docs/)
+
+## Quick install
+
+**Mac (Apple Silicon)** — Homebrew:
+
+```sh
+brew install --cask mikker/tap/superego
+```
+
+**Mac (Apple Silicon) or Linux (x64 or arm64)** — Terminal:
+
+```sh
+curl -fsSL https://githubnext.github.io/superego/install.sh | bash
+```
+
+**[Windows (WSL)](https://githubnext.github.io/superego/docs/#superego-on-windows-wsl)** — PowerShell:
+
+```powershell
+irm https://github.com/githubnext/superego/releases/latest/download/install-wsl.ps1 | iex
+```
 
 ## Develop
 

@@ -304,6 +304,8 @@ export function build() {
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   writeFileSync(join(OUT, 'style.css'), `${appTokens()}\n${readFileSync(join(SITE, 'style.css'), 'utf8')}`)
+  cpSync(join(SITE, 'downloads.js'), join(OUT, 'downloads.js'))
+  if (existsSync(join(SITE, 'install.sh'))) cpSync(join(SITE, 'install.sh'), join(OUT, 'install.sh'))
   // The home page's screenshots, from app/test/look.sh's scenes (site/shots.sh makes them).
   cpSync(join(SITE, 'shots'), join(OUT, 'shots'), { recursive: true })
   // The byline's avatars, from avatars.githubusercontent.com.

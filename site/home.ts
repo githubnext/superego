@@ -82,6 +82,7 @@ ${s.body}
 </div>
 ${!s.shot ? '' : s.extra ? `<div class="pair">${picture(o, s.shot)}${picture(o, s.extra, 'shot phone')}</div>` : picture(o, s.shot, s.side ? 'shot tall' : 'shot')}
 </section>`
+  const command = (text: string) => `<div class="command"><code>${text}</code></div>`
   const latest = `${o.download}/download`
   return `<main class="home">
 <div class="letter">
@@ -89,7 +90,7 @@ ${!s.shot ? '' : s.extra ? `<div class="pair">${picture(o, s.shot)}${picture(o, 
 <p class="deck">A desktop app for working with coding agents, so you don’t have to invent how to work with coding agents.</p>
 <p>Instead of juggling a dozen terminals, stray git worktrees, a browser and whatever shell scripts you wrote last Tuesday: open a project, say what you want, and let it split the work across agents running side by side.</p>
 <p>Stay zoomed out on the overview (or your phone) while it’s going well. Drop into the diff, the built-in browser or a screenshot you can draw on when the details matter. Merge when it’s good.</p>
-<p class="links"><a class="button" href="#install">Download</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
+<p class="links"><a class="button" href="#install">All downloads</a><a href="#install" hidden>All downloads</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
 <p class="byline">macOS, Linux &amp; Windows (WSL) · Claude, GPT, any model · Your other machines over ssh · <span>By <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></span></p>
 </div>
 
@@ -99,19 +100,26 @@ ${picture(o, shots.projects, 'shot hero')}
 <h2>Install</h2>
 <div class="platforms">
 <div class="platform">
-<h3>macOS</h3>
-<p>Apple Silicon. Unzip and move to Applications; updates itself after that.</p>
-<p class="actions"><a href="${o.download}">Latest release</a> · <a href="${o.base}docs/#install">Install notes</a></p>
+<h3>Mac (Apple Silicon)</h3>
+<p>Unzip Superego and move it to Applications. It updates itself.</p>
+<p class="actions"><a id="mac-zip" href="${o.download}">Find the ZIP on GitHub</a> · <a href="${o.base}docs/#install">Install notes</a></p>
 </div>
-<div class="platform">
+<div class="platform" id="linux">
 <h3>Linux</h3>
 <p>Self-updating AppImage (needs FUSE) or <code>.tar.gz</code>, for x64 and arm64.</p>
-<p class="actions"><a href="${latest}/Superego-linux-x64.AppImage">AppImage (x64)</a> · <a href="${latest}/Superego-linux-arm64.AppImage">arm64</a> · <a href="${o.download}">tar.gz &amp; releases</a> · <a href="${o.base}docs/#install">Install notes</a></p>
+<p class="actions"><a href="${latest}/Superego-linux-x64.AppImage">AppImage (x64)</a> · <a href="${latest}/Superego-linux-arm64.AppImage">AppImage (arm64)</a> · <a href="${o.download}">tar.gz &amp; releases</a> · <a href="${o.base}docs/#install">Install notes</a></p>
 </div>
 <div class="platform wide">
+<h3>Mac &amp; Linux</h3>
+<p>Homebrew (Mac)</p>
+${command('brew install --cask mikker/tap/superego')}
+<p>Terminal (Mac or Linux)</p>
+${command('curl -fsSL https://githubnext.github.io/superego/install.sh | bash')}
+</div>
+<div class="platform wide" id="windows">
 <h3>Windows (WSL)</h3>
 <p>Open PowerShell and run one command. It sets up WSL, installs the Linux app inside it and adds Superego to the Start menu.</p>
-<pre><code>irm ${latest}/install-wsl.ps1 | iex</code></pre>
+${command(`irm ${latest}/install-wsl.ps1 | iex`)}
 <p class="actions"><a href="${o.base}docs/#superego-on-windows-wsl">Requirements, projects &amp; uninstall</a></p>
 </div>
 </div>
@@ -136,5 +144,9 @@ ${alsoIn.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('\n')}
 <footer class="closing">
 <figure class="shot"><img src="${o.base}footer.webp" alt="Superego — Make your own agent harness" width="1600" height="900" loading="lazy"></figure>
 </footer>
-</main>`
+</main>
+<script type="module">
+import { downloads } from '${o.base}downloads.js'
+downloads()
+</script>`
 }

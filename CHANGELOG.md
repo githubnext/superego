@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The website now offers downloads for your platform and install commands you can copy.
 - Right-clicking a thread now opens its menu even just after the window opens.
 - Source-only Artifacts now gives agents a shared HTML style and examples for decisions, comparisons and checklists.
 - With source-only Artifacts enabled, reopen any published artifact from the thread header.
