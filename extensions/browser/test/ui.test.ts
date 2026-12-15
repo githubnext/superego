@@ -233,6 +233,10 @@ it("shows an HTML file of another thread's folder (a lane's worktree) beside thi
   await vi.waitFor(() => expect(page.find('iframe')?.getAttribute('src')).toBe('/artifact/lane/mock/index.html'))
   expect(stats).toContainEqual({ thread: 'lane', paths: ['mock/index.html'] })
   expect(page.find('.browser-address__text')?.textContent).toBe('mock/index.html')
+  // The lane moving on (it may have rewritten the file): its version read again.
+  const before = stats.length
+  m.setThreads([testThread({ id: 'lead' }), testThread({ id: 'lane', activeAt: Date.now() + 1000 })])
+  await vi.waitFor(() => expect(stats.length).toBeGreaterThan(before))
 })
 
 it('waits for the user before loading a page the agent opened elsewhere: its address in full, and Open page', async () => {

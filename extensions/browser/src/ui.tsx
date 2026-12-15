@@ -31,7 +31,7 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneNote, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
+import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneNote, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, useThreads, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
 import type { Pane } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superegotools/ui'
 import './styles.css'
@@ -210,7 +210,9 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   const viewport = isViewport(asked) ? asked : undefined
   const url = given === undefined ? undefined : webAddress(given)
   const forwarded = useForwarded(machine, url)
-  const { revision, error: revisionError } = useRevision(machine.id, folder, thread.activeAt, path)
+  // Looked at again as the thread whose folder it is moves on: it's the one that rewrites the file.
+  const owner = useThreads(machine.id)?.find((t) => t.id === folder)
+  const { revision, error: revisionError } = useRevision(machine.id, folder, (owner ?? thread).activeAt, path)
   const artifact = path === undefined ? undefined : window.superego.artifactUrl?.(machine.id, folder, path)
   const target: Target =
     given !== undefined ? (!url ? { message: `Not a web address: ${given}` } : forwarded?.for !== url ? undefined : forwarded.error ? { message: forwarded.error } : { src: forwarded.at!, partition: 'browser' })
