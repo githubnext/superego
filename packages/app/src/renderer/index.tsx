@@ -41,6 +41,7 @@ import { registerBuiltInPanes } from './panes.tsx'
 import { registerToolRows } from './tool-rows.tsx'
 import { registerLinks } from './links.tsx'
 import { registerSeen } from './seen.ts'
+import { registerSnooze } from './snooze.tsx'
 import { registerProfileUi } from './profile-ui-notice.tsx'
 import { registerNotifications } from './notifications.tsx'
 import { followViewport } from './viewport.ts'
@@ -168,6 +169,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     }))
     registerLayoutText(core)
     registerSidebar(core)
+    registerSnooze(core)
     registerRetiredSettings(core)
     registerWslg(core)
   })

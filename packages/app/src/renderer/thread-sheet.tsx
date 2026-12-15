@@ -1,10 +1,10 @@
 // A phone's thread sheet: what the title bar holds wide, as a menu up from the foot, its rows in iOS's inset groups. One
 // row each, an icon and what it says (and a detail after, where there's one): the thread's own (its profile, where it came from, extensions' chips, their menus' items after them, and
-// header views), renaming (the title at its top becomes a field), pinning, extensions' actions (`thread.menu`) and archiving, the panes to open beside it; under them, the views the layout puts beside the
+// header views), renaming (the title at its top becomes a field), pinning, extensions' actions (`thread.menu`), snoozing (or unsnoozing) and archiving, the panes to open beside it; under them, the views the layout puts beside the
 // thread, which are panels, not rows.
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superegotools/protocol'
-import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, ClockIcon, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry } from './registry.tsx'
@@ -18,6 +18,7 @@ import { isPinned } from './pins.ts'
 import { useProjects, useSelection } from './state.tsx'
 import { startRename, useRenaming } from './rename.ts'
 import { TitleField } from './thread-header.tsx'
+import { askSnooze, snoozable } from './snooze.tsx'
 import { ChipRows, SheetItem, SheetMenu } from './thread-menu.tsx'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -101,6 +102,9 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                     </SheetItem>
                   )}
                   {!thread.archived && <SheetMenu close={close}><Slot name="thread.menu" props={{ machine, thread }} /></SheetMenu>}
+                  {thread.snoozed
+                    ? <SheetItem id="unsnooze" icon={ClockIcon} onClick={() => run('thread.unsnooze', { thread: thread.id })}>Unsnooze</SheetItem>
+                    : snoozable(machine, thread) && <SheetItem id="snooze" icon={ClockIcon} onClick={() => { close(); askSnooze([{ machine: machine.id, thread: thread.id }]) }}>Snooze…</SheetItem>}
                   {thread.archived
                     ? <SheetItem id="unarchive" icon={ArrowCounterClockwiseIcon} onClick={() => run('thread.unarchive', { thread: thread.id })}>Unarchive</SheetItem>
                     : <SheetItem id="archive" icon={ArchiveIcon} onClick={() => run('thread.archive', { thread: thread.id })}>Archive</SheetItem>}

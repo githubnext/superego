@@ -77,6 +77,8 @@ export type FakeMachineOptions = {
   threads?: ThreadInfo[]
   /** Its threads no list shows, an extension's own (the Superego agent's): shown while selected. */
   hidden?: ThreadInfo[]
+  /** Its snoozed threads, out of its list: what `threads.watch` and `thread.list` with `snoozed` answer. */
+  snoozed?: ThreadInfo[]
   /**
    * Its archived threads, as `thread.list` with `archived` answers them; and `thread.archived` (newest put away first),
    * when its `features` have `thread-archived`.
@@ -211,10 +213,10 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
       if (method === 'unwatch') { watches.delete(params.sub); threadWatches.delete(params.sub); return null }
       if (method === 'threads.watch') {
         const sub = `t${++subs}`
-        if (!params.hidden) threadWatches.add(sub)
-        return { sub, value: params.hidden ? options.hidden ?? [] : threads }
+        if (!params.hidden && !params.snoozed) threadWatches.add(sub)
+        return { sub, value: params.hidden ? options.hidden ?? [] : params.snoozed ? options.snoozed ?? [] : threads }
       }
-      if (method === 'thread.list') return params.archived ? options.archived ?? [] : threads
+      if (method === 'thread.list') return params.archived ? options.archived ?? [] : params.snoozed ? options.snoozed ?? [] : threads
       if (method === 'thread.archived' && features.includes('thread-archived')) {
         const away = [...options.archived ?? []].sort((a, b) => (b.archivedAt ?? b.activeAt) - (a.archivedAt ?? a.activeAt))
         return { threads: away.slice(0, params.limit ?? away.length), total: away.length }

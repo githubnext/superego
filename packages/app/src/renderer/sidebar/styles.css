@@ -108,6 +108,12 @@
 
 /* A pinned thread, under its project: a pin after its title. */
 .psb-pin { flex: none; color: var(--superego-faint); }
+/* Back from a snooze by itself, until looked at: a clock (its time came) or a bell (it needs you), in the accent. */
+.snooze-back { flex: none; display: inline-flex; color: var(--superego-accent); }
+/* An unfolded project with snoozed threads: how many, at its end, to All threads' Snoozed. */
+.psb-snoozed { list-style: none; margin-left: calc(var(--psb-indent) + 26px); line-height: var(--psb-line); font-size: var(--superego-text-xs); }
+.psb-snoozed__link { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-faint); cursor: default; }
+.psb-snoozed__link:hover { color: var(--superego-link); text-decoration: underline; }
 
 /* Pinned, above the projects: a heading of a line (a pin where a project's icon goes, its caret after it), then the
    pinned threads a step in, as a project's are, each saying where it is (its project, its machine's chip). */

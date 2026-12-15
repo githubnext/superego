@@ -326,6 +326,13 @@ export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
   useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', { hidden: true }, replaceById, ['threads.changed'])
 
 /**
+ * The snoozed threads on `machineId` (`thread-snooze`), which its list leaves out: for the Snoozed list, and showing one
+ * that's selected. Nothing is watched on a machine without them (undefined `params`).
+ */
+export const useSnoozedThreads = (machine: MachineEntry, connected: boolean) =>
+  useWatch<ThreadInfo[]>(machine.id, connected, 'threads.watch', has(machine, 'thread-snooze') ? { snoozed: true } : undefined, replaceById, ['threads.changed'])
+
+/**
  * A live value an extension's daemon half publishes (`superego.value`, `superego.scopedValue`), on a machine while it's
  * connected (none: nothing to watch): undefined until heard, null until the extension that publishes it is set up there (a profile's, before the
  * profile loads). Watched again (drawn again, the machine back), it shows the last value heard until the new one comes.

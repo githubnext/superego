@@ -5,17 +5,21 @@
 // Typing searches titles, projects and folders, best first (the projects and the threads' panes too). ⌃P, ⌃T and ⌃G
 // list only projects (in the sidebar's order), threads or panes (again: everything); ⌥A adds the archived threads,
 // muted, after the rest under Archived, the last put away first (asked of each machine the first time, for as long as
-// it's open; each opening starts without them, unless it's opened for them: `app.navigator`'s `archived`). ⏎ opens; ⌘⏎ opens a thread beside the one shown (a thread pane), a project's
+// it's open; each opening starts without them, unless it's opened for them: `app.navigator`'s `archived`). ⌥S (or the
+// sidebar's "N snoozed") shows the snoozed threads instead, the soonest back first, each saying until when, with
+// Unsnooze; opening one unsnoozes it (`app.navigator`'s `snoozed`). ⏎ opens; ⌘⏎ opens a thread beside the one shown (a thread pane), a project's
 // conversation as its row does. ↑↓, ⌃J ⌃K, ⌃D ⌃U and page up and down move. Off macOS, one the window's shortcuts
 // have (Ctrl+K) is theirs (ALL_THREADS_KEYS). The sidebar doesn't change. On a phone, a sheet (the Dialog's).
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArchiveIcon, autoFocusOnOpen, Dialog, FolderSimpleIcon, StatusGlyph } from '@superegotools/ui'
+import { ArchiveIcon, autoFocusOnOpen, ClockIcon, Dialog, FolderSimpleIcon, StatusGlyph } from '@superegotools/ui'
 import { threadPaneParams, unread, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { archivedWhen, listArchived, search, type ArchivedThreads } from './thread-search.ts'
 import { useRegistry } from './registry.tsx'
 import { paneTitle, shownPanes } from './lookups.ts'
-import { useMachines, useSelection } from './state.tsx'
+import { useMachines, useSelection, useSnoozedAll } from './state.tsx'
+import { has } from './client.ts'
+import { SNOOZE, untilWords } from './snooze.tsx'
 import { ProjectIcon } from './project-icon.tsx'
 import { focusColumn } from './focus.ts'
 import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
@@ -39,8 +43,10 @@ type Row = {
   glyph?: ReactNode
   /** After it: where it lives, a pane's thread. */
   detail?: ReactNode
-  /** How long ago, at its end. */
+  /** How long ago, at its end (a snoozed thread's: until when). */
   when?: string
+  /** A button of its own, at its very end: a snoozed thread's Unsnooze. */
+  action?: ReactNode
   /** Browsing threads: the day it's under. */
   day?: string
   unread?: boolean
@@ -89,7 +95,7 @@ export function dayOf(at: number, now = Date.now()): string {
  * What one of All threads' own keys does: moves the lit row `by` (as ↓↑ and page down and up do), lists one kind
  * (`only`; again: all), all of them again, or the archived threads too.
  */
-export type AllThreadsKey = { by: number } | { only: Kind } | 'all' | 'archived'
+export type AllThreadsKey = { by: number } | { only: Kind } | 'all' | 'archived' | 'snoozed'
 
 /**
  * All threads' own ⌃ keys in its field: ⌃J/⌃K and ⌃D/⌃U move one and ten, a filter's one kind, ⌃A all. Bound where
@@ -108,7 +114,7 @@ const FILTERS: Filter[] = [{ kind: 'project', label: 'Projects' }, { kind: 'thre
  * ⌥ and a filter's letter, by the key's place (⌥ changes what it types: π), as ⌥A is the archived threads': each filter
  * has a key that works, even where the window's shortcuts take its ⌃ one (off macOS, Ctrl+P and Ctrl+T).
  */
-const ALT_KEYS: Readonly<Record<string, AllThreadsKey>> = { KeyP: { only: 'project' }, KeyT: { only: 'thread' }, KeyG: { only: 'pane' }, KeyA: 'archived' }
+const ALT_KEYS: Readonly<Record<string, AllThreadsKey>> = { KeyP: { only: 'project' }, KeyT: { only: 'thread' }, KeyG: { only: 'pane' }, KeyA: 'archived', KeyS: 'snoozed' }
 
 /** All threads' filters, each with the key that works for it here: its ⌃ one where it's bound (`taken`, as `allThreadsKey`), else ⌥ and its letter. */
 export function allThreadsFilters(taken: ReadonlySet<string>): Filter[] {
@@ -123,7 +129,7 @@ export function allThreadsFilters(taken: ReadonlySet<string>): Filter[] {
 /**
  * What a key in All threads' field does beyond ↑↓, page up and down: one of its own (`ALL_THREADS_KEYS`), unless the
  * window's shortcuts claim it (`taken`, `claimed`: mod wins), or ⌥ and a filter's letter (`ALT_KEYS`; ⌥A, the archived
- * threads too).
+ * threads too; ⌥S, the snoozed instead).
  */
 export function allThreadsKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, taken: ReadonlySet<string>): AllThreadsKey | undefined {
   // By the key's place: ⌥ changes what it types (å).
@@ -146,7 +152,20 @@ function Where({ place, machine }: { place: Place; machine: MachineEntry | undef
 
 const placeWords = (place: Place) => 'project' in place ? `${place.project.name}${place.lane ? ' lane' : ''}` : 'folder' in place ? place.folder : ''
 
-export function AllThreads({ archived: archivedAtFirst = false, onClose }: { archived?: boolean; onClose(): void }) {
+/**
+ * The snoozed threads, the soonest back first, those snoozed until needed after (the last snoozed first), each where it
+ * lives (as `listedThreads`).
+ */
+export function snoozedThreads(snoozed: Readonly<Record<string, readonly ThreadInfo[] | undefined>>, rows: readonly ProjectRow[]): Listed[] {
+  const until = (t: ThreadInfo) => t.snoozed?.until ?? Infinity
+  return Object.entries(snoozed).flatMap(([machine, threads]) => (threads ?? []).filter((t) => t.snoozed).map((thread): Listed => {
+    const folder = folderOf(thread.project.root)
+    const project = rows.find((row) => row.id === thread.project.id)
+    return { machine, thread, place: project ? { project, lane: false } : folder ? { folder } : {} }
+  })).sort((a, b) => until(a.thread) - until(b.thread) || b.thread.snoozed!.at - a.thread.snoozed!.at)
+}
+
+export function AllThreads({ archived: archivedAtFirst = false, snoozed: snoozedAtFirst = false, onClose }: { archived?: boolean; snoozed?: boolean; onClose(): void }) {
   const registry = useRegistry()
   const machines = useMachines()
   const model = useSidebarModel()
@@ -156,6 +175,10 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
   const [only, setOnly] = useState<Kind>()
   const [withArchived, setWithArchived] = useState(archivedAtFirst)
   const [archived, setArchived] = useState<ArchivedThreads>()
+  // The snoozed threads instead of the rest (⌥S), live.
+  const [snoozing, setSnoozing] = useState(snoozedAtFirst)
+  const snoozedAll = useSnoozedAll()
+  const snoozes = machines.some((m) => has(m, SNOOZE))
   const dispatch = registry.router.dispatch
   const claimed = useClaimedKeys()
   const filters = useMemo(() => allThreadsFilters(claimed), [claimed])
@@ -220,25 +243,45 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
         }),
       }))
     })
-    return { threads: threadRows, projects: projectRows, panes: paneRows }
-  }, [model, machines, selection?.machine, selection?.thread, withArchived, archived])
+    // Opened, a snoozed thread is unsnoozed: it's back in its list.
+    const unsnooze = (machine: string, thread: ThreadInfo) => dispatch('thread.unsnooze', { thread: thread.id }, { machine, source: 'all threads' })
+    const snoozedRows = snoozedThreads(snoozedAll, model.all).map(({ machine, thread, place }): Row => ({
+      key: `snoozed:${machine}/${thread.id}`, kind: 'thread', title: thread.title,
+      glyph: <StatusGlyph status={thread.status} quiet={thread.quiet} />,
+      detail: <Where place={place} machine={machineOf(machine)} />, when: untilWords(thread.snoozed!, now),
+      action: (
+        <button type="button" className="all-threads__unsnooze" onMouseDown={(e) => e.preventDefault()}
+          onClick={(event) => {
+            event.stopPropagation()
+            void unsnooze(machine, thread).catch((error: unknown) => sayFailure('All threads', `Couldn’t unsnooze ${thread.title}`, error))
+          }}>Unsnooze</button>
+      ),
+      path: `${placeWords(place)} ${thread.title}`, current: selection?.machine === machine && selection.thread === thread.id,
+      go: (beside) => go(`Couldn’t open ${thread.title}`, async () => { await unsnooze(machine, thread); await show(machine, thread.id, beside) }),
+    }))
+    return { threads: threadRows, projects: projectRows, panes: paneRows, snoozed: snoozedRows }
+  }, [model, machines, selection?.machine, selection?.thread, withArchived, archived, snoozedAll])
 
   // Browsing, the threads by day (or one kind alone); searching, every kind that matches, best first (the archived after).
   const shown = useMemo(() => {
+    if (snoozing) return query.trim() ? search(rows.snoozed, query) : rows.snoozed
     const kept = only === 'project' ? rows.projects : only === 'pane' ? rows.panes : only === 'thread' ? rows.threads
       : query.trim() ? [...rows.threads, ...rows.projects, ...rows.panes] : rows.threads
     return query.trim() ? search(kept, query) : kept
-  }, [rows, query, only])
+  }, [rows, query, only, snoozing])
 
   const [active, setActive] = useState(() => Math.max(0, rows.threads.findIndex((r) => r.current)))
-  useEffect(() => { setActive(query ? 0 : Math.max(0, shown.findIndex((r) => r.current))) }, [query, only])
+  useEffect(() => { setActive(query ? 0 : Math.max(0, shown.findIndex((r) => r.current))) }, [query, only, snoozing])
   const list = useRef<HTMLUListElement>(null)
   // The box is a combobox and the lit row its active descendant, as in the palette: a screen reader follows along.
   const listId = useId()
   const optionId = (index: number) => `${listId}-${index}`
   useEffect(() => { list.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' }) }, [active])
 
-  const filterTo = (kind: Kind) => setOnly((was) => was === kind ? undefined : kind)
+  const filterTo = (kind: Kind) => { setSnoozing(false); setOnly((was) => was === kind ? undefined : kind) }
+  // From the snoozed, back to the rest, with the archived.
+  const toggleArchived = () => { setWithArchived((was) => snoozing || !was); setSnoozing(false) }
+  const toggleSnoozed = () => { setOnly(undefined); setSnoozing((was) => !was) }
   const move = (to: number) => setActive(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: KeyboardEvent) => {
     const does = allThreadsKey(event, claimed)
@@ -249,8 +292,9 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
     else if (event.key === 'End' && !query) { event.preventDefault(); move(shown.length - 1) }
     else if (does) {
       event.preventDefault()
-      if (does === 'archived') setWithArchived((was) => !was)
-      else if (does === 'all') { setOnly(undefined); setQuery('') }
+      if (does === 'archived') toggleArchived()
+      else if (does === 'snoozed') { if (snoozes) toggleSnoozed() }
+      else if (does === 'all') { setOnly(undefined); setSnoozing(false); setQuery('') }
       else if ('only' in does) filterTo(does.only)
     } else if (event.key === 'Enter') { event.preventDefault(); shown[active]?.go(event.metaKey || event.ctrlKey) }
   }
@@ -266,38 +310,41 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
     <button type="button" className={`navigator__chip ${on ? 'is-on' : ''}`} aria-pressed={on}
       onMouseDown={(e) => e.preventDefault()} onClick={toggle}>{icon}{label}{keys && <kbd>{keyLabel(keys)}</kbd>}</button>
   )
-  const none = withArchived && !archived ? 'Listing archived threads…' : query.trim() ? 'Nothing matches' : 'No threads yet'
+  const none = snoozing ? query.trim() ? 'Nothing matches' : 'Nothing snoozed'
+    : withArchived && !archived ? 'Listing archived threads…' : query.trim() ? 'Nothing matches' : 'No threads yet'
 
   return (
     <Dialog onClose={onClose} size="medium" flush className="palette navigator all-threads" label="All threads">
       <input className="superego-dialog__search palette__input" autoFocus={autoFocusOnOpen()} value={query} onKeyDown={onKeyDown}
         role="combobox" aria-expanded aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={shown[active] ? optionId(active) : undefined}
-        placeholder={only === 'project' ? 'Projects' : only === 'pane' ? 'Panes' : only === 'thread' ? 'Threads' : 'All threads: search titles, projects, folders'}
+        placeholder={snoozing ? 'Snoozed threads' : only === 'project' ? 'Projects' : only === 'pane' ? 'Panes' : only === 'thread' ? 'Threads' : 'All threads: search titles, projects, folders'}
         onChange={(e) => setQuery(e.target.value)} />
       <ul className="palette__list" role="listbox" id={listId} aria-label="All threads" ref={list}>
         {shown.map((row, index) => (
           <Fragment key={row.key}>
             {heading(row, index)}
             <li id={optionId(index)} role="option" aria-selected={index === active}
-              className={`navigator__row navigator__row--${row.kind} ${index === active ? 'is-active' : ''} ${row.current ? 'is-current' : ''} ${row.archived ? 'is-archived' : ''}`}
+              className={`navigator__row navigator__row--${row.kind} ${index === active ? 'is-active' : ''} ${row.current ? 'is-current' : ''} ${row.archived ? 'is-archived' : ''} ${row.action ? 'is-snoozed' : ''}`}
               onMouseMove={() => setActive(index)} onClick={(event) => row.go(event.metaKey || event.ctrlKey)}>
               <span className="palette__glyph">{row.glyph}</span>
               <span className={`palette__title ${row.unread ? 'is-unread' : ''}`}>{row.title}</span>
               {row.detail && <span className="palette__detail">{row.detail}</span>}
               {row.when !== undefined && <span className="all-threads__ago">{row.when}</span>}
+              {row.action}
             </li>
           </Fragment>
         ))}
         {shown.length === 0 && <li className="palette__none" role="presentation">{none}</li>}
-        {withArchived && archived?.failed.map(({ machine, message }) => (
+        {withArchived && !snoozing && archived?.failed.map(({ machine, message }) => (
           <li key={`failed:${machine.id}`} className="navigator__failed superego-selectable" role="presentation">Couldn’t list {machine.label}’s archived threads: {message}</li>
         ))}
       </ul>
       <div className="navigator__foot">
         {filters.map(({ kind, label, keys }) => <Fragment key={kind}>{chip(label, keys, only === kind, () => filterTo(kind))}</Fragment>)}
         <span className="navigator__hint">{keyLabel('enter')} open · {keyLabel('mod+enter')} beside</span>
-        {chip('Archived', 'alt+a', withArchived, () => setWithArchived((was) => !was), <ArchiveIcon size={12} aria-hidden />)}
+        {snoozes && chip('Snoozed', 'alt+s', snoozing, toggleSnoozed, <ClockIcon size={12} aria-hidden />)}
+        {chip('Archived', 'alt+a', withArchived && !snoozing, toggleArchived, <ArchiveIcon size={12} aria-hidden />)}
       </div>
     </Dialog>
   )

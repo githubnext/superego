@@ -123,6 +123,9 @@
 .titlebar__field:focus { box-shadow: var(--superego-focus); }
 .titlebar__archived { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; }
 .thread__unarchive { height: 26px; gap: 5px; }
+/* A snoozed thread shown: how long, and Unsnooze. */
+.titlebar__snoozed { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
+.thread__unsnooze { height: 26px; }
 /* Collapsed to its column (sidebar/collapsed.tsx), the side is too narrow to hold them: the sidebar's button right after
    the window's buttons, back and forward after it, then where you are, as with the sidebar hidden. */
 .app.has-sidebar.is-collapsed:has(.app__sidebar > :not(template)) .app__titlebar { padding-left: var(--lights); }
@@ -135,7 +138,7 @@
 .app__history .superego-icon-button { width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
 .app__history .superego-icon-button:hover:not(:disabled) { background: var(--superego-hover); color: var(--superego-text); }
 .app__titlebar-end { margin-left: auto; display: flex; align-items: center; gap: var(--superego-space-2); flex: none; white-space: nowrap; }
-@container (max-width: 520px) { .titlebar__archived { display: none; } }
+@container (max-width: 520px) { .titlebar__archived, .titlebar__snoozed { display: none; } }
 /* An item of the bar: its own width, never squeezed. Gone, it's still drawn, at the bar's end under the ···, unseen: it
    measures as it would show, and a click on it from the menu opens what it opens there. */
 .titlebar__item { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
@@ -1949,6 +1952,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .all-threads__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .all-threads__where .psb-chip { height: 15px; min-width: 18px; font-size: 9.5px; }
 .all-threads__ago { flex: none; width: 34px; text-align: right; color: var(--superego-faint); font-size: var(--superego-text-xs); }
+/* A snoozed thread: until when, in full, and Unsnooze at the end. */
+.navigator__row.is-snoozed .all-threads__ago { width: auto; white-space: nowrap; }
+.all-threads__unsnooze {
+  flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--superego-border); border-radius: 5px; background: var(--superego-surface);
+  font: inherit; font-size: var(--superego-text-xs); color: var(--superego-muted); cursor: default;
+}
+.all-threads__unsnooze:hover { color: var(--superego-text); background: var(--superego-hover); }
 .navigator__failed { padding: 4px 8px; color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }
 /* On a phone, a full-height sheet: its foot over the screen's bottom edge, its filters without keys or hints to a
    finger. */
@@ -1967,6 +1977,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .palette__title { grid-area: 1 / 2; }
 .superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .palette__detail { grid-area: 2 / 2; max-width: none; margin: 0; justify-self: start; font-size: var(--superego-text-xs); }
 .superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .all-threads__ago { grid-area: 1 / 3; }
+.superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .all-threads__unsnooze { grid-area: 2 / 3; }
 /* Its foot: a chip per filter, lit while on, each with its key. */
 .navigator__foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--superego-border); font-size: var(--superego-text-xs); }
 .navigator__hint { flex: 1; padding: 0 6px; color: var(--superego-faint); text-align: right; }
@@ -2260,3 +2271,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .destination-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app.is-narrow .sheet[data-destination] { margin-top: var(--phone-top); overflow: hidden; }
 .app__titlebar .destination-back:hover { background: var(--superego-hover); color: var(--superego-text); }
+
+/* Snooze's choices: when each comes back, in the text's own face (a hint's is the keys'). */
+.snooze-menu__when { font-family: var(--superego-font); font-size: var(--superego-text-xs); }
+/* Snooze's field to pick a time in. */
+.snooze-time__field { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius, 6px); background: var(--superego-surface); color: var(--superego-text); font: inherit; color-scheme: light dark; }
+.snooze-time__problem { margin: 8px 0 0; color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }

@@ -63,8 +63,11 @@ export type WindowContext = {
   focusSidebar(): void
   /** The keyboard from the sidebar back to the prompt; on a phone, its drawer closed first (the prompt is behind it). */
   leaveSidebar(): void
-  /** Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too. */
-  toggleNavigator(options?: { archived?: boolean }): void
+  /**
+   * Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too;
+   * `snoozed`, opened on its Snoozed view.
+   */
+  toggleNavigator(options?: { archived?: boolean; snoozed?: boolean }): void
   /** The picker of panes to open beside the selected thread (⌘⇧P). */
   togglePanePicker(): void
   /** Back and forward through the threads (and Settings) this window has shown. */
@@ -238,9 +241,9 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'app.palette', title: 'Commands', keys: 'mod+k', run: (_p, c) => c.togglePalette() }),
   defineWindowAction({
     id: 'app.navigator', title: 'All threads', keys: 'mod+l',
-    description: '`archived`: opened (not toggled) with the archived threads listed too, as ⌥A in it does',
-    params: obj({ archived: opt(bool()) }),
-    run: ({ archived }, c) => c.toggleNavigator({ archived }),
+    description: '`archived`: opened (not toggled) with the archived threads listed too, as ⌥A in it does; `snoozed`: opened on the snoozed threads, as ⌥S does',
+    params: obj({ archived: opt(bool()), snoozed: opt(bool()) }),
+    run: ({ archived, snoozed }, c) => c.toggleNavigator({ archived, snoozed }),
   }),
   // The panes the selected thread can open, as its pane menu has them: only while one is shown.
   defineWindowAction({

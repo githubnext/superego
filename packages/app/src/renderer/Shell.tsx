@@ -62,8 +62,9 @@ export function Shell() {
   const [palette, setPalette] = useState(false)
   // Where Settings is drawn wide: the window's main area, while it shows Settings.
   const [settingsPlace, setSettingsPlace] = useState<HTMLElement | null>(null)
-  // ⌘L's All threads, while it's open: with the archived threads listed from the start (`app.navigator`'s `archived`), or not.
-  const [navigator, setNavigator] = useState<{ archived: boolean } | false>(false)
+  // ⌘L's All threads, while it's open: with the archived threads listed from the start (`app.navigator`'s `archived`), or
+  // not; or on its Snoozed view (`snoozed`).
+  const [navigator, setNavigator] = useState<{ archived: boolean; snoozed?: boolean } | false>(false)
   const [panePicker, setPanePicker] = useState(false)
   const sidebar = useSidebar()
   const { projects } = useProjects()
@@ -135,7 +136,7 @@ export function Shell() {
     openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
     // All threads over it all: on a phone, a sheet, the drawer shut under it.
-    toggleNavigator: ({ archived } = {}) => { picked.current = true; setDrawer(false); setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
+    toggleNavigator: ({ archived, snoozed } = {}) => { picked.current = true; setDrawer(false); setPalette(false); setPanePicker(false); setNavigator((open) => archived || snoozed ? { archived: Boolean(archived), snoozed: Boolean(snoozed) } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
     showLog: () => setLog(true),
     toggleInspect,
@@ -283,7 +284,7 @@ export function Shell() {
       {/* One Settings, wide or narrow: the window crossing between them keeps what's being done in it. */}
       {settings.open && <SettingsView machines={machines} onClose={settings.close} place={narrow ? 'dialog' : settingsPlace} />}
       {palette && <Palette onClose={() => setPalette(false)} />}
-      {navigator && <AllThreads key={String(navigator.archived)} archived={navigator.archived} onClose={() => setNavigator(false)} />}
+      {navigator && <AllThreads key={`${navigator.archived}/${navigator.snoozed}`} archived={navigator.archived} snoozed={navigator.snoozed} onClose={() => setNavigator(false)} />}
       {panePicker && where && <PanePicker machine={where.machine} thread={where.thread} onClose={() => setPanePicker(false)} />}
       <Slot name="overlay" props={{}} />
       {/* Other threads' cards, for whatever shows them (useThreadCards, useProjectCards, useAllCards). */}

@@ -16,7 +16,8 @@
 // in a folder of no project or another's, that machine's chip after their titles; every project's other threads under
 // it, a step in, newest first by when they started (so they don't move); a thread another started under that one, a
 // step further. A thread's line has extensions' marks after its title (`thread.badge`) and its right-click their
-// actions (`thread.menu`), Pin and Archive. A project folds by its caret (or ← and →): the row and its word alone, the
+// actions (`thread.menu`), Pin, Snooze ▸ and Archive; one back from a snooze by itself is marked until it's looked at
+// (snooze.tsx), and an unfolded project with snoozed threads ends in "N snoozed", to All threads' Snoozed. A project folds by its caret (or ← and →): the row and its word alone, the
 // thread shown kept in sight; so does a thread with others under it; folds are this window's, kept across reloads.
 // A machine the window doesn't reach keeps what was last heard of it, muted, "offline"; a project only there, greyed.
 // The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
@@ -56,8 +57,9 @@ import { conversationPanes } from '../lookups.ts'
 import type { UiApi } from '../extension-api.ts'
 import type { SidebarSteps } from '../projects.ts'
 import {
-  useAllProjects, useAllThreads, useDestinations, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
+  useAllProjects, useAllThreads, useDestinations, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, useSnoozedAll, type Narrowing,
 } from '../state.tsx'
+import { BackMark, SnoozeMenu, snoozable } from '../snooze.tsx'
 import { conversationOn } from './conversation.ts'
 import { useProjectPage } from '../project-page.tsx'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
@@ -512,6 +514,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
                 ? <span className="psb-row__work psb-row__count">{row.running.length} machines</span>
                 : lead && <span className="psb-row__work">{lead.thread.title}</span>}
               {!lines && lead && <PinMark at={lead} />}
+              {!lines && lead && <BackMark thread={lead.thread} />}
               <Said word={word} at={row.activeAt} />
             </span>
             {canFold && (
@@ -543,8 +546,29 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
             </Fragment>
           )
         })}
+        {!folded && <SnoozedLink row={row} failed={failed} />}
       </List>
     </section>
+  )
+}
+
+/** How many of a project's threads are snoozed, on its machines. */
+function useSnoozedIn(row: ProjectRow): number {
+  const snoozed = useSnoozedAll()
+  return row.machines.reduce((n, seat) => n + (snoozed[seat.id]?.filter((t) => t.project.id === row.id).length ?? 0), 0)
+}
+
+/** At the end of an unfolded project with snoozed threads: how many, to All threads' Snoozed. */
+function SnoozedLink({ row, failed }: { row: ProjectRow; failed: Failed }) {
+  const count = useSnoozedIn(row)
+  const dispatch = useRegistry().router.dispatch
+  if (!count) return null
+  return (
+    <li className="psb-snoozed" role="presentation">
+      <button type="button" className="psb-snoozed__link" onClick={() => void dispatch('app.navigator', { snoozed: true }, { source: 'sidebar' }).catch(failed('Couldn’t open the snoozed threads'))}>
+        {count} snoozed
+      </button>
+    </li>
   )
 }
 
@@ -596,6 +620,7 @@ function LeadLine({ project, seat, line, selected, onOpen }: { project: string; 
       <span className="psb-other__name" title={lead.thread.title}>
         <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{seat.label}</span>
         <PinMark at={lead} />
+        <BackMark thread={lead.thread} />
         <Chip seat={seat} />
       </span>
       <LineCaret line={line} />
@@ -625,6 +650,7 @@ export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: 
         <span className="psb-other__name">
           <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
           <PinMark at={line.at} />
+          <BackMark thread={thread} />
           {machine && <Slot name="thread.badge" props={{ machine, thread }} />}
           {chip && <Chip seat={named} />}
         </span>
@@ -802,7 +828,7 @@ function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) 
   return { on, toggle }
 }
 
-/** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), and Archive. */
+/** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), Snooze ▸ and Archive. */
 export function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
@@ -828,6 +854,7 @@ function ThreadMenuItems({ at, failed }: { at: At; failed(doing: string): (error
       <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
       {machine && <Slot name="thread.menu" props={{ machine, thread: at.thread }} />}
       <Menu.Separator />
+      {snoozable(machine, at.thread) && <SnoozeMenu threads={[{ machine: at.machine, thread: at.thread.id }]} source="sidebar" />}
       <Menu.Item onClick={archive} hint={archiveKeys}>Archive</Menu.Item>
     </>
   )
@@ -919,6 +946,7 @@ const PinnedRow = memo(function PinnedRow({ at, where, machine, selected, failed
         {...threadDrop(at, open)} onKeyDown={lineKeys} onClick={open} trailing={ago(at.thread.activeAt)}>
         <span className="psb-other__name">
           <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
+          <BackMark thread={at.thread} />
           <span className="psb-other__where">{where}</span>
           {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
         </span>

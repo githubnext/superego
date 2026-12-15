@@ -1,0 +1,322 @@
+// Snoozing threads (`thread-snooze`): like archiving, out of the list, but the thread runs on and comes back by itself,
+// at a time picked or as soon as it needs you. The choices (Until I'm needed, Later today, Tomorrow, Next week, Pick a
+// time…) as menu items for any menu (`SnoozeMenuItems`, `SnoozeMenu`: a submenu), a title bar button, and ⌘⇧S's picker
+// for the thread shown. Each takes a list of threads, and snoozing goes through one window action (`threads.snooze`),
+// which moves the window on to the next thread when the one shown goes. A snoozed thread opened by its id says so in its
+// title bar, with Unsnooze; one back by itself has a mark on its line until it's looked at (`BackMark`).
+import { useEffect, useState, type FormEvent } from 'react'
+import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
+import { BellIcon, Button, ClockIcon, Dialog, IconButton, Menu, Tooltip } from '@superegotools/ui'
+import type { MachineEntry } from '../shared/bridge.ts'
+import { defineWindowAction, type WindowContext } from './actions.tsx'
+import { has } from './client.ts'
+import type { UiApi } from './extension-api.ts'
+import { useShortcut } from './keys.ts'
+import { createStore } from './local-state.ts'
+import { Picker } from './picker.tsx'
+import { stepBeside, type Project } from './projects.ts'
+import { useRegistry } from './registry.tsx'
+import { sayFailure } from './sidebar/state.ts'
+import { useSelection } from './state.tsx'
+
+/** The machine feature snoozing needs: without it, no snooze UI for that machine's threads. */
+export const SNOOZE = 'thread-snooze'
+
+/** A thread to snooze, by its machine and id. */
+export type SnoozeTarget = { machine: string; thread: string }
+
+/** Whether a thread can be snoozed here: its machine snoozes, and it's listed (not archived, nor an extension's own). */
+export const snoozable = (machine: MachineEntry | undefined, thread: Pick<ThreadInfo, 'hidden' | 'archived'>) =>
+  has(machine, SNOOZE) && !thread.hidden && !thread.archived
+
+const HOUR = 60 * 60 * 1000
+/** When the day's choices come back: 9:00. */
+const MORNING = 9
+
+/** `at`'s day, `days` on, at `hour`:00. */
+function dayAt(at: Date, days: number, hour: number): number {
+  const d = new Date(at)
+  d.setDate(d.getDate() + days)
+  d.setHours(hour, 0, 0, 0)
+  return d.getTime()
+}
+
+/** A snooze choice: until a time (`until`, ms since the epoch), or, without, until it's needed. */
+export type SnoozeChoice = { id: 'needed' | 'later' | 'tomorrow' | 'week'; label: string; until?: number }
+
+/**
+ * The choices, as of `now`: until needed; later today (three hours on, while that's still today); tomorrow at 9:00;
+ * next week (the next Monday after today, at 9:00).
+ */
+export function snoozeChoices(now = Date.now()): SnoozeChoice[] {
+  const today = new Date(now)
+  const toMonday = ((8 - today.getDay()) % 7) || 7
+  const later = now + 3 * HOUR
+  return [
+    { id: 'needed', label: 'Until I’m needed' },
+    ...new Date(later).getDate() === today.getDate() ? [{ id: 'later' as const, label: 'Later today', until: later }] : [],
+    { id: 'tomorrow', label: 'Tomorrow', until: dayAt(today, 1, MORNING) },
+    { id: 'week', label: 'Next week', until: dayAt(today, toMonday, MORNING) },
+  ]
+}
+
+const DAY = 24 * HOUR
+const midnight = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+
+/** A time to come, briefly: its time today ("15:30"), its weekday and time within the week ("Tue 9:00"), else its date. */
+export function whenWords(at: number, now = Date.now()): string {
+  const date = new Date(at)
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const days = Math.round((midnight(at) - midnight(now)) / DAY)
+  if (days === 0) return time
+  if (days > 0 && days < 7) return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
+  const year = date.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' as const }
+  return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...year })} ${time}`
+}
+
+/** How long a thread is snoozed: "until needed", "until Tue 9:00". */
+export const untilWords = (snoozed: NonNullable<ThreadInfo['snoozed']>, now = Date.now()) =>
+  snoozed.until === undefined ? 'until needed' : `until ${whenWords(snoozed.until, now)}`
+
+/** Why a thread came back by itself, as its mark's tooltip says; none for one the user brought back. */
+export function backWords(unsnoozed: ThreadInfo['unsnoozed'], now = Date.now()): string | undefined {
+  if (!unsnoozed || unsnoozed.woke === 'user') return undefined
+  return unsnoozed.woke === 'needed' ? 'Back from snooze: needs you' : `Back from snooze at ${whenWords(unsnoozed.at, now)}`
+}
+
+/** A `datetime-local` field's value for a time: local, to the minute. */
+export function localInput(at: number): string {
+  const d = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+const same = (a: SnoozeTarget | undefined, b: SnoozeTarget) => Boolean(a && a.machine === b.machine && a.thread === b.thread)
+
+/**
+ * Where the window goes as the thread shown is snoozed with `leaving`: the next thread the sidebar steps to that isn't
+ * among them; one it doesn't step through (outside any project), the next in its folder's threads on its machine
+ * (`projects`), else the one before it. None: nothing left to show.
+ */
+export function nextAfter(c: Pick<WindowContext, 'steps' | 'selection'> & { projects?: readonly Project[] }, leaving: readonly SnoozeTarget[]): SnoozeTarget | undefined {
+  const shown = c.selection
+  if (!shown) return undefined
+  const stays = (at: SnoozeTarget) => !leaving.some((t) => same(at, t))
+  if (c.steps.threads.some((s) => same(shown, s))) {
+    let at: SnoozeTarget = shown
+    for (let i = 0; i < c.steps.threads.length; i++) {
+      const next = stepBeside(c.steps, at, 1)
+      if (!next || same(shown, next)) return undefined
+      if (stays(next)) return { machine: next.machine, thread: next.thread }
+      at = next
+    }
+    return undefined
+  }
+  const group = c.projects?.find((p) => p.machine.id === shown.machine && p.threads.some((t) => t.id === shown.thread))
+  if (!group) return undefined
+  const ids = group.threads.map((t) => t.id)
+  const index = ids.indexOf(shown.thread)
+  const next = [...ids.slice(index + 1), ...ids.slice(0, index).reverse()].find((id) => stays({ machine: shown.machine, thread: id }))
+  return next ? { machine: shown.machine, thread: next } : undefined
+}
+
+/** Asked for: the choices for these threads (⌘⇧S's picker), or (`time`) the field to pick a time in. */
+type Asking = { threads: SnoozeTarget[]; time?: boolean }
+const asking = createStore<Asking | null>('snooze.asking', null)
+
+/** Ask when to snooze these threads till: the choices (`time`: straight to picking a time). */
+export const askSnooze = (threads: SnoozeTarget[], { time = false } = {}) => asking.set({ threads, ...(time ? { time } : {}) })
+
+/** The window's snooze actions and its picker, the core's. */
+export function registerSnooze(core: UiApi) {
+  core.action(snoozeAction)
+  core.action(snoozePickAction)
+  core.slot('overlay', SnoozeOverlay)
+  core.slot('overlay', LookedAtBack)
+}
+
+/**
+ * The thread shown coming back by itself while it's shown, in a window in front: looked at, so its mark goes. (Shown
+ * after it came back, or the window coming to the front: seen.ts.)
+ */
+function LookedAtBack() {
+  const { selection, thread } = useSelection()
+  const dispatch = useRegistry().router.dispatch
+  const back = thread?.id === selection?.thread ? thread?.unsnoozed?.at : undefined
+  useEffect(() => {
+    if (!back || !selection || !document.hasFocus() || document.hidden) return
+    void dispatch('thread.seen', { thread: selection.thread }, { machine: selection.machine, source: 'auto' })
+      .catch((error: unknown) => console.error('Marking a thread back from its snooze seen', error))
+  }, [back, selection?.machine, selection?.thread])
+  return null
+}
+
+/**
+ * Snooze threads, each on its machine: until `until` (ms since the epoch), else until it's needed. The thread shown
+ * among them, the window goes on to the next (`nextAfter`), once its snooze is in. What fails is said, every one.
+ */
+export const snoozeAction = defineWindowAction({
+  id: 'threads.snooze', title: 'Snooze threads',
+  params: obj({ threads: arr(obj({ machine: str(), thread: str() }), { minItems: 1 }), until: opt(int({ minimum: 1 })) }),
+  async run({ threads, until }, c) {
+    const shown = c.selection
+    const leaving = threads.some((t) => same(shown, t))
+    const next = leaving ? nextAfter(c, threads) : undefined
+    const done = await Promise.allSettled(threads.map((t) =>
+      c.dispatch('thread.snooze', { thread: t.thread, ...(until !== undefined ? { until } : {}) }, { machine: t.machine, source: 'snooze' })))
+    const failed = threads.flatMap((t, i) => {
+      const result = done[i]!
+      return result.status === 'rejected' ? [{ t, error: result.reason as unknown }] : []
+    })
+    if (leaving && !failed.some(({ t }) => same(shown, t)) && same(c.selection, shown!)) c.select(next)
+    if (failed.length) {
+      const said = failed.map(({ t, error }) => `${c.threadOf(t)?.title ?? t.thread}: ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`Couldn’t snooze ${said.join('; ')}`)
+    }
+    return null
+  },
+})
+
+/** ⌘⇧S: the choices for the thread shown, one the window can snooze. */
+export const snoozePickAction = defineWindowAction({
+  id: 'thread.snoozePick', title: 'Snooze…', keys: 'mod+shift+s',
+  when: (c) => {
+    const thread = c.selection && c.threadOf(c.selection)
+    return Boolean(thread && !thread.snoozed && snoozable(c.machines.find((m) => m.id === c.selection!.machine), thread))
+  },
+  run: (_p, c) => { if (c.selection) askSnooze([c.selection]) },
+})
+
+/** Snooze `threads` till `until` (none: until needed), as the action does; what fails is said in the window. */
+function useSnooze() {
+  const dispatch = useRegistry().router.dispatch
+  return (threads: SnoozeTarget[], until: number | undefined, source: string) =>
+    void dispatch('threads.snooze', { threads, ...(until !== undefined ? { until } : {}) }, { source })
+      .catch((error: unknown) => sayFailure('Snooze', threads.length === 1 ? 'Couldn’t snooze the thread' : `Couldn’t snooze ${threads.length} threads`, error))
+}
+
+/**
+ * The choices as a menu's items, for these threads: in any menu (a right-click's, a title bar button's, a selection's).
+ * Pick a time… opens a field for one, over the window.
+ */
+export function SnoozeMenuItems({ threads, source }: { threads: SnoozeTarget[]; source: string }) {
+  const snooze = useSnooze()
+  const now = Date.now()
+  return (
+    <>
+      {snoozeChoices(now).map((choice) => (
+        <Menu.Item key={choice.id} data-snooze={choice.id} onClick={() => snooze(threads, choice.until, source)}
+          hint={choice.until !== undefined ? <span className="snooze-menu__when">{whenWords(choice.until, now)}</span> : undefined}>{choice.label}</Menu.Item>
+      ))}
+      <Menu.Item data-snooze="pick" onClick={() => askSnooze(threads, { time: true })}>Pick a time…</Menu.Item>
+    </>
+  )
+}
+
+/** Snooze ▸ the choices: a submenu, for a menu of a thread's (or several threads') actions. */
+export function SnoozeMenu({ threads, source }: { threads: SnoozeTarget[]; source: string }) {
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger>Snooze</Menu.SubmenuTrigger>
+      <Menu.SubmenuPopup className="snooze-menu">
+        <SnoozeMenuItems threads={threads} source={source} />
+      </Menu.SubmenuPopup>
+    </Menu.SubmenuRoot>
+  )
+}
+
+/** The title bar's: the choices, for the thread shown. Only where it can be snoozed and isn't. */
+export function SnoozeButton({ machine, thread, className = '' }: { machine: MachineEntry; thread: ThreadInfo; className?: string }) {
+  const keys = useShortcut('thread.snoozePick', machine.id)
+  if (!snoozable(machine, thread) || thread.snoozed) return null
+  return (
+    <Menu.Root>
+      <Menu.Trigger render={<IconButton label="Snooze" keys={keys} className={`thread__snooze ${className}`} />}>
+        <ClockIcon size={14} aria-hidden />
+      </Menu.Trigger>
+      <Menu.Popup align="end" className="snooze-menu">
+        <SnoozeMenuItems threads={[{ machine: machine.id, thread: thread.id }]} source="header" />
+      </Menu.Popup>
+    </Menu.Root>
+  )
+}
+
+/** A snoozed thread shown (opened by its id): how long it's snoozed, and Unsnooze. */
+export function SnoozedNote({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+  const dispatch = useRegistry().router.dispatch
+  if (!thread.snoozed) return null
+  const unsnooze = () => void dispatch('thread.unsnooze', { thread: thread.id }, { machine: machine.id, source: 'header' })
+    .catch((error: unknown) => sayFailure('Snooze', `Couldn’t unsnooze ${thread.title}`, error))
+  return (
+    <>
+      <span className="titlebar__snoozed"><ClockIcon size={12} aria-hidden />Snoozed {untilWords(thread.snoozed)}</span>
+      <Button className="thread__unsnooze" onClick={unsnooze}>Unsnooze</Button>
+    </>
+  )
+}
+
+/** On a thread's line: back from a snooze by itself (its time came, or it needs you), until it's looked at. */
+export function BackMark({ thread }: { thread: ThreadInfo }) {
+  const said = backWords(thread.unsnoozed)
+  if (!said) return null
+  const Icon = thread.unsnoozed!.woke === 'needed' ? BellIcon : ClockIcon
+  return (
+    <Tooltip content={said} side="top">
+      <span className="snooze-back" role="img" aria-label={said} data-woke={thread.unsnoozed!.woke}><Icon size={11} weight="bold" aria-hidden /></span>
+    </Tooltip>
+  )
+}
+
+/** Over the window, while asked: ⌘⇧S's choices, or the field to pick a time in. */
+function SnoozeOverlay() {
+  const asked = asking.use()
+  if (!asked) return null
+  const close = () => asking.set(null)
+  return asked.time ? <PickTime threads={asked.threads} onClose={close} /> : <SnoozePicker threads={asked.threads} onClose={close} />
+}
+
+type PickerChoice = SnoozeChoice | { id: 'pick'; label: string; until?: undefined }
+
+/** ⌘⇧S: the choices to type a few letters of, or ⌃1–⌃5. */
+function SnoozePicker({ threads, onClose }: { threads: SnoozeTarget[]; onClose(): void }) {
+  const snooze = useSnooze()
+  const [now] = useState(Date.now)
+  const items: PickerChoice[] = [...snoozeChoices(now), { id: 'pick', label: 'Pick a time…' }]
+  return (
+    <Picker<PickerChoice> label="Snooze" className="snooze-picker" placeholder={threads.length === 1 ? 'Snooze until…' : `Snooze ${threads.length} threads until…`}
+      items={items} digits onClose={onClose}
+      filter={(list, query) => list.filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()))}
+      row={(item) => ({ key: item.id, title: item.label, ...(item.until !== undefined ? { detail: whenWords(item.until, now) } : {}) })}
+      onPick={(item) => {
+        if (item.id === 'pick') return askSnooze(threads, { time: true })
+        onClose()
+        snooze(threads, item.until, 'keys')
+      }} />
+  )
+}
+
+/** Pick a time…: a date and time field, tomorrow at 9:00 to start with, and Snooze. One already past is refused. */
+function PickTime({ threads, onClose }: { threads: SnoozeTarget[]; onClose(): void }) {
+  const snooze = useSnooze()
+  const [value, setValue] = useState(() => localInput(snoozeChoices().find((c) => c.id === 'tomorrow')!.until!))
+  const [problem, setProblem] = useState<string>()
+  useEffect(() => setProblem(undefined), [value])
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault()
+    const until = new Date(value).getTime()
+    if (!Number.isFinite(until)) return setProblem('Pick a date and time')
+    if (until <= Date.now()) return setProblem('That time has passed')
+    onClose()
+    snooze(threads, until, 'snooze')
+  }
+  return (
+    <Dialog title={threads.length === 1 ? 'Snooze until' : `Snooze ${threads.length} threads until`} size="small" className="snooze-time" onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => submit()}>Snooze</Button></>}>
+      <form onSubmit={submit}>
+        <input type="datetime-local" className="snooze-time__field" aria-label="Snooze until" value={value} min={localInput(Date.now())}
+          autoFocus onChange={(event) => setValue(event.target.value)} />
+        {problem && <p className="snooze-time__problem" role="alert">{problem}</p>}
+      </form>
+    </Dialog>
+  )
+}

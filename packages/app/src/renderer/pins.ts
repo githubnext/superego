@@ -28,12 +28,14 @@ export function pinAt(pins: readonly Pin[], at: Pin, index?: number): Pin[] {
 export const unpin = (pins: readonly Pin[], at: Pin): Pin[] => pins.filter((pin) => !same(at)(pin))
 
 /**
- * The pins whose threads are still listed: one archived (or gone) leaves them. Only where that's known: a machine
- * that's connected, with its threads heard; others keep theirs.
+ * The pins whose threads are still listed, or snoozed (`snoozed`: they come back): one archived (or gone) leaves them.
+ * Only where that's known: a machine that's connected, with its threads heard; others keep theirs.
  */
-export function stillListed(pins: readonly Pin[], machines: readonly MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>): Pin[] {
+export function stillListed(pins: readonly Pin[], machines: readonly MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>,
+  snoozed: Record<string, ThreadInfo[] | undefined> = {}): Pin[] {
   return pins.filter((pin) => {
     const list = threads[pin.machine]
     return !list || machines.find((m) => m.id === pin.machine)?.state !== 'connected' || list.some((t) => t.id === pin.thread)
+      || Boolean(snoozed[pin.machine]?.some((t) => t.id === pin.thread))
   })
 }

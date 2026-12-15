@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Snooze a thread** to put it out of the way while it keeps running: it comes back at the time you pick, or as soon as it needs you (`superego snooze`, `superego unsnooze`, `superego threads --snoozed`).
+- **Snooze a thread** to put it out of the way while it keeps running: from its right-click, its title bar or ⌘⇧S, until you're needed or a time you pick. It comes back then, or as soon as it needs you, marked in the sidebar; All threads' Snoozed (⌥S) lists the snoozed ones (`superego snooze`, `superego unsnooze`, `superego threads --snoozed`).
 - Quiet threads keep questions and failures in order and show live progress on each running tool.
 - Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
 - Process reports and Run config errors fit on one line. Click to see the details.

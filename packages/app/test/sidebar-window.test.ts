@@ -47,8 +47,8 @@ const listed = (): ThreadInfo[] => [
   inside('tuna-lead', 'tuna', { title: 'Combo mode', profile: lead, status: { state: 'done' }, panes: [{ id: 'b1', kind: 'board' }] }),
   testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
 ]
-const machine = (projects: Project[], threadList = listed()) => fakeMachine({
-  threads: threadList, features: [...FEATURES],
+const machine = (projects: Project[], threadList = listed(), snoozed: ThreadInfo[] = []) => fakeMachine({
+  threads: threadList, snoozed, features: [...FEATURES],
   values: { projects: projects as never, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
@@ -1240,4 +1240,29 @@ it.each(['error', 'abort'] as const)('unblocks a draft after a reader %s without
     await ui!.until(() => typed() === '' && !$('.composer__error'), 'sent')
     expect(m.calls.find((c) => c.params.id === 'thread.send')?.params.params).not.toHaveProperty('attachments')
   } finally { read.mockRestore() }
+})
+
+it('ends a project with its snoozed threads, to All threads’ Snoozed; marks one back by itself; offers Snooze on a line', async () => {
+  const back = listed().map((t) => t.id === 'Earlier 2' ? { ...t, unsnoozed: { at: now - 60_000, woke: 'needed' as const } } : t)
+  const away = [inside('napping', 'site', { snoozed: { at: now - 60_000, until: now + 3 * 60 * 60_000 } }), inside('dozing', 'site', { snoozed: { at: now - 30_000 } })]
+  await mount(machine(PROJECTS, back, away))
+  await ui!.until(() => Boolean(otherLine('Earlier 2')), 'the projects')
+  // Not listed under its project, but counted at its end.
+  expect(others()).not.toContain('napping')
+  await ui!.until(() => $('[data-of="site"] .psb-snoozed')?.textContent === '2 snoozed', 'counted')
+  expect($('[data-of="tuna"] .psb-snoozed')).toBeNull()
+  // Back by itself, as it needs you: a bell, saying so; the rest unmarked.
+  expect(otherLine('Earlier 2')!.querySelector('.snooze-back[data-woke="needed"]')?.getAttribute('aria-label')).toBe('Back from snooze: needs you')
+  expect(otherLine('Earlier 3')!.querySelector('.snooze-back')).toBeNull()
+  // A line's right-click: Snooze ▸, before Archive.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(500)
+  try { rightClick(otherLine('Earlier 3')!) } finally { clock.mockRestore() }
+  await ui!.until(() => Boolean(exactItem('Archive')), 'its menu')
+  const items = $$('.psb-thread-menu .superego-menu__item').map((i) => i.textContent?.trim())
+  expect(items.indexOf('Snooze')).toBe(items.indexOf('Archive') - 1)
+  await ui!.key('escape')
+  // The count opens All threads on the snoozed, the soonest back first.
+  $('[data-of="site"] .psb-snoozed__link')!.click()
+  await ui!.until(() => $$('.navigator [role=option] .palette__title').map((el) => el.textContent).join() === 'napping,dozing', 'the snoozed, in All threads')
+  expect($$('.navigator .all-threads__ago').map((el) => el.textContent).at(-1)).toBe('until needed')
 })
