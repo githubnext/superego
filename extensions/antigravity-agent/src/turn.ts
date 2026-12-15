@@ -243,6 +243,19 @@ function later() {
   return { promise, resolve }
 }
 
+/** Wait for `promise`, rejecting promptly as soon as `signal` aborts. */
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(error) },
+    )
+  })
+}
+
 const CANCELLED: PermissionOutcome = { outcome: { outcome: 'cancelled' } }
 
 /** An ACP failure, as the turn says it. */
@@ -398,38 +411,46 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     executable,
     args,
     cwd,
+    head,
     mcp: Boolean(provider),
     tools: host.mcpTools ? undefined : tools.map((t) => t.name),
   })
-  const takeProcess = () => host.processes.take(thread, key, async (onClosed) => {
-    let mcp: ThreadMcpTransport | undefined
-    if (provider) {
-      reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+  const takeProcess = async () => {
+    const taken = await host.processes.take(thread, key, async (onClosed) => {
+      let mcp: ThreadMcpTransport | undefined
+      if (provider) {
+        reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+        try {
+          mcp = await ThreadMcpTransport.start({ thread, version: host.version, onHealth: onBridgeEvent })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          reportHealth({ state: 'unhealthy', offered: tools.length, error: message, at: runtime.now() })
+          throw error
+        }
+      }
       try {
-        mcp = await ThreadMcpTransport.start({ thread, version: host.version, onHealth: onBridgeEvent })
+        return new AgyProcess({
+          thread, key, executable, args, cwd, env: host.env(thread), version: host.version,
+          ...(mcp ? { mcp } : {}), onClosed,
+        })
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        reportHealth({ state: 'unhealthy', offered: tools.length, error: message, at: runtime.now() })
+        await mcp?.close()
         throw error
       }
+    })
+    if (runtime.signal.aborted) {
+      taken.process.close()
+      runtime.signal.throwIfAborted()
     }
-    try {
-      return new AgyProcess({
-        thread, key, executable, args, cwd, env: host.env(thread), version: host.version,
-        ...(mcp ? { mcp } : {}), onClosed,
-      })
-    } catch (error) {
-      await mcp?.close()
-      throw error
-    }
-  })
+    return taken
+  }
 
   if (!provider) reportHealth({ state: 'unconfigured', offered: 0, at: runtime.now() })
 
   let agy: AgyProcess
   let reused: boolean
   try {
-    ;({ process: agy, reused } = await takeProcess())
+    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
   } catch (error) {
     if (runtime.signal.aborted) runtime.signal.throwIfAborted()
     return fail(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
@@ -456,32 +477,44 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     mcpBinding = provider && agy.mcp ? agy.mcp.bindTurn(provider, runtime.signal) : undefined
   }
   const mcpServersOf = (): McpServerConfig[] => agy.mcp ? [agy.mcp.serverConfig] : []
+  const retireProcess = () => {
+    mcpBinding?.unbind()
+    agy.close()
+  }
+  const ensureCleanProcess = async () => {
+    if (!agy.closed) return
+    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
+    syncReusedHealth()
+    bindMcp()
+  }
 
   // ── Its session, as this turn wants it ───────────────────────────────────────────────────────────────────────────
   let open: LoadedSession
   try {
     bindMcp()
-    let init: InitializeResponse = await agy.ready
+    let init: InitializeResponse | undefined
     let found = resume ? agy.sessions.get(resume) : undefined
+    if (found) {
+      init = await withAbort(agy.ready, runtime.signal)
+    }
     if (!found && resume) {
       let retriedTransport = false
       let attempt = 0
       while (!found) {
         try {
-          found = loaded(await agy.client.resumeSession(resume, cwd, mcpServersOf()), resume)
+          await ensureCleanProcess()
+          init = await withAbort(agy.ready, runtime.signal)
+          found = loaded(await withAbort(agy.client.resumeSession(resume, cwd, mcpServersOf()), runtime.signal), resume)
         } catch (error) {
           if (authRequired(error)) throw error
           if (runtime.signal.aborted) runtime.signal.throwIfAborted()
-          // Transient transport failure before any prompt was sent: one automatic retry on a fresh process.
+          // Always retire a wedged/failed process (including on TIMED_OUT) before retrying or starting fresh.
+          retireProcess()
+          // Transient transport failure before any prompt was sent: at most one automatic retry on a fresh process.
+          // If that retry fails (including initialize failure), fall through to human recovery.
           if (isTransportFailure(error) && !retriedTransport) {
             retriedTransport = true
             console.error(`Antigravity: resuming thread ${thread}'s session ${resume} hit a transport failure, retrying:`, said(error, agy.stderr))
-            mcpBinding?.unbind()
-            agy.close()
-            ;({ process: agy, reused } = await takeProcess())
-            syncReusedHealth()
-            bindMcp()
-            init = await agy.ready
             continue
           }
           const detail = said(error, agy.stderr)
@@ -490,42 +523,39 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           let answer: Answer
           try {
             answer = await host.ask(recoveryApproval(resume, thread, detail, runtime.now(), attempt), runtime.signal)
-          } catch {
+          } catch (askError) {
             // Withdrawn because the turn was stopped: leave SessionDoc intact and abort cleanly.
             if (runtime.signal.aborted) runtime.signal.throwIfAborted()
-            throw error
+            const err = askError instanceof Error ? askError : new Error(String(askError))
+            console.error(`Antigravity: asking for session recovery on thread ${thread} failed:`, err)
+            runtime.report(err)
+            throw new Error(`Couldn't ask for session recovery: ${err.message}`)
           }
           if (answer.choice === 'deny') {
-            // User explicitly chose "Start fresh": ensure we have a live process before calling session/new.
-            if (agy.closed) {
-              mcpBinding?.unbind()
-              ;({ process: agy, reused } = await takeProcess())
-              syncReusedHealth()
-              bindMcp()
-              init = await agy.ready
-            }
+            // User explicitly chose "Start fresh": process was already retired above, so session/new uses a clean one.
             break
           }
-          // User chose "Retry": restart if the process died, then try session/resume again.
-          if (agy.closed) {
-            mcpBinding?.unbind()
-            ;({ process: agy, reused } = await takeProcess())
-            syncReusedHealth()
-            bindMcp()
-            init = await agy.ready
-          }
+          // User chose "Retry": process was already retired above, so the next iteration spawns a clean one.
         }
       }
     }
     if (!found) {
-      const append = supportsPromptAppend(init) ? await appendedPrompt(runtime, agent, context, tools) : undefined
-      found = loaded(await agy.client.newSession(cwd, append, mcpServersOf()))
+      await ensureCleanProcess()
+      init = await withAbort(agy.ready, runtime.signal)
+      const append = supportsPromptAppend(init) ? await withAbort(appendedPrompt(runtime, agent, context, tools), runtime.signal) : undefined
+      found = loaded(await withAbort(agy.client.newSession(cwd, append, mcpServersOf()), runtime.signal))
     }
     open = found
     agy.sessions.set(open.id, open)
+    // Never commit a stale SessionDoc if Stop arrived during setup.
+    runtime.signal.throwIfAborted()
     if (open.id !== session?.id || session.head !== head) {
       const id = open.id
-      await runtime.commit(async (tx) => { Object.assign(await tx.doc(SessionDoc, conversationId), { id, head } satisfies Session); return undefined }, context)
+      await runtime.commit(async (tx) => {
+        runtime.signal.throwIfAborted()
+        Object.assign(await tx.doc(SessionDoc, conversationId), { id, head } satisfies Session)
+        return undefined
+      }, context)
     }
     // The model first: the levels it takes are its own.
     for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', choices.mode]] as const) {
@@ -535,13 +565,14 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         console.error(`Antigravity: thread ${thread}'s model takes no thinking level ${value} (${offered.map((o) => o.value).join(', ')}): going on with ${current(open.options, configId) ?? 'its own'}`)
         continue
       }
-      const changed = await agy.client.setConfigOption(open.id, configId, value)
+      const changed = await withAbort(agy.client.setConfigOption(open.id, configId, value), runtime.signal)
       if (changed.configOptions) open.options = changed.configOptions
     }
   } catch (error) {
     mcpBinding?.unbind()
     if (runtime.signal.aborted) {
-      agy.detach(host.idleMs)
+      // Close a process aborted mid-setup rather than detaching it back into the pool.
+      agy.close()
       runtime.signal.throwIfAborted()
     }
     if (provider && !agy.mcp?.verified) {
@@ -687,9 +718,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   // ── What Antigravity asks first ──────────────────────────────────────────────────────────────────────────────────
   const permission = async (request: PermissionRequest): Promise<PermissionOutcome> => {
     if (runtime.signal.aborted) return CANCELLED
-    // Its row first, so what's asked about shows under it; any error is already handled on the update queue.
+    // Its row first, so what's asked about shows under it; surface any non-abort error rather than dropping it.
     const seen = updates.then(() => see(request.toolCall))
-    updates = seen.then(() => {}, () => {})
+    updates = seen.then(() => {}, (error: unknown) => {
+      if (runtime.signal.aborted) return
+      const err = error instanceof Error ? error : new Error(String(error))
+      console.error(`Antigravity: recording permission tool row on thread ${thread} failed:`, err)
+      runtime.report(err)
+      broke ??= err
+    })
     // Still ask permission even if rendering the preview row failed.
     await seen.catch(() => {})
     try {
@@ -697,8 +734,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       const option = optionFor(request.options, answer)
       if (!option) console.error(`Antigravity: no option of ${request.options.map((o) => o.kind).join(', ')} answers ${answer.choice}`)
       return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : CANCELLED
-    } catch {
+    } catch (error) {
       // Withdrawn: the turn stopped.
+      if (runtime.signal.aborted) return CANCELLED
+      const err = error instanceof Error ? error : new Error(String(error))
+      console.error(`Antigravity: asking permission on thread ${thread} failed:`, err)
+      runtime.report(err)
+      broke ??= err
+      // Ask Antigravity to end the turn so it doesn't wait forever after a cancelled permission outcome.
+      agy.client.cancel(sessionId)
       return CANCELLED
     }
   }

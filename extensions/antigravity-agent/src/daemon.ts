@@ -22,7 +22,7 @@ import { AgyProcesses, IDLE_MS } from './acp.ts'
 import { agyEnv, checkAgy, findAgy, NOT_INSTALLED } from './agy.ts'
 import { Parallel } from './parallel.ts'
 import {
-  about, AGY, ANSWER, BRIDGE_HEALTH, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, SECTION,
+  about, AGY, ANSWER, BRIDGE_HEALTH, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
   type AgyCheck, type AgyModel, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Effort, type Kept, type Mode,
 } from './shared.ts'
@@ -46,25 +46,37 @@ export type AntigravityAgentSetup = {
   idleMs?: number
 }
 
-/** Honest current capabilities for Antigravity threads: no host tool bridge yet, and thread fork is gated. */
-const ANTIGRAVITY_CAPABILITIES: AgentCapability[] = [
-  {
-    id: 'host-tools',
-    label: 'Superego tools',
-    status: 'unsupported',
-    reason: "Antigravity can't use Superego tools (browser pane, managed processes, or opening panes) yet.",
-    remedy: 'Start a new thread on another agent when you need Superego tools.',
-    action: { label: 'New thread in this folder', kind: 'new-thread' },
-  },
-  {
-    id: 'fork',
-    label: 'Thread fork',
-    status: 'unsupported',
-    reason: "You can't fork an Antigravity thread.",
-    remedy: 'Start a new thread in the same folder to branch off.',
-    action: { label: 'New thread in this folder', kind: 'new-thread' },
-  },
-]
+/** Build honest capabilities for Antigravity threads (or the model menu when `threadId` is omitted). */
+function antigravityCapabilities(threadId: string | undefined, health: BridgeHealth | null | undefined): AgentCapability[] {
+  const hostTools: AgentCapability = health?.state === 'unhealthy' && threadId
+    ? {
+        id: 'host-tools',
+        label: 'Superego tools',
+        status: 'offline',
+        reason: health.error ?? "Superego tools didn't connect.",
+        remedy: 'Reconnect to restart the tool bridge on your next message.',
+        action: { label: 'Reconnect tools', kind: 'action', action: RECONNECT, params: { thread: threadId } },
+      }
+    : health?.state === 'connecting'
+      ? {
+          id: 'host-tools',
+          label: 'Superego tools',
+          status: 'checking',
+          reason: 'Superego tools will reconnect on your next message.',
+        }
+      : { id: 'host-tools', label: 'Superego tools', status: 'supported' }
+  return [
+    hostTools,
+    {
+      id: 'fork',
+      label: 'Thread fork',
+      status: 'unsupported',
+      reason: "You can't fork an Antigravity thread.",
+      remedy: 'Start a new thread in the same folder to branch off.',
+      action: { label: 'New thread in this folder', kind: 'new-thread' },
+    },
+  ]
+}
 
 /** The daemon half. */
 export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = IDLE_MS }: AntigravityAgentSetup = {}) {
@@ -221,6 +233,20 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           return await superego.dispatch(TERMINAL_RUN, { thread, command: [found.path, 'acp', '--login'] }) as Json
         },
       }))
+      superego.action(defineAction({
+        id: RECONNECT, title: 'Reconnect Superego tools', runs: 'machine', expose: ['ui', 'cli'],
+        description: "Close an Antigravity thread's running agy process so Superego's MCP tools reconnect cleanly on the next message without re-sending anything.",
+        params: obj({ thread: str() }),
+        run({ thread }) {
+          processes.close(thread)
+          const prev = bridgeHealth.get(thread)
+          if (prev?.state === 'unhealthy') {
+            bridgeHealth.set(thread, { state: 'connecting', offered: prev.offered, at: Date.now() } as BridgeHealth & Json)
+            superego.invalidate()
+          }
+          return { reconnecting: true }
+        },
+      }))
 
       // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────
       superego.settings.register({
@@ -282,7 +308,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           return {
             title: about.title, description: 'Runs your Antigravity CLI',
             models: found.models.map((m) => ({ value: m.value, label: m.label, thinking: [...m.thinking] })),
-            capabilities: ANTIGRAVITY_CAPABILITIES,
+            capabilities: antigravityCapabilities(undefined, undefined),
             ...(unavailable ? { unavailable } : {}),
           }
         },
@@ -301,7 +327,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
             provider: 'google',
             ...(effort ? { thinking: effort } : {}),
             about: 'runs your Antigravity CLI',
-            capabilities: ANTIGRAVITY_CAPABILITIES,
+            capabilities: antigravityCapabilities(thread.id, bridgeHealth.get(thread.id)),
             ...(state?.context ? { context: state.context } : {}),
           }
         },
@@ -318,7 +344,10 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           idleMs,
           version: about.version,
           ran: (thread, facts) => {
-            void kept.update(thread, (current) => ({ ...current, ...facts }))
+            void kept.update(thread, (current) => {
+              const sameSession = Boolean(current?.sessionId && current.sessionId === facts.sessionId)
+              return sameSession ? { ...current, ...facts } : { ...facts }
+            })
               .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: keeping thread ${thread}'s session failed:`, error))
           },
           signedOut: waitForSignIn,
@@ -327,7 +356,9 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
             try { superego.reportToolCall(record) } catch (error) { console.error(`Antigravity: telling extensions of thread ${record.thread}'s tool call ${record.call.name} failed:`, error) }
           },
           bridgeHealth: (thread, health) => {
+            const prev = bridgeHealth.get(thread)
             bridgeHealth.set(thread, health as BridgeHealth & Json)
+            if (prev?.state !== health.state || prev?.error !== health.error) superego.invalidate()
           },
         }),
       })

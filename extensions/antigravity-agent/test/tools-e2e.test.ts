@@ -14,7 +14,7 @@ import { ANSWER as BROWSER_ANSWER, ASKS as BROWSER_ASKS, type SiteAsk } from '@s
 import processes from '@superegotools/processes/daemon'
 import tasks from '@superegotools/tasks/daemon'
 import { antigravityAgent } from '../src/daemon.ts'
-import { ANSWER as AGY_ANSWER, AGY, BRIDGE_HEALTH, WAITING as AGY_WAITING, type AgyCheck, type Approval, type BridgeHealth } from '../src/shared.ts'
+import { ANSWER as AGY_ANSWER, AGY, BRIDGE_HEALTH, RECONNECT, WAITING as AGY_WAITING, type AgyCheck, type Approval, type BridgeHealth } from '../src/shared.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const UI_WAITING = 'agent-ui.waiting'
@@ -427,9 +427,27 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect(health.value!.offered).toBeGreaterThan(0)
     expect(health.value!.verified).toBeUndefined()
 
-    // 2. Idle out and reconnect with MCP working: resets and transitions to healthy after tools/list.
+    // Capability contract in describe() reports host-tools as offline with a reconnect action, and fork as unsupported.
+    const offlineInfo = await daemon.info(thread)
+    expect(offlineInfo.agent?.capabilities).toEqual([
+      expect.objectContaining({
+        id: 'host-tools',
+        status: 'offline',
+        action: { label: 'Reconnect tools', kind: 'action', action: RECONNECT, params: { thread: thread.id } },
+      }),
+      expect.objectContaining({ id: 'fork', status: 'unsupported' }),
+    ])
+
+    // Dispatching RECONNECT closes the broken process and moves host-tools to checking until the next turn verifies.
     rmSync(join(fake.dir, 'skip-mcp'))
-    await new Promise((r) => setTimeout(r, 250))
+    await daemon.dispatch(RECONNECT, { thread: thread.id })
+    const checkingInfo = await daemon.info(thread)
+    expect(checkingInfo.agent?.capabilities).toEqual([
+      expect.objectContaining({ id: 'host-tools', status: 'checking' }),
+      expect.objectContaining({ id: 'fork', status: 'unsupported' }),
+    ])
+
+    // 2. Next turn spawns a fresh process, verifies tools/list, and restores host-tools to supported.
     expect((await daemon.send(thread, 'Count')).status.msg).toBe('Turn 2 of this session')
     expect(fake.spawns()).toBe(2)
     expect(health.value).toMatchObject({
@@ -438,8 +456,13 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       verified: expect.any(Number),
     })
     expect(health.value!.verified).toBe(health.value!.offered)
+    const healthyInfo = await daemon.info(thread)
+    expect(healthyInfo.agent?.capabilities).toEqual([
+      expect.objectContaining({ id: 'host-tools', status: 'supported' }),
+      expect.objectContaining({ id: 'fork', status: 'unsupported' }),
+    ])
 
-    // 3. Idle out and reconnect with MCP broken again: stale healthy status must reset to unhealthy.
+    // 3. Idle out and reconnect with MCP broken again: stale healthy status must reset to unhealthy / offline.
     writeFileSync(join(fake.dir, 'skip-mcp'), '')
     await new Promise((r) => setTimeout(r, 250))
     expect((await daemon.send(thread, 'Count')).status.msg).toBe('Turn 3 of this session')
@@ -448,5 +471,6 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       state: 'unhealthy',
       error: expect.stringMatching(/tools\/list/i),
     })
+    expect((await daemon.info(thread)).agent?.capabilities?.[0]).toMatchObject({ id: 'host-tools', status: 'offline' })
   })
 })

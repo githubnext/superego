@@ -139,6 +139,10 @@ async function prompt(sessionId, blocks) {
   const cancelled = new Promise((resolve) => cancels.set(sessionId, resolve))
   const say = (chunk) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } })
   const usage = { inputTokens: 100, outputTokens: 20, cachedReadTokens: 50, cachedWriteTokens: 0, thoughtTokens: 5, totalTokens: 175 }
+  if (text.startsWith('Quiet')) {
+    say(`Quiet turn ${stored.prompts}`)
+    return { stopReason: 'end_turn', usage }
+  }
   update(sessionId, { sessionUpdate: 'session_info_update', title: 'A fake session' })
   if (text.startsWith('Say hi')) {
     update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking it over' } })
@@ -327,6 +331,13 @@ async function handle(message) {
   const error = (e) => send({ jsonrpc: '2.0', id, error: e })
   switch (method) {
     case 'initialize': {
+      if (existsSync(join(dir, 'hang-initialize'))) return
+      const failInitOnce = join(dir, 'fail-init-once')
+      if (existsSync(failInitOnce)) {
+        rmSync(failInitOnce, { force: true })
+        console.error('init failed once')
+        process.exit(5)
+      }
       const noAppend = existsSync(join(dir, 'no-prompt-append'))
       return reply({
         protocolVersion: 1,
@@ -340,6 +351,7 @@ async function handle(message) {
       })
     }
     case 'session/new': {
+      if (existsSync(join(dir, 'hang-new'))) return
       if (!signedIn()) return error(AUTH)
       const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       saveSession(sessionId, { prompts: 0 })
@@ -347,6 +359,7 @@ async function handle(message) {
       return reply(opened(sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
     }
     case 'session/resume': {
+      if (existsSync(join(dir, 'hang-resume'))) return
       if (!signedIn()) return error(AUTH)
       const failOnce = join(dir, 'fail-resume-once')
       if (existsSync(failOnce)) {
@@ -359,6 +372,7 @@ async function handle(message) {
       return reply(opened(params.sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
     }
     case 'session/set_config_option': {
+      if (existsSync(join(dir, 'hang-set-config'))) return
       const config = loaded.get(params.sessionId)
       if (!config) return error({ code: -32602, message: 'No such session' })
       config[params.configId] = params.value

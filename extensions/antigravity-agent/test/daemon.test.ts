@@ -4,12 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { LiveState } from '@earendil-works/pi-durable'
 import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { defineDaemonExtension, type ToolCallRecord } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import { AgyProcesses } from '../src/acp.ts'
 import { antigravityAgent } from '../src/daemon.ts'
 import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SESSION_RECOVERY_KIND, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
+import { turnTask } from '../src/turn.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const profileOf = (antigravityAgent?: object, prompt?: string) => ({
@@ -110,16 +113,74 @@ describe('a turn', () => {
     expect((await d!.idle(thread)).status.msg).toBe('Turn 4 of this session')
     expect(fake.calls('session/new')).toHaveLength(1)
 
-    // Missing session again, and user explicitly picks Start fresh: starts a new session and preserves transcript.
+    // Missing session again, and user explicitly picks Start fresh: starts a new session on a clean process and clears stale KEPT metadata.
     rmSync(join(fake.dir, 'sessions.json'))
     await new Promise((r) => setTimeout(r, 300))
-    const { approval: freshPrompt, waiting: waiting2 } = await asked(thread, 'Count')
+    const spawnsBeforeFresh = fake.spawns()
+    const { approval: freshPrompt, waiting: waiting2 } = await asked(thread, 'Quiet')
     expect(freshPrompt.kind).toBe(SESSION_RECOVERY_KIND)
+    // Process that failed session/resume with -32603 is retired; Start fresh spawns a clean one.
+    const spawnsDuringPrompt = fake.spawns()
+    expect(spawnsDuringPrompt).toBe(spawnsBeforeFresh + 1)
     await d!.dispatch(ANSWER, { id: freshPrompt.id, choice: 'deny' })
     await waiting2.until((list) => list.length === 0, 'start fresh answered')
-    expect((await d!.idle(thread)).status.msg).toBe('Turn 1 of this session')
+    expect((await d!.idle(thread)).status.msg).toBe('Quiet turn 1')
+    expect(fake.spawns()).toBe(spawnsDuringPrompt + 1)
     expect(fake.calls('session/new')).toHaveLength(2)
     expect(await d!.transcript(thread)).toContain('Turn 4 of this session')
+    const keptAfterFresh = await d!.watch<Kept>(KEPT, { scope: thread.id })
+    expect(keptAfterFresh.value.context).toBeUndefined()
+    expect(keptAfterFresh.value.title).toBeUndefined()
+  })
+
+  it('starts a clean process and clears stale KEPT context/title when the thread is reset', async () => {
+    const resetter = defineDaemonExtension({
+      name: 'resetter',
+      setup(superego) {
+        superego.method('resetter.reset', async ({ thread }) => {
+          const conv = await superego.threads.conversation(String(thread))
+          await conv.reset(undefined, BACKGROUND_CONTEXT)
+          return null
+        })
+      },
+    })
+    await start({ idleMs: 60_000, extensions: [resetter] })
+    const thread = await d!.thread(undefined, { cwd })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    const kept = await d!.watch<Kept>(KEPT, { scope: thread.id })
+    expect(kept.value).toMatchObject({ context: { tokens: 1234, max: 1048576 }, title: 'A fake session' })
+    const firstSession = kept.value.sessionId
+    expect(fake.spawns()).toBe(1)
+
+    // Reset the thread (changes head) while the old agy process is still warm.
+    await d!.call('resetter.reset', { thread: thread.id })
+    expect((await d!.send(thread, 'Quiet')).status.msg).toBe('Quiet turn 1')
+    // Must spawn a clean process (head is part of the process key) and start a new session.
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/new')).toHaveLength(2)
+    expect(kept.value.sessionId).not.toBe(firstSession)
+    expect(kept.value.context).toBeUndefined()
+    expect(kept.value.title).toBeUndefined()
+  })
+
+  it('routes initialize failure during automatic resume retry to human recovery without looping', async () => {
+    await start({ idleMs: 50 })
+    const thread = await d!.thread(undefined, { cwd })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    await new Promise((r) => setTimeout(r, 300))
+
+    // Resume hits transport failure -> 1 automatic retry -> automatic retry fails initialize -> asks human (no infinite loop).
+    writeFileSync(join(fake.dir, 'fail-resume-once'), '')
+    writeFileSync(join(fake.dir, 'fail-init-once'), '')
+    const { approval, waiting } = await asked(thread, 'Count')
+    expect(approval.kind).toBe(SESSION_RECOVERY_KIND)
+    expect(fake.calls('session/new')).toHaveLength(1)
+
+    // Human picks Retry -> spawns a clean process and resumes Turn 2.
+    await d!.dispatch(ANSWER, { id: approval.id, choice: 'allow' })
+    await waiting.until((list) => list.length === 0, 'recovery answered')
+    expect((await d!.idle(thread)).status.msg).toBe('Turn 2 of this session')
+    expect(fake.calls('session/new')).toHaveLength(1)
   })
 
   it('stopping during session recovery leaves the stored session intact without creating a new one', async () => {
@@ -176,7 +237,7 @@ describe('a turn', () => {
         { value: 'antigravity-agent/orchestrator', label: 'Orchestrator', thinking: [] },
       ],
       capabilities: expect.arrayContaining([
-        expect.objectContaining({ id: 'host-tools', status: 'unsupported' }),
+        expect.objectContaining({ id: 'host-tools', status: 'supported' }),
         expect.objectContaining({ id: 'fork', status: 'unsupported' }),
       ]),
     })])
@@ -292,9 +353,98 @@ describe('Stop', () => {
     await d!.until(async () => (await d!.toolCalls(thread))[0]?.result !== undefined, 'the call closed')
     expect((await d!.toolCalls(thread))[0]).toMatchObject({ name: 'bash', result: { isError: true, text: 'Stopped' } })
   })
+
+  it('aborts promptly during hung initialize, session/new, and session/set_config_option, closing the setup process without committing stale SessionDoc', async () => {
+    await start({ idleMs: 60_000 })
+    const thread = await d!.thread(undefined, { cwd })
+
+    // 1. Hung initialize
+    writeFileSync(join(fake.dir, 'hang-initialize'), '')
+    await d!.call('thread.send', { thread: thread.id, text: 'Say hi' })
+    await d!.until(() => fake.calls('initialize').length === 1, 'initialize sent')
+    const t0 = Date.now()
+    await d!.call('thread.stop', { thread: thread.id })
+    await d!.idle(thread)
+    expect(Date.now() - t0).toBeLessThan(5_000)
+    rmSync(join(fake.dir, 'hang-initialize'))
+
+    // 2. Hung session/new (must not commit SessionDoc; next send must call session/new, not session/resume)
+    writeFileSync(join(fake.dir, 'hang-new'), '')
+    await d!.call('thread.send', { thread: thread.id, text: 'Say hi' })
+    await d!.until(() => fake.calls('session/new').length === 1, 'session/new sent')
+    const t1 = Date.now()
+    await d!.call('thread.stop', { thread: thread.id })
+    await d!.idle(thread)
+    expect(Date.now() - t1).toBeLessThan(5_000)
+    rmSync(join(fake.dir, 'hang-new'))
+
+    // 3. Hung session/set_config_option (must close setup process rather than detaching it)
+    writeFileSync(join(fake.dir, 'hang-set-config'), '')
+    await d!.call('thread.send', { thread: thread.id, text: 'Say hi' })
+    await d!.until(() => fake.calls('session/set_config_option').length === 1, 'set_config_option sent')
+    const spawnsBeforeStop = fake.spawns()
+    const t2 = Date.now()
+    await d!.call('thread.stop', { thread: thread.id })
+    await d!.idle(thread)
+    expect(Date.now() - t2).toBeLessThan(5_000)
+    rmSync(join(fake.dir, 'hang-set-config'))
+
+    // Next send succeeds cleanly on a fresh process (the hung setup process was closed, not reused).
+    expect((await d!.send(thread, 'Say hi')).status.msg).toBe('Hello there')
+    expect(fake.spawns()).toBe(spawnsBeforeStop + 1)
+  })
 })
 
 describe('failures', () => {
+  it('surfaces non-abort errors from permission ask and session recovery ask instead of swallowing or rethrowing the wrong error', async () => {
+    fake = fakeAgy({ signedIn: true })
+    cwd = mkdtempSync(join(tmpdir(), 'agy-ask-err-'))
+    const pool = new AgyProcesses()
+    let askError = 'approval store unavailable'
+    const harness = defineDaemonExtension({
+      name: 'ask-error-harness',
+      version: '0.1.0',
+      api: '^5.82',
+      setup(superego) {
+        superego.agentKind({
+          name: 'ask-error-harness',
+          runner: turnTask('ask-error-harness.turn', {
+            executable: async () => fake.path,
+            env: () => ({ ...process.env as Record<string, string> }),
+            threadOf: (id) => superego.threads.of(id),
+            options: () => ({ mode: 'default' }),
+            ask: async () => { throw new Error(askError) },
+            place: async () => () => {},
+            processes: pool,
+            idleMs: 50,
+            version: '0.2.0',
+            ran() {},
+            signedOut() {},
+            ended() {},
+          }),
+        })
+        return () => pool.closeAll()
+      },
+    })
+    d = await testDaemon({
+      extensions: [harness],
+      profile: { 'profile.ts': "export default { agent: 'ask-error-harness' }\n" },
+    } as Parameters<typeof testDaemon>[0])
+
+    const thread = await d.thread(undefined, { cwd })
+    // 1. Non-abort error in permission() host.ask surfaces as turn failure (not silently cancelled).
+    const permFailed = await d.send(thread, 'Run it')
+    expect(permFailed.status).toMatchObject({ state: 'error', msg: expect.stringContaining('approval store unavailable') })
+
+    // 2. Non-abort error in session recovery host.ask surfaces the ask error (not the old session/resume error).
+    expect((await d.send(thread, 'Say hi')).status.state).toBe('done')
+    rmSync(join(fake.dir, 'sessions.json'))
+    await new Promise((r) => setTimeout(r, 250))
+    askError = 'recovery dialog broken'
+    const recFailed = await d.send(thread, 'Say hi')
+    expect(recFailed.status).toMatchObject({ state: 'error', msg: expect.stringContaining('recovery dialog broken') })
+    expect(recFailed.status.msg).not.toContain('Failed to read session')
+  })
   it("waits for agy to be signed in when it isn't, and goes on once it is", async () => {
     await start({ signedIn: false })
     const thread = await d!.thread(undefined, { cwd })

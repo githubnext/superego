@@ -17,6 +17,8 @@ export const CHECK = 'antigravity-agent.check'
 export const AGY = 'antigravity-agent.agy'
 /** Open a terminal on this machine running `agy acp --login` beside a thread: for the user to sign in themselves. */
 export const TERMINAL = 'antigravity-agent.terminal'
+/** Close a thread's Antigravity process so its Superego MCP tools reconnect on the next message. */
+export const RECONNECT = 'antigravity-agent.reconnect'
 /** The Settings section. */
 export const SECTION = 'antigravity-agent'
 /** Settings: the mode threads start in when their profile says none, and how many turns run at once. */
