@@ -82,6 +82,7 @@ Extensions & MCP) or per profile (`without`).
 | `mentions` | `@` in the composer names another thread, a file, or an extension's thing (`composer.mention`) |
 | `skills` | skills from `~/.agents/skills`: in the prompt, `$name` in the composer, a view listing them |
 | `suggestions` | after each answer, what you might send next |
+| `artifacts` | `publish_artifact` adds an item under Artifacts in the thread header. With `project-pages` enabled, also open it from the project’s Cards section. It should appear beside its thread. |
 | `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |
 | `schedules` | wake a thread or remind the user at a time, every so often or on the calendar (`schedule`); the clock in its header and on its row, its form, `/schedule`, every schedule on the machine |
 | `tasks` | `task_start`/`task_finish`, and the transcript folded by task |
@@ -112,7 +113,6 @@ turn on the extensions you need in Settings → Extensions & MCP. Released build
 | Extension | What to test |
 |---|---|
 | `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, cards and threads. Check the sidebar’s Cards group and waiting cards on Home too. |
-| `artifacts` | `publish_artifact` adds an item under Artifacts in the thread header. With `project-pages` enabled, also open it from the project’s Cards section. It should appear beside its thread. |
 | `cards` | Review open cards across machines, save them for later and browse finished cards in History. |
 
 `SUPEREGO_EXPERIMENTS=1 pnpm smoke project` checks the local test bundle; omit the flag to check exclusion.

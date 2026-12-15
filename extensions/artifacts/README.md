@@ -1,6 +1,6 @@
 # Artifacts
 
-Source-only experiment. Run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh` and turn on Artifacts in Settings → Extensions & MCP.
+Artifacts is on by default. Turn it off per machine in Settings → Extensions & MCP.
 
 **Artifacts 3** in the thread header lists the thread’s published items, most recently updated first. Choose a title
 to reopen it beside the thread. Look in **···** when the title bar is crowded, or the thread sheet on a phone.

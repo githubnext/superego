@@ -1,8 +1,8 @@
 // A project's page, Project pages turned on (experimental, off until then): its row opens it (the row lit, the title bar
 // its name), Pin a pane pins Changes to it, the pin opens it beside the project's thread, and back comes to the page
 // again. Left as found: unpinned, the pane closed, Project pages off again (a row opening its conversation).
-import { experiment, projectPages } from '../harness.mjs'
-import { sidebarOpen } from './common.mjs'
+import { projectPages } from '../harness.mjs'
+import { openRow, sidebarOpen } from './common.mjs'
 
 export default async function project(t) {
   await t.leaveSettings()
@@ -30,18 +30,43 @@ export default async function project(t) {
     await setPage(true)
   }
   await t.until(`Boolean(${row})`, 'Schedules page back on')
-  for (const name of ['project-pages', 'artifacts', 'cards']) {
+  const artifacts = extensions.find((e) => e.name === 'artifacts')
+  if (artifacts?.state !== 'set up') t.fail(`Artifacts not enabled: ${JSON.stringify(artifacts)}`)
+  await exerciseArtifacts(t)
+  for (const name of ['project-pages', 'cards']) {
     const entry = extensions.find((e) => e.name === name)
     if (included ? entry?.state !== 'off' : entry) t.fail(`${name}: expected ${included ? 'off' : 'absent'}, got ${JSON.stringify(entry)}`)
   }
-  if (included) {
-    await experiment(t, 'artifacts', true)
-    await exercisePage(t, home, page)
-    await experiment(t, 'artifacts', false)
-  }
+  if (included) await exercisePage(t, home, page)
   await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
   await t.until(`!${page} && Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'off: its row opening its conversation')
   await t.check(`!document.querySelector('.on-deck, .project-pin--add')`, 'no deck or pins')
+}
+
+// Publish and reopen before enabling any experimental pages, even in a source build.
+async function exerciseArtifacts(t) {
+  const { id: thread } = await t.call('thread.start', { title: 'Release review', model: 'replay/replay' })
+  await t.call('file.write', { thread, path: 'checklist.md', content: '# Release checklist\n\n- Check the changelog\n- Verify the build\n' })
+  await t.call('thread.send', { thread, text: 'Publish the release checklist' })
+  await openRow(t, 'Release review')
+  const chip = `[...document.querySelectorAll('.header__chip--menu')].find(el => el.textContent === 'Artifacts 1')`
+  await t.until(`Boolean(${chip})`, 'published artifact in the header')
+  const history = await t.call('thread.history', { thread, before: Number.MAX_SAFE_INTEGER })
+  if (!history.entries.some(e => e.kind === 'pi.system' && e.model?.[0]?.sections?.artifacts?.includes('publish_artifact'))) t.fail('missing Artifacts prompt')
+  try {
+    await t.call('settings.set', { key: 'extensions.artifacts', value: false })
+    await t.until(`!${chip}`, 'Artifacts opted out')
+  } finally {
+    await t.call('settings.set', { key: 'extensions.artifacts', value: true })
+  }
+  await t.until(`Boolean(${chip})`, 'published artifact back in the header')
+  await t.run(`${chip}.click()`)
+  await t.until(`Boolean(document.querySelector('[role="menuitem"] [title="checklist.md"]'))`, 'checklist in Artifacts')
+  await t.shot('artifacts-menu')
+  await t.click('[role="menuitem"] [title="checklist.md"]')
+  await t.until(`document.querySelector('.file-editor')?.textContent.includes('Check the changelog')`, 'published file beside the thread')
+  await t.shot('artifacts-open')
+  await t.call('thread.archive', { thread })
 }
 
 async function exercisePage(t, home, page) {

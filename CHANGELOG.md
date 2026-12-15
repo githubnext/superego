@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Artifacts is on by default. Reopen published reports, pages and other files from the thread header.
 - Superego chat comes first in the sidebar footer, above Schedules and other destinations.
 - Schedules now appears in the sidebar by default and shows how to ask for your first schedule in a thread.
 - Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
@@ -9,8 +10,6 @@
 - Lead keeps undelivered notes on the board so you can check uncertain sends without sending them twice.
 - The website now offers downloads for your platform and install commands you can copy.
 - Right-clicking a thread now opens its menu even just after the window opens.
-- Source-only Artifacts now gives agents a shared HTML style and examples for decisions, comparisons and checklists.
-- With source-only Artifacts enabled, reopen any published artifact from the thread header.
 - Drop text or images from another app onto a sidebar project or thread to add them to its draft.
 - Project images fill the header tile on source-only Project pages.
 - On source-only Project pages, choose which machine opens a pinned pane.

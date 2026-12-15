@@ -14,6 +14,7 @@ import agentUi from '@superegotools/agent-ui/daemon'
 import { claudeAgent } from '@superegotools/claude-agent/daemon'
 import { antigravityAgent } from '@superegotools/antigravity-agent/daemon'
 import superegoAgent from '@superegotools/superego-agent/daemon'
+import artifacts from '@superegotools/artifacts/daemon'
 import files from '@superegotools/files/daemon'
 import git from '@superegotools/git/daemon'
 import github from '@superegotools/github/daemon'
@@ -41,7 +42,6 @@ import worktrees from '@superegotools/worktrees/daemon'
 import app from '../superego.config.ts'
 
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
-  (await import('@superegotools/artifacts/daemon')).default,
   (await import('@superegotools/cards/shared')).about,
   (await import('@superegotools/project-pages/shared')).about,
 ] : []
@@ -59,7 +59,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
     // After archive vetoes, wait for owned shells to exit before checking the checkout.
-    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
+    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

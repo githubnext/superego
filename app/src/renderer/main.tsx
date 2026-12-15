@@ -5,6 +5,7 @@ import agentUi from '@superegotools/agent-ui/ui'
 import claudeAgent from '@superegotools/claude-agent/ui'
 import antigravityAgent from '@superegotools/antigravity-agent/ui'
 import superegoAgent from '@superegotools/superego-agent/ui'
+import artifacts from '@superegotools/artifacts/ui'
 import files from '@superegotools/files/ui'
 import git from '@superegotools/git/ui'
 import github from '@superegotools/github/ui'
@@ -29,9 +30,8 @@ import worktrees from '@superegotools/worktrees/ui'
 import app from '../../superego.config.ts'
 
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
-  (await import('@superegotools/artifacts/ui')).default,
   (await import('@superegotools/cards/ui')).default,
   (await import('@superegotools/project-pages/ui')).default,
 ] : []
 
-mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, terminal, unread, focus, ...experiments, browser] })
+mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, terminal, unread, focus, ...experiments, browser] })

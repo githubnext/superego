@@ -101,7 +101,10 @@ export default defineUiExtension({
 UI
 printf "export const label: string = 'remote ui'\n" > "$SUPEREGO_HOME/second/profiles/default/ui/label.ts"
 
+# Project can run with or without images: match its turns by prompt before the unscoped ones.
 cat > "$SUPEREGO_REPLAY" <<'TURNS'
+{"thread":"Publish the release checklist","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"publish","name":"publish_artifact","arguments":{"path":"checklist.md","title":"Release checklist","summary":"Checks before shipping."}}],"stopReason":"toolUse"}}
+{"thread":"Publish the release checklist","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Published the checklist."}],"stopReason":"stop"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"ask-1","name":"ask_user","arguments":{"question":"Which colour?","options":["red","blue"]}}],"stopReason":"toolUse"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Blue it is."}],"stopReason":"stop"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Noted for later."}],"stopReason":"stop"}}

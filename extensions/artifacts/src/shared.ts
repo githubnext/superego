@@ -2,7 +2,7 @@
 import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = {
-  name: 'artifacts', version: '1.0.0', api: '^5.82', title: 'Artifacts', group: 'agent', experimental: 'off',
+  name: 'artifacts', version: '1.0.0', api: '^5.82', title: 'Artifacts', group: 'agent',
   description: 'Publish a report, audit, mock or page to a thread. Open it from Artifacts in the thread header to view it beside the thread.',
 } satisfies ExtensionAbout
 
