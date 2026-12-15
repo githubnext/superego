@@ -2,29 +2,29 @@
 
 ## Unreleased
 
-- Artifacts is on by default. Reopen published reports, pages and other files from the thread header.
-- Superego chat comes first in the sidebar footer, above Schedules and other destinations.
-- Schedules now appears in the sidebar by default and shows how to ask for your first schedule in a thread.
-- Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
-- Routine lane reports and quiet notices now share one expandable line showing the current task and step count.
-- Lead keeps undelivered notes on the board so you can check uncertain sends without sending them twice.
-- The website now offers downloads for your platform and install commands you can copy.
-- Right-clicking a thread now opens its menu even just after the window opens.
-- Drop text or images from another app onto a sidebar project or thread to add them to its draft.
-- Project images fill the header tile on source-only Project pages.
-- On source-only Project pages, choose which machine opens a pinned pane.
-- Source-only Project pages list leads by machine, with the thread title and status alongside.
-- On source-only Project pages and in the sidebar, “On deck” is now “Cards”.
-- On source-only Project pages, choose a machine and message the project’s conversation there.
-- On source-only Project pages, see upcoming and paused schedules across machines and pause or resume them.
-- On source-only Project pages, Board summarizes lane status and decisions instead of repeating the Threads list.
+## 0.19.0
+
+### Onboarding
+
+- **Install Superego.** The website offers downloads and copyable commands for your platform. The new installer verifies and installs the desktop app on Apple Silicon Macs and Linux.
+- GitHub releases list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
+
+### Core
+
+- **Drop text or images** from another app onto a project or thread in the sidebar to add them to its draft.
+- Superego chat comes first in the sidebar footer. You can right-click a thread for its menu as soon as the window opens.
+- Routine lane reports and quiet notices fold into one expandable line showing the current task and step count. Board replies stay visible.
+
+### Extensions
+
+- **Schedules is on by default.** Open it in the sidebar to browse, pause and resume schedules across machines or see how to ask for your first one.
 - Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
-- The Schedules page waits for fresh data before showing controls after a reconnect.
-- The source-only Schedules page lets you browse, pause and resume schedules across machines.
-- The source-only Cards view brings questions and other cards from all projects and machines together, waiting ones first.
-- GitHub releases now list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
-- Source-only experiments can open a page from the sidebar and return to the previous thread.
-- GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after the children are archived.
+- After a reconnect, Schedules waits for fresh data before showing controls.
+- **Artifacts is on by default.** Reopen published reports, pages and files from the thread header.
+- Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
+- Lead keeps notes on the board when delivery is uncertain so you can check before sending again.
+- GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after you archive the children.
+- **API note:** The extension API stays at 5.83. App extensions can add a sidebar page with `superego.destination`; profile extensions can’t. See “Sidebar destinations” in `docs/development.md` and the Superego skill’s `ui` topic.
 
 ## 0.18.0
 
