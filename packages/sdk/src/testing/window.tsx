@@ -434,6 +434,8 @@ export type TestWindow = {
   setMachine(id: string, change: Partial<MachineEntry>): Promise<void>
   /** Set up a profile's UI again (or none), as a change to its files would. One that fails to start throws. */
   installProfile(machine: string, ref: ProfileRef, extensions: UiExtension[]): Promise<void>
+  /** Wait until the window lists the thread, so `render` can resolve it by id. */
+  waitForThread(thread: string, machine?: string): Promise<void>
   /** Let what's under way settle: answers, effects, renders. */
   settle(): Promise<void>
   /** Wait until `check` holds (or its promise gives true), letting what's under way settle between tries (a machine's answer, a value changing). */
@@ -758,6 +760,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     async installProfile(machine, ref, extensions) {
       await inAct(async () => { install(registry, machine, ref, extensions) })
       await settle()
+    },
+    waitForThread(thread, machine = machineOf()) {
+      return ui.until(() => Boolean(threadOf(machine, thread)), `thread ${thread} on ${machine}`)
     },
     settle,
     async until(check, what = 'the condition', timeout = 10_000) {

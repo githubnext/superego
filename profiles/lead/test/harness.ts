@@ -162,6 +162,7 @@ export function leadTest() {
         machines, extensions: [agentUiWindow, ...extensions], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
         select: { thread: lead.id }, ...options,
       })
+      await t.window.waitForThread(lead.id)
       return t.window
     },
     /**

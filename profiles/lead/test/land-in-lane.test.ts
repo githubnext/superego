@@ -26,15 +26,8 @@ const commit = (cwd: string, file: string) => {
  * may not yet, just mounted on a busy machine).
  */
 async function above(thread: string, machine = 'local') {
-  for (let tries = 0; ; tries++) {
-    try {
-      return await t.window!.render({ slot: 'composer.above', machine, thread })
-    } catch (error) {
-      if (tries >= 100 || !/^No thread /.test((error as Error).message)) throw error
-      await t.window!.settle()
-      await new Promise((done) => setTimeout(done, 20))
-    }
-  }
+  await t.window!.waitForThread(thread, machine)
+  return t.window!.render({ slot: 'composer.above', machine, thread })
 }
 
 it("offers Land in a lane's own thread here once it's done with work to land, lands it, and says where", async () => {
