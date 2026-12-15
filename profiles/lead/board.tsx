@@ -889,7 +889,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   }
 
   const dropNote = (lane: string) => {
-    if (held[lane]) act('lead.dropNote', { id: thread.id, lane })
+    if (held[lane]) act('lead.dropNote', { id: thread.id, lane, revision: held[lane].revision })
   }
 
   /** Where an action on a lane's thread goes: its own machine. */
@@ -1053,6 +1053,31 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </>
   }
 
+  // Keep recovery above the graph: following Now scrolls past earlier rows and an orphan has no row.
+  const recovery = new Set(Object.keys(mine?.unconfirmed ?? {}))
+  for (const lane of Object.keys(held)) {
+    const child = childOf.get(lane)
+    if (!child?.info || child.info.archived || mine?.unavailable?.includes(lane)) recovery.add(lane)
+  }
+  const recoveryNote = (lane: string, note: HeldNote | undefined, unconfirmed: boolean) => {
+    if (!note) return null
+    const child = childOf.get(lane)
+    const title = child ? `${child.title} (${child.id}${child.remote ? ` on ${child.remote.label}` : ''})` : lane
+    const status = unconfirmed ? 'Delivery unconfirmed' : mine?.unconfirmed?.[lane] ? 'Next note' : 'Lane unavailable'
+    return (
+      <div className="lead-board__inspect lead-board__recovery" key={note.revision}>
+        <strong>{status} · {title}</strong>
+        <div className="superego-selectable" style={{ whiteSpace: 'pre-wrap' }}>{note.text}</div>
+        {unconfirmed && <div>Check the lane transcript. Clearing won't resend this note.{held[lane] && ' The next note can then go.'}</div>}
+        <div>
+          {unconfirmed && child?.info && <button type="button" className="lead-board__inlinebtn" onClick={() => open(lane, true)}>Open lane</button>}
+          <button type="button" className="lead-board__inlinebtn" onClick={() => act('lead.dropNote', { id: thread.id, lane, revision: note.revision, unconfirmed })}>
+            {unconfirmed ? 'Clear unconfirmed note' : 'Drop held note'}
+          </button>
+        </div>
+      </div>
+    )
+  }
   const heldBadge = (lane: string, note: HeldNote | undefined) => note && (
     <span className="lead-board__held" title={note.text}>
       {note.count === 1 ? '1 note held' : `${note.count} notes held`}
@@ -1132,7 +1157,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const { node } = row
     const child = childFor(node)
     const asking = askingOf(item)
-    const note = child ? held[child.key] : undefined
+    const note = child && !recovery.has(child.key) ? held[child.key] : undefined
     const changes = (child ? changesOf(child) : undefined) ?? node.report?.changes
     const problem = mine?.problems[node.ref] ?? (child?.remote ? lanes[child.key]?.remote?.problem : undefined)
     const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
@@ -1409,6 +1434,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       <div className="lead-board__overview">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
         {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
+        {[...recovery].flatMap(lane => [recoveryNote(lane, mine?.unconfirmed?.[lane], true), recoveryNote(lane, held[lane], false)])}
         {plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
             {plan.title && <div className="lead-board__programme">{plan.title}</div>}
@@ -2011,6 +2037,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
         .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
         .lead-board__inspect { margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
+        .lead-board__recovery button + button { margin-left: 6px; }
         .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
         .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
         .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }

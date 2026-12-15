@@ -263,7 +263,7 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
   await watched.until((b) => b.decisions.length === 1, 'the decision')
   const other = await t.daemon!.call<ThreadInfo>('thread.start', { noProfile: true, title: 'Other' })
   await expect(t.daemon!.call(LANES, { id: other.id })).rejects.toMatchObject({ kind: 'not_found' })
-  for (const [action, params] of [['lead.dismiss', {}], ['lead.clear', {}], ['lead.clearLanded', { lanes: [{ title: 'x' }] }], ['lead.dropNote', { lane: 'x' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
+  for (const [action, params] of [['lead.dismiss', {}], ['lead.clear', {}], ['lead.clearLanded', { lanes: [{ title: 'x' }] }], ['lead.dropNote', { lane: 'x', revision: 'old' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
     await expect(t.daemon!.dispatch(action, { id: other.id, ...params })).rejects.toMatchObject({ kind: 'not_found' })
   }
   const decision = watched.value.decisions[0]!.id

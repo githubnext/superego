@@ -140,7 +140,7 @@ export type Known = {
 }
 
 /** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */
-export type HeldNote = { text: string; at: number; count: number }
+export type HeldNote = { revision: string; text: string; at: number; count: number }
 
 /**
  * The tool call a lane is in, as the board has it: its command left out (it can be long: a heredoc), what it's at
@@ -159,6 +159,8 @@ export type Board = {
   /** Lanes whose last run failed, by key: since when (that run's start), their title and what it said. */
   failed?: Record<string, { since: number; title: string; msg?: string }>
   held: Record<string, HeldNote>
+  unconfirmed?: Record<string, HeldNote>
+  unavailable?: string[]
   queued: { id: string; title: string; at: number }[]
   changes: Record<string, WorktreeChanges>
   /** What went wrong reading a lane (its worktree), by lane: said on its row. */

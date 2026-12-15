@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Routine lane reports and quiet notices now share one expandable line showing the current task and step count.
+- Lead keeps undelivered notes on the board so you can check uncertain sends without sending them twice.
 - The website now offers downloads for your platform and install commands you can copy.
 - Right-clicking a thread now opens its menu even just after the window opens.
 - Source-only Artifacts now gives agents a shared HTML style and examples for decisions, comparisons and checklists.

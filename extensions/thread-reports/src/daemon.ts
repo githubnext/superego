@@ -207,16 +207,22 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
       const first = fresh.delete(thread.id)
       // Its handoff, from the thread it continues: it works for whom that one did.
       if (thread.continues && from === thread.continues) return
+      // Lead can have checked ownership before the user wrote, even on a machine link still in flight.
+      const lane = by === 'lead' && !first
       // Started from another machine: the user's own message (not its first) hands it to them.
       if (!thread.parent) {
+        if (thread.parentAt && lane && await working.get(thread.id) === false) throw new Error('The user took over this lane')
         if (thread.parentAt && by === undefined && !first && await working.get(thread.id) !== false) await working.set(thread.id, false)
         return
       }
       if (by === undefined) await working.set(thread.id, false)
       // From its parent: the prompt it was started with, or the parent's thread_send; not another thread's.
       else if (from === thread.parent) {
+        await working.update(thread.id, state => {
+          if (lane && state === false) throw new Error('The user took over this lane')
+          return true
+        })
         if (!first) asked.add(thread.id)
-        await working.set(thread.id, true)
       }
     })
     const report = async (thread: ThreadInfo, how: Parameters<typeof reports.report>[1] = {}) => {
@@ -254,7 +260,11 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const heardOf = async (thread: ThreadInfo) => {
       const now = await working.get(thread.id)
       // Working for it since before claims were kept: as if claimed as this started.
-      if (now === true) { const since = { heard: Date.now() }; await working.set(thread.id, since); return since.heard }
+      if (now === true) {
+        const heard = Date.now()
+        await working.update(thread.id, state => state === true ? { heard } : state)
+        return heard
+      }
       return typeof now === 'object' && now !== null ? now.heard : undefined
     }
     async function lookAway() {
@@ -274,8 +284,12 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         if (!thread?.parentAt || thread.parent) continue
         const now = await working.get(id)
         if (now === false) { taken.push(id); continue }
-        const heard = await heardOf(thread)
-        if (heard === undefined || Date.now() - heard >= remember) await working.set(id, { heard: Date.now() })
+        if (typeof now !== 'object' || Date.now() - now.heard >= remember) {
+          await working.update(id, state => {
+            if (state === false) { taken.push(id); return false }
+            return { heard: Date.now() }
+          })
+        }
         settle(id, true)
       }
       return { taken }

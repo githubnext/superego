@@ -4,7 +4,7 @@
 // The bundled extensions come from this repository's workspace (profiles/package.json): a copy of this folder elsewhere
 // runs the profile, but not these tests.
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect } from 'vitest'
@@ -216,3 +216,17 @@ export async function daemonId(daemon: TestDaemon) {
 export const ticks = (n: number) => new Promise((r) => setTimeout(r, n * 100))
 
 export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+
+/** The project, on mac (its main checkout, where the lead works) and cloned on box; each daemon told it's the project. */
+export async function linkedProject(t: ReturnType<typeof leadTest>) {
+  const here = t.repo()
+  mkdirSync(join(here, '.superego'), { recursive: true })
+  writeFileSync(join(here, '.superego', 'project.json'), JSON.stringify({ id: 'remote-lanes' }))
+  git(here, 'add', '.')
+  git(here, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'project')
+  const there = join(t.dir('lead-box-'), 'checkout')
+  execFileSync('git', ['clone', '-q', here, there])
+  await t.daemon!.dispatch('project.create', { path: here })
+  await t.box!.dispatch('project.create', { path: there })
+  return { here, there }
+}

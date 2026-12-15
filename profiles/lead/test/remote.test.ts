@@ -5,8 +5,7 @@
 // - the tick: the lead woken once for each report (finished, failed, asking), a machine gone away said once;
 // - lane_send, lane_read and lane_list reach it there;
 // - lane_land: its branch fetched and main fast-forwarded here, rebased onto main first when main moved; lane_archive cleans up there.
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -14,7 +13,7 @@ import type { DaemonApi, DaemonExtension, MachineEntry, ProjectSettingInfo, Thre
 import { callTool, callTools, fail, say } from 'superego/testing'
 import { laneMachine, mayRunOn } from '../remote.ts'
 import { BOARD, LANES, type Board, type Lane } from '../shared.ts'
-import { daemonId, git, interrupted, leadTest, ticks } from './harness.ts'
+import { daemonId, git, interrupted, leadTest, linkedProject, ticks } from './harness.ts'
 
 const t = leadTest()
 /** How many times `text` is in a thread's transcript, as its JSON has it (quotes and new lines escaped). */
@@ -37,19 +36,7 @@ function commit(cwd: string, file: string) {
   return git(cwd, 'rev-parse', 'HEAD').trim()
 }
 
-/** The project, on mac (its main checkout, where the lead works) and cloned on box; each daemon told it's the project. */
-async function project() {
-  const here = t.repo()
-  mkdirSync(join(here, '.superego'), { recursive: true })
-  writeFileSync(join(here, '.superego', 'project.json'), JSON.stringify({ id: 'remote-lanes' }))
-  git(here, 'add', '.')
-  git(here, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'project')
-  const there = join(t.dir('lead-box-'), 'checkout')
-  execFileSync('git', ['clone', '-q', here, there])
-  await t.daemon!.dispatch('project.create', { path: here })
-  await t.box!.dispatch('project.create', { path: there })
-  return { here, there }
-}
+const project = () => linkedProject(t)
 
 /** The lanes box has for a lead of mac's. */
 const boxLanes = async () => (await t.box!.call<ThreadInfo[]>('thread.list', {})).filter((l) => l.parentAt)
