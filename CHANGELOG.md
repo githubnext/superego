@@ -7,6 +7,7 @@
 - ⌘⇧S with several threads held snoozes them all.
 - Opening a snoozed thread unsnoozes it, whatever it's doing.
 - A command run from ⌘K that fails says why in the window.
+- Quiet threads keep the agent's failed commands inside the fold, counted on its line ("2 failed"), instead of showing each one.
 - Quiet threads keep questions and failures in order and show live progress on each running tool.
 - Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
 - Process reports and Run config errors fit on one line. Click to see the details.

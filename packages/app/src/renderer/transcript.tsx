@@ -618,8 +618,9 @@ function hasRunningCall(item: Item, running: Slots): boolean {
   return item.type === 'work' && item.blocks.some((block) => block.id && running.has(block.id))
 }
 
-// Divide before splitting so a question never cuts a task off from its finish marker.
-function quietItems(items: Item[], { opening, results, custom, parts }: {
+// Quiet shows what's the user's: answers, questions, prominent calls, a task that failed. A call that failed is the
+// agent's to deal with, so it folds like any step. Divide before splitting so a question never cuts a task off from its finish marker.
+function quietItems(items: Item[], { opening, custom, parts }: {
   opening: string | number | undefined; results: Results; custom(entry: EntryRecord): boolean; parts(blocks: Block[], active: boolean, answered?: boolean): WorkPart[]
 }, prominent: (name: string) => boolean, active: boolean, previous?: string) {
   const out: Item[] = []
@@ -660,8 +661,7 @@ function quietItems(items: Item[], { opening, results, custom, parts }: {
       }
       for (const block of part.blocks) {
         if (block.type === 'toolCall') {
-          const result = results.get(block.id ?? '')
-          if (prominent(block.name ?? '') || result?.isError || (result?.details as { failed?: boolean } | undefined)?.failed) {
+          if (prominent(block.name ?? '')) {
             flush()
             out.push({ type: 'work', key: `call:${block.id}`, blocks: [block] })
             continue
@@ -811,6 +811,8 @@ const Batch = memo(function Batch({ batch, results, opening, active, waiting, ru
   const task = !batch.quiet && (extra?.findLast((part) => part.status === 'running')?.title || batch.title)
   const title = active ? task || waiting || 'Working' : updates ? `${updates} ${updates === 1 ? 'update' : 'updates'}` : 'Work'
   const count = steps + (extra?.reduce((n, part) => n + part.blocks.filter((b) => b.type === 'toolCall').length, 0) ?? 0)
+  // A call that failed is the agent's to deal with: counted here, its row inside.
+  const failed = batch.quiet ? batch.items.reduce((n, item) => n + (item.type === 'work' ? item.blocks.filter((b) => b.type === 'toolCall' && results.get(b.id ?? '')?.isError).length : 0), 0) : 0
   let items = batch.items
   if (open && partial) {
     items = tail?.type === 'work'
@@ -824,6 +826,7 @@ const Batch = memo(function Batch({ batch, results, opening, active, waiting, ru
           {active ? <StatusGlyph status={{ state: 'working' }} /> : <Chevron />}
           <span className="row__label row__summary" title={title}>{title}</span>
           {(!batch.quiet || count > 0) && <span> · {count} {count === 1 ? 'step' : 'steps'}</span>}
+          {failed > 0 && <span> · {failed} failed</span>}
           {active && <Chevron />}
         </summary>
         {open && <div className="transcript__batch-items">
