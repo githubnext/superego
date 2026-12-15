@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Source-only Artifacts now guides agents to cite findings and make HTML readable in narrow panes and dark mode.
+- Source-only Artifacts now gives agents a shared HTML style and examples for decisions, comparisons and checklists.
 - With source-only Artifacts enabled, reopen any published artifact from the thread header.
 - Drop text or images from another app onto a sidebar project or thread to add them to its draft.
 - Project images fill the header tile on source-only Project pages.

@@ -30,11 +30,22 @@ const CAPTURE_MS = 10_000
 
 const PROMPT = `When you've made something for the user to look at as a whole (a report, an audit, a design mock, a page or document of findings), publish it with ${TOOL}: the user can reopen it from Artifacts in the thread header. Not for every file you write or change: only finished pieces meant to be read. Publish the same path again after changing it, rather than a new file: the list shows the latest version.
 
-Follow the user's format and design. Keep simple documents in Markdown. When a visual comparison or interaction helps, use these defaults for rich artifacts:
-- Lead with what the reader needs to know or do. Write in plain, specific sentences. Cite the source beside each finding, give numbers units and flag estimates. Cut hype and captions that repeat labels.
-- Make standalone HTML self-contained. Inline styles, scripts and assets. Stack columns and scale figures to fit a narrow browser pane. Give visuals a text equivalent. Use labeled native controls with visible keyboard focus and test that they work.
-- The page inherits no Superego tokens. Start with :root { color-scheme: light dark; background: light-dark(#ffffff, #1d1d1f); color: light-dark(#262628, #e3e4e5); font: 16px/1.5 system-ui; } a { color: light-dark(#1453ad, #5993ea); }
-- Use space and sentence-case headings for hierarchy. Skip all-caps labels above headings, nested cards and accent bars. A small detail like a hand-drawn mark pointing to an outlier can add enough playfulness.`
+Follow the user's format, design and brand. Keep simple documents in Markdown. What does the reader need to do? Mix forms or choose another as needed:
+- Decide: lead with a recommendation, the strongest evidence and what could change it. "Test uploads first because an early send could omit files. Prioritize schedules if repeats are active."
+- Compare: annotate the difference that matters on the visual. Label values with units and cite the source. On a split bar, mark "48% of changed lines won't ship" beside the dev-only share.
+- Execute: give verifiable checks. "Press Return during upload. Nothing should send." Count checks left as the reader ticks them off. Never invent results.
+
+When visuals or interaction help, make self-contained HTML. Inline styles, scripts and assets. Pages inherit no app styles. Adapt this starting point:
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fff,#1d1d1f);--ink:light-dark(#262628,#e3e4e5);--muted:light-dark(#58595a,#b1b1b2);--blue:light-dark(#1453ad,#83b5ff)}
+body{background:var(--paper);color:var(--ink);font:16px/1.5 system-ui;max-width:66ch;margin:auto;padding:clamp(22px,4vw,32px);overflow-wrap:anywhere}
+h1{font:620 25px/1.16 system-ui;letter-spacing:-.032em;margin:0 0 20px}
+h2{font-size:16px;margin:22px 0 4px}p{margin:0 0 14px}
+a,summary{color:var(--blue)}small,figcaption{color:var(--muted)}.num{font-variant-numeric:tabular-nums}
+</style>
+Use space and sentence-case headings instead of nested cards or all-caps labels. Pick one helpful detail, like a hand-drawn underline on the outlier. Stack columns, scale figures and give visuals a text equivalent. Use labeled native controls with visible keyboard focus.
+
+Before publishing, cite sources beside claims, verify the evidence, flag estimates and read the copy for clarity. Cut repeated labels. When possible, preview in a narrow pane in light and dark modes and try every interaction.`
 
 const HTML = /\.html?$/i
 const MARKDOWN = /\.(md|markdown|mdx)$/i

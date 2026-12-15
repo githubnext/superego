@@ -23,7 +23,9 @@ to which version, and why a page has no preview when the still couldn't be taken
 
 When the agent loads Artifacts, it gets guidance to publish finished pieces only. Your format and design take priority.
 The defaults favor Markdown for simple documents and self-contained HTML for visual comparisons or interactions.
-Standalone pages inherit no app styles, so the guidance includes light and dark colors and a layout for narrow panes.
+The agent can combine a recommendation, an annotated comparison and checks you can tick off, or choose another form.
+The prompt includes optional CSS for narrow panes and both color schemes. Superego doesn't inject styles into your page.
+It asks the agent to check evidence and wording, preview both modes and try the controls when possible.
 
 ## The optional card
 

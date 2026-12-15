@@ -42,7 +42,21 @@ it('gives the agent publishing and authoring guidance only after it loads Artifa
     expect(prompt).toContain('Publish the same path again')
     expect(prompt).toContain('Markdown')
     expect(prompt).toContain('self-contained')
-    expect(prompt).toContain('light-dark(#ffffff, #1d1d1f)')
+    expect(prompt).toContain('what could change it')
+    expect(prompt).toContain('annotate the difference')
+    expect(prompt).toContain('Count checks left')
+    expect(prompt).toContain('Never invent results')
+    const css = prompt?.match(/<style>([\s\S]+?)<\/style>/)?.[1]
+    for (const token of ['paper', 'ink', 'muted', 'blue']) {
+      expect(css).toContain(`--${token}:light-dark(`)
+      expect(css).toContain(`var(--${token})`)
+    }
+    expect(css).toContain('16px/1.5 system-ui')
+    expect(css).toContain('max-width:66ch')
+    expect(css).toContain('25px/1.16')
+    expect(css).toContain('tabular-nums')
+    expect(prompt).toContain('narrow pane in light and dark')
+    expect(prompt).toContain('try every interaction')
     expect(prompt).toContain('keyboard focus')
   } finally {
     await daemon.close()
