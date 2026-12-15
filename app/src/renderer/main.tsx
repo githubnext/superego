@@ -15,6 +15,7 @@ import mermaid from '@superegotools/mermaid/ui'
 import processes from '@superegotools/processes/ui'
 import mcpServers from '@superegotools/mcp-servers/ui'
 import mentions from '@superegotools/mentions/ui'
+import schedulesPage from '@superegotools/schedules-page/ui'
 import schedules from '@superegotools/schedules/ui'
 import skills from '@superegotools/skills/ui'
 import suggestions from '@superegotools/suggestions/ui'
@@ -30,8 +31,7 @@ import app from '../../superego.config.ts'
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
   (await import('@superegotools/artifacts/ui')).default,
   (await import('@superegotools/cards/ui')).default,
-  (await import('@superegotools/schedules-page/ui')).default,
   (await import('@superegotools/project-pages/ui')).default,
 ] : []
 
-mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, unread, focus, ...experiments, browser] })
+mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, terminal, unread, focus, ...experiments, browser] })

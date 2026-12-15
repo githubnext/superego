@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Superego chat comes first in the sidebar footer, above Schedules and other destinations.
+- Schedules now appears in the sidebar by default and shows how to ask for your first schedule in a thread.
 - Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
 - Routine lane reports and quiet notices now share one expandable line showing the current task and step count.
 - Lead keeps undelivered notes on the board so you can check uncertain sends without sending them twice.

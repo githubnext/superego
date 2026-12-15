@@ -16,7 +16,15 @@ export default async function project(t) {
   const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
   const included = process.env.SUPEREGO_EXPERIMENTS === '1'
   const { extensions } = await t.call('extension.inspect', {})
-  for (const name of ['project-pages', 'artifacts', 'cards', 'schedules-page']) {
+  const schedules = extensions.find((e) => e.name === 'schedules-page')
+  if (schedules?.state !== 'set up') t.fail(`Schedules page not enabled: ${JSON.stringify(schedules)}`)
+  const row = `document.querySelector('.psb-destination[data-destination="schedules-page"]')`
+  await t.until(`Boolean(${row})`, 'Schedules in the sidebar')
+  await t.call('settings.set', { key: 'extensions.schedules-page', value: false })
+  await t.until(`!${row}`, 'Schedules page opted out')
+  await t.call('settings.set', { key: 'extensions.schedules-page', value: true })
+  await t.until(`Boolean(${row})`, 'Schedules page back on')
+  for (const name of ['project-pages', 'artifacts', 'cards']) {
     const entry = extensions.find((e) => e.name === name)
     if (included ? entry?.state !== 'off' : entry) t.fail(`${name}: expected ${included ? 'off' : 'absent'}, got ${JSON.stringify(entry)}`)
   }

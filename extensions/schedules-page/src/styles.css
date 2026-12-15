@@ -1,7 +1,9 @@
 /* Center short lists in the sheet. With more schedules the top stays reachable. */
 .schedules-page { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 22px clamp(16px, 4%, 56px) 48px; }
 .schedules-page__list { flex: none; margin: auto; width: 100%; max-width: 570px; display: grid; gap: 32px; color: var(--superego-muted); overflow-wrap: anywhere; }
-.schedules-page section { display: grid; gap: 20px; }
+.schedules-page__empty { max-width: 36ch; margin: auto; text-align: center; line-height: 1.55; text-wrap: balance; }
+.schedules-page .schedules-page__empty h3 { margin-bottom: 6px; }
+.schedules-page section:not([hidden]) { display: grid; gap: 20px; }
 .schedules-page h3 { margin: 0; font: inherit; font-weight: 600; color: var(--superego-text); }
 .schedules-page__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: calc(15.5px * var(--superego-text-scale)); line-height: 1.55; color: var(--superego-text); }
 .schedules-page__meta, .schedules-page [role=alert] { font-size: var(--superego-text-sm); color: var(--superego-muted); }

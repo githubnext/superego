@@ -42,6 +42,19 @@ it('counts active schedules across machines, targets the owner for actions and o
   await ui.until(() => !$('.schedules-page') && remote.calls.some((c) => c.method === 'thread.watch' && c.params.thread === digest.thread), 'remote thread')
 })
 
+it('offers one example only when all enabled machines are empty', async () => {
+  const local = fakeMachine({ extensions: ['schedules-page', 'schedules'], values: { 'schedules.all': [] } })
+  const remote = fakeMachine({ id: 'workbox', extensions: ['schedules'], values: { 'schedules.all': [] } })
+  ui = await mountUi({ window: true, machines: [local, remote], extensions: [page] })
+  $(row)!.click()
+  await ui.until(() => body().includes('Try asking in a thread'), 'first schedule')
+  expect(body().match(/Remind me tomorrow/g)).toHaveLength(1)
+  remote.setValue('schedules.all', [ci])
+  await ui.until(() => body().includes(ci.label), 'remote schedule')
+  expect(body()).not.toContain('Try asking')
+  expect(body()).toContain('No schedules on this machine.')
+})
+
 it('only watches enabled machines and distinguishes empty from unreadable', async () => {
   const local = fakeMachine({ extensions: ['schedules-page'] })
   const remote = fakeMachine({ id: 'workbox', extensions: ['schedules'], values: { 'schedules.all': [] } })

@@ -23,6 +23,7 @@ import { about as links } from '@superegotools/links/shared'
 import { about as mermaid } from '@superegotools/mermaid/shared'
 import mcpServers from '@superegotools/mcp-servers/daemon'
 import mentions from '@superegotools/mentions/daemon'
+import { about as schedulesPage } from '@superegotools/schedules-page/shared'
 import schedules from '@superegotools/schedules/daemon'
 import processes from '@superegotools/processes/daemon'
 import { skillsExtension } from '@superegotools/skills/daemon'
@@ -42,7 +43,6 @@ import app from '../superego.config.ts'
 const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
   (await import('@superegotools/artifacts/daemon')).default,
   (await import('@superegotools/cards/shared')).about,
-  (await import('@superegotools/schedules-page/shared')).about,
   (await import('@superegotools/project-pages/shared')).about,
 ] : []
 
@@ -59,7 +59,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
     // After archive vetoes, wait for owned shells to exit before checking the checkout.
-    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
+    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

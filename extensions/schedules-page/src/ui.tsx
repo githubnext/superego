@@ -36,14 +36,20 @@ function Contribution({ machine, setTotal }: { machine: MachineEntry; setTotal: 
 
 function Page() {
   const machines = useConnected()
+  const [empty, setEmpty] = useState(0)
+  const showGuide = empty > 0 && empty === machines.filter(enabled).length
   return (
     <div className="schedules-page">
       <div className="schedules-page__list">
         {!machines.length && 'No machines connected.'}
+        {showGuide && <div className="schedules-page__empty superego-selectable">
+          <h3>No schedules yet.</h3>
+          Try asking in a thread: “Remind me tomorrow at 9 to review the release notes.”
+        </div>}
         {machines.map((machine) => (
-          <section key={machine.id}>
+          <section key={machine.id} hidden={showGuide && enabled(machine)}>
             {machines.length > 1 && <h3>{machine.label}</h3>}
-            {enabled(machine) ? <Schedules machine={machine} /> : 'Schedules is off. Turn it on in Settings → Extensions & MCP.'}
+            {enabled(machine) ? <Schedules machine={machine} setEmpty={setEmpty} /> : 'Schedules is off. Turn it on in Settings → Extensions & MCP.'}
           </section>
         ))}
       </div>
@@ -51,12 +57,18 @@ function Page() {
   )
 }
 
-function Schedules({ machine }: { machine: MachineEntry }) {
+function Schedules({ machine, setEmpty }: { machine: MachineEntry; setEmpty: Dispatch<SetStateAction<number>> }) {
   const { list, problem } = useLiveSchedules(machine)
   const threads = useThreads(machine.id)
-  if (!list && !problem) return 'Loading…'
   const visible = list?.filter(visibleSchedule)
-  if (!visible?.length && !problem) return 'No schedules yet.'
+  const empty = visible?.length === 0 && !problem
+  useLayoutEffect(() => {
+    if (!empty) return
+    setEmpty(n => n + 1)
+    return () => setEmpty(n => n - 1)
+  }, [empty, setEmpty])
+  if (!list && !problem) return 'Loading…'
+  if (empty) return 'No schedules on this machine.'
   return <>
     {problem && <div role="alert">{problem}</div>}
     {visible?.map((s) => <Row key={s.id} machine={machine.id} schedule={s} title={threads?.find((t) => t.id === s.thread)?.title ?? s.thread} />)}
