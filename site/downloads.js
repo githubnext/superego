@@ -66,12 +66,17 @@ export async function downloads(page = window) {
   const primary = document.querySelector('.links .button')
   const os = platform(navigator)
   function offer(href, text) {
-    primary.nextElementSibling.hidden = false
+    document.querySelector('#all-downloads').hidden = false
     primary.href = href
     primary.textContent = text
   }
 
-  if (os === 'mac') offer(document.querySelector('#mac-zip').href, 'Mac ZIP on GitHub (Apple Silicon)')
+  if (os === 'mac') {
+    offer(document.querySelector('#mac-zip').href, 'Download for Mac')
+    const format = document.querySelector('#mac-format')
+    format.hidden = false
+    primary.setAttribute('aria-describedby', format.id)
+  }
 
   // Static HTML links to the release and instructions, never to an unconfirmed upload.
   try {
@@ -84,7 +89,7 @@ export async function downloads(page = window) {
       const zip = document.querySelector('#mac-zip')
       zip.href = mac
       zip.textContent = 'Download ZIP'
-      if (os === 'mac') offer(mac, 'Download for Mac (Apple Silicon ZIP)')
+      if (os === 'mac') primary.href = mac
     }
     const links = document.querySelector('#linux-assets')
     for (const { arch, url } of linux) {

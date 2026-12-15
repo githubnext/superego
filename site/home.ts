@@ -90,7 +90,7 @@ ${!s.shot ? '' : s.extra ? `<div class="pair">${picture(o, s.shot)}${picture(o, 
 <p class="deck">A desktop app for working with coding agents, so you don’t have to invent how to work with coding agents.</p>
 <p>Instead of juggling a dozen terminals, stray git worktrees, a browser and whatever shell scripts you wrote last Tuesday: open a project, say what you want, and let it split the work across agents running side by side.</p>
 <p>Stay zoomed out on the overview (or your phone) while it’s going well. Drop into the diff, the built-in browser or a screenshot you can draw on when the details matter. Merge when it’s good.</p>
-<p class="links"><a class="button" href="#install">All downloads</a><a href="#install" hidden>All downloads</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
+<p class="links"><span class="download"><a class="button" href="#install">All downloads</a><small id="mac-format" hidden>Apple Silicon ZIP</small></span><a id="all-downloads" href="#install" hidden>All downloads</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
 <p class="byline">macOS, Linux &amp; Windows (WSL) · Claude, GPT, any model · Your other machines over ssh · <span>By <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></span></p>
 </div>
 

@@ -38,9 +38,26 @@ function page(assets) {
   return { document: window.document, navigator: { userAgent: 'Windows NT' }, fetch: async () => ({ ok: true, json: async () => ({ assets }) }) }
 }
 
+test('Mac shows the ZIP format below the button with or without a direct download', async () => {
+  for (const assets of [[], [zip]]) {
+    const p = page(assets)
+    p.navigator.userAgent = 'Macintosh'
+    await downloads(p)
+    const button = p.document.querySelector('.links .button')
+    assert.equal(button.textContent, 'Download for Mac')
+    assert.equal(button.href, assets.length ? zip.browser_download_url : download)
+    const format = p.document.getElementById(button.getAttribute('aria-describedby'))
+    assert.equal(format.textContent, 'Apple Silicon ZIP')
+    assert.equal(format.hidden, false)
+    assert.equal(p.document.querySelector('#all-downloads').hidden, false)
+  }
+})
+
 test('unconfirmed downloads stay off the page before JS, on API failure and while uploads are incomplete', async t => {
   const p = page([script, asset(x64), { ...asset(`${x64}.sig`), state: 'starter' }, asset('latest-linux.yml')])
   function fallback(doc) {
+    assert.equal(doc.querySelector('#mac-format').hidden, true)
+    assert.equal(doc.querySelector('#all-downloads').hidden, true)
     assert.equal(doc.querySelector('.links .button').getAttribute('href'), '#install')
     for (const id of ['linux', 'windows']) assert.equal(doc.querySelector(`#${id} a`).href, download)
     assert.equal(doc.querySelectorAll('.command').length, 1) // Homebrew only
@@ -71,6 +88,7 @@ test('only offer signed architectures and wait for each WSL feed and the script'
   }
   const ready = page([...assets, feed, script])
   await downloads(ready)
+  assert.equal(ready.document.querySelector('#mac-format').hidden, true)
   assert.equal(ready.document.querySelector('#wsl-status').textContent, 'PowerShell (arm64)')
   assert.equal(ready.document.querySelectorAll('.command button').length, 3)
   assert.equal(ready.document.querySelector('.links .button').getAttribute('href'), '#windows')
