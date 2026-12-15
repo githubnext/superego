@@ -2,7 +2,7 @@
 // A column maximized (maximized.ts, panes.tsx) is remembered per thread: another thread shown and back, it's maximized
 // again; the other thread's own isn't; restored, it's gone for that thread alone.
 import { createElement as h } from 'react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
 
@@ -46,4 +46,29 @@ it('keeps a thread maximized while another is shown, and restores it for that th
   await ui.select({ thread: 'mail' })
   await ui.until(() => Boolean($('[data-column="m1"]')), "Mail's pane")
   expect(maximized()).toBeUndefined()
+})
+
+const doubleClick = (selector: string) => $(selector)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+
+it('toggles the named column from either title and leaves thread renaming alone', async () => {
+  ui = await mountUi({ window: true, extensions: [mail], machines: [machine()], select: { thread: 'mail' } })
+  await ui.until(() => Boolean($('.strip__tab[data-pane="m1"]')), 'Mail tab')
+  doubleClick('.strip__tab[data-pane="m1"] .strip__label')
+  await ui.until(() => maximized() === 'm1', 'Mail maximized')
+  doubleClick('.panes__label-text')
+  await ui.until(() => !maximized(), 'Mail restored')
+  doubleClick('.strip__tab:not([data-pane])')
+  await ui.until(() => maximized() === 'thread', 'thread maximized')
+  doubleClick('.thread__title')
+  await ui.until(() => Boolean($('input[aria-label="Thread title"]')), 'editing the title')
+  expect(maximized()).toBe('thread')
+})
+
+it('leaves narrow pane titles alone', async () => {
+  ui = await mountUi({ window: true, narrow: true, extensions: [mail], machines: [machine()], select: { thread: 'mail' } })
+  await ui.until(() => Boolean($('.strip--narrow .strip__tab[data-pane]')), 'narrow tabs')
+  const dispatch = vi.spyOn(ui.registry.router, 'dispatch')
+  doubleClick('.strip__tab[data-pane]')
+  doubleClick('.panes__label-text')
+  expect(dispatch.mock.calls.some(([action]) => action === 'pane.maximize')).toBe(false)
 })

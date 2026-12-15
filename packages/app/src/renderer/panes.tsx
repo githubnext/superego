@@ -207,7 +207,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [maximized])
-  const maximize = (pane: Pane) => void dispatch('pane.maximize', { column: pane.id }, { source: 'panes' })
+  const maximize = (column: string) => void dispatch('pane.maximize', { column }, { source: 'panes' })
   // One at the back the focus is going to (see focus.ts) comes to the front first, so it can take it; one under a
   // maximized column, the layout restored.
   useEffect(() => {
@@ -399,7 +399,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
   return (
     <div className={`sheet ${panes.length ? 'has-panes' : ''}`}>
-      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onShow={show} onClose={close}
+      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onMaximize={narrow ? undefined : maximize} onShow={show} onClose={close}
         scroll={{ row, scrolled, rowWidth, maxScroll: rowLength(widths) + tail - rowWidth }}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}
@@ -424,7 +424,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           <Inspected info={() => paneInfo(registry, pane, title(pane), where)}>
           <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && index === panes.length - 1}
             behind={stacked && pane.id !== front && pane.id !== maximized} maximized={maximized === undefined ? undefined : pane.id === maximized}
-            unsaved={Boolean(marks[pane.id]?.unsaved)} onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => void close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })} mention={mentionOf(pane)}
+            unsaved={Boolean(marks[pane.id]?.unsaved)} onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => void close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane.id) })} mention={mentionOf(pane)}
             view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined} pin={pinning?.(pane)}>
             <TabMark.Provider value={setMarkFor(pane.id)}><PaneBody machine={machine} thread={thread} pane={pane} /></TabMark.Provider>
           </PaneColumn>
@@ -709,8 +709,9 @@ type StripTab = {
  * the title bar, where the window has a place for it. A pane's tab drags along it to move the pane (`onMove`, its place
  * among the panes; none where the machine can't).
  */
-function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow, onClose, onMove }: {
+function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow, onMaximize, onClose, onMove }: {
   tabs: StripTab[]; current: string | undefined; stacked: boolean; kept: boolean; narrow: boolean; onShow(pane: Pane | undefined): void; onClose(pane: Pane): void
+  onMaximize: ((column: string) => void) | undefined
   /** Narrow, the segmented control's thumb, which the row places as it scrolls. */
   thumb: RefObject<HTMLSpanElement | null>
   /** The row, for the map: how far it's scrolled, how much of it is in view, and how far it scrolls. */
@@ -732,7 +733,7 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow
       {(stacked ? [tabs.filter((tab) => !tab.id), tabs.filter((tab) => tab.id)] : [tabs]).map((group, i) => (
         <div key={i} className={`strip__tabs ${stacked && i === 0 ? 'strip__tabs--thread' : ''}`}>
           {narrow && <span className="strip__thumb" ref={thumb} aria-hidden />}
-          {group.map((tab) => <StripTabButton key={tab.id ?? 'thread'} tab={tab} focused={tab.id === current} inBar={inBar} onShow={onShow} onClose={onClose}
+          {group.map((tab) => <StripTabButton key={tab.id ?? 'thread'} tab={tab} focused={tab.id === current} inBar={inBar} onMaximize={onMaximize} onShow={onShow} onClose={onClose}
             {...(onMove && tab.id ? { onDrag: (event: React.PointerEvent<HTMLButtonElement>) => dragTab(event, (to, shown) => onMove(tab.id!, placeAmong(paneIds, shown, tab.id!, to))) } : {})} />)}
         </div>
       ))}
@@ -831,7 +832,8 @@ function RowMap({ tabs, current, kept, scroll, onShow, mapRef }: {
 }
 
 /** A column's tab: in the title bar, short of room, one not focused shrinks to its glyph, then goes to the ···. */
-function StripTabButton({ tab, focused, inBar, onShow, onClose, onDrag }: {
+function StripTabButton({ tab, focused, inBar, onShow, onMaximize, onClose, onDrag }: {
+  onMaximize: ((column: string) => void) | undefined
   tab: StripTab; focused: boolean; inBar: boolean; onShow(pane: Pane | undefined): void; onClose(pane: Pane): void; onDrag?: (event: React.PointerEvent<HTMLButtonElement>) => void
 }) {
   const Icon = tab.kind?.icon
@@ -846,6 +848,7 @@ function StripTabButton({ tab, focused, inBar, onShow, onClose, onDrag }: {
       className={`strip__tab ${focused ? 'is-focused' : tab.away ? 'is-away' : 'is-shown'} ${tab.failed ? 'is-failed' : ''}`}
       title={tab.failed ? `${tab.label}: ${tab.failed}` : full}
       onPointerDown={onDrag} onClick={() => onShow(tab.pane)}
+      onDoubleClick={onMaximize && (() => onMaximize(tab.id ?? THREAD_COLUMN))}
       // A middle click closes a pane's tab, as in a browser; on the thread's it does nothing (and doesn't autoscroll).
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault() }}
       onAuxClick={(event) => { if (event.button === 1 && tab.pane) onClose(tab.pane) }}>
@@ -911,10 +914,12 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
     window.removeEventListener('blur', cancel)
     if (!started) return
     root.classList.remove('is-dragging-tab')
-    // The click the release makes isn't one.
+    // A drag release counts as neither a click nor the second click of a double-click.
     const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault() }
-    window.addEventListener('click', swallow, { capture: true, once: true })
-    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }))
+    for (const type of ['click', 'dblclick'] as const) {
+      window.addEventListener(type, swallow, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener(type, swallow, { capture: true }))
+    }
     const at = tab.getBoundingClientRect().left
     if (commit && to !== from) {
       // In their new places at once: the others where they'd slid to, and this one from where it was let go.

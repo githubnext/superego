@@ -180,6 +180,23 @@ export default async function panes(t, s) {
   await t.run(`document.querySelector('.composer textarea').focus()`)
   await t.click('.panes__label')
   await t.until(`document.activeElement?.matches('.cm-content')`, "a pane's title click focuses its editor")
+  await t.check(restored, 'one title click maximized the pane')
+  // Send both clicks through Chromium, including the focus change and the strip's drag handling.
+  const doubleClick = async (selector) => {
+    const { x, y } = await t.run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+    for (const clickCount of [1, 2]) {
+      for (const type of ['mouseDown', 'mouseUp']) t.contents().sendInputEvent({ type, x, y, button: 'left', clickCount })
+    }
+  }
+  const editorId = (await panesOf())[0].id
+  for (const title of ['.strip__tab[data-pane] .strip__label', '.panes__label-text']) {
+    await doubleClick(title)
+    await t.until(`${maximized} === '${editorId}'`, `${title} maximized the editor`)
+    if (title === '.panes__label-text') await t.shot('pane-maximized')
+    await doubleClick(title)
+    await t.until(restored, `${title} restored the layout`)
+  }
+  await t.shot('pane-restored')
   // Code is coloured by its language, loaded for the file's name.
   await t.until(`(() => { const base = getComputedStyle(document.querySelector('.cm-content')).color; return [...document.querySelectorAll('.cm-content .cm-line span')].some((s) => s.textContent === 'body' && getComputedStyle(s).color !== base) })()`, 'html in the editor is highlighted')
 
