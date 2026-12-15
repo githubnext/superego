@@ -249,4 +249,52 @@ describe('AgyProcesses', () => {
     expect(third.process.closed).toBe(true)
     expect(created[1]!.mcp.closed).toBe(true)
   })
+
+  it('recycle(thread) closes idle processes immediately, defers active/setup/spawning processes until detach', async () => {
+    fake = fakeAgy()
+    const processes = new AgyProcesses()
+    const make = (key: string) => (onClosed: (p: AgyProcess) => void) => new AgyProcess({ thread: 't-rec', key, executable: fake.path, args: [], version: '0', onClosed })
+
+    // 1. Mid-setup (after take, before attach): recycle must NOT kill it; it closes on detach.
+    const first = await processes.take('t-rec', 'k', make('k'))
+    await first.process.ready
+    processes.recycle('t-rec')
+    expect(first.process.closed).toBe(false)
+    first.process.attach('s1', { update() {}, permission: async () => ({ outcome: { outcome: 'cancelled' } }) })
+    expect(first.process.closed).toBe(false)
+    first.process.detach(60_000)
+    await first.process.done
+    expect(first.process.closed).toBe(true)
+    expect(processes.has('t-rec')).toBe(false)
+
+    // 2. Idle (after detach): recycle closes immediately.
+    const second = await processes.take('t-rec', 'k', make('k'))
+    await second.process.ready
+    second.process.attach('s2', { update() {}, permission: async () => ({ outcome: { outcome: 'cancelled' } }) })
+    second.process.detach(60_000)
+    expect(second.process.closed).toBe(false)
+    processes.recycle('t-rec')
+    await second.process.done
+    expect(second.process.closed).toBe(true)
+    expect(processes.has('t-rec')).toBe(false)
+
+    // 3. In-flight spawn: recycle must NOT abort take(); it closes the spawned process on detach.
+    let releaseSpawn!: () => void
+    const spawnGate = new Promise<void>((r) => { releaseSpawn = r })
+    const thirdP = processes.take('t-rec', 'k', async (onClosed) => {
+      await spawnGate
+      return new AgyProcess({ thread: 't-rec', key: 'k', executable: fake.path, args: [], version: '0', onClosed })
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    processes.recycle('t-rec')
+    releaseSpawn()
+    const third = await thirdP
+    await third.process.ready
+    expect(third.process.closed).toBe(false)
+    third.process.detach(60_000)
+    await third.process.done
+    expect(third.process.closed).toBe(true)
+
+    await processes.closeAll()
+  })
 })

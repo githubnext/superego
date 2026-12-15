@@ -60,9 +60,12 @@ export const SERVER = 'superego'
 /** Claude Code's tool that runs a subagent: its calls show the subagent's steps under them. */
 export const AGENT_TOOL = 'Agent'
 
+/** `Approval.kind` for a session resume failure recovery prompt (Retry / Start fresh). */
+export const SESSION_RECOVERY_KIND = 'session_recovery'
+
 /**
  * Something Claude Code asked the user before going on (`canUseTool`): a tool call to allow, or a plan to approve.
- * `id` is the tool call's.
+ * `id` is the tool call's. Also used with `kind: SESSION_RECOVERY_KIND` when resuming a prior session fails.
  */
 export type Approval = {
   id: string
@@ -74,6 +77,8 @@ export type Approval = {
   title: string
   /** What the call does, to look at before answering: a command, a file and what goes in it, its input. */
   preview?: string
+  /** Optional kind (`SESSION_RECOVERY_KIND` for session resume recovery prompts). */
+  kind?: string
   /** Why Claude Code asks, when it says. */
   reason?: string
   /** "Always allow Bash(npm test:*)": what Claude Code offers to remember, when it offers it. */

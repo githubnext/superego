@@ -86,6 +86,10 @@ export const NOT_INSTALLED = 'Claude Code isn\'t installed on this machine: see 
 /** Whether Claude Code's error says it isn't signed in. */
 export const signedOut = (error: string) => /not logged in|please run \/login/i.test(error)
 
+/** Whether Claude Code's error says the session to resume is missing or unreadable. */
+export const missingResumeSession = (error: string) =>
+  /no conversation found with session id|no session found|session\b[^.\n]*\bnot found|could(?:n't| not) find session|failed to (?:read|load|resume) session|unable to (?:read|load|resume) session|invalid session id|unknown session/i.test(error)
+
 /** Claude Code's own error, said with what to do about it when it's one the user fixes in Claude Code. */
 export function explain(error: string) {
   return signedOut(error) ? 'Not logged in · run `claude` and `/login`' : error

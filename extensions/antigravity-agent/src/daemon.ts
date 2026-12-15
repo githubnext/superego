@@ -162,12 +162,22 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         }
       })()
       const looked = (error: unknown) => console.error('Antigravity: looking at agy here failed:', error)
-      void check().catch(looked)
       /** The models as last listed here. */
       const models = (): AgyModel[] => { const now = agy.get(); return now?.installed ? now.models : [] }
 
       // ── Threads waiting for `agy` to be signed in ───────────────────────────────────────────────────────────────
+      // A turn that failed as `agy` isn't signed in leaves its thread waiting for it (`kind: 'auth'`), with the way to
+      // sign in above its composer. Once a look finds it signed in (Settings, the card's "Check again", or every half
+      // minute while threads wait), each goes on where it failed. Kept with the thread too (its `signedOut`), so after
+      // a restart it waits again, and goes on once signed in.
       const signedOut = superego.scopedValue<boolean>(SIGNED_OUT, false)
+      const pendingWrites = new Set<Promise<void>>()
+      const keepWaiting = (thread: string, waits: boolean) => {
+        const write = kept.update(thread, ({ signedOut: _, ...rest } = {}) => waits ? { ...rest, signedOut: true } : rest)
+          .catch((error: unknown) => console.error(`Antigravity: keeping whether thread ${thread} waits for agy to be signed in failed:`, error))
+        pendingWrites.add(write)
+        void write.finally(() => pendingWrites.delete(write))
+      }
       let polling: ReturnType<typeof setInterval> | undefined
       const poll = () => {
         if (signedOut.scopes().length && !polling) {
@@ -177,18 +187,22 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       }
       const waitForSignIn = (thread: string) => {
         signedOut.set(thread, true)
+        keepWaiting(thread, true)
         superego.invalidate()
         poll()
       }
       const stopWaiting = (thread: string) => {
         if (!signedOut.get(thread)) return
         signedOut.delete(thread)
+        keepWaiting(thread, false)
         superego.invalidate()
         poll()
       }
       /** `agy` is signed in now: the threads waiting for it go on. */
       async function signedIn() {
         for (const thread of signedOut.scopes()) {
+          // Sent to meanwhile (or archived), while the one before it was going on: it doesn't wait any more.
+          if (!signedOut.get(thread)) continue
           stopWaiting(thread)
           try {
             await (await superego.threads.conversation(thread)).submit({ type: 'continue' }, BACKGROUND_CONTEXT)
@@ -198,6 +212,23 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         }
       }
       superego.status((thread) => signedOut.get(thread) ? { kind: 'auth', msg: SIGN_IN } : undefined)
+      /**
+       * The threads that waited before the daemon last stopped wait again: those still showing the turn's error (not
+       * archived, nor sent to since). Any other's mark is stale, and goes.
+       */
+      async function waitAgain() {
+        for (const thread of await superego.threads.list()) {
+          if (signedOut.get(thread.id) || !(await kept.get(thread.id))?.signedOut) continue
+          if (thread.status.state === 'error') signedOut.set(thread.id, true)
+          else keepWaiting(thread.id, false)
+        }
+        superego.invalidate()
+        poll()
+      }
+      // Looked at as the daemon starts, so the model menus have it, and the threads waiting since before go on if it's
+      // signed in now.
+      void waitAgain().catch((error: unknown) => console.error('Antigravity: finding the threads that waited for agy to be signed in failed:', error))
+        .then(() => check()).catch(looked)
 
       const processes = new AgyProcesses()
 
@@ -235,10 +266,10 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       }))
       superego.action(defineAction({
         id: RECONNECT, title: 'Reconnect Superego tools', runs: 'machine', expose: ['ui', 'cli'],
-        description: "Close an Antigravity thread's running agy process so Superego's MCP tools reconnect cleanly on the next message without re-sending anything.",
+        description: "Close an Antigravity thread's idle agy process (or recycle it after the current turn) so Superego's MCP tools reconnect cleanly on the next message without re-sending anything.",
         params: obj({ thread: str() }),
         run({ thread }) {
-          processes.close(thread)
+          processes.recycle(thread)
           const prev = bridgeHealth.get(thread)
           if (prev?.state === 'unhealthy') {
             bridgeHealth.set(thread, { state: 'connecting', offered: prev.offered, at: Date.now() } as BridgeHealth & Json)
@@ -344,11 +375,14 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           idleMs,
           version: about.version,
           ran: (thread, facts) => {
-            void kept.update(thread, (current) => {
+            const write = kept.update(thread, (current) => {
               const sameSession = Boolean(current?.sessionId && current.sessionId === facts.sessionId)
-              return sameSession ? { ...current, ...facts } : { ...facts }
+              const base = sameSession ? { ...current, ...facts } : { ...facts }
+              return signedOut.get(thread) ? { ...base, signedOut: true } : base
             })
               .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: keeping thread ${thread}'s session failed:`, error))
+            pendingWrites.add(write)
+            void write.finally(() => pendingWrites.delete(write))
           },
           signedOut: waitForSignIn,
           // Antigravity's calls never go through Superego's tool round: told to `toolCalls` from here.
@@ -364,7 +398,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       })
       return async () => {
         if (polling) clearInterval(polling)
-        await processes.closeAll()
+        await Promise.all([...pendingWrites, processes.closeAll()])
       }
     },
   })

@@ -326,6 +326,8 @@ export class AgyProcess {
   /** Optional per-thread MCP transport owned by this process and revoked when it closes. */
   readonly mcp?: ThreadMcpTransport
   #turn: { session: string; handlers: TurnHandlers } | undefined
+  #active = true
+  #recycle = false
   #idle: ReturnType<typeof setTimeout> | undefined
   #onClosed: (process: AgyProcess) => void
   #free: Promise<void> = Promise.resolve()
@@ -370,10 +372,16 @@ export class AgyProcess {
   get done() { return this.client.done }
   get stderr() { return this.client.stderr }
 
-  /** The turn this process works for, on `session`, until `detach`. */
-  attach(session: string, handlers: TurnHandlers) {
+  /** Claim an idle process for a new turn (clears idle timer and marks it active until `detach`). */
+  claim() {
     if (this.#idle) clearTimeout(this.#idle)
     this.#idle = undefined
+    this.#active = true
+  }
+
+  /** The turn this process works for, on `session`, until `detach`. */
+  attach(session: string, handlers: TurnHandlers) {
+    this.claim()
     this.#turn = { session, handlers }
     this.#free = new Promise((resolve) => { this.#freed = resolve })
   }
@@ -384,16 +392,24 @@ export class AgyProcess {
   /** The turn ended: wait for the next, for `idleMs` at most, then go. */
   detach(idleMs: number) {
     this.#turn = undefined
+    this.#active = false
     this.#freed()
-    if (this.closed) return
+    if (this.closed || this.#recycle) { this.close(); return }
     this.#idle = setTimeout(() => this.close(), idleMs)
     this.#idle.unref?.()
+  }
+
+  /** Close now if idle, or as soon as the current turn detaches so the next turn starts a fresh process. */
+  closeAfterTurn() {
+    if (!this.#active) this.close()
+    else this.#recycle = true
   }
 
   /** End it: `agy` exits. Again does nothing. */
   close() {
     if (this.#closing) return
     this.#closing = true
+    this.#active = false
     if (this.#idle) clearTimeout(this.#idle)
     this.#idle = undefined
     this.#freed()
@@ -414,6 +430,7 @@ export class AgyProcesses {
   #inflight = new Set<Promise<void>>()
   #closing = new Set<Promise<void>>()
   #closeEpochs = new Map<string, number>()
+  #pendingRecycle = new Set<string>()
   #closed = false
 
   #trackCleanup(process: AgyProcess) {
@@ -452,7 +469,11 @@ export class AgyProcesses {
     // A turn stopped just now may still be letting go of it.
     await running?.free
     if (stale()) throw new AcpError('Antigravity was closed', ENDED)
-    if (running && !running.closed && running.key === key && this.#running.get(thread) === running) return { process: running, reused: true }
+    if (running && !running.closed && running.key === key && this.#running.get(thread) === running) {
+      running.claim()
+      if (this.#pendingRecycle.delete(thread)) running.closeAfterTurn()
+      return { process: running, reused: true }
+    }
     running?.close()
     const made = await make((process) => {
       if (this.#running.get(process.thread) === process) this.#running.delete(process.thread)
@@ -467,7 +488,9 @@ export class AgyProcesses {
       const existing = this.#running.get(thread)
       if (existing && existing !== made) existing.close()
       this.#running.set(thread, made)
+      if (this.#pendingRecycle.delete(thread)) made.closeAfterTurn()
     } else {
+      this.#pendingRecycle.delete(thread)
       this.#trackCleanup(made)
     }
     return { process: made, reused: false }
@@ -477,8 +500,16 @@ export class AgyProcesses {
 
   /** End `thread`'s `agy`, if it runs (and abort any in-flight spawn for it). */
   close(thread: string) {
+    this.#pendingRecycle.delete(thread)
     this.#closeEpochs.set(thread, (this.#closeEpochs.get(thread) ?? 0) + 1)
     this.#running.get(thread)?.close()
+  }
+
+  /** Close `thread`'s `agy` if idle, or right after its current turn finishes so the next turn starts fresh. */
+  recycle(thread: string) {
+    const running = this.#running.get(thread)
+    if (running) running.closeAfterTurn()
+    if (this.#taking.has(thread)) this.#pendingRecycle.add(thread)
   }
 
   /** End them all, including any still starting, and wait until they're gone. */

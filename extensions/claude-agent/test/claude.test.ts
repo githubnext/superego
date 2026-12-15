@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { readLoginEnv } from '@superegotools/daemon'
-import { findClaude, onPath } from '../src/claude.ts'
+import { findClaude, missingResumeSession, onPath } from '../src/claude.ts'
 
 const dirs: string[] = []
 const scratch = () => { const dir = mkdtempSync(join(tmpdir(), 'claude-find-')); dirs.push(dir); return dir }
@@ -47,4 +47,16 @@ it("looks on the daemon's PATH when the login shell couldn't be read, and says w
   const bin = withClaude()
   process.env.PATH = bin
   expect(await findClaude(undefined, unread)).toBe(join(bin, 'claude'))
+})
+
+it('recognizes missing resume session errors without matching auth or generic failures', () => {
+  expect(missingResumeSession('No conversation found with session ID: abc-123')).toBe(true)
+  expect(missingResumeSession('Claude Code exited with code 1\nNo conversation found with session ID: sess-9')).toBe(true)
+  expect(missingResumeSession('Session abc-123 not found')).toBe(true)
+  expect(missingResumeSession("Couldn't find session abc")).toBe(true)
+  expect(missingResumeSession('Failed to load session abc')).toBe(true)
+  expect(missingResumeSession('Invalid session ID')).toBe(true)
+  expect(missingResumeSession('Not logged in · Please run /login')).toBe(false)
+  expect(missingResumeSession('5-hour limit reached, resets 14:20')).toBe(false)
+  expect(missingResumeSession('Network timeout')).toBe(false)
 })

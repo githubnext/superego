@@ -6,12 +6,15 @@
 // denies it, saying why or what to do instead.
 import { STATUS_WORDS, useDispatch, useValue, type Card, type MachineEntry } from '@superegotools/app/ui'
 import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
-import { about, ANSWER, WAITING, type Approval, type Choice } from './shared.ts'
+import { about, ANSWER, SESSION_RECOVERY_KIND, WAITING, type Approval, type Choice } from './shared.ts'
 
 type Here = { machine: MachineEntry; thread: ThreadInfo }
 
-/** The answers an approval offers, in order (⌃1, ⌃2, ⌃3); "Always allow …" only on purpose. */
+const isRecovery = (approval: Approval) => approval.kind === SESSION_RECOVERY_KIND
+
+/** The answers an approval offers, in order (⌃1, ⌃2, ⌃3); "Always allow …" and "Start fresh" only on purpose. */
 export function choicesOf(approval: Approval): { label: string; choice: Choice; deliberate?: boolean }[] {
+  if (isRecovery(approval)) return [{ label: 'Retry', choice: 'allow' }, { label: 'Start fresh', choice: 'deny', deliberate: true }]
   if (approval.tool === 'ExitPlanMode') return [{ label: 'Approve plan', choice: 'allow' }, { label: 'Keep planning', choice: 'deny' }]
   return [{ label: 'Allow', choice: 'allow' }, { label: 'Deny', choice: 'deny' }, ...approval.always ? [{ label: approval.always, choice: 'always' as const, deliberate: true }] : []]
 }
@@ -24,8 +27,9 @@ const literal = (text: string) => text.replace(/[\\`*_{}[\]()#+\-.!|<>~]/g, '\\$
 /** The language a tool's preview is in, for its code block. */
 const languageOf = (tool: string) => tool === 'Bash' ? 'bash' : tool === 'Edit' || tool === 'MultiEdit' ? 'diff' : tool === 'Write' ? undefined : 'json'
 
-/** What a card shows of an approval: the plan; or why it asks, and what it would run or write. */
+/** What a card shows of an approval: the plan, a session recovery notice, or why it asks and what it would run or write. */
 export function faceOf(approval: Approval): Block[] {
+  if (isRecovery(approval)) return approval.preview ? [{ type: 'markdown', text: clip(approval.preview) }] : []
   if (approval.plan) return [{ type: 'markdown', text: clip(approval.plan) }]
   const language = languageOf(approval.tool)
   return [
@@ -41,17 +45,20 @@ export function useApprovals({ machine, thread }: Here): Card[] {
   const answer = (approval: Approval, choice: Choice, message?: string) =>
     dispatch(ANSWER, { id: approval.id, choice, ...(message ? { message } : {}) }, { machine: machine.id, source: about.name })
   return waiting.map((approval): Card => {
+    const recovery = isRecovery(approval)
     const plan = approval.tool === 'ExitPlanMode'
     const choices = choicesOf(approval)
     const face = faceOf(approval)
     const title = plan ? 'Approve this plan?' : approval.title
     return {
       key: approval.id, version: cardVersion([title, face, approval.always]), at: approval.at,
-      kind: STATUS_WORDS.permission, tone: 'permission', waits: true, title, face,
-      // ↑ from an empty composer lands on the first answer (Allow, Approve plan: once, never for good).
+      kind: recovery ? 'Session' : STATUS_WORDS.permission, tone: recovery ? 'problem' : 'permission', waits: true, title, face,
+      // ↑ from an empty composer lands on the first answer (Allow, Retry, Approve plan: once, never for good or Start fresh).
       options: choices.map(({ label, deliberate }) => ({ label, ...(deliberate ? { deliberate } : {}) })), safe: 0,
       pick: (index) => answer(approval, choices[index]!.choice),
-      reply: { placeholder: plan ? 'Or say what to change in the plan…' : 'Or tell Claude what to do instead…', send: (typed) => answer(approval, 'deny', typed) },
+      ...(recovery ? {} : {
+        reply: { placeholder: plan ? 'Or say what to change in the plan…' : 'Or tell Claude what to do instead…', send: (typed) => answer(approval, 'deny', typed) },
+      }),
     }
   })
 }

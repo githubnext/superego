@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import claudeAgent from '../src/ui.tsx'
 import { choicesOf, faceOf } from '../src/approval.tsx'
-import { about, ALLOW, ANSWER, CHECK, KEPT, LIMIT, SIGNED_OUT, TERMINAL, WAITING, type Approval, type ProjectFacts, type SubagentSteps } from '../src/shared.ts'
+import { about, ALLOW, ANSWER, CHECK, KEPT, LIMIT, SESSION_RECOVERY_KIND, SIGNED_OUT, TERMINAL, WAITING, type Approval, type ProjectFacts, type SubagentSteps } from '../src/shared.ts'
 
 const thread = testThread({ id: '1' })
 let ui: TestWindow | undefined
@@ -79,6 +79,28 @@ it('offers no "always" where Claude Code offers none, and shows a plan to approv
   button('Keep planning').click()
   await ui!.until(() => machine.calls.some((c) => c.method === 'action.run'), 'the answer')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_2', choice: 'deny' } })
+})
+
+it('shows a session recovery card with Retry and Start fresh when resuming fails, preserving composer drafts', async () => {
+  const recovery: Approval = {
+    id: 'session-recovery:s1:1:10', thread: thread.id, at: 10, tool: 'session/resume', kind: SESSION_RECOVERY_KIND,
+    title: "Couldn't resume Claude session", preview: 'No conversation found with session ID: s1',
+  }
+  const machine = await shown([recovery])
+  const card = $('.thread .ask')!
+  expect(card.dataset.tone).toBe('problem')
+  expect(card.querySelector('.ask__label')!.textContent).toBe('Session')
+  expect(card.querySelector('.ask__question')!.textContent).toBe("Couldn't resume Claude session")
+  expect(card.querySelector('.ask__face')!.textContent).toContain('No conversation found with session ID: s1')
+  expect([...document.querySelectorAll('.ask-option .ask-option__label')].map((l) => l.textContent)).toEqual(['Retry', 'Start fresh'])
+  // Recovery card has no reply handler, so composer draft is preserved and typing does not start fresh.
+  const textarea = document.querySelector<HTMLTextAreaElement>('.composer textarea')!
+  await ui!.type('.composer textarea', 'keep my draft')
+  expect(textarea.value).toBe('keep my draft')
+  button('Start fresh').click()
+  await ui!.until(() => machine.calls.some((c) => c.method === 'action.run'), 'Start fresh answered')
+  expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: recovery.id, choice: 'deny' } })
+  expect(textarea.value).toBe('keep my draft')
 })
 
 it("says Claude Code isn't signed in, opening a terminal beside the thread to sign in, and looking again", async () => {

@@ -16,8 +16,43 @@ if (args[0] === 'auth' && args[1] === 'status') {
 
 const scenarioPath = process.env.FAKE_CLAUDE_SCENARIO
 const reportPath = process.env.FAKE_CLAUDE_REPORT
+const sessionsPath = process.env.FAKE_CLAUDE_SESSIONS
+const logPath = process.env.FAKE_CLAUDE_LOG
 const readScenario = () => (scenarioPath ? JSON.parse(readFileSync(scenarioPath, 'utf8')) : { steps: [] })
 let scenario = readScenario()
+
+const resumeEq = args.find((a) => a.startsWith('--resume='))
+const resumeIdx = args.indexOf('--resume')
+const resumeId = resumeEq ? resumeEq.slice('--resume='.length) : (resumeIdx >= 0 ? args[resumeIdx + 1] : undefined)
+
+if (logPath) {
+  const entry = {
+    argv: args,
+    resumeId: resumeId ?? null,
+    hasAnthropicKey: Object.keys(process.env).some((k) => k.startsWith('ANTHROPIC_') || k === 'CLAUDE_CODE_OAUTH_TOKEN'),
+  }
+  let lines = []
+  try { lines = JSON.parse(readFileSync(logPath, 'utf8')) } catch {}
+  lines.push(entry)
+  writeFileSync(logPath, JSON.stringify(lines, null, 2))
+}
+
+const readSessions = () => {
+  if (!sessionsPath) return undefined
+  try { return JSON.parse(readFileSync(sessionsPath, 'utf8')) } catch { return {} }
+}
+const writeSessions = (sessions) => {
+  if (sessionsPath) writeFileSync(sessionsPath, JSON.stringify(sessions, null, 2))
+}
+
+// Simulate real `claude --resume <missing>` exiting immediately on stderr before any init.
+if (sessionsPath && resumeId && (scenario.failResumeMode ?? 'stderr') === 'stderr') {
+  const sessions = readSessions()
+  if (!sessions[resumeId]) {
+    process.stderr.write(`No conversation found with session ID: ${resumeId}\n`)
+    process.exit(1)
+  }
+}
 
 const report = {
   argv: process.argv.slice(2),
@@ -91,12 +126,58 @@ async function runTurn(userUuid) {
   report.turns += 1
   save()
   try {
+    // Handle signed-out scenario before emitting init or running steps.
+    if (turn.signedOut || scenario.signedOut) {
+      send({
+        type: 'assistant',
+        error: 'authentication_failed',
+        message: { id: 'msg_auth', role: 'assistant', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] },
+      })
+      send({
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['Not logged in · Please run /login'],
+        user_message_uuid: userUuid,
+      })
+      return
+    }
+
+    // Handle missing resume session via error result when failResumeMode === 'result'.
+    let activeSessionId = turn.sessionId ?? scenario.sessionId ?? 'fake-session-1'
+    let sessionAnswer
+    if (sessionsPath) {
+      const sessions = readSessions()
+      if (resumeId) {
+        if (!sessions[resumeId]) {
+          send({
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            errors: [`No conversation found with session ID: ${resumeId}`],
+            user_message_uuid: userUuid,
+          })
+          return
+        }
+        sessions[resumeId].turns += 1
+        writeSessions(sessions)
+        activeSessionId = resumeId
+        sessionAnswer = `Turn ${sessions[resumeId].turns} of ${resumeId}`
+      } else {
+        const nextId = `sess-${Object.keys(sessions).length + 1}-${Date.now()}`
+        sessions[nextId] = { turns: 1 }
+        writeSessions(sessions)
+        activeSessionId = nextId
+        sessionAnswer = `Turn 1 of ${nextId}`
+      }
+    }
+
     const emitInit = turn.emitInit ?? (currentTurn === 0 || !scenario.skipInitOnWarm)
     if (emitInit) {
       send({
         type: 'system',
         subtype: 'init',
-        session_id: turn.sessionId ?? scenario.sessionId ?? 'fake-session-1',
+        session_id: activeSessionId,
         claude_code_version: '2.1.325',
         model: turn.model ?? scenario.model ?? 'claude-sonnet-4-5',
         apiKeySource: turn.apiKeySource ?? scenario.apiKeySource ?? 'none',
@@ -216,7 +297,25 @@ async function runTurn(userUuid) {
     }
 
     if (!interrupted) {
-      const answer = turn.answer ?? scenario.answer ?? 'Done.'
+      if (turn.failAfterWork || scenario.failAfterWork) {
+        send({
+          type: 'assistant',
+          message: {
+            id: `msg_${msgSeq++}`,
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Partial work already done.' }],
+          },
+        })
+        send({
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          errors: [turn.failAfterWork ?? scenario.failAfterWork],
+          user_message_uuid: userUuid,
+        })
+        return
+      }
+      const answer = turn.answer ?? scenario.answer ?? sessionAnswer ?? 'Done.'
       send({
         type: 'assistant',
         message: {

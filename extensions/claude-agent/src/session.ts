@@ -60,6 +60,7 @@ export class ClaudeProcess {
   #abort = new AbortController()
   #turn: TurnHandlers | undefined
   #closed = false
+  #ended: Error | undefined
   #recycle = false
   #idle: ReturnType<typeof setTimeout> | undefined
   #onClosed: (process: ClaudeProcess) => void
@@ -114,6 +115,7 @@ export class ClaudeProcess {
     const why = failure ?? new Error('Claude Code ended')
     // Closed on purpose: nothing went wrong.
     if (!this.#closed) {
+      this.#ended = why
       console.error(`Claude Agent: thread ${this.thread}'s Claude Code ended:`, why.message, this.stderr.slice(-5).join('\n'))
       this.#turn?.ended(why)
     }
@@ -131,6 +133,10 @@ export class ClaudeProcess {
   attach(turn: TurnHandlers) {
     if (this.#idle) clearTimeout(this.#idle)
     this.#idle = undefined
+    if (this.#closed) {
+      turn.ended(this.#ended ?? new Error('Claude Code ended'))
+      return
+    }
     this.#turn = turn
     this.#free = new Promise((resolve) => { this.#freed = resolve })
   }

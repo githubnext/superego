@@ -145,6 +145,8 @@ export type Kept = {
   title?: string
   /** The plan Antigravity said it runs on ("Antigravity Starter Quota"). */
   tier?: string
+  /** Its last turn failed as `agy` isn't signed in, and it goes on once it is (kept across restarts). */
+  signedOut?: true
 }
 
 /** An Antigravity thread waiting for `agy` to be signed in on its machine: a scoped value by thread (`true`). */

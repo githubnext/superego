@@ -11,7 +11,7 @@ import { defineDaemonExtension, type ToolCallRecord } from '@superegotools/daemo
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { AgyProcesses } from '../src/acp.ts'
 import { antigravityAgent } from '../src/daemon.ts'
-import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SESSION_RECOVERY_KIND, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
+import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, RECONNECT, SECTION, SESSION_RECOVERY_KIND, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
 import { turnTask } from '../src/turn.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
@@ -456,6 +456,65 @@ describe('failures', () => {
     expect(await d!.dispatch(CHECK)).toMatchObject({ installed: true, loggedIn: true })
     await d!.until(async () => (await d!.info(thread)).status.state === 'done', 'the thread going on', 10_000)
     expect((await d!.info(thread)).status.msg).toBe('Hello there')
+  })
+
+  it('persists auth wait status across a daemon restart: still-waiting threads resume on sign-in, cancelled/archived ones do not', async () => {
+    await start({ signedIn: false })
+    const blocked = async (text: string) => {
+      const thread = await d!.thread(undefined, { cwd })
+      await d!.call('thread.send', { thread: thread.id, text })
+      await d!.until(async () => (await d!.info(thread)).status.state === 'blocked', `${text}: waiting for sign-in`, 10_000)
+      return thread
+    }
+    const waits = await blocked('Say hi')
+    const archived = await blocked('Count')
+    const sentAgain = await blocked('Quiet')
+    await d!.call('thread.archive', { thread: archived.id })
+
+    await d!.restart()
+    await (await d!.watch<AgyCheck | null>(AGY)).until((check) => check !== null, 'agy looked at after restart')
+
+    // Still waiting for sign-in across restart, except the archived thread.
+    await d!.until(async () => (await d!.info(waits)).status.state === 'blocked', 'waits still blocked', 10_000)
+    expect((await d!.info(waits)).status).toEqual({ state: 'blocked', kind: 'auth', msg: SIGN_IN })
+    expect((await d!.info(sentAgain)).status).toEqual({ state: 'blocked', kind: 'auth', msg: SIGN_IN })
+    expect((await d!.watch<boolean>(SIGNED_OUT, { scope: waits.id })).value).toBe(true)
+    expect((await d!.watch<boolean>(SIGNED_OUT, { scope: archived.id })).value).toBe(false)
+    expect(await d!.dispatch(CHECK)).toMatchObject({ installed: true, loggedIn: false })
+
+    // Sign in, cancel one thread's wait by sending to it directly, then trigger explicit sign-in check.
+    const promptsBefore = fake.calls('session/prompt').length
+    fake.signIn()
+    expect((await d!.send(sentAgain, 'Say hi')).status).toMatchObject({ state: 'done', msg: 'Hello there' })
+    expect((await d!.watch<boolean>(SIGNED_OUT, { scope: sentAgain.id })).value).toBe(false)
+
+    expect(await d!.dispatch(CHECK)).toMatchObject({ installed: true, loggedIn: true })
+    await d!.until(async () => (await d!.info(waits)).status.state === 'done', 'waiting thread resumed after sign-in', 10_000)
+    expect((await d!.info(waits)).status.msg).toBe('Hello there')
+
+    // Only waits (resumed) and sentAgain (explicit send) ran; archived never ran, and sentAgain was not duplicated.
+    const newPrompts = fake.calls('session/prompt').slice(promptsBefore)
+    expect(newPrompts).toHaveLength(2)
+    expect((await d!.watch<boolean>(SIGNED_OUT, { scope: waits.id })).value).toBe(false)
+  })
+
+  it('antigravity-agent.reconnect recycles after an active turn instead of killing active work silently', async () => {
+    await start({ idleMs: 60_000 })
+    const thread = await d!.thread(undefined, { cwd })
+    await d!.call('thread.send', { thread: thread.id, text: 'Slow' })
+    await d!.until(() => fake.calls('session/prompt').length === 1, 'slow prompt started')
+
+    // Dispatching reconnect mid-turn must NOT kill the active turn.
+    expect(await d!.dispatch(RECONNECT, { thread: thread.id })).toEqual({ reconnecting: true })
+    const done = await d!.idle(thread)
+    expect(done.status).toMatchObject({ state: 'done', msg: 'Slow done' })
+    expect(fake.spawns()).toBe(1)
+
+    // The process was closed after the turn detached, so the next turn spawns a fresh agy and resumes the session.
+    const next = await d!.send(thread, 'Count')
+    expect(next.status).toMatchObject({ state: 'done', msg: 'Turn 2 of this session' })
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/resume')).toHaveLength(1)
   })
 
   it('fails the turn saying why when agy dies, and starts another for the next', async () => {

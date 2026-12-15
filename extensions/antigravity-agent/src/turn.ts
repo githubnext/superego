@@ -245,7 +245,7 @@ export function recoveryApproval(sessionId: string, thread: string, reason: stri
     tool: 'session/resume',
     kind: SESSION_RECOVERY_KIND,
     title: "Couldn't resume Antigravity session",
-    preview: `${reason}\n\nRetry resuming the previous session, or start a fresh Antigravity session (this thread's transcript stays here).`,
+    preview: `${reason}\n\nRetry resuming the previous session, or start a fresh Antigravity session. This thread's transcript stays here.`,
   }
 }
 
