@@ -33,4 +33,8 @@ it('lets go of the pins of threads no longer listed, only where the list is know
   // The box off, or its threads not heard yet: its pins stay.
   expect(stillListed(pins, [machine('local'), machine('box', 'disconnected')], { local: [thread('a'), thread('b')], box: [] })).toEqual(pins)
   expect(stillListed(pins, [machine('local'), machine('box')], { local: [thread('a'), thread('b')] })).toEqual(pins)
+  // A machine that snoozes, its snoozed threads not heard yet: b may be among them.
+  const snoozes = { ...machine('local'), features: ['thread-snooze'] } as MachineEntry
+  expect(stillListed(pins, [snoozes, machine('box')], { local: [thread('a')], box: [thread('a')] })).toEqual(pins)
+  expect(stillListed(pins, [snoozes, machine('box')], { local: [thread('a')], box: [thread('a')] }, { local: [] })).toEqual([a, c])
 })

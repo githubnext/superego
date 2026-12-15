@@ -1,7 +1,7 @@
 // Pinned threads: in the sidebar's Pinned section, across projects and machines, in the order they were pinned. Pins
 // are yours, not a thread's: an app setting (`app.pins`), the same in every window, each a thread's machine and id. A
 // thread that stops being listed (archived) leaves them.
-import type { ThreadInfo } from '@superegotools/protocol'
+import { offers, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The app setting the pins are kept in: `Pin[]`, first pinned first. */
@@ -29,13 +29,16 @@ export const unpin = (pins: readonly Pin[], at: Pin): Pin[] => pins.filter((pin)
 
 /**
  * The pins whose threads are still listed, or snoozed (`snoozed`: they come back): one archived (or gone) leaves them.
- * Only where that's known: a machine that's connected, with its threads heard; others keep theirs.
+ * Only where that's known: a machine that's connected, with its threads heard, and its snoozed ones where it snoozes
+ * (`thread-snooze`); others keep theirs.
  */
 export function stillListed(pins: readonly Pin[], machines: readonly MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>,
   snoozed: Record<string, ThreadInfo[] | undefined> = {}): Pin[] {
   return pins.filter((pin) => {
     const list = threads[pin.machine]
-    return !list || machines.find((m) => m.id === pin.machine)?.state !== 'connected' || list.some((t) => t.id === pin.thread)
-      || Boolean(snoozed[pin.machine]?.some((t) => t.id === pin.thread))
+    const machine = machines.find((m) => m.id === pin.machine)
+    const away = snoozed[pin.machine]
+    if (!list || machine?.state !== 'connected' || (!away && offers(machine, 'thread-snooze'))) return true
+    return list.some((t) => t.id === pin.thread) || Boolean(away?.some((t) => t.id === pin.thread))
   })
 }
