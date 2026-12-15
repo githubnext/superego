@@ -98,6 +98,7 @@ ${picture(o, shots.projects, 'shot hero')}
 
 <section class="install" id="install">
 <h2>Install</h2>
+<p id="release-error" role="status"></p>
 <div class="platforms">
 <div class="platform">
 <h3>Mac (Apple Silicon)</h3>
@@ -106,21 +107,27 @@ ${picture(o, shots.projects, 'shot hero')}
 </div>
 <div class="platform" id="linux">
 <h3>Linux</h3>
-<p>Self-updating AppImage (needs FUSE) or <code>.tar.gz</code>, for x64 and arm64.</p>
-<p class="actions"><a href="${latest}/Superego-linux-x64.AppImage">AppImage (x64)</a> · <a href="${latest}/Superego-linux-arm64.AppImage">AppImage (arm64)</a> · <a href="${o.download}">tar.gz &amp; releases</a> · <a href="${o.base}docs/#install">Install notes</a></p>
+<p>Self-updating AppImage (needs FUSE) or <code>.tar.gz</code>.</p>
+<p id="linux-assets" role="status"></p>
+<p class="actions"><a href="${o.download}">GitHub release</a> · <a href="${o.base}docs/#superego-on-linux">Install notes</a></p>
 </div>
 <div class="platform wide">
-<h3>Mac &amp; Linux</h3>
+<h3>Quick install</h3>
 <p>Homebrew (Mac)</p>
 ${command('brew install --cask mikker/tap/superego')}
-<p>Terminal (Mac or Linux)</p>
+<template id="terminal">
+<p></p>
 ${command('curl -fsSL https://githubnext.github.io/superego/install.sh | bash')}
+</template>
 </div>
 <div class="platform wide" id="windows">
 <h3>Windows (WSL)</h3>
-<p>Open PowerShell and run one command. It sets up WSL, installs the Linux app inside it and adds Superego to the Start menu.</p>
+<p>The installer sets up WSL, installs the Linux app inside it and adds Superego to the Start menu.</p>
+<p id="wsl-status" role="status"></p>
+<template id="powershell">
 ${command(`irm ${latest}/install-wsl.ps1 | iex`)}
-<p class="actions"><a href="${o.base}docs/#superego-on-windows-wsl">Requirements, projects &amp; uninstall</a></p>
+</template>
+<p class="actions"><a href="${o.download}">GitHub release</a> · <a href="${o.base}docs/#superego-on-windows-wsl">Requirements, projects &amp; uninstall</a></p>
 </div>
 </div>
 </section>
