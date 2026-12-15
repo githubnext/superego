@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Snoozing in the window (superego/testing's mountUi over a real daemon): from the title bar's Snooze, the window going
 // on to the next thread; ⌘⇧S's choices; a time picked; All threads' Snoozed (⌥S) listing them, until when, with
-// Unsnooze; a snoozed thread opened by its id saying so, with Unsnooze; and one back by itself marked on its line until
-// it's looked at.
+// Unsnooze; a snoozed thread opened by its id no longer snoozed, one snoozed while shown saying so, with Unsnooze; and
+// one back by itself marked on its line until it's looked at, or seen as it comes back while shown.
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 import { localInput, snoozeChoices } from '../src/renderer/snooze.tsx'
@@ -48,7 +48,7 @@ it('snoozes the thread shown from its title bar, going on to the next, and lists
   await ui.until(() => options().some((o) => o.includes('first')) && options().some((o) => o.includes('second')), 'back with the rest')
 })
 
-it('snoozes from ⌘⇧S until needed, opens a snoozed thread by its id saying so, and unsnoozes it there', async () => {
+it('snoozes from ⌘⇧S until needed; one opened is no longer snoozed; one snoozed while shown says so, with Unsnooze', async () => {
   const first = await daemon.thread(undefined, { title: 'first' })
   const second = await daemon.thread(undefined, { title: 'second' })
   ui = await mountUi({ window: true, machines: [daemon], select: { thread: second.id } })
@@ -71,11 +71,16 @@ it('snoozes from ⌘⇧S until needed, opens a snoozed thread by its id saying s
   await ui.key('escape')
   await ui.until(() => !$('.palette__input'), 'the palette closed')
 
-  // Opened by its id: still snoozed, saying so.
+  // Opened by its id, idle as it is: attended to, so no longer snoozed, nor marked.
   await ui.select({ thread: second.id })
-  await ui.until(() => titled() === 'second' && $('.titlebar__snoozed')?.textContent === 'Snoozed until needed', 'shown, snoozed')
+  await ui.until(() => titled() === 'second', 'shown')
+  await daemon.until(async () => { const info = await daemon.info(second); return !info.snoozed && !info.unsnoozed }, 'unsnoozed by opening it')
+  await ui.until(() => !$('.titlebar__snoozed') && Boolean($('.thread__snooze')), 'its Snooze back')
+
+  // Snoozed from elsewhere while it's shown: it says so, with the palette's Unsnooze and no Snooze….
+  await daemon.call('thread.snooze', { thread: second.id })
+  await ui.until(() => $('.titlebar__snoozed')?.textContent === 'Snoozed until needed', 'shown, snoozed')
   expect($('.thread__snooze')).toBeNull()
-  // The palette's Unsnooze, now, and no Snooze….
   await ui.key('mod+k')
   await ui.until(() => commands().some((c) => c.startsWith('Unsnooze')), 'Unsnooze in the palette')
   expect(commands().filter((c) => /snooze/i.test(c))).toEqual([commands().find((c) => c.startsWith('Unsnooze'))])

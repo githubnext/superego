@@ -4,8 +4,9 @@
 // for the thread shown. Each takes a list of threads, and snoozing goes through one window action (`threads.snooze`),
 // which moves the window on to the next thread when the one shown goes; whoever offers the choices can be told how it
 // went, thread by thread (`onSnoozed`), and say it themselves. Unsnoozing, the same: one window action for a list
-// (`threads.unsnooze`), each thread's failure said. A snoozed thread opened by its id says so in its title bar, with
-// Unsnooze; one back by itself has a mark on its line until it's looked at (`BackMark`).
+// (`threads.unsnooze`), each thread's failure said. Opening a snoozed thread ends its snooze (seen.ts); one snoozed
+// while it's shown, from elsewhere, says so in its title bar, with Unsnooze; one back by itself has a mark on its line
+// until it's looked at (`BackMark`).
 import { useEffect, useState, type FormEvent } from 'react'
 import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
 import { BellIcon, Button, ClockIcon, Dialog, IconButton, Menu, Tooltip } from '@superegotools/ui'
@@ -264,7 +265,7 @@ export function SnoozeButton({ machine, thread, className = '' }: { machine: Mac
   )
 }
 
-/** A snoozed thread shown (opened by its id): how long it's snoozed, and Unsnooze. */
+/** A snoozed thread shown (snoozed from elsewhere while it was: opening one ends its snooze): how long, and Unsnooze. */
 export function SnoozedNote({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const dispatch = useRegistry().router.dispatch
   if (!thread.snoozed) return null
