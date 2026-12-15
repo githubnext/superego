@@ -261,3 +261,37 @@ it('keeps held history and persists the restore pause across restart until Resum
   await daemon.until(async () => (await said(thread)).some(e => e.message?.includes('Poll')), 'first resumed firing')
   expect(await daemon.call('schedules.list', { thread })).toMatchObject([{ id, runs: 1, missed: 0 }])
 }, 30_000)
+
+// Research only: seed the private option while stopped, not through a new RPC.
+it.each([false, true])('two green intervals, scripted reply without cancel: terminal=%s', async terminal => {
+  const clock = testClock()
+  daemon = await testDaemon({
+    extensions: [processesExtension({ shell: '/bin/sh' }), schedulesExtension({ clock })],
+    model: [],
+  })
+  const thread = await daemon.thread()
+  const file = join(daemon.dataDir, 'extensions', 'schedules', 'schedules.json')
+  const log = join((await daemon.info(thread)).cwd, 'starts')
+  await daemon.dispatch('schedules.add', { thread: thread.id, when: 'every 10m', message: 'Green.',
+    command: 'echo hit >> starts', wakeIf: 'zero', until: 'first hit' })
+  await daemon.restart({ model: terminal ? [say('First.')] : [say('First.'), say('Second.')], whileStopped: async () => {
+    if (!terminal) return
+    const stored = JSON.parse(await readFile(file, 'utf8'))
+    delete stored.schedules[0].until
+    stored.schedules[0].stopOnMatch = true
+    await writeFile(file, JSON.stringify(stored))
+  } })
+  clock.advance(10 * MINUTE)
+  await daemon.until(async () => (await daemon!.info(thread)).status.msg === 'First.', 'first answer', 10_000)
+  await daemon.idle(thread)
+  clock.advance(10 * MINUTE)
+  if (!terminal) await daemon.until(async () => (await daemon!.info(thread)).status.msg === 'Second.', 'second answer', 10_000)
+  await daemon.idle(thread)
+  await daemon.restart()
+  const expected = terminal ? 1 : 2
+  expect(await readFile(log, 'utf8')).toEqual('hit\n'.repeat(expected))
+  expect((await said(thread.id)).filter(m => m.by === 'schedules' && m.message)).toHaveLength(expected)
+  const [saved] = await daemon.call<Schedule[]>('schedules.list', { thread: thread.id })
+  expect(saved?.runs).toBe(expected)
+  expect(saved?.ended?.why).toBe(terminal ? 'done' : undefined)
+}, 30_000)

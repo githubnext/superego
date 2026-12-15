@@ -204,7 +204,18 @@ function read<T>(work: () => T, what?: string): T {
   }
 }
 
-export function scheduler(host: SchedulerHost) {
+// Lane experiment only: one choice per already eligible firing, no effects here.
+export type Disposition = 'observe' | 'check' | 'wait' | 'terminal' | 'fire'
+export type DeliveryFacts = Readonly<{ checking: boolean; receipt: boolean; blocked: boolean; terminal: boolean }>
+function direct(f: DeliveryFacts): Disposition {
+  if (f.receipt) return 'observe'
+  if (f.checking) return 'check'
+  if (f.blocked) return 'wait'
+  if (f.terminal) return 'terminal'
+  return 'fire'
+}
+
+export function scheduler(host: SchedulerHost, decide: typeof direct = direct) {
   const all = new Map<string, Schedule>()
   // One change at a time: a tick, an action and a hook never interleave their reads and writes.
   let chain: Promise<unknown> = Promise.resolve()
@@ -398,10 +409,10 @@ export function scheduler(host: SchedulerHost) {
   }
 
   /** Fire `s` (pending; a command's run matched): its reminder, its wake (its thread free), or both. */
-  async function fire(s: Schedule, now: number) {
+  async function fire(s: Schedule, now: number, terminal: boolean) {
     const pending = s.pending!
     const at = firing(s, now)
-    if (s.stopOnMatch && pending.found) { at.next = null; at.ended ??= 'done' }
+    if (terminal) { at.next = null; at.ended ??= 'done' }
     const { missed, late, run, next } = at
     const found = pending.found
     try {
@@ -470,7 +481,6 @@ export function scheduler(host: SchedulerHost) {
   async function check(s: Schedule, info: ThreadInfo) {
     const pending = s.pending!
     const command = s.command!
-    if (pending.process) { watch(s); return }
     const may = mayRun(command, info)
     if (may !== true) {
       drop(s)
@@ -598,8 +608,16 @@ export function scheduler(host: SchedulerHost) {
     if (info.archived || info.without?.includes('schedules')) return
     const busy = host.busy(info)
     for (const s of waiting) {
-      if (s.command && !s.pending!.found) await check(s, info)
-      else if (!busy || !wakes(s)) await fire(s, host.now())
+      const pending = s.pending!
+      const checking = Boolean(s.command && !pending.found)
+      const choice = decide({ checking, receipt: checking && Boolean(pending.process), blocked: busy && wakes(s),
+        terminal: Boolean(s.stopOnMatch && pending.found) })
+      switch (choice) {
+        case 'observe': watch(s); break
+        case 'check': await check(s, info); break
+        case 'wait': break
+        case 'terminal': case 'fire': await fire(s, host.now(), choice === 'terminal'); break
+      }
     }
   }
 
