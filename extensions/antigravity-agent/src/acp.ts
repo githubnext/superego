@@ -446,6 +446,7 @@ export class AgyProcesses {
     if (this.#closed) throw new AcpError('Antigravity was closed', ENDED)
     const epoch = this.#closeEpochs.get(thread) ?? 0
     const prev = this.#taking.get(thread) ?? Promise.resolve()
+    // The take before only orders this one: its failure went to its own caller.
     const run = prev.catch(() => {}).then(() => this.#take(thread, key, epoch, make))
     const settled = run.then(() => {}, () => {})
     this.#taking.set(thread, settled)

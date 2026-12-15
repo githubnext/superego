@@ -133,7 +133,8 @@ export const BRIDGE_SCRIPT = [
   '                if (typeof parsed.error.code === "number") code = parsed.error.code;',
   '                if (typeof parsed.error.message === "string" && parsed.error.message) message = parsed.error.message;',
   '              }',
-  '            } catch {}',
+  // A body that isn't JSON (a proxy's page, a crash's text) is what was said: it goes in the message, clipped.
+  '            } catch { message += ": " + trimmed.slice(0, 500); }',
   '          }',
   '          writeError(id, code, message);',
   '        } else if (trimmed) {',

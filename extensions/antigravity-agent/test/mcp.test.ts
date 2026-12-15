@@ -319,13 +319,16 @@ describe('ThreadMcpTransport', () => {
       await unauthBridge.close()
     }
 
-    // 2. 400 Bad Request with id: null JSON-RPC error body, and 404 with empty body
-    let mode: '400' | '404' = '400'
+    // 2. 400 Bad Request with id: null JSON-RPC error body, 404 with empty body, and 502 with a body that isn't JSON
+    let mode: '400' | '404' | '502' = '400'
     const server: Server = createServer((_req, res) => {
       if (mode === '400') {
         const body = JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request body too large' } })
         res.writeHead(400, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
         res.end(body)
+      } else if (mode === '502') {
+        res.writeHead(502, { 'content-type': 'text/plain' })
+        res.end('Bad gateway: upstream closed')
       } else {
         res.writeHead(404)
         res.end()
@@ -340,6 +343,9 @@ describe('ThreadMcpTransport', () => {
       mode = '404'
       const r404 = await errBridge.send(43, 'tools/call')
       expect(r404).toEqual({ jsonrpc: '2.0', id: 43, error: { code: -32000, message: 'MCP bridge rejected (404)' } })
+      mode = '502'
+      const r502 = await errBridge.send(44, 'tools/call')
+      expect(r502).toEqual({ jsonrpc: '2.0', id: 44, error: { code: -32000, message: 'MCP bridge rejected (502): Bad gateway: upstream closed' } })
       const { stdout, stderr } = errBridge.output()
       expect(stdout).not.toContain(wrongToken)
       expect(stderr).not.toContain(wrongToken)
