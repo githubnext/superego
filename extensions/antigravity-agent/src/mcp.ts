@@ -101,6 +101,7 @@ export const BRIDGE_SCRIPT = [
   'const write = (line) => { if (!process.stdout.destroyed) process.stdout.write(line + "\\n"); };',
   'function send(line) {',
   '  let id;',
+  // Only sniff the id here for transport errors. The server parses the original line and reports malformed JSON.
   '  try { const m = JSON.parse(line); if (m && m.id !== undefined && m.id !== null) id = m.id; } catch {}',
   '  const req = http.request({',
   '    hostname: url.hostname, port: url.port, path: url.pathname, method: "POST",',
