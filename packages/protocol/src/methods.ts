@@ -127,9 +127,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * core's keeping of cards (deck.ts). `ui-problems`: the `extension.uiProblems` method, what a window says is wrong with
  * the extensions' UI, in `extension.inspect`. `thread-replace`: the `thread.replace` action for `/clear`.
  * `thread-snooze`: the `thread.snooze` and `thread.unsnooze` actions, `ThreadInfo.snoozed` and `unsnoozed`, and
- * `snoozed` on `thread.list` and `threads.watch`.
+ * `snoozed` on `thread.list` and `threads.watch`. `thread-model`: the `thread.setModel` action for changing a thread's
+ * model and thinking within its agent kind.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace', 'thread-snooze'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -738,6 +739,13 @@ export type Methods = {
    * the default there (`profile.default`); `noProfile`, none. The one it runs now, or null.
    */
   'thread.setProfile': { params: { thread: ThreadId; profile?: string; noProfile?: boolean }; result: ProfileRef | null }
+  /**
+   * Run a thread with another model or thinking level from its next turn, within its current agent kind
+   * (`thread-model`). `null` clears the thread's own choice (falling back to its profile or the machine's settings);
+   * omitted leaves it as it is. Refused while the thread is working, for archived or extension-owned threads, for
+   * models of another agent kind, or for unsupported models/thinking levels.
+   */
+  'thread.setModel': { params: { thread: ThreadId; model?: string | null; thinking?: string | null }; result: ThreadInfo }
   'thread.send': { params: { thread: ThreadId; text: string; attachments?: AttachmentRef[]; requestId?: string; whenBusy?: 'steer' | 'followUp' }; result: { submission: string } }
   /**
    * Stop a thread: its run, and the messages waiting their turn. Yours (a window's, the command line's: no `by` or

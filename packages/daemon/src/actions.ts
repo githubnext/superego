@@ -285,6 +285,12 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     run: ({ thread: id, profile: name, noProfile }) => threads.setProfile(id, noProfile ? null : name?.trim() || undefined),
   }))
   router.register(defineAction({
+    id: 'thread.setModel', title: "Change the thread's model or thinking", expose: ['ui', 'cli'], ...thread,
+    description: "Run the thread with another model (`provider/model` or `<kind>/<model>`) or thinking level from its next turn, within its current agent kind. Pass `null` to clear the thread's own choice and fall back to its profile or the machine's settings. Refused while the thread is working, for archived or extension-owned threads, or for models/levels unsupported by its agent kind.",
+    params: obj({ thread: str(), model: opt(union([str(), lit(null)])), thinking: opt(union([str(), lit(null)])) }),
+    run: ({ thread: id, model, thinking }) => threads.setModel(id, { ...(model !== undefined ? { model } : {}), ...(thinking !== undefined ? { thinking } : {}) }),
+  }))
+  router.register(defineAction({
     id: 'thread.seen', title: 'Mark as seen', expose: ['ui', 'cli'], ...thread,
     params: obj({ thread: str() }),
     async run({ thread: id }) {

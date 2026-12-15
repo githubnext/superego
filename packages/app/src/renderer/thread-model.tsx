@@ -1,0 +1,179 @@
+// In-thread model and thinking controls in the composer footer: switch model or effort within the thread's current
+// agent kind (Superego, Claude Agent, Antigravity) without changing agent kind, machine defaults, or the draft.
+import { useCallback, useEffect, useState } from 'react'
+import { nearestThinking, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
+import { CaretDownIcon, Menu } from '@superegotools/ui'
+import type { MachineEntry } from '../shared/bridge.ts'
+import { has, machine as client } from './client.ts'
+import { ModelPicker, withFavourites } from './model-picker.tsx'
+import { useRegistry } from './registry.tsx'
+
+export type ThreadModelView = {
+  /** Agent kind filter for ModelPicker: `{ only }` for external agent threads, undefined for native Superego threads. */
+  agents: { only: string } | undefined
+  /** Current per-thread model override (`provider/model` or `<kind>/<model>`), or null when inheriting default. */
+  model: string | null
+  /** Current per-thread thinking override, or null when inheriting default. */
+  thinking: string | null
+  /** Label for the Default option inside the model menu. */
+  nullLabel: string
+  /** Compact label on the model chip when `model` is null. */
+  nullShown: string
+  /** Fallback text before the catalog loads. */
+  placeholder: string
+  /** Real thinking/effort levels supported by the thread's effective model (empty hides the thinking control). */
+  levels: readonly string[]
+  /** Nearest machine default thinking level for the effective model, shown as hint on Default. */
+  defaultThinking: string | undefined
+  /** Compact thinking value shown on the thinking chip. */
+  thinkingShown: string
+}
+
+/**
+ * Derive the compact model/thinking control state for an existing thread from its `ThreadInfo` and machine catalog.
+ * Only exposes thinking levels actually supported by the thread's effective model within its current agent kind.
+ */
+export function threadModelView(thread: ThreadInfo, catalog: ModelCatalog | undefined): ThreadModelView {
+  const kind = thread.agent?.kind
+  const model = thread.chosen?.model ?? null
+  const thinking = thread.chosen?.thinking ?? null
+
+  if (kind) {
+    const kindMenu = catalog?.agents?.find((a) => a.kind === kind)
+    const active = model ? kindMenu?.models.find((m) => m.value === model) : undefined
+    const levels = kindMenu?.unavailable ? [] : (active?.thinking ?? [])
+    const defaultThinking = catalog?.default.thinking && levels.length ? nearestThinking(catalog.default.thinking, levels) : undefined
+    const fallback = thread.model ?? thread.agent!.title
+    return {
+      agents: { only: kind },
+      model,
+      thinking,
+      nullLabel: 'Default',
+      nullShown: fallback,
+      placeholder: fallback,
+      levels,
+      defaultThinking,
+      thinkingShown: thinking ?? thread.thinking ?? defaultThinking ?? 'default',
+    }
+  }
+
+  const effectiveValue = model ?? (thread.provider && thread.model ? `${thread.provider}/${thread.model}` : catalog?.default.model)
+  const effectiveEntry = effectiveValue ? catalog?.models.find((m) => m.value === effectiveValue) : undefined
+  const defaultEntry = catalog?.default.model ? catalog.models.find((m) => m.value === catalog.default.model) : undefined
+  const levels = effectiveEntry?.thinking ?? []
+  const defaultThinking = catalog?.default.thinking && levels.length ? nearestThinking(catalog.default.thinking, levels) : undefined
+  return {
+    agents: undefined,
+    model,
+    thinking,
+    nullLabel: defaultEntry ? `Default · ${defaultEntry.label}` : 'Default',
+    nullShown: effectiveEntry?.label ?? thread.model ?? defaultEntry?.label ?? 'Default',
+    placeholder: thread.model ?? 'Model',
+    levels,
+    defaultThinking,
+    thinkingShown: thinking ?? thread.thinking ?? defaultThinking ?? 'default',
+  }
+}
+
+/**
+ * Compact model and thinking chips for an already-created thread's composer footer.
+ * Hidden on older daemons without `thread-model` and on extension-owned/hidden threads.
+ */
+export function ThreadModelChips({ machine, thread, busy, disabled, onError, onClearError }: {
+  machine: MachineEntry
+  thread: ThreadInfo
+  busy: boolean
+  disabled?: boolean
+  onError(message: string): void
+  onClearError?(): void
+}) {
+  const dispatch = useRegistry().router.dispatch
+  const supported = !thread.hidden && !thread.owner && has(machine, 'thread-model')
+  const [catalog, setCatalog] = useState<ModelCatalog>()
+  const [saving, setSaving] = useState(false)
+
+  const refresh = useCallback(() => {
+    if (!supported || machine.state !== 'connected') return
+    let live = true
+    client(machine.id).call('agent.models', {}).then((next) => {
+      if (live) setCatalog(next)
+    }, (error: Error) => {
+      console.error(`Listing ${machine.id}'s models failed`, error)
+    })
+    return () => { live = false }
+  }, [supported, machine.id, machine.state, thread.agent?.kind])
+
+  useEffect(() => {
+    setCatalog(undefined)
+    return refresh()
+  }, [refresh])
+
+  if (!supported) return null
+
+  const view = threadModelView(thread, catalog)
+  const locked = Boolean(disabled || busy || saving)
+
+  const apply = async (change: { model?: string | null; thinking?: string | null }) => {
+    setSaving(true)
+    onClearError?.()
+    try {
+      await dispatch('thread.setModel', { thread: thread.id, ...change }, { machine: machine.id, source: 'composer' })
+    } catch (error) {
+      console.error('Changing thread model settings failed', error)
+      onError(error instanceof Error ? error.message : String(error))
+      refresh()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const pickModel = (next: string | null) => {
+    if (next === view.model) return
+    void apply({ model: next })
+  }
+
+  const pickThinking = (next: string | null) => {
+    if (next === view.thinking) return
+    void apply({ thinking: next })
+  }
+
+  const star = view.agents ? undefined : (next: string[]) => {
+    if (!catalog) return
+    const previous = catalog
+    setCatalog(withFavourites(catalog, next))
+    void dispatch('settings.set', { key: 'agent.favourites', value: next }, { machine: machine.id, source: 'composer' })
+      .then(() => client(machine.id).call('agent.models', {}))
+      .then(setCatalog, (error: Error) => {
+        console.error('Starring a model failed', error)
+        setCatalog(previous)
+        onError(`Couldn't star it: ${error.message}`)
+      })
+  }
+
+  return (
+    <>
+      <ModelPicker chip side="top" showBadge={false} label="Model" catalog={catalog} value={view.model}
+        nullLabel={view.nullLabel} nullShown={view.nullShown} placeholder={view.placeholder}
+        {...(view.agents ? { agents: view.agents } : {})}
+        {...(machine.id === 'local' ? {} : { where: `on ${machine.label}` })}
+        disabled={locked} onChange={pickModel} {...(star ? { onStar: star } : {})} />
+      {catalog && view.levels.length > 0 && (
+        <Menu.Root>
+          <Menu.Trigger className="superego-button superego-button--ghost dock__action start-chip" aria-label="Thinking" disabled={locked}>
+            <span className="start-chip__text">{view.thinkingShown} thinking</span>
+            <CaretDownIcon size={9} aria-hidden />
+          </Menu.Trigger>
+          <Menu.Popup side="top" align="start">
+            <Menu.Group>
+              <Menu.GroupLabel>Thinking</Menu.GroupLabel>
+              <Menu.RadioGroup value={view.thinking ?? ''} onValueChange={(value: string) => pickThinking(value || null)}>
+                <Menu.RadioItem value="" closeOnClick hint={view.defaultThinking}>Default</Menu.RadioItem>
+                {view.levels.map((level) => <Menu.RadioItem key={level} value={level} closeOnClick>{level}</Menu.RadioItem>)}
+              </Menu.RadioGroup>
+            </Menu.Group>
+          </Menu.Popup>
+        </Menu.Root>
+      )}
+    </>
+  )
+}

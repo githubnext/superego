@@ -80,7 +80,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
  * `starred`: what the favourites' group is called ("Favourites"). `trigger`: its button's own class, in place of a
  * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room).
  */
-export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom' }: {
+export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom', showBadge = true }: {
   catalog: ModelCatalog | undefined
   value: string | null
   onChange(value: string | null): void
@@ -99,6 +99,8 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   starred?: string
   trigger?: string
   side?: 'top' | 'bottom'
+  /** Show the agent kind's capability badge on the trigger button (false where the title bar already shows it). */
+  showBadge?: boolean
 }) {
   const marked = usePortalAttributes()
   const popup = useRef<HTMLDivElement>(null)
@@ -128,7 +130,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   // Another kind's model says whose it is: "Claude Agent · Opus" (and its quiet capability badge when degraded).
   const currentLabel = current && (current.kind ? `${current.group} · ${current.label}` : current.label)
   const shownLabel = (catalog && (value === null && nullShown !== undefined ? nullShown : currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
-  const triggerBadge = value !== null && current?.capabilityBadge ? current.capabilityBadge : undefined
+  const triggerBadge = showBadge && value !== null && current?.capabilityBadge ? current.capabilityBadge : undefined
   const triggerTitle = current?.capabilityReason ? `${shownLabel} · ${current.capabilityBadge} — ${current.capabilityReason}` : trigger ? label : undefined
   return (
     <Combobox.Root<Row> items={groups} filteredItems={shown} autoHighlight

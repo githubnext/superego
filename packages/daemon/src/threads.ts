@@ -6,8 +6,9 @@ import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
-import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingIn, wantsUser } from '@superegotools/protocol'
+import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, nearestThinking, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingIn, wantsUser } from '@superegotools/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
@@ -1891,6 +1892,131 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return ref ?? null
   }
 
+  /**
+   * Run a thread with another model and/or thinking level from its next turn, within its current agent kind.
+   * `null` clears the thread's own override (falling back to its profile or the machine's settings); omitted leaves
+   * it unchanged. Never switches agent kind, never changes machine defaults, and never routes to another provider.
+   */
+  async function setModel(thread: string, change: { model?: string | null; thinking?: string | null }): Promise<ThreadInfo> {
+    if (change.model === undefined && change.thinking === undefined) {
+      throw new RpcError('invalid', 'Give a model or thinking level to change')
+    }
+    const busyError = new RpcError('busy', 'This thread is working', { hint: 'Change its model once it finishes or stop it first.' })
+    return reserved(thread, async (id, archived) => {
+      if (archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to change its model.' })
+      const m = await get(id)
+      if (m.meta.owner) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's: it runs as that extension makes it`)
+      const modelInput = change.model === undefined ? undefined : change.model === null ? null : change.model.trim()
+      const thinkingInput = change.thinking === undefined ? undefined : change.thinking === null ? null : change.thinking.trim()
+      if (modelInput === '') throw new RpcError('invalid', 'Model cannot be empty')
+      if (thinkingInput === '') throw new RpcError('invalid', 'Thinking level cannot be empty')
+
+      const without = extensions.withoutFor(id, m.meta)
+      const menus = await extensions.agentMenus()
+      const kind = m.meta.agent
+
+      let nextModel = modelInput === undefined ? m.meta.model : modelInput ?? undefined
+      let nextThinking = thinkingInput === undefined ? m.meta.thinking : thinkingInput ?? undefined
+
+      if (kind) {
+        if (!extensions.runnerOf(kind, without)) {
+          throw new RpcError('invalid', `${extensions.kindTitle(kind)} isn't available here`, { hint: 'Turn on its extension in Settings.' })
+        }
+        const menu = menus.find((item) => item.kind === kind)
+        if (modelInput !== undefined && modelInput !== null) {
+          const foundKind = menus.find((item) => item.models.some((x) => x.value === modelInput))?.kind
+            ?? (extensions.kindModel(modelInput) ? modelInput.slice(0, modelInput.indexOf('/')) : undefined)
+          if (foundKind && foundKind !== kind) {
+            throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(kind)}, not ${extensions.kindTitle(foundKind)}: ${modelInput} isn't one of its models`)
+          }
+          if (!foundKind && agent.catalog().models.some((x) => x.value === modelInput)) {
+            throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(kind)}, not ${extensions.kindTitle(undefined)}: ${modelInput} isn't one of its models`)
+          }
+          if (!menu) {
+            const why = await extensions.kindUnavailable(`${kind}/_`)
+            throw new RpcError('model_unavailable', why ?? `${extensions.kindTitle(kind)} isn't available here`)
+          }
+          if (menu.unavailable) throw new RpcError('model_unavailable', menu.unavailable)
+          if (!menu.models.some((x) => x.value === modelInput)) {
+            throw new RpcError('invalid', `${menu.title} doesn't offer ${modelInput} here`)
+          }
+        }
+        const entry = nextModel ? menu?.models.find((x) => x.value === nextModel) : undefined
+        if (thinkingInput !== undefined && thinkingInput !== null) {
+          if (!nextModel) {
+            throw new RpcError('invalid', `Pick a ${extensions.kindTitle(kind)} model before setting thinking`)
+          }
+          if (!menu) {
+            const why = await extensions.kindUnavailable(nextModel)
+            throw new RpcError('model_unavailable', why ?? `${extensions.kindTitle(kind)} isn't available here`)
+          }
+          if (menu.unavailable) throw new RpcError('model_unavailable', menu.unavailable)
+          if (!entry) throw new RpcError('invalid', `${menu.title} doesn't offer ${nextModel} here`)
+          if (!entry.thinking.length) throw new RpcError('invalid', `${entry.label} doesn't support thinking levels`)
+          if (!entry.thinking.includes(thinkingInput)) {
+            throw new RpcError('invalid', `${entry.label} doesn't support thinking level "${thinkingInput}" (supported: ${entry.thinking.join(', ')})`)
+          }
+        } else if (modelInput !== undefined && thinkingInput === undefined) {
+          if (modelInput === null) {
+            nextThinking = undefined
+          } else if (nextThinking) {
+            nextThinking = entry?.thinking.length
+              ? (entry.thinking.includes(nextThinking) ? nextThinking : nearestThinking(nextThinking, entry.thinking))
+              : undefined
+          }
+        }
+      } else {
+        const catalog = agent.catalog()
+        if (modelInput !== undefined && modelInput !== null) {
+          const foundKind = menus.find((item) => item.models.some((x) => x.value === modelInput))?.kind
+            ?? (extensions.kindModel(modelInput) ? modelInput.slice(0, modelInput.indexOf('/')) : undefined)
+          if (foundKind) {
+            throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(undefined)}, not ${extensions.kindTitle(foundKind)}: ${modelInput} isn't one of its models`)
+          }
+          if (!catalog.models.some((x) => x.value === modelInput)) {
+            throw new RpcError('invalid', `No model ${modelInput} is available here; sign in to its provider first`)
+          }
+        }
+        const candidateMeta: ThreadMeta = { ...m.meta }
+        if (nextModel) candidateMeta.model = nextModel; else delete candidateMeta.model
+        delete candidateMeta.thinking
+        const resolved = await extensions.modelChoiceOf(id, candidateMeta)
+        const ref = resolved.model
+        const catalogEntry = ref ? catalog.models.find((x) => x.value === `${ref.provider}/${ref.modelId}`) : undefined
+        const piModel = ref ? agent.models.getModel(ref.provider, ref.modelId) : undefined
+        const supported = catalogEntry?.thinking ?? (piModel?.reasoning ? getSupportedThinkingLevels(piModel) : [])
+        if (thinkingInput !== undefined && thinkingInput !== null) {
+          if (!ref) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+          if (!supported.length) throw new RpcError('invalid', `${piModel?.name ?? ref.modelId} doesn't support thinking levels`)
+          if (!supported.includes(thinkingInput)) {
+            throw new RpcError('invalid', `${piModel?.name ?? ref.modelId} doesn't support thinking level "${thinkingInput}" (supported: ${supported.join(', ')})`)
+          }
+        } else if (modelInput !== undefined && thinkingInput === undefined && nextThinking) {
+          nextThinking = supported.length
+            ? (supported.includes(nextThinking) ? nextThinking : nearestThinking(nextThinking, supported))
+            : undefined
+        }
+      }
+
+      await updateMeta(id, (meta) => {
+        if (nextModel) meta.model = nextModel; else delete meta.model
+        if (nextThinking) meta.thinking = nextThinking; else delete meta.thinking
+      })
+
+      if (!kind) {
+        const { model: resolvedModel, thinkingLevel } = await extensions.modelChoiceOf(id, m.meta)
+        await m.conversation.configure({ model: resolvedModel ?? null, thinkingLevel: thinkingLevel ?? null, runner: null }, context)
+        m.model = resolvedModel?.modelId
+        m.provider = resolvedModel?.provider
+        m.thinking = thinkingLevel
+        infoCache.delete(id)
+        changed()
+      }
+
+      return info(id, m)
+    }, { refused: busyError })
+  }
+
   /** Older entries than a watch's window holds: the page before `before`, oldest first, and whether there are more. */
   async function history(id: string, before: number, limit = 50) {
     const m = await get(id)
@@ -2045,7 +2171,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       },
     },
     snooze, unsnooze: (id: string) => endSnooze(String(Number(id)), 'user'), lookedAt, stopSnoozes,
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

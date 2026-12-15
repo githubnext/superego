@@ -23,6 +23,7 @@
 - Clicking a lane on Lead's board opens it read-only beside the board. ⌘-click goes to it.
 - Images in an agent's or extension's UI open full size when clicked, and a Browser pane can show a page from another thread's folder, such as a lane's worktree.
 - First-run setup refreshes an agent's model catalog before applying it, shows pending feedback on Use, and offers Try again if it fails.
+- Switch a thread's model and thinking level from its composer within the same agent kind (Superego, Claude Agent or Antigravity) without changing defaults or losing your draft.
 
 ## 0.19.0
 

@@ -813,6 +813,38 @@
     ],
     "additionalProperties": false
   },
+  "thread.setModel": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "model": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "const": null
+          }
+        ]
+      },
+      "thinking": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "const": null
+          }
+        ]
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
   "thread.setProfile": {
     "type": "object",
     "properties": {

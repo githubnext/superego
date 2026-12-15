@@ -565,7 +565,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .composer__steer { height: 28px; min-height: 28px; padding: 0 11px 0 9px; gap: 5px; border-radius: 999px; box-shadow: none; font-size: var(--superego-text-sm); font-weight: 500; }
 .composer__unarchive { height: 28px; }
 /* Under the box, outside it: a quiet status bar. Attach at the left; Queue and Stop at the right while the agent works. */
-.dock__footer { display: flex; align-items: center; gap: 2px; min-height: 26px; margin-top: 6px; padding: 0 4px; font-size: var(--superego-text-xs); color: var(--superego-faint); white-space: nowrap; }
+.dock__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; row-gap: 4px; min-height: 26px; margin-top: 6px; padding: 0 4px; font-size: var(--superego-text-xs); color: var(--superego-faint); white-space: nowrap; }
 .dock__footer-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .dock__action { height: 22px; min-height: 22px; padding: 0 6px; gap: 5px; border-radius: 5px; font-size: inherit; color: inherit; }
 .dock__action:hover:not(:disabled) { color: var(--superego-text); }

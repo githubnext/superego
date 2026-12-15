@@ -28,6 +28,7 @@ import { has } from './client.ts'
 import { backToComposer, navStop, stopKey, upFromComposer } from './message-nav.ts'
 import { ProfileSwitch } from './profile-pick.tsx'
 import { UnarchiveButton } from './thread-actions.tsx'
+import { ThreadModelChips } from './thread-model.tsx'
 import type { Message } from './transcript.tsx'
 
 /**
@@ -426,8 +427,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
           : (
             <SendButton label={claim ? 'Answer' : 'Send'} disabled={disabled || reads.pending || !sendable} onClick={() => void send()} />
           )}
-      // Under the box, quietly: attach at the left; while the agent works, Queue and Stop at the right.
+      // Under the box, quietly: attach and model/thinking controls at the left; while the agent works, Queue and Stop at the right.
       footer={!archived && {
+        start: !claim && (
+          <ThreadModelChips machine={machine} thread={thread} busy={busy} disabled={disabled}
+            onError={(message) => setError({ message })} onClearError={() => setError(undefined)} />
+        ),
         end: <>
           {busy && !claim && sendable && (
             <Button variant="ghost" className="dock__action composer__queue" disabled={disabled || reads.pending} onClick={() => void send('followUp')}>
