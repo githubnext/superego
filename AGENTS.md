@@ -2,7 +2,7 @@
 
 - Early days, barely any users but ourselves: proper fixes over patching on patches.
 - Surface every failure, to the console and the UI.
-- User-visible changes: one plain line in `CHANGELOG.md`'s `## Unreleased` (no refactors, tests, docs, tooling).
+- User-visible app changes, including extension API changes: one plain line in `CHANGELOG.md`'s `## Unreleased`. Skip website, docs, distribution-only changes, refactors, tests and tooling.
 - Open work (bugs, plans, ideas) is tracked as Issues and Tasks on Reforge, project `githubnext/superego`, with the `reforge` CLI.
 - `superego-selectable` only where text is read or copied, never on rows, tabs or controls.
 - For lazy extension prompts, test what reaches the model before and after `load_extension` in the daemon transcript.

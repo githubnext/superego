@@ -4,11 +4,6 @@
 
 ## 0.19.0
 
-### Onboarding
-
-- **Install Superego.** The website offers downloads and copyable commands for your platform. The new installer verifies and installs the desktop app on Apple Silicon Macs and Linux.
-- GitHub releases list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
-
 ### Core
 
 - Double-click a pane title to maximize or restore it.
@@ -27,7 +22,7 @@
 - Lead keeps notes on the board when delivery is uncertain so you can check before sending again.
 - **GitHub activity.** Attach issues, workflow runs and deployments to threads, watch for changes and follow delivery for 24 hours after a pull request merges.
 - GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after you archive the children.
-- **API note:** Extension API 5.84 adds `superego.destination` and the `Destination` type for sidebar pages. App extensions can register them; profile extensions can’t. See “Sidebar destinations” in `docs/development.md` and the Superego skill’s `ui` topic.
+- **API note:** Extension API 5.84 adds `superego.destination` and the `Destination` type for sidebar pages. App extensions can register them; profile extensions can’t.
 
 ## 0.18.0
 
