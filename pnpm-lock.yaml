@@ -1576,12 +1576,24 @@ importers:
       '@superegotools/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
+      '@superegotools/antigravity-agent':
+        specifier: workspace:*
+        version: link:../extensions/antigravity-agent
+      '@superegotools/claude-agent':
+        specifier: workspace:*
+        version: link:../extensions/claude-agent
+      '@superegotools/daemon':
+        specifier: workspace:*
+        version: link:../packages/daemon
       '@superegotools/mentions':
         specifier: workspace:*
         version: link:../extensions/mentions
       '@superegotools/project-pages':
         specifier: workspace:*
         version: link:../extensions/project-pages
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../packages/protocol
       '@superegotools/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions
