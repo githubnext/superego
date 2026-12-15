@@ -73,9 +73,11 @@
 .psb-row__work { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A count ("2 machines") stays whole: the word after it gives way instead, to an ellipsis. */
 .psb-row__count { flex: none; }
-.psb-row__count ~ .psb-word { flex: 0 1 auto; min-width: 0; }
+/* A project on several machines says its word at the line's end, where its machines' lines say theirs under it. */
+.psb-row__count ~ .psb-word { flex: 0 1 auto; min-width: 0; margin-left: auto; }
 .psb-row__count ~ .psb-word .psb-word__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .psb-row__work ~ :is(.psb-word, .psb-row__ago)::before { content: '·'; margin-right: 4px; color: var(--superego-faint); font-weight: 400; }
+.psb-row__count ~ .psb-word::before { content: none; }
 .psb-row__ago { flex: none; color: var(--superego-faint); }
 
 /* A lead's word: needs you in the question's colour, at work and news in the accent, none in the faint one. */
