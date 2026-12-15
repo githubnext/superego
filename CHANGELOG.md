@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Antigravity permission cards now show concise previews of MCP tool inputs with an expandable raw input view, and Antigravity threads receive grouped tool signatures to avoid local schema directory lookups.
 - Lead threads running on Claude Agent or Antigravity pause queued lanes, held notes, and automatic parent wakes when the vendor rejects a turn for a usage limit, retain the paused state and any verified reset time across restarts, and show a Resume banner on the board.
 - A project on several machines lines its status up at the end of its line, with its machines' below it.
 - **Hold several threads** in the sidebar with ⌘-click and ⇧-click (Esc lets go) to see them as a stack and focus, snooze or archive them all at once.

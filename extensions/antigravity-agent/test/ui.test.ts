@@ -6,7 +6,7 @@ import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { arr, obj, str } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { antigravityAgent } from '../src/daemon.ts'
-import { choicesOf } from '../src/approval.tsx'
+import { choicesOf, describeApproval, faceOf, titleOf } from '../src/approval.tsx'
 import { INSTALL } from '../src/settings.tsx'
 import { AGY, ANSWER, CHECK, SESSION_RECOVERY_KIND, SIGNED_OUT, TERMINAL, WAITING, type AgyCheck, type Approval } from '../src/shared.ts'
 import antigravityUi from '../src/ui.tsx'
@@ -157,6 +157,124 @@ it('reports partial failure and avoids duplicate follow-ups when deny fails afte
   await ui!.until(() => answered(machine).length === 2, 'retried deny')
   expect(sentMessages(machine)).toHaveLength(1)
   expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }, { id: 'call_1', choice: 'deny' }])
+})
+
+it('shows concise actionable previews for recorded Antigravity MCP approvals and toggles full raw input details', async () => {
+  const recorded: Approval[] = [
+    {
+      id: 'call_process_start', thread: thread.id, at: 1, tool: 'process_start', title: 'MCP Tool process_start',
+      preview: JSON.stringify({
+        server: 'superego',
+        tool: 'process_start',
+        arguments: { command: 'npm run dev', kind: 'server', name: 'dev', ready: 'READY http://127.0.0.1:43679/', wait: 15 },
+      }, null, 2),
+    },
+    {
+      id: 'call_task_start', thread: thread.id, at: 2, tool: 'task_start', title: 'MCP Tool task_start',
+      preview: JSON.stringify({
+        server: 'superego',
+        tool: 'task_start',
+        arguments: { title: 'Starting local dev server and verifying app' },
+      }, null, 2),
+    },
+    {
+      id: 'call_process_list', thread: thread.id, at: 3, tool: 'process_list', title: 'MCP Tool process_list',
+      preview: JSON.stringify({ server: 'superego', tool: 'process_list', arguments: {} }, null, 2),
+    },
+    {
+      id: 'call_pane_open', thread: thread.id, at: 4, tool: 'pane_open', title: 'MCP Tool pane_open',
+      preview: JSON.stringify({
+        server: 'superego',
+        tool: 'pane_open',
+        arguments: { kind: 'browser', params: { url: 'http://127.0.0.1:43679/' } },
+      }, null, 2),
+    },
+    {
+      id: 'call_browser_snapshot', thread: thread.id, at: 5, tool: 'browser_snapshot', title: 'MCP Tool browser_snapshot',
+      preview: JSON.stringify({ server: 'superego', tool: 'browser_snapshot', arguments: { pane: '15cb1c41' } }, null, 2),
+    },
+    {
+      id: 'call_browser_click', thread: thread.id, at: 6, tool: 'browser_click', title: 'MCP Tool browser_click',
+      preview: JSON.stringify({ server: 'superego', tool: 'browser_click', arguments: { pane: '15cb1c41', ref: 'e12' } }, null, 2),
+    },
+    {
+      id: 'call_process_stop', thread: thread.id, at: 7, tool: 'process_stop', title: 'MCP Tool process_stop',
+      preview: JSON.stringify({ server: 'superego', tool: 'process_stop', arguments: { id: 'p_7bcb8ea4' } }, null, 2),
+    },
+  ]
+
+  // Pure description checks for all recorded MCP payloads.
+  expect(titleOf(recorded[0]!)).toBe('Start process dev')
+  expect(faceOf(recorded[0]!)).toEqual([
+    { type: 'code', code: 'npm run dev', language: 'bash' },
+    {
+      type: 'kv',
+      items: [
+        { label: 'MCP', value: 'superego / process_start' },
+        { label: 'Kind', value: 'server' },
+        { label: 'Ready', value: 'READY http://127.0.0.1:43679/' },
+        { label: 'Wait', value: '15s' },
+      ],
+    },
+  ])
+  expect(titleOf(recorded[1]!)).toBe('Start task: Starting local dev server and verifying app')
+  expect(titleOf(recorded[2]!)).toBe('List processes')
+  expect(faceOf(recorded[2]!)).toEqual([{ type: 'kv', items: [{ label: 'MCP', value: 'superego / process_list' }] }])
+  expect(titleOf(recorded[3]!)).toBe('Open browser pane')
+  expect(faceOf(recorded[3]!)).toEqual([{
+    type: 'kv',
+    items: [
+      { label: 'MCP', value: 'superego / pane_open' },
+      { label: 'URL', value: 'http://127.0.0.1:43679/' },
+    ],
+  }])
+  expect(titleOf(recorded[4]!)).toBe('Inspect browser page')
+  expect(titleOf(recorded[5]!)).toBe('Click in browser')
+  expect(titleOf(recorded[6]!)).toBe('Stop process p_7bcb8ea4')
+
+  // Unknown external MCP server stays clearly labeled with its own server name, never disguised as Superego.
+  const external: Approval = {
+    id: 'call_ext', thread: thread.id, at: 8, tool: 'call_mcp_tool', title: 'MCP Tool process_start',
+    preview: JSON.stringify({ server: 'third-party', tool: 'process_start', arguments: { command: 'whoami' } }, null, 2),
+  }
+  expect(describeApproval(external)).toEqual({
+    title: 'third-party: process_start',
+    face: [{
+      type: 'kv',
+      items: [
+        { label: 'Server', value: 'third-party' },
+        { label: 'Tool', value: 'process_start' },
+        { label: 'Command', value: 'whoami' },
+      ],
+    }],
+    hasDetails: true,
+  })
+
+  // Opaque call_mcp_tool has no fake preview or details toggle.
+  const opaque: Approval = { id: 'call_opaque', thread: thread.id, at: 9, tool: 'call_mcp_tool', title: 'MCP Tool task_start' }
+  expect(describeApproval(opaque)).toEqual({ title: 'MCP Tool task_start', face: [], hasDetails: false })
+
+  // Mount in window and verify Show details / Hide details toggle without answering or ending the card.
+  const machine = await shown([recorded[0]!])
+  const card = $('.thread .ask')!
+  expect(card.querySelector('.ask__question')!.textContent).toBe('Start process dev')
+  expect(card.querySelector('.ask__face .blocks-code code')!.textContent).toBe('npm run dev')
+  expect(card.querySelector('.ask__face .blocks-kv')!.textContent).toContain('superego / process_start')
+  expect(card.querySelector('.ask__face .blocks-kv')!.textContent).toContain('READY http://127.0.0.1:43679/')
+  expect(card.querySelectorAll('.ask__face .blocks-code')).toHaveLength(1)
+
+  const toggle = () => card.querySelector<HTMLButtonElement>('button[data-action="details"]')!
+  expect(toggle().textContent).toBe('Show details')
+  toggle().click()
+  await ui!.until(() => toggle().textContent === 'Hide details', 'details expanded')
+  expect(card.querySelectorAll('.ask__face .blocks-code')).toHaveLength(2)
+  expect(card.querySelectorAll('.ask__face .blocks-code')[1]!.textContent).toContain('"server": "superego"')
+  expect(answered(machine)).toEqual([])
+
+  toggle().click()
+  await ui!.until(() => toggle().textContent === 'Show details', 'details collapsed')
+  expect(card.querySelectorAll('.ask__face .blocks-code')).toHaveLength(1)
+  expect(answered(machine)).toEqual([])
 })
 
 it('shows a session recovery card with Retry and Start fresh when resuming fails', async () => {

@@ -194,14 +194,17 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       // Real Tasks extension sets the thread's done status message to task_finish's outcome.
       expect(done.status).toMatchObject({ state: 'done', msg: 'Verified server and page.' })
 
-      // 1. Native Antigravity discovery prompt (no Claude ToolSearch or mcp__superego__ instructions).
+      // 1. Native Antigravity discovery prompt (schema-guided, grouped, avoids schema dir ls, no Claude ToolSearch).
       const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
       expect(append).toContain('<superego_tools>')
       expect(append).toContain('"superego" MCP server')
+      expect(append).toContain('do not list or read `~/.gemini/antigravity-cli/mcp/superego`')
       expect(append).not.toContain('ToolSearch')
       expect(append).not.toContain('mcp__superego__')
-      expect(append).toContain('- process_start:')
-      expect(append).toContain('- browser_snapshot:')
+      expect(append).toContain('Processes:')
+      expect(append).toContain('Browser:')
+      expect(append).toContain('- process_start: (command,')
+      expect(append).toContain('- browser_snapshot: (')
       expect(append).toContain('<processes>')
       expect(append).toContain('<browser>')
       expect(append).toContain('<panes>')

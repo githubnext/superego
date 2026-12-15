@@ -7,6 +7,9 @@ export const about = {
   description: 'Runs your Antigravity CLI (agy) in threads. Works with your Google AI subscription.',
 } satisfies ExtensionAbout
 
+/** The MCP server name Antigravity sees for Superego's host tools. */
+export const MCP_SERVER_NAME = 'superego'
+
 /** What each thread's Antigravity waits on the user for, oldest first: a scoped value by thread (`Approval[]`). */
 export const WAITING = 'antigravity-agent.waiting'
 /** Answer an approval, by its id: `{ id, choice }`. */

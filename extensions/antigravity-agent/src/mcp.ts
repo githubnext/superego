@@ -14,9 +14,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { McpStdioServer } from './acp.ts'
+import { MCP_SERVER_NAME } from './shared.ts'
 
-/** The MCP server name Antigravity sees for Superego's host tools. */
-export const MCP_SERVER_NAME = 'superego'
+export { MCP_SERVER_NAME }
 
 /** Default MCP protocol version used when a client doesn't specify one. */
 const DEFAULT_PROTOCOL_VERSION = '2025-11-25'

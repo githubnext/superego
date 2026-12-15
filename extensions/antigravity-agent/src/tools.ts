@@ -1,14 +1,15 @@
 // Superego's own host tools in an Antigravity thread: the thread's portable agent tools (thread-tools', panes',
 // agent-ui's, images', tasks', github's, processes', schedules', browser's), run for its `agy` over the per-thread
-// local stdio MCP bridge (mcp.ts), plus Antigravity-native discovery instructions appended to its system prompt.
+// local stdio MCP bridge (mcp.ts), plus concise, schema-guided discovery instructions appended to its system prompt.
 import type { Context } from '@earendil-works/chord/context'
 import type { Agent, ToolRegistration } from '@earendil-works/pi-durable'
 import {
   createMcpToolHost,
+  firstSentence,
   OFFERED_TOOLS as OFFERED,
   offeredTools,
   PROMPT_SECTIONS as SECTIONS,
-  renderHostPrompt,
+  renderPromptSections,
   runTool,
   type AgentToolRuntime,
   type McpToolRunner,
@@ -48,21 +49,88 @@ export function normalizeSuperegoToolName(name: string): string | undefined {
   return undefined
 }
 
+type SchemaLike = {
+  properties?: Record<string, { enum?: readonly unknown[]; type?: string }>
+  required?: readonly string[]
+}
+
 /**
- * What Superego appends to Antigravity's system prompt (a new session's `_meta`): Antigravity-native MCP tool
- * discovery for the thread's offered tools, then the thread's prompt sections rendered as a Superego thread's are.
+ * Derive a compact parameter signature from a tool's live JSON schema so Antigravity can call `call_mcp_tool`
+ * directly without listing or reading `~/.gemini/antigravity-cli/mcp/superego`.
  */
-export function appendedPrompt(
+export function formatToolSignature(tool: ToolRegistration): string {
+  const schema = tool.parameters as SchemaLike | undefined
+  const props = schema?.properties
+  if (!props || typeof props !== 'object') return '()'
+  const required = new Set(Array.isArray(schema.required) ? schema.required : [])
+  const params = Object.entries(props).map(([name, def]) => {
+    const opt = required.has(name) ? '' : '?'
+    const values = Array.isArray(def?.enum) && def.enum.length > 0 && def.enum.length <= 4
+      ? `: ${def.enum.map((v) => JSON.stringify(v)).join('|')}`
+      : ''
+    return `${name}${opt}${values}`
+  })
+  return `(${params.join(', ')})`
+}
+
+const TOOL_GROUPS: readonly { label: string; match: (name: string) => boolean }[] = [
+  { label: 'Processes', match: (n) => n.startsWith('process_') },
+  { label: 'Browser', match: (n) => n.startsWith('browser_') },
+  { label: 'Panes', match: (n) => n === 'pane_open' },
+  { label: 'Tasks', match: (n) => n.startsWith('task_') },
+  { label: 'UI & questions', match: (n) => n === 'ask_user' || n.endsWith('_ui') || n === 'show_images' },
+  { label: 'Threads', match: (n) => n.startsWith('thread_') },
+  { label: 'Pull requests', match: (n) => n.startsWith('pr_') },
+  { label: 'Schedules', match: (n) => n.startsWith('schedule') },
+]
+
+function formatGroupedTools(tools: readonly ToolRegistration[]): string[] {
+  const buckets = new Map<string, ToolRegistration[]>()
+  for (const tool of tools) {
+    const group = TOOL_GROUPS.find((g) => g.match(tool.name))?.label ?? 'Other'
+    const list = buckets.get(group) ?? []
+    list.push(tool)
+    buckets.set(group, list)
+  }
+  const lines: string[] = []
+  for (const [label, list] of buckets) {
+    lines.push(`${label}:`)
+    for (const tool of list) {
+      lines.push(`- ${tool.name}: ${formatToolSignature(tool)} ${firstSentence(tool.description)}`)
+    }
+  }
+  return lines
+}
+
+/**
+ * What Superego appends to Antigravity's system prompt (a new session's `_meta`): concise grouped MCP tool
+ * signatures for the thread's offered tools (so Antigravity can invoke `call_mcp_tool` directly without listing
+ * its local schema directory), then the thread's prompt sections rendered as a Superego thread's are.
+ */
+export async function appendedPrompt(
   runtime: AgentToolRuntime,
   agent: Agent,
   tools: readonly ToolRegistration[],
   context: Context,
 ): Promise<string> {
-  const discovery = `Superego's tools are provided by the "${MCP_SERVER_NAME}" MCP server attached to this session. `
-    + 'Call them directly when the user asks to manage processes, open panes, control the browser pane, ask questions, '
-    + 'show UI or images, or report tasks. '
-    + `Where the instructions below name a tool by its short name, call that tool on the "${MCP_SERVER_NAME}" MCP server.`
-  return renderHostPrompt(runtime, agent, tools, context, { discovery, label: 'Antigravity' })
+  const parts = [
+    'You are working in a Superego thread: Superego is the app showing this conversation to the user, beside others, '
+      + 'with panes it can open beside it. What follows is Superego\'s, about the thread and its tools.',
+  ]
+  if (tools.length) {
+    const discovery = `Superego's host tools are on the "${MCP_SERVER_NAME}" MCP server. `
+      + 'Call them directly using the signatures below; do not list or read '
+      + `\`~/.gemini/antigravity-cli/mcp/${MCP_SERVER_NAME}\` to look up schemas. `
+      + `Where sections below name a tool by its short name, call it on "${MCP_SERVER_NAME}".`
+    parts.push([
+      '<superego_tools>',
+      discovery,
+      ...formatGroupedTools(tools),
+      '</superego_tools>',
+    ].join('\n'))
+  }
+  parts.push(...await renderPromptSections(runtime, agent, context, { label: 'Antigravity' }))
+  return parts.join('\n\n')
 }
 
 /** Extract an ACP/client tool call id from MCP `_meta` when the client provides one. */
