@@ -8,14 +8,14 @@ import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, r
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect } from 'vitest'
-import type { MachineEntry, ThreadInfo } from 'superego'
+import type { DaemonApi, DaemonExtension, MachineEntry, ThreadInfo } from 'superego'
 import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestMachine, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
 import worktrees from '@superegotools/worktrees/daemon'
 import agentUi from '@superegotools/agent-ui/daemon'
 import agentUiWindow from '@superegotools/agent-ui/ui'
 import threadTools from '@superegotools/thread-tools/daemon'
-import threadReports from '@superegotools/thread-reports/daemon'
+import threadReports, { threadReports as reporting } from '@superegotools/thread-reports/daemon'
 import { leadBoard, type Later } from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
 
@@ -73,6 +73,17 @@ export default { ...shipped, setup(api) {
 } }`,
 })
 
+// For tests that send to a local lane: establish ownership with a real parent's message, without
+// a report consuming a scripted answer intended for the lane.
+function parentSender() {
+  let threads!: DaemonApi['threads']
+  const parent: DaemonExtension = { name: 'test-parent', version: '1.0.0', setup(api) { threads = api.threads } }
+  return {
+    extensions: [reporting({ quietMs: 60_000, maxMs: 60_000 }), parent],
+    get threads() { return threads },
+  }
+}
+
 /** The bundled daemon extensions Lead works with. */
 export const bundled = [worktrees, agentUi, threadTools]
 
@@ -113,7 +124,12 @@ export function leadTest() {
   const cleanups: (() => unknown)[] = []
   /** Each hold's pipe, closed before the daemon is: a command still holding reads its end and finishes. */
   const holds: (() => void)[] = []
+  const parent = parentSender()
+  const extensions = (more: NonNullable<DaemonOptions['extensions']>) => [
+    ...bundled, ...parent.extensions.filter(e => !more.some(m => m.name === e.name)), ...more,
+  ]
   const t = {
+    get parent() { return parent.threads },
     daemon: undefined as TestDaemon | undefined,
     /** The other machine the lead's daemon reaches (`upWithBox`), named "box". */
     box: undefined as TestDaemon | undefined,
@@ -122,14 +138,14 @@ export function leadTest() {
     cleanups,
     /** Lead's daemon, its profile on `options`' timers, with the model's script and more extensions. */
     up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
-      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more] }),
+      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: extensions(more) }),
     /**
      * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too,
      * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.
      */
     upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options), boxExtensions: DaemonOptions['extensions'] = []) => {
       t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports, ...boxExtensions] })
-      t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
+      t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: extensions(more), reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },
     /** How many times `text` is in a thread's transcript. */

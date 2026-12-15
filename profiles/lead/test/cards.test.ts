@@ -90,14 +90,14 @@ it("puts a lane's report before the user as a Proof card: sent back with their w
   const root = t.repo()
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', prompt: 'Do Fix', options: { worktrees: true } })
+  const fix = await t.parent.start({ parent: lead.id, cwd: root, title: 'Fix', prompt: 'Do Fix', options: { worktrees: true } })
   await t.daemon!.idle(fix.id)
   const tree = fix.facts!.worktrees as Worktree
   writeFileSync(join(tree.path, 'fix.md'), 'fix\n')
   git(tree.path, 'add', 'fix.md')
   git(tree.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'fix')
   const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
-  await t.daemon!.send(fix.id, 'Fixed it, committed.')
+  await t.parent.send(fix.id, 'Fixed it, committed.', { from: lead.id })
   await t.daemon!.idle(fix.id)
   await watched.until((b) => b.reports.some((r) => r.id === fix.id && r.work === true && r.answer.includes('Fixed it')), 'its report, with work')
   const first = watched.value.reports.find((r) => r.id === fix.id)!.at

@@ -10,6 +10,7 @@ import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatu
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
+import { reportAdmission } from './extension.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadActivity, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
 import { usingFolder } from './checkout-use.ts'
 import { checkoutOf } from './git.ts'
@@ -848,10 +849,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     return undefined
   }
-  // Transforms may await another input (even to this thread), so never lock across them. If a user's
-  // message overtakes a parent's, the parent's earlier ownership check no longer authorizes submission.
-  const userAdmission = new WeakMap<Mounted, symbol>()
-
   /**
    * Send `text` to a thread, with the model and thinking it chose, else what this machine's settings say now. `origin`,
    * how it came (`MessageOrigin`): `by` the extension sending it (`threads.send`, `threads.start`'s prompt), none for a
@@ -859,24 +856,48 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * agent (`DaemonContext.exposure`); `from`, the thread it's from. Kept with it, as a `MESSAGE_ENTRY` (`answering`): every
    * input is one, a window's user's too (`{}`), so nothing else in a transcript passes for an input.
    */
-  const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false }: { context?: string; failed?: boolean } = {}) => {
+  const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false, prompt = false }: { context?: string; failed?: boolean; prompt?: boolean } = {}) => {
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
     await ready(id, m, 'send to it')
     if (!m.meta.title) await updateMeta(id, (meta) => { meta.title = titleOf(text.trim() || attachments.map((a) => a.name).join(', ')) })
     const said = originOf(origin)
-    const parent = said.by && (m.meta.parentAt || (said.from && said.from === m.meta.parent))
-    const before = userAdmission.get(m)
     const words = await transformed(id, m, { text, attachments, ...said }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
     // What the sending extension tells the agent alone, after what transforms made of the words.
     const told = Boolean(extra?.trim())
     const content = told ? [...typeof words === 'string' ? [{ type: 'text' as const, text: words }] : words, { type: 'text' as const, text: extra! }] : words
     const data: MessageData = { ...said, ...(told ? { context: 1 } : {}), ...(failed ? { failed: true as const } : {}) }
-    // Synchronous with admission: no await between this fence and submit.
-    if (parent && before !== userAdmission.get(m)) throw new RpcError('busy', 'The user wrote to this thread while its parent was sending')
-    if (!said.by) userAdmission.set(m, Symbol())
-    const submission = await m.conversation.submit({ type: 'input', content, requestId, ...(whenBusy ? { whenBusy } : {}), entry: { kind: MESSAGE_ENTRY, data } }, context)
-    return String(submission.id)
+    const draft = { type: 'input' as const, content, requestId, ...(whenBusy ? { whenBusy } : {}), entry: { kind: MESSAGE_ENTRY, data } }
+    // Transform concurrently, then check ownership against the durable state in the admission itself.
+    // Only Lead's follow-ups require a guard. Other extensions can still send to a user-owned child.
+    if (m.meta.parent || m.meta.parentAt) {
+      const reports = hooksOf(id, m).find(hook => hook.value[reportAdmission])
+      if (reports) {
+        let accepted: (() => void) | undefined
+        const result = await m.conversation.commit(async tx => {
+          const meta = await tx.doc(ThreadDoc, m.conversation.id)
+          const { parent, parentAt, continues } = meta
+          const edit = reports.value[reportAdmission]!({ id, parent, parentAt, continues, ...said, prompt, state: stateOf(meta, reports.owner) })
+          if (edit) {
+            meta.ext = { ...meta.ext, [reports.owner]: edit.state }
+            accepted = edit.accepted
+          }
+          const submission = await m.conversation.admit(tx, draft)
+          return { submission, meta: edit ? clone(meta) : undefined }
+        }, context)
+        if (result.meta) {
+          m.meta = result.meta
+          infoCache.delete(id)
+          changed()
+        }
+        accepted?.()
+        return String(result.submission)
+      }
+      if (!prompt && said.by === 'lead' && (m.meta.parentAt || said.from === m.meta.parent)) {
+        throw new RpcError('refused', 'Thread reports cannot confirm ownership of this lane')
+      }
+    }
+    return String((await m.conversation.submit(draft, context)).id)
   })
 
   /**
@@ -972,15 +993,23 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const fresh = await startFrom(id, m, 'continued')
     const transfer = input(async (next: string) => {
       if ((await metaOf(next)).archived) throw new RpcError('archived', 'The new thread was archived before handoff')
-      const ext = clone(m.meta.ext)
-      await updateMeta(fresh.id, (meta) => {
-        meta.continues = id
-        if (ext) meta.ext = { ...ext, ...meta.ext }
-      })
-      await updateMeta(id, (meta) => {
-        meta.continuedIn = fresh.id
-        delete meta.ext
-      })
+      // Move, never copy then delete: a claim or receipt committed between those writes could be lost
+      // or leave the successor free to deliver a note the source already claimed.
+      const successor = await get(next)
+      const moved = await harness.commit(async tx => {
+        const source = await tx.doc(ThreadDoc, m.conversation.id)
+        const destination = await tx.doc(ThreadDoc, successor.conversation.id)
+        destination.continues = id
+        if (source.ext) destination.ext = { ...clone(source.ext), ...destination.ext }
+        source.continuedIn = next
+        delete source.ext
+        return { source: clone(source), destination: clone(destination) }
+      }, context)
+      m.meta = moved.source
+      successor.meta = moved.destination
+      infoCache.delete(id)
+      infoCache.delete(next)
+      changed()
       for (const [child, c] of mounted) if (c.meta.parent === id) await updateMeta(child, (meta) => { meta.parent = fresh.id })
       await note(id, `Continued in ${linkTo(fresh)}.`)
       await submit(fresh.id, handoffMessage(linkTo(old), written), randomUUID(), undefined, [], { from: id })
@@ -1210,7 +1239,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const sender = parent ?? from
     if (prompt?.trim() || attachments?.length) {
       try {
-        await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) })
+        await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) }, { prompt: true })
       } catch (error) {
         // A transform can refuse the first message after publication. Retire that
         // empty replacement through normal hooks; leave the source and draft alone.

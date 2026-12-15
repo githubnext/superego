@@ -238,6 +238,10 @@ export type ThreadDraft = {
   options: Record<string, Json>
 }
 
+// Private to the bundled Thread reports extension. Its ownership edit must commit with the input,
+// not with a transform that a later one can refuse. Not part of the profile SDK.
+export const reportAdmission = Symbol('reportAdmission')
+
 /**
  * Taking part in a thread's life. Hooks run in the order extensions were set up (the core's first, then the bundled,
  * then profiles'), one after another; not for threads that go without the extension, and a profile's only for its own
@@ -246,6 +250,8 @@ export type ThreadDraft = {
  * logged: one extension's mistake never wedges a thread.
  */
 export type ThreadHooks<S extends Json = Json> = {
+  [reportAdmission]?(input: MessageOrigin & { id: string; parent?: string; parentAt?: ThreadAt; continues?: string; prompt: boolean; state?: S }):
+    { state: S; accepted?: () => void } | void
   /**
    * Before a thread exists: may move where it works (`cwd`: a worktree, say) and give it this extension's state.
    * Each hook sees the draft as the ones before it left it.

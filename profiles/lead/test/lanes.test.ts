@@ -20,7 +20,7 @@ it('shows what a working lane is doing, and tells the lead once when it stalls',
   await up({ tickMs: 100, stallMs: 300 }, [callTool('bash', { command: smokeRun.command }), say('Noted.'), say('Smoke done.')])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const smoke = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
+  const smoke = await t.parent.start({ parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
   await watched.until((b) => b.activity[smoke.id]?.subject === smokeRun.command, 'what it is doing, on the board')
   expect(watched.value.activity[smoke.id]).toMatchObject({ tool: 'bash' })
   await watched.until((b) => Boolean(b.stalled[smoke.id]), 'the stall on the board')
@@ -56,7 +56,7 @@ it("badges what a lane is at: its tool call's command, else a task of its own wh
   ], [fake])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
+  const lane = await t.parent.start({ parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
   await watched.until((b) => b.activity[lane.id]?.intent === 'test', "the call's intent on the board")
   // Its command is read for that, not kept on the board.
   expect(watched.value.activity[lane.id]).not.toHaveProperty('command')
@@ -204,7 +204,7 @@ it('holds lane_sends to a working lane as one note, and delivers it once the lan
   ])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Ziplines', prompt: 'Start work' })
+  const lane = await t.parent.start({ parent: lead.id, title: 'Ziplines', prompt: 'Start work' })
   expect(lane.id).toBe('10')
   await watched.until((b) => b.activity[lane.id]?.subject === work.command, 'the lane in bash')
 
@@ -235,7 +235,7 @@ it('drops a held note from the board before it is delivered', async () => {
   ])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Ziplines', prompt: 'Start slow' })
+  const lane = await t.parent.start({ parent: lead.id, title: 'Ziplines', prompt: 'Start slow' })
   await watched.until((b) => Boolean(b.activity[lane.id]), 'the lane working')
 
   await t.daemon!.send(lead.id, 'Queue note')
@@ -274,7 +274,7 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
   git(root, 'commit', '-qm', 'c')
   git(tree.path, 'rebase', '-q', 'main')
   git(root, 'merge', '-q', '--ff-only', tree.branch)
-  await t.daemon!.send(lane.id, 'Finish it')
+  await t.parent.send(lane.id, 'Finish it', { from: lead.id })
   await watched.until((b) => b.reports.length === 1, 'its report')
   expect(watched.value.reports[0]).toMatchObject({
     id: lane.id, title: 'Lane', outcome: 'done', answer: 'Did the lane.\nAll green.', branch: tree.branch, work: true, merged: true,
@@ -305,16 +305,16 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
 }, 30_000)
 
 it('takes a later report over an earlier one, and dismisses all at once', async () => {
-  await up({ tickMs: 100 }, 'echo')
+  await up({ tickMs: 100 }, [say('echo: First from one'), say('echo: From two'), say('echo: Then from one')])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const one = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'One', prompt: 'First from one' })
+  const one = await t.parent.start({ parent: lead.id, title: 'One', prompt: 'First from one' })
   await t.daemon!.idle(one.id)
-  const two = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Two', prompt: 'From two' })
+  const two = await t.parent.start({ parent: lead.id, title: 'Two', prompt: 'From two' })
   await t.daemon!.idle(two.id)
   await watched.until((b) => b.reports.length === 2, 'both reported')
   expect(watched.value.reports.map((r) => [r.title, r.answer]).sort()).toEqual([['One', 'echo: First from one'], ['Two', 'echo: From two']])
-  await t.daemon!.send(one.id, 'Then from one')
+  await t.parent.send(one.id, 'Then from one', { from: lead.id })
   await watched.until((b) => b.reports[0]?.answer === 'echo: Then from one', 'the later report')
   expect(watched.value.reports.map((r) => [r.title, r.answer])).toEqual([['One', 'echo: Then from one'], ['Two', 'echo: From two']])
   await t.daemon!.dispatch('lead.dismiss', { id: lead.id })
@@ -412,10 +412,11 @@ it("shows a lane it reported before the lead landed it, rebased, as landed: arch
 }, 40_000)
 
 it('sends a lane here back to rebase when its branch conflicts with main, naming the files, and moves nothing', async () => {
-  await up({ tickMs: 100 }, [callTool('lane_land', { thread: '{{thread:Clash}}' }), say('Sent back.')])
+  await up({ tickMs: 100 }, [say('Ready'), callTool('lane_land', { thread: '{{thread:Clash}}' }), say('Sent back.')])
   const root = repo()
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
-  const clash = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Clash', options: { worktrees: true } })
+  const clash = await t.parent.start({ parent: lead.id, cwd: root, title: 'Clash', prompt: 'Start', options: { worktrees: true } })
+  await t.daemon!.idle(clash.id)
   const tree = clash.facts!.worktrees as Worktree
   const change = (cwd: string, text: string) => {
     writeFileSync(join(cwd, 'a.txt'), text)
@@ -498,7 +499,7 @@ it("lands nothing on short proof: a check run before the lane's last edit is nam
   git(root, 'add', 'package.json')
   git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'scripts')
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
-  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', prompt: 'Fix it', options: { worktrees: true } })
+  const fix = await t.parent.start({ parent: lead.id, cwd: root, title: 'Fix', prompt: 'Fix it', options: { worktrees: true } })
   await t.daemon!.idle(fix.id)
   const tree = fix.facts!.worktrees as Worktree
   const tip = git(tree.path, 'rev-parse', 'HEAD').trim()

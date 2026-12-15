@@ -123,7 +123,7 @@ it("knows what the window can't of the plan's lanes: archived threads' titles, a
   writeFileSync(join(tree.path, 'a.txt'), 'one\nTWO\n')
   git(tree.path, 'commit', '-qam', 'fix')
   git(root, 'merge', '-q', '--ff-only', tree.branch)
-  await t.daemon!.send(fix.id, 'Done?')
+  await t.parent.send(fix.id, 'Done?', { from: lead.id })
   await watched.until((b) => b.reports.length === 1, 'its report')
   await t.daemon!.dispatch('lead.dismiss', { id: lead.id, lane: fix.id })
   await t.daemon!.dispatch('thread.archive', { thread: fix.id })
@@ -185,7 +185,7 @@ it('says a scheduled lane has no next check while Schedules is off, not that it 
 
 it('tells a lane with nothing to land (a review) from one to land, live and archived; an archived one is read once, not every tick', async () => {
   const root = repo()
-  await up({ tickMs: 100 }, 'echo')
+  await up({ tickMs: 100 }, [say('echo: Review it'), say('echo: Fix it')])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead', cwd: root })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   const review = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Review', cwd: root, options: { worktrees: true } })
@@ -193,9 +193,9 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   const tree = (await t.daemon!.facts(fix)).worktrees as Worktree
   writeFileSync(join(tree.path, 'a.txt'), 'one\nTWO\n')
   git(tree.path, 'commit', '-qam', 'fix')
-  await t.daemon!.send(review.id, 'Review it')
+  await t.parent.send(review.id, 'Review it', { from: lead.id })
   await watched.until((b) => b.reports.length === 1, "the review's report")
-  await t.daemon!.send(fix.id, 'Fix it')
+  await t.parent.send(fix.id, 'Fix it', { from: lead.id })
   await watched.until((b) => b.reports.length === 2, "the fix's report")
   expect(watched.value.reports.find((r) => r.id === review.id)).toMatchObject({ work: false, merged: false })
   expect(await t.daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual(expect.arrayContaining([
@@ -272,15 +272,15 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('Noted.'), 'the lead told')
   await t.daemon!.idle(lead.id)
 
-  const done = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Done', prompt: 'Do it' })
+  const done = await t.parent.start({ parent: lead.id, title: 'Done', prompt: 'Do it' })
   await t.daemon!.idle(done.id)
-  const gone = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Gone', prompt: 'Do it' })
+  const gone = await t.parent.start({ parent: lead.id, title: 'Gone', prompt: 'Do it' })
   await t.daemon!.idle(gone.id)
-  const busy = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Busy', prompt: 'Do it' })
+  const busy = await t.parent.start({ parent: lead.id, title: 'Busy', prompt: 'Do it' })
   await t.daemon!.idle(busy.id)
   await watched.until((b) => b.reports.length === 3, 'all three reported')
   await t.daemon!.dispatch('thread.archive', { thread: gone.id })
-  const again = t.daemon!.send(busy.id, 'Again')
+  const again = t.parent.send(busy.id, 'Again', { from: lead.id })
   await t.daemon!.until(async () => (await lanesOf(lead.id)).find((c) => c.id === busy.id)?.status.state === 'working', 'Busy at work')
 
   await showBoard(lead, { window: true })

@@ -39,6 +39,7 @@ function host() {
     answer: async (id) => answers[id],
     send: async (id, text, by, errored) => { sent.push([id, text]); from.push(by); failed.push(Boolean(errored)) },
     read: (t) => reads.read(t),
+    owned: async () => true,
   }
   return { threads, sent, from, failed, reads, busy, h, find: (id: string) => threads.find((t) => t.id === id)! }
 }
@@ -372,7 +373,7 @@ it("keeps a thread started from another machine its parent's while the parent cl
     await daemon.idle(lane.id)
     const claim = (threads: string[]) => daemon.call<{ taken: string[] }>('thread-reports.claim', { threads })
     // Claimed as its parent reads it: quiet, so its finishing isn't unread here.
-    expect(await claim([lane.id, 'nope'])).toEqual({ taken: [], guarded: true })
+    expect(await claim([lane.id, 'nope'])).toEqual({ taken: [], owned: [lane.id] })
     expect(await quiet(daemon, lane.id)).toBe(true)
     // Unclaimed for long (its lead's machine gone for good): an ordinary thread here, unread.
     await daemon.until(async () => await quiet(daemon, lane.id) === undefined, 'let go')
@@ -385,9 +386,54 @@ it("keeps a thread started from another machine its parent's while the parent cl
     // The user writes to it: theirs, and its parent is told so as it claims it.
     await claim([lane.id])
     await daemon.send(lane.id, 'Mine now')
-    expect(await claim([lane.id])).toEqual({ taken: [lane.id], guarded: true })
+    expect(await claim([lane.id])).toEqual({ taken: [lane.id], owned: [] })
     expect(await quiet(daemon, lane.id)).toBeUndefined()
   } finally {
     await daemon.close()
   }
 }, 40_000)
+
+it('admits unrelated extension traffic overtaken by user input on a linked child', async () => {
+  vi.useRealTimers()
+  let threads!: DaemonApi['threads'], resume!: () => void, paused = false
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  const probe = defineDaemonExtension({ name: 'probe', version: '1.0.0', setup(s) {
+    threads = s.threads
+    s.beforeSend(async ({ by }) => { if (by === 'probe') { paused = true; await gate } })
+  } })
+  const d = await testDaemon({ extensions: [threadReports, probe], model: 'echo' })
+  try {
+    const lane = await d.call<ThreadInfo>('thread.start', { title: 'Lane', parentAt: { machine: 'mac', thread: '9' } })
+    const wake = threads.send(lane.id, 'Independent wake')
+    await d.until(() => paused, 'paused wake')
+    await d.send(lane.id, 'Mine now')
+    resume()
+    await wake
+    await d.idle(lane.id)
+    expect(await d.transcript(lane.id)).toContain('Independent wake')
+    expect(await d.call('thread-reports.claim', { threads: [lane.id] })).toEqual({ taken: [lane.id], owned: [] })
+  } finally { resume(); await d.close() }
+})
+
+it('a refused parent send neither reclaims a child nor marks a later run as a reply', async () => {
+  vi.useRealTimers()
+  let threads!: DaemonApi['threads']
+  const probe = defineDaemonExtension({ name: 'probe', version: '1.0.0', setup(s) {
+    threads = s.threads
+    s.beforeSend(({ text }) => { if (text.includes('Refuse')) throw Error('Refused') })
+  } })
+  const d = await testDaemon({ extensions: [withBatching({ quietMs: 100, maxMs: 200 }), probe], model: 'echo' })
+  try {
+    const parent = await d.thread(undefined, { title: 'Lead' })
+    const lane = await threads.start({ title: 'Child', parent: parent.id, prompt: 'Start' })
+    await d.idle(lane.id)
+    const refuse = () => expect(threads.send(lane.id, 'Refuse', { from: parent.id })).rejects.toThrow('Refused')
+    await refuse()
+    await threads.send(lane.id, 'Another run')
+    await d.until(async () => (await d.transcript(parent.id)).includes('Another run'), 'reported')
+    expect(await d.transcript(parent.id)).not.toContain('Replied.')
+    await d.send(lane.id, 'Private')
+    await refuse()
+    expect(await d.call('thread-reports.claim', { threads: [lane.id, 'missing'] })).toEqual({ taken: [lane.id], owned: [] })
+  } finally { await d.close() }
+})

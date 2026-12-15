@@ -36,7 +36,7 @@
 // ordinary thread here, unread once it finishes, until its parent claims it again.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { arr, obj, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, describeReport, type ReportHow } from '@superegotools/daemon'
+import { defineDaemonExtension, describeReport, reportAdmission, type ReportHow } from '@superegotools/daemon'
 import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superegotools/protocol'
 import { about as reportsAbout } from './shared.ts'
 
@@ -56,6 +56,8 @@ export type ReportsHost = {
   busy(thread: ThreadInfo): boolean
   /** Whether its parent read it as it stands (or later): `threads.parentRead`. */
   read(thread: ThreadInfo): boolean
+  /** Still eligible when a batch flushes, after reading the answer. */
+  owned(thread: ThreadInfo): Promise<boolean>
 }
 
 /** How long a report waits for others to go with it: until none came for `quietMs`, and `maxMs` at most. */
@@ -77,7 +79,7 @@ const forParent = (working: Working | undefined) => working === true || (typeof 
  */
 export type LetGo = { afterMs: number; everyMs: number }
 export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_000 }
-/** The method a parent on another machine claims its threads here by: `{ threads }` → `{ taken, guarded }`, those the user took over and support for guarded parent sends. */
+/** How a parent checks its lanes here: `{ threads }` → `{ taken, owned }`. An omitted id is unknown, never permission. */
 export const CLAIM = 'thread-reports.claim'
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
@@ -116,7 +118,7 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
     const going = (await Promise.all([...batch.reports.values()].map(async (r) => {
       const now = await host.info(r.thread.id)
       // Archived since, or read since (by waiting on it, say): the parent has no use for it.
-      return now && !now.archived && !host.read(r.thread) ? r : undefined
+      return now && !now.archived && !host.read(r.thread) && await host.owned(now) ? r : undefined
     }))).filter((r) => r !== undefined)
     // One child's: from it, as its own thread_send would be (a window says so); several's, from none of them.
     const failed = going.some((r) => r.thread.status.state === 'error')
@@ -179,6 +181,7 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const running = new Set<string>()
     const reports = reporter({
       info, answer: (id) => s.threads.lastAnswer(id), read: (thread) => s.threads.parentRead(thread),
+      owned: async thread => !thread.without?.includes(reportsAbout.name) && await working.get(thread.id) === true,
       busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread),
       send: async (id, text, from, failed) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}), ...(failed ? { failed } : {}) }) },
     }, batching)
@@ -201,38 +204,25 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     s.threads.list().then((all) => Promise.all(all.map(check))).catch((error) => console.error('thread-reports: checking parents failed:', error))
     // Quiet, so a child's own finishing or failing isn't unread too: its parent hears it.
     s.quiet<Working>(({ id, state }) => forParent(state) && !loud.has(id))
-    // The children just made, whose next message is the prompt they were started with: what they answer then "finished".
-    const fresh = new Set<string>()
-    s.beforeSend(async ({ thread, by, from }) => {
-      const first = fresh.delete(thread.id)
-      // Its handoff, from the thread it continues: it works for whom that one did.
-      if (thread.continues && from === thread.continues) return
-      // Lead can have checked ownership before the user wrote, even on a machine link still in flight.
-      const lane = by === 'lead' && !first
-      // Started from another machine: the user's own message (not its first) hands it to them.
-      if (!thread.parent) {
-        if (thread.parentAt && lane && await working.get(thread.id) === false) throw new Error('The user took over this lane')
-        if (thread.parentAt && by === undefined && !first && await working.get(thread.id) !== false) await working.set(thread.id, false)
-        return
-      }
-      if (by === undefined) await working.set(thread.id, false)
-      // From its parent: the prompt it was started with, or the parent's thread_send; not another thread's.
-      else if (from === thread.parent) {
-        await working.update(thread.id, state => {
-          if (lane && state === false) throw new Error('The user took over this lane')
-          return true
-        })
-        if (!first) asked.add(thread.id)
-      }
-    })
     const report = async (thread: ThreadInfo, how: Parameters<typeof reports.report>[1] = {}) => {
       if (thread.parent && await working.get(thread.id) === true) await reports.report(thread, how)
     }
-    s.thread({
+    s.thread<Working>({
+      [reportAdmission]({ id, parent, parentAt, continues, prompt, state, by, from }) {
+        if (continues && from === continues) return
+        if (parentAt) {
+          if (by === 'lead' && !prompt && !forParent(state)) throw new Error('Remote lane ownership not confirmed')
+          if (!by && !prompt) return { state: false }
+          return
+        }
+        if (!by) return { state: false }
+        if (parent && from === parent) {
+          if (by === 'lead' && !prompt && state !== true) throw new Error('Local lane ownership not confirmed')
+          return { state: true, accepted: prompt ? undefined : () => { asked.add(id) } }
+        }
+      },
       started: async (thread) => {
-        if (thread.parent) fresh.add(thread.id)
-        // Started from another machine, it works for that parent from the start: no message of its here says so.
-        else if (thread.parentAt) { fresh.add(thread.id); await working.set(thread.id, { heard: Date.now() }) }
+        if (thread.parentAt) await working.set(thread.id, { heard: Date.now() })
       },
       turnStart: async (thread) => {
         running.add(thread.id)
@@ -279,20 +269,31 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     lookAway().catch((error) => console.error('thread-reports: letting go of threads unclaimed from another machine failed:', error))
     s.method(CLAIM, async ({ threads }) => {
       const taken: string[] = []
+      const owned: string[] = []
       for (const id of threads) {
-        const thread = await info(id)
-        if (!thread?.parentAt || thread.parent) continue
+        const thread = await s.threads.get(id).catch(error => {
+          console.error(`thread-reports: checking ownership of ${id} failed:`, error)
+          return undefined
+        })
+        if (!thread || thread.archived || thread.without?.includes(reportsAbout.name) || (!thread.parent && !thread.parentAt)) continue
         const now = await working.get(id)
         if (now === false) { taken.push(id); continue }
-        if (typeof now !== 'object' || Date.now() - now.heard >= remember) {
-          await working.update(id, state => {
-            if (state === false) { taken.push(id); return false }
-            return { heard: Date.now() }
-          })
+        if (!forParent(now)) continue
+        if (thread.parentAt) {
+          if (typeof now !== 'object' || Date.now() - now.heard >= remember) {
+            let renewed = false
+            await working.update(id, state => {
+              if (!forParent(state)) return state
+              renewed = true
+              return { heard: Date.now() }
+            })
+            if (!renewed) continue
+          }
+          settle(id, true)
         }
-        settle(id, true)
+        owned.push(id)
       }
-      return { taken, guarded: true }
+      return { taken, owned }
     }, { params: obj({ threads: arr(str()) }) })
     s.agent(defineExtension({
       name: 'thread-reports',

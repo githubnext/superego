@@ -387,7 +387,7 @@ it("keeps a lane's proof with its report on the board: chips for its checks, sho
   // A real PNG for it to look at, one pixel.
   const tree = fix.facts!.worktrees as Worktree
   writeFileSync(join(tree.path, 'shot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
-  await t.daemon!.send(fix.id, 'Fix the totals')
+  await t.parent.send(fix.id, 'Fix the totals', { from: lead.id })
   await watched.until((b) => Boolean(b.reports.find((r) => r.id === fix.id)?.proof), 'its report, with its proof')
   const proof = watched.value.reports.find((r) => r.id === fix.id)!.proof!
   expect(proof.checks.map((c) => [c.command, c.ok, c.stale ?? false])).toEqual([['pnpm typecheck', true, false]])

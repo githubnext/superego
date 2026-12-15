@@ -68,7 +68,7 @@ it("opens a lane's shots in the lightbox, at the one clicked, to go through them
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Shots', options: { worktrees: true } })
-  await t.daemon!.send(lane.id, 'Shoot it')
+  await t.parent.send(lane.id, 'Shoot it', { from: lead.id })
   await watched.until((b) => Boolean(b.reports.find((r) => r.id === lane.id)?.proof), 'its report, with its proof')
   expect(watched.value.reports.find((r) => r.id === lane.id)!.proof!.shots).toEqual(['shot.png', 'look/after.png'])
 

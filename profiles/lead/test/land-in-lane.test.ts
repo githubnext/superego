@@ -103,10 +103,11 @@ it("says above Land where a lane's proof falls short, which lane_land would refu
 it("sends a lane here back to rebase when its branch conflicts with main, saying so in its thread while it does", async () => {
   // The lane's rebase and the lead's hearing of it each hold in a bash call until let go: the lane works meanwhile.
   const holds = [t.hold('one'), t.hold('two')]
-  await t.up({ tickMs: 100 }, [...holds.map((h) => callTool('bash', { command: h.command })), say('Ok.'), say('Ok.')])
+  await t.up({ tickMs: 100 }, [say('Ready'), ...holds.map((h) => callTool('bash', { command: h.command })), say('Ok.'), say('Ok.')])
   const root = t.repo()
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
-  const more = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'More', options: { worktrees: true } })
+  const more = await t.parent.start({ parent: lead.id, cwd: root, title: 'More', prompt: 'Start', options: { worktrees: true } })
+  await t.daemon!.idle(more.id)
   const tree = more.facts!.worktrees as Worktree
   // Both change a.txt: the rebase here conflicts.
   const change = (cwd: string, text: string) => {
