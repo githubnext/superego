@@ -25,7 +25,7 @@ import { APP } from '../shared/app-settings.ts'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
-import { NO_PICKS, useStartHow, type StartHow } from './start-how.tsx'
+import { NO_PICKS, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
@@ -307,6 +307,9 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   })
   const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, pickedKind, levels, defaultLabel } = how
 
+  // Clear an earlier start failure once the user changes machine, folder, or picks.
+  useEffect(() => { setError(undefined) }, [machine?.id, cwd, picks.profile, picks.model, picks.thinking])
+
   const pickMachine = (id: string) => {
     if (id === machine?.id) return
     setMachineId(id)
@@ -326,7 +329,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   }
 
   const create = async ({ allow = false } = {}) => {
-    if (reads.blocked() || !machine || busy) return
+    if (reads.blocked() || !machine || busy || how.blocked) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const text = (prompt.current?.value ?? draft).trim()
     setBusy(true)
@@ -346,6 +349,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
       select({ machine: machine.id, thread: created.id })
     } catch (e) {
       setError(e as Failure)
+      how.refresh()
       setBusy(false)
     }
   }
@@ -374,7 +378,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     // The prompt is kept as a draft however it's closed (`newThread.draft`); attached files aren't, so with any a
     // phone's swipe asks before throwing them away.
     <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={reads.pending || files.length > 0}
-      actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy || reads.pending} onClick={() => void create()}>Start</Button>}>
+      actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy || reads.pending || how.blocked} onClick={() => void create()}>Start</Button>}>
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
           {choices.length > 0 && (
@@ -446,7 +450,9 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                 : <Select aria-label="Profile" options={[]} value={null} nullLabel={how.profilesAsked ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
             </Field>
             <Field name="model" label="Model">
-              <ModelPicker label="Model" catalog={models} value={picks.model} nullLabel={defaultLabel} placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
+              <ModelPicker label="Model" catalog={models} value={picks.model} nullLabel={defaultLabel}
+                nullShown={how.unavailable && !picks.model ? 'Unavailable' : undefined}
+                placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
                 agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel}
                 onStar={how.star} />
             </Field>
@@ -455,6 +461,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                 nullLabel={how.thinkingLabel} onChange={how.pickThinking} />
             </Field>
           </div>
+          <StartSummary start={how} className="new-thread__summary" />
 
           {fields.map(({ name, component: Extra }) => (
             <Contained key={name} name={name}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
@@ -462,9 +469,17 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
           ))}
           {profilesFailed && <p className="new-thread__problem">Couldn't list the profiles here: {profilesFailed.message}</p>}
           {modelsFailed && <p className="new-thread__problem">Couldn't list {machine.label}'s models: {modelsFailed.message}</p>}
+          {how.resolveError && <p className="new-thread__problem">Couldn't check how this thread will start: {how.resolveError.message}</p>}
         </>}
         {picked && !picked.allowed && !error && (
           <p className="new-thread__note">The {picked.name} profile runs this project's own code. Starting will ask to allow it.</p>
+        )}
+        {!error && how.blocked && how.unavailable && (
+          <div className="new-thread__error" role="alert">
+            {how.unavailable.kind === 'no_model' && machine ? <NoModel machine={machine} before={onClose} />
+              : how.unavailable.kind === 'model_unavailable' && machine ? <NoModel machine={machine} before={onClose} said={how.unavailable.message} />
+              : <p>{how.unavailable.message}{how.unavailable.hint ? ` ${how.unavailable.hint}` : ''}</p>}
+          </div>
         )}
         {error && (
           <div className="new-thread__error" role="alert">
@@ -483,7 +498,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
       {!narrow && (
         <footer className="new-thread__foot">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!machine || busy || reads.pending} onClick={() => void create()}>Start <kbd>{keyLabel('mod+enter')}</kbd></Button>
+          <Button variant="primary" disabled={!machine || busy || reads.pending || how.blocked} onClick={() => void create()}>Start <kbd>{keyLabel('mod+enter')}</kbd></Button>
         </footer>
       )}
     </Dialog>

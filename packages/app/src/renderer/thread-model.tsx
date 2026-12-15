@@ -1,6 +1,6 @@
 // In-thread model and thinking controls in the composer footer: switch model or effort within the thread's current
 // agent kind (Superego, Claude Agent, Antigravity) without changing agent kind, machine defaults, or the draft.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { nearestThinking, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
 import { CaretDownIcon, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -91,22 +91,48 @@ export function ThreadModelChips({ machine, thread, busy, disabled, onError, onC
   const supported = !thread.hidden && !thread.owner && has(machine, 'thread-model')
   const [catalog, setCatalog] = useState<ModelCatalog>()
   const [saving, setSaving] = useState(false)
+  const refreshSeq = useRef(0)
+  const mounted = useRef(true)
+  const catalogError = useRef(false)
+  const applyError = useRef(false)
+  const prevState = useRef(machine.state)
+  const callbacks = useRef({ onError, onClearError })
+  callbacks.current = { onError, onClearError }
 
-  const refresh = useCallback(() => {
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      refreshSeq.current++
+    }
+  }, [])
+
+  const refresh = useCallback(({ clearApplyError = false }: { clearApplyError?: boolean } = {}) => {
     if (!supported || machine.state !== 'connected') return
-    let live = true
+    const seq = ++refreshSeq.current
     client(machine.id).call('agent.models', {}).then((next) => {
-      if (live) setCatalog(next)
+      if (!mounted.current || seq !== refreshSeq.current) return
+      setCatalog(next)
+      if (catalogError.current || (clearApplyError && applyError.current)) {
+        catalogError.current = false
+        if (clearApplyError) applyError.current = false
+        callbacks.current.onClearError?.()
+      }
     }, (error: Error) => {
       console.error(`Listing ${machine.id}'s models failed`, error)
+      if (!mounted.current || seq !== refreshSeq.current) return
+      catalogError.current = true
+      callbacks.current.onError(`Couldn't list models: ${error.message}`)
     })
-    return () => { live = false }
   }, [supported, machine.id, machine.state, thread.agent?.kind])
 
   useEffect(() => {
+    const reconnected = prevState.current !== 'connected' && machine.state === 'connected'
+    prevState.current = machine.state
     setCatalog(undefined)
-    return refresh()
-  }, [refresh])
+    refresh({ clearApplyError: reconnected })
+    return () => { refreshSeq.current++ }
+  }, [refresh, machine.state])
 
   if (!supported) return null
 
@@ -115,15 +141,18 @@ export function ThreadModelChips({ machine, thread, busy, disabled, onError, onC
 
   const apply = async (change: { model?: string | null; thinking?: string | null }) => {
     setSaving(true)
+    applyError.current = false
+    catalogError.current = false
     onClearError?.()
     try {
       await dispatch('thread.setModel', { thread: thread.id, ...change }, { machine: machine.id, source: 'composer' })
     } catch (error) {
       console.error('Changing thread model settings failed', error)
+      applyError.current = true
       onError(error instanceof Error ? error.message : String(error))
       refresh()
     } finally {
-      setSaving(false)
+      if (mounted.current) setSaving(false)
     }
   }
 

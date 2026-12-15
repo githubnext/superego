@@ -23,7 +23,7 @@ import { draftId, type ThreadDraft } from './history.ts'
 import { readLocalState, setLocalState, useLocalState } from './local-state.ts'
 import { startParams } from './NewThread.tsx'
 import { NO_PROFILE, profileOf } from './profile-pick.tsx'
-import { StartChips, useStartHow, type StartHow } from './start-how.tsx'
+import { StartChips, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
@@ -167,7 +167,17 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   }, [made, listed])
   // A lead draft whose machine has a lead now (not the one this draft started): open that instead.
   const since = made || !machine ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
-  const how = useStartHow({ machine: machine?.state === 'connected' ? machine : undefined, cwd: draft.cwd ?? '', how: picks, setHow: setPicks, source: 'draft', onError: (message) => setError({ message }) })
+  const how = useStartHow({
+    machine: machine?.state === 'connected' ? machine : undefined,
+    cwd: draft.cwd ?? '',
+    how: picks,
+    setHow: setPicks,
+    source: 'draft',
+    conversation: Boolean(draft.conversation),
+    onError: (message) => setError({ message }),
+  })
+  // Clear an earlier start error when switching drafts or changing picks.
+  useEffect(() => { setError(undefined) }, [draftKey(draft), picks.profile, picks.model, picks.thinking])
   if (!machine || machine.state !== 'connected') {
     return (
       <DraftSheet><div className="app__empty thread-draft--away">
@@ -203,7 +213,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   }
   /** Start it with what's typed, or with `given` (a suggestion picked). */
   const send = async ({ allow = false, given }: { allow?: boolean; given?: string } = {}) => {
-    if (reads.blocked()) return
+    if (reads.blocked() || how.blocked) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const prompt = (given ?? input.current?.value ?? text).trim()
     if ((!prompt && !files.length) || busy) return
@@ -223,6 +233,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       // A suggestion picked comes back in the box, to send again (allowed) or change.
       if (given !== undefined) setText(given)
       setError(failure as Failure)
+      how.refresh()
       setBusy(false)
     }
   }
@@ -245,7 +256,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       </header>
       <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
-        action={<SendButton disabled={busy || reads.pending || !sendable} onClick={() => void send()} />}
+        action={<SendButton disabled={busy || reads.pending || !sendable || how.blocked} onClick={() => void send()} />}
         footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {
@@ -254,6 +265,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
             void send()
           }
         }} />
+      <StartSummary start={how} className="thread-draft__summary" />
       <div className="thread-draft__below">
         <ComposerProvider value={composer}>
           <Slot name="draft.below" props={{ machine, draft: starting }} />
@@ -267,6 +279,14 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
         : <p className="thread-draft__starting" role="status">Starting…</p>)}
       {how.profilesFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list the profiles here: {how.profilesFailed.message}</p>}
       {how.modelsFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list {machine.label}'s models: {how.modelsFailed.message}</p>}
+      {how.resolveError && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't check how this thread will start: {how.resolveError.message}</p>}
+      {!error && how.blocked && how.unavailable && (
+        <div className="thread-draft__error superego-selectable" role="alert">
+          {how.unavailable.kind === 'no_model' ? <NoModel machine={machine} />
+            : how.unavailable.kind === 'model_unavailable' ? <NoModel machine={machine} said={how.unavailable.message} />
+            : <p>{how.unavailable.message}{how.unavailable.hint ? ` ${how.unavailable.hint}` : ''}</p>}
+        </div>
+      )}
       {error && (
         <div className="thread-draft__error superego-selectable" role="alert">
           {error.kind === 'no_model' ? <NoModel machine={machine} />

@@ -1,16 +1,26 @@
 // How a thread is to start: its profile, model and thinking, as New thread (NewThread.tsx) and a draft (thread-draft.tsx)
-// pick them. `useStartHow` asks the machine for its models and the folder's profiles (and the profile it starts with
-// unless another's picked), and says what each pick means together: another kind of agent's model (Claude Agent's)
-// picks the profile that runs on it, a profile of such a kind offers that kind's models alone, and the thinking offered
-// is the model's. The picks are the caller's to keep. `StartChips`: the three as the composer's quiet controls, under a
-// draft's composer.
+// pick them. `useStartHow` asks the machine for its models, the folder's profiles, and the daemon's own `thread.resolve`
+// prediction for the current picks (falling back only on older daemons without `thread.resolve`). Bundled Lead
+// (`flexibleRole`) stays intact when picking compatible Claude Agent or Antigravity models; explicitly pinned custom
+// profiles are respected; unavailable combinations surface clearly without misleading fallback.
 import { useEffect, useRef, useState } from 'react'
-import { nearestThinking, PROJECTS, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo } from '@superegotools/protocol'
+import {
+  nearestThinking,
+  PROJECTS,
+  type AgentKindMenu,
+  type Json,
+  type ModelCatalog,
+  type ProfileDefault,
+  type ProfileInfo,
+  type ProviderAuthInfo,
+  type ThreadResolution,
+  type ThreadResolveParams,
+} from '@superegotools/protocol'
 import { CaretDownIcon, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { has, machine as client, useValue } from './client.ts'
+import { has, machine as client, useSettings, useValue } from './client.ts'
 import { ModelPicker, withFavourites } from './model-picker.tsx'
-import { profileOf, profileParams, ProfileMenu } from './profile-pick.tsx'
+import { NO_PROFILE, profileOf, profileParams, ProfileMenu } from './profile-pick.tsx'
 import { useRegistry } from './registry.tsx'
 
 /** The picks: a profile by name, none (`NO_PROFILE`) or null for the folder's default; a model and thinking, or null for the machine's. */
@@ -18,15 +28,89 @@ export type StartHow = { profile: string | null; model: string | null; thinking:
 
 export const NO_PICKS: StartHow = { profile: null, model: null, thinking: null }
 
-type Failure = { kind?: string; message: string }
+type Failure = { kind?: string; message: string; hint?: string }
+
+type ClaudeStatus = { installed?: boolean; loggedIn?: boolean; how?: string; source?: string; plan?: string }
+
+/** Format a Claude plan identifier as a readable label ("max" -> "Claude Max plan"). */
+function formatPlan(plan: string): string {
+  const lower = plan.toLowerCase()
+  if (lower.startsWith('claude')) return plan
+  return `Claude ${plan[0]!.toUpperCase()}${plan.slice(1)} plan`
+}
+
+/** Find a model entry in `catalog` across native providers and external agent kinds. */
+export function findCatalogModel(catalog: ModelCatalog | undefined, value: string | undefined): {
+  entry: { value: string; label: string; group?: string; thinking: string[] }
+  agent: AgentKindMenu | undefined
+} | undefined {
+  if (!value || !catalog) return undefined
+  const native = catalog.models.find((m) => m.value === value)
+  if (native) return { entry: native, agent: undefined }
+  for (const agent of catalog.agents ?? []) {
+    const found = agent.models.find((m) => m.value === value)
+    if (found) return { entry: found, agent }
+  }
+  return undefined
+}
 
 /**
- * What `how` means on `machine`, in `cwd`, and picking each: `setHow` keeps the picks. As they're listed, `onModels`
- * hears the machine's models and `onProfiles` the folder's profiles, with the default and the profiles other kinds'
- * models start with: what the caller picks from them (New thread, what it was asked to start with).
+ * Derive a short, factual billing or sign-in source for a resolved runtime and model when known.
+ * Returns undefined when no source can be stated factually.
  */
-export function useStartHow({ machine, cwd, how, setHow, source, onError, onModels, onProfiles }: {
+export function billingSourceOf({
+  resolution,
+  catalog,
+  providers,
+  claudeStatus,
+}: {
+  resolution: ThreadResolution | undefined
+  catalog: ModelCatalog | undefined
+  providers: readonly ProviderAuthInfo[]
+  claudeStatus?: ClaudeStatus | null | undefined
+}): string | undefined {
+  if (!resolution?.available) return undefined
+  if (resolution.agent === 'claude-agent') {
+    if (claudeStatus?.installed && claudeStatus.loggedIn) {
+      if (claudeStatus.source) {
+        return claudeStatus.how && claudeStatus.how !== 'api_key'
+          ? `${claudeStatus.source} (${claudeStatus.how})`
+          : `API key (${claudeStatus.source})`
+      }
+      if (claudeStatus.plan) {
+        const plan = formatPlan(claudeStatus.plan)
+        return claudeStatus.how ? `${claudeStatus.how} (${plan})` : plan
+      }
+      if (claudeStatus.how === 'api_key') return 'API key'
+      if (claudeStatus.how) return claudeStatus.how
+    }
+    return 'Claude Code sign-in'
+  }
+  if (resolution.agent === 'antigravity-agent') return 'Antigravity CLI sign-in'
+  if (resolution.agent) {
+    return catalog?.agents?.find((a) => a.kind === resolution.agent)?.description
+  }
+  if (!resolution.model) return undefined
+  const providerId = resolution.model.split('/')[0]
+  const info = providers.find((p) => p.id === providerId)
+  if (info?.custom) return info.custom.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '')
+  if (info?.auth) {
+    if (info.auth.type === 'oauth') return `${info.name} account`
+    if (info.auth.source === 'no key') return info.name
+    if (info.auth.source && info.env?.includes(info.auth.source)) return `${info.name} API key (${info.auth.source})`
+    return `${info.name} API key`
+  }
+  return findCatalogModel(catalog, resolution.model)?.entry.group
+}
+
+/**
+ * What `how` means on `machine`, in `cwd`, and picking each: `setHow` keeps the picks. Uses the daemon's `thread.resolve`
+ * as the single source of truth for effective runner, profile, model, thinking, and availability, falling back only when
+ * connected to an older daemon without `thread.resolve`.
+ */
+export function useStartHow({ machine, cwd, how, setHow, source, conversation = false, onError, onModels, onProfiles }: {
   machine: MachineEntry | undefined; cwd: string; how: StartHow; setHow(update: (was: StartHow) => StartHow): void; source: string
+  conversation?: boolean
   onError(message: string): void
   onModels?(catalog: ModelCatalog, machine: string): void
   onProfiles?(found: ProfileInfo[], said: ProfileDefault | null, agentProfiles: string[]): void
@@ -36,12 +120,30 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
   const [profiles, setProfiles] = useState<ProfileInfo[] | Failure>()
   /** What it starts with unless another's picked (profile.default): null where the machine can't say. */
   const [fallback, setFallback] = useState<ProfileDefault | null>()
+  /** Latest daemon `thread.resolve` answer, keyed by the exact inputs it resolved for. */
+  const [resolved, setResolved] = useState<{ key: string; value: ThreadResolution }>()
+  /** True when the connected daemon returned `not_found` for `thread.resolve` (older daemon). */
+  const [resolveUnsupported, setResolveUnsupported] = useState(false)
+  const [resolveError, setResolveError] = useState<Failure>()
+  const [nonce, setNonce] = useState(0)
+  const lastMachine = useRef<string | undefined>(undefined)
   const heard = useRef({ onModels, onProfiles })
   heard.current = { onModels, onProfiles }
 
+  // Reset per-machine state immediately when switching machines.
+  useEffect(() => {
+    if (lastMachine.current === machine?.id) return
+    lastMachine.current = machine?.id
+    setCatalog(undefined)
+    setProfiles(undefined)
+    setFallback(undefined)
+    setResolved(undefined)
+    setResolveUnsupported(false)
+    setResolveError(undefined)
+  }, [machine?.id])
+
   // Each machine has its own models and default.
   useEffect(() => {
-    setCatalog(undefined)
     if (!machine) return
     let live = true
     client(machine.id).call('agent.models', {}).then((c) => {
@@ -53,7 +155,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
       if (live) setCatalog({ message: e.message })
     })
     return () => { live = false }
-  }, [machine?.id])
+  }, [machine?.id, nonce])
 
   const models = catalog && 'models' in catalog ? catalog : undefined
   /** The profiles other kinds' models start with (Claude Agent's `claude`), for the effect below. */
@@ -64,6 +166,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
   // then as the folder changes (a moment after the last key), and as a project's default is picked anywhere.
   const profilesAsked = useRef(false)
   const projects = useValue<Json>(machine, PROJECTS)
+  const projectsKey = JSON.stringify(projects ?? null)
   useEffect(() => {
     if (!machine) return
     let live = true
@@ -90,52 +193,193 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
         })
     }, wait)
     return () => { live = false; clearTimeout(timer) }
-  }, [machine?.id, cwd, JSON.stringify(projects ?? null)])
+  }, [machine?.id, cwd, projectsKey])
 
   const { profile, model, thinking } = how
+  const trimmedCwd = cwd.trim()
+  const resolveParams: ThreadResolveParams = {
+    ...(trimmedCwd ? { cwd: trimmedCwd } : {}),
+    ...profileParams(profile),
+    ...(model ? { model } : {}),
+    ...(thinking ? { thinking } : {}),
+    ...(conversation ? { conversation: true } : {}),
+  }
+  const resolveKey = JSON.stringify([machine?.id ?? null, resolveParams])
+  const resolveSeq = useRef(0)
+  const lastResolveCwd = useRef(trimmedCwd)
+
+  // Ask the daemon's `thread.resolve` to predict the effective profile, runner, model, thinking, and availability.
+  // Debounce only when the folder path itself is being edited; pick changes resolve immediately.
+  useEffect(() => {
+    if (!machine || resolveUnsupported) return
+    let live = true
+    const cwdChanged = lastResolveCwd.current !== trimmedCwd
+    lastResolveCwd.current = trimmedCwd
+    const wait = cwdChanged ? 250 : 0
+    const seq = ++resolveSeq.current
+    const timer = setTimeout(() => {
+      dispatch('thread.resolve', resolveParams, { machine: machine.id, source }).then(
+        (answer) => {
+          if (!live || seq !== resolveSeq.current) return
+          setResolveError(undefined)
+          setResolved({ key: resolveKey, value: answer as ThreadResolution })
+        },
+        (error: Error & { kind?: string }) => {
+          if (!live || seq !== resolveSeq.current) return
+          if (error.kind === 'not_found') {
+            setResolveUnsupported(true)
+            setResolved(undefined)
+            setResolveError(undefined)
+            return
+          }
+          console.error(`Resolving thread runtime on ${machine.id} failed`, error)
+          setResolved(undefined)
+          setResolveError({ ...(error.kind ? { kind: error.kind } : {}), message: error.message })
+        },
+      )
+    }, wait)
+    return () => { live = false; clearTimeout(timer) }
+  }, [machine?.id, resolveKey, resolveUnsupported, nonce, catalog, projectsKey])
+
+  // Only expose a resolution that matches the current inputs so stale results never leak across rapid changes.
+  const resolution = resolved?.key === resolveKey ? resolved.value : undefined
+  const resolving = Boolean(machine && !resolveUnsupported && !resolution && !resolveError)
+  const unavailable = resolution && !resolution.available ? resolution.unavailable : undefined
+  /** True when the daemon resolved the current picks as unable to start (excluding project profile consent). */
+  const blocked = Boolean(unavailable && unavailable.kind !== 'profile_not_allowed')
+
+  const settings = useSettings(machine?.id ?? '', Boolean(machine && machine.state === 'connected'))
+  const providers = (settings?.sections.find((s) => s.id === 'providers')?.data ?? []) as ProviderAuthInfo[]
+  const claudeStatus = useValue<ClaudeStatus | null>(
+    machine && resolution?.agent === 'claude-agent' ? machine : undefined,
+    'claude-agent.claude',
+  )
+
   const modelsFailed = catalog && !('models' in catalog) ? catalog : undefined
-  /** The kind of agent a model is another's (Claude Agent's), with its group. */
-  const agentOf = (value: string | null) => value ? models?.agents?.find((a) => a.models.some((m) => m.value === value)) : undefined
-  // The machine's default may be another kind's model (Claude Code, picked in setup): with neither a model nor a profile
-  // picked, the thread starts on it, with that kind's profile.
-  const defaultKind = agentOf(models?.default.model ?? null)
-  // The profile it runs: picked, or the default's (none: unknown, on a machine that can't say, as no profile).
-  const runs = profileOf(profile, fallback)
-  const agentModel = agentOf(model) ?? (model === null && !runs ? defaultKind : undefined)
-  const found = Array.isArray(profiles) ? profiles : undefined
-  // The profile another kind's model starts with, listed before it's made (starting makes it).
-  const profileList = found && agentModel && !found.some((p) => p.name === agentModel.profile)
-    ? [...found, { name: agentModel.profile, scope: 'user' as const, dir: '', allowed: true, agent: agentModel.kind }]
-    : found
   const profilesFailed = profiles && !Array.isArray(profiles) ? profiles : undefined
-  /** The profile shown as picked: another kind's model's, where it picks it. */
-  const shownProfile = !runs && agentModel ? agentModel.profile : profile
-  const picked = profileList?.find((p) => p.name === profileOf(shownProfile, fallback))
-  /** The kind of agent the profile picked runs on, when it's another's: its models alone are offered. */
+  const agentOf = (value: string | null) => value ? models?.agents?.find((a) => a.models.some((m) => m.value === value)) : undefined
+  const found = Array.isArray(profiles) ? profiles : undefined
+
+  // Older-daemon fallback (only used when the daemon lacks `thread.resolve`).
+  const legacyDefaultKind = resolveUnsupported ? agentOf(models?.default.model ?? null) : undefined
+  const legacyRuns = resolveUnsupported ? profileOf(profile, fallback) : undefined
+  const legacyAgentModel = resolveUnsupported ? (agentOf(model) ?? (model === null && !legacyRuns ? legacyDefaultKind : undefined)) : undefined
+
+  // Include a pending vendor kind profile (not yet created on disk) so ProfileSelect/ProfileMenu can display it.
+  const pendingProfile = resolution?.profile && !found?.some((p) => p.name === resolution.profile!.name)
+    ? { name: resolution.profile.name, scope: resolution.profile.scope, dir: '', allowed: true, ...(resolution.agent ? { agent: resolution.agent } : {}) }
+    : resolveUnsupported && legacyAgentModel && !found?.some((p) => p.name === legacyAgentModel.profile)
+      ? { name: legacyAgentModel.profile, scope: 'user' as const, dir: '', allowed: true, agent: legacyAgentModel.kind }
+      : undefined
+  const profileList = found && pendingProfile ? [...found, pendingProfile] : found
+
+  /** The profile shown as picked: the vendor kind's profile when `thread.resolve` (or legacy fallback) assigned it. */
+  const shownProfile = resolution
+    ? (profile === null && resolution.profileFrom === 'kind' && resolution.profile ? resolution.profile.name : profile)
+    : resolveUnsupported
+      ? (!legacyRuns && legacyAgentModel ? legacyAgentModel.profile : profile)
+      : profile
+
+  const pickedName = resolution?.profile?.name ?? profileOf(shownProfile, fallback)
+  const picked = profileList?.find((p) => p.name === pickedName)
+  /** Whether the resolved profile is a runtime-flexible role (bundled Lead) rather than pinned to one runtime. */
+  const isFlexible = resolution
+    ? Boolean(resolution.flexibleRole)
+    : Boolean(picked?.scope === 'app' && picked.name === 'lead' && !picked.agent)
+  /** The external agent kind the picked profile is pinned to; its models alone are offered. */
   const pickedKind = picked?.agent
 
-  const chosen = agentModel ? agentModel.models.find((m) => m.value === (model ?? models?.default.model)) : pickedKind ? undefined : models?.models.find((m) => m.value === (model ?? models.default.model))
-  const levels = chosen?.thinking ?? []
-  const defaultModel = models && [...models.models, ...defaultKind?.models ?? []].find((m) => m.value === models.default.model)
-  /** The model it starts on unless another's picked, where that's one of those offered. */
-  const defaultName = defaultModel && (pickedKind ? defaultKind?.kind === pickedKind : !defaultKind) ? defaultModel.label : undefined
+  // Effective model, thinking levels, and default labels from `thread.resolve` (or legacy fallback on older daemons).
+  const effectiveModelValue = resolution
+    ? (resolution.available ? resolution.model : undefined)
+    : resolveUnsupported
+      ? (model ?? models?.default.model)
+      : (model ?? undefined)
+  const effectiveFound = findCatalogModel(models, effectiveModelValue)
+  const effectiveModelLabel = effectiveFound?.entry.label ?? effectiveModelValue
+
+  const levels = resolution
+    ? (resolution.available ? (effectiveFound?.entry.thinking ?? []) : [])
+    : resolveUnsupported
+      ? (legacyAgentModel
+          ? (legacyAgentModel.models.find((m) => m.value === (model ?? models?.default.model))?.thinking ?? [])
+          : pickedKind
+            ? []
+            : (models?.models.find((m) => m.value === (model ?? models?.default.model))?.thinking ?? []))
+      : (effectiveFound?.entry.thinking ?? [])
+
+  const machineDefaultFound = findCatalogModel(models, models?.default.model)
+  const defaultName = resolution
+    ? (model === null
+        ? (resolution.available ? effectiveModelLabel : undefined)
+        : (machineDefaultFound && (!pickedKind || machineDefaultFound.agent?.kind === pickedKind) ? machineDefaultFound.entry.label : undefined))
+    : resolveUnsupported
+      ? (machineDefaultFound && (pickedKind ? machineDefaultFound.agent?.kind === pickedKind : !legacyDefaultKind || (model === null && !legacyRuns))
+          ? machineDefaultFound.entry.label
+          : undefined)
+      : undefined
   const defaultLabel = defaultName ? `Default · ${defaultName}` : 'Default'
-  /** The thinking it starts with unless another's picked: the machine's, at the nearest level the model has. */
-  const defaultThinking = models?.default.thinking ? nearestThinking(models.default.thinking, levels) : undefined
-  const thinkingLabel = !models ? (catalog ? 'Unavailable' : 'Loading…') : !levels.length ? 'Not offered' : defaultThinking ? `Default · ${defaultThinking}` : 'Default'
+
+  const defaultThinking = resolution && thinking === null
+    ? resolution.thinking
+    : (models?.default.thinking && levels.length ? nearestThinking(models.default.thinking, levels) : undefined)
+  const thinkingLabel = !models
+    ? (catalog ? 'Unavailable' : 'Loading…')
+    : !levels.length
+      ? 'Not offered'
+      : defaultThinking
+        ? `Default · ${defaultThinking}`
+        : 'Default'
+
+  const billingSource = billingSourceOf({ resolution, catalog: models, providers, claudeStatus })
 
   return {
-    how, models, modelsFailed, modelsAsked: Boolean(catalog), profiles: profileList, profilesFailed, profilesAsked: Boolean(profiles), fallback,
-    shownProfile, picked, pickedKind, levels, defaultLabel, defaultName, defaultThinking, thinkingLabel,
-    /** Pick a model; another kind's picks a profile of that kind, unless one is picked. */
+    how,
+    models,
+    modelsFailed,
+    modelsAsked: Boolean(catalog),
+    profiles: profileList,
+    profilesFailed,
+    profilesAsked: Boolean(profiles),
+    fallback,
+    resolution,
+    resolving,
+    resolveError,
+    unavailable,
+    blocked,
+    flexibleRole: isFlexible,
+    effectiveModelLabel,
+    billingSource,
+    shownProfile,
+    picked,
+    pickedKind,
+    levels,
+    defaultLabel,
+    defaultName,
+    defaultThinking,
+    thinkingLabel,
+    /** Re-fetch models and re-run `thread.resolve` (for example after a stale-catalog rejection). */
+    refresh() {
+      setNonce((n) => n + 1)
+    },
+    /** Pick a model: preserve bundled Lead and explicitly picked custom profiles; assign a kind profile only when unset. */
     pickModel(value: string | null) {
       const kind = agentOf(value)
-      setHow((was) => ({ ...was, model: value, thinking: null, ...kind && pickedKind !== kind.kind ? { profile: kind.profile } : {} }))
+      setHow((was) => {
+        const keepProfile = !kind || isFlexible || pickedKind === kind.kind || (was.profile !== null && was.profile !== NO_PROFILE)
+        return { ...was, model: value, thinking: null, ...(!keepProfile ? { profile: kind.profile } : {}) }
+      })
     },
-    /** Pick a profile; one on another kind than the model's leaves the model to it. */
+    /** Pick a profile: clear an incompatible model unless moving to bundled Lead with a compatible vendor model. */
     pickProfile(name: string | null) {
-      const kind = profileList?.find((p) => p.name === profileOf(name, fallback))?.agent
-      setHow((was) => ({ ...was, profile: name, ...was.model && agentOf(was.model)?.kind !== kind ? { model: null, thinking: null } : {} }))
+      const next = profileList?.find((p) => p.name === profileOf(name, fallback))
+      const kind = next?.agent
+      const nextFlexible = Boolean(next && next.scope === 'app' && next.name === 'lead' && !next.agent)
+      setHow((was) => {
+        const modelKind = agentOf(was.model)?.kind
+        const compatible = !was.model || modelKind === kind || (nextFlexible && (!modelKind || modelKind === 'claude-agent' || modelKind === 'antigravity-agent'))
+        return { ...was, profile: name, ...(!compatible ? { model: null, thinking: null } : {}) }
+      })
     },
     pickThinking: (value: string | null) => setHow((was) => ({ ...was, thinking: value })),
     /** Star or unstar models: `next`, the favourites, shown at once and kept on the machine. */
@@ -154,16 +398,41 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
 export type StartHowState = ReturnType<typeof useStartHow>
 
 /**
+ * Quiet summary of what the daemon resolved for the current picks: actual runner (and preserved role when applicable),
+ * effective model, and known billing or sign-in source.
+ */
+export function StartSummary({ start, className = '' }: { start: StartHowState; className?: string }) {
+  const { resolution, effectiveModelLabel, billingSource } = start
+  if (!resolution?.available) return null
+  const roleName = resolution.profile?.name === 'lead' && resolution.flexibleRole ? 'Lead' : resolution.profile?.name
+  const showRole = Boolean(
+    roleName && (
+      resolution.flexibleRole
+      || (resolution.agent && resolution.profileFrom === 'explicit' && roleName !== resolution.agent && !resolution.agent.startsWith(roleName))
+    ),
+  )
+  const runner = showRole ? `${roleName} on ${resolution.agentTitle}` : resolution.agentTitle
+  const parts = [runner, effectiveModelLabel, billingSource && billingSource !== runner ? billingSource : undefined].filter(Boolean)
+  if (!parts.length) return null
+  return (
+    <p className={`start-summary ${className}`.trim()} data-runner={resolution.agent ?? 'superego'}>
+      {parts.join(' · ')}
+    </p>
+  )
+}
+
+/**
  * The picks as the composer's quiet controls, beside Attach: the profile (what it runs as; none with `profile` false),
  * the model, and the thinking where the model offers it.
  */
 export function StartChips({ machine, start, disabled, profile = true }: { machine: MachineEntry; start: StartHowState; disabled?: boolean; profile?: boolean }) {
   const { models, levels, how: { model, thinking } } = start
+  const nullShown = start.unavailable && !model ? 'Unavailable' : (start.defaultName ?? 'Default model')
   return (
     <>
       {profile && start.profiles && <ProfileMenu profiles={start.profiles} fallback={start.fallback} value={start.shownProfile} onChange={start.pickProfile} disabled={disabled} />}
       <ModelPicker chip label="Model" catalog={models} value={model}
-        nullLabel={start.defaultLabel} nullShown={start.defaultName ?? 'Default model'} placeholder={start.modelsAsked ? 'No models' : 'Loading…'}
+        nullLabel={start.defaultLabel} nullShown={nullShown} placeholder={start.modelsAsked ? 'No models' : 'Loading…'}
         agents={start.pickedKind ? { only: start.pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }}
         disabled={disabled} onChange={start.pickModel} onStar={start.star} />
       {models && levels.length > 0 && (

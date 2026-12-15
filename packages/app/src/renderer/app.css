@@ -1031,6 +1031,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .start-chip > svg:last-child { flex: none; opacity: .7; }
 .start-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .start-chip[data-popup-open] { color: var(--superego-text); background: var(--superego-hover); }
+.start-summary { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-muted); line-height: 1.4; }
+.thread-draft__summary { width: min(620px, 100%); padding-inline: 2px; }
+.new-thread__summary { margin-top: calc(var(--superego-space-1) * -1); }
 /* What to run a thread as (profile-pick.tsx's menu): each with what it's for under its name, none apart, last. */
 .profile-menu { width: 280px; }
 .profile-menu .superego-menu__text { display: flex; flex-direction: column; }
@@ -1446,6 +1449,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   :is(.new-thread__where, .new-thread__how) > .new-thread__field + .new-thread__field::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
   .new-thread__field > .new-thread__label { flex: none; font-size: inherit; font-weight: 400; }
   .new-thread__field[data-field="prompt"] > .new-thread__label { margin: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
+  .new-thread__summary { margin: -12px var(--superego-space-4) 0; }
   .new-thread__field > :not(.new-thread__label) { flex: 1; min-width: 0; }
   /* A value at the row's end, as iOS's menus in a form show theirs: no box, the muted value and its chevrons. */
   :is(.new-thread__where, .new-thread__how) :is(.superego-select, .model-picker__button) { width: 100%; min-height: 44px; padding-left: 0; text-align: right; text-align-last: right; direction: ltr; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }

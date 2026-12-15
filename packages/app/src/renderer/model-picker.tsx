@@ -131,7 +131,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   const currentLabel = current && (current.kind ? `${current.group} · ${current.label}` : current.label)
   const shownLabel = (catalog && (value === null && nullShown !== undefined ? nullShown : currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
   const triggerBadge = showBadge && value !== null && current?.capabilityBadge ? current.capabilityBadge : undefined
-  const triggerTitle = current?.capabilityReason ? `${shownLabel} · ${current.capabilityBadge} — ${current.capabilityReason}` : trigger ? label : undefined
+  const triggerTitle = current?.capabilityReason ? `${shownLabel} · ${current.capabilityBadge}: ${current.capabilityReason}` : trigger ? label : undefined
   return (
     <Combobox.Root<Row> items={groups} filteredItems={shown} autoHighlight
       value={current ?? null} onValueChange={(row) => { if (row && !row.unavailable) onChange(row.value) }}

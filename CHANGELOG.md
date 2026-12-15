@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New thread, drafts, and project conversations now predict their runner, model, thinking level, and sign-in source through `thread.resolve`, preserve bundled Lead over Claude Agent or Antigravity, and block unavailable choices without losing your draft.
 - Antigravity permission cards now show concise previews of MCP tool inputs with an expandable raw input view, and Antigravity threads receive grouped tool signatures to avoid local schema directory lookups.
 - Lead threads running on Claude Agent or Antigravity pause queued lanes, held notes, and automatic parent wakes when the vendor rejects a turn for a usage limit, retain the paused state and any verified reset time across restarts, and show a Resume banner on the board.
 - A project on several machines lines its status up at the end of its line, with its machines' below it.

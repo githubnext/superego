@@ -298,4 +298,33 @@ describe('in-thread composer model controls', () => {
     expect(($('.dock__footer [aria-label="Model"]') as HTMLButtonElement).disabled).toBe(true)
     expect(($('.dock__footer [aria-label="Thinking"]') as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('surfaces model catalog failures in the composer and clears picker errors when reconnecting', async () => {
+    let failModels = true
+    const t = baseThread({ id: 'rec-1', title: 'Reconnect thread', model: 'claude-opus-4-5', provider: 'anthropic' })
+    const fake = fakeMachine({
+      id: 'local',
+      label: 'Local',
+      features: [...FEATURES],
+      threads: [t],
+      methods: {
+        'thread.watch': () => ({ sub: 'w1', value: { entries: [], docs: {} } }),
+        unwatch: () => null,
+        'agent.models': () => {
+          if (failModels) throw new Error('daemon restarting')
+          return sampleCatalog
+        },
+      },
+    })
+
+    ui = await mountUi({ window: true, machines: [fake], select: { machine: 'local', thread: t.id } })
+    await ui.until(() => Boolean($('.composer__error')?.textContent?.includes('daemon restarting')), 'catalog failure surfaced')
+
+    // Disconnect then reconnect with a working catalog: error clears and model chip enables.
+    failModels = false
+    await ui.setMachine('local', { state: 'disconnected' })
+    await ui.until(() => Boolean($('.composer textarea')?.getAttribute('placeholder')?.includes('disconnected')), 'disconnected')
+    await ui.setMachine('local', { state: 'connected' })
+    await ui.until(() => !$('.composer__error') && !($('.dock__footer [aria-label="Model"]') as HTMLButtonElement | null)?.disabled, 'error cleared and model chip enabled after reconnect')
+  })
 })

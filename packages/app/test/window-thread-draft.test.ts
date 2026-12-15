@@ -317,3 +317,232 @@ it("shows the machine's Thinking on Claude Agent's model at the nearest effort t
   await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/other', model: 'mock/deep' })
   await ui.until(() => chip('Thinking') === 'xhigh thinking', "Deep's own")
 })
+
+it('preserves bundled Lead over Claude Agent and Antigravity with no separate provider, matching predicted vs actual selection', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [],
+    agents: [
+      {
+        kind: 'claude-agent',
+        title: 'Claude Agent',
+        description: 'Runs your installed Claude Code',
+        profile: 'claude',
+        models: [
+          { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'medium', 'high', 'xhigh', 'max'] },
+          { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'medium', 'high', 'max'] },
+        ],
+      },
+      {
+        kind: 'antigravity-agent',
+        title: 'Antigravity',
+        description: 'Runs your Antigravity CLI',
+        profile: 'antigravity',
+        models: [
+          { value: 'antigravity-agent/gemini-2.5-pro', label: 'Gemini 2.5 Pro', thinking: ['low', 'medium', 'high'] },
+        ],
+      },
+    ],
+    default: { model: 'claude-agent/sonnet', thinking: 'xhigh' },
+  }
+  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], conversationProfile: 'lead', createdAt: 1, updatedAt: 1 }
+  const startedParams: Record<string, unknown>[] = []
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    values: {
+      projects: [project] as never,
+      'claude-agent.claude': { installed: true, loggedIn: true, how: 'claude.ai', plan: 'max' } as never,
+    },
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [{ name: 'lead', scope: 'app', dir: '', allowed: true }],
+      'profile.default': () => ({ root: '/dev/site', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; model?: string; thinking?: string; conversation?: boolean }) => {
+        const model = params.model ?? catalog.default.model!
+        const isAgy = model.startsWith('antigravity-agent/')
+        return {
+          profile: { name: params.profile ?? 'lead', scope: 'app', dir: '/app/lead' },
+          profileFrom: params.conversation ? 'conversation' : 'explicit',
+          agent: isAgy ? 'antigravity-agent' : 'claude-agent',
+          agentTitle: isAgy ? 'Antigravity' : 'Claude Agent',
+          model,
+          modelFrom: params.model ? 'explicit' : 'machine',
+          thinking: params.thinking ?? (isAgy ? 'high' : 'max'),
+          flexibleRole: true,
+          available: true,
+        }
+      },
+      'thread.start': (params: Record<string, unknown>) => {
+        startedParams.push(params)
+        return testThread({ id: 'lead-started', cwd: '/dev/site', profile: { name: 'lead', scope: 'app', dir: '/app/lead' } })
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.registry.router.dispatch('thread.draft', leadDraft)
+
+  // Default resolves bundled Lead on Claude Agent with billing source and nearest thinking.
+  await ui.until(() => $('.thread-draft__summary')?.textContent === 'Lead on Claude Agent · Sonnet · claude.ai (Claude Max plan)', 'predicted Lead on Claude Agent')
+  expect(chip('Model')).toBe('Sonnet')
+  expect(chip('Thinking')).toBe('max thinking')
+  expect(chip('Profile')).toBeUndefined()
+
+  // Pick Antigravity: bundled Lead role and project conversation stay intact, billing source updates.
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Gemini 2.5 Pro'), 'Antigravity model listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Gemini 2.5 Pro')!.click()
+  await ui.until(() => $('.thread-draft__summary')?.textContent === 'Lead on Antigravity · Gemini 2.5 Pro · Antigravity CLI sign-in', 'predicted Lead on Antigravity')
+  expect($('.thread-draft__title')?.textContent).toBe('Site')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.placeholder).toBe('Message Site…')
+  expect(chip('Thinking')).toBe('high thinking')
+
+  // Send: actual thread.start params match the predicted selection (bundled Lead preserved).
+  await ui.type('.thread-draft textarea', 'Audit the build')
+  await ui.key('enter')
+  await ui.until(() => startedParams.length === 1, 'started')
+  expect(startedParams[0]).toMatchObject({
+    cwd: '/dev/site',
+    profile: 'lead',
+    model: 'antigravity-agent/gemini-2.5-pro',
+    conversation: true,
+    prompt: 'Audit the build',
+  })
+})
+
+it('handles unavailable choices and stale-catalog rejections without misleading fallback or lost drafts, and discards stale resolve responses', async () => {
+  localStorage.clear()
+  let signedOut = true
+  let resolveOpus!: (value: unknown) => void
+  const catalog = (): ModelCatalog => ({
+    models: [],
+    agents: [{
+      kind: 'claude-agent',
+      title: 'Claude Agent',
+      description: 'Runs your installed Claude Code',
+      profile: 'claude',
+      models: [
+        { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'high'] },
+        { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+      ],
+      ...(signedOut ? { unavailable: "Claude Code isn't signed in here: run claude, then /login" } : {}),
+    }],
+    default: { model: 'claude-agent/sonnet', thinking: 'high' },
+  })
+  let startCount = 0
+  let rejectNextStart = false
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog(),
+      'profile.list': () => [{ name: 'lead', scope: 'app', dir: '', allowed: true }, { name: 'custom', scope: 'user', dir: '/u/custom', allowed: true }],
+      'profile.default': () => ({ root: '/dev/site', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; model?: string }) => {
+        if (signedOut) {
+          return {
+            profileFrom: 'explicit',
+            agentTitle: 'Superego',
+            modelFrom: params.model ? 'explicit' : 'none',
+            available: false,
+            unavailable: { kind: 'model_unavailable', message: "Claude Code isn't signed in here: run claude, then /login", hint: 'Pick another model with Set up models.' },
+          }
+        }
+        if (params.profile === 'custom' && params.model?.startsWith('claude-agent/')) {
+          return {
+            profileFrom: 'explicit',
+            agentTitle: 'Superego',
+            modelFrom: 'explicit',
+            available: false,
+            unavailable: { kind: 'invalid', message: "The custom profile runs on Superego, not Claude Agent: claude-agent/sonnet isn't one of its models", hint: 'Pick a profile that runs on Claude Agent, or none.' },
+          }
+        }
+        if (params.model === 'claude-agent/opus') {
+          return new Promise((resolve) => { resolveOpus = resolve })
+        }
+        return {
+          profile: { name: params.profile ?? 'lead', scope: 'app', dir: '/app/lead' },
+          profileFrom: 'explicit',
+          agent: 'claude-agent',
+          agentTitle: 'Claude Agent',
+          model: params.model ?? 'claude-agent/sonnet',
+          modelFrom: params.model ? 'explicit' : 'machine',
+          thinking: 'high',
+          flexibleRole: true,
+          available: true,
+        }
+      },
+      'thread.start': () => {
+        startCount++
+        if (rejectNextStart) {
+          signedOut = true
+          throw Object.assign(new Error("Claude Code isn't signed in here: run claude, then /login"), { kind: 'model_unavailable' })
+        }
+        return testThread({ id: 'ok', cwd: '/dev/site' })
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' })
+
+  // Unavailable default: no misleading fallback model, thinking hidden, alert shown, Send blocked, draft preserved.
+  await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes("Claude Code isn't signed in")), 'unavailable surfaced')
+  expect(chip('Model')).toBe('Unavailable')
+  expect(chip('Thinking')).toBeUndefined()
+  expect($('.thread-draft__summary')).toBeNull()
+  await ui.type('.thread-draft textarea', 'Do not lose this draft')
+  expect($<HTMLButtonElement>('.thread-draft .composer__send')!.disabled).toBe(true)
+  await ui.key('enter')
+  expect(startCount).toBe(0)
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Do not lose this draft')
+
+  // Sign in and open a fresh draft to test stale resolve ordering + stale-catalog rejection.
+  signedOut = false
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/other', profile: 'lead', title: 'Other' })
+  await ui.until(() => $('.thread-draft__summary')?.textContent === 'Lead on Claude Agent · Sonnet · Claude Code sign-in', 'resolved Sonnet')
+
+  // Pick Opus (slow resolve), then immediately pick Sonnet (fast resolve): stale Opus answer must be ignored.
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Opus'), 'Opus listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Opus')!.click()
+  await ui.until(() => typeof resolveOpus === 'function', 'Opus resolve in flight')
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => $('.thread-draft__summary')?.textContent === 'Lead on Claude Agent · Sonnet · Claude Code sign-in', 'Sonnet resolved')
+  resolveOpus({
+    profile: { name: 'lead', scope: 'app', dir: '/app/lead' },
+    profileFrom: 'explicit',
+    agent: 'claude-agent',
+    agentTitle: 'Claude Agent',
+    model: 'claude-agent/opus',
+    modelFrom: 'explicit',
+    thinking: 'high',
+    flexibleRole: true,
+    available: true,
+  })
+  await new Promise((r) => setTimeout(r, 30))
+  expect($('.thread-draft__summary')?.textContent).toBe('Lead on Claude Agent · Sonnet · Claude Code sign-in')
+
+  // Custom native profile stays respected when picking a vendor model: daemon rejects the mismatch instead of overwriting profile.
+  await ui.window!.click('.thread-draft [aria-label="Profile"]')
+  await pick('custom')
+  await ui.until(() => chip('Profile') === 'custom', 'custom profile picked')
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes('The custom profile runs on Superego, not Claude Agent')), 'custom profile mismatch surfaced')
+  expect(chip('Profile')).toBe('custom')
+
+  // Switch back to lead, type a draft, then simulate stale-catalog rejection on thread.start: draft preserved and refreshed.
+  await ui.window!.click('.thread-draft [aria-label="Profile"]')
+  await pick('lead')
+  await ui.until(() => $('.thread-draft__summary')?.textContent === 'Lead on Claude Agent · Sonnet · Claude Code sign-in', 'lead restored')
+  await ui.type('.thread-draft textarea', 'Keep me on rejection')
+  rejectNextStart = true
+  await ui.key('enter')
+  await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes("Claude Code isn't signed in")), 'rejection surfaced')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Keep me on rejection')
+})

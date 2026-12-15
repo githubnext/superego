@@ -6,8 +6,8 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { MESSAGE_ENTRY } from '@superegotools/protocol'
-import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
+import { FEATURES, MESSAGE_ENTRY, type ModelCatalog } from '@superegotools/protocol'
+import { daemonMachine, fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -360,4 +360,116 @@ it('narrows the projects and the machines as their names are typed over them', a
   await ui.key('escape')
   expect(machines()).toEqual(['local', 'box*'])
   expect(Boolean($('.new-thread'))).toBe(true)
+})
+
+it('shows daemon-resolved runner, model, and billing source in New thread, preserves bundled Lead and pinned custom profiles, and blocks unavailable choices without losing the prompt', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [],
+    agents: [
+      {
+        kind: 'claude-agent',
+        title: 'Claude Agent',
+        description: 'Runs your installed Claude Code',
+        profile: 'claude',
+        models: [
+          { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'high'] },
+          { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+        ],
+      },
+      {
+        kind: 'antigravity-agent',
+        title: 'Antigravity',
+        description: 'Runs your Antigravity CLI',
+        profile: 'antigravity',
+        models: [
+          { value: 'antigravity-agent/gemini-2.5-pro', label: 'Gemini 2.5 Pro', thinking: ['low', 'medium'] },
+        ],
+        unavailable: "Antigravity isn't signed in here: run agy acp --login",
+      },
+    ],
+    default: { model: 'claude-agent/opus', thinking: 'high' },
+  }
+  const started: Record<string, unknown>[] = []
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    values: { 'claude-agent.claude': { installed: true, loggedIn: true, how: 'claude.ai', plan: 'max' } as never },
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'lead', scope: 'app', dir: '/app/lead', allowed: true },
+        { name: 'my-claude', scope: 'user', dir: '/u/my-claude', allowed: true, agent: 'claude-agent' },
+        { name: 'native-only', scope: 'user', dir: '/u/native-only', allowed: true },
+      ],
+      'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; model?: string; thinking?: string }) => {
+        if (params.profile === 'native-only') {
+          return {
+            profile: { name: 'native-only', scope: 'user', dir: '/u/native-only' },
+            profileFrom: 'explicit',
+            agentTitle: 'Superego',
+            modelFrom: 'none',
+            available: false,
+            unavailable: { kind: 'no_model', message: 'No model is available', hint: 'Sign in to a provider in Settings.' },
+          }
+        }
+        const model = params.model ?? 'claude-agent/opus'
+        const isLead = params.profile === 'lead'
+        const profileName = params.profile ?? 'claude'
+        return {
+          profile: { name: profileName, scope: isLead ? 'app' : 'user', dir: isLead ? '/app/lead' : `/u/${profileName}` },
+          profileFrom: params.profile ? 'explicit' : 'kind',
+          agent: 'claude-agent',
+          agentTitle: 'Claude Agent',
+          model,
+          modelFrom: params.model ? 'explicit' : 'machine',
+          thinking: params.thinking ?? 'high',
+          ...(isLead ? { flexibleRole: true } : {}),
+          available: true,
+        }
+      },
+      'thread.start': (params: Record<string, unknown>) => {
+        started.push(params)
+        return testThread({ id: 'created-1', cwd: '/tmp/work' })
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => $('.new-thread__summary')?.textContent === 'Claude Agent · Opus · claude.ai (Claude Max plan)', 'default Claude Agent resolved')
+  await ui.type('.new-thread [aria-label="Prompt"]', 'Ship the picker')
+
+  // Pick native-only profile (no native providers signed in): Start blocked, unavailable shown, prompt preserved.
+  const profileSelect = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+  const view = profileSelect.ownerDocument.defaultView as unknown as typeof globalThis
+  profileSelect.value = 'native-only'
+  profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => Boolean($('.new-thread__error')?.textContent?.includes('Set up models')), 'no_model surfaced')
+  const startBtn = () => $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start')) as HTMLButtonElement
+  expect(startBtn().disabled).toBe(true)
+  await ui.key('mod+enter')
+  expect(started).toHaveLength(0)
+  expect($<HTMLTextAreaElement>('.new-thread [aria-label="Prompt"]')!.value).toBe('Ship the picker')
+
+  // Pick pinned custom profile my-claude: scoped to Claude Agent, keeps custom profile name in summary.
+  profileSelect.value = 'my-claude'
+  profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => $('.new-thread__summary')?.textContent === 'my-claude on Claude Agent · Opus · claude.ai (Claude Max plan)', 'pinned custom profile resolved')
+  expect(startBtn().disabled).toBe(false)
+
+  // Pick bundled Lead and switch to Sonnet: Lead role stays intact and thread.start matches prediction.
+  profileSelect.value = 'lead'
+  profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => $('.new-thread__summary')?.textContent === 'Lead on Claude Agent · Opus · claude.ai (Claude Max plan)', 'bundled Lead resolved')
+  $('.new-thread [aria-label="Model"]')!.click()
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => $('.new-thread__summary')?.textContent === 'Lead on Claude Agent · Sonnet · claude.ai (Claude Max plan)', 'Lead on Sonnet resolved')
+  expect(profileSelect.value).toBe('lead')
+
+  await ui.key('mod+enter')
+  await ui.until(() => started.length === 1, 'started')
+  expect(started[0]).toMatchObject({ profile: 'lead', model: 'claude-agent/sonnet', prompt: 'Ship the picker' })
 })
