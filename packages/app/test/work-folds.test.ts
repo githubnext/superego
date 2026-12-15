@@ -5,11 +5,12 @@ import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
 import type { EntryRecord } from '@earendil-works/pi-durable'
-import { defineApp, MESSAGE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
+import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider } from '../src/renderer/registry.tsx'
 import { registerToolRows } from '../src/renderer/tool-rows.tsx'
 import tasksUi from '../../../extensions/tasks/src/ui.tsx'
+import { RevealCall } from '../src/renderer/reveal.ts'
 import { Transcript } from '../src/renderer/transcript.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -41,11 +42,18 @@ let root: Root | undefined
 let container: HTMLElement
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; container?.remove() })
 
-async function draw(entries: EntryRecord[], divider = tasks) {
+async function draw(entries: EntryRecord[], divider = tasks, detail?: 'quiet' | 'detailed') {
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
   const registry = createRegistry(app, [divider], registerToolRows)
-  await act(async () => root!.render(h(RegistryProvider, { registry, children: h(Transcript, { machine, thread, view: { entries } as never, live: undefined }) })))
+  const render = (history: EntryRecord[], content?: unknown[], call?: string) => act(async () => {
+    const live = content && { run: {}, generation: { message: { role: 'assistant', content } } }
+    root!.render(h(RegistryProvider, { registry, children: h(RevealCall.Provider, { value: call, children: h(Transcript, {
+      machine, thread: content ? { ...thread, status: { state: 'working' } } : thread, view: { entries: history } as never, live: live as never, detail,
+    }) }) }))
+  })
+  await render(entries)
+  return render
 }
 
 const entries = () => [
@@ -172,4 +180,71 @@ it('shows a silent stop as done and a task cut off after tool use as interrupted
   expect(container.querySelector('.run__steps')).not.toBeNull()
   expect(container.textContent).not.toContain('private marker')
   expect(container.querySelector('.msg__text')).toBeNull()
+})
+
+const report = (failed: boolean) => ({ ...entry(NOTE_ENTRY, []), data: {
+  by: 'processes', kind: 'processes.report', text: failed ? 'Build failed' : 'Build passed', data: { failed },
+} }) as EntryRecord
+
+it('quiet joins tasks, calls, reports and background turns, but not across answers or instructions', async () => {
+  const history = [...entries().slice(0, 4), report(false), { ...user('Done'), data: { by: 'thread-reports' } },
+    assistant(bash('check', 'pwd')), assistant({ type: 'text', text: 'Released.' }), ...entries().slice(4)]
+  const render = await draw(history, tasks, 'quiet')
+  expect([...container.querySelectorAll('.transcript__activity')].map((el) => el.textContent)).toEqual(['2 updates · 3 steps', 'Work · 2 steps'])
+  expect(container.querySelector('.turn-end, .task, .step--tool, .notice')).toBeNull()
+  expect(container.querySelector('.msg__text')?.textContent).toBe('Released.')
+  expect(container.querySelectorAll('.msg--user')).toHaveLength(2)
+  await render(history, undefined, 'c2')
+  expect(container.querySelector('.transcript__batch-items .task[open] .reveal-mark[data-call="c2"]')).not.toBeNull()
+  expect(container.querySelector('.notice')?.textContent).toContain('Build passed')
+})
+
+it('quiet keeps failures and questions outside the fold without their unrelated work', async () => {
+  const ask = defineUiExtension({ name: 'question', setup(api) {
+    api.tool('ask', () => h('div', { className: 'question' }, 'Deploy?'), { fold: false })
+  } })
+  await draw([user('release'), assistant(bash('ok', 'pwd'), bash('bad', 'build'), { ...bash('ask', ''), name: 'ask' }),
+    entry('pi.toolResult', [{ role: 'toolResult', toolCallId: 'bad', isError: true, content: 'Oops' }]), report(true)], ask, 'quiet')
+  expect(container.querySelector('.question')?.textContent).toBe('Deploy?')
+  expect(container.querySelector('.notice')?.textContent).toContain('Build failed')
+  expect(container.textContent).toContain('Command failed')
+  expect(container.textContent).not.toContain('pwd')
+})
+
+it('quiet keeps a disclosure open from the first streaming step through the committed answer', async () => {
+  const start = [user('go')]
+  const render = await draw(start, tasks, 'quiet')
+  await render(start, [bash('one', 'pwd')])
+  const line = container.querySelector('.transcript__activity')!
+  expect(line.textContent).toBe('Working · 1 step')
+  await click(line)
+  const history = [...start, assistant(bash('one', 'pwd'))]
+  await render(history, [bash('two', 'ls')])
+  expect(line.textContent).toBe('Working · 2 steps')
+  expect(container.querySelector('.transcript__working')).toBeNull()
+  await render([...history, assistant({ type: 'text', text: 'Done.' })])
+  expect(container.querySelector('.transcript__activity')).toBe(line)
+  expect(container.querySelector('.transcript__batch-items')).not.toBeNull()
+})
+
+it('detailed opens tasks and runs including background work, respecting a manual close', async () => {
+  const history = [...entries(), { ...user('Done'), data: { by: 'thread-reports' } }, assistant(bash('a', 'pwd'), bash('b2', 'ls'))]
+  const render = await draw(history, tasks, 'detailed')
+  expect(container.querySelector('.transcript__batch')).toBeNull()
+  expect(container.querySelectorAll('.steps--run[open]')).toHaveLength(3)
+  await click(container.querySelector('.task__title')!)
+  await render([...history, result('a', '/')])
+  expect(container.querySelector('.task[open]')).toBeNull()
+  expect(container.querySelectorAll('.steps--run[open]')).toHaveLength(2)
+})
+
+it('quiet surfaces task failures and held notices independently of routine steps', async () => {
+  const notice = (data: object) => ({ ...entry(NOTE_ENTRY, []), data: { by: 'checks', text: 'Review', quiet: true, ...data } }) as EntryRecord
+  await draw([user('check'), assistant(
+    { type: 'toolCall', name: 'task_start', id: 'start', arguments: { title: 'Testing' } }, bash('check', 'pnpm test'),
+    { type: 'toolCall', name: 'task_finish', id: 'end', arguments: { status: 'failure', outcome: 'Tests failed' } },
+  ), notice({ held: 'Too many wakes' })], tasksUi, 'quiet')
+  expect(container.querySelector('.transcript__error')?.textContent).toBe('Tests failed')
+  expect(container.querySelector('.notice__held')?.textContent).toBe('Too many wakes')
+  expect(container.textContent).not.toContain('pnpm test')
 })

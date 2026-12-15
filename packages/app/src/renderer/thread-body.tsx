@@ -6,9 +6,10 @@ import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-dura
 import type { ThreadInfo } from '@superegotools/protocol'
 import { ThreadConnection } from './MachineAuthNotice.tsx'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { machine as client, keepThreadWarm, useThreadView } from './client.ts'
+import { machine as client, keepThreadWarm, useSettings, useThreadView } from './client.ts'
 import { Images, imagesIn } from './Markdown.tsx'
 import { collector, LinkPlace, useLinkPlace, type LinkPlaceValue } from './links.tsx'
+import { APP } from '../shared/app-settings.ts'
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
 import { WaitingBoard, WaitingBoardContext, WaitingList } from './waiting.tsx'
@@ -77,6 +78,7 @@ function mergeEntries(prev: readonly EntryRecord[], incoming: readonly EntryReco
  */
 export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly = false }: { machine: MachineEntry; thread: ThreadInfo; readOnly?: boolean }) {
   const connected = machine.state === 'connected'
+  const detail = useSettings(APP, true)?.values['app.thread.detail']
   const watched = useThreadView(machine.id, connected, thread.id)
   // Kept watched after it's put away, as one of the threads shown lately: going back to it draws it at once.
   useEffect(() => { if (connected) keepThreadWarm(machine.id, thread) }, [machine.id, thread.id, thread.archived, connected])
@@ -252,7 +254,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
           <Slot name="thread.lead" props={{ machine, thread, empty: view ? view.entries.length === 0 : undefined }} />
           <LinkPlace.Provider value={transcriptLinks}>
             <RevealCall.Provider value={call}>
-              {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : connected && <div className="transcript__more">Loading…</div>}
+              {view ? <Transcript detail={detail === 'quiet' || detail === 'detailed' ? detail : 'standard'} machine={machine} thread={thread} view={view} live={live} /> : connected && <div className="transcript__more">Loading…</div>}
             </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
             <CardHosts board={cards} machine={machine} thread={thread} />
