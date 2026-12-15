@@ -72,8 +72,8 @@ function antigravityCapabilities(threadId: string | undefined, health: BridgeHea
       label: 'Thread fork',
       status: 'unsupported',
       reason: "You can't fork an Antigravity thread.",
-      remedy: 'Start a new thread in the same folder to branch off.',
-      action: { label: 'New thread in this folder', kind: 'new-thread' },
+      remedy: 'Hand off to a new thread in the same folder instead.',
+      ...(threadId ? { action: { label: 'Hand off to new thread', kind: 'action', action: 'thread.handoffSibling', params: { thread: threadId } } } : {}),
     },
   ]
 }

@@ -128,12 +128,42 @@ export function unsigned(text: string, from: ThreadId): string {
  * the extensions' UI, in `extension.inspect`. `thread-replace`: the `thread.replace` action for `/clear`.
  * `thread-snooze`: the `thread.snooze` and `thread.unsnooze` actions, `ThreadInfo.snoozed` and `unsnoozed`, and
  * `snoozed` on `thread.list` and `threads.watch`. `thread-model`: the `thread.setModel` action for changing a thread's
- * model and thinking within its agent kind.
+ * model and thinking within its agent kind. `thread-handoff-draft`: the `thread.handoffDraft` action for building an
+ * editable sibling handoff without inference.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
+
+/**
+ * Deterministic, editable sibling handoff draft prepared from a thread's committed transcript (`thread.handoffDraft`).
+ * Read-only: never mutates the source thread, never calls a model, and never transfers attachments, panes, browser
+ * state, or vendor sessions.
+ */
+export type HandoffDraftResult = {
+  /** Suggested title for the sibling thread. */
+  title: string
+  /** The source thread's working folder. */
+  cwd: string
+  /** Editable plain-text handoff message ready for the draft composer. */
+  prompt: string
+  /** Source thread metadata for the draft's disclosure banner. */
+  source: {
+    thread: ThreadId
+    title: string
+    /** Runtime label of the source thread ("Claude Agent", "Antigravity", "Superego"). */
+    runtime: string
+    /** Entry boundary when handing off from a specific message. */
+    at?: number
+  }
+  /** Counts of items intentionally left out of the plain-text handoff. */
+  omitted: {
+    attachments: number
+    images: number
+    truncated: boolean
+  }
+}
 
 /**
  * The thread fact the core keeps of what waits on the user in a thread besides its own status (`ThreadInfo.facts`):
@@ -804,6 +834,12 @@ export type Methods = {
    * it), or up to just `before` it. The new thread's id.
    */
   'thread.fork': { params: { thread: ThreadId; before?: number; at?: number }; result: { thread: ThreadId } }
+  /**
+   * Build an editable sibling handoff draft from a thread's committed transcript (`thread-handoff-draft`). Read-only:
+   * never mutates the source thread, never calls a model, and never transfers attachments, panes, browser state, or
+   * vendor sessions.
+   */
+  'thread.handoffDraft': { params: { thread: ThreadId; at?: number }; result: HandoffDraftResult }
   /**
    * Send a follow-up waiting for the agent to finish now: the same item becomes a steer, going in after the current
    * step. `steers`, or what became of it first: `placed` (gone in already), `settled` (taken back, or done).

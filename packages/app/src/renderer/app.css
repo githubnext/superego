@@ -1011,6 +1011,15 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .thread-draft__head { text-align: center; max-width: 100%; }
 .thread-draft__title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .thread-draft__where { margin: 4px 0 0; color: var(--superego-muted); overflow-wrap: anywhere; }
+.thread-draft--handoff { justify-content: safe center; overflow-y: auto; }
+.thread-draft__handoff { width: min(620px, 100%); padding: 10px 14px; border-radius: var(--superego-radius-lg); background: var(--superego-surface); box-shadow: inset 0 0 0 .5px var(--superego-line); display: flex; flex-direction: column; gap: 6px; font-size: var(--superego-text-sm); line-height: 1.45; }
+.thread-draft__handoff-head { display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); flex-wrap: wrap; }
+.thread-draft__handoff-source { color: var(--superego-muted); min-width: 0; overflow-wrap: anywhere; }
+.thread-draft__handoff-link { border: 0; padding: 0; background: none; font: inherit; color: var(--superego-text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--superego-line); text-underline-offset: 2px; cursor: pointer; }
+.thread-draft__handoff-link:hover { text-decoration-color: currentColor; }
+.thread-draft__handoff-reset { padding: 2px 8px; min-height: 24px; font-size: var(--superego-text-xs); }
+.thread-draft__handoff-body { margin: 0; color: var(--superego-muted); }
+.thread-draft__handoff-omitted { margin: 0; color: var(--superego-faint); font-size: var(--superego-text-xs); }
 .thread-draft__composer { width: min(620px, 100%); }
 .thread-draft__below:not(:has(> :not(template, .profile-scope:empty))) { display: none; }
 .thread-draft__below { width: min(620px, 100%); display: flex; justify-content: center; }
@@ -1324,6 +1333,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app.is-narrow .thread-draft { justify-content: flex-start; overflow-y: auto; padding: calc(var(--phone-top) + var(--superego-space-3)) var(--superego-space-2) calc(env(safe-area-inset-bottom) + var(--superego-space-1)); }
 :root[data-keyboard] .app.is-narrow .thread-draft { padding-bottom: var(--superego-space-1); }
 .app.is-narrow .thread-draft__head { margin-block: auto; padding-inline: var(--superego-space-2); }
+.app.is-narrow .thread-draft--handoff .thread-draft__head { margin-block: 0; }
+.app.is-narrow .thread-draft__handoff { width: 100%; }
 .app.is-narrow .thread-draft__composer { width: 100%; }
 .app.is-narrow .thread-draft__composer .completions { --completions-direction: up; top: auto; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); }
 .app.is-narrow .dock { isolation: isolate; left: var(--superego-space-2); right: var(--superego-space-2); bottom: calc(env(safe-area-inset-bottom) + var(--superego-space-1)); width: auto; max-width: none; transform: none; }

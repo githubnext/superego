@@ -6,6 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ComponentType, type Re
 import type { ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, ClockIcon, CommandIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
+import { has } from './client.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, viewsIn, ViewScopeProvider } from './placement.tsx'
@@ -99,6 +100,11 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                   {!thread.archived && (
                     <SheetItem id="pin" icon={PushPinIcon} onClick={() => run(pinned ? 'thread.unpin' : 'thread.pin', { machine: machine.id, thread: thread.id }, {})}>
                       {pinned ? 'Unpin' : 'Pin'}
+                    </SheetItem>
+                  )}
+                  {!thread.owner && has(machine, 'thread-handoff-draft') && (
+                    <SheetItem id="handoff" icon={ArrowElbowDownRightIcon} onClick={() => run('thread.handoffSibling', { machine: machine.id, thread: thread.id }, {})}>
+                      Hand off to new thread…
                     </SheetItem>
                   )}
                   {!thread.archived && <SheetMenu close={close}><Slot name="thread.menu" props={{ machine, thread }} /></SheetMenu>}

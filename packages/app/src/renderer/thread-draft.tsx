@@ -198,9 +198,19 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     )
   }
   // Run as another profile than its own, it's a thread like any other: what its opener said of it doesn't hold.
+  // An editable sibling handoff keeps its heading and disclosure card even when the user switches destination runtime.
   const own = picks.profile === (draft.profile ?? null)
-  const heading = `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
-  const at = [draft.cwd && shortPath(draft.cwd), own && draft.note?.trim()].filter(Boolean).join(' · ')
+  const handoff = draft.handoff
+  const heading = handoff
+    ? `${draft.heading?.trim() || `Handoff from ${handoff.title}`}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
+    : `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
+  const at = [draft.cwd && shortPath(draft.cwd), !handoff && own && draft.note?.trim()].filter(Boolean).join(' · ')
+  const omittedParts = handoff?.omitted ? [
+    handoff.omitted.attachments > 0 && `${handoff.omitted.attachments} ${handoff.omitted.attachments === 1 ? 'attachment' : 'attachments'}`,
+    handoff.omitted.images > 0 && `${handoff.omitted.images} ${handoff.omitted.images === 1 ? 'image' : 'images'}`,
+    handoff.omitted.truncated && 'earlier messages',
+  ].filter(Boolean) as string[] : []
+  const canResetHandoff = Boolean(handoff && draft.prompt !== undefined && text !== draft.prompt)
   /** The profile it runs as: picked, else the folder's default (none while that isn't known). */
   const runs = profileOf(how.shownProfile, how.fallback)
   // A project's conversation is the project: messaged by its name, its profile no chip of its own (naming.md).
@@ -249,11 +259,36 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     picked: undefined,
   }
   return (
-    <DraftSheet><div className="thread-draft">
+    <DraftSheet><div className={`thread-draft ${handoff ? 'thread-draft--handoff' : ''}`}>
       <header className="thread-draft__head">
         <h1 className="thread-draft__title">{heading}</h1>
         {at && <p className="thread-draft__where superego-selectable">{at}</p>}
       </header>
+      {handoff && (
+        <section className="thread-draft__handoff" aria-label="Handoff details">
+          <div className="thread-draft__handoff-head">
+            <span className="thread-draft__handoff-source">
+              From{' '}
+              <button type="button" className="thread-draft__handoff-link"
+                onClick={() => void dispatch('thread.select', { machine: machine.id, thread: handoff.thread }, { source: 'draft' }).catch((err) => console.error(err))}>
+                {handoff.title}
+              </button>
+              {' · '}{handoff.runtime}{handoff.at !== undefined ? ' · up to selected message' : ''}
+            </span>
+            {canResetHandoff && (
+              <Button variant="ghost" className="thread-draft__handoff-reset" onClick={() => { setText(draft.prompt!); input.current?.focus() }}>
+                Reset text
+              </Button>
+            )}
+          </div>
+          <p className="thread-draft__handoff-body">
+            Edit the text below and pick a model or runtime before sending. Only this message goes to the new thread. The original thread stays untouched, and its history, attachments, open panes, browser state, and vendor session do not transfer.
+          </p>
+          {omittedParts.length > 0 && (
+            <p className="thread-draft__handoff-omitted">Left out of this note: {omittedParts.join(', ')}.</p>
+          )}
+        </section>
+      )}
       <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
         action={<SendButton disabled={busy || reads.pending || !sendable || how.blocked} onClick={() => void send()} />}

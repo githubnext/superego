@@ -21,7 +21,7 @@ import type { ProfileHost } from './profile-host.ts'
 import { currentRef, findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
-import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
+import { buildSiblingHandoff, handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, predictThreadRuntime, resolveThreadRuntime } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
@@ -1051,6 +1051,40 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     })
     return transfer(fresh.id)
   }, { purpose: 'handoff' })
+  /**
+   * Build a deterministic, editable sibling handoff draft (`thread.handoffDraft`): read-only, zero inference, preserves
+   * the source thread untouched, and never transfers attachments, panes, browser state, or vendor sessions.
+   */
+  const handoffDraft = input(async (id: string, { at }: { at?: number | undefined } = {}) => {
+    const m = await get(id)
+    if (m.meta.hidden || m.meta.owner) throw new RpcError('invalid', "An extension's own thread can't be handed off")
+    if (at !== undefined && !(await entryOf(m, at))) {
+      throw new RpcError('not_found', `No entry ${at} in thread ${id}'s transcript`)
+    }
+    const threadInfo = info(id, m)
+    const minEntryId = (m.meta.cleared ?? 0) as EntryId
+    const maxEntryId = at !== undefined ? (at as EntryId) : undefined
+    const entries: EntryRecord[] = []
+    let cursor: Cursor | undefined
+    do {
+      const page = await m.conversation.entries(
+        { order: 'ascending', minEntryId, ...(maxEntryId !== undefined ? { maxEntryId } : {}) },
+        200, cursor, context,
+      )
+      entries.push(...page.items)
+      cursor = page.next
+    } while (cursor !== undefined)
+    const runtime = threadInfo.agent?.title ?? 'Superego'
+    const title = threadInfo.title.endsWith(' (handoff)') ? threadInfo.title : `${threadInfo.title} (handoff)`
+    const built = buildSiblingHandoff(entries, { title: threadInfo.title, runtime, ...(at !== undefined ? { at } : {}) })
+    return {
+      title,
+      cwd: m.meta.cwd,
+      prompt: built.prompt,
+      source: { thread: id, title: threadInfo.title, runtime, ...(at !== undefined ? { at } : {}) },
+      omitted: built.omitted,
+    }
+  })
   /**
    * Branch a thread (`thread.fork`): a new one with its conversation up to an entry of its transcript, as pi-durable forks
    * it (the model sees what it saw then), in the same folder, with its profile, model, thinking, parent and what it goes
@@ -2184,7 +2218,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       },
     },
     snooze, unsnooze: (id: string) => endSnooze(String(Number(id)), 'user'), lookedAt, stopSnoozes,
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, resolveStart, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, startThread, resolveStart, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

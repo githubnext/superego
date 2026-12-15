@@ -2,6 +2,8 @@
 // say. The new thread starts with a handoff: what the old one was doing, decided and left open, written by its model
 // from a plain-text transcript of what it saw (images named, long tool output cut), small enough for any provider.
 import type { Message } from '@earendil-works/pi-ai'
+import type { EntryRecord } from '@earendil-works/pi-durable'
+import { MESSAGE_ENTRY, NOTE_ENTRY } from '@superegotools/protocol'
 import { imageName } from './request-budget.ts'
 
 /** How much of the transcript the handoff is written from, newest kept: about 40k tokens. */
@@ -11,6 +13,11 @@ const ARGS_CHARS = 400
 const RESULT_CHARS = 1200
 /** How much of the transcript goes in the handoff itself, when no summary could be written. */
 const FALLBACK_CHARS = 24_000
+/** How much conversation text an editable sibling handoff draft keeps by default. */
+const SIBLING_HANDOFF_CHARS = 8_000
+/** Maximum touched file paths listed in a sibling handoff draft. */
+const SIBLING_FILES_MAX = 15
+const ATTACHMENT_TAG = /^<attachment name="[^"]*" type="[^"]*" path="[^"]*"/
 
 /** What the model is told to write. */
 export const HANDOFF_PROMPT = [
@@ -56,4 +63,95 @@ export function handoffMessage(from: string, handoff: { summary: string } | { fa
   if ('summary' in handoff) return `${intro}\n\n${handoff.summary.trim()}`
   const tail = handoff.transcript.length <= FALLBACK_CHARS ? handoff.transcript : `(earlier part left out)\n\n${handoff.transcript.slice(-FALLBACK_CHARS)}`
   return `${intro}\n\nIts handoff couldn't be written (${handoff.failed}), so here's the end of its transcript instead:\n\n<transcript>\n${tail}\n</transcript>`
+}
+
+/**
+ * Build a deterministic, editable plain-text handoff draft from committed transcript entries.
+ * Never calls a model, never copies attachment contents or images, and strips agent-only trailing context blocks.
+ */
+export function buildSiblingHandoff(
+  entries: readonly Pick<EntryRecord, 'id' | 'kind' | 'data' | 'model'>[],
+  source: { title: string; runtime: string; at?: number },
+  maxChars = SIBLING_HANDOFF_CHARS,
+): { prompt: string; omitted: { attachments: number; images: number; truncated: boolean } } {
+  const turns: string[] = []
+  const files = new Set<string>()
+  const omitted = { attachments: 0, images: 0, truncated: false }
+
+  for (const entry of entries) {
+    if (entry.kind === NOTE_ENTRY) continue
+    const contextCount = entry.kind === MESSAGE_ENTRY
+      ? Math.max(0, Number((entry.data as { context?: number } | undefined)?.context ?? 0))
+      : 0
+    for (const message of (entry.model ?? []) as Message[]) {
+      if (message.role === 'user') {
+        if (typeof message.content === 'string') {
+          if (ATTACHMENT_TAG.test(message.content)) {
+            omitted.attachments++
+          } else if (message.content.trim()) {
+            turns.push(`User:\n${message.content.trim()}`)
+          }
+          continue
+        }
+        const visible = contextCount > 0
+          ? message.content.slice(0, Math.max(0, message.content.length - contextCount))
+          : message.content
+        const parts: string[] = []
+        for (const block of visible) {
+          if (block.type === 'image') {
+            omitted.images++
+          } else if (block.type === 'text') {
+            if (ATTACHMENT_TAG.test(block.text)) omitted.attachments++
+            else if (block.text.trim()) parts.push(block.text.trim())
+          }
+        }
+        if (parts.length) turns.push(`User:\n${parts.join('\n')}`)
+      } else if (message.role === 'assistant') {
+        const parts: string[] = []
+        for (const block of message.content) {
+          if (block.type === 'text' && block.text.trim()) parts.push(block.text.trim())
+          else if (block.type === 'toolCall' && (block.name === 'write' || block.name === 'edit')) {
+            const path = block.arguments?.path
+            if (typeof path === 'string' && path.trim()) files.add(path.trim())
+          }
+        }
+        if (parts.length) turns.push(`Assistant:\n${parts.join('\n')}`)
+      }
+    }
+  }
+
+  const kept: string[] = []
+  let used = 0
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!
+    const sep = kept.length ? 2 : 0
+    if (used + sep + turn.length <= maxChars) {
+      kept.unshift(turn)
+      used += sep + turn.length
+    } else {
+      omitted.truncated = true
+      if (!kept.length && maxChars > 0) {
+        kept.unshift(clip(turn, maxChars))
+      }
+      break
+    }
+  }
+
+  const intro = source.at !== undefined
+    ? `Continuing from an earlier point in "${source.title}" (previously on ${source.runtime}).`
+    : `Continuing from "${source.title}" (previously on ${source.runtime}).`
+
+  const sections: string[] = [intro]
+  if (files.size > 0) {
+    const listed = [...files].slice(0, SIBLING_FILES_MAX)
+    const more = files.size > SIBLING_FILES_MAX ? `\n- (${files.size - SIBLING_FILES_MAX} more files)` : ''
+    sections.push(`## Files touched\n${listed.map((f) => `- ${f}`).join('\n')}${more}`)
+  }
+  if (kept.length > 0) {
+    const prefix = omitted.truncated ? '(earlier messages omitted)\n\n' : ''
+    sections.push(`## Context\n\n${prefix}${kept.join('\n\n')}`)
+  }
+  sections.push('## Next steps\n')
+
+  return { prompt: sections.join('\n\n'), omitted }
 }

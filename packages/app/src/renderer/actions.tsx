@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { bool, createRouter, int, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
-import type { ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
+import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
@@ -15,7 +15,8 @@ import { scrollHalfPage } from './scroll.ts'
 import { startRename } from './rename.ts'
 import { threadMention } from './thread-mention.ts'
 import { copyText } from './copy-text.ts'
-import { windowState } from './local-state.ts'
+import { draftId } from './history.ts'
+import { readLocalState, setLocalState, windowState } from './local-state.ts'
 import { MACHINES } from './settings/tabs.ts'
 import { giveBack } from './returned.ts'
 import { watched } from './client.ts'
@@ -422,9 +423,63 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   // A thread not started yet, in the main area: its first message starts it (thread-draft.tsx).
   defineWindowAction({
     id: 'thread.draft', title: 'Start a thread from an empty conversation',
-    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`, `options` (for the profile): what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it); `conversation`: its project\'s empty conversation, made the project\'s as it starts. Nothing is made until its first message.',
-    params: obj({ machine: str(), cwd: opt(str()), profile: opt(str()), model: opt(str()), thinking: opt(str()), title: opt(str()), options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()), conversation: opt(bool()) }),
-    run: (draft, c) => c.draftThread(draft as ThreadDraft),
+    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`, `options` (for the profile): what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it); `conversation`: its project\'s empty conversation, made the project\'s as it starts; `prompt`: initial editable composer text; `handoff`: source thread metadata for an editable sibling handoff. Nothing is made until its first message.',
+    params: obj({
+      machine: str(), cwd: opt(str()), profile: opt(str()), model: opt(str()), thinking: opt(str()), title: opt(str()),
+      options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()), conversation: opt(bool()),
+      prompt: opt(str()),
+      handoff: opt(obj({
+        thread: str(), title: str(), runtime: str(), at: opt(int()),
+        omitted: opt(obj({ attachments: int(), images: int(), truncated: bool() })),
+      })),
+    }),
+    run: (draft, c) => {
+      const next = draft as ThreadDraft
+      if (next.prompt) {
+        const key = `draft.new.${draftId(next)}`
+        if (!readLocalState<string>(key, '', { shared: true })) setLocalState(key, next.prompt, '', { shared: true })
+      }
+      c.draftThread(next)
+    },
+  }),
+  // Prepare a deterministic, editable sibling handoff in an ordinary visible thread draft (no inference, no auto-send).
+  defineWindowAction({
+    id: 'thread.handoffSibling', title: 'Hand off to new thread…',
+    description: 'Open an editable sibling handoff draft from a thread (optionally up to entry `at`). Preserves the original thread and folder, lets you pick any destination runtime or model, and sends nothing until you submit.',
+    params: obj({ machine: opt(str()), thread: opt(str()), at: opt(int()) }),
+    when: (c) => {
+      if (!c.selection) return false
+      const info = c.threadOf(c.selection)
+      const machine = c.machines.find((m) => m.id === c.selection!.machine)
+      return Boolean(info && !info.hidden && !info.owner && offers(machine, 'thread-handoff-draft'))
+    },
+    run: async ({ machine, thread, at }, c) => {
+      const targetMachine = machine ?? c.selection?.machine ?? 'local'
+      const targetThread = thread ?? c.selection?.thread
+      if (!targetThread) throw new Error('No thread to hand off')
+      const built = await c.dispatch(
+        'thread.handoffDraft',
+        { thread: targetThread, ...(at !== undefined ? { at } : {}) },
+        { machine: targetMachine, source: 'handoff' },
+      ) as HandoffDraftResult
+      const draft: ThreadDraft = {
+        machine: targetMachine,
+        cwd: built.cwd,
+        title: built.title,
+        heading: `Handoff from ${built.source.title}`,
+        options: { worktrees: false },
+        prompt: built.prompt,
+        handoff: {
+          thread: built.source.thread,
+          title: built.source.title,
+          runtime: built.source.runtime,
+          ...(built.source.at !== undefined ? { at: built.source.at } : {}),
+          omitted: built.omitted,
+        },
+      }
+      await c.dispatch('thread.draft', draft as unknown as Record<string, unknown>, { source: 'handoff' })
+      return draft
+    },
   }),
   // New project: a folder on a machine, its name and icon (NewProject.tsx); asked for one, it starts there.
   defineWindowAction({

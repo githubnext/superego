@@ -103,6 +103,12 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     run: ({ thread: id }) => threads.handoff(id),
   }))
   router.register(defineAction({
+    id: 'thread.handoffDraft', title: 'Prepare an editable sibling handoff draft', expose: ['ui', 'cli'], ...thread,
+    description: 'Build an editable plain-text handoff draft from a thread\'s committed transcript (optionally up to entry `at`). Read-only: never mutates the source thread, never calls a model, and leaves out attachments, images, browser state, and vendor sessions.',
+    params: obj({ thread: str(), at: opt(int()) }),
+    run: ({ thread: id, at }) => threads.handoffDraft(id, { at }),
+  }))
+  router.register(defineAction({
     id: 'thread.fork', title: 'Fork the thread', expose: ['ui', 'cli'], ...thread,
     description: 'Branch a thread at an entry of its transcript: a new thread whose conversation is the original\'s up to `at` (with it), or up to just `before` it (none before it: an empty thread), in the same folder, with its profile, model, thinking and parent. The original stays as it is, archived or working. Answers with the new `thread`.',
     params: obj({ thread: str(), before: opt(int()), at: opt(int()) }),

@@ -859,9 +859,12 @@ function ThreadMenuItems({ at, failed }: { at: At; failed(doing: string): (error
   const dispatch = useRegistry().router.dispatch
   const archiveKeys = useShortcut('thread.archive', at.machine)
   const archive = () => void dispatch('thread.archive', { thread: at.thread.id }, { machine: at.machine, source: 'sidebar' }).catch(failed(`Archiving ${at.thread.title}`))
+  const canHandoff = Boolean(machine && !at.thread.hidden && !at.thread.owner && has(machine, 'thread-handoff-draft'))
+  const handoff = () => void dispatch('thread.handoffSibling', { machine: at.machine, thread: at.thread.id }, { source: 'sidebar' }).catch(failed(`Handing off ${at.thread.title}`))
   return (
     <>
       <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
+      {canHandoff && <Menu.Item onClick={handoff}>Hand off to new thread…</Menu.Item>}
       {machine && <Slot name="thread.menu" props={{ machine, thread: at.thread }} />}
       <Menu.Separator />
       {snoozable(machine, at.thread) && <SnoozeMenu threads={[{ machine: at.machine, thread: at.thread.id }]} source="sidebar" />}

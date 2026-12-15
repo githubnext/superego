@@ -5,16 +5,27 @@
 
 import type { Json } from '@superegotools/protocol'
 
+/** Source thread metadata for an editable sibling handoff draft (`thread.handoffDraft` → `thread.draft`). */
+export type ThreadDraftHandoff = {
+  thread: string
+  title: string
+  runtime: string
+  at?: number
+  omitted?: { attachments: number; images: number; truncated: boolean }
+}
+
 /**
  * A thread not started yet, open in the main area as an empty conversation: on a machine, in a folder, with what it's
  * to start with (a profile, a title, …). Its first message starts it (`thread.start`), and it's that thread from then on.
  * `heading` and `note`: what its screen says of it, from whoever opened it (its heading, else its title; a line under it,
  * after the folder). They're how it's shown, not which draft it is (`sameDraft`). `conversation`: its project's empty
  * conversation (the sidebar's, `leadDraft`), which the machine makes the project's as it starts (`thread.start`'s).
+ * `prompt`: optional initial editable text for the draft composer (not part of `draftId`).
+ * `handoff`: source thread metadata when this draft is an editable sibling handoff.
  */
 export type ThreadDraft = {
   machine: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json>
-  heading?: string; note?: string; conversation?: boolean
+  heading?: string; note?: string; conversation?: boolean; prompt?: string; handoff?: ThreadDraftHandoff
 }
 
 /** A place the main area shows: a thread, a draft, a project's page (by the project's id, the same on every machine), or Settings. */
@@ -22,8 +33,12 @@ export type Place = { thread: { machine: string; thread: string } } | { draft: T
 
 /** Whether two drafts are the same one: on a machine, in a folder, to start the same way (however they're shown). */
 export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : draftId(a) === draftId(b)
-/** Which draft it is, as a string: its machine, folder and what it starts with; not its heading or note. */
-export const draftId = (d: ThreadDraft) => JSON.stringify([d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {}), ...d.conversation ? ['conversation'] : []])
+/** Which draft it is, as a string: its machine, folder and what it starts with; not its heading, note or prompt. */
+export const draftId = (d: ThreadDraft) => JSON.stringify([
+  d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {}),
+  ...d.conversation ? ['conversation'] : [],
+  ...d.handoff ? [`handoff:${d.handoff.thread}:${d.handoff.at ?? ''}`] : [],
+])
 
 export type History = { places: Place[]; at: number }
 

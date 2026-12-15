@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hand off any thread to a new editable sibling draft in the same folder, across Superego, Claude Agent, and Antigravity runtimes, with no automatic send, model calls, or hidden state transfer.
 - Home now lets subscription-only users start a regular thread on their selected installed agent and folder without asking for another model provider or billing an unrelated one.
 - New thread, drafts, and project conversations now predict their runner, model, thinking level, and sign-in source through `thread.resolve`, preserve bundled Lead over Claude Agent or Antigravity, and block unavailable choices without losing your draft.
 - Antigravity permission cards now show concise previews of MCP tool inputs with an expandable raw input view, and Antigravity threads receive grouped tool signatures to avoid local schema directory lookups.

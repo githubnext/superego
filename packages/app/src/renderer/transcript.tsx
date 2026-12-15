@@ -320,18 +320,23 @@ function Stuck({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo 
     } finally { setDoing(undefined) }
   }
   const dispatch = (id: string, params: Record<string, unknown> = {}) => registry.router.dispatch(id, { thread: thread.id, ...params }, { machine: machine.id, source: 'transcript' })
+  const agentHandoff = Boolean(thread.agent) && !thread.hidden && !thread.owner && has(machine, 'thread-handoff-draft')
   return (
     <div className="transcript__waiting transcript__stuck">
       <span>{failure.kind === 'too_large'
         ? `This thread's request is too large for ${thread.provider ?? 'its provider'}: sending more fails the same way.`
         : `Its last ${failure.times} runs failed the same way.`}</span>
       <span className="transcript__stuck-actions">
-        <Button disabled={Boolean(doing)} onClick={() => void run('Retrying without old images', () => dispatch('thread.retry', { lean: true }))}>Retry without old images</Button>
-        <Button disabled={Boolean(doing)} onClick={() => void run('Compacting', () => dispatch('thread.retry', { compact: true }))}>Compact and retry</Button>
-        <Button disabled={Boolean(doing)} onClick={() => void run('Starting a fresh thread', async () => {
-          const { thread: fresh } = await dispatch('thread.handoff') as { thread: string }
-          select({ machine: machine.id, thread: fresh })
-        })}>Start fresh thread</Button>
+        {!thread.agent && <Button disabled={Boolean(doing)} onClick={() => void run('Retrying without old images', () => dispatch('thread.retry', { lean: true }))}>Retry without old images</Button>}
+        {!thread.agent && <Button disabled={Boolean(doing)} onClick={() => void run('Compacting', () => dispatch('thread.retry', { compact: true }))}>Compact and retry</Button>}
+        {agentHandoff ? (
+          <Button disabled={Boolean(doing)} onClick={() => void run('Opening handoff draft', () => registry.router.dispatch('thread.handoffSibling', { machine: machine.id, thread: thread.id }, { source: 'transcript' }))}>Hand off to new thread…</Button>
+        ) : !thread.agent ? (
+          <Button disabled={Boolean(doing)} onClick={() => void run('Starting a fresh thread', async () => {
+            const { thread: fresh } = await dispatch('thread.handoff') as { thread: string }
+            select({ machine: machine.id, thread: fresh })
+          })}>Start fresh thread</Button>
+        ) : null}
       </span>
       {doing && <span>{doing}…</span>}
       {error && <span className="transcript__error">{error}</span>}
@@ -418,6 +423,7 @@ function YourMessage({ className, entry, text, children }: { className: string; 
   const [problem, setProblem] = useState<string>()
   const words = text.trim()
   const forkable = has(machine, 'thread-fork') && !thread.agent && !thread.hidden
+  const handoffable = has(machine, 'thread-handoff-draft') && !forkable && !thread.hidden && !thread.owner
   const reusable = !thread.archived
   const run = async (what: string, act: () => Promise<unknown>) => {
     setProblem(undefined)
@@ -431,6 +437,9 @@ function YourMessage({ className, entry, text, children }: { className: string; 
     // Its words wait in the new thread's draft, taken as its composer shows.
     if (edit && words) writeInComposer({ machine: machine.id, thread: fresh }, words)
     await select(fresh)
+  })
+  const handoff = () => run('Hand off', async () => {
+    await registry.router.dispatch('thread.handoffSibling', { machine: machine.id, thread: thread.id, at: entry }, { source: 'transcript' })
   })
   const reuse = () => run('Reuse', async () => {
     if (!words) return
@@ -451,10 +460,11 @@ function YourMessage({ className, entry, text, children }: { className: string; 
     const take = (act: () => unknown) => { event.preventDefault(); void act() }
     if (key === 'e' && forkable) take(() => fork(true))
     else if (key === 'f' && forkable) take(() => fork(false))
+    else if (key === 'h' && handoffable) take(handoff)
     else if ((key === 'r' || key === 'enter') && reusable) take(reuse)
     else if (key === 'c') take(copy)
   }
-  const keys = [forkable && `${keyLabel('e')} Fork & edit`, forkable && `${keyLabel('f')} Fork`, reusable && `${keyLabel('r')} Reuse`, `${keyLabel('c')} Copy`, keyLabel('escape')].filter(Boolean).join(' · ')
+  const keys = [forkable && `${keyLabel('e')} Fork & edit`, forkable && `${keyLabel('f')} Fork`, handoffable && `${keyLabel('h')} Hand off`, reusable && `${keyLabel('r')} Reuse`, `${keyLabel('c')} Copy`, keyLabel('escape')].filter(Boolean).join(' · ')
   return (
     // Its keys (or what was just done) in a pill under it while it's reached (app.css): drawn, not part of its words.
     <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} {...navStop} data-keys={said ?? keys} onKeyDown={onKeyDown}>
@@ -463,7 +473,8 @@ function YourMessage({ className, entry, text, children }: { className: string; 
         <ContextMenu.Popup className="msg__menu">
           {forkable && <Menu.Item hint={keyLabel('e')} onClick={() => void fork(true)}>Fork & edit</Menu.Item>}
           {forkable && <Menu.Item hint={keyLabel('f')} onClick={() => void fork(false)}>Fork from here</Menu.Item>}
-          {forkable && <Menu.Separator />}
+          {handoffable && <Menu.Item hint={keyLabel('h')} onClick={() => void handoff()}>Hand off from here…</Menu.Item>}
+          {(forkable || handoffable) && <Menu.Separator />}
           {reusable && <Menu.Item hint={keyLabel('r')} onClick={() => void reuse()}>Reuse in composer</Menu.Item>}
           <Menu.Item hint={keyLabel('c')} onClick={() => void copy()}>Copy</Menu.Item>
         </ContextMenu.Popup>

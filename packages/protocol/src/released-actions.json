@@ -1304,6 +1304,21 @@
     ],
     "additionalProperties": false
   },
+  "thread.handoffDraft": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "at": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
   "thread.fork": {
     "type": "object",
     "properties": {
