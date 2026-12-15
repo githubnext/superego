@@ -612,7 +612,7 @@ export type UiApi = {
    * `project.section` or `project.facts` slot instead.
    */
   projectPage(component: ComponentType<ProjectPageProps>): void
-  /** App extensions only. Adds a sidebar footer row and takes the main area while selected. */
+  /** (API ^5.84) App extensions only. Adds a sidebar footer row and takes the main area while selected. */
   destination(page: Destination): void
   /**
    * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in

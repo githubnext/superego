@@ -319,11 +319,13 @@ import type { ExtensionAbout } from './app.ts'
  * A project's page is the extension's that claims it (`superego.projectPage`, `ProjectPageProps`): while it's on, a
  * project's row opens the page, else its conversation, as before 5.82 (the bundled Project pages, off until turned on,
  * is the one); the sidebar's `sidebar.section` slot, a group above its projects.
- * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
+ * 5.84: app extensions (not profiles) can add a window-wide page to the sidebar footer with `superego.destination`
+ * (`UiApi.destination`, `Destination` from 'superego/ui').
+ * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.83.0'
+export const EXTENSION_API = '5.84.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

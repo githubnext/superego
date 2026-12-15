@@ -17,14 +17,14 @@
 
 ### Extensions
 
-- **Schedules is on by default.** Open it in the sidebar to browse, pause and resume schedules across machines or see how to ask for your first one.
+- **The Schedules sidebar page is on by default.** Open it to browse, pause and resume schedules across machines or see how to ask for your first one.
 - Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
 - After a reconnect, Schedules waits for fresh data before showing controls.
 - **Artifacts is on by default.** Reopen published reports, pages and files from the thread header.
 - Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
 - Lead keeps notes on the board when delivery is uncertain so you can check before sending again.
 - GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after you archive the children.
-- **API note:** The extension API stays at 5.83. App extensions can add a sidebar page with `superego.destination`; profile extensions can’t. See “Sidebar destinations” in `docs/development.md` and the Superego skill’s `ui` topic.
+- **API note:** Extension API 5.84 adds `superego.destination` and the `Destination` type for sidebar pages. App extensions can register them; profile extensions can’t. See “Sidebar destinations” in `docs/development.md` and the Superego skill’s `ui` topic.
 
 ## 0.18.0
 

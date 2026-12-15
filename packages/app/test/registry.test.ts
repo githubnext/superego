@@ -47,15 +47,18 @@ describe('the UI registry', () => {
     expect(settingsView(registry, 'orders', 'local')).toBeUndefined()
   })
 
-  it("warns when a profile claims the project's page but accepts its section", () => {
+  it("refuses a profile's project page and sidebar destination but accepts its project section", () => {
     const registry = createRegistry(app, [], () => {})
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       registry.installProfile('box', profile, [defineUiExtension({ name: 'orders', setup(superego) {
+        superego.destination({ id: 'orders', label: 'Orders', icon: 'O', component: Other })
         superego.projectPage(Other)
         superego.slot('project.section', Order)
       } })])
       expect(warn).toHaveBeenCalledWith("Profile extension orders: a project's page from a profile's UI isn't supported")
+      expect(warn).toHaveBeenCalledWith('Profile extension orders: destinations are window-wide')
+      expect(registry.destinations).toEqual([])
       expect(registry.projectPages).toEqual([])
       expect(registry.slots['project.section']).toMatchObject([{ component: Order, owner: { profile: profileScope('box', profile) } }])
     } finally { warn.mockRestore() }
@@ -120,7 +123,7 @@ describe('the UI registry', () => {
   it("refuses an extension that needs an extension API this window isn't, before it runs, and tells machines each one's version", () => {
     let ran = false
     const future = defineUiExtension({ name: 'future', version: '6.0.0', api: '^6', setup() { ran = true } })
-    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.83.0: update Superego')
+    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.84.0: update Superego')
     // A profile's is left out, and the rest of the profile set up.
     const registry = createRegistry(app, [defineUiExtension({ name: 'mine', version: '1.2.0', api: '^5', setup() {} })], () => {})
     const errors = console.error
@@ -191,7 +194,8 @@ describe('optional and required extensions', () => {
     const heard: string[] = []
     const Chip = () => null
     const mail = (machine: string) => defineUiExtension({
-      name: 'mail', setup(superego) {
+      name: 'mail', api: '^5.84', setup(superego) {
+        superego.destination({ id: 'mail', label: 'Mail', icon: 'M', component: Chip })
         superego.slot('header.chips', Chip)
         superego.slot('overlay', Chip)
         superego.action(defineWindowAction({ id: 'mail.show', title: 'Mail', keys: 'mod+shift+m', run: () => { ran.push(machine) } }))
@@ -214,6 +218,7 @@ describe('optional and required extensions', () => {
       expect(registry.appSettings.filter((s) => s.id === 'mail')).toHaveLength(1)
       expect(registry.views.filter((v) => v.id === 'mail.inbox')).toHaveLength(1)
       expect(registry.themes.filter((t) => t.id === 'mail.dark')).toHaveLength(1)
+      expect(registry.destinations.map((page) => page.id)).toEqual(['mail'])
       expect(registry.sidebarFilters).toHaveLength(1)
       expect(registry.listeners.filter((l) => l.event === 'select')).toHaveLength(1)
     }

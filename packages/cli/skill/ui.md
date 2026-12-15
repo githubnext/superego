@@ -93,6 +93,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `dispatch(id, params, { machine })` | run an action outside React |
 | `signal` | aborted at teardown (files changed, revoked). `setup` may also return a cleanup. Registering after throws |
 | `sidebarFilter`, `appSettings`, `newThreadField`, `work` | the app's extensions only (bundled or installed): [Narrowing the sidebar](#narrowing-the-sidebar), [bundled](bundled.md) |
+| `destination(page)` | (API ^5.84; the app's extensions only) add a [sidebar destination](#sidebar-destinations) |
 | `projectPage(Component)` | (API ^5.83; the app's extensions only) claim a project's page: while yours is on, a project's row opens it, `{ id }` ([A project's page](window.md#a-projects-page)) |
 
 Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. What a profile's UI
@@ -178,6 +179,26 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `overlay` | (the app's extensions only) over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
 | `onboarding` | (API ^5.9; the app's extensions only) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
 | `welcome` | (API ^5.10; the app's extensions only) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |
+
+### Sidebar destinations
+
+(API ^5.84) An app extension (bundled or installed), not a profile extension, can add a row to the sidebar footer.
+Selecting it opens a window-wide page in the main area. Give it a unique `id`. The app supplies the title and back
+navigation. The optional `count` component can read live data and return a number or `null` for no badge.
+
+```tsx
+import { defineUiExtension, type Destination } from 'superego/ui'
+
+const queue: Destination = {
+  id: 'builds.queue', label: 'Build queue', icon: '▤',
+  component: ({ close }) => <button onClick={close}>Done</button>,
+}
+
+export default defineUiExtension({
+  name: 'builds', api: '^5.84',
+  setup(superego) { superego.destination(queue) },
+})
+```
 
 ### Narrowing the sidebar
 

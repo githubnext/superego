@@ -99,7 +99,7 @@ or Run now or Cancel for a missed one-time schedule. Manual pauses and command a
 
 ### Sidebar destinations
 
-Schedules and Cards each register a sidebar row in `setup(api)` with
+App extensions (not profiles) can register destinations with `api: '^5.84'`. Schedules and Cards each register a sidebar row in `setup(api)` with
 `api.destination({ id, label, icon: <Icon size={15} aria-hidden />, count: Count, component: Page })`.
 Use a unique id. `Count` is an optional React component (return a number or `null`); `Page` gets `{ close }`.
 The shell provides the sheet, title, back navigation and error boundary. Use `useSelection().select` to open a thread.
