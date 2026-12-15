@@ -10,7 +10,7 @@ export type Item = {kind:Kind; url:string; title:string; id:number; state:string
 export type Listing = {repo:string; items:Item[]}
 export type Step = {name:string; number:number; state:string; tone:Item['tone']}
 export type Job = Step & {id:number;steps:Step[];url:string}
-export type Detail = {item:Item; body?:string; labels?:string[]; assignees?:string[]; comments?:{author:string;body:string;at:string}[]; jobs?:Job[]; related?:Item[]; mergeSha?:string; delivery?:Item[]; evidence?:string; warning?:string}
+export type Detail = {item:Item; body?:string; labels?:string[]; assignees?:string[]; comments?:{author:string;body:string;at:string}[]; jobs?:Job[]; related?:Item[]; mergeSha?:string; mergedAt?:string; delivery?:Item[]; evidence?:string; warning?:string}
 export type Follow = {url:string; item:Item; events:string[]; wake:boolean; error?:string; checkedAt:number}
 // GithubFacts.activity?: Follow[]; version 1.6.0
 export const choices = {issue:{comments:'New comment',state:'Closed or reopened'},run:{finished:'Run finishes'},deployment:{status:'Deployment status changes'},pr:{failure:'A run or deployment fails',ci:'Main CI finishes',deployment:'Deployment status changes'}}

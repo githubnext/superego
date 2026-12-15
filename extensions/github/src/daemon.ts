@@ -43,6 +43,8 @@ export type GithubOptions = {
 const watchOf = (checks?: boolean, reviews?: boolean, until?: 'checks'): Watch =>
   until === 'checks' ? { checks: true, until } : { ...(checks === false ? { checks: false } : {}), ...(reviews === false ? { reviews: false } : {}) }
 const empty = (): GithubState => ({ prs: [], detached: [], summaries: {} })
+const matches = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const expiredAt = (watch: Tracked, now: number) => watch.cursor.until !== undefined && now >= watch.cursor.until
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** How many pull requests go in one query. */
 const BATCH = 25
@@ -227,44 +229,47 @@ export function githubExtension(options: GithubOptions = {}) {
       async function attach(thread: string, url: string, how: How): Promise<PrSummary> {
         const ref = parsePr(url)
         if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
+        let key = ref.key
         const own = discovered(how)
         let added = false
         let refused = false
         await state.update(thread, (s) => {
           const kept = s ?? empty()
-          const had = kept.prs.find((p) => p.key === ref.key)
+          const had = kept.prs.find((p) => matches(p.key, ref.key))
+          if (had) key = had.key
           if (had) return own && !discovered(had.how) ? { ...kept, prs: kept.prs.map((p) => p === had ? { ...p, how } : p) } : kept
-          if (kept.detached.includes(ref.key) && (own || how === 'lane')) { refused = true; return kept }
+          if (kept.detached.some(k => matches(k, ref.key)) && (own || how === 'lane')) { refused = true; return kept }
           added = true
           const pr: PrLink = { key: ref.key, url: ref.url, how, at: Date.now() }
           // Opened from the thread's branch: it isn't without one any more (until it's looked at again).
           const { pushed: _pushed, ...rest } = kept
           return {
-            ...(own ? rest : kept), prs: [...kept.prs, pr], detached: kept.detached.filter((k) => k !== ref.key),
+            ...(own ? rest : kept), prs: [...kept.prs, pr], detached: kept.detached.filter((k) => !matches(k, ref.key)),
             summaries: { ...kept.summaries, [ref.key]: summaryOf(ref.key, entries.get(ref.key), problems.get(ref.key) ?? ghProblem) },
           }
         })
         if (!refused) {
-          link(ref.key, thread)
-          if (!archived.has(thread)) entry(ref.key).hotUntil = Date.now() + intervals.hot
+          link(key, thread)
+          if (!archived.has(thread)) entry(key).hotUntil = Date.now() + intervals.hot
         }
         if (own && !refused) {
           const parent = (await threadOf(thread))?.parent
           if (parent) await followLane(parent, ref.url)
         }
-        if (added && how !== 'lane') void poll([ref.key])
-        return summaryOf(ref.key, entries.get(ref.key), problems.get(ref.key) ?? ghProblem)
+        if (added && how !== 'lane') void poll([key])
+        return summaryOf(key, entries.get(key), problems.get(key) ?? ghProblem)
       }
 
       /** Detach one (by key or URL) from a thread, and never attach it there again by itself. */
       async function detach(thread: string, pr: string) {
-        const key = parsePr(pr)?.key ?? pr
+        let key = parsePr(pr)?.key ?? pr
         let had = false
         await state.update(thread, (s) => {
           const kept = s ?? empty()
+          key = kept.prs.find(p => matches(p.key, key))?.key ?? key
           had = kept.prs.some((p) => p.key === key)
           const { [key]: _gone, ...summaries } = kept.summaries
-          return { ...kept, ...(kept.activity ? { activity: kept.activity.filter(f => parsePr(f.url)?.key !== key) } : {}), prs: kept.prs.filter((p) => p.key !== key), detached: [...new Set([...kept.detached, key])], summaries }
+          return { ...kept, ...(kept.activity ? { activity: kept.activity.filter(f => !matches(parsePr(f.url)?.key ?? '', key)) } : {}), prs: kept.prs.filter((p) => p.key !== key), detached: [...new Set([...kept.detached, key])], summaries }
         })
         unlink(key, thread)
         if (!had) throw new RpcError('not_found', `This thread has no pull request ${key}`)
@@ -808,27 +813,30 @@ export function githubExtension(options: GithubOptions = {}) {
           if (remove || !events.length) {
             let found = false
             await state.update(thread, s => {
-              if (!s?.activity?.some(f => f.url === url)) return s
+              if (!s?.activity?.some(f => matches(f.url, url))) return s
               found = true
-              return { ...s, activity: s.activity.flatMap(f => f.url !== url ? f : remove || f.item.kind === 'pr' ? [] : { ...f, events: [], wake: false }) }
+              return { ...s, activity: s.activity.flatMap(f => !matches(f.url, url) ? f : remove || f.item.kind === 'pr' ? [] : { ...f, events: [], wake: false, cursor: { ...f.cursor, pending: undefined, noticeError: undefined } }) }
             })
             if (remove || found) return null
           }
           const detail = await inspect(url, true)
           const item = detail.item
           if (events.some(e => !Object.hasOwn(choices[item.kind], e))) throw new RpcError('invalid', `Unknown ${item.kind} event`)
-          const next = advance(detail, events, wake).follow
-          if (next.error) console.error(`github: following ${url}: ${next.error}`)
+          let next!: Tracked
           await state.update(thread, s => {
             const kept = s ?? empty()
+            const watches = kept.activity ?? []
+            const current = watches.find(f => matches(f.url, url) || matches(f.url, item.url))
+            const link = kept.prs.find(p => matches(p.key, parsePr(item.url)?.key ?? ''))
             if (item.kind === 'pr') {
-              if (!kept.prs.some(p => p.key === parsePr(next.url)?.key)) throw new RpcError('invalid', 'Attach this pull request first')
+              if (!link) throw new RpcError('invalid', 'Attach this pull request first')
               if (!events.length || item.state === 'closed') throw new RpcError('invalid', 'Choose delivery events for an open or merged pull request')
-              const until = kept.activity?.find(f => f.url === next.url)?.cursor.until
-              if (until) next.cursor.until = until
             }
-            const others = (kept.activity ?? []).filter(f => f.url !== url && f.url !== item.url)
-            return { ...kept, activity: [...others, next] }
+            next = advance(detail, events, wake, current).follow
+            if (link) next.url = link.url
+            if (expiredAt(next, Date.now())) throw new RpcError('invalid', 'This pull request merged at least 24 hours ago')
+            if (next.error) console.error(`github: following ${url}: ${next.error}`)
+            return { ...kept, activity: [...watches.filter(f => f !== current), next] }
           })
           following.add(thread)
           return publicFollow(next)
@@ -846,25 +854,28 @@ export function githubExtension(options: GithubOptions = {}) {
           for (const old of kept.activity) {
             if (signal.aborted || archived.has(thread)) break
             const now = Date.now()
-            const expired = old.cursor.until !== undefined && now >= old.cursor.until
-            const merged = old.item.kind === 'pr' && kept.summaries[parsePr(old.url)!.key]?.state === 'merged'
-            const fast = old.events.length && (old.item.tone === 'pending' || (old.cursor.until && old.cursor.until - now > deliveryWindow - intervals.hot))
-            if (!expired && !(merged && !old.cursor.until && !old.error) && now - old.checkedAt < (fast ? intervals.fast : intervals.slow)) continue
+            const expired = expiredAt(old, now)
+            const merged = old.item.kind === 'pr' && Object.values(kept.summaries).some(p => matches(p.url, old.url) && p.state === 'merged')
+            const pending = old.cursor.pending?.length
+            const fast = pending || old.events.length && (old.item.tone === 'pending' || (old.cursor.until && old.cursor.until - now > deliveryWindow - intervals.hot))
+            if (!expired && !(pending && !old.cursor.noticeError) && !(merged && !old.cursor.until && !old.error) && now - old.checkedAt < (fast ? intervals.fast : intervals.slow)) continue
             let next: Tracked | undefined
             let news: News[] = []
-            if (!expired) {
+            if (!expired && old.cursor.pending?.length) {
+              next = old
+              news = old.cursor.pending
+            } else if (!expired) {
               try {
                 const snapshot = snapshots.get(old.url) ?? inspect(old.url, true)
                 snapshots.set(old.url, snapshot)
                 const result = advance(await snapshot, old.events, old.wake, old)
-                next = result.follow
+                next = { ...result.follow, url: old.url }
                 news = result.news
               } catch (error) {
                 next = { ...old, checkedAt: now, error: messageOf(error) }
               }
-              if (merged && !next.cursor.until) next = { ...next, cursor: { ...next.cursor, until: now + deliveryWindow } }
               if (next.error && next.error !== old.error) console.error(`github: following ${old.url}: ${next.error}`)
-              if (next.item.kind === 'pr' && next.item.state === 'closed') next = undefined
+              if (expiredAt(next, Date.now()) || (next.item.kind === 'pr' && next.item.state === 'closed')) next = undefined
             }
             if (signal.aborted || archived.has(thread)) break
             // Commit only if still attached with this exact cursor and watch. A detach or edit wins over a late response.
@@ -876,17 +887,37 @@ export function githubExtension(options: GithubOptions = {}) {
               committed = true
               return { ...s, activity: s.activity.flatMap(f => f === current ? next ?? [] : f) }
             })
-            if (!committed || archived.has(thread) || !next || !news.length) continue
+            if (!committed || archived.has(thread) || !next || !news.length || expiredAt(next, Date.now())) continue
             const headline = news.map(n => n.headline).join(' · ')
             const job = news.find(n => n.job)?.job
             const params = { url: next.url, ...(job ? { job } : {}) }
             const data = { ...params, headline, detail: next.item.title }
-            const { held } = await superego.threads.notice(thread, {
-              kind: ACTIVITY_NOTICE, data, text: `${headline}: ${data.detail}`, failed: news.some(n => n.failed),
-              agent: `${headline}. GitHub: ${next.url}`, ...(next.wake ? { wake: { source: next.url, most: WAKES } } : {}),
-              actions: [{ label: 'Show', action: 'pane.open', params: { thread, kind: ACTIVITY, params } }],
+            let failure: string | undefined
+            try {
+              const { held } = await superego.threads.notice(thread, {
+                kind: ACTIVITY_NOTICE, data, text: `${headline}: ${data.detail}`, failed: news.some(n => n.failed),
+                agent: `${headline}. GitHub: ${next.url}`, ...(next.wake ? { wake: { source: next.url, most: WAKES } } : {}),
+                actions: [{ label: 'Show', action: 'pane.open', params: { thread, kind: next.item.kind === 'pr' ? PANE : ACTIVITY, params } }],
+              })
+              if (held) console.error(`github: not waking thread ${thread} about ${next.url}: ${held}`)
+            } catch (error) {
+              failure = messageOf(error)
+              console.error(`github: notifying ${thread} about ${next.url}: ${failure}`)
+            }
+            const sent = new Set(news.map(n => n.id))
+            // Acknowledge only after acceptance. A rejected notice survives a restart and
+            // retries without relying on GitHub still showing the same transition.
+            await state.update(thread, s => {
+              if (!s?.activity) return s
+              return { ...s, activity: s.activity.map(f => {
+                // An edit during delivery may have kept some events and added others.
+                if (!f.cursor.pending?.some(n => sent.has(n.id))) return f
+                if (failure !== undefined) return { ...f, checkedAt: Date.now(), cursor: { ...f.cursor, noticeError: failure } }
+                const { pending, noticeError, ...cursor } = f.cursor
+                const remaining = pending.filter(n => !sent.has(n.id))
+                return { ...f, cursor: remaining.length ? { ...cursor, pending: remaining } : cursor }
+              }) }
             })
-            if (held) console.error(`github: not waking thread ${thread} about ${next.url}: ${held}`)
           }
         }
       }

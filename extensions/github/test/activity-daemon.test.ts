@@ -36,22 +36,23 @@ it('keeps a delivery watch through merge, omits archive and wakes only once with
   const thread = await daemon.thread('Open a PR')
   const params = { thread: thread.id, url: pr.url, events: ['failure', 'ci'], wake: true }
   await daemon.until(async () => (await facts(thread))?.prs[0]?.state === 'open', 'attached')
-  await daemon.dispatch(FOLLOW, params)
+  await daemon.dispatch(FOLLOW, { ...params, url: pr.url.replace('acme', 'Acme') })
   failure = true
   await daemon.until(async () => (await facts(thread))?.activity?.[0]?.error === 'Offline', 'error in facts')
   await gh.set(world('MERGED'))
   await daemon.until(async () => (await notes(thread)).some(n => n.data?.data.event === 'merged'), 'merge')
   expect((await notes(thread))[0]?.data?.actions).toEqual([expect.objectContaining({ label: 'Show' })])
-  snapshot = { item: { ...pr, state: 'merged' }, mergeSha: 'abc', delivery: [run] }
+  snapshot = { item: { ...pr, state: 'merged' }, mergeSha: 'abc', mergedAt: new Date().toISOString(), delivery: [run] }
   failure = false
   await daemon.until(async () => (await notes(thread)).some(n => n.data?.wake), 'wake')
   const checked = (await facts(thread))!.activity![0]!.checkedAt
   await daemon.until(async () => (await facts(thread))!.activity![0]!.checkedAt > checked, 'polled again')
   const wakes = (await notes(thread)).filter(n => n.data?.wake)
   expect(wakes).toHaveLength(1)
+  expect(wakes[0]?.data?.actions[0].params).toMatchObject({ kind: 'pull-request', params: { url: pr.url } })
   expect(JSON.stringify(wakes[0]?.model)).toContain('Run #8 failed')
   expect(JSON.stringify(wakes[0]?.model)).not.toContain('Untrusted')
-  await daemon.dispatch(DETACH, { thread: thread.id, pr: pr.url })
+  await daemon.dispatch(DETACH, { thread: thread.id, pr: pr.url.replace('app', 'App') })
   expect(await facts(thread)).toBeUndefined()
   await expect(daemon.dispatch(FOLLOW, params)).rejects.toThrow(/Attach/)
 })
@@ -88,11 +89,62 @@ it('refuses unknown hosts and shares the rate hold with PRs', async () => {
 })
 
 it('baselines existing failures, counts new attempts and keeps the original deadline', () => {
-  const detail = { item: { ...pr, state: 'merged' }, delivery: [run] }
+  const detail = { mergedAt: new Date(1).toISOString(), item: { ...pr, state: 'merged' }, delivery: [run] }
   const events = ['failure', 'ci']
   const initial = advance(detail, events, false, undefined, 1)
   expect(initial.news).toEqual([])
   const next = advance({ ...detail, delivery: [{ ...run, attempt: 2 }] }, events, false, initial.follow, 100)
   expect(next.news).toHaveLength(1)
   expect(next.follow.cursor.until).toBe(1 + deliveryWindow)
+})
+
+it('keeps retained events through edits, retries a rejected notice and continues the sweep', async () => {
+  const gh = await fakeGh(dir, world('OPEN'))
+  const url = `${root}/issues/7`
+  let changed = false
+  let reject = true
+  const inspect: typeof reads.inspect = async (_, target) => ({
+    item: { ...pr, kind: 'issue', url: target, state: changed ? 'closed' : 'open' },
+    comments: changed ? [{ author: 'alice', at: '2026-01-01', body: 'hello' }] : [],
+  })
+  const extension = githubExtension({ env: gh.env, intervals, activity: { ...reads, inspect } })
+  daemon = await testDaemon({ extensions: [{ ...extension, setup(api) {
+    return extension.setup!({ ...api, threads: { ...api.threads, notice: async (thread, note) => {
+      if (reject && note.text.includes('comment')) throw new Error('Cannot notify')
+      return api.threads.notice(thread, note)
+    } } })
+  } }] })
+  const thread = await daemon.thread()
+  const params = { thread: thread.id, url }
+  await daemon.dispatch(FOLLOW, { ...params, events: ['comments'], wake: true })
+  changed = true
+  await daemon.dispatch(FOLLOW, { ...params, url: url.replace('acme', 'Acme'), events: ['comments', 'state'], wake: false })
+  expect((await facts(thread))?.activity).toHaveLength(1)
+  changed = false
+  await daemon.dispatch(FOLLOW, { ...params, url: `${root}/issues/8`, events: ['state'] })
+  changed = true
+  await daemon.until(async () => (await facts(thread))?.activity?.[0]?.error === 'Cannot notify' && (await notes(thread)).length === 1, 'other watch notified')
+  changed = false
+  reject = false
+  await daemon.until(async () => (await notes(thread)).some(n => n.data?.data.headline === 'New comment on issue #7'), 'retry without comment in snapshot')
+  expect((await notes(thread)).find(n => n.data?.data.headline.includes('comment'))?.data?.wake).toBeFalsy()
+  await daemon.dispatch(FOLLOW, { ...params, remove: true })
+  expect((await facts(thread))?.activity).toHaveLength(1)
+})
+
+it('expires from merge even when the first merged snapshot arrives late', async () => {
+  const gh = await fakeGh(dir, world('OPEN'))
+  let snapshot: Detail = { item: pr }
+  daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals, activity: { ...reads, inspect: async () => snapshot } })] })
+  const thread = await daemon.thread()
+  const params = { thread: thread.id, url: pr.url, events: ['ci'] }
+  await daemon.dispatch(ATTACH, { thread: thread.id, url: pr.url })
+  await daemon.dispatch(FOLLOW, params)
+  snapshot = { item: { ...pr, state: 'merged' }, mergedAt: new Date(Date.now() - deliveryWindow).toISOString(), delivery: [run] }
+  await daemon.until(async () => !(await facts(thread))?.activity, 'expired')
+  expect(await notes(thread)).toHaveLength(0)
+  await expect(daemon.dispatch(FOLLOW, params)).rejects.toThrow(/24 hours/)
+  const restored = JSON.parse(JSON.stringify(advance({ item: pr }, ['ci'], false).follow))
+  restored.cursor.until = Date.now() + deliveryWindow
+  expect(advance(snapshot, ['ci'], false, restored).news).toEqual([])
 })
