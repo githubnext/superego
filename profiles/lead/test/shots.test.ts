@@ -98,3 +98,19 @@ it("opens the shots of a lane on another machine in the lightbox, read there", a
   await t.window!.until(() => Boolean(row('Shots')?.querySelector('.lead-board__machine')), 'its row, on box', 15_000)
   await goThroughShots('Shots')
 }, 40_000)
+
+it("lists a lane's shots in lane_read as whole paths, for the lead to pass on (board_ask's images)", async () => {
+  await t.up({ tickMs: 100 }, [...shooting, say('Shot it.')])
+  const root = t.repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Shots', options: { worktrees: true } })
+  await t.parent.send(lane.id, 'Shoot it', { from: lead.id })
+  await watched.until((b) => Boolean(b.reports.find((r) => r.id === lane.id)?.proof), 'its report, with its proof')
+  // The lane's id is known only now: the lead reads it on a script of its own.
+  await t.daemon!.restart({ model: [callTool('lane_read', { thread: lane.id }), say('Read.')] })
+  await t.daemon!.send(lead.id, 'How did it go?')
+  const { cwd } = await t.daemon!.info(lane.id)
+  const [read] = (await t.daemon!.toolCalls(lead)).filter((c) => c.name === 'lane_read')
+  expect(read!.result?.text).toContain(`Screenshots: ${join(cwd, 'shot.png')}, ${join(cwd, 'look/after.png')}`)
+}, 30_000)

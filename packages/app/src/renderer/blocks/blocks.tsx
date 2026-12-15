@@ -13,7 +13,8 @@ import {
   ArrowCounterClockwiseIcon, ArrowRightIcon, BaseUI, Button, CheckIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
 } from '@superegotools/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
-import { useImageSource, WebImage } from '../images.tsx'
+import { useImageSource, WebImage, type ImageItem } from '../images.tsx'
+import { Lightbox } from '../lightbox.tsx'
 import { Markdown } from '../Markdown.tsx'
 import { useRegistry } from '../registry.tsx'
 import { ThreadRef } from '../thread-ref.tsx'
@@ -75,6 +76,8 @@ type Form = {
   picks: boolean
   /** There's a submit button, so ⏎ in a text field presses it. */
   submits: boolean
+  /** Open the image block showing `src` in the lightbox, with the blocks' other images to go through. */
+  showImage(src: string): void
 }
 const FormContext = createContext<Form | undefined>(undefined)
 const useForm = () => useContext(FormContext)!
@@ -104,6 +107,9 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<string>()
   const [error, setError] = useState<string>()
+  // The images the blocks show, in order: the lightbox goes through them all, at the one clicked.
+  const images = useMemo(() => imagesOf(blocks), [blocks])
+  const [shown, setShown] = useState<number>()
   const agent = host.by === 'agent'
   const locked = Boolean(answer) || (agent && !host.reply)
   const submits = agent && needsSubmit(blocks)
@@ -120,6 +126,7 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
     machine, thread, blocks, values, initial, holding: holding && !locked, hold: setHolding,
     locked, answered: Boolean(answer), busy, done: agent ? answer?.button ?? sent : undefined,
     picks: agent && picksAnswer(blocks), submits: submits && !locked, agent,
+    showImage: (src) => { const at = images.findIndex((image) => image.name === src); if (at >= 0) setShown(at) },
     set: (id, value) => setState((now) => ({ ...now, values: { ...now.values, [id]: value } })),
     act(reply) {
       if (locked || busy || host.by !== 'agent') return
@@ -148,6 +155,7 @@ function BlockForm({ machine, thread, blocks, host, answer, submitLabel = 'Submi
         )}
         {answer?.text !== undefined && <div className="blocks-answer"><ArrowRightIcon /> {answer.text}</div>}
         {error && <div className="blocks-error">{error}</div>}
+        {shown !== undefined && images[shown] && <Lightbox machine={machine} thread={thread?.id ?? ''} images={images} start={shown} onClose={() => setShown(undefined)} />}
       </div>
     </FormContext.Provider>
   )
@@ -437,16 +445,33 @@ function Open({ block }: { block: Extract<Block, { type: 'open' }> }) {
  * addresses (the check refuses paths there). One on the web shows where it's from until the user loads it.
  */
 function BlockImage({ src, alt, caption }: { src: string; alt?: string | undefined; caption?: string | undefined }) {
-  const { machine, thread } = useForm()
-  const image = useMemo(() => /^(data|https?):/.test(src) ? { name: src, url: src } : { name: src, path: src }, [src])
+  const { machine, thread, showImage } = useForm()
+  const image = useMemo(() => imageOf(src), [src])
   const loaded = useImageSource(machine, thread?.id ?? '', image, true)
-  const img = loaded.src ? <img src={loaded.src} alt={alt ?? ''} /> : <div className="blocks-image__missing">{loaded.broken ? `Image ${loaded.problem ?? 'not found'}` : 'Loading…'}</div>
+  useEffect(() => { if (loaded.broken) console.error(`An image block's ${src} can't be read: ${loaded.problem ?? 'not found'}`) }, [src, loaded.broken, loaded.problem])
+  // Drawn, it opens in the lightbox.
+  const img = loaded.src
+    ? <button type="button" className="blocks-image__open" aria-label={`Open ${alt || src.split('/').at(-1) || 'image'}`} onClick={() => showImage(src)}><img src={loaded.src} alt={alt ?? ''} /></button>
+    : <div className="blocks-image__missing">{loaded.broken ? `Image ${loaded.problem ?? 'not found'}` : 'Loading…'}</div>
   return (
     <figure className="blocks-image">
       <WebImage url={src} alt={alt}>{img}</WebImage>
       {caption && <figcaption>{caption}</figcaption>}
     </figure>
   )
+}
+
+/** An image block's image, as the window reads it: an address (https, data:), or a file of the thread's. */
+const imageOf = (src: string): ImageItem => /^(data|https?):/.test(src) ? { name: src, url: src } : { name: src, path: src }
+
+/** The images of image blocks, in order (as the lightbox names them: their alt, else file; their caption under). */
+function imagesOf(blocks: Block[]): ImageItem[] {
+  const found: ImageItem[] = []
+  walkBlocks(blocks, (block) => {
+    if (block.type !== 'image' || found.some((image) => image.name === block.src)) return
+    found.push({ ...imageOf(block.src), alt: block.alt || block.src.split('/').at(-1) || block.src, ...(block.caption ? { caption: block.caption } : {}) })
+  })
+  return found
 }
 
 /** The window's theme as CSS variables, for a frame: every --superego-* the root has, kept current. */

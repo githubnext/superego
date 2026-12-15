@@ -1,5 +1,5 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
-import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
+import type { Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
@@ -70,16 +70,27 @@ export type ProofCheck = { command: string; ok: boolean; at: number; last?: stri
  */
 export type Proof = { checks: ProofCheck[]; shots: string[]; unrun?: string[]; edited?: number }
 
-/** An answer offered to a decision, with a line about it where the label needs one. */
-export type Option = { label: string; description?: string }
+/**
+ * An answer offered to a decision, with a line about it where the label needs one; `image`, what it looks like (a
+ * screenshot's whole path on the lead's machine).
+ */
+export type Option = { label: string; description?: string; image?: string }
+
+/**
+ * A pane a decision links to (a mockup's page, a file), as show_ui's `open` block: its `kind` and that kind's
+ * params. A Browser pane's page in a lane's worktree names that lane (`thread`, its params'), whose folder serves it.
+ */
+export type DecisionOpen = { label: string; kind: string; params?: { [key: string]: Json } }
 
 /**
  * A decision the lead put on the board (board_ask) for the user: the question, its options, the lanes it's about (ids
- * or titles), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on` the board, or
- * on its card in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
+ * or titles), what it's about to look at (`images`, screenshots' whole paths on the lead's machine; each option's own;
+ * `open`, a pane: the mockup), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on`
+ * the board, or on its card in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
  */
 export type Decision = {
   id: string; question: string; options: Option[]; about: string[]; at: number; call?: string
+  images?: string[]; open?: DecisionOpen
   answer?: { text: string; at: number; by: 'user' | 'lead'; on?: AnsweredOn }
 }
 

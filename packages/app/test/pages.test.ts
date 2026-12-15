@@ -446,14 +446,17 @@ describe('which app, and a page where none is', () => {
     expect(await kindOf(attach('p2', { url: 'http://localhost:3000/' }))).toBe('no_page')
     await attach('p3', { path: 'out/report.html' }).catch(() => {})
     await attach('p4', {}).catch(() => {})
+    // Another thread's file (a lane's worktree), served from that thread's folder.
+    await attach('p5', { path: 'mock/index.html', thread: 't2' }).catch(() => {})
     expect(opened).toEqual([
       ['p2', 'http://localhost:3000/', 'browser'],
       ['p3', 'superego-artifact://local/t1/out/report.html', 'artifact'],
       ['p4', 'about:blank', 'browser'],
+      ['p5', 'superego-artifact://local/t2/mock/index.html', 'artifact'],
     ])
     // One it has is used as it is, not opened again.
     await attach('p1', { url: 'http://localhost:3000/' })
-    expect(opened).toHaveLength(3)
+    expect(opened).toHaveLength(4)
   })
 })
 

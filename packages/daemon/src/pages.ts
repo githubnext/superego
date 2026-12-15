@@ -152,8 +152,9 @@ export class Pages {
   async attach({ thread, pane }: { thread: string; pane: string }): Promise<PageSession> {
     const hosts = await this.#ranked(thread, pane)
     if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
-    const params = (await this.#paneOf(thread, pane))?.params as { url?: unknown; path?: unknown } | undefined
-    const open: PageOpen = typeof params?.url === 'string' ? { url: params.url } : typeof params?.path === 'string' ? { path: params.path } : {}
+    const params = (await this.#paneOf(thread, pane))?.params as { url?: unknown; path?: unknown; thread?: unknown } | undefined
+    const open: PageOpen = typeof params?.url === 'string' ? { url: params.url }
+      : typeof params?.path === 'string' ? { path: params.path, ...(typeof params.thread === 'string' && params.thread ? { thread: params.thread } : {}) } : {}
     let refused: RpcError | undefined
     for (const host of hosts) {
       const id = randomUUID()

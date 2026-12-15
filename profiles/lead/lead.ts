@@ -10,15 +10,16 @@
 // - A tick (every 30s, and as a turn ends, a thread is archived or asks) keeps it current: it tells the lead of a stall
 //   once and of a queued lane started, delivers held notes, records reports and starts queued lanes as slots free up.
 import { createHash, randomUUID } from 'node:crypto'
-import { realpath } from 'node:fs/promises'
-import { isAbsolute, posix, relative } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, posix, relative, resolve, sep } from 'node:path'
 import {
   arr, bool, defineAction, defineDaemonExtension, defineExtension, defineTool, describeReport, int, lit, obj, opt, RpcError, str, union,
   type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
   about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, LANES_PROFILE, MENTION, PANE, QUESTIONS, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
+  type DecisionOpen, type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
@@ -37,6 +38,23 @@ const REPORT_ANSWER = 4_000
 const PROOF_ENTRIES = 400
 /** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
 const OPTIONS = 8
+/** How many screenshots a decision shows, besides its options' own. */
+const DECISION_IMAGES = 8
+
+/** A file's path as given to the lead (relative to its folder, whole, or from home), whole. */
+const wholePath = (folder: string, path: string) =>
+  path === '~' ? homedir() : path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : resolve(folder, path)
+/** Where `path` is, really, if it's a file there; else why not, in words. */
+async function fileAt(path: string): Promise<{ real: string } | { problem: string }> {
+  try {
+    const info = await stat(path)
+    return info.isFile() ? { real: await realpath(path) } : { problem: `${path} isn't a file` }
+  } catch (error) {
+    return { problem: (error as NodeJS.ErrnoException).code === 'ENOENT' ? `${path} isn't there` : `${path} can't be read: ${message(error)}` }
+  }
+}
+/** `path` relative to `folder` when it's inside it (both real paths), else undefined. */
+const inside = (folder: string, path: string) => path.startsWith(folder === sep ? folder : folder + sep) ? relative(folder, path) : undefined
 
 /** A lane to start; `machine`, another machine's (once checked, by its daemon id). */
 type Start = { prompt: string; title?: string; cwd?: string; profile?: string; worktree?: boolean; machine?: string }
@@ -1648,7 +1666,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           }),
           defineTool({
             name: 'lane_read',
-            description: "Read a lane: its status, folder, the tool call it's in, any held note, and its last answer. Doesn't wait, and needn't: " +
+            description: "Read a lane: its status, folder, the tool call it's in, any held note, the screenshots it showed or looked " +
+              "at (whole paths, to pass on: board_ask's images), and its last answer. Doesn't wait, and needn't: " +
               "lanes report on their own as they finish, fail or ask, so don't poll them (lane_read again, `sleep`); end your turn.",
             parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
             async execute({ thread: laneId, machine }, api) {
@@ -1673,11 +1692,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const notes = await state.get(id)
               const held = notes?.held?.[key]
               const claim = notes?.sending?.[key]
+              // Its screenshots as whole paths: here, to pass on (board_ask); there, named as on its machine.
+              const shots = (await proofFor(lane.id, answer, remote?.link))?.shots.map((p) => wholePath(lane.cwd, p)) ?? []
               return text([
                 `${name} (id ${lane.id}): ${lane.status.state}${lane.status.msg ? `: ${lane.status.msg}` : ''}`,
                 ...(remote ? [`Machine: ${remote.label}`] : []),
                 `Folder: ${lane.cwd}`,
                 ...(now ? [`In: ${describe(onBoard(now))}`] : []),
+                ...(shots.length ? [`Screenshots${remote ? ` (on ${remote.label}, not this machine)` : ''}: ${shots.join(', ')}`] : []),
                 ...(claim ? [`Delivery pending or unconfirmed; don't resend: ${claim.text}`] : []),
                 ...(held ? [`Held note (${held.count}): ${held.text}`] : []),
                 '',
@@ -1868,6 +1890,47 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const there = (await remoteThreads(leadId)).flatMap(({ label, lanes }) => lanes.flatMap(({ key, r, lane }) =>
           lane && asks(lane) && names.some((n) => is(n, key, lane.id, lane.title)) ? [named(r, label)] : []))
         return [...here.map(linkTo), ...there]
+      }
+      /**
+       * What a decision shows (board_ask's `images`, its options' and `open`), checked: each file on this machine, as a
+       * whole path (given relative to the lead's folder, whole, or from home). A page for a Browser pane is served from
+       * a thread's folder only (the artifact fence): one in the lead's is given relative to it; one in a lane's worktree
+       * names the lane (`thread`) whose folder serves it. Anything not there, or a page in neither, is refused, saying why.
+       */
+      async function lookOf(leadId: string, images: readonly string[], options: readonly (string | undefined)[], opening: DecisionOpen | undefined) {
+        const lead = await superego.threads.get(leadId)
+        const problems: string[] = []
+        const checked = async (path: string) => {
+          const found = await fileAt(wholePath(lead.cwd, path))
+          if ('problem' in found) problems.push(found.problem)
+          return 'real' in found ? found.real : path
+        }
+        const shots = await Promise.all(images.map(checked))
+        const looks = await Promise.all(options.map((p) => p === undefined ? undefined : checked(p)))
+        let open: DecisionOpen | undefined
+        if (opening) {
+          const { path, thread: _, ...rest } = opening.params ?? {}
+          if (path !== undefined && typeof path !== 'string') problems.push('`open.params.path` must be a path')
+          if (typeof path !== 'string') open = opening
+          else {
+            const found = await fileAt(wholePath(lead.cwd, path))
+            if ('problem' in found) problems.push(found.problem)
+            else if (opening.kind !== 'browser') open = { ...opening, params: { ...rest, path: found.real } }
+            else {
+              const folders = [lead, ...(await superego.threads.list()).filter((t) => t.parent === leadId)]
+              let served: { path: string; thread?: string } | undefined
+              for (const t of folders) {
+                const folder = await realpath(t.cwd).catch(() => undefined)
+                const within = folder && inside(folder, found.real)
+                if (within) { served = { path: within, ...(t.id === leadId ? {} : { thread: t.id }) }; break }
+              }
+              if (!served) problems.push(`${found.real} is in neither your folder nor a lane's: a Browser pane shows a page from a thread's folder only`)
+              else open = { ...opening, params: { ...rest, ...served } }
+            }
+          }
+        }
+        if (problems.length) throw new Error(`Not on the board: ${problems.join('; ')}. Give files on this machine (relative to your folder, or whole).`)
+        return { images: shots, options: looks, open }
       }
       /**
        * Its lanes on other machines, as the board draws them: each lane's last answer in a line, its worktree (whether
@@ -2245,14 +2308,29 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               'it concerns (ids or titles). This is the one place it\'s asked: the board draws it, and so does a card at the ' +
               'end of your thread, one question answered in either. Don\'t write the question out again in your message or ' +
               'ask it again with ask_user: say it\'s on the board. A lane waiting on its own question is asked on the board ' +
-              'already: don\'t ask it again.',
+              'already: don\'t ask it again.\n' +
+              'A decision about something visual shows it, so the user needn\'t go looking: `images`, screenshots of what ' +
+              'it\'s about; each option\'s `image`, how that option looks (A/B/C side by side); `open`, a pane the user ' +
+              'opens from it, as show_ui\'s open block: the mockup page ({ label: "Open the mockups", kind: "browser", params: ' +
+              '{ path } }) or a file (kind "editor"). Paths are files on this machine: relative to your folder, whole, or a ' +
+              'lane\'s (lane_read lists the screenshots a lane showed, whole paths to pass on; a page in a lane\'s worktree is ' +
+              'shown from its folder). Each is checked here: one that isn\'t there is refused.',
             parameters: obj({
               question: str({ minLength: 1 }),
-              options: arr(union([str({ minLength: 1 }), obj({ label: str({ minLength: 1 }), description: opt(str()) })]), { maxItems: OPTIONS }),
+              options: arr(union([str({ minLength: 1 }), obj({
+                label: str({ minLength: 1 }), description: opt(str()),
+                image: opt(str({ minLength: 1, description: 'A screenshot of this option: a path on this machine.' })),
+              })]), { maxItems: OPTIONS }),
               about: opt(arr(str())),
+              images: opt(arr(str({ minLength: 1 }), { maxItems: DECISION_IMAGES, description: 'Screenshots of what the decision is about: paths on this machine.' })),
+              open: opt(obj({
+                label: str({ minLength: 1 }), kind: str({ minLength: 1 }),
+                params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for a browser page or an editor)." })),
+              })),
             }),
-            async execute({ question, options, about: concerns }, api) {
+            async execute({ question, options, about: concerns, images, open: opening }, api) {
               const leadId = leadOf(api.conversationId)
+              const look = await lookOf(leadId, images ?? [], options.map((o) => typeof o === 'string' ? undefined : o.image), opening as DecisionOpen | undefined)
               // A lane asking the user itself is asked on the board already: one question, answered once.
               const asking = await lanesAsking(leadId, concerns ?? [])
               if (asking.length) {
@@ -2264,7 +2342,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const id = randomUUID().replaceAll('-', '')
               const decision: Decision = {
                 id, question, about: concerns ?? [], at: Date.now(), call: api.callId,
-                options: options.map((o) => typeof o === 'string' ? { label: o } : { label: o.label, ...(o.description ? { description: o.description } : {}) }),
+                options: options.map((o, i) => typeof o === 'string' ? { label: o } : {
+                  label: o.label, ...(o.description ? { description: o.description } : {}), ...(look.options[i] ? { image: look.options[i] } : {}),
+                }),
+                ...(look.images.length ? { images: look.images } : {}), ...(look.open ? { open: look.open } : {}),
               }
               await keep(leadId, (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
               if (wasEmpty) await showBoard(leadId)

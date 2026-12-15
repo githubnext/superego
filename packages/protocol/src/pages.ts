@@ -35,9 +35,10 @@ export type PageInfo = { url: string; title: string; unseen?: boolean }
 /**
  * Where a pane points its page, as the thread's machine has it (`attach`'s `open`): an app without the pane's page
  * opens it there, unseen, to be used (and adopted by the next window to show the pane). A web address (`url`, the
- * machine's own: its `localhost` is forwarded), or one of the thread's HTML files (`path`); neither, a blank page.
+ * machine's own: its `localhost` is forwarded), or one of the thread's HTML files (`path`; another thread's folder's,
+ * given `thread`); neither, a blank page.
  */
-export type PageOpen = { url?: string; path?: string }
+export type PageOpen = { url?: string; path?: string; thread?: string }
 
 /**
  * Whether an app has a pane's page (`page.drive` `find`), to choose which app to use: `shown` in the user's sight,

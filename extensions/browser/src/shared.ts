@@ -5,7 +5,8 @@ import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
  * A web page, given `{ url }` (a dev server on the thread's machine, forwarded to the window when it's elsewhere; any
- * site), or an HTML file in the thread's folder, given `{ path }`, shown sandboxed from an origin of its own. Given
+ * site), or an HTML file in the thread's folder, given `{ path }`, shown sandboxed from an origin of its own (another
+ * thread's folder on the same machine, given its id as `thread`: a lane's worktree, shown beside its lead). Given
  * neither, a blank page with its address bar to type in. A site the agent opened beyond this computer and its network
  * loads once the user says so (`asksFirst`).
  */
@@ -14,7 +15,7 @@ export const BROWSER = 'browser'
 /** The page's viewport, set from its toolbar: laid out at that width (and height), centred in the pane. None: the pane's. */
 export type Viewport = { width: number; height?: number }
 
-export type BrowserParams = { url?: string; path?: string; viewport?: Viewport }
+export type BrowserParams = { url?: string; path?: string; thread?: string; viewport?: Viewport }
 
 /**
  * A Browser pane as a mention, `@browser:<pane id>`: the agent's told which page, and to use it with its tools (`pane`).
@@ -87,8 +88,8 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.11.0', api: '^5.82', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.12.0', api: '^5.82', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
-    [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
+    [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first; one in another thread\'s folder (a lane\'s worktree) with { thread }, its id, the path relative to that folder); optional viewport: { width, height? } in px, to show it at that size',
   },
 } satisfies ExtensionAbout

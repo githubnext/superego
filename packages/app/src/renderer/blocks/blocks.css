@@ -46,6 +46,11 @@
 
 .blocks-image { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .blocks-image img { max-width: 100%; border-radius: var(--superego-radius); align-self: flex-start; }
+/* Images side by side are thumbnails: each opens whole in the lightbox. */
+.blocks-row > .blocks-image { flex: 1 1 120px; max-width: 240px; }
+.blocks-image__open { all: unset; display: block; max-width: 100%; align-self: flex-start; cursor: zoom-in; border-radius: var(--superego-radius); }
+.blocks-image__open:focus-visible { outline: 2px solid var(--superego-accent); outline-offset: 2px; }
+.blocks-image__open img { display: block; }
 .blocks-image > .image-frame { align-self: flex-start; }
 .blocks-image figcaption { font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .blocks-image__missing { font-size: var(--superego-text-sm); color: var(--superego-faint); }

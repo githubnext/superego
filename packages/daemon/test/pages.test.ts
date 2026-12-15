@@ -72,6 +72,14 @@ it('says there is no app to ask, with none here', async () => {
   await expect(pages.allow('t1', 'github.com')).rejects.toMatchObject({ kind: 'no_page' })
 })
 
+it("opens a pane's page of another thread's folder (a lane's worktree) from that folder", async () => {
+  const asked: PageDrive[] = []
+  const host = { info: { id: 'mac', label: 'mac', activeAt: 1 }, async call(_method: string, drive: PageDrive) { asked.push(drive); return drive.op === 'find' ? { page: 'none' } : { url: 'x', title: 'Mock', unseen: true } } }
+  const pages = new Pages({ offering: () => [host] } as unknown as Clients, { paneOf: async () => ({ id: 'p1', kind: 'browser', params: { path: 'mock/index.html', thread: 'lane' } }) as never })
+  await pages.attach({ thread: 'lead', pane: 'p1' })
+  expect(asked.find((d) => d.op === 'attach')).toMatchObject({ thread: 'lead', open: { path: 'mock/index.html', thread: 'lane' } })
+})
+
 it('uses the app that shows the pane, on any computer, before the most recently active; the pane\'s address to open it', async () => {
   const asked: { app: string; drive: PageDrive }[] = []
   const app = (id: string, label: string, activeAt: number, page: string, extra: Partial<{ from: string; elsewhere: boolean }> = {}) => ({

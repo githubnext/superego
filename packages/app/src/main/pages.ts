@@ -1098,7 +1098,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       /** Open the pane's page where nobody sees it, at `open` (the machine's address): one the agent may use, only. */
       const openUnseen = async (thread: string, pane: string, open: PageOpen) => {
         if (!opener) throw new RpcError('no_page', 'The app can\'t open pages here.')
-        const url = open.url !== undefined ? await inward(open.url) : open.path !== undefined ? artifactUrl(machine, thread, open.path) : 'about:blank'
+        const url = open.url !== undefined ? await inward(open.url) : open.path !== undefined ? artifactUrl(machine, open.thread ?? thread, open.path) : 'about:blank'
         const partition: WebViewPartition = open.url === undefined && open.path !== undefined ? 'artifact' : 'browser'
         if (partition === 'browser' && url !== 'about:blank' && !allowedIn(machine, thread, url)) {
           throw notLocalTo(machine, url)

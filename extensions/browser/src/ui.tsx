@@ -204,12 +204,14 @@ function AgentPage({ machine, thread, pane, url }: PaneProps & { url: string }) 
 }
 
 function BrowserPage({ machine, thread, pane }: PaneProps) {
-  const { url: given, path, viewport: asked } = params(pane)
+  const { url: given, path, thread: other, viewport: asked } = params(pane)
+  // Whose folder serves an HTML file: this thread's, or another's on its machine (a lane's worktree, beside its lead).
+  const folder = typeof other === 'string' && other ? other : thread.id
   const viewport = isViewport(asked) ? asked : undefined
   const url = given === undefined ? undefined : webAddress(given)
   const forwarded = useForwarded(machine, url)
-  const { revision, error: revisionError } = useRevision(machine.id, thread, path)
-  const artifact = path === undefined ? undefined : window.superego.artifactUrl?.(machine.id, thread.id, path)
+  const { revision, error: revisionError } = useRevision(machine.id, folder, thread.activeAt, path)
+  const artifact = path === undefined ? undefined : window.superego.artifactUrl?.(machine.id, folder, path)
   const target: Target =
     given !== undefined ? (!url ? { message: `Not a web address: ${given}` } : forwarded?.for !== url ? undefined : forwarded.error ? { message: forwarded.error } : { src: forwarded.at!, partition: 'browser' })
     : path !== undefined ? (artifact ? { src: artifact, partition: 'artifact', revision } : { message: "HTML files aren't shown here." })
@@ -274,7 +276,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
 
   /** Where the page is, as the address bar says it: a web page's address (from its machine), or a file's path. */
   const current = state?.url || src
-  const addressOf = (at: string) => url && src ? fromMachine(url, src, at) : artifact && path !== undefined ? fileAt(machine.id, thread.id, at) ?? at : at
+  const addressOf = (at: string) => url && src ? fromMachine(url, src, at) : artifact && path !== undefined ? fileAt(machine.id, folder, at) ?? at : at
   const address = !current ? '' : addressOf(current)
   const where = url && src && src !== url && current?.startsWith(new URL(src).origin)
     ? `${machine.label}${new URL(src).port !== new URL(url).port ? `, here at ${new URL(src).host}` : ''}` : undefined
@@ -706,18 +708,18 @@ const PERMISSIONS: Record<string, string> = {
  * The file's version (its time and size), looked at again whenever the thread moves on, as it may have rewritten it:
  * the page reloads when it's changed, and only then.
  */
-function useRevision(machine: string, thread: PaneProps['thread'], path: string | undefined) {
+function useRevision(machine: string, thread: string, activeAt: number, path: string | undefined) {
   const [found, setFound] = useState<{ revision?: string; error?: string }>({})
   useEffect(() => {
     if (path === undefined) return setFound({})
     let current = true
-    call<{ files: ({ mtimeMs: number; size: number } | null)[] }>(machine, 'file.stat', { thread: thread.id, paths: [path] }).then(({ files: [file] }) => {
+    call<{ files: ({ mtimeMs: number; size: number } | null)[] }>(machine, 'file.stat', { thread, paths: [path] }).then(({ files: [file] }) => {
       if (current) setFound({ revision: file ? `${file.mtimeMs}:${file.size}` : 'none' })
     }, (error: Error) => {
       console.error(`The page ${path}'s version:`, error)
       if (current) setFound({ error: error.message })
     })
     return () => { current = false }
-  }, [machine, thread.id, path, thread.activeAt])
+  }, [machine, thread, path, activeAt])
   return found
 }

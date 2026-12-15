@@ -219,6 +219,22 @@ it('frames a page in a browser: a web page as the web, saying sites may refuse; 
   expect(file.find('.browser-address__text')?.textContent).toBe('page.html')
 })
 
+it("shows an HTML file of another thread's folder (a lane's worktree) beside this one: served from that folder, its version read there", async () => {
+  const stats: unknown[] = []
+  const m = fakeMachine({
+    threads: [testThread({ id: 'lead' }), testThread({ id: 'lane' })],
+    methods: { 'file.stat': (params) => { stats.push(params); return { files: [{ mtimeMs: 1, size: 2 }] } } },
+  })
+  ui = await mountUi({ extensions: [browser], machines: [m] })
+  window.superego.webView = undefined
+  window.superego.forward = undefined
+  window.superego.artifactUrl = (_machine, thread, path) => `/artifact/${thread}/${path}`
+  const page = await ui.render({ thread: 'lead', pane: { id: 'p9', kind: BROWSER, params: { path: 'mock/index.html', thread: 'lane' } } })
+  await vi.waitFor(() => expect(page.find('iframe')?.getAttribute('src')).toBe('/artifact/lane/mock/index.html'))
+  expect(stats).toContainEqual({ thread: 'lane', paths: ['mock/index.html'] })
+  expect(page.find('.browser-address__text')?.textContent).toBe('mock/index.html')
+})
+
 it('waits for the user before loading a page the agent opened elsewhere: its address in full, and Open page', async () => {
   const m = fakeMachine({ threads: [testThread({ id: 't1' })], methods: { 'action.run': () => null } })
   ui = await mountUi({ extensions: [browser], machines: [m] })

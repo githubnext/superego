@@ -176,19 +176,24 @@ function MachineChip({ there, labels }: { there: There; labels: readonly string[
 }
 
 /** Numbered options; the one picked, marked while it waits to be sent. `inline`: in a line, where none says more. */
-function Options({ options, picked, pick, other }: { options: readonly Option[]; picked?: number; pick(i: number): void; other(): void }) {
-  const inline = options.every((o) => !o.description)
+function Options({ options, picked, pick, other, look }: { options: readonly Option[]; picked?: number; pick(i: number): void; other(): void; look?(i: number): ReactNode }) {
+  // Options with a look of their own: side by side, each its thumbnail over its button.
+  const looks = Boolean(look) && options.some((o) => o.image)
+  const inline = !looks && options.every((o) => !o.description)
+  const button = (o: Option, i: number) => (
+    <button key={i} type="button" className={picked === i ? 'is-picked' : ''} onClick={(e) => { e.stopPropagation(); pick(i) }}>
+      <kbd>{i + 1}</kbd>
+      <span className="lead-board__option">
+        <span className="lead-board__label">{o.label}</span>
+        {o.description && <span className="lead-board__desc">{o.description}</span>}
+      </span>
+    </button>
+  )
   return (
-    <div className={`lead-board__options${inline ? ' is-inline' : ''}`}>
-      {options.map((o, i) => (
-        <button key={i} type="button" className={picked === i ? 'is-picked' : ''} onClick={(e) => { e.stopPropagation(); pick(i) }}>
-          <kbd>{i + 1}</kbd>
-          <span className="lead-board__option">
-            <span className="lead-board__label">{o.label}</span>
-            {o.description && <span className="lead-board__desc">{o.description}</span>}
-          </span>
-        </button>
-      ))}
+    <div className={`lead-board__options${inline ? ' is-inline' : ''}${looks ? ' is-looks' : ''}`}>
+      {options.map((o, i) => looks
+        ? <div key={i} className="lead-board__look">{o.image ? look!(i) : <span className="lead-board__nolook" />}{button(o, i)}</div>
+        : button(o, i))}
       {/* An answer in words, last: the next number key, while there is one. */}
       <button type="button" className="lead-board__other" onClick={(e) => { e.stopPropagation(); other() }}>
         {options.length < 9 ? <kbd>{options.length + 1}</kbd> : null}<span className="lead-board__option"><span className="lead-board__label">Other…</span></span>
@@ -321,16 +326,29 @@ const shortLine = (said: string) => {
   return /failed/.test(said) ? `${name} failed` : `${name} ran before its last edit`
 }
 
-/** A shot a lane took or looked at: its thumbnail, read from the lane's machine (the window's images, the lightbox's too); a click opens the lane's shots at it. */
-function Shot({ machine, lane, image, open }: { machine: MachineEntry; lane: string; image: ImageItem; open(): void }) {
-  const { src, problem } = useImageSource(machine, lane, image, true)
+/**
+ * A screenshot's thumbnail: a lane's proof shot, or what a decision is about. Read for `thread` (the lane's, the lead's)
+ * from its machine (the window's images, the lightbox's too); a click opens the set it's in at it. One that can't be
+ * read says so, and why on hover.
+ */
+function Shot({ machine, thread, image, open, className = '' }: { machine: MachineEntry; thread: string; image: ImageItem; open(): void; className?: string }) {
+  const { src, problem } = useImageSource(machine, thread, image, true)
   useEffect(() => { if (problem) console.error(`lead board: reading the shot ${image.name} failed: ${problem}`) }, [image.name, problem])
   return (
-    <button type="button" className="lead-board__shot" title={problem ? `${image.name}: ${problem}` : image.name} aria-label={`Open ${image.alt}`}
+    <button type="button" className={`lead-board__shot${problem ? ' is-broken' : ''} ${className}`} title={problem ? `${image.name}: ${problem}` : image.name} aria-label={`Open ${image.alt}`}
       onClick={(e) => { e.stopPropagation(); open() }}>
-      {src ? <img src={src} alt={image.alt} /> : <span>{problem ? "Can't be read" : image.alt}</span>}
+      {src ? <img src={src} alt={image.alt} /> : <span>{problem ? `Can't be read: ${problem}` : image.alt}</span>}
     </button>
   )
+}
+
+/** What a decision shows, as the lightbox goes through it: its screenshots, then each option's (captioned by it). */
+export function decisionImages(d: Pick<Decision, 'images' | 'options'>): ImageItem[] {
+  const named = (path: string, caption: string): ImageItem => ({ name: path, path, alt: path.split('/').at(-1) ?? path, caption })
+  return [
+    ...(d.images ?? []).map((path) => named(path, path)),
+    ...d.options.flatMap((o, i) => o.image ? [named(o.image, `${i + 1}. ${o.label}`)] : []),
+  ]
 }
 
 /**
@@ -358,7 +376,7 @@ function ProofBlock({ proof, machine, lane }: { proof: Proof; machine: MachineEn
       {images.length > 0 && (
         <div className="lead-board__shots">
           {images.map((image, i) => machine
-            ? <Shot key={image.name} machine={machine} lane={lane} image={image} open={() => setShown(i)} />
+            ? <Shot key={image.name} machine={machine} thread={lane} image={image} open={() => setShown(i)} />
             : <button key={image.name} type="button" className="lead-board__shot" title={`${image.name}: its machine can't be reached`} disabled><span>{image.alt}</span></button>)}
         </div>
       )}
@@ -638,6 +656,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const [help, setHelp] = useState(false)
   const [pending, setPending] = useState<Pending>()
   const [trouble, setTrouble] = useState<string>()
+  /** A decision's screenshots open in the lightbox: all of them, at the one clicked. */
+  const [looking, setLooking] = useState<{ images: ImageItem[]; start: number }>()
   const root = useRef<HTMLDivElement>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -1041,10 +1061,37 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     }
     return failed[item.key] ? <div className="lead-board__failed superego-selectable">{failed[item.key]}</div> : null
   }
+  /**
+   * What a decision is about, to look at: its screenshots as thumbnails, each opening the lightbox among all its
+   * images (its options' too), and a link to its pane (the mockup), opened beside the lead.
+   */
+  const lookOf = (d: Decision) => {
+    const images = decisionImages(d)
+    const shot = (path: string, className?: string) => {
+      const i = images.findIndex((image) => image.path === path)
+      return <Shot key={`${i}`} machine={machine} thread={thread.id} image={images[i]!} open={() => setLooking({ images, start: i })} {...(className ? { className } : {})} />
+    }
+    const opening = d.open
+    return {
+      shots: (d.images?.length || opening) ? (
+        <div className="lead-board__shots is-decision">
+          {d.images?.map((path) => shot(path))}
+          {opening && (
+            <button type="button" className="lead-board__inlinebtn lead-board__open" title={`Open ${opening.kind === 'browser' ? 'the page' : 'it'} beside the lead`}
+              onClick={(e) => { e.stopPropagation(); act('pane.open', { thread: thread.id, kind: opening.kind, ...(opening.params ? { params: opening.params } : {}) }) }}>
+              {opening.label} ↗
+            </button>
+          )}
+        </div>
+      ) : null,
+      option: (i: number) => d.options[i]?.image ? shot(d.options[i]!.image!, 'is-look') : null,
+    }
+  }
   /** The question an item asks, its options, and what's being sent. */
   const question = (item: Item, asking: Asking, aside?: ReactNode) => {
     const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
     const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
+    const look = asking.kind === 'decision' ? lookOf(asking.decision) : undefined
     return <>
       <div className="lead-board__q">
         <Words text={words} open={Boolean(expanded[item.key])} toggle={() => { setCursor(item.key); setExpanded((x) => ({ ...x, [item.key]: !x[item.key] })) }}>
@@ -1057,8 +1104,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           )}
         </Words>
       </div>
+      {look?.shots}
       <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)}
-        other={() => { setCursor(item.key); setReplying(item.key) }} />
+        other={() => { setCursor(item.key); setReplying(item.key) }} {...(look ? { look: look.option } : {})} />
       {sending(item)}{reply(item)}
     </>
   }
@@ -1494,6 +1542,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         </div>
         {items.filter((i) => i.kind === 'section' || i.kind === 'answered').map(renderItem)}
       </div>
+      {looking && <Lightbox machine={machine} thread={thread.id} images={looking.images} start={looking.start} onClose={() => setLooking(undefined)} />}
       {help && (
         <div className="lead-board__help" onClick={() => setHelp(false)}>
           <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
@@ -1566,6 +1615,20 @@ export function proofFace(report: Report, here: boolean): Block[] {
 }
 
 /**
+ * What a decision is about, on its card: its screenshots side by side, then its options' (each captioned with its
+ * number and label), each opening the lightbox among them all; then the link to its pane (the mockup).
+ */
+function lookFace(d: Decision): Block[] {
+  const image = (src: string, caption?: string): Block => ({ type: 'image', src, alt: src.split('/').at(-1) ?? src, ...(caption ? { caption } : {}) })
+  const looks = d.options.flatMap((o, i) => o.image ? [image(o.image, `${i + 1}. ${o.label}`)] : [])
+  return [
+    ...(d.images?.length ? [{ type: 'row', blocks: d.images.map((path) => image(path)) } satisfies Block] : []),
+    ...(looks.length ? [{ type: 'row', blocks: looks } satisfies Block] : []),
+    ...(d.open ? [{ type: 'open', label: d.open.label, kind: d.open.kind, ...(d.open.params ? { params: d.open.params } : {}) } satisfies Block] : []),
+  ]
+}
+
+/**
  * The lead's cards (`superego.cards`), each worked by the lead's own actions on its machine (so from any window, the
  * phone, the project's deck):
  * - Its open decisions (board_ask): a card each at the end of its thread, `aside` (the message box stays the lead's),
@@ -1608,6 +1671,7 @@ function useLeadCards({ machine, thread }: { machine: MachineEntry; thread: Thre
         title: plain(question || d.question),
         face: [
           ...(context ? [{ type: 'markdown', text: context } satisfies Block] : []),
+          ...lookFace(d),
           { type: 'markdown', text: `On [the board](pane:${PANE}) too: answered on either.` },
         ],
         options: d.options,
@@ -2039,6 +2103,15 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__shot { all: unset; width: 84px; height: 54px; border-radius: 5px; border: 1px solid var(--superego-border); overflow: hidden; display: grid; place-items: center; background: var(--superego-bg); font-size: 10.5px; color: var(--superego-faint); cursor: pointer; }
         .lead-board__shot:disabled { cursor: default; }
         .lead-board__shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+        .lead-board__shot.is-broken span { padding: 4px; text-align: center; color: var(--superego-status-error-text); overflow: hidden; }
+        .lead-board__shots.is-decision { margin: 6px 0 2px; align-items: center; }
+        .lead-board__shots.is-decision .lead-board__shot { width: 120px; height: 76px; }
+        .lead-board__open { font-size: var(--superego-text-sm); }
+        .lead-board__options.is-looks { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+        .lead-board__look { display: flex; flex-direction: column; gap: 3px; width: 148px; min-width: 0; }
+        .lead-board__look .lead-board__shot.is-look, .lead-board__nolook { width: 148px; height: 94px; }
+        .lead-board__nolook { border-radius: 5px; border: 1px dashed var(--superego-border); box-sizing: border-box; }
+        .lead-board__options.is-looks .lead-board__look > button:not(.lead-board__shot) { margin: 0; max-width: 100%; }
         .lead-board__said .md { line-height: 1.45; }
         .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
         .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
@@ -2075,10 +2148,10 @@ export function leadBoard(options: BoardOptions = {}) {
         /* Options: each its number, then its label (wrapping, never clipped) with its description under it, full width. */
         .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; min-width: 0; padding-right: 8px; }
         .lead-board__options.is-inline { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
-        .lead-board__options button { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 0 0 -6px; border-radius: 6px; cursor: default; min-width: 0; max-width: calc(100% + 6px); }
+        .lead-board__options button:not(.lead-board__shot) { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 0 0 -6px; border-radius: 6px; cursor: default; min-width: 0; max-width: calc(100% + 6px); }
         .lead-board__options button > kbd { flex: none; }
         .lead-board__option { flex: 0 1 auto; min-width: 0; max-width: 80ch; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-        .lead-board__options button:hover { background: var(--superego-hover); }
+        .lead-board__options button:not(.lead-board__shot):hover { background: var(--superego-hover); }
         .lead-board__options button.is-picked { background: color-mix(in oklab, var(--superego-accent) 14%, transparent); }
         .lead-board__options button.is-picked kbd { background: var(--superego-accent); color: var(--superego-accent-text); }
         .lead-board__desc { color: var(--superego-muted); font-size: var(--superego-text-sm); line-height: 1.4; }
