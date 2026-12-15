@@ -15,6 +15,8 @@ export const KEYMAP = 'app.keys'
 export const INTERFACE_FONT = 'app.font.interface'
 export const TEXT_SIZE = 'app.font.size'
 export const MONO_FONT = 'app.font.mono'
+export const THREAD_DETAIL = 'app.thread.detail'
+export type ThreadDetail = 'quiet' | 'standard' | 'detailed'
 /** Where the window's views go, as the user changed it; see shared/layout.ts. */
 export const LAYOUT = 'app.layout'
 /**
@@ -119,6 +121,14 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
       {
         key: MONO_FONT, title: 'Monospace font', default: null, description: 'Code, tool output and paths.',
         type: { type: 'font', monospace: true, nullLabel: 'System monospace' },
+      },
+      {
+        key: THREAD_DETAIL, title: 'Thread detail', default: 'standard',
+        type: { type: 'choice', options: [
+          { value: 'quiet', label: 'Quiet', description: 'Work and routine processes fold into one summary.' },
+          { value: 'standard', label: 'Standard', description: 'Tasks fold separately. Processes stay visible.' },
+          { value: 'detailed', label: 'Detailed', description: 'Tasks open to show each step.' },
+        ] },
       },
     ],
   })

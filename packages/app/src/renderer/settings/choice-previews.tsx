@@ -1,7 +1,7 @@
 // Small drawings of what a choice's options look like, for the settings where words alone can't say it: each option's
 // schematic, drawn in the theme's colours (app.css's .choice-preview), above its name in Settings' option cards.
 import type { ReactNode } from 'react'
-import { PANE_LAYOUT } from '../../shared/app-settings.ts'
+import { PANE_LAYOUT, THREAD_DETAIL, type ThreadDetail } from '../../shared/app-settings.ts'
 import { intentColor, INTENTS_SETTING } from '../intents.tsx'
 
 const W = 120
@@ -98,6 +98,11 @@ export const CHOICE_PREVIEWS: Record<string, Record<string, ReactNode>> = {
       </Frame>
     ),
   },
+  [THREAD_DETAIL]: {
+    quiet: <ThreadPreview detail="quiet" />,
+    standard: <ThreadPreview detail="standard" />,
+    detailed: <ThreadPreview detail="detailed" />,
+  },
   [PANE_LAYOUT]: {
     scroll: (
       <Frame>
@@ -124,6 +129,35 @@ export const CHOICE_PREVIEWS: Record<string, Record<string, ReactNode>> = {
       </Frame>
     ),
   },
+}
+
+/** The same question and reply, with more of the work between them. */
+function ThreadPreview({ detail }: { detail: ThreadDetail }) {
+  const expanded = detail === 'detailed'
+  const rows = detail === 'quiet' ? [32] : [52, 40]
+  return (
+    <Frame>
+      <rect className="cp-bubble" x="56" y="6" width="54" height="10" rx="5" />
+      <Text x={62} y={10} width={40} />
+      {rows.map((width, i) => (
+        <g key={i} transform={`translate(11 ${22 + i * (expanded ? 16 : 9)})`}>
+          <path className="cp-arrow" d={expanded ? 'M0 0 l2 2 l2 -2' : 'M1 -1 l2 2 l-2 2'} />
+          <Text x={8} y={0} width={width} kind="strong" />
+          {expanded && <Text x={14} y={6} width={width + 12} />}
+        </g>
+      ))}
+      {detail !== 'quiet' && (
+        <g transform={`translate(11 ${expanded ? 51 : 40})`}>
+          <circle className="cp-tab is-current" cx="2" cy="1" r="2" />
+          <Text x={8} y={0} width={28} />
+        </g>
+      )}
+      <g transform={`translate(11 ${detail === 'quiet' ? 33 : expanded ? 59 : 49})`}>
+        <Text x={0} y={0} width={87} kind="strong" />
+        <Text x={0} y={5} width={61} kind="strong" />
+      </g>
+    </Frame>
+  )
 }
 
 /** A thread's column, at the left: its messages. */

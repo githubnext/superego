@@ -57,6 +57,20 @@ beforeEach(async () => {
 })
 afterEach(async () => { await ui.unmount(); await daemon.close() })
 
+it('offers increasing thread detail on Appearance, starting at Standard', async () => {
+  const group = '[role="radiogroup"][aria-label="Thread detail"]'
+  const options = $$(`${group} [role="radio"]`)
+  expect(options.map((o) => o.querySelector('.choice__label')?.textContent)).toEqual(['Quiet', 'Standard', 'Detailed'])
+  expect($$(`${group} svg.choice-preview`)).toHaveLength(3)
+  const checked = () => $(`${group} [aria-checked="true"]`)
+  expect(checked()).toBe(options[1])
+  options[0]!.click()
+  await ui.until(() => checked() === options[0] && !$('[data-key="app.thread.detail"][data-pending]'), 'Quiet saved')
+  await go('Workspace')
+  await go('Appearance')
+  expect(checked()?.querySelector('.choice__label')?.textContent).toBe('Quiet')
+})
+
 it('groups its pages: This app’s, then the Machine group’s, the app’s sections each on theirs, an extension’s on App & CLI unless it says', async () => {
   expect($$('.settings__nav .settings__group-title').map((t) => t.textContent)).toEqual(['This app', 'Machine'])
   expect(tabs().map((t) => t.textContent?.trim())).toEqual([

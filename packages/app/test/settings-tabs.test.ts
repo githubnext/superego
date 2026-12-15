@@ -21,7 +21,7 @@ it('puts the app’s sections on their pages: Appearance, Workspace, Notificatio
   expect(sectionTab({ tab: 'nowhere' as never })).toBe('general')
   // The theme and the fonts on Appearance; the panes and wrapping on Workspace.
   const keys = (id: string) => (async () => (await settings.snapshot()).sections.find((s) => s.id === id)!.settings.map((s) => s.key))()
-  expect(await keys('appearance')).toEqual(['app.theme', 'app.theme.contrast', 'app.font.interface', 'app.font.size', 'app.font.mono'])
+  expect(await keys('appearance')).toEqual(['app.theme', 'app.theme.contrast', 'app.font.interface', 'app.font.size', 'app.font.mono', 'app.thread.detail'])
   expect(await keys('workspace')).toEqual(['app.panes.layout', 'app.panes.keepThread', 'app.panes.mat', 'app.diffs.wrap', 'app.code.wrap', 'app.code.wrapText', 'app.files.autoSave', 'app.layout'])
 })
 
