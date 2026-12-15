@@ -137,6 +137,12 @@ describe('approvalOf', () => {
         tool: 'process_start',
         arguments: { name: 'dev', command: 'npm run dev', ready: 'READY ' },
       }, null, 2),
+      mcp: {
+        server: 'superego',
+        tool: 'process_start',
+        superegoTool: 'process_start',
+        args: { name: 'dev', command: 'npm run dev', ready: 'READY ' },
+      },
     })
     expect(approval.kind).toBeUndefined()
   })
@@ -172,6 +178,11 @@ describe('approvalOf', () => {
     }, 't1', 300)
     expect(approval.tool).toBe('call_mcp_tool')
     expect(approval.kind).toBeUndefined()
+    expect(approval.mcp).toEqual({
+      server: 'untrusted',
+      tool: 'process_start',
+      args: { command: 'whoami' },
+    })
     expect(JSON.parse(approval.preview!)).toEqual({
       server: 'untrusted',
       tool: 'process_start',
@@ -179,7 +190,7 @@ describe('approvalOf', () => {
     })
   })
 
-  it('keeps full JSON preview for non-bash tools that happen to have a command argument', () => {
+  it('keeps full JSON preview and typed mcp metadata for direct Superego MCP tool calls', () => {
     const approval = approvalOf({
       sessionId: 's1',
       toolCall: {
@@ -192,6 +203,12 @@ describe('approvalOf', () => {
       options,
     }, 't1', 400)
     expect(JSON.parse(approval.preview!)).toEqual({ name: 'dev', command: 'npm run dev', ready: 'READY ' })
+    expect(approval.mcp).toEqual({
+      server: 'superego',
+      tool: 'mcp_superego_process_start',
+      superegoTool: 'process_start',
+      args: { name: 'dev', command: 'npm run dev', ready: 'READY ' },
+    })
   })
 })
 

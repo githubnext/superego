@@ -7,53 +7,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { STATUS_WORDS, useDispatch, useValue, type Card, type CardAction, type MachineEntry } from '@superegotools/app/ui'
 import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
-import { about, ANSWER, MCP_SERVER_NAME, SESSION_RECOVERY_KIND, WAITING, type Approval, type Choice } from './shared.ts'
-
-const SUPEREGO_MCP_PREFIXES = [
-  `mcp__${MCP_SERVER_NAME}__`,
-  `mcp_${MCP_SERVER_NAME}_`,
-  `${MCP_SERVER_NAME}__`,
-  `${MCP_SERVER_NAME}:`,
-  `${MCP_SERVER_NAME}/`,
-  `${MCP_SERVER_NAME}.`,
-]
-
-const KNOWN_SUPEREGO_TOOLS = new Set([
-  'process_start', 'process_stop', 'process_restart', 'process_list', 'process_wait', 'process_logs',
-  'task_start', 'task_finish',
-  'pane_open',
-  'browser_snapshot', 'browser_click', 'browser_navigate', 'browser_type', 'browser_press', 'browser_screenshot',
-  'browser_select', 'browser_hover', 'browser_scroll', 'browser_upload', 'browser_dialog', 'browser_wait',
-  'browser_console', 'browser_network', 'browser_eval',
-  'ask_user', 'ask_ui', 'show_ui', 'open_ui', 'update_ui', 'show_images',
-  'thread_start', 'thread_read', 'thread_send', 'thread_list', 'thread_machines', 'thread_archive',
-  'pr_view', 'pr_attach', 'pr_detach', 'pr_watch',
-  'schedule', 'schedule_list', 'schedule_cancel',
-])
-
-function superegoToolName(name: string): string | undefined {
-  if (KNOWN_SUPEREGO_TOOLS.has(name)) return name
-  for (const prefix of SUPEREGO_MCP_PREFIXES) {
-    if (name.startsWith(prefix)) {
-      const bare = name.slice(prefix.length)
-      if (bare) return bare
-    }
-  }
-  const single = `${MCP_SERVER_NAME}_`
-  if (name.startsWith(single)) {
-    const bare = name.slice(single.length)
-    if (KNOWN_SUPEREGO_TOOLS.has(bare)) return bare
-  }
-  return undefined
-}
+import { about, ANSWER, SESSION_RECOVERY_KIND, WAITING, type Approval, type Choice } from './shared.ts'
 
 type Here = { machine: MachineEntry; thread: ThreadInfo }
 type KvItem = { label: string; value: string | number | boolean }
 
+const TITLE_MAX = 140
+const KV_LABEL_MAX = 80
+const KV_VALUE_MAX = 240
+const KV_MAX_PAIRS = 20
+const SUMMARY_CODE_MAX = 4000
+/** Maximum number of `BLOCK_LIMITS.markdown` code blocks emitted for an expanded raw payload before flagging oversized. */
+const MAX_RAW_CHUNKS = 5
+
 const isRecovery = (approval: Approval) => approval.kind === SESSION_RECOVERY_KIND
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const clip = (text: string, max: number = BLOCK_LIMITS.markdown) => text.length > max ? `${text.slice(0, max - 1)}…` : text
-const clipLine = (text: string, max = 80) => clip(text.replace(/\s+/g, ' ').trim(), max)
+const clipLine = (text: string, max: number = 80) => clip(text.replace(/\s+/g, ' ').trim(), max)
+const boundTitle = (text: string) => clipLine(text, TITLE_MAX)
 const str = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined
 
 /** Parse `approval.preview` as a JSON object when it is one. */
@@ -69,19 +40,19 @@ function parsePreviewObject(preview: string | undefined): Record<string, unknown
   }
 }
 
-/** Format any JSON value concisely for a single `kv` row. */
+/** Format any JSON value concisely for a single `kv` row, bounded under `BLOCK_LIMITS.text`. */
 function formatValue(value: unknown): string | number | boolean {
-  if (typeof value === 'string') return clip(value, 240)
+  if (typeof value === 'string') return clip(value, KV_VALUE_MAX)
   if (typeof value === 'number' || typeof value === 'boolean') return value
   if (value === null || value === undefined) return 'null'
   try {
-    return clip(JSON.stringify(value), 240)
+    return clip(JSON.stringify(value), KV_VALUE_MAX)
   } catch {
-    return String(value)
+    return clip(String(value), KV_VALUE_MAX)
   }
 }
 
-/** Convert a key like `task_id` or `filePath` into a readable label. */
+/** Convert a key like `task_id` or `filePath` into a readable bounded label. */
 function labelKey(key: string): string {
   const known: Record<string, string> = {
     id: 'ID',
@@ -107,10 +78,25 @@ function labelKey(key: string): string {
     key: 'Key',
     command: 'Command',
     query: 'Query',
+    js: 'JavaScript',
   }
   if (known[key]) return known[key]!
   const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
-  return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : key
+  const titled = spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : key
+  return clip(titled, KV_LABEL_MAX)
+}
+
+/** Bound a `kv` item list to `KV_MAX_PAIRS` (well below `BLOCK_LIMITS.pairs`) with bounded labels and values. */
+function boundKvItems(raw: KvItem[]): KvItem[] {
+  const bounded = raw.map((item) => ({
+    label: clip(item.label, KV_LABEL_MAX),
+    value: typeof item.value === 'string' ? clip(item.value, KV_VALUE_MAX) : item.value,
+  }))
+  if (bounded.length <= KV_MAX_PAIRS) return bounded
+  const kept = bounded.slice(0, KV_MAX_PAIRS - 1)
+  const omitted = bounded.length - kept.length
+  kept.push({ label: 'More', value: `${omitted} more field${omitted === 1 ? '' : 's'}; open Show details` })
+  return kept
 }
 
 /** Append any keys of `args` not in `handled` so nothing in the actual input is silently hidden. */
@@ -119,6 +105,56 @@ function appendRemaining(items: KvItem[], args: Record<string, unknown>, handled
     if (handled.has(key) || value === undefined) continue
     items.push({ label: labelKey(key), value: formatValue(value) })
   }
+}
+
+/**
+ * Split a raw payload into `BLOCK_LIMITS.markdown`-safe code blocks without silently truncating.
+ * Up to `MAX_RAW_CHUNKS` chunks are rendered in full; beyond that, an explicit warning callout is prepended
+ * so the user knows the payload is oversized and can copy the full raw text safely.
+ */
+export function rawCodeBlocks(
+  text: string,
+  { language, title }: { language?: string; title?: string } = {},
+): { blocks: Block[]; oversized: boolean } {
+  const limit = BLOCK_LIMITS.markdown
+  if (text.length <= limit) {
+    return {
+      blocks: [{ type: 'code', code: text, ...(language ? { language } : {}), ...(title ? { title } : {}) }],
+      oversized: false,
+    }
+  }
+  const chunks: string[] = []
+  let offset = 0
+  while (offset < text.length && chunks.length < MAX_RAW_CHUNKS) {
+    let end = Math.min(offset + limit, text.length)
+    if (end < text.length) {
+      const nl = text.lastIndexOf('\n', end - 1)
+      if (nl > offset + Math.floor(limit * 0.5)) end = nl + 1
+    }
+    chunks.push(text.slice(offset, end))
+    offset = end
+  }
+  const oversized = offset < text.length
+  const totalLabel = oversized ? `${chunks.length}+` : String(chunks.length)
+  const blocks: Block[] = []
+  if (oversized) {
+    blocks.push({
+      type: 'callout',
+      tone: 'warn',
+      title: 'Oversized input',
+      text: `Full input is ${text.length.toLocaleString()} characters. Showing the first ${offset.toLocaleString()} characters below; use Copy raw input to inspect the complete payload.`,
+    })
+  }
+  const baseTitle = title ?? 'Raw input'
+  chunks.forEach((chunk, index) => {
+    blocks.push({
+      type: 'code',
+      code: chunk,
+      ...(language ? { language } : {}),
+      title: `${baseTitle} (part ${index + 1} of ${totalLabel})`,
+    })
+  })
+  return { blocks, oversized }
 }
 
 type Described = {
@@ -148,7 +184,7 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
       const notify = str(take('notify'))
       const env = take<Record<string, unknown>>('env')
       title = name ? `Start ${kind === 'task' ? 'task' : 'process'} ${name}` : `Start ${kind === 'task' ? 'task' : 'process'}`
-      if (command) blocks.push({ type: 'code', code: clip(command), language: 'bash' })
+      if (command) blocks.push({ type: 'code', code: clip(command, SUMMARY_CODE_MAX), language: 'bash' })
       if (kind) items.push({ label: 'Kind', value: kind })
       if (cwd) items.push({ label: 'Folder', value: cwd })
       if (ready) items.push({ label: 'Ready', value: ready })
@@ -192,7 +228,7 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
     case 'task_start': {
       const taskTitle = str(take('title'))
       title = taskTitle ? `Start task: ${clipLine(taskTitle)}` : 'Start task'
-      if (taskTitle && taskTitle.length > 80) items.push({ label: 'Title', value: clip(taskTitle, 240) })
+      if (taskTitle && taskTitle.length > 80) items.push({ label: 'Title', value: clip(taskTitle, KV_VALUE_MAX) })
       break
     }
     case 'task_finish': {
@@ -200,7 +236,7 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
       const outcome = str(take('outcome'))
       const taskId = str(take('task_id'))
       title = status ? `Finish task (${status})` : 'Finish task'
-      if (outcome) items.push({ label: 'Outcome', value: clip(outcome, 240) })
+      if (outcome) items.push({ label: 'Outcome', value: clip(outcome, KV_VALUE_MAX) })
       if (taskId) items.push({ label: 'Task', value: taskId })
       break
     }
@@ -261,9 +297,9 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
     }
     case 'browser_eval': {
       const pane = str(take('pane'))
-      const code = str(take('expression')) ?? str(take('code')) ?? str(take('script'))
+      const js = str(take('js'))
       title = 'Run script in browser'
-      if (code) blocks.push({ type: 'code', code: clip(code), language: 'js' })
+      if (js) blocks.push({ type: 'code', code: clip(js, SUMMARY_CODE_MAX), language: 'js' })
       if (pane) items.push({ label: 'Pane', value: pane })
       break
     }
@@ -274,8 +310,8 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
   }
 
   appendRemaining(items, args, handled)
-  if (items.length) blocks.push({ type: 'kv', items })
-  return { title, face: blocks, hasDetails: true }
+  if (items.length) blocks.push({ type: 'kv', items: boundKvItems(items) })
+  return { title: boundTitle(title), face: blocks, hasDetails: true }
 }
 
 /** Describe an approval into its concise card title, actionable face blocks, and whether raw details exist. */
@@ -286,48 +322,35 @@ export function describeApproval(approval: Approval): Described {
     return { title: approval.title, face, hasDetails: false }
   }
 
+  // Only treat an approval as MCP when the daemon attached explicit typed `approval.mcp` metadata.
+  if (approval.mcp) {
+    const { server, tool, superegoTool, args } = approval.mcp
+    const toolName = tool ?? approval.tool
+    if (superegoTool) return describeSuperegoTool(superegoTool, args ?? {}, server)
+    // Non-Superego or unverified MCP server: keep server identity prominent and never disguise it as Superego.
+    const items: KvItem[] = [
+      ...(server ? [{ label: 'Server', value: server }] : []),
+      { label: 'Tool', value: toolName },
+    ]
+    appendRemaining(items, args ?? {}, new Set())
+    const title = server ? `${server}: ${toolName}` : (approval.title || toolName)
+    return { title: boundTitle(title), face: [{ type: 'kv', items: boundKvItems(items) }], hasDetails: true }
+  }
+
+  // Non-MCP tool (or older daemon without `approval.mcp`): never guess MCP from key names or hide inputs.
   const parsed = parsePreviewObject(approval.preview)
   if (parsed) {
-    // Structured MCP envelope produced by `approvalOf` (`{ server?, tool?, arguments? }`).
-    const isMcpEnvelope = Object.prototype.hasOwnProperty.call(parsed, 'server') || Object.prototype.hasOwnProperty.call(parsed, 'tool')
-    if (isMcpEnvelope) {
-      const server = str(parsed.server)
-      const toolName = str(parsed.tool) ?? approval.tool
-      const args = isRecord(parsed.arguments) ? parsed.arguments : {}
-      const canonical = server === MCP_SERVER_NAME ? superegoToolName(toolName) : undefined
-      if (canonical) return describeSuperegoTool(canonical, args, server)
-      // Non-Superego or unverified MCP server: keep server identity prominent and never disguise it as Superego.
-      const items: KvItem[] = [
-        ...(server ? [{ label: 'Server', value: server }] : []),
-        { label: 'Tool', value: toolName },
-      ]
-      appendRemaining(items, args, new Set())
-      const title = server ? `${server}: ${toolName}` : (approval.title || toolName)
-      return { title, face: [{ type: 'kv', items }], hasDetails: true }
-    }
-
-    // Direct Superego tool call with JSON arguments (e.g. `mcp_superego_process_start` without call_mcp_tool wrapper).
-    const canonical = superegoToolName(approval.tool)
-    if (canonical) {
-      const server = approval.tool !== canonical ? MCP_SERVER_NAME : undefined
-      return describeSuperegoTool(canonical, parsed, server)
-    }
-
-    // Generic non-MCP tool with structured JSON object input.
     const entries = Object.entries(parsed).filter(([, v]) => v !== undefined)
     if (entries.length > 0 && entries.length <= 8) {
       const items: KvItem[] = entries.map(([k, v]) => ({ label: labelKey(k), value: formatValue(v) }))
-      return { title: approval.title, face: [{ type: 'kv', items }], hasDetails: true }
+      return { title: boundTitle(approval.title), face: [{ type: 'kv', items: boundKvItems(items) }], hasDetails: true }
     }
   }
 
   const { preview } = approval
-  if (!preview || preview === approval.title) return { title: approval.title, face: [], hasDetails: false }
-  return {
-    title: approval.title,
-    face: [{ type: 'code', code: clip(preview), ...(approval.kind === 'execute' ? { language: 'bash' } : {}) }],
-    hasDetails: false,
-  }
+  if (!preview || preview === approval.title) return { title: boundTitle(approval.title), face: [], hasDetails: false }
+  const { blocks } = rawCodeBlocks(preview, { ...(approval.kind === 'execute' ? { language: 'bash' } : {}) })
+  return { title: boundTitle(approval.title), face: blocks, hasDetails: false }
 }
 
 /** The answers an approval offers, in order (⌃1, ⌃2, ⌃3), as Claude Agent's are; "Always allow …" only on purpose. */
@@ -341,11 +364,12 @@ export function titleOf(approval: Approval): string {
   return describeApproval(approval).title
 }
 
-/** What a card shows of an approval: a concise actionable preview, plus the full raw input when expanded. */
+/** What a card shows of an approval: a concise actionable preview, plus the complete raw input when expanded. */
 export function faceOf(approval: Approval, { expanded = false }: { expanded?: boolean } = {}): Block[] {
   const { face, hasDetails } = describeApproval(approval)
   if (expanded && hasDetails && approval.preview) {
-    return [...face, { type: 'code', language: 'json', title: 'Raw input', code: clip(approval.preview) }]
+    const { blocks } = rawCodeBlocks(approval.preview, { language: 'json', title: 'Raw input' })
+    return [...face, ...blocks]
   }
   return face
 }
@@ -389,9 +413,25 @@ export function useApprovals({ machine, thread }: Here): Card[] {
     const described = describeApproval(approval)
     const expanded = expandedIds.has(approval.id)
     const face = faceOf(approval, { expanded })
-    const actions: CardAction[] = described.hasDetails && approval.preview
-      ? [{ id: 'details', label: expanded ? 'Hide details' : 'Show details', run: async () => toggleDetails(approval.id) }]
-      : []
+    const actions: CardAction[] = []
+    if (described.hasDetails && approval.preview) {
+      actions.push({ id: 'details', label: expanded ? 'Hide details' : 'Show details', run: async () => toggleDetails(approval.id) })
+    }
+    const rawOversized = Boolean(
+      approval.preview
+      && (expanded || !described.hasDetails)
+      && rawCodeBlocks(approval.preview, { language: described.hasDetails ? 'json' : undefined, title: 'Raw input' }).oversized,
+    )
+    if (rawOversized) {
+      actions.push({
+        id: 'copy-raw',
+        label: 'Copy raw input',
+        run: async () => {
+          if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available in this window')
+          await navigator.clipboard.writeText(approval.preview!)
+        },
+      })
+    }
     return {
       key: approval.id, version: cardVersion([described.title, described.face, approval.always]), at: approval.at,
       kind: recovery ? 'Session' : STATUS_WORDS.permission, tone: recovery ? 'problem' : 'permission', waits: true, title: described.title, face,

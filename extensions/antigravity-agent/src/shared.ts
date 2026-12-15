@@ -1,6 +1,6 @@
 // Antigravity Agent: what it is, and what both halves agree on: the user's `agy` here (its check), what a thread's
 // Antigravity waits on the user for (its approvals), how they're answered, and a profile's choices for it.
-import type { ExtensionAbout } from '@superegotools/protocol'
+import type { ExtensionAbout, Json } from '@superegotools/protocol'
 
 export const about = {
   name: 'antigravity-agent', version: '0.2.0', api: '^5.82', title: 'Antigravity', experimental: true,
@@ -81,6 +81,18 @@ export type OptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject
 /** `Approval.kind` for a session resume failure recovery prompt (Retry / Start fresh). */
 export const SESSION_RECOVERY_KIND = 'session_recovery'
 
+/** Structured MCP tool identity reported by Antigravity on an approval (never inferred from `title`). */
+export type ApprovalMcp = {
+  /** Reported MCP server name from structured input fields. */
+  server?: string
+  /** Reported MCP tool name from structured input fields. */
+  tool?: string
+  /** Canonical Superego short tool name when `server === 'superego'` and `tool` is an offered Superego tool. */
+  superegoTool?: string
+  /** Structured MCP tool arguments object when present. */
+  args?: { [key: string]: Json }
+}
+
 /**
  * Something Antigravity asked the user before going on (ACP's `session/request_permission`): a tool call to allow. `id`
  * is the tool call's. Also used with `kind: SESSION_RECOVERY_KIND` when resuming a prior session fails.
@@ -99,6 +111,8 @@ export type Approval = {
   kind?: string
   /** "Always allow": what Antigravity offers to remember, by its own name for it, when it offers it. */
   always?: string
+  /** Explicit MCP tool identity parsed by the daemon from structured input fields. */
+  mcp?: ApprovalMcp
 }
 
 /** How the user answered: allow once, allow and let Antigravity remember (`always`), or deny. */

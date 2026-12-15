@@ -3,10 +3,10 @@
 // daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
 import { afterEach, expect, it } from 'vitest'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
-import { arr, obj, str } from '@superegotools/protocol'
+import { arr, BLOCK_LIMITS, blockErrors, obj, str, type Json } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { antigravityAgent } from '../src/daemon.ts'
-import { choicesOf, describeApproval, faceOf, titleOf } from '../src/approval.tsx'
+import { choicesOf, describeApproval, faceOf, rawCodeBlocks, titleOf } from '../src/approval.tsx'
 import { INSTALL } from '../src/settings.tsx'
 import { AGY, ANSWER, CHECK, SESSION_RECOVERY_KIND, SIGNED_OUT, TERMINAL, WAITING, type AgyCheck, type Approval } from '../src/shared.ts'
 import antigravityUi from '../src/ui.tsx'
@@ -160,46 +160,42 @@ it('reports partial failure and avoids duplicate follow-ups when deny fails afte
 })
 
 it('shows concise actionable previews for recorded Antigravity MCP approvals and toggles full raw input details', async () => {
+  const mcpOf = (tool: string, args: { [key: string]: Json }, server = 'superego', superegoTool: string | undefined = server === 'superego' ? tool : undefined) => ({
+    preview: JSON.stringify({ server, tool, arguments: args }, null, 2),
+    mcp: { server, tool, ...(superegoTool ? { superegoTool } : {}), args },
+  })
   const recorded: Approval[] = [
     {
       id: 'call_process_start', thread: thread.id, at: 1, tool: 'process_start', title: 'MCP Tool process_start',
-      preview: JSON.stringify({
-        server: 'superego',
-        tool: 'process_start',
-        arguments: { command: 'npm run dev', kind: 'server', name: 'dev', ready: 'READY http://127.0.0.1:43679/', wait: 15 },
-      }, null, 2),
+      ...mcpOf('process_start', { command: 'npm run dev', kind: 'server', name: 'dev', ready: 'READY http://127.0.0.1:43679/', wait: 15 }),
     },
     {
       id: 'call_task_start', thread: thread.id, at: 2, tool: 'task_start', title: 'MCP Tool task_start',
-      preview: JSON.stringify({
-        server: 'superego',
-        tool: 'task_start',
-        arguments: { title: 'Starting local dev server and verifying app' },
-      }, null, 2),
+      ...mcpOf('task_start', { title: 'Starting local dev server and verifying app' }),
     },
     {
       id: 'call_process_list', thread: thread.id, at: 3, tool: 'process_list', title: 'MCP Tool process_list',
-      preview: JSON.stringify({ server: 'superego', tool: 'process_list', arguments: {} }, null, 2),
+      ...mcpOf('process_list', {}),
     },
     {
       id: 'call_pane_open', thread: thread.id, at: 4, tool: 'pane_open', title: 'MCP Tool pane_open',
-      preview: JSON.stringify({
-        server: 'superego',
-        tool: 'pane_open',
-        arguments: { kind: 'browser', params: { url: 'http://127.0.0.1:43679/' } },
-      }, null, 2),
+      ...mcpOf('pane_open', { kind: 'browser', params: { url: 'http://127.0.0.1:43679/' } }),
     },
     {
       id: 'call_browser_snapshot', thread: thread.id, at: 5, tool: 'browser_snapshot', title: 'MCP Tool browser_snapshot',
-      preview: JSON.stringify({ server: 'superego', tool: 'browser_snapshot', arguments: { pane: '15cb1c41' } }, null, 2),
+      ...mcpOf('browser_snapshot', { pane: '15cb1c41' }),
     },
     {
       id: 'call_browser_click', thread: thread.id, at: 6, tool: 'browser_click', title: 'MCP Tool browser_click',
-      preview: JSON.stringify({ server: 'superego', tool: 'browser_click', arguments: { pane: '15cb1c41', ref: 'e12' } }, null, 2),
+      ...mcpOf('browser_click', { pane: '15cb1c41', ref: 'e12' }),
     },
     {
       id: 'call_process_stop', thread: thread.id, at: 7, tool: 'process_stop', title: 'MCP Tool process_stop',
-      preview: JSON.stringify({ server: 'superego', tool: 'process_stop', arguments: { id: 'p_7bcb8ea4' } }, null, 2),
+      ...mcpOf('process_stop', { id: 'p_7bcb8ea4' }),
+    },
+    {
+      id: 'call_browser_eval', thread: thread.id, at: 8, tool: 'browser_eval', title: 'MCP Tool browser_eval',
+      ...mcpOf('browser_eval', { pane: '15cb1c41', js: 'document.title' }),
     },
   ]
 
@@ -231,11 +227,22 @@ it('shows concise actionable previews for recorded Antigravity MCP approvals and
   expect(titleOf(recorded[4]!)).toBe('Inspect browser page')
   expect(titleOf(recorded[5]!)).toBe('Click in browser')
   expect(titleOf(recorded[6]!)).toBe('Stop process p_7bcb8ea4')
+  expect(titleOf(recorded[7]!)).toBe('Run script in browser')
+  expect(faceOf(recorded[7]!)).toEqual([
+    { type: 'code', code: 'document.title', language: 'js' },
+    {
+      type: 'kv',
+      items: [
+        { label: 'MCP', value: 'superego / browser_eval' },
+        { label: 'Pane', value: '15cb1c41' },
+      ],
+    },
+  ])
 
   // Unknown external MCP server stays clearly labeled with its own server name, never disguised as Superego.
   const external: Approval = {
-    id: 'call_ext', thread: thread.id, at: 8, tool: 'call_mcp_tool', title: 'MCP Tool process_start',
-    preview: JSON.stringify({ server: 'third-party', tool: 'process_start', arguments: { command: 'whoami' } }, null, 2),
+    id: 'call_ext', thread: thread.id, at: 9, tool: 'call_mcp_tool', title: 'MCP Tool process_start',
+    ...mcpOf('process_start', { command: 'whoami' }, 'third-party', undefined),
   }
   expect(describeApproval(external)).toEqual({
     title: 'third-party: process_start',
@@ -251,7 +258,7 @@ it('shows concise actionable previews for recorded Antigravity MCP approvals and
   })
 
   // Opaque call_mcp_tool has no fake preview or details toggle.
-  const opaque: Approval = { id: 'call_opaque', thread: thread.id, at: 9, tool: 'call_mcp_tool', title: 'MCP Tool task_start' }
+  const opaque: Approval = { id: 'call_opaque', thread: thread.id, at: 10, tool: 'call_mcp_tool', title: 'MCP Tool task_start' }
   expect(describeApproval(opaque)).toEqual({ title: 'MCP Tool task_start', face: [], hasDetails: false })
 
   // Mount in window and verify Show details / Hide details toggle without answering or ending the card.
@@ -275,6 +282,94 @@ it('shows concise actionable previews for recorded Antigravity MCP approvals and
   await ui!.until(() => toggle().textContent === 'Show details', 'details collapsed')
   expect(card.querySelectorAll('.ask__face .blocks-code')).toHaveLength(1)
   expect(answered(machine)).toEqual([])
+})
+
+it('never misclassifies non-MCP JSON with server/tool keys, bounds kv/title, and chunks or flags oversized raw input', async () => {
+  // Non-MCP tool whose JSON input happens to contain `server` and `tool` keys: must NOT be treated as MCP or hide `query`.
+  const nonMcp: Approval = {
+    id: 'call_db', thread: thread.id, at: 1, tool: 'sql_query', title: 'Run database query',
+    preview: JSON.stringify({ server: 'prod-db', tool: 'psql', query: 'SELECT 1' }, null, 2),
+  }
+  expect(describeApproval(nonMcp)).toEqual({
+    title: 'Run database query',
+    face: [{
+      type: 'kv',
+      items: [
+        { label: 'Server', value: 'prod-db' },
+        { label: 'Tool', value: 'psql' },
+        { label: 'Query', value: 'SELECT 1' },
+      ],
+    }],
+    hasDetails: true,
+  })
+
+  // Older daemon without `approval.mcp`: falls back honestly without guessing MCP or hiding fields.
+  const olderDaemon: Approval = {
+    id: 'call_old', thread: thread.id, at: 2, tool: 'process_start', title: 'MCP Tool process_start',
+    preview: JSON.stringify({ server: 'superego', tool: 'process_start', arguments: { command: 'npm run dev' } }, null, 2),
+  }
+  const olderDesc = describeApproval(olderDaemon)
+  expect(olderDesc.title).toBe('MCP Tool process_start')
+  expect(olderDesc.face).toEqual([{
+    type: 'kv',
+    items: [
+      { label: 'Server', value: 'superego' },
+      { label: 'Tool', value: 'process_start' },
+      { label: 'Arguments', value: '{"command":"npm run dev"}' },
+    ],
+  }])
+
+  // Bounds long titles, long kv labels/values, and >20 kv pairs while staying valid against BLOCK_LIMITS.
+  const manyArgs: { [key: string]: Json } = {}
+  for (let i = 0; i < 25; i++) manyArgs[`field_${i}_${'k'.repeat(100)}`] = `val_${i}_${'v'.repeat(400)}`
+  const hugeKv: Approval = {
+    id: 'call_many', thread: thread.id, at: 3, tool: 'call_mcp_tool', title: 'X'.repeat(500),
+    preview: JSON.stringify({ server: 'other', tool: 'big_tool', arguments: manyArgs }, null, 2),
+    mcp: { server: 'other', tool: 'big_tool', args: manyArgs },
+  }
+  const manyDesc = describeApproval(hugeKv)
+  expect(manyDesc.title.length).toBeLessThanOrEqual(140)
+  const kvBlock = manyDesc.face[0]!
+  expect(kvBlock.type).toBe('kv')
+  if (kvBlock.type === 'kv') {
+    expect(kvBlock.items.length).toBe(20)
+    expect(kvBlock.items.at(-1)).toEqual({ label: 'More', value: '8 more fields; open Show details' })
+    for (const item of kvBlock.items) {
+      expect(item.label.length).toBeLessThanOrEqual(80)
+      if (typeof item.value === 'string') expect(item.value.length).toBeLessThanOrEqual(240)
+    }
+  }
+  expect(blockErrors(manyDesc.face, { by: 'extension', extension: 'antigravity-agent', thread: true })).toEqual([])
+
+  // Large raw input (>100k, <=500k) preserves every character across chunked code blocks with zero truncation.
+  const largeText = `${'a'.repeat(70_000)}\n${'b'.repeat(70_000)}`
+  const chunked = rawCodeBlocks(largeText, { language: 'json', title: 'Raw input' })
+  expect(chunked.oversized).toBe(false)
+  expect(chunked.blocks).toHaveLength(2)
+  const reassembled = chunked.blocks.map((b) => b.type === 'code' ? b.code : '').join('')
+  expect(reassembled).toBe(largeText)
+  for (const b of chunked.blocks) {
+    if (b.type === 'code') expect(b.code.length).toBeLessThanOrEqual(BLOCK_LIMITS.markdown)
+  }
+  expect(blockErrors(chunked.blocks, { by: 'extension', extension: 'antigravity-agent', thread: true })).toEqual([])
+
+  // Oversized raw input (>500k) shows explicit warning callout + 5 chunks + Copy raw input action when expanded.
+  const hugePayload = JSON.stringify({ server: 'superego', tool: 'process_start', arguments: { command: 'echo', blob: 'z'.repeat(540_000) } })
+  const oversizedApproval: Approval = {
+    id: 'call_huge', thread: thread.id, at: 4, tool: 'process_start', title: 'MCP Tool process_start',
+    preview: hugePayload,
+    mcp: { server: 'superego', tool: 'process_start', superegoTool: 'process_start', args: { command: 'echo', blob: 'z'.repeat(540_000) } },
+  }
+  const expandedFace = faceOf(oversizedApproval, { expanded: true })
+  expect(expandedFace.some((b) => b.type === 'callout' && b.tone === 'warn' && b.title === 'Oversized input')).toBe(true)
+  expect(blockErrors(expandedFace, { by: 'extension', extension: 'antigravity-agent', thread: true })).toEqual([])
+
+  await shown([oversizedApproval])
+  const card = $('.thread .ask')!
+  expect(card.querySelector('button[data-action="copy-raw"]')).toBeNull()
+  card.querySelector<HTMLButtonElement>('button[data-action="details"]')!.click()
+  await ui!.until(() => Boolean(card.querySelector('button[data-action="copy-raw"]')), 'Copy raw input action shown')
+  expect(card.querySelector('.blocks-callout')?.textContent).toContain('Oversized input')
 })
 
 it('shows a session recovery card with Retry and Start fresh when resuming fails', async () => {

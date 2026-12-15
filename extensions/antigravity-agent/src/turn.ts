@@ -22,8 +22,8 @@ import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPr
 import { NOT_INSTALLED } from './agy.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
-import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
+import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
+import { appendedPrompt as renderAntigravityPrompt, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -223,18 +223,37 @@ export function approvalOf(request: PermissionRequest, thread: string, at: numbe
     const preview = Object.keys(previewObj).length ? JSON.stringify(previewObj, null, 2) : undefined
     const tool = wrapped.superegoTool ?? 'call_mcp_tool'
     const fallbackTitle = wrapped.server && wrapped.tool ? `${wrapped.server}:${wrapped.tool}` : 'call_mcp_tool'
+    const mcp: ApprovalMcp | undefined = structured
+      ? {
+          ...(wrapped.server ? { server: wrapped.server } : {}),
+          ...(wrapped.tool ? { tool: wrapped.tool } : {}),
+          ...(wrapped.superegoTool ? { superegoTool: wrapped.superegoTool } : {}),
+          ...(wrapped.args !== undefined ? { args: wrapped.args as { [key: string]: Json } } : {}),
+        }
+      : undefined
     return {
       id: call.toolCallId, thread, at, tool, title: call.title ?? fallbackTitle,
       ...(preview ? { preview } : {}), ...(always ? { always: always.name ?? 'Always allow' } : {}),
+      ...(mcp ? { mcp } : {}),
     }
   }
   const { name, arguments: args } = toolCall(call)
   const command = name === 'bash' && typeof args.command === 'string' ? args.command : undefined
   const input = call.args ?? call.rawInput
   const preview = command ?? (input && typeof input === 'object' && Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined)
+  const canonical = call.name ? normalizeSuperegoToolName(call.name) : undefined
+  const mcp: ApprovalMcp | undefined = canonical
+    ? {
+        ...(call.name && call.name !== canonical ? { server: MCP_SERVER_NAME } : {}),
+        tool: call.name ?? canonical,
+        superegoTool: canonical,
+        ...(input && typeof input === 'object' && !Array.isArray(input) ? { args: input as { [key: string]: Json } } : {}),
+      }
+    : undefined
   return {
     id: call.toolCallId, thread, at, tool: call.name ?? name, title: call.title ?? command ?? name,
     ...(preview ? { preview } : {}), ...(call.kind ? { kind: call.kind } : {}), ...(always ? { always: always.name ?? 'Always allow' } : {}),
+    ...(mcp ? { mcp } : {}),
   }
 }
 
