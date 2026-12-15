@@ -18,6 +18,11 @@ it('gives the agent the tools, and task_start a task_id that is its own call', a
   ] })
   expect(daemon.extensions.map((e) => e.name)).toContain('tasks')
   const thread = await daemon.thread('look around')
+  const prompt = await daemon.transcript(thread.id)
+  expect(prompt).toContain('On a routine automatic wake with only progress to report, end silently.')
+  expect(prompt).toContain('Never call a tool just to signal silence.')
+  expect(prompt).toContain('When you reply, lead with the outcome.')
+  expect(prompt).toContain('failures, important caveats and any decision or action needed')
   // Its done status says what the run did: the last task's outcome.
   expect(thread.status).toEqual({ state: 'done', msg: 'Saw it all' })
   const [started, finished] = await results(daemon, thread.id)

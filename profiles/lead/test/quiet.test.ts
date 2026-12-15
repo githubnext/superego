@@ -2,8 +2,6 @@
 // and the turn that handles it ends without a word: no message, nothing unread. A failure, or anything it says, is
 // unread. Routine notices (a lane started from the queue, a machine back) are quiet: they wake nothing, fold to a line,
 // and never make the thread unread. In a real daemon (./harness.ts), with Thread reports on short timers.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo } from 'superego'
 import { callTool, say, silent } from 'superego/testing'
@@ -83,10 +81,16 @@ it('tells it a queued lane started quietly: no wake, a folded line, nothing unre
   expect(await stateOf(lead.id)).toBe('idle')
 }, 20_000)
 
-it('says in its prompt that the board is the status channel, and when to stay silent', () => {
-  const prompt = readFileSync(join(new URL('.', import.meta.url).pathname, '..', 'profile.ts'), 'utf8')
+it('delivers the silence rule and its exceptions to the lead', async () => {
+  await up({}, [say('Ready.')])
+  const lead = await t.daemon!.thread('Ready?')
+  const prompt = await t.daemon!.transcript(lead.id)
   expect(prompt).toContain('The board is your status channel; this thread is for what needs the user.')
-  expect(prompt).toContain('Otherwise end your turn without a message.')
-  expect(prompt).toMatch(/lane_archive it,\nplan the board again, and end your turn without a message/)
+  expect(prompt).toContain('answer every message of theirs')
+  expect(prompt).toContain('the overall result is ready')
+  expect(prompt).toContain('a caveat is worth their reading')
+  expect(prompt).toContain('a lane finished cleanly, checks passed')
+  expect(prompt).toContain('end without a final status message, even after using tasks')
+  expect(prompt).toContain('lane_archive it,\\nplan the board again, and end your turn without a message')
   expect(prompt).toContain("lane_land reads the lane's proof off its transcript and won't land it short")
 })

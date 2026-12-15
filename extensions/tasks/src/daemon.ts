@@ -26,8 +26,9 @@ Call ${START} alongside the first tool calls of the task, in the same turn, with
 Keep exactly one task open at a time. A task follows an intent, not a tool call, reasoning step, file, or command. Group as much related work as makes sense under that intent. Mention filenames only when they meaningfully describe the task. Do not create tasks for a simple conversational answer that requires no work.
 While a task is open, your commentary, reasoning, and tool calls are folded inside it. Do not repeat the title as a separate progress message.
 Moving on to the next task, call ${FINISH} for the one open (its task_id is optional) with an honest status (success, failure, or inconclusive) and a short outcome, then ${START} for the next, and its first tool calls, all in one turn. Use inconclusive when changing plans, abandoning an approach, or not finding enough evidence. A failed command alone does not make the whole task a failure. Never claim success without evidence.
-Your final message ends the last task as done: don't call ${FINISH} for it; lead your final message with its outcome instead. Only if it failed or was inconclusive, call ${FINISH} for it first. If you resume interrupted work, start a new task rather than claiming the earlier one completed.
-Keep the final message short: its first line is the outcome. Don't restate the changes or repeat build/test results the tasks showed; add only what's new: an answer to a separate question, a decision, a tradeoff, a question for the user, or an important caveat.`
+Tasks don't require a reply. On a routine automatic wake with only progress to report, end silently. Never call a tool just to signal silence.
+When you reply, lead with the outcome. Your reply ends the last task as done; call ${FINISH} for it first only if it failed or was inconclusive. If you resume interrupted work, start a new task rather than claiming the earlier one completed.
+Keep replies short. Don't repeat progress or test results the tasks showed. Give the actual answer or overall result, including failures, important caveats and any decision or action needed.`
 
 export default defineDaemonExtension({
   ...about,
