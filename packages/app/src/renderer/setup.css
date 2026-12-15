@@ -54,6 +54,8 @@ button.setup__line:hover { background: var(--superego-hover); }
 .setup__note a, .setup__link { color: var(--superego-link); }
 .setup__link { font: inherit; padding: 0; border: 0; background: none; cursor: pointer; }
 .setup__error { color: var(--superego-status-error-text); }
+.setup__problem { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; }
+.setup__problem .setup__error { flex: 1; min-width: 0; }
 .setup__ok { color: var(--superego-status-success); }
 .setup__bad { color: var(--superego-status-error-text); }
 .setup__another { align-self: flex-start; }

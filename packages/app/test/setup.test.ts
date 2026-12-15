@@ -8,15 +8,16 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { act, createElement as h } from 'react'
+import { act, createElement as h, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { connectSocket, defineDaemonExtension, listen, openDaemon, type Daemon, type DaemonExtension } from '@superegotools/daemon'
-import { defineApp, ONBOARDED, PROTOCOL_VERSION, RELEASED, type AuthEvent, type Hello, type Notifications, type RpcPeer } from '@superegotools/protocol'
+import { connectSocket, defineAction, defineDaemonExtension, listen, openDaemon, type Daemon, type DaemonExtension } from '@superegotools/daemon'
+import { defineApp, obj, ONBOARDED, PROTOCOL_VERSION, RELEASED, type AuthEvent, type Hello, type Notifications, type RpcPeer } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoEvent } from '../src/shared/bridge.ts'
-import { RegistryProvider } from '../src/renderer/registry.tsx'
+import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
+import { RegistryProvider, useRegistry } from '../src/renderer/registry.tsx'
 import { windowRegistry } from '../src/renderer/index.tsx'
-import { NoModel, SetupPage, useSetup, type SetupFound } from '../src/renderer/Setup.tsx'
+import { NoModel, SetupPage, SetupRow, useSetup, type SetupFound } from '../src/renderer/Setup.tsx'
 import { ExtensionsSettings } from '../src/renderer/extensions-view.tsx'
 import { SignInFlow } from '../src/renderer/sign-in-flow.tsx'
 import { ShellStateProvider, useMachines, useSelection } from '../src/renderer/state.tsx'
@@ -125,8 +126,8 @@ async function until(check: () => boolean | Promise<boolean>, what: string) {
   for (let i = 0; i < 200; i++) { if (await check()) return; await settle() }
   throw new Error(`waiting for ${what}: ${container.textContent}`)
 }
-async function mount(card?: string, flow?: () => Promise<{ flow: string }>) {
-  const registry = windowRegistry(app, [])
+async function mount(card?: string, flow?: () => Promise<{ flow: string }>, uiExtensions: UiExtension[] = []) {
+  const registry = windowRegistry(app, uiExtensions)
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -511,6 +512,162 @@ it("says on its row in Settings → Extensions & MCP why an extension didn't sta
     await click(tryAgain('flaky'))
     await until(() => Boolean(row('flaky')) && !failed('flaky'), "Flaky's row clean")
     expect(row('flaky')!.querySelector('[role="switch"]')).not.toBeNull()
+  } finally {
+    console.error = error
+  }
+})
+
+it('uses an onboarding agent on the first click after cold-start model discovery, and when re-enabling a switched-off extension', async () => {
+  // Cold start: the daemon's and SetupPage's initial agent.models run before the agent's CLI has finished discovering
+  // its models (so menusSeen lacks them). Once the onboarding row's check discovers the model, clicking Use refreshes
+  // the catalog before settings.set so validation succeeds on the first click.
+  let discovered = false
+  const model = { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low', 'high'] }
+  const antigravityDaemon = defineDaemonExtension({
+    name: 'antigravity-agent', title: 'Antigravity',
+    setup(superego) {
+      superego.action(defineAction({
+        id: 'antigravity-agent.check', title: 'Look at Antigravity here', runs: 'machine', expose: ['ui'],
+        params: obj({}),
+        run() {
+          discovered = true
+          return { installed: true, loggedIn: true, models: [model] }
+        },
+      }))
+      superego.agentKind({
+        name: 'antigravity-agent',
+        menu: () => discovered
+          ? { title: 'Antigravity', description: 'Runs your Antigravity CLI', models: [model] }
+          : { unavailable: "Antigravity didn't say yet whether it can run here" },
+        profile: { name: 'antigravity', make: async () => {} },
+        runner: { definition: { name: 'antigravity-agent.turn' }, run: async () => {}, abort: async () => {} } as never,
+      })
+    },
+  })
+  const antigravityUi = defineUiExtension({
+    name: 'antigravity-agent', title: 'Antigravity',
+    setup(superego) {
+      superego.slot('onboarding', function Found({ machine, use }) {
+        const dispatch = useRegistry().router.dispatch
+        const [found, setFound] = useState<{ models: (typeof model)[] }>()
+        const [using, setUsing] = useState(false)
+        useEffect(() => {
+          void dispatch('antigravity-agent.check', {}, { machine: machine.id, source: 'setup' }).then((r) => setFound(r as { models: (typeof model)[] }))
+        }, [machine.id])
+        if (!found?.models.length) return null
+        return h(SetupRow, {
+          icon: null, title: 'Antigravity', detail: 'Signed in · experimental',
+          end: h('button', {
+            type: 'button', disabled: using,
+            onClick: () => {
+              setUsing(true)
+              void use({ label: 'Antigravity', detail: 'Signed in · experimental', model: `antigravity-agent/${found.models[0]!.value}` }).finally(() => setUsing(false))
+            },
+          }, using ? 'Using…' : 'Use'),
+        })
+      })
+    },
+  })
+
+  await start({ extensions: [antigravityDaemon] })
+  await mount(undefined, undefined, [antigravityUi])
+  await until(() => Boolean(rowOf('Antigravity')), 'Antigravity found')
+  expect(discovered).toBe(true)
+
+  await click(rowOf('Antigravity')!.querySelector('button')!)
+  await until(() => text().includes('Gemini 4 Neon') && text().includes('New threads run on your Antigravity.'), 'Antigravity chosen on first click')
+  expect(container.querySelector('.setup__error')).toBeNull()
+  expect(await value('agent.model')).toBe('antigravity-agent/gemini-4-neon')
+
+  // Switched off, then used again: turns the extension on and refreshes the catalog before validating agent.model.
+  await daemon.settings.set('agent.model', null)
+  await daemon.settings.set('extensions.antigravity-agent', false)
+  await click(button('Add another provider'))
+  await until(() => Boolean(rowOf('Antigravity')), 'Antigravity row again')
+  await click(rowOf('Antigravity')!.querySelector('button')!)
+  await until(() => text().includes('New threads run on your Antigravity.'), 'Antigravity chosen after re-enabling')
+  expect(await value('extensions.antigravity-agent')).toBe(true)
+  expect(await value('agent.model')).toBe('antigravity-agent/gemini-4-neon')
+})
+
+it('shows pending feedback on Use, dedupes fast repeat clicks, and offers actionable retry on failure', async () => {
+  let ready = false
+  const model = { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low', 'high'] }
+  const antigravityDaemon = defineDaemonExtension({
+    name: 'antigravity-agent', title: 'Antigravity',
+    setup(superego) {
+      superego.agentKind({
+        name: 'antigravity-agent',
+        menu: () => ready
+          ? { title: 'Antigravity', description: 'Runs your Antigravity CLI', models: [model] }
+          : { unavailable: "Antigravity isn't ready yet" },
+        profile: { name: 'antigravity', make: async () => {} },
+        runner: { definition: { name: 'antigravity-agent.turn' }, run: async () => {}, abort: async () => {} } as never,
+      })
+    },
+  })
+  const antigravityUi = defineUiExtension({
+    name: 'antigravity-agent', title: 'Antigravity',
+    setup(superego) {
+      superego.slot('onboarding', function Found({ use }) {
+        const [using, setUsing] = useState(false)
+        return h(SetupRow, {
+          icon: null, title: 'Antigravity', detail: 'Signed in · experimental',
+          end: h('button', {
+            type: 'button', disabled: using,
+            onClick: () => {
+              setUsing(true)
+              void use({ label: 'Antigravity', detail: 'Signed in · experimental', model: 'antigravity-agent/gemini-4-neon' }).finally(() => setUsing(false))
+            },
+          }, using ? 'Using…' : 'Use'),
+        })
+      })
+    },
+  })
+
+  const error = console.error
+  console.error = () => {}
+  try {
+    await start({ extensions: [antigravityDaemon] })
+    await mount(undefined, undefined, [antigravityUi])
+    await until(() => Boolean(rowOf('Antigravity')), 'Antigravity row')
+
+    let sets = 0
+    let releaseModels: (() => void) | undefined
+    const origCall = window.superego.call
+    window.superego.call = (machine, method, params) => {
+      if (method === 'agent.models' && !releaseModels && !ready) {
+        return new Promise((resolve, reject) => {
+          releaseModels = () => { origCall(machine, method, params).then(resolve, reject) }
+        })
+      }
+      if (method === 'action.run' && (params as { id?: string; params?: { key?: string } }).id === 'settings.set' && (params as { params?: { key?: string } }).params?.key === 'agent.model') sets++
+      return origCall(machine, method, params)
+    }
+
+    // Fire two fast clicks synchronously while agent.models is gated: stays Using… and dedupes to one settings.set.
+    const useButton = rowOf('Antigravity')!.querySelector<HTMLButtonElement>('button')!
+    await act(async () => {
+      useButton.click()
+      useButton.click()
+    })
+    await until(() => useButton.textContent === 'Using…' && useButton.disabled && Boolean(releaseModels), 'pending Using… state')
+
+    // Release while ready is still false: real settings validation rejects with unknown choice, surfacing Try again.
+    releaseModels!()
+    await until(() => Boolean(container.querySelector('.setup__problem')), 'problem alert with retry')
+    expect(container.querySelector('.setup__problem')?.getAttribute('role')).toBe('alert')
+    expect(container.querySelector('.setup__problem .setup__error')?.textContent).toContain('unknown choice')
+    expect(sets).toBe(1)
+    expect(useButton.disabled).toBe(false)
+    expect(useButton.textContent).toBe('Use')
+
+    // Now the catalog is ready: clicking the actionable Try again button succeeds without re-finding the row.
+    ready = true
+    await click(button('Try again'))
+    await until(() => text().includes('Gemini 4 Neon') && text().includes('New threads run on your Antigravity.'), 'retry succeeded')
+    expect(container.querySelector('.setup__problem')).toBeNull()
+    expect(await value('agent.model')).toBe('antigravity-agent/gemini-4-neon')
   } finally {
     console.error = error
   }

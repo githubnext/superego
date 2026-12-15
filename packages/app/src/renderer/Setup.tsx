@@ -106,6 +106,7 @@ const SIGN_INS = [
 const MORE_NAMED = ['amazon-bedrock', 'google-vertex', 'azure']
 
 type Failure = { message: string }
+type Problem = { message: string; retry?: () => void }
 /**
  * What setup has picked: a provider, or another kind of agent (`claude-agent`); its default model to choose and try.
  * What an extension found is named as its row was (Claude Code), with its line.
@@ -137,7 +138,9 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
   const [catalog, setCatalog] = useState<ModelCatalog>()
   const [ready, setReady] = useState<Ready>()
   const [open, setOpen] = useState<Open>()
-  const [problem, setProblem] = useState<string>()
+  const [problem, setProblem] = useState<Problem>()
+  const [using, setUsing] = useState<string>()
+  const usingRef = useRef<Promise<void>>(undefined)
   // Whether the first look (what's there, and the models) is in: until it is, which view to open on isn't known.
   const [looked, setLooked] = useState(false)
   // Whether the default model answered the test.
@@ -157,12 +160,12 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
   })
   const models = () => client(machineId).call('agent.models', {}).then((c) => { setCatalog(c); return c })
   useEffect(() => {
-    setProbe(undefined); setReady(undefined); setOpen(undefined); setProblem(undefined); setTalks(false); setLooked(false)
+    setProbe(undefined); setReady(undefined); setOpen(undefined); setProblem(undefined); setUsing(undefined); usingRef.current = undefined; setTalks(false); setLooked(false)
     if (!settable) return
     let live = true
     const listed = models().catch((error: Error) => {
       console.error(`Listing ${machineId}'s models failed`, error)
-      setProblem(`Couldn't list the models: ${error.message}`)
+      setProblem({ message: `Couldn't list the models: ${error.message}` })
       return undefined
     })
     // A default that can run already: setup opens on it, to try it, change it or add another.
@@ -185,9 +188,22 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
     void dispatch('settings.set', { key: ONBOARDED, value: true }, { machine: LOCAL, source: 'setup' }).catch((error: Error) => console.error('Marking setup done failed', error))
   }, [works])
 
+  /** Run one Use action at a time, returning the in-flight promise to fast repeat clicks. */
+  const runUsing = (key: string, task: () => Promise<void>): Promise<void> => {
+    if (usingRef.current) return usingRef.current
+    let pending: Promise<void> | undefined
+    pending = (async () => {
+      setUsing(key); setProblem(undefined); setOpen(undefined)
+      try { await task() } finally {
+        if (usingRef.current === pending) usingRef.current = undefined
+        setUsing(undefined)
+      }
+    })()
+    usingRef.current = pending
+    return pending
+  }
   /** Use a provider: its recommended model the default, unless the default is one of its already. */
-  const useProvider = async (provider: string) => {
-    setProblem(undefined); setOpen(undefined)
+  const useProvider = (provider: string): Promise<void> => runUsing(`provider:${provider}`, async () => {
     try {
       const c = await models()
       if (!c.default.model?.startsWith(`${provider}/`)) {
@@ -200,29 +216,43 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
       setReady({ provider })
     } catch (error) {
       console.error(`Using ${provider} failed`, error)
-      setProblem((error as Error).message)
+      setProblem({ message: (error as Error).message, retry: () => void useProvider(provider) })
     }
-  }
+  })
   /** Use what an extension found: its model the machine's default, so new threads run on it. */
-  const useFound = async (found: SetupFound) => {
-    setProblem(undefined); setOpen(undefined)
+  const useFound = (found: SetupFound): Promise<void> => runUsing(`found:${found.model}`, async () => {
     try {
       // Its kind's extension (`<extension>.<kind>/<model>`), on, if it was turned off.
       const owner = extensionSwitch(found.model.slice(0, found.model.indexOf('/')).split('.')[0]!)
       if (snapshot?.values[owner] === false) await dispatch('settings.set', { key: owner, value: true }, on)
+      // Refresh the catalog before validating `agent.model` so newly discovered or just-enabled agent kinds are listed.
+      await models()
       await dispatch('settings.set', { key: 'agent.model', value: found.model }, on)
       await Promise.all([models(), look()])
       setReady({ provider: found.model.slice(0, found.model.indexOf('/')), name: found.label, detail: found.detail })
     } catch (error) {
       console.error(`Using ${found.label} failed`, error)
-      setProblem((error as Error).message)
+      setProblem({ message: (error as Error).message, retry: () => void useFound(found) })
     }
-  }
+  })
   const addLocal = async (name: string, baseUrl: string, listed?: string[]) => {
     const { id } = await dispatch('providers.save', { name, baseUrl, ...(listed?.length ? { models: listed } : {}) }, on) as { id: string }
     void look()
     await useProvider(id)
   }
+  const useLocal = (server: SetupProbe['local'][number]): Promise<void> => server.provider
+    ? useProvider(server.provider)
+    : runUsing(`local:${server.id}`, async () => {
+        try {
+          const { id } = await dispatch('providers.save', { name: server.name, baseUrl: server.baseUrl, ...(server.models.length ? { models: server.models } : {}) }, on) as { id: string }
+          void look()
+          usingRef.current = undefined
+          await useProvider(id)
+        } catch (error) {
+          console.error(`Adding ${server.name} failed`, error)
+          setProblem({ message: (error as Error).message, retry: () => void useLocal(server) })
+        }
+      })
   const finish = (then?: () => void) => {
     const back = asked?.back
     ask(undefined)
@@ -305,21 +335,24 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
     <div className="setup">
       {hello()}
       {probe && 'message' in probe && <p className="setup__error">Couldn't look at what {placeName(machine)} has: {probe.message}</p>}
-      {problem && <p className="setup__error" role="alert">{problem}</p>}
+      {problem && (
+        <div className="setup__problem" role="alert">
+          <p className="setup__error">{problem.message}</p>
+          {problem.retry && <Button disabled={Boolean(using)} onClick={problem.retry}>Try again</Button>}
+        </div>
+      )}
 
       <section className="setup__found" aria-label="Found">
         <h2>Found on {placeName(machine)}</h2>
         <ul>
-          <Slot name="onboarding" props={{ machine, use: (what: SetupFound) => void useFound(what) }} />
+          <Slot name="onboarding" props={{ machine, use: useFound }} />
           {found?.fromEnv.map((env) => (
             <SetupRow key={env.provider} icon={<KeyIcon size={14} />} title={env.name} detail={`${env.variable}${env.shell ? ', in your shell' : ''}`}
-              end={<Button onClick={() => void useProvider(env.provider)}>Use</Button>} />
+              end={<Button disabled={Boolean(using)} onClick={() => void useProvider(env.provider)}>{using === `provider:${env.provider}` ? 'Using…' : 'Use'}</Button>} />
           ))}
           {found?.local.map((server) => (
             <SetupRow key={server.id} icon={<LaptopIcon size={14} />} title={server.name} detail={server.models.slice(0, 3).join(', ') + (server.models.length > 3 ? `, ${server.models.length - 3} more` : '') || 'No models yet'}
-              end={<Button disabled={!server.models.length} onClick={() => void (server.provider
-                ? useProvider(server.provider)
-                : addLocal(server.name, server.baseUrl, server.models).catch((error: Error) => { console.error(`Adding ${server.name} failed`, error); setProblem(error.message) }))}>Use</Button>} />
+              end={<Button disabled={!server.models.length || Boolean(using)} onClick={() => void useLocal(server)}>{using === `local:${server.id}` || (server.provider && using === `provider:${server.provider}`) ? 'Using…' : 'Use'}</Button>} />
           ))}
         </ul>
       </section>

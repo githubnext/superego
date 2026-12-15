@@ -226,3 +226,36 @@ it("makes Antigravity the machine's default when it's used in setup", async () =
   expect($('.setup__rows .setup__what')!.textContent).toBe('AntigravitySigned in · experimental')
   expect((await daemon!.call<{ default: { model?: string } }>('agent.models', {})).default.model).toBe('antigravity-agent/gemini-4-neon')
 })
+
+it('shows Using… and dedupes fast repeat clicks on Antigravity Use in setup', async () => {
+  await open(true)
+  await ui!.registry.router.dispatch('app.setup')
+  await ui!.until(() => Boolean($('.setup__another')), 'setup, on the model that works')
+  $('.setup__another')!.click()
+  const row = () => $$('.setup__row').find((r) => r.querySelector('.setup__what')?.firstElementChild?.textContent === 'Antigravity')
+  await ui!.until(() => Boolean(row()?.querySelector('button')), 'Antigravity found')
+
+  let releaseModels: (() => void) | undefined
+  let settingCalls = 0
+  const origCall = window.superego.call
+  window.superego.call = (machine, method, params) => {
+    if (method === 'agent.models' && !releaseModels) {
+      return new Promise((resolve, reject) => {
+        releaseModels = () => { origCall(machine, method, params).then(resolve, reject) }
+      })
+    }
+    if (method === 'action.run' && (params as { id?: string; params?: { key?: string } }).id === 'settings.set' && (params as { params?: { key?: string } }).params?.key === 'agent.model') settingCalls++
+    return origCall(machine, method, params)
+  }
+  try {
+    const useButton = row()!.querySelector<HTMLButtonElement>('button')!
+    useButton.click()
+    useButton.click()
+    await ui!.until(() => useButton.textContent === 'Using…' && useButton.disabled && Boolean(releaseModels), 'pending Using… state')
+    releaseModels!()
+    await ui!.until(() => Boolean($('.setup')?.textContent?.includes('New threads run on your Antigravity')), 'Antigravity used')
+    expect(settingCalls).toBe(1)
+  } finally {
+    window.superego.call = origCall
+  }
+})

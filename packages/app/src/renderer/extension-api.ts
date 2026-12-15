@@ -131,7 +131,7 @@ export type SlotProps = {
   'home.section': { machines: MachineEntry[] }
   'project.section': ProjectSlotProps
   'project.facts': ProjectSlotProps
-  'onboarding': { machine: MachineEntry; use(found: SetupFound): void }
+  'onboarding': { machine: MachineEntry; use(found: SetupFound): Promise<void> }
   'welcome': { machine: MachineEntry }
 }
 
