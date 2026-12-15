@@ -1,0 +1,103 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import type { ThreadInfo } from 'superego'
+import { callTool, say } from 'superego/testing'
+import { LEAD_MODULE, git, leadTest, profile, ticks } from './harness.ts'
+
+const t = leadTest()
+const baseline = true
+// Oracle: replacement wins before claim; ambiguous sends survive restart without replay.
+function probe(cut: string) {
+  return { ...profile({}), 'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}
+const shipped = lead({ tickMs: 100 })
+export default { ...shipped, setup(api) {
+  const stored = api.state(), cut = '${cut}'
+  let attempts = 0, swapped = false
+  api.method('lead.probe', async ({ id }) => ({ saved: await stored.get(id), attempts, swapped }))
+  async function send(run) {
+    attempts++
+    if (cut === 'reject') throw Error('no reply')
+    const result = await run()
+    if (cut === 'lost') throw Error('reply lost')
+    return result
+  }
+  return shipped.setup({ ...api,
+    state: () => ({ ...stored, async update(id, edit) {
+      let key
+      try {
+        return await stored.update(id, s => {
+          const next = edit(s)
+          if (cut === 'ack' && Object.keys(s?.sending ?? {}).length && !Object.keys(next.sending ?? {}).length) throw Error('ack failed')
+          if (cut === 'race' && !swapped) {
+            key = Object.keys(s?.held ?? {}).find(k => !next.held?.[k])
+            if (key) throw Error('barrier')
+          }
+          return next
+        })
+      } catch (error) {
+        if (!key || error.message !== 'barrier') throw error
+        swapped = true
+        await stored.update(id, s => ({ ...s, held: { ...s.held, [key]: { text: 'RevisionBeta', count: 1, at: Date.now(), revision: 'beta' } } }))
+        return stored.update(id, edit)
+      }
+    } }),
+    threads: { ...api.threads, send: (...args) => send(() => api.threads.send(...args)) },
+    machines: { ...api.machines, call: (...args) => args[1] === 'thread.send' ? send(() => api.machines.call(...args)) : api.machines.call(...args) },
+  })
+} }` }
+}
+async function project() {
+  const here = t.repo()
+  mkdirSync(join(here, '.superego'), { recursive: true })
+  writeFileSync(join(here, '.superego', 'project.json'), JSON.stringify({ id: 'remote-lanes' }))
+  git(here, 'add', '.')
+  git(here, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'project')
+  const there = join(t.dir('lead-box-'), 'checkout')
+  execFileSync('git', ['clone', '-q', here, there])
+  await t.daemon!.dispatch('project.create', { path: here })
+  await t.box!.dispatch('project.create', { path: there })
+  return { here, there }
+}
+
+
+for (const remote of [false, true]) {
+  it.each(baseline ? ['reject', 'race'] : ['reject', 'race', 'lost', 'ack'])(`${remote ? 'box' : 'local'} %s`, async cut => {
+    const hold = t.hold('job')
+    const lane = [callTool('bash', { command: hold.command }), say('Done'), say('Received')]
+    const key = remote ? '2' : '10'
+    const { mac, box } = await t.upWithBox({}, [
+      ...remote ? [callTool('lane_start', { prompt: 'Job', machine: 'box' }), say('Started')] : lane.slice(0, 1),
+      callTool('lane_send', { thread: key, text: 'RevisionAlpha' }), say('Held'),
+      ...remote ? [say('Noted'), say('Noted')] : lane.slice(1),
+    ], remote ? lane : [], [], probe(cut))
+    const { id } = remote ? await mac.thread('Start', { cwd: (await project()).here }) : await mac.thread(undefined, { title: 'Lead' })
+    const target = remote ? box : mac
+    if (!remote) await mac.call<ThreadInfo>('thread.start', { parent: id, title: 'Job', prompt: 'Start' })
+    await target.until(async () => (await target.toolCalls(key)).length > 0, 'in bash')
+    const read = () => mac.call<{ saved: { held?: object; sending?: object }; attempts: number; swapped: boolean }>('lead.probe', { id })
+    await mac.send(id, 'Hold')
+    expect(JSON.stringify((await read()).saved.held)).toContain('RevisionAlpha')
+    hold.release()
+    await mac.until(async () => (await read()).attempts > 0, 'attempted')
+    await ticks(3)
+    const observation = async () => {
+      const transcript = await target.transcript(key)
+      const { saved, attempts, swapped } = await read()
+      return { attempts, swapped, held: Object.keys(saved.held ?? {}).length, claims: Object.keys(saved.sending ?? {}).length,
+        alpha: transcript.split('RevisionAlpha').length - 1, beta: transcript.split('RevisionBeta').length - 1 }
+    }
+    const result = await observation()
+    console.log(remote, cut, JSON.stringify(result))
+    const race = cut === 'race'
+    expect(result).toEqual({ attempts: 1, swapped: race, held: 0, claims: baseline || race ? 0 : 1,
+      alpha: cut === 'reject' || (race && !baseline) ? 0 : 1, beta: race && !baseline ? 1 : 0 })
+    if (!baseline && !race) {
+      await mac.restart({ model: 'echo' })
+      await ticks(4)
+      expect(await observation()).toEqual({ ...result, attempts: 0 })
+      expect(JSON.stringify((await read()).saved.sending)).toContain('RevisionAlpha')
+    }
+  }, 30000)
+}
