@@ -21,6 +21,8 @@ import {
 } from '@superegotools/app/ui'
 import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch, Tooltip } from '@superegotools/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
+import { ACTIVITY, ACTIVITY_NOTICE } from './activity.ts'
+import { ActivityNotice, ActivityPane, ActivityRows, follows, supported } from './activity-pane.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
@@ -100,12 +102,21 @@ export const showPr = (machine: string, thread: string, url: string, tab?: Tab) 
 }
 const onGitHub = (url: string) => { window.open(url, '_blank', 'noopener,noreferrer') }
 
+export const watchPr = (machine: string, thread: string, pr: PrFact) => asking.set({ watch: { machine, thread, pr } })
+
+export const showActivity = (machine: string, thread: string, url?: string, job?: number) => {
+  if (url && parsePr(url)) return showPr(machine, thread, url, 'overview')
+  reported(run('pane.open', { thread, kind: ACTIVITY, params: { url, job } }, machine), 'Browsing GitHub')
+}
+
 export default defineUiExtension({
   ...about,
   setup(superego) {
     api = superego
     asking = superego.store<Asking>('asking', {})
     keepTabs(superego.store<Record<string, Tab>>('tabs', {}, { persist: true }))
+    superego.pane(ACTIVITY, { title: () => 'GitHub', icon: GlobeIcon, component: ActivityPane })
+    superego.entry(ACTIVITY_NOTICE, ActivityNotice)
     superego.pane(PANE, {
       title: (pane) => { const ref = parsePr(String((pane.params as { url?: string } | undefined)?.url ?? '')); return ref ? `#${ref.number}` : 'Pull request' },
       icon: GitPullRequestIcon, component: PullRequestPane,
@@ -149,6 +160,11 @@ export default defineUiExtension({
     })
     const shown = (c: WindowContext) => c.selection && c.threadOf(c.selection)
     superego.action(defineAction({
+      id: 'github.browser', title: 'Browse GitHub',
+      when: c => !!shown(c) && !shown(c)!.without?.includes(about.name) && c.machines.some(m => m.id === c.selection?.machine && supported(m)),
+      run: (_, c) => { if (c.selection) showActivity(c.selection.machine, c.selection.thread) },
+    }))
+    superego.action(defineAction({
       id: 'github.attach-prompt', title: 'Attach pull request…',
       when: (c) => Boolean(shown(c) && !shown(c)!.without?.includes(about.name)),
       run: async (_p, c) => { if (c.selection) await askAttach(c.selection.machine, c.selection.thread) },
@@ -173,6 +189,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
   const prs = prsOf(thread)
   const first = lead(prs)
   const done = useArchiveOffer(machine.id, thread)
+  const delivery = supported(machine) && follows(thread).some(f => f.url === first?.url && f.events.length)
   // On a phone, the chip's own rows of the sheet have them, and the thread's menu.
   const branch = unopened(thread)
   if (!first) {
@@ -200,7 +217,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
         <span className="github-chip__n">#{first.number}</span>
         <Road pr={first} />
         {others.length > 0 && <span className="github-chip__more">+{others.length}</span>}
-        {first.watch && <BellIcon className="github-chip__watch" size={12} aria-label={`Watching ${watchWord(first.watch)}`} />}
+        {(first.watch || delivery) && <BellIcon className="github-chip__watch" size={12} aria-label={`Watching ${[first.watch && watchWord(first.watch), delivery && 'delivery'].filter(Boolean).join(' and ')}`} />}
       </span>
     </HeaderChip>
     {done && !narrow && (
@@ -244,7 +261,7 @@ function PrActions({ machine, thread, pr, separated }: { machine: MachineEntry; 
     {separated && <Menu.Separator />}
     <ThreadMenuItem icon={ArrowClockwiseIcon} onClick={() => reported(run(REFRESH, { pr: pr.url }, machine.id), 'Refreshing it')}>Refresh</ThreadMenuItem>
     {(pr.state === 'open' || pr.state === 'draft' || pr.watch) && (
-      <ThreadMenuItem icon={BellIcon} onClick={() => asking.set({ watch: { machine: machine.id, thread: thread.id, pr } })}>{pr.watch ? `Watching ${watchWord(pr.watch)}…` : 'Watch…'}</ThreadMenuItem>
+      <ThreadMenuItem icon={BellIcon} onClick={() => watchPr(machine.id, thread.id, pr)}>{pr.watch ? `Watching ${watchWord(pr.watch)}…` : 'Watch…'}</ThreadMenuItem>
     )}
     {separated && <Menu.Separator />}
     <ThreadMenuItem icon={LinkBreakIcon} onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach</ThreadMenuItem>
@@ -271,6 +288,7 @@ function PrMenuItems({ machine, thread }: SlotProps['thread.menu']) {
   const pr = lead(prsOf(thread))
   if (thread.without?.includes(about.name)) return null
   return <>
+    {supported(machine) && <ThreadMenuItem icon={GlobeIcon} keys="github.browser" onClick={() => showActivity(machine.id, thread.id)}>Browse GitHub</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={GitPullRequestIcon} keys="github.show" onClick={() => showPr(machine.id, thread.id, pr.url)}>Show pull request #{pr.number}</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={ArrowSquareOutIcon} onClick={() => onGitHub(pr.url)}>Open #{pr.number} on GitHub</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={LinkBreakIcon} onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach #{pr.number}</ThreadMenuItem>}
@@ -283,10 +301,12 @@ function PrMenuItems({ machine, thread }: SlotProps['thread.menu']) {
 /** Every pull request of the thread, with how it came. */
 function PrDetails({ machine, thread }: SlotProps['details.section']) {
   const prs = prsOf(thread)
-  if (!prs.length) return null
+  const activity = supported(machine) ? follows(thread) : []
+  const other = activity.filter(f => f.item.kind !== 'pr')
+  if (!prs.length && !other.length) return null
   return (
     <>
-      <h5>Pull requests</h5>
+      {!!prs.length && <h5>Pull requests</h5>}
       <ul className="github-details">
         {prs.map((pr) => (
           <li key={pr.key} title={tooltip(pr, machine)}>
@@ -295,9 +315,15 @@ function PrDetails({ machine, thread }: SlotProps['details.section']) {
               <span className="github-details__title">{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</span>
             </button>
             <span className="github-details__said">{word(pr)} · {howWord[pr.how]}</span>
+            {activity.filter(f => f.url === pr.url).map(f => <span className="github-details__said" key={f.url}>{f.error || (f.wake ? 'Watching delivery · wakes agent' : 'Watching delivery')}</span>)}
           </li>
         ))}
       </ul>
+      {!!other.length && <><h5>GitHub</h5>{other.map(f => <div className="gha" key={f.url}>
+        <ActivityRows items={[f.item]} open={() => showActivity(machine.id, thread.id, f.url)} />
+        {f.events.length > 0 && <small><BellIcon size={12} /> {f.wake ? 'Watching · wakes agent' : 'Watching'}</small>}
+        {f.error && <div className="github-watch__problem">{f.error}</div>}
+      </div>)}</>}
     </>
   )
 }

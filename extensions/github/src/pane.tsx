@@ -12,10 +12,11 @@ import {
   type PaneProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superegotools/ui'
+import { Delivery, supported } from './activity-pane.tsx'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
-import { archiveThread, askToMerge, useArchiveOffer } from './ui.tsx'
+import { archiveThread, askToMerge, showActivity, useArchiveOffer } from './ui.tsx'
 import { about, ARCHIVE_LABEL, MENTION, mentionIdOf, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
 
 /** A check's time: "4m 41s", "38s". */
@@ -62,6 +63,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const { data, error, refetch } = useMethod<PrView>(machine.id, PR, { url, conversation: true }, { enabled: Boolean(ref), refresh: JSON.stringify(summary ?? null) })
   const dispatch = useDispatch()
   const [refreshing, setRefreshing] = useState<string | false>(false)
+  const [revision, setRevision] = useState(0)
   const tab = useTab(ref?.url ?? url)
   const pr = data?.pr
   const offer = useArchiveOffer(machine.id, thread, ref?.key ?? '')
@@ -73,7 +75,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const refresh = () => {
     setRefreshing('…')
     dispatch(REFRESH, { pr: url }, { machine: machine.id })
-      .then(() => { setRefreshing(false); refetch() }, (failed: Error) => { console.error('github: refreshing failed:', failed); setRefreshing(failed.message) })
+      .then(() => { setRefreshing(false); refetch(); setRevision(n => n + 1) }, (failed: Error) => { console.error('github: refreshing failed:', failed); setRefreshing(failed.message) })
   }
   const live = pr.state === 'open' || pr.state === 'draft'
   const conflicting = live && pr.mergeable === 'conflicting'
@@ -129,8 +131,9 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
               <div className="github-todo"><CheckGlyph result="fail" /><span className="github-todo__what">Conflicts with {pr.base ?? 'its base'}</span><span /><small>Merge or rebase it to resolve them</small></div>
             </Fact>
           )}
-          {pr.checkList.length > 0 && <Fact label="Checks"><Checks checks={pr.checkList} /></Fact>}
+          {pr.checkList.length > 0 && <Fact label="Checks"><Checks checks={pr.checkList} open={supported(machine) ? id => showActivity(machine.id, thread.id, `${pr.url.split('/pull/')[0]}/actions/runs/${id}`) : undefined} /></Fact>}
           {(pr.reviews.length > 0 || pr.comments.length > 0 || live) && <Fact label="Reviews"><Reviews pr={pr} /></Fact>}
+          {supported(machine) && <Delivery key={pr.url} machine={machine} thread={thread} pr={pr} refresh={revision} />}
           <Threads view={data} url={url} here={thread} machine={machine.id} />
         </div>
 
@@ -153,7 +156,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Its checks: how many fail, run and passed in a line; what failed and what runs under it; what passed folded away. */
-function Checks({ checks }: { checks: Check[] }) {
+function Checks({ checks, open }: { checks: Check[]; open?: (id: number) => void }) {
   const failing = checks.filter((c) => c.result === 'fail')
   const running = checks.filter((c) => c.result === 'pending')
   const passed = checks.filter((c) => c.result === 'pass' || c.result === 'skipped')
@@ -165,7 +168,7 @@ function Checks({ checks }: { checks: Check[] }) {
   const passedRows = passed.map((c) => (
     <div key={c.name} className="github-row">
       <CheckGlyph result={c.result} />
-      {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+      {c.runId && open ? <button className="github-row__link" onClick={() => open(c.runId!)}>{c.name}</button> : c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
       <span className="github-row__end">{c.result === 'skipped' ? 'skipped' : took(c)}</span>
     </div>
   ))
@@ -180,7 +183,7 @@ function Checks({ checks }: { checks: Check[] }) {
         <CheckGlyph result="fail" />
         <span className="github-todo__what">{c.name}</span>
         <span className="github-todo__end">{took(c)}</span>
-        <small>Failed{c.url && <> · <a href={c.url} target="_blank" rel="noreferrer">its run</a></>}{c.runId && <> · <code>gh run view {c.runId} --log-failed</code></>}</small>
+        <small>Failed{c.runId && open ? <> · <button className="github-row__link" onClick={() => open(c.runId!)}>View run</button></> : c.url && <> · <a href={c.url} target="_blank" rel="noreferrer">its run</a></>}{c.runId && <> · <code>gh run view {c.runId} --log-failed</code></>}</small>
       </div>
     ))}
     {running.map((c) => (
