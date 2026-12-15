@@ -47,10 +47,10 @@ async function draw(entries: EntryRecord[], divider = tasks, detail?: ThreadDeta
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
   const registry = createRegistry(app, [divider], registerToolRows)
-  const render = (history: EntryRecord[], content?: unknown[], call?: string) => act(async () => {
-    const live = content && { run: {}, generation: { message: { role: 'assistant', content } } }
+  const render = (history: EntryRecord[], content?: unknown[], call?: string, tools?: unknown[]) => act(async () => {
+    const live = (content || tools) && { run: {}, tools, generation: content && { message: { role: 'assistant', content } } }
     root!.render(h(RegistryProvider, { registry, children: h(RevealCall.Provider, { value: call, children: h(Transcript, {
-      machine, thread: content ? { ...thread, status: { state: 'working' } } : thread, view: { entries: history } as never, live: live as never, detail,
+      machine, thread: live ? { ...thread, status: { state: 'working' } } : thread, view: { entries: history } as never, live: live as never, detail,
     }) }) }))
   })
   await render(entries)
@@ -248,4 +248,53 @@ it('quiet surfaces task failures and held notices independently of routine steps
   expect(container.querySelector('.transcript__error')?.textContent).toBe('Tests failed')
   expect(container.querySelector('.notice__held')?.textContent).toBe('Too many wakes')
   expect(container.textContent).not.toContain('pnpm test')
+})
+
+const progress = defineUiExtension({ name: 'progress', setup(api) {
+  for (const name of ['ask', 'job']) api.tool(name, ({ call, live }) => h('span', { className: name }, `${call.id}:${live?.output ?? '-'}`), { fold: name !== 'ask' })
+} })
+const tool = (name: string, id: string) => ({ ...bash(id, ''), name })
+
+it('quiet folds only adjacent routine steps around questions and failed calls', async () => {
+  const calls = [bash('a', 'pwd'), tool('ask', 'q'), bash('b', 'ls'), bash('bad', 'build'), bash('c', 'date')]
+  const start = [user('go')]
+  const render = await draw(start, progress, 'quiet')
+  await render(start, calls)
+  const question = container.querySelector('.ask')
+  const second = container.querySelectorAll('.transcript__activity')[1]!
+  await render([...start, assistant(...calls), entry('pi.toolResult', [{ role: 'toolResult', toolCallId: 'bad', isError: true, content: 'Oops' }])])
+  const rows = container.querySelectorAll('.transcript__activity, .ask, .step--error')
+  expect([...rows].map(row => row.textContent)).toEqual(['Work · 1 step', 'q:-', 'Work · 1 step', expect.stringContaining('Command failed'), 'Work · 1 step'])
+  expect(rows[1]).toBe(question)
+  expect(rows[2]).toBe(second)
+})
+
+it('quiet keeps live output on every piece of a split run, including open disclosures', async () => {
+  const calls = [tool('job', 'a'), tool('ask', 'b'), tool('job', 'c'), tool('ask', 'd')]
+  const start = [user('go')]
+  const render = await draw(start, progress, 'quiet')
+  const slots = calls.map(({ id }) => ({ callId: id, status: 'running', output: 'live' }))
+  await render(start, calls, undefined, slots)
+  for (const line of container.querySelectorAll('.transcript__activity')) await click(line)
+  const output = () => [...container.querySelectorAll('.ask, .job')].map(row => row.textContent)
+  expect(output()).toEqual(['a:live', 'b:live', 'c:live', 'd:live'])
+  await render([...start, assistant(...calls)], undefined, undefined, slots)
+  expect(output()).toEqual(['a:live', 'b:live', 'c:live', 'd:live'])
+})
+
+it('quiet keeps one task verdict across a split, before later work', async () => {
+  const start = [user('check'), assistant(
+    { type: 'toolCall', name: 'task_start', id: 'start', arguments: { title: 'Testing' } },
+    bash('a', 'pwd'), bash('bad', 'build'), bash('b', 'ls'),
+  ), entry('pi.toolResult', [{ role: 'toolResult', toolCallId: 'bad', isError: true, content: 'Oops' }])]
+  const finish = [{ type: 'toolCall', name: 'task_finish', id: 'end', arguments: { status: 'failure', outcome: 'Tests failed' } }, bash('c', 'date')]
+  const render = await draw(start, tasksUi, 'quiet')
+  await render(start, finish)
+  await click(container.querySelector('.transcript__activity')!)
+  const verdict = () => [...container.querySelectorAll('.task__row')].map(row => row.getAttribute('aria-label'))
+  expect(verdict()).toEqual(['Testing — Failed'])
+  await render([...start, assistant(...finish)])
+  expect(verdict()).toEqual(['Testing — Failed'])
+  expect([...container.querySelectorAll('.transcript__activity, .transcript__error')].map(row => row.textContent))
+    .toEqual(['Work · 1 step', 'Work · 1 step', 'Tests failed', 'Work · 1 step'])
 })

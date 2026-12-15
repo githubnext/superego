@@ -134,6 +134,8 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
   const prominent = useMemo(() => (name: string) => shown(name) && !name.startsWith('browser_') && name !== 'schedule' && name !== 'schedule_cancel', [shown])
   const showPartial = partialBlocks.some((b) => b.type === 'toolCall' && shown(b.name ?? ''))
   const failed = thread.status.state === 'error' || Boolean(live?.runFailure && !live.run)
+  const partialIsWork = partialBlocks.length > 0 && (partialBlocks.some((b) => b.type === 'toolCall') || partialBlocks.some((b) => b.type === 'thinking' && b.thinking))
+  const extendQuiet = quiet && partialIsWork
   const committed = useMemo(() => {
     const reuse = (item: Item): Item => {
       const was = drawnCommitted.current.get(item.key)
@@ -149,6 +151,10 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
       rawFlat.push(...boundaries)
     }
     const flat = rawFlat.map(reuse)
+    // A task can straddle the committed/streaming boundary. Divide that run as a whole.
+    const last = flat.at(-1)
+    const extending = extendQuiet && !boundaries.length && last?.type === 'work' ? last : undefined
+    if (extending) flat.pop()
     const readers = sentWithIn(registry, where)
     const options = {
       // A relay to an extension's own agent is someone's question. Leave custom messages and notice cards alone too.
@@ -163,30 +169,28 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
         return readSent(readers, blocks(entry.model?.[0] as Message), origin).found.some(({ reader }) => reader.component)
       },
       opening, shown, results, blocked: blocked || failed || showPartial,
-      parts: (blocks: Block[]) => divideWork(registry, where, { blocks, active: true, result: (id) => results.get(id), shown }),
+      parts: (blocks: Block[], active = true, answered = false) => divideWork(registry, where, { blocks, active, answered, result: (id) => results.get(id), shown }),
     }
-    const next = (quiet ? quietItems(flat, options, prominent) : detail === 'detailed' ? flat : batched(flat, options)).map(reuse)
+    const next = (quiet ? quietItems(flat, options, prominent, liveRun && !extending) : detail === 'detailed' ? flat : batched(flat, options)).map(reuse)
     drawnCommitted.current = new Map([...flat, ...next].map((item) => [item.key, item]))
     return {
-      items: next, options,
+      items: next, options, extending,
       turn: working || hasPartial ? turn : [],
       since,
       boundaries: working || hasPartial ? boundaries : [],
     }
-  }, [detail, quiet, prominent, view.entries, opening, registry, where, shown, results, blocked, failed, showPartial, working, hasPartial])
+  }, [detail, quiet, extendQuiet, liveRun, prominent, view.entries, opening, registry, where, shown, results, blocked, failed, showPartial, working, hasPartial])
 
   // If `partial` appends work blocks onto a trailing committed `work` item, keep that single trailing item in the live
   // tail instead of mutating or re-rendering the committed history prefix.
   const batchTail = (working || hasPartial) && !committed.boundaries.length && committed.items.at(-1)?.type === 'batch'
-  const partialIsWork = partialBlocks.length > 0 && (partialBlocks.some((b) => b.type === 'toolCall') || partialBlocks.some((b) => b.type === 'thinking' && b.thinking))
   const mergeLastWork = Boolean(!quiet && partial && partialIsWork && committed.boundaries.length === 0 && committed.items.at(-1)?.type === 'work')
   const historyItems = useMemo(
     () => mergeLastWork ? committed.items.slice(0, -1) : committed.items,
     [committed.items, mergeLastWork],
   )
-  const mergedWork = mergeLastWork ? committed.items.at(-1) as Extract<Item, { type: 'work' }> : undefined
+  const mergedWork = mergeLastWork ? committed.items.at(-1) as Extract<Item, { type: 'work' }> : committed.extending
   const historyHasActiveWork = liveRun && !partial && historyItems.at(-1)?.type === 'work'
-  const historyRunning = historyHasActiveWork ? running : NO_SLOTS
   // The streaming tail: the last run of work while more streams onto it, what's streaming, and Working.
   const waiting = thread.status.msg
   const tailItems = useMemo(() => {
@@ -201,12 +205,16 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
     if (quiet) {
       pass()
       // Only reclassify the streaming tail. Extend the last disclosure rather than adding one per generation.
-      const tail = quietItems(items, committed.options, prominent, committed.items.at(-1)?.key)
+      const previous = committed.items.at(-1)
+      const tail = quietItems(items, committed.options, prominent, liveRun, previous?.key)
       const first = tail[0]
-      const work = batchTail && first?.type === 'batch' && first.items[0]?.type === 'work' ? first.items[0] : undefined
-      if (work) tail.shift()
+      let extended
+      if (batchTail && previous?.type === 'batch' && first?.type === 'batch') {
+        extended = { ...previous, items: [...previous.items, ...first.items], steps: previous.steps + first.steps, updates: previous.updates + first.updates }
+        tail.shift()
+      }
       if (working && !batchTail && !tail.length) tail.push({ type: 'working', key: 'working', blocks: [], since: committed.since, waiting })
-      return { work, visible: tail }
+      return { extended, visible: tail }
     }
     if (working && !batchTail) {
       pass()
@@ -215,7 +223,7 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
     pass()
     const work = batchTail && items[0]?.type === 'work' ? items[0] : undefined
     return { work, visible: work ? items.slice(1) : items }
-  }, [quiet, prominent, mergedWork, committed, partial, partialBlocks, working, waiting, batchTail])
+  }, [quiet, liveRun, prominent, mergedWork, committed, partial, partialBlocks, working, waiting, batchTail])
 
   return (
     <Detailed.Provider value={detail === 'detailed'}>
@@ -227,13 +235,17 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
       {[
         ...historyItems.map((item, index) => {
           const last = index === historyItems.length - 1
+          if (last && tailItems.extended) item = tailItems.extended
+          const hasSlots = quiet ? hasRunningCall(item, running) : last && (batchTail || historyHasActiveWork)
+          const slots = hasSlots ? running : NO_SLOTS
+          const active = last && batchTail && !(quiet && tailItems.visible.length)
           if (item.type === 'batch') return <Batch key={item.key} batch={item} results={results} opening={opening}
-            active={last && batchTail} waiting={last && batchTail ? waiting : undefined} running={last && batchTail ? running : NO_SLOTS}
+            active={active} waiting={active ? waiting : undefined} running={slots}
             partial={last ? tailItems.work : undefined} />
-          return <TranscriptItem key={item.key} item={item} last={last} liveRun={last && historyHasActiveWork} results={results} running={last && historyHasActiveWork ? historyRunning : NO_SLOTS} opening={opening} />
+          return <TranscriptItem key={item.key} item={item} last={last} liveRun={last && historyHasActiveWork} results={results} running={slots} opening={opening} />
         }),
         ...tailItems.visible.map((item, index) => item.type === 'batch'
-          ? <Batch key={item.key} batch={item} results={results} opening={opening} active={working} waiting={waiting} running={running} partial={undefined} /> : (
+          ? <Batch key={item.key} batch={item} results={results} opening={opening} active={working && index === tailItems.visible.length - 1} waiting={waiting} running={running} partial={undefined} /> : (
           <TranscriptItem key={item.key} item={item} last={index === tailItems.visible.length - 1} liveRun={liveRun} results={results} running={running} opening={opening} />
         )),
       ]}
@@ -270,7 +282,7 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
       // task still running is only ever that one (one left open when its run ends is interrupted).
       const active = last && liveRun
       const where = { machine: here.machine.id, thread: here.thread }
-      const parts = divideWork(registry, where, { blocks: item.blocks, active, answered: Boolean(item.answered), result, shown: (tool) => unfoldedTool(registry, tool, where) })
+      const parts = item.part ? [item.part] : divideWork(registry, where, { blocks: item.blocks, active, answered: Boolean(item.answered), result, shown: (tool) => unfoldedTool(registry, tool, where) })
       // Each part by its first block, not its place: one coming before it (a task started) doesn't draw it anew (a
       // form's previews loading again).
       // (A task by its place among the tasks: its blocks come and go as it runs.)
@@ -278,8 +290,8 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
         ? `${item.key}:task:${parts.slice(0, i).filter((p) => p.title !== undefined).length}`
         : `${item.key}:work:${part.blocks[0]?.id ?? i}`
       return parts.map((part, i) => part.title !== undefined
-        ? <Task key={keyOf(part, i)} part={part} results={results} running={active ? running : NO_SLOTS} />
-        : part.blocks.length ? <Work key={keyOf(part, i)} blocks={part.blocks} results={results} running={active ? running : NO_SLOTS} active={active && i === parts.length - 1} /> : null)
+        ? <Task key={keyOf(part, i)} part={part} results={results} running={running} />
+        : part.blocks.length ? <Work key={keyOf(part, i)} blocks={part.blocks} results={results} running={running} active={active && i === parts.length - 1} /> : null)
     }
     case 'end': {
       const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active: false, result })
@@ -530,7 +542,7 @@ type Item =
   | { type: 'entry'; key: string; entry: EntryRecord }
   | { type: 'text'; key: string; text: string; narration: boolean; streaming?: boolean }
   // `answered`: the agent replied or committed a silent stop.
-  | { type: 'work'; key: string; blocks: Block[]; answered?: boolean }
+  | { type: 'work'; key: string; blocks: Block[]; answered?: boolean; part?: WorkPart }
   | { type: 'end'; key: string; blocks: Block[] }
   | { type: 'working'; key: string; blocks: Block[]; since: number | undefined; waiting?: string | undefined }
 
@@ -599,11 +611,17 @@ function backgroundMessage({ by, from, failed, exposure }: MessageData) {
   return !failed && !exposure && (by === 'thread-reports' || (by === 'thread-tools' && Boolean(from)))
 }
 
-// Quiet separates the work from what needs attention, even within a single task. Keep the
-// original task markers for the divider when the disclosure opens. No per-turn footers.
+// Tool progress belongs to calls, not to the last row (which owns the activity indicator).
+function hasRunningCall(item: Item, running: Slots): boolean {
+  if (!running.size) return false
+  if (item.type === 'batch') return item.items.some((child) => hasRunningCall(child, running))
+  return item.type === 'work' && item.blocks.some((block) => block.id && running.has(block.id))
+}
+
+// Divide before splitting so a question never cuts a task off from its finish marker.
 function quietItems(items: Item[], { opening, results, custom, parts }: {
-  opening: string | number | undefined; results: Results; custom(entry: EntryRecord): boolean; parts(blocks: Block[]): WorkPart[]
-}, prominent: (name: string) => boolean, previous?: string) {
+  opening: string | number | undefined; results: Results; custom(entry: EntryRecord): boolean; parts(blocks: Block[], active: boolean, answered?: boolean): WorkPart[]
+}, prominent: (name: string) => boolean, active: boolean, previous?: string) {
   const out: Item[] = []
   const fold = (item: Item, steps: number) => {
     let batch = out.at(-1)
@@ -627,24 +645,33 @@ function quietItems(items: Item[], { opening, results, custom, parts }: {
       if (routine) { fold(item, 0); continue }
     }
     if (item.type !== 'work') { out.push(item); continue }
-    const visible: Item[] = []
-    const blocks = item.blocks.filter((block) => {
-      if (block.type !== 'toolCall') return true
-      const result = results.get(block.id ?? '')
-      if (!prominent(block.name ?? '') && !result?.isError && !(result?.details as { failed?: boolean } | undefined)?.failed) return true
-      visible.push({ type: 'work', key: `call:${block.id}`, blocks: [block] })
-      return false
-    })
-    if (blocks.length) {
-      const divided = parts(blocks)
-      let steps = 0
-      for (const [i, part] of divided.entries()) {
-        steps += part.blocks.filter((b) => b.type === 'toolCall').length
-        if (part.status === 'failure') visible.push({ type: 'error', key: `failure:${item.key}:${i}`, text: part.outcome || part.title || 'Task failed' })
+    const divided = parts(item.blocks, active && item === items.at(-1), item.answered)
+    for (const [i, part] of divided.entries()) {
+      let routine: Block[] = []
+      // Keep one title and verdict per task; later stretches are just its remaining steps.
+      let first = true
+      const flush = () => {
+        if (!routine.length && !(first && part.title !== undefined)) return
+        const key = `${item.blocks[0]?.id ?? item.key}:${i}:${first ? 'start' : out.at(-1)?.key}`
+        const piece = first ? { ...part, blocks: routine } : { blocks: routine }
+        fold({ type: 'work', key, blocks: routine, part: piece }, routine.filter((b) => b.type === 'toolCall').length)
+        first = false
+        routine = []
       }
-      if (divided.length) fold(blocks.length === item.blocks.length ? item : { ...item, blocks }, steps)
+      for (const block of part.blocks) {
+        if (block.type === 'toolCall') {
+          const result = results.get(block.id ?? '')
+          if (prominent(block.name ?? '') || result?.isError || (result?.details as { failed?: boolean } | undefined)?.failed) {
+            flush()
+            out.push({ type: 'work', key: `call:${block.id}`, blocks: [block] })
+            continue
+          }
+        }
+        routine.push(block)
+      }
+      flush()
+      if (part.status === 'failure') out.push({ type: 'error', key: `failure:${item.key}:${i}`, text: part.outcome || part.title || 'Task failed' })
     }
-    out.push(...visible)
   }
   return out
 }
@@ -802,7 +829,7 @@ const Batch = memo(function Batch({ batch, results, opening, active, waiting, ru
         {open && <div className="transcript__batch-items">
           {items.map((item, i) => {
             const last = i === items.length - 1
-            return <TranscriptItem grouped key={item.key} item={item} last={last} liveRun={active && last} results={results} running={last ? running : NO_SLOTS} opening={opening} />
+            return <TranscriptItem grouped key={item.key} item={item} last={last} liveRun={active && last} results={results} running={last || batch.quiet ? running : NO_SLOTS} opening={opening} />
           })}
         </div>}
       </details>
