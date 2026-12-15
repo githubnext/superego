@@ -144,6 +144,7 @@ export const askSnooze = (threads: SnoozeTarget[], { time = false, onSnoozed }: 
 export function registerSnooze(core: UiApi) {
   core.action(snoozeAction)
   core.action(snoozePickAction)
+  core.action(unsnoozeShownAction)
   core.slot('overlay', SnoozeOverlay)
   core.slot('overlay', LookedAtBack)
 }
@@ -203,6 +204,20 @@ export const snoozePickAction = defineWindowAction({
     return Boolean(thread && !thread.snoozed && snoozable(c.machines.find((m) => m.id === c.selection!.machine), thread))
   },
   run: (_p, c) => { if (c.selection) askSnooze([c.selection]) },
+})
+
+/** The palette's Unsnooze: only while the thread shown is snoozed. */
+export const unsnoozeShownAction = defineWindowAction({
+  id: 'thread.unsnoozeShown', title: 'Unsnooze',
+  when: (c) => Boolean(c.selection && c.threadOf(c.selection)?.snoozed),
+  run: async (_p, c) => {
+    const shown = c.selection
+    if (!shown) return
+    await c.dispatch('thread.unsnooze', { thread: shown.thread }, { machine: shown.machine, source: 'palette' }).catch((error: unknown) => {
+      sayFailure('Snooze', `Couldn’t unsnooze ${c.threadOf(shown)?.title ?? 'the thread'}`, error)
+      throw error
+    })
+  },
 })
 
 /**

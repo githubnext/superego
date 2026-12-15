@@ -147,13 +147,15 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     async run({ thread: id }) { await threads.unarchive(id); return null },
   }))
   router.register(defineAction({
-    id: 'thread.snooze', title: 'Snooze the thread', expose: ['ui', 'cli'], ...thread,
+    // The command line's: a window snoozes through its own (`threads.snooze`, `thread.snoozePick`), which go on to the
+    // next thread, and the palette offers those. A window still dispatches these (action.run, no exposure asked).
+    id: 'thread.snooze', title: 'Snooze the thread', expose: ['cli'], ...thread,
     description: 'Put a thread out of the way without stopping it: out of the thread list (`thread.list` with `snoozed` lists it), running on as ever, its schedules, processes and watches with it. It comes back by itself at `until` (ms since the epoch; none: only once it\'s needed), or sooner the moment it needs the user (a question, a failure, something new to read: not a routine wake that ends without a word), when the user writes to it or looks at it, or with `thread.unsnooze`. Snoozed again, from now until the new `until`. Refused for an archived thread. Answers `{ at, until? }`.',
     params: obj({ thread: str(), until: opt(int({ minimum: 1 })) }),
     run: ({ thread: id, until }) => threads.snooze(id, until),
   }))
   router.register(defineAction({
-    id: 'thread.unsnooze', title: 'Unsnooze the thread', expose: ['ui', 'cli'], ...thread,
+    id: 'thread.unsnooze', title: 'Unsnooze the thread', expose: ['cli'], ...thread,
     description: 'Bring a snoozed thread back to the thread list now. `unsnoozed`: whether it was snoozed.',
     params: obj({ thread: str() }),
     run: async ({ thread: id }) => ({ unsnoozed: await threads.unsnooze(id) }),

@@ -63,10 +63,24 @@ it('snoozes from ⌘⇧S until needed, opens a snoozed thread by its id saying s
   expect(snoozed).toBeDefined()
   expect(snoozed!.until).toBeUndefined()
 
+  // The palette: the window's Snooze…, not the daemon's (which doesn't go on to the next); no Unsnooze on one not snoozed.
+  const commands = () => $$('.palette__list li').map((li) => li.textContent ?? '')
+  await ui.key('mod+k')
+  await ui.until(() => commands().some((c) => c.startsWith('Snooze…')), 'the palette')
+  expect(commands().filter((c) => /snooze/i.test(c) && !c.startsWith('Snooze…'))).toEqual([])
+  await ui.key('escape')
+  await ui.until(() => !$('.palette__input'), 'the palette closed')
+
   // Opened by its id: still snoozed, saying so.
   await ui.select({ thread: second.id })
   await ui.until(() => titled() === 'second' && $('.titlebar__snoozed')?.textContent === 'Snoozed until needed', 'shown, snoozed')
   expect($('.thread__snooze')).toBeNull()
+  // The palette's Unsnooze, now, and no Snooze….
+  await ui.key('mod+k')
+  await ui.until(() => commands().some((c) => c.startsWith('Unsnooze')), 'Unsnooze in the palette')
+  expect(commands().filter((c) => /snooze/i.test(c))).toEqual([commands().find((c) => c.startsWith('Unsnooze'))])
+  await ui.key('escape')
+  await ui.until(() => !$('.palette__input'), 'the palette closed')
   $('.thread__unsnooze')!.click()
   await ui.until(() => !$('.titlebar__snoozed') && Boolean($('.thread__snooze')), 'unsnoozed, its Snooze back')
   expect((await daemon.info(second)).snoozed).toBeUndefined()
