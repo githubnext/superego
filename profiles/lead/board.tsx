@@ -1069,7 +1069,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const images = decisionImages(d)
     const shot = (path: string, className?: string) => {
       const i = images.findIndex((image) => image.path === path)
-      return <Shot key={`${i}`} machine={machine} thread={thread.id} image={images[i]!} open={() => setLooking({ images, start: i })} {...(className ? { className } : {})} />
+      return <Shot key={`${path}:${i}`} machine={machine} thread={thread.id} image={images[i]!} open={() => setLooking({ images, start: i })} {...(className ? { className } : {})} />
     }
     const opening = d.open
     return {
