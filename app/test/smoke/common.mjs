@@ -57,10 +57,12 @@ export async function copyRef(t) {
 export const sidebarOpen = `Boolean(document.querySelector('.app__sidebar .psb'))`
 export const sidebarCollapsed = `Boolean(document.querySelector('.app__sidebar .psb-col'))`
 
-/** Show the thread whose row has `text`, once it's listed. */
+/**
+ * Show the thread whose row has `text`, once it's listed: clicked in the same check that finds it, so a redraw of the
+ * sidebar between finding and clicking can't leave it gone.
+ */
 export async function openRow(t, text) {
-  await t.until(`Boolean(${row(text)})`, `"${text}" in the sidebar`)
-  await t.run(`${row(text)}.click()`)
+  await t.until(`(() => { const found = ${row(text)}; found?.click(); return Boolean(found) })()`, `"${text}" in the sidebar, clicked`)
 }
 
 /** The notice of `kind` (`restart`, `build`, `update`, `auth`, `layout`, `revoked-ui`) at the sidebar's foot: its card's selector. */
