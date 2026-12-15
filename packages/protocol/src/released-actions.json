@@ -748,6 +748,36 @@
     ],
     "additionalProperties": false
   },
+  "thread.resolve": {
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      },
+      "noProfile": {
+        "type": "boolean"
+      },
+      "model": {
+        "type": "string"
+      },
+      "thinking": {
+        "type": "string"
+      },
+      "without": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conversation": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
   "thread.seen": {
     "type": "object",
     "properties": {

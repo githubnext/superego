@@ -516,8 +516,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     })
     return { profile, choice, without, model, thinkingLevel }
   }
-  /** The model a thread's next turn would run on, as agentOf picks it; another kind's thread, this machine's default. */
-  const modelOf = async (id: string, meta: ThreadMeta) => (await modelChoiceOf(id, meta)).model
+  /**
+   * The Superego pi-ai model a thread's next turn would run on, as agentOf picks it. Another kind's thread has none:
+   * returning undefined prevents auxiliary calls (`superego.complete`) from silently falling back to another provider.
+   */
+  const modelOf = async (id: string, meta: ThreadMeta) => meta.agent ? undefined : (await modelChoiceOf(id, meta)).model
 
   /**
    * What a turn runs with: the thread's own choices, else what an extension chose for it (`agentFor`: the Superego agent's), else its

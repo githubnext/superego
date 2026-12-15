@@ -481,6 +481,43 @@ export type ProfileDefault = {
   yours?: string
 }
 
+/** What `thread.resolve` asks the daemon to predict for a new thread, draft, or project conversation. */
+export type ThreadResolveParams = {
+  cwd?: string
+  profile?: string
+  noProfile?: boolean
+  model?: string
+  thinking?: string
+  without?: string[]
+  /** Predict the project's conversation (using its `conversationProfile` when `profile` and `noProfile` are unset). */
+  conversation?: boolean
+}
+
+/**
+ * The resolved role, runtime, and model a new thread (or draft / project conversation) would run on, using the exact
+ * same daemon resolution as `thread.start`, without mutating disk state or silently falling back to another provider.
+ */
+export type ThreadResolution = {
+  /** The profile that will run (`dir` omitted only when a vendor kind's profile has not been created on disk yet). */
+  profile?: { name: string; scope: 'user' | 'project' | 'app'; dir?: string; source?: string }
+  profileFrom: 'explicit' | 'conversation' | 'project' | 'user' | 'kind' | 'none'
+  /** The external agent kind that will run the thread (`claude-agent`, `antigravity-agent`, …); absent for native. */
+  agent?: string
+  /** Human-readable name of the runtime that will run the thread. */
+  agentTitle: string
+  /** The model that will run (`<kind>/<model>` or `<provider>/<model>`), when known. */
+  model?: string
+  modelFrom: 'explicit' | 'profile' | 'machine' | 'none'
+  /** The effective thinking level, if any. */
+  thinking?: string
+  /** True when the resolved profile is a runtime-flexible role (bundled Lead) rather than pinned to one runtime. */
+  flexibleRole?: true
+  /** Whether a thread started with these inputs can run now. */
+  available: boolean
+  /** Why it can't run now, matching the error `thread.start` would raise. */
+  unavailable?: { kind: string; message: string; hint?: string }
+}
+
 /**
  * A profile source as `profile.sources` tells it: where the user's profiles beyond `~/.superego/profiles` come from, a
  * git repo (`git:<host>/<owner>/<repo>[@ref]`, cloned to `~/.superego/sources/<host>/<owner>/<repo>`) or a folder, read
@@ -688,6 +725,8 @@ export type Methods = {
    */
   'thread.archived': { params: { limit?: number }; result: { threads: ThreadInfo[]; total: number } }
   'thread.start': { params: NewThread; result: ThreadInfo }
+  /** Predict the resolved profile, runtime and model for a new thread, draft, or project conversation. */
+  'thread.resolve': { params: ThreadResolveParams; result: ThreadResolution }
   'agent.models': { params: {}; result: ModelCatalog }
   /**
    * A file on a thread's machine (a path relative to its folder, absolute, or `~/…`), as text (refused for a binary

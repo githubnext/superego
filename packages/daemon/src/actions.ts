@@ -57,6 +57,14 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     },
   }))
   router.register(defineAction({
+    id: 'thread.resolve', title: 'Predict a new thread\'s runtime and model', expose: ['ui', 'cli', 'outside'],
+    description: 'Predict the profile, runtime and model a new thread, draft, or project conversation (`conversation: true`) would run on in `cwd`, using the exact same resolution as `thread.start` without creating anything.',
+    params: obj({ cwd: opt(str()), profile: opt(str()), noProfile: opt(bool()), model: opt(str()), thinking: opt(str()), without: opt(arr(str())), conversation: opt(bool()) }),
+    run(params) {
+      return threads.resolveStart(params)
+    },
+  }))
+  router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
     description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life.',
     params: obj(startFields),

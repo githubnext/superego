@@ -2,8 +2,6 @@
 // clients see of it, and what's done with it: started, sent to, archived and back, cleared, its panes; the extensions'
 // hooks told along the way, and the threads waiting on a provider's sign-in retried when it comes.
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
-import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
 import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, nearestThinking, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingIn, wantsUser } from '@superegotools/protocol'
@@ -25,6 +23,7 @@ import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
+import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, predictThreadRuntime, resolveThreadRuntime } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
@@ -1096,7 +1095,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    */
   async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
     const tier = request.tier ?? 'quick'
-    const base = request.thread ? await extensions.modelOf(request.thread, (await get(request.thread)).meta) : agent.resolve().model
+    // Never silently fall back to an unrelated pi-ai provider when the thread runs on an external agent kind, or when
+    // the machine's default is an external agent kind and no thread is named.
+    const base = request.thread
+      ? await extensions.modelOf(request.thread, (await get(request.thread)).meta)
+      : agent.kindModel() ? undefined : agent.resolve().model
     const quick = tier === 'quick' ? agent.quick() : undefined
     const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback: request.fallback !== false })
     if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Models & Providers → Model.' })
@@ -1266,32 +1269,33 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     return info(id, await get(id))
   }
+  const resolutionDeps = {
+    roots: () => profileSources.roots(),
+    extensions,
+    agent,
+    profiles,
+    projects: host.projects,
+  }
+
+  /** Predict what a new thread, draft, or project conversation will run on (`thread.resolve`). */
+  function resolveStart(params: { cwd?: string; profile?: string; noProfile?: boolean; model?: string; thinking?: string; without?: string[]; conversation?: boolean }) {
+    return predictThreadRuntime({ ...params, dir: folderOf(params.cwd) }, resolutionDeps)
+  }
+
   async function startInFolder({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made, move: (folder: string) => Promise<void>, creating: () => void) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
-    if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
-    const named = profileName?.trim() || undefined
-    if (named && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
-    // What it goes without for its life: optional extensions here, each once.
-    const without = [...new Set(leaving ?? [])].sort()
-    for (const name of without) {
-      const about = extensions.known(name)
-      if (!about) throw new RpcError('invalid', `without: ${name} isn't an extension here`)
-      if (about.required) throw new RpcError('invalid', `without: ${name} is required, and can't be done without`)
-    }
-    // Another kind of agent's model (Claude Agent's): the thread runs on that kind, with a profile of it.
-    const givenKind = given ? await extensions.kindOfModel(given) : undefined
-    // Naming no profile, the folder's default (the project's, else the user's); none for an extension's own thread, which
-    // runs as that extension makes it, whatever profiles say, nor for one started on another kind's model.
-    const fallback = !named && !noProfile && !hidden && !givenKind ? await profiles.defaultRefFor(dir) : undefined
-    // With no model and no profile, the machine's default: another kind's (Claude Code's, picked in setup) starts it on
-    // that kind. Refused while that kind can't run here, never started on another provider instead.
-    const kindDefault = !given && !named && !fallback && !hidden && !how.fork ? await agent.kindDefault() : undefined
-    if (kindDefault?.unavailable) throw new RpcError('model_unavailable', kindDefault.unavailable, { hint: 'Pick another model with Set up models.' })
-    const ownModel = given ?? kindDefault?.model
-    const modelKind = given ? givenKind : ownModel ? await extensions.kindOfModel(ownModel) : undefined
-    if (ownModel && !modelKind && !agent.catalog().models.some((m) => m.value === ownModel)) throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
-    if (modelKind && hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${extensions.kindTitle(modelKind)}`)
+    const { without, ref, loaded, kind, ownModel } = await resolveThreadRuntime({
+      dir,
+      ...(profileName !== undefined ? { profile: profileName } : {}),
+      ...(noProfile !== undefined ? { noProfile } : {}),
+      ...(given !== undefined ? { model: given } : {}),
+      ...(thinking !== undefined ? { thinking } : {}),
+      ...(leaving !== undefined ? { without: leaving } : {}),
+      hidden: Boolean(hidden),
+      fork: Boolean(how.fork),
+      ...(how.profile ? { forcedProfile: how.profile } : {}),
+    }, resolutionDeps, { createKindProfile: true })
     // A parent that's there (`not_found` otherwise). One on another machine can't be looked at from here: it's kept as
     // it's said, apart from `parent`, whose id would name a thread of this machine's.
     if (parent) await get(parent)
@@ -1299,32 +1303,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (parent) throw new RpcError('invalid', 'A parent here, or one on another machine (parentAt): not both')
       if (parentAt.machine === host.machine.id) throw new RpcError('invalid', 'parentAt names this machine: its thread is a parent here (parent)')
     }
-    // The profile named (the project's of that name, else the user's), else the default; checked (and allowed) now.
-    // Started on another kind's model with no profile named, the kind's own; that one made first if need be.
-    const own = modelKind ? extensions.kindProfile(modelKind) : undefined
-    if (own && (named ?? own.name) === own.name) await own.make()
-    const ref = hidden ? undefined : how.profile ?? (named ? findProfile(dir, profileSources.roots(), named) : own ? findProfile(dir, profileSources.roots(), own.name) : fallback)
-    const loaded = ref ? await profiles.profileOf(ref) : undefined
-    // Its kind of agent, for its whole life: only one that's here.
-    const kind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
-    if (kind && !extensions.runnerOf(kind, new Set())) throw new RpcError('invalid', `Profile ${ref!.name} runs on ${kind}, which isn't here`, { hint: `Turn on the extension that has ${kind} in Settings.` })
-    // A conversation of Superego's own goes on in Superego's own agent.
-    if (kind && how.fork) throw new RpcError('invalid', `Profile ${ref!.name} runs on ${extensions.kindTitle(kind)} now: this thread can't be forked with it`)
-    // A model is its kind's: one of another kind's isn't this thread's to run with.
-    if (ownModel && modelKind !== kind) {
-      const runsOn = ref ? `The ${ref.name} profile runs on ${extensions.kindTitle(kind)}` : `Without a profile, a thread runs on ${extensions.kindTitle(kind)}`
-      throw new RpcError('invalid', `${runsOn}, not ${extensions.kindTitle(modelKind)}: ${ownModel} isn't one of its models`, {
-        hint: modelKind ? `Pick a profile that runs on ${extensions.kindTitle(modelKind)}, or none.` : 'Pick one of its models, or another profile.',
-      })
-    }
     // Its project is the checkout (or folder) it starts in; where in it it works is the folder given, unless a hook moves it.
     const checkout = await checkoutOf(dir)
     const root = checkout?.root ?? dir
     await host.projects.discover(root).catch((error: Error) => console.error(`Projects: looking at ${root}: ${error.message}`))
     const project = host.projects.at(root)
+    // Expose the resolved external agent kind on `draft.profile.spec` (without mutating `loaded.spec`) so vendor
+    // adapters' `starting` hooks initialize per-thread state and project-config trust checks for flexible roles too.
+    const draftSpec = loaded ? (kind && !loaded.spec.agent ? { ...loaded.spec, agent: kind } : loaded.spec) : undefined
     const draft: ThreadDraft = {
       cwd: dir, root, ...(checkout ? { checkout } : {}), ...(project ? { project } : {}), title: title?.trim() ?? '',
-      ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(parentAt ? { parentAt: { ...parentAt } } : {}), ...(ref && loaded ? { profile: { ref, spec: loaded.spec } } : {}),
+      ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(parentAt ? { parentAt: { ...parentAt } } : {}), ...(ref && draftSpec ? { profile: { ref, spec: draftSpec } } : {}),
       // Its profile's, then what it was started with.
       options: { ...clone(loaded?.spec.options), ...clone(asked) },
     }
@@ -1867,7 +1856,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const ref = name ? findProfile(m.meta.cwd, profileSources.roots(), name) : name === undefined ? await profiles.defaultRefFor(m.meta.cwd) : undefined
     // Checked (and allowed) now, as a new thread's is: a thread isn't left with one it can't run.
     const loaded = ref ? await profiles.profileOf(ref) : undefined
-    const kind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
+    const pinnedKind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
+    const kind = pinnedKind ?? (isBundledLeadRole(ref, loaded) && m.meta.agent && LEAD_COMPATIBLE_KINDS.has(m.meta.agent) ? m.meta.agent : undefined)
     const was = m.meta.profile
     if (was?.dir === ref?.dir) return ref ?? null
     const moving = kind !== m.meta.agent
@@ -2171,7 +2161,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       },
     },
     snooze, unsnooze: (id: string) => endSnooze(String(Number(id)), 'user'), lookedAt, stopSnoozes,
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, resolveStart, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }
