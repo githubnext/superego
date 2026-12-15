@@ -130,3 +130,15 @@ it('marks a thread back by itself until it’s looked at', async () => {
   await daemon.until(async () => !(await daemon.info(back)).unsnoozed, 'seen')
   await ui.until(() => !line()?.querySelector('.snooze-back'), 'no longer marked')
 })
+
+it('marks one seen that comes back by itself while it’s shown', async () => {
+  const shown = await daemon.thread(undefined, { title: 'shown' })
+  ui = await mountUi({ window: true, machines: [daemon], select: { thread: shown.id } })
+  await ui.until(() => titled() === 'shown', 'shown')
+  // Snoozed from elsewhere while it's shown: it stays shown, saying so.
+  await daemon.call('thread.snooze', { thread: shown.id, until: Date.now() + 600 })
+  await ui.until(() => Boolean($('.titlebar__snoozed')), 'saying it’s snoozed')
+  await daemon.until(async () => !(await daemon.info(shown)).snoozed, 'back at its time')
+  await daemon.until(async () => !(await daemon.info(shown)).unsnoozed, 'seen, as it’s shown')
+  await ui.until(() => !$('.titlebar__snoozed'), 'no longer saying so')
+})

@@ -20,7 +20,6 @@ import { Picker } from './picker.tsx'
 import { stepBeside, type Project } from './projects.ts'
 import { useRegistry } from './registry.tsx'
 import { sayFailure } from './sidebar/state.ts'
-import { useSelection } from './state.tsx'
 
 /** The machine feature snoozing needs: without it, no snooze UI for that machine's threads. */
 export const SNOOZE = 'thread-snooze'
@@ -144,23 +143,6 @@ export function registerSnooze(core: UiApi) {
   core.action(snoozePickAction)
   core.action(unsnoozeShownAction)
   core.slot('overlay', SnoozeOverlay)
-  core.slot('overlay', LookedAtBack)
-}
-
-/**
- * The thread shown coming back by itself while it's shown, in a window in front: looked at, so its mark goes. (Shown
- * after it came back, or the window coming to the front: seen.ts.)
- */
-function LookedAtBack() {
-  const { selection, thread } = useSelection()
-  const dispatch = useRegistry().router.dispatch
-  const back = thread?.id === selection?.thread ? thread?.unsnoozed?.at : undefined
-  useEffect(() => {
-    if (!back || !selection || !document.hasFocus() || document.hidden) return
-    void dispatch('thread.seen', { thread: selection.thread }, { machine: selection.machine, source: 'auto' })
-      .catch((error: unknown) => console.error('Marking a thread back from its snooze seen', error))
-  }, [back, selection?.machine, selection?.thread])
-  return null
 }
 
 /**

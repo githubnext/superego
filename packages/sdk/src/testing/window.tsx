@@ -132,7 +132,7 @@ const TEST_PROFILE: ProfileRef = { scope: 'user', name: 'default', dir: '/profil
 const CURRENT: string[] = [...RELEASED.features]
 
 /**
- * A machine of your making: its threads, values and methods answer the window's calls; any other call fails as an
+ * A machine of your making: its threads, values and methods answer the window's calls (a thread marked seen, heard); any other call fails as an
  * unknown method would. Everything asked of it is in `calls` (the window's, by method). An action the window runs is
  * an `action.run` call there (`{ method: 'action.run', params: { id, params } }`), answered by `methods[id]`.
  *
@@ -227,6 +227,8 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & {
       const run = options.methods?.[method] ?? (method === 'action.run' ? options.methods?.[params.id] : undefined)
       // What's wrong with its extensions' UI in the window (`ui-problems`): heard, nothing kept.
       if (!run && method === 'extension.uiProblems') return null
+      // A thread looked at in the window (`thread.seen`): heard, nothing kept.
+      if (!run && method === 'action.run' && params.id === 'thread.seen') return null
       if (!run && DECK_METHODS.includes(method)) return keepDeck(method, params)
       if (!run && method === 'action.run' && DECK_METHODS.includes(params.id)) return keepDeck(params.id, params.params ?? {})
       if (!run) throw Object.assign(new Error(`Unknown method ${method === 'action.run' ? params.id : method}`), { kind: 'not_found' })

@@ -1,18 +1,24 @@
-// Looking at a finished or failed thread marks it seen: shown in a window that has the focus, when it's selected, when
-// it finishes while shown, or when the window comes back to the front showing it. A question (blocked) waits for its
-// answer instead. So does looking at one back from a snooze by itself, whatever it's doing: its mark goes.
+// Looking at a thread marks it seen (`thread.seen`), in a window that has the focus: as it's shown, when its status
+// changes while shown (it finishes, or comes back from a snooze by itself), or when the window comes back to the front
+// showing it. The one place the window does. A finished or failed one is seen; a question (blocked) waits for its answer
+// instead. One back from a snooze by itself is seen whatever it's doing: its mark goes. What fails is said in the window.
 import type { UiApi } from './extension-api.ts'
+import { sayFailure } from './sidebar/state.ts'
 
 export function registerSeen(core: UiApi) {
   const look = () => {
-    const { focused, visible, selection, thread } = core.window
+    const { focused, visible, selection, thread, machines } = core.window
     if (!focused || !visible || !selection || thread?.id !== selection.thread) return
+    // A machine away can't be told; it's looked at again as the window comes to the front.
+    if (machines.find((m) => m.id === selection.machine)?.state !== 'connected') return
     if (thread.status.state !== 'done' && thread.status.state !== 'error' && !thread.unsnoozed) return
-    void core.dispatch('thread.seen', { thread: selection.thread }, { machine: selection.machine, source: 'auto' }).catch(() => {})
+    void core.dispatch('thread.seen', { thread: selection.thread }, { machine: selection.machine, source: 'auto' })
+      .catch((error: unknown) => sayFailure('Threads', `Couldn’t mark ${thread.title} seen`, error))
   }
   core.on('select', look)
   core.on('focus', ({ focused }) => { if (focused) look() })
   core.on('visibility', ({ visible }) => { if (visible) look() })
+  // A thread coming back from a snooze is listed again: its status is heard anew.
   core.on('thread.status', ({ machine, thread }) => {
     const { selection } = core.window
     if (selection?.machine === machine && selection.thread === thread.id) look()
