@@ -74,6 +74,13 @@ it('shows a page through the bridge\'s forward: at the address it gives, said wh
   const child = document.implementation.createHTMLDocument()
   Object.defineProperty(iframe, 'contentDocument', { configurable: true, value: child })
   iframe.dispatchEvent(load)
+  // A nested document keeps the keyboard but its keys never reach the outer listener.
+  await vi.waitFor(() => expect(same.find('.browser-release')).toBeTruthy())
+  const nested = child.createElement('iframe')
+  const focus = vi.spyOn(child, 'activeElement', 'get').mockReturnValue(nested)
+  await vi.waitFor(() => expect(same.find('.browser-release')).toBeNull())
+  focus.mockRestore()
+  await vi.waitFor(() => expect(same.find('.browser-release')).toBeTruthy())
   const escape = (shiftKey: boolean) => child.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey, cancelable: true }))
   expect(escape(false)).toBe(true)
   expect(escape(true)).toBe(false)

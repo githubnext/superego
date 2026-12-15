@@ -502,6 +502,10 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
         && input.shift && !input.meta && !input.control && !input.alt && !input.isComposing) {
         event.preventDefault()
         entry.inPage = false
+        // A sibling already navigating must undo Electron's focus steal back to the window, not this page.
+        for (const sibling of held.values()) {
+          if (sibling.window === entry.window && sibling.restoreFocus === contents) sibling.restoreFocus = entry.window.contents
+        }
         entry.window.contents.focus()
         tell(entry, { type: 'release' })
         return

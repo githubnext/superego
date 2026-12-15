@@ -272,6 +272,22 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(focusEventsFor('v1')).toHaveLength(1)
   })
 
+  it('restores the window instead of a guest released during a sibling reload', () => {
+    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const page = openView('page')
+    const sibling = openView('sibling')
+    sendOp('page', 'place', { x: 0, y: 0, width: 500, height: 300, releaseOnShiftEscape: true }, true)
+    page.focus()
+    sibling.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'http://localhost:4321/' })
+    page.emit('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', key: 'Escape', shift: true })
+    expect(focusedContents).toBe(windowContents)
+    stealFocusTwice(sibling)
+    sibling.emit('did-navigate')
+    expect(focusedContents).toBe(windowContents)
+    expect(focusEventsFor('page')).toHaveLength(1)
+    expect(focusEventsFor('sibling')).toHaveLength(0)
+  })
+
   it('restores focus to a sibling WebContentsView that held focus during another view reload', () => {
     const { openView, focusEventsFor, stealFocusTwice } = setup()
     const sibling = openView('sibling', 'http://localhost:3000/')

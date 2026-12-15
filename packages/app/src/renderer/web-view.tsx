@@ -150,6 +150,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let active = false
+    let canRelease = false
     let child: Document | null = null
     const release = (event: globalThis.KeyboardEvent) => {
       if (document.activeElement !== frame.current) return
@@ -168,9 +169,12 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
         child?.removeEventListener('keydown', release, true)
         doc?.addEventListener('keydown', release, true)
       }
-      if (next !== active || (next && doc !== child)) {
+      // Keys in a nested frame never reach this document, even on the same origin.
+      const releasable = next && doc !== null && !doc.activeElement?.matches('iframe, frame')
+      if (next !== active || releasable !== canRelease) {
         active = next
-        listener.current?.({ type: 'keyboard', active, canRelease: Boolean(doc) })
+        canRelease = releasable
+        listener.current?.({ type: 'keyboard', active, canRelease })
       }
       child = doc
       if (inside && !document.hidden) timer = setTimeout(sync, 200)
