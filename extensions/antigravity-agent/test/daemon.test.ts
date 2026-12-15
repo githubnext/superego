@@ -60,7 +60,7 @@ describe('a turn', () => {
     expect(transcript).toContain('"input":100')
     // A new session in its folder, Superego's part of the prompt appended, the profile's instructions with it.
     const [created] = fake.calls('session/new')
-    expect(created).toMatchObject({ cwd, mcpServers: [] })
+    expect(created).toMatchObject({ cwd, mcpServers: [expect.objectContaining({ name: 'superego' })] })
     expect(created._meta.antigravity.systemPrompt.append).toContain('Superego thread')
     expect(created._meta.antigravity.systemPrompt.append).toContain('Speak plainly.')
     // The machine's mode (auto), set as it isn't the session's.
@@ -86,7 +86,7 @@ describe('a turn', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 2 of this session')
     expect(fake.spawns()).toBe(2)
-    expect(fake.calls('session/resume')).toEqual([{ sessionId: fake.calls('session/new')[0] && expect.any(String), cwd, mcpServers: [] }])
+    expect(fake.calls('session/resume')).toEqual([{ sessionId: fake.calls('session/new')[0] && expect.any(String), cwd, mcpServers: [expect.objectContaining({ name: 'superego' })] }])
     expect(fake.calls('session/new')).toHaveLength(1)
 
     // Transient transport failure on resume: automatically retried once on a fresh process without losing the session.
@@ -147,7 +147,7 @@ describe('a turn', () => {
     const done = await d!.send(thread, 'Say hi')
     expect(done.status).toMatchObject({ state: 'done', msg: 'Hello there' })
     const [created] = fake.calls('session/new')
-    expect(created).toEqual({ cwd, mcpServers: [] })
+    expect(created).toMatchObject({ cwd, mcpServers: [expect.objectContaining({ name: 'superego' })] })
     expect(created._meta).toBeUndefined()
   })
 

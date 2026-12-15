@@ -1,7 +1,8 @@
 // Antigravity's tool calls as the transcript has them: Superego's own names where they're the same tools, their
 // results' text, and an edit's diff as Superego's edit tool reports it.
 import { describe, expect, it } from 'vitest'
-import { lineDiff, resultDetails, resultText, toolCall } from '../src/messages.ts'
+import { lineDiff, resultDetails, resultText, toolCall, toolResultMessage } from '../src/messages.ts'
+import { normalizeSuperegoToolName } from '../src/tools.ts'
 
 describe('toolCall', () => {
   it("names a command, a read, an edit and a new file as Superego's own tools", () => {
@@ -15,12 +16,47 @@ describe('toolCall', () => {
       .toEqual({ name: 'write', arguments: { path: '/w/b.ts', content: 'new\n' } })
   })
 
+  it('normalizes Superego MCP tool names to native short names even when ACP sets kind=execute', () => {
+    expect(normalizeSuperegoToolName('mcp_superego_process_start')).toBe('process_start')
+    expect(normalizeSuperegoToolName('mcp__superego__pane_open')).toBe('pane_open')
+    expect(normalizeSuperegoToolName('superego:browser_snapshot')).toBe('browser_snapshot')
+    expect(normalizeSuperegoToolName('superego/ask_user')).toBe('ask_user')
+    expect(normalizeSuperegoToolName('process_start')).toBe('process_start')
+    expect(normalizeSuperegoToolName('search_web')).toBeUndefined()
+
+    expect(toolCall({
+      toolCallId: '7',
+      name: 'mcp_superego_process_start',
+      kind: 'execute',
+      args: { name: 'dev', command: 'echo hi' },
+    })).toEqual({ name: 'process_start', arguments: { name: 'dev', command: 'echo hi' } })
+  })
+
   it("keeps Antigravity's own name and input for the rest", () => {
     expect(toolCall({ toolCallId: '6', name: 'search_web', kind: 'fetch', rawInput: { query: 'acp' } })).toEqual({ name: 'search_web', arguments: { query: 'acp' } })
   })
 })
 
 describe('results', () => {
+  it('preserves image blocks and native details from a Superego ToolRun', () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const msg = toolResultMessage(
+      'c1',
+      'browser_screenshot',
+      { toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'raw wrapper' } }] },
+      123,
+      { content: [{ type: 'text', text: 'Screenshot taken' }, { type: 'image', data: png, mimeType: 'image/png' }], isError: false, details: { width: 800 } },
+    )
+    expect(msg).toEqual({
+      role: 'toolResult',
+      toolCallId: 'c1',
+      toolName: 'browser_screenshot',
+      content: [{ type: 'text', text: 'Screenshot taken' }, { type: 'image', data: png, mimeType: 'image/png' }],
+      details: { width: 800 },
+      isError: false,
+      timestamp: 123,
+    })
+  })
   it("are the call's content, else its raw output", () => {
     expect(resultText({ toolCallId: '1', content: [{ type: 'content', content: { type: 'text', text: 'a' } }, { type: 'content', content: { type: 'text', text: 'b' } }] })).toBe('a\nb')
     expect(resultText({ toolCallId: '1', rawOutput: 'raw' })).toBe('raw')

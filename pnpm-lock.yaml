@@ -381,9 +381,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
+      '@superegotools/agent-ui':
+        specifier: workspace:*
+        version: link:../agent-ui
+      '@superegotools/browser':
+        specifier: workspace:*
+        version: link:../browser
+      '@superegotools/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@superegotools/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@types/react':
         specifier: ^19
         version: 19.3.0

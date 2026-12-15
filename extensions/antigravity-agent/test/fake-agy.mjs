@@ -103,6 +103,7 @@ function spawnMcpClient(cfg) {
 async function connectMcp(sessionId, mcpServers) {
   const prev = mcpClients.get(sessionId)
   if (prev) { prev.close(); mcpClients.delete(sessionId) }
+  if (existsSync(join(dir, 'skip-mcp'))) return
   const first = (mcpServers ?? []).find((s) => s && typeof s.command === 'string')
   if (!first) return
   const client = spawnMcpClient(first)
@@ -207,6 +208,101 @@ async function prompt(sessionId, blocks) {
         client.request('tools/call', { name: 'echo', arguments: { n } }).promise.then((r) => r.content[0]?.text ?? '')
       ))
       say(`CONCURRENT:${results.join('|')}`)
+    }
+  } else if (text.startsWith('McpSteps ')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) say('NO_MCP')
+    else {
+      const steps = JSON.parse(text.slice('McpSteps '.length))
+      const listed = await client.request('tools/list', {}).promise
+      const results = []
+      let stepIdx = 0
+      for (const step of steps) {
+        const callId = step.id ?? `mcp_step_${++stepIdx}`
+        const acpName = step.acpName ?? `mcp_superego_${step.name}`
+        const call = {
+          toolCallId: callId,
+          name: acpName,
+          args: step.arguments ?? {},
+          ...(step.kind ? { kind: step.kind } : {}),
+          title: step.title ?? acpName,
+          rawInput: step.arguments ?? {},
+        }
+        if (step.emitAcp !== false) {
+          update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+        }
+        if (step.requirePermission) {
+          update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
+          const answer = await ask('session/request_permission', {
+            sessionId,
+            toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
+            options: [
+              { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+              { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          })
+          const outcome = answer.result?.outcome
+          if (outcome?.outcome === 'cancelled') { await cancelled; return { stopReason: 'cancelled' } }
+          if (outcome?.optionId === 'deny') {
+            update(sessionId, {
+              sessionUpdate: 'tool_call_update',
+              ...call,
+              status: 'failed',
+              content: [{ type: 'content', content: { type: 'text', text: 'The user denied this' } }],
+            })
+            results.push({ id: callId, name: step.name, denied: true })
+            continue
+          }
+        }
+        const rpc = client.request('tools/call', {
+          name: step.name,
+          arguments: step.arguments ?? {},
+          ...(step.passMetaId ? { _meta: { toolCallId: callId } } : {}),
+        })
+        let cancelTimer
+        if (typeof step.cancelAfterMs === 'number') {
+          cancelTimer = setTimeout(() => {
+            client.notify('notifications/cancelled', { requestId: rpc.id, reason: 'Step cancelled' })
+          }, step.cancelAfterMs)
+        }
+        let stoppedTurn = false
+        const onTurnCancel = cancelled.then(() => {
+          stoppedTurn = true
+          client.notify('notifications/cancelled', { requestId: rpc.id, reason: 'Session cancelled' })
+        })
+        try {
+          const res = await Promise.race([rpc.promise, onTurnCancel.then(() => undefined)])
+          clearTimeout(cancelTimer)
+          if (stoppedTurn) {
+            await rpc.promise.catch(() => {})
+            return { stopReason: 'cancelled' }
+          }
+          results.push({ id: callId, name: step.name, result: res })
+          if (step.emitAcp !== false) {
+            const textOut = (res.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n')
+            update(sessionId, {
+              sessionUpdate: 'tool_call_update',
+              ...call,
+              status: res.isError ? 'failed' : 'completed',
+              content: [{ type: 'content', content: { type: 'text', text: textOut } }],
+            })
+          }
+        } catch (err) {
+          clearTimeout(cancelTimer)
+          if (stoppedTurn) return { stopReason: 'cancelled' }
+          results.push({ id: callId, name: step.name, rpcError: err.message })
+          if (step.emitAcp !== false) {
+            update(sessionId, {
+              sessionUpdate: 'tool_call_update',
+              ...call,
+              status: 'failed',
+              content: [{ type: 'content', content: { type: 'text', text: err.message } }],
+            })
+          }
+        }
+      }
+      writeFileSync(join(dir, 'mcp-report.json'), JSON.stringify({ tools: listed.tools.map((t) => t.name), results }))
+      say(`STEPS_DONE:${results.length}`)
     }
   } else if (text.startsWith('McpWait')) {
     const client = mcpClients.get(sessionId)

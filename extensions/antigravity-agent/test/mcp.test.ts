@@ -492,4 +492,41 @@ describe('ThreadMcpTransport', () => {
     expect(fake.spawns()).toBe(2)
     expect(fake.calls('session/resume')[0].mcpServers).toHaveLength(1)
   })
+
+  it('reports verified tools/list and list failures on ThreadMcpTransport health events', async () => {
+    const events: unknown[] = []
+    const transport = await ThreadMcpTransport.start({
+      thread: 't-health',
+      version: '0.2.0',
+      onHealth: (e) => events.push(e),
+    })
+    transports.push(transport)
+    const bridge = openBridge(transport)
+    await bridge.request('initialize', { protocolVersion: '2025-11-25' }).promise
+    expect(transport.verified).toBeUndefined()
+
+    // Failing tools/list records lastError and emits an error health event.
+    const bad = transport.bindTurn({
+      list: () => { throw new Error('boom list') },
+      call: async () => ({ content: [] }),
+    })
+    await expect(bridge.request('tools/list').promise).rejects.toThrow(/boom list/)
+    expect(transport.verified).toBeUndefined()
+    expect(transport.lastError).toBe('boom list')
+    expect(events).toEqual([expect.objectContaining({ kind: 'error', error: 'boom list' })])
+    bad.unbind()
+
+    // Subsequent working tools/list clears lastError and marks verified.
+    const good = transport.bindTurn({
+      list: () => [{ name: 'ok', description: 'ok', inputSchema: { type: 'object' } }],
+      call: async () => ({ content: [] }),
+    })
+    await expect(bridge.request('tools/list').promise).resolves.toEqual({
+      tools: [{ name: 'ok', description: 'ok', inputSchema: { type: 'object' } }],
+    })
+    expect(transport.verified).toMatchObject({ count: 1 })
+    expect(transport.lastError).toBeUndefined()
+    expect(events[1]).toMatchObject({ kind: 'verified', count: 1 })
+    good.unbind()
+  })
 })

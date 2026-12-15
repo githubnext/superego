@@ -150,6 +150,25 @@ export const SIGNED_OUT = 'antigravity-agent.signedOut'
 /** What such a thread's status says. */
 export const SIGN_IN = "Antigravity isn't signed in: run agy acp --login"
 
+/**
+ * Internal MCP host-tool bridge health for a thread: a scoped value by thread (`BridgeHealth | null`).
+ * Tracks whether `agy` actually verified `tools/list` on the current connection (not just that a bridge was
+ * configured), records failures, and resets on reconnect.
+ */
+export const BRIDGE_HEALTH = 'antigravity-agent.bridgeHealth'
+export type BridgeState = 'unconfigured' | 'connecting' | 'healthy' | 'unhealthy'
+export type BridgeHealth = {
+  state: BridgeState
+  /** Number of Superego host tools offered to the thread on this turn. */
+  offered: number
+  /** Number of tools returned by a verified `tools/list` call on the current connection. */
+  verified?: number
+  /** Why the bridge is unhealthy (when `state === 'unhealthy'`). */
+  error?: string
+  /** Timestamp (ms) of the last transition. */
+  at: number
+}
+
 /** How `agy` here is signed in, in a few words, or why that couldn't be told. */
 export function signedIn(check: AgyInstalled): string {
   if (check.error) return `Couldn't tell whether it's signed in: ${check.error}`

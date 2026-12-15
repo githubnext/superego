@@ -1,0 +1,452 @@
+// End-to-end tests of Antigravity Agent's shared Superego host tools over the real local stdio MCP bridge and
+// controlled fake-agy ACP server against a real Superego testDaemon with real extensions (Processes, Browser, core
+// pane_open, Tasks, Agent UI). No live inference or installed `agy` binary required.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { LiveState } from '@earendil-works/pi-durable'
+import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
+import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import agentUi from '@superegotools/agent-ui/daemon'
+import browser from '@superegotools/browser/daemon'
+import { ANSWER as BROWSER_ANSWER, ASKS as BROWSER_ASKS, type SiteAsk } from '@superegotools/browser/shared'
+import processes from '@superegotools/processes/daemon'
+import tasks from '@superegotools/tasks/daemon'
+import { antigravityAgent } from '../src/daemon.ts'
+import { ANSWER as AGY_ANSWER, AGY, BRIDGE_HEALTH, WAITING as AGY_WAITING, type AgyCheck, type Approval, type BridgeHealth } from '../src/shared.ts'
+import { fakeAgy, type FakeAgy } from './fake.ts'
+
+const UI_WAITING = 'agent-ui.waiting'
+const UI_ANSWER = 'agent-ui.answer'
+type UiWaiting = { id: string; tool: string; question?: string }
+
+const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+type McpReport = {
+  tools: string[]
+  results: {
+    id: string
+    name: string
+    denied?: boolean
+    rpcError?: string
+    result?: { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean }
+  }[]
+}
+
+const dirs: string[] = []
+const fakes: FakeAgy[] = []
+const daemons: TestDaemon[] = []
+
+afterEach(async () => {
+  while (daemons.length) await daemons.pop()!.close()
+  while (fakes.length) fakes.pop()!.remove()
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
+})
+
+const profileOf = (extra: Record<string, unknown> = {}) => ({
+  'profile.ts': `export default ${JSON.stringify({ agent: 'antigravity-agent', ...extra })}\n`,
+})
+
+async function setup({
+  profile = profileOf(),
+  idleMs = 200,
+  extensions = [agentUi, processes, browser, tasks],
+  dataDir,
+  fake: existingFake,
+}: {
+  profile?: Record<string, string>
+  idleMs?: number
+  extensions?: unknown[]
+  dataDir?: string
+  fake?: FakeAgy
+} = {}) {
+  const fake = existingFake ?? fakeAgy({ signedIn: true })
+  if (!existingFake) fakes.push(fake)
+  const cwd = mkdtempSync(join(tmpdir(), 'agy-tools-e2e-'))
+  dirs.push(cwd)
+  const daemon = await testDaemon({
+    ...(dataDir ? { dataDir } : {}),
+    extensions: [
+      antigravityAgent({
+        executable: async () => fake.path,
+        idleMs,
+      }),
+      ...extensions,
+    ],
+    profile,
+  } as Parameters<typeof testDaemon>[0])
+  daemons.push(daemon)
+  await (await daemon.watch<AgyCheck | null>(AGY)).until((check) => check !== null, 'agy looked at')
+  const report = () => JSON.parse(readFileSync(join(fake.dir, 'mcp-report.json'), 'utf8')) as McpReport
+  return { daemon, fake, cwd, report }
+}
+
+/** A fake Superego desktop app handling `page.drive` for the real Browser extension (including screenshots). */
+async function fakeApp(daemon: TestDaemon) {
+  const { peer, close } = await daemon.connect()
+  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'] })
+  const allowed = new Map<string, Set<string>>()
+  const urls = new Map<string, string>()
+  const drives: PageDrive[] = []
+  const may = (thread: string, url: string) => {
+    const site = siteOf(url)
+    return !site || Boolean(allowed.get(thread)?.has(site))
+  }
+  peer.handle('page.drive', async (drive: PageDrive) => {
+    drives.push(drive)
+    switch (drive.op) {
+      case 'site': {
+        const site = siteOf(drive.url)
+        return { ...(site ? { site } : {}), allowed: may(drive.thread, drive.url) }
+      }
+      case 'allow':
+        allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
+        return null
+      case 'attach': {
+        const url = urls.get(drive.pane) ?? 'http://localhost:5173/'
+        if (!may(drive.thread, url)) {
+          throw new RpcError('site_not_allowed', `The page is on ${siteOf(url)}, which the user hasn't let the agent use in this thread.`, { data: { site: siteOf(url)! } })
+        }
+        return { url, title: 'App' }
+      }
+      case 'frames': return []
+      case 'send':
+        if (drive.method === 'Accessibility.getFullAXTree') {
+          return {
+            nodes: [
+              { nodeId: 'r', role: { value: 'RootWebArea' }, childIds: ['h'] },
+              { nodeId: 'h', parentId: 'r', role: { value: 'heading' }, name: { value: 'Issues' }, backendDOMNodeId: 4 },
+            ],
+          }
+        }
+        if (drive.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' } } }
+        if (drive.method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+        if (drive.method === 'Page.getLayoutMetrics') return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } }
+        if (drive.method === 'Page.captureScreenshot') return { data: TINY_PNG }
+        return {}
+      default: return null
+    }
+  })
+  return { peer, close, allowed, urls, drives }
+}
+
+type TranscriptToolCall = { id: string; name: string; arguments: Record<string, unknown> }
+type TranscriptToolResult = {
+  toolCallId: string
+  toolName: string
+  isError: boolean
+  details?: unknown
+  content: { type: string; text?: string; data?: string; mimeType?: string }[]
+}
+
+async function transcriptTools(daemon: TestDaemon, threadId: string) {
+  const entries = JSON.parse(await daemon.transcript(threadId)) as { model?: Record<string, unknown>[] }[]
+  const calls: TranscriptToolCall[] = []
+  const results: TranscriptToolResult[] = []
+  for (const entry of entries) {
+    for (const msg of entry.model ?? []) {
+      if (msg.role === 'assistant' && Array.isArray(msg.content)) {
+        for (const block of msg.content as { type: string; id?: string; name?: string; arguments?: Record<string, unknown> }[]) {
+          if (block.type === 'toolCall') calls.push({ id: block.id!, name: block.name!, arguments: block.arguments ?? {} })
+        }
+      }
+      if (msg.role === 'toolResult') results.push(msg as unknown as TranscriptToolResult)
+    }
+  }
+  return { calls, results }
+}
+
+const live = async (daemon: TestDaemon, thread: string) =>
+  (await daemon.call<{ value: { docs: Record<string, unknown> } }>('thread.watch', { thread })).value.docs['pi.live'] as LiveState | undefined
+
+describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
+  it('runs real Processes, Browser (including image screenshot), pane_open, tasks, and ask_user with native rows and no duplicate MCP wrappers', async () => {
+    const { daemon, fake, cwd, report } = await setup()
+    const app = await fakeApp(daemon)
+    try {
+      const thread = await daemon.thread(undefined, { cwd })
+      const uiWaiting = await daemon.watch<UiWaiting[]>(UI_WAITING, { scope: thread.id })
+      const health = await daemon.watch<BridgeHealth | null>(BRIDGE_HEALTH, { scope: thread.id })
+
+      const steps = [
+        { name: 'task_start', acpName: 'mcp_superego_task_start', arguments: { title: 'Start server and verify page' } },
+        { name: 'process_start', acpName: 'mcp_superego_process_start', kind: 'execute', arguments: { name: 'dev', kind: 'server', command: 'echo READY_SERVER && sleep 30' } },
+        { name: 'process_wait', acpName: 'mcp_superego_process_wait', arguments: { id: 'dev', for: 'READY_SERVER', timeout: 5 } },
+        { name: 'pane_open', acpName: 'mcp__superego__pane_open', arguments: { kind: 'browser', params: { url: 'http://localhost:5173/' } } },
+        { name: 'browser_snapshot', acpName: 'superego:browser_snapshot', arguments: {} },
+        { name: 'browser_screenshot', acpName: 'mcp_superego_browser_screenshot', arguments: {} },
+        { name: 'ask_user', acpName: 'mcp_superego_ask_user', arguments: { question: 'Stop the server now?', options: ['Yes', 'No'] } },
+        { name: 'process_stop', acpName: 'mcp_superego_process_stop', arguments: { id: 'dev' } },
+        { name: 'task_finish', acpName: 'mcp_superego_task_finish', arguments: { status: 'success', outcome: 'Verified server and page.' } },
+      ]
+
+      await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+
+      // Real ask_user question card appears while the tool is running; check live ToolSlot has native name too.
+      const [asked] = await uiWaiting.until((list) => list.length > 0, 'ask_user question')
+      expect(asked).toMatchObject({ tool: 'ask_user', question: 'Stop the server now?' })
+      const liveNow = await live(daemon, thread.id)
+      expect(liveNow?.tools?.some((slot) => slot.name === 'ask_user' && slot.status === 'running')).toBe(true)
+
+      await daemon.dispatch(UI_ANSWER, { id: asked!.id, text: 'Yes' })
+      const done = await daemon.idle(thread.id)
+      // Real Tasks extension sets the thread's done status message to task_finish's outcome.
+      expect(done.status).toMatchObject({ state: 'done', msg: 'Verified server and page.' })
+
+      // 1. Native Antigravity discovery prompt (no Claude ToolSearch or mcp__superego__ instructions).
+      const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
+      expect(append).toContain('<superego_tools>')
+      expect(append).toContain('"superego" MCP server')
+      expect(append).not.toContain('ToolSearch')
+      expect(append).not.toContain('mcp__superego__')
+      expect(append).toContain('- process_start:')
+      expect(append).toContain('- browser_snapshot:')
+      expect(append).toContain('<processes>')
+      expect(append).toContain('<browser>')
+      expect(append).toContain('<panes>')
+      expect(append).toContain('<task_reporting>')
+
+      // 2. MCP tools/list exposed eager & deferred tools.
+      const rep = report()
+      for (const name of ['process_start', 'process_wait', 'process_stop', 'browser_snapshot', 'browser_screenshot', 'pane_open', 'task_start', 'task_finish', 'ask_user']) {
+        expect(rep.tools).toContain(name)
+      }
+
+      // 3. Every real extension tool succeeded.
+      expect(rep.results.map((r) => r.name)).toEqual(steps.map((s) => s.name))
+      for (const r of rep.results) expect(r.result?.isError, r.name).toBeFalsy()
+      expect(rep.results.find((r) => r.name === 'process_wait')!.result!.content[0]!.text).toContain('READY_SERVER')
+      expect(rep.results.find((r) => r.name === 'browser_snapshot')!.result!.content[0]!.text).toContain('heading "Issues"')
+      expect(rep.results.find((r) => r.name === 'ask_user')!.result!.content[0]!.text).toContain('Yes')
+
+      // 4. Image result returned over MCP AND preserved in the transcript ToolResultEntry.
+      const shotMcp = rep.results.find((r) => r.name === 'browser_screenshot')!.result!
+      expect(shotMcp.content.some((c) => c.type === 'image' && /^image\/(png|jpeg|webp)$/.test(c.mimeType ?? '') && Boolean(c.data))).toBe(true)
+
+      // 5. Real Browser pane opened beside the thread.
+      const info = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+      expect(info.panes).toMatchObject([{ kind: 'browser', params: { url: 'http://localhost:5173/' } }])
+
+      // 6. Transcript has exactly ONE native row per call (no duplicate rows, no raw mcp_superego_* wrappers),
+      //    preserves image content and native renderer details.
+      const { calls, results } = await transcriptTools(daemon, thread.id)
+      const expectedNames = steps.map((s) => s.name)
+      expect(calls.map((c) => c.name)).toEqual(expectedNames)
+      expect(results.map((r) => r.toolName)).toEqual(expectedNames)
+      const shotResult = results.find((r) => r.toolName === 'browser_screenshot')!
+      // Transcript entries stub image pixels to `{ type: 'image', mimeType, bytes, width?, height? }` over thread.watch.
+      expect(shotResult.content.some((c) => c.type === 'image' && /^image\/(png|jpeg|webp)$/.test(c.mimeType ?? '') && ((c as { bytes?: number }).bytes ?? 0) > 0)).toBe(true)
+      expect(shotResult.details).toMatchObject({ url: 'http://localhost:5173/' })
+      const askResult = results.find((r) => r.toolName === 'ask_user')!
+      expect(askResult.details).toMatchObject({ answer: 'Yes' })
+
+      // 7. Internal bridge health verified tools/list.
+      expect(health.value).toMatchObject({ state: 'healthy', offered: rep.tools.length, verified: rep.tools.length })
+    } finally {
+      app.close()
+    }
+  })
+
+  it('enforces browser site consent and never blanket-allows or bypasses ACP permission requests for MCP tools', async () => {
+    const { daemon, cwd, report } = await setup()
+    const app = await fakeApp(daemon)
+    try {
+      const thread = await daemon.thread(undefined, { cwd })
+      const browserAsks = await daemon.watch<SiteAsk[]>(BROWSER_ASKS, { scope: thread.id })
+      const agyWaiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
+
+      const steps = [
+        { name: 'browser_navigate', arguments: { url: 'https://example.com/' } },
+        // ACP asks permission before calling an MCP Superego tool: must NOT be auto-approved.
+        { name: 'pane_open', acpName: 'mcp_superego_pane_open', requirePermission: true, arguments: { kind: 'diff' } },
+      ]
+
+      await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+
+      // 1. Browser site consent waits on the user; a CLI client from the thread is refused.
+      const [siteAsk] = await browserAsks.until((list) => list.length > 0, 'browser site consent')
+      expect(siteAsk!.site).toBe('example.com')
+
+      const cli = await daemon.connect()
+      try {
+        await cli.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+        await expect(cli.peer.call('action.run', { id: BROWSER_ANSWER, params: { id: siteAsk!.id, answer: 'allow' } }))
+          .rejects.toMatchObject({ kind: 'consent' })
+      } finally {
+        cli.close()
+      }
+      await daemon.dispatch(BROWSER_ANSWER, { id: siteAsk!.id, answer: 'deny', message: 'Not that site' })
+
+      // 2. ACP permission for MCP tool waits on user approval (no blanket MCP allow).
+      const [approval] = await agyWaiting.until((list) => list.length > 0, 'antigravity MCP approval')
+      expect(approval!.tool).toBe('mcp_superego_pane_open')
+      await daemon.dispatch(AGY_ANSWER, { id: approval!.id, choice: 'deny' })
+
+      await daemon.idle(thread.id)
+
+      const rep = report()
+      expect(rep.results[0]!.result?.isError).toBe(true)
+      expect(rep.results[0]!.result?.content[0]!.text).toContain('example.com')
+      expect(app.allowed.get(thread.id)?.has('example.com')).toBeFalsy()
+      expect(rep.results[1]!.denied).toBe(true)
+
+      // Denied pane_open (diff) never opened a diff pane.
+      const info = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+      expect(info.panes?.some((p) => p.kind === 'diff')).toBe(false)
+    } finally {
+      app.close()
+    }
+  })
+
+  it('excludes tools from disabled extensions and profile without rules, and refreshes on toggle', async () => {
+    const { daemon, fake, cwd, report } = await setup({
+      profile: profileOf({ without: ['processes'] }),
+    })
+
+    await daemon.call('settings.set', { key: 'extensions.browser', value: false })
+    const thread = await daemon.thread(undefined, { cwd })
+
+    const steps = [
+      { name: 'browser_navigate', arguments: { url: 'http://localhost:5173/' } },
+      { name: 'process_start', arguments: { name: 'dev', kind: 'server', command: 'echo hi' } },
+    ]
+    await daemon.send(thread, `McpSteps ${JSON.stringify(steps)}`)
+
+    const rep = report()
+    expect(rep.tools).not.toContain('browser_navigate')
+    expect(rep.tools).not.toContain('browser_snapshot')
+    expect(rep.tools).not.toContain('process_start')
+    expect(rep.tools).toContain('pane_open')
+
+    const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
+    expect(append).not.toContain('- browser_navigate:')
+    expect(append).not.toContain('<browser>')
+    expect(append).not.toContain('- process_start:')
+    expect(append).not.toContain('<processes>')
+
+    expect(rep.results[0]!.result).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'No tool browser_navigate here' }],
+    })
+    expect(rep.results[1]!.result).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'No tool process_start here' }],
+    })
+
+    // Re-enabling Browser between turns changes the process key and resumes with updated tools.
+    expect(fake.spawns()).toBe(1)
+    await daemon.call('settings.set', { key: 'extensions.browser', value: true })
+    const listed = await daemon.send(thread, 'McpList')
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/resume')).toHaveLength(1)
+    expect(listed.status.msg).toContain('browser_snapshot')
+    expect(listed.status.msg).not.toContain('process_start')
+  })
+
+  it('cancels an in-flight MCP tool call on notifications/cancelled and aborts cleanly on thread Stop', async () => {
+    const { daemon, cwd, report } = await setup()
+    const thread = await daemon.thread(undefined, { cwd })
+    const uiWaiting = await daemon.watch<UiWaiting[]>(UI_WAITING, { scope: thread.id })
+
+    // 1. Per-call notifications/cancelled withdraws ask_user and lets the turn recover.
+    const cancelSteps = [
+      { name: 'ask_user', arguments: { question: 'Will be cancelled' }, cancelAfterMs: 150 },
+    ]
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(cancelSteps)}` })
+    await uiWaiting.until((list) => list.length > 0, 'question appears')
+    await uiWaiting.until((list) => list.length === 0, 'question withdrawn on cancel')
+    await daemon.idle(thread.id)
+    expect(report().results[0]!.rpcError).toMatch(/cancelled|ended/i)
+
+    // 2. User Stop aborts in-flight ask_user and closes the open transcript call as Stopped.
+    const stopSteps = [
+      { name: 'ask_user', arguments: { question: 'Waiting forever until Stop' } },
+    ]
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(stopSteps)}` })
+    const [asked] = await uiWaiting.until((list) => list.length > 0, 'ask_user waiting for stop')
+    expect(asked!.question).toBe('Waiting forever until Stop')
+
+    await daemon.call('thread.stop', { thread: thread.id })
+    await uiWaiting.until((list) => list.length === 0, 'question withdrawn on stop')
+    await daemon.idle(thread.id)
+
+    const { results } = await transcriptTools(daemon, thread.id)
+    expect(results.some((r) => r.toolName === 'ask_user' && r.isError && r.content.some((c) => c.text === 'Stopped'))).toBe(true)
+  })
+
+  it('keeps Superego tools active across reused turns, idle resume, and a full daemon restart', async () => {
+    const { daemon, fake, cwd, report } = await setup({ idleMs: 60_000 })
+    const thread = await daemon.thread(undefined, { cwd })
+    const health = await daemon.watch<BridgeHealth | null>(BRIDGE_HEALTH, { scope: thread.id })
+
+    // Turn 1 (session/new)
+    const turn1Steps = [{ name: 'pane_open', arguments: { kind: 'diff' } }]
+    expect((await daemon.send(thread, `McpSteps ${JSON.stringify(turn1Steps)}`)).status.msg).toBe('STEPS_DONE:1')
+    expect(fake.spawns()).toBe(1)
+
+    // Turn 2 (reused process & MCP bridge)
+    const turn2Steps = [
+      { name: 'process_start', arguments: { name: 'bg', kind: 'server', command: 'echo ALIVE_T2 && sleep 30' } },
+      { name: 'process_wait', arguments: { id: 'bg', for: 'ALIVE_T2', timeout: 5 } },
+      { name: 'process_stop', arguments: { id: 'bg' } },
+    ]
+    expect((await daemon.send(thread, `McpSteps ${JSON.stringify(turn2Steps)}`)).status.msg).toBe('STEPS_DONE:3')
+    expect(fake.spawns()).toBe(1)
+
+    // Full daemon restart on the same folder: in-memory AgyProcesses is gone, SessionDoc persists.
+    await daemon.restart()
+
+    const turn3Steps = [
+      { name: 'process_start', arguments: { name: 'after-restart', kind: 'server', command: 'echo AFTER_RESTART && sleep 30' } },
+      { name: 'process_wait', arguments: { id: 'after-restart', for: 'AFTER_RESTART', timeout: 5 } },
+      { name: 'process_stop', arguments: { id: 'after-restart' } },
+    ]
+    const afterRestart = await daemon.send(thread, `McpSteps ${JSON.stringify(turn3Steps)}`)
+    expect(afterRestart.status).toMatchObject({ state: 'done', msg: 'STEPS_DONE:3' })
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/new')).toHaveLength(1)
+    expect(fake.calls('session/resume')).toHaveLength(1)
+    expect(report().results.find((r) => r.name === 'process_wait')!.result!.content[0]!.text).toContain('AFTER_RESTART')
+    expect(health.value).toMatchObject({ state: 'healthy', verified: expect.any(Number) })
+  })
+
+  it('tracks internal bridge health: unhealthy when tools/list is never verified, healthy once verified, and resets on reconnect', async () => {
+    const { daemon, fake, cwd } = await setup({ idleMs: 50 })
+    const thread = await daemon.thread(undefined, { cwd })
+    const health = await daemon.watch<BridgeHealth | null>(BRIDGE_HEALTH, { scope: thread.id })
+
+    // 1. Bridge configured, but agy skips connecting to MCP (no tools/list): must be unhealthy, not healthy.
+    writeFileSync(join(fake.dir, 'skip-mcp'), '')
+    expect((await daemon.send(thread, 'Say hi')).status.msg).toBe('Hello there')
+    expect(health.value).toMatchObject({
+      state: 'unhealthy',
+      offered: expect.any(Number),
+      error: expect.stringMatching(/tools\/list/i),
+    })
+    expect(health.value!.offered).toBeGreaterThan(0)
+    expect(health.value!.verified).toBeUndefined()
+
+    // 2. Idle out and reconnect with MCP working: resets and transitions to healthy after tools/list.
+    rmSync(join(fake.dir, 'skip-mcp'))
+    await new Promise((r) => setTimeout(r, 250))
+    expect((await daemon.send(thread, 'Count')).status.msg).toBe('Turn 2 of this session')
+    expect(fake.spawns()).toBe(2)
+    expect(health.value).toMatchObject({
+      state: 'healthy',
+      offered: expect.any(Number),
+      verified: expect.any(Number),
+    })
+    expect(health.value!.verified).toBe(health.value!.offered)
+
+    // 3. Idle out and reconnect with MCP broken again: stale healthy status must reset to unhealthy.
+    writeFileSync(join(fake.dir, 'skip-mcp'), '')
+    await new Promise((r) => setTimeout(r, 250))
+    expect((await daemon.send(thread, 'Count')).status.msg).toBe('Turn 3 of this session')
+    expect(fake.spawns()).toBe(3)
+    expect(health.value).toMatchObject({
+      state: 'unhealthy',
+      error: expect.stringMatching(/tools\/list/i),
+    })
+  })
+})

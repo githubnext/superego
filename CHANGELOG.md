@@ -14,6 +14,7 @@
 - Panes now share one tabbed column by default. Choose Scroll in Settings → Workspace to see them side by side.
 - Quiet threads keep questions and failures in order and show live progress on each running tool.
 - Antigravity threads ask to retry or start fresh instead of silently starting a new session when resuming fails.
+- Antigravity threads can use Superego's host tools (Processes, Browser, panes, questions, images, and tasks) over a per-thread MCP bridge across new, resumed, and restarted sessions.
 - Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
 - Process reports and Run config errors fit on one line. Click to see the details.
 - Claude Agent detects missing or failed Superego tool bridges (showing Tools offline with a safe reconnect) and displays Claude Code’s reported sign-in method and source.

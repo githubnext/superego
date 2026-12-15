@@ -13,15 +13,17 @@
 // - Stop asks Antigravity to end its turn (`session/cancel`); what it asked meanwhile is answered cancelled;
 // - "Authentication required" leaves the thread waiting for `agy` to be signed in (the host's).
 import type { Context } from '@earendil-works/chord/context'
+import type { JsonValue } from '@earendil-works/chord/json'
 import { AssistantEntry, defineDoc, defineTask, LiveDoc, ToolResultEntry, type Agent, type EntryId, type EntryRecord, type LiveState, type TaskRuntime, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
 import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
-import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
-import { appendChunk, assistantMessage, resultText, toolCall, toolResultMessage } from './messages.ts'
-import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type Kept, type Mode } from './shared.ts'
+import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
+import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage } from './messages.ts'
+import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Kept, type Mode } from './shared.ts'
+import { appendedPrompt as renderAntigravityPrompt, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -60,8 +62,10 @@ export type TurnHost = {
   signedOut(thread: string): void
   /** A tool call of the thread's Antigravity ended, named as the transcript has it: for extensions' `toolCalls`. */
   ended(record: ToolCallRecord): void
-  /** Optional per-turn MCP tool provider for Superego's host tools; when given, a local stdio MCP bridge is passed on new & resume. */
+  /** Optional per-turn MCP tool provider override (primarily for tests); defaults to Superego's shared host tools. */
   mcpTools?(params: { thread: string; runtime: TurnRuntime; agent: Agent; context: Context }): Promise<McpToolProvider | undefined> | McpToolProvider | undefined
+  /** Internal MCP host-tool bridge health transitions for this thread (verified `tools/list`, errors, reset on reconnect). */
+  bridgeHealth?(thread: string, health: BridgeHealth): void
 }
 
 type Checkpoint = { phase: 'run' }
@@ -99,27 +103,11 @@ export function contentFor(content: UserInput): ContentBlock[] {
   })
 }
 
-/** The sections of a thread's prompt appended to Antigravity's: how the thread shows messages, where it runs, and the profile's own instructions. */
-export const SECTIONS = ['markdown', 'where', 'instructions']
+export { SECTIONS }
 
-/** What Superego appends to Antigravity's system prompt (a new session's `_meta`): the thread's sections, rendered as a Superego thread's are. */
-export async function appendedPrompt(runtime: Runtime, agent: Agent, context: Context): Promise<string> {
-  const parts = [
-    'You are working in a Superego thread: Superego is the app showing this conversation to the user, beside others. '
-      + "What follows is Superego's, about the thread.",
-  ]
-  const env = await runtime.env(context).catch((error: unknown) => { runtime.report(error); return undefined })
-  for (const key of SECTIONS) {
-    const section = agent.sections.find((s) => s.key === key)
-    if (!section) continue
-    try {
-      const text = await section.render({ conversationId: runtime.conversationId, agent, env, shown: {}, read: runtime }, context)
-      if (text !== undefined) parts.push(section.tag === false ? text : `<${key}>\n${text}\n</${key}>`)
-    } catch (error) {
-      console.error(`Antigravity: the prompt section ${key} failed:`, error)
-    }
-  }
-  return parts.join('\n\n')
+/** What Superego appends to Antigravity's system prompt (a new session's `_meta`): native MCP discovery and the thread's sections. */
+export async function appendedPrompt(runtime: Runtime, agent: Agent, context: Context, tools = offeredTools(agent)): Promise<string> {
+  return renderAntigravityPrompt(runtime, agent, tools, context)
 }
 
 /** The tool calls of this run (from its first entry on) that have no result: cut off by a stop or a restart. */
@@ -279,10 +267,152 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const choices = host.options(thread)
   const cwd = agent.cwd ?? process.cwd()
   const args = choices.sandbox ? ['--sandbox'] : []
-  const provider = host.mcpTools ? await host.mcpTools({ thread, runtime, agent, context }) : undefined
-  const key = JSON.stringify({ executable, args, cwd, mcp: Boolean(provider) })
+  const tools = offeredTools(agent)
+
+  // Every write in order, one at a time: a published partial never lands after the entry that replaced it.
+  let writes: Promise<unknown> = Promise.resolve()
+  const write = (commit: Parameters<Runtime['commit']>[0], options?: Parameters<Runtime['commit']>[2]) => {
+    const next = writes.then(() => runtime.commit(commit, context, options))
+    // Keep the queue moving; callers handle `next`'s own rejection.
+    writes = next.catch(() => {})
+    return next
+  }
+  /** A write of what's shown live only: deferred, and refused once Stop came (expected: the run is ending). */
+  const show = (change: (live: LiveState) => void) => {
+    void write(async (tx) => { change(await tx.doc(LiveDoc, conversationId)); return undefined }, { persistence: { kind: 'deferred' } })
+      .catch((error: unknown) => { if (!runtime.signal.aborted) runtime.report(error) })
+  }
+
+  // ── Tool calls: their rows, live progress/details, and MCP correlation ───────────────────────────────────────────
+  /** Tool calls by ACP id: what Antigravity said of each, as the transcript names it, whether it ended, and whether paired with an MCP run. */
+  const calls = new Map<string, { info: ToolCallInfo; call: Call; done: boolean; paired: boolean }>()
+  /** Live and final native renderer details reported by Superego host tools, keyed by ACP `toolCallId`. */
+  const callDetails = new Map<string, JsonValue>()
+  /** Completed Superego host-tool runs (preserving rich content such as images, and details), keyed by ACP `toolCallId`. */
+  const mcpRuns = new Map<string, ToolRun>()
+  /** Active MCP host-tool executions not yet paired with an ACP `tool_call` row. */
+  const inFlightMcp: { name: string; args: Record<string, unknown>; pairedId?: string; latestDetails?: JsonValue }[] = []
+  let updates: Promise<void> = Promise.resolve()
+  let flushPending: ((usage?: PromptResponse['usage']) => Promise<void>) | undefined
+  let currentModel = () => choices.model ?? 'antigravity'
+
+  const reportDetails = (id: string, value: JsonValue) => {
+    callDetails.set(id, value)
+    show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
+  }
+
+  const sameArgs = (a: unknown, b: unknown) => {
+    try { return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {}) } catch { return false }
+  }
+
+  /** Find an open, unpaired ACP call matching an incoming MCP `tools/call`. */
+  const findOpenAcpCall = (name: string, args: Record<string, unknown>, hintedId: string): string | undefined => {
+    const hinted = calls.get(hintedId)
+    if (hinted && !hinted.done && !hinted.paired) return hintedId
+    let fallback: string | undefined
+    for (const [id, entry] of calls) {
+      if (entry.done || entry.paired || entry.call.name !== name) continue
+      if (sameArgs(entry.call.arguments, args)) return id
+      fallback ??= id
+    }
+    return fallback
+  }
+
+  /** Execute one of Superego's host tools over MCP, correlating progress/details and rich results with its ACP row. */
+  const runHostTool = async (
+    tool: (typeof tools)[number],
+    toolArgs: Record<string, unknown>,
+    callId: string,
+    signal: AbortSignal,
+  ): Promise<ToolRun> => {
+    const combined = AbortSignal.any([signal, runtime.signal])
+    await updates
+    const matchedId = findOpenAcpCall(tool.name, toolArgs, callId)
+    if (matchedId) calls.get(matchedId)!.paired = true
+    const inflight: (typeof inFlightMcp)[number] = { name: tool.name, args: toolArgs, ...(matchedId ? { pairedId: matchedId } : {}) }
+    if (!matchedId) inFlightMcp.push(inflight)
+    try {
+      const run = await runTool(tool, toolArgs, {
+        runtime,
+        callId: inflight.pairedId ?? callId,
+        signal: combined,
+        context,
+        threadLabel: 'an Antigravity thread',
+        details: (value) => {
+          inflight.latestDetails = value
+          if (inflight.pairedId) reportDetails(inflight.pairedId, value)
+        },
+      })
+      if (!inflight.pairedId) await updates
+      if (inflight.pairedId) {
+        mcpRuns.set(inflight.pairedId, run)
+        if (run.details !== undefined) callDetails.set(inflight.pairedId, run.details)
+      } else if (!runtime.signal.aborted) {
+        // ACP did not emit a `tool_call` update for this MCP call: record one native Superego row directly.
+        await flushPending?.()
+        const syntheticId = callId
+        const resultMsg = {
+          role: 'toolResult' as const,
+          toolCallId: syntheticId,
+          toolName: tool.name,
+          content: run.content,
+          ...(run.details !== undefined ? { details: run.details } : {}),
+          isError: run.isError,
+          timestamp: runtime.now(),
+        }
+        await write(async (tx) => {
+          const doc = await tx.doc(LiveDoc, conversationId)
+          delete doc.generation
+          await tx.appendEntry(AssistantEntry, conversationId, {
+            model: [assistantMessage([{ type: 'toolCall', id: syntheticId, name: tool.name, arguments: toolArgs as ToolCall['arguments'] }], currentModel())],
+          })
+          await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [resultMsg] })
+          return undefined
+        })
+        const text = contentText(run.content)
+        host.ended({ thread, call: { id: syntheticId, name: tool.name, args: toolArgs as Json }, result: { isError: run.isError, ...(text ? { text } : {}) } })
+      }
+      return run
+    } finally {
+      const idx = inFlightMcp.indexOf(inflight)
+      if (idx >= 0) inFlightMcp.splice(idx, 1)
+    }
+  }
+
+  const provider = host.mcpTools
+    ? await host.mcpTools({ thread, runtime, agent, context })
+    : (tools.length ? superegoToolProvider(tools, runHostTool) : undefined)
+
+  const reportHealth = (health: BridgeHealth) => {
+    host.bridgeHealth?.(thread, health)
+  }
+  const onBridgeEvent = (event: McpBridgeEvent) => {
+    if (event.kind === 'verified') {
+      reportHealth({ state: 'healthy', offered: tools.length || event.count, verified: event.count, at: event.at })
+    } else {
+      reportHealth({ state: 'unhealthy', offered: tools.length, error: event.error, at: event.at })
+    }
+  }
+
+  const key = JSON.stringify({
+    executable,
+    args,
+    cwd,
+    mcp: Boolean(provider),
+    tools: host.mcpTools ? undefined : tools.map((t) => t.name),
+  })
   const takeProcess = () => host.processes.take(thread, key, async (onClosed) => {
-    const mcp = provider ? await ThreadMcpTransport.start({ thread, version: host.version }) : undefined
+    let mcp: ThreadMcpTransport | undefined
+    if (provider) {
+      reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+      try {
+        mcp = await ThreadMcpTransport.start({ thread, version: host.version, onHealth: onBridgeEvent })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        reportHealth({ state: 'unhealthy', offered: tools.length, error: message, at: runtime.now() })
+        throw error
+      }
+    }
     try {
       return new AgyProcess({
         thread, key, executable, args, cwd, env: host.env(thread), version: host.version,
@@ -294,7 +424,32 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     }
   })
 
-  let { process: agy } = await takeProcess()
+  if (!provider) reportHealth({ state: 'unconfigured', offered: 0, at: runtime.now() })
+
+  let agy: AgyProcess
+  let reused: boolean
+  try {
+    ;({ process: agy, reused } = await takeProcess())
+  } catch (error) {
+    if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+    return fail(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
+  }
+
+  const syncReusedHealth = () => {
+    if (!provider || !agy.mcp) return
+    agy.mcp.setHealthListener(onBridgeEvent)
+    if (reused) {
+      if (agy.mcp.verified) {
+        reportHealth({ state: 'healthy', offered: tools.length || agy.mcp.verified.count, verified: agy.mcp.verified.count, at: agy.mcp.verified.at })
+      } else if (agy.mcp.lastError) {
+        reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp.lastError, at: runtime.now() })
+      } else {
+        reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+      }
+    }
+  }
+  syncReusedHealth()
+
   let mcpBinding: McpTurnBinding | undefined
   const bindMcp = () => {
     mcpBinding?.unbind()
@@ -323,7 +478,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
             console.error(`Antigravity: resuming thread ${thread}'s session ${resume} hit a transport failure, retrying:`, said(error, agy.stderr))
             mcpBinding?.unbind()
             agy.close()
-            ;({ process: agy } = await takeProcess())
+            ;({ process: agy, reused } = await takeProcess())
+            syncReusedHealth()
             bindMcp()
             init = await agy.ready
             continue
@@ -343,7 +499,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
             // User explicitly chose "Start fresh": ensure we have a live process before calling session/new.
             if (agy.closed) {
               mcpBinding?.unbind()
-              ;({ process: agy } = await takeProcess())
+              ;({ process: agy, reused } = await takeProcess())
+              syncReusedHealth()
               bindMcp()
               init = await agy.ready
             }
@@ -352,7 +509,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           // User chose "Retry": restart if the process died, then try session/resume again.
           if (agy.closed) {
             mcpBinding?.unbind()
-            ;({ process: agy } = await takeProcess())
+            ;({ process: agy, reused } = await takeProcess())
+            syncReusedHealth()
             bindMcp()
             init = await agy.ready
           }
@@ -360,7 +518,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       }
     }
     if (!found) {
-      const append = supportsPromptAppend(init) ? await appendedPrompt(runtime, agent, context) : undefined
+      const append = supportsPromptAppend(init) ? await appendedPrompt(runtime, agent, context, tools) : undefined
       found = loaded(await agy.client.newSession(cwd, append, mcpServersOf()))
     }
     open = found
@@ -386,6 +544,9 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       agy.detach(host.idleMs)
       runtime.signal.throwIfAborted()
     }
+    if (provider && !agy.mcp?.verified) {
+      reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp?.lastError ?? said(error, agy.stderr), at: runtime.now() })
+    }
     // An `agy` that couldn't start the turn isn't kept: what failed it (its sign-in, say) is read as it starts.
     agy.close()
     if (authRequired(error)) {
@@ -396,21 +557,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
   const sessionId = open.id
 
-  // Every write in order, one at a time: a published partial never lands after the entry that replaced it.
-  let writes: Promise<unknown> = Promise.resolve()
-  const write = (commit: Parameters<Runtime['commit']>[0], options?: Parameters<Runtime['commit']>[2]) => {
-    const next = writes.then(() => runtime.commit(commit, context, options))
-    // Keep the queue moving; callers handle `next`'s own rejection.
-    writes = next.catch(() => {})
-    return next
-  }
-  /** A write of what's shown live only: deferred, and refused once Stop came (expected: the run is ending). */
-  const show = (change: (live: LiveState) => void) => {
-    void write(async (tx) => { change(await tx.doc(LiveDoc, conversationId)); return undefined }, { persistence: { kind: 'deferred' } })
-      .catch((error: unknown) => { if (!runtime.signal.aborted) runtime.report(error) })
-  }
-
   const model = () => current(open.options, 'model') ?? choices.model ?? 'antigravity'
+  currentModel = model
   /** What Antigravity has said since its last entry: text and thinking, then the tool calls that end it. */
   let content: AssistantMessage['content'] = []
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -422,8 +570,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
 
   // ── Tool calls: their rows, and their results ────────────────────────────────────────────────────────────────────
-  /** Tool calls by id: what Antigravity said of each, as the transcript names it, and whether it ended. */
-  const calls = new Map<string, { info: ToolCallInfo; call: Call; done: boolean }>()
   let answer: EntryId | undefined
   /** Append what was said since the last entry, as an entry (its tool calls getting their live slots). */
   const flush = async (usage?: PromptResponse['usage']) => {
@@ -437,15 +583,33 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       delete doc.generation
       const entry = await tx.appendEntry(AssistantEntry, conversationId, { model: [message] })
       if (message.stopReason === 'stop') answer = entry.id
-      if (started.length) doc.tools = [...doc.tools ?? [], ...started.map((c): ToolSlot => ({ callId: c.id, name: c.name, status: 'running' }))]
+      if (started.length) {
+        doc.tools = [
+          ...doc.tools ?? [],
+          ...started.map((c): ToolSlot => {
+            const detail = callDetails.get(c.id)
+            return { callId: c.id, name: c.name, status: 'running', ...(detail !== undefined ? { details: detail } : {}) }
+          }),
+        ]
+      }
       return undefined
     })
   }
+  flushPending = flush
   /** A call Antigravity made (or asks about before saying it made it): its row. */
   const see = async (info: ToolCallInfo) => {
     const known = calls.get(info.toolCallId)
     if (known) { merge(known.info, info); return known }
-    const made = { info: { ...info }, call: toolCall(info), done: false }
+    const parsed = toolCall(info)
+    const made = { info: { ...info }, call: parsed, done: false, paired: false }
+    // Pair with an already-running MCP host tool call if it arrived slightly before ACP `tool_call`.
+    const pendingMcp = inFlightMcp.find((m) => !m.pairedId && m.name === parsed.name && sameArgs(m.args, parsed.arguments))
+      ?? inFlightMcp.find((m) => !m.pairedId && m.name === parsed.name)
+    if (pendingMcp) {
+      pendingMcp.pairedId = info.toolCallId
+      made.paired = true
+      if (pendingMcp.latestDetails !== undefined) callDetails.set(info.toolCallId, pendingMcp.latestDetails)
+    }
     calls.set(info.toolCallId, made)
     content.push({ type: 'toolCall', id: info.toolCallId, ...made.call })
     await flush()
@@ -456,7 +620,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     const made = calls.get(id)
     if (!made || made.done) return
     made.done = true
-    const result = toolResultMessage(id, made.call.name, made.info, runtime.now())
+    const run = mcpRuns.get(id)
+    const result = toolResultMessage(id, made.call.name, made.info, runtime.now(), run, callDetails.get(id))
     await write(async (tx) => {
       await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [result] })
       const doc = await tx.doc(LiveDoc, conversationId)
@@ -465,7 +630,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       else delete doc.tools
       return undefined
     })
-    const text = resultText(made.info)
+    const text = contentText(result.content)
     host.ended({ thread, call: { id, name: made.call.name, args: made.call.arguments as Json }, result: { isError: result.isError, ...(text ? { text } : {}) } })
   }
 
@@ -473,7 +638,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let context_: Kept['context']
   let title: string | undefined
   let broke: Error | undefined
-  let updates: Promise<void> = Promise.resolve()
   const handle = async (update: SessionUpdate) => {
     switch (update.sessionUpdate) {
       case 'agent_message_chunk':
@@ -572,6 +736,14 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   runtime.signal.throwIfAborted()
   await updates
   if (timer) { clearTimeout(timer); timer = undefined }
+  if (provider && !agy.mcp?.verified) {
+    reportHealth({
+      state: 'unhealthy',
+      offered: tools.length,
+      error: agy.mcp?.lastError ?? "Antigravity didn't connect to Superego's tools (tools/list was not called)",
+      at: runtime.now(),
+    })
+  }
   if (broke) failure ??= broke.message
   if (response?.stopReason === 'cancelled') failure ??= 'Antigravity cancelled the turn'
   if (response?.stopReason === 'refusal') failure ??= 'Antigravity refused to go on'

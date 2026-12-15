@@ -4,7 +4,9 @@
 // their rows as it does for any thread.
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
+import type { ToolRun } from '@superegotools/daemon/agent-tools'
 import type { PromptUsage, ToolCallContent, ToolCallInfo } from './acp.ts'
+import { normalizeSuperegoToolName } from './tools.ts'
 
 /** The provider and API an Antigravity thread's messages name. */
 export const PROVIDER = 'antigravity-agent'
@@ -32,6 +34,8 @@ const diffOf = (call: ToolCallInfo) => call.content?.find((c): c is Extract<Tool
 export function toolCall(call: ToolCallInfo): Pick<ToolCall, 'name' | 'arguments'> {
   const input = inputOf(call)
   const name = call.name ?? call.title ?? 'tool'
+  const superego = normalizeSuperegoToolName(name)
+  if (superego) return { name: superego, arguments: input as Args }
   const kind = call.kind
   if (kind === 'execute' || name === 'run_command') {
     const command = text(input.CommandLine) ?? text(input.command) ?? text(input.Command) ?? call.title
@@ -66,6 +70,27 @@ export function resultText(call: ToolCallInfo): string {
   return json === '{}' ? '' : json
 }
 
+/** A call's result content blocks: text and images from ACP content, else a single text block. */
+export function resultContent(call: ToolCallInfo): ToolResultMessage['content'] {
+  const blocks: ToolResultMessage['content'] = []
+  for (const entry of call.content ?? []) {
+    if (entry.type !== 'content') continue
+    const c = (entry as { content?: { type?: unknown; text?: unknown; data?: unknown; mimeType?: unknown } }).content
+    if (c?.type === 'image' && typeof c.data === 'string' && typeof c.mimeType === 'string') {
+      blocks.push({ type: 'image', data: c.data, mimeType: c.mimeType })
+    } else if (typeof c?.text === 'string') {
+      blocks.push({ type: 'text', text: c.text })
+    }
+  }
+  if (blocks.length) return blocks
+  return [{ type: 'text', text: resultText(call) }]
+}
+
+/** Extract plain text from a `ToolResultMessage`'s content blocks (for `toolCalls` records). */
+export function contentText(content: ToolResultMessage['content']): string {
+  return content.flatMap((c) => c.type === 'text' ? [c.text] : []).join('\n')
+}
+
 /** What a call's row draws with: an edit's diff, as Superego's own edit tool reports it. */
 export function resultDetails(call: ToolCallInfo): JsonValue | undefined {
   const diff = diffOf(call)
@@ -73,12 +98,24 @@ export function resultDetails(call: ToolCallInfo): JsonValue | undefined {
   return { diff: lineDiff(diff.oldText, diff.newText) }
 }
 
-/** A tool-result message for a call, as it ended. */
-export function toolResultMessage(id: string, name: string, call: ToolCallInfo, timestamp = Date.now()): ToolResultMessage {
-  const details = resultDetails(call)
+/**
+ * A tool-result message for a call, as it ended. When `run` is given (a Superego host tool executed over MCP),
+ * its rich content (including image blocks) and native renderer `details` take precedence over ACP's wrapper.
+ */
+export function toolResultMessage(
+  id: string,
+  name: string,
+  call: ToolCallInfo,
+  timestamp = Date.now(),
+  run?: ToolRun,
+  extraDetails?: JsonValue,
+): ToolResultMessage {
+  const content = run ? run.content : resultContent(call)
+  const details = run?.details ?? extraDetails ?? resultDetails(call)
+  const isError = run ? (run.isError || call.status === 'failed') : call.status === 'failed'
   return {
-    role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: resultText(call) }],
-    ...(details !== undefined ? { details } : {}), isError: call.status === 'failed', timestamp,
+    role: 'toolResult', toolCallId: id, toolName: name, content,
+    ...(details !== undefined ? { details } : {}), isError, timestamp,
   }
 }
 

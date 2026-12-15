@@ -22,9 +22,9 @@ import { AgyProcesses, IDLE_MS } from './acp.ts'
 import { agyEnv, checkAgy, findAgy, NOT_INSTALLED } from './agy.ts'
 import { Parallel } from './parallel.ts'
 import {
-  about, AGY, ANSWER, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, SECTION,
+  about, AGY, ANSWER, BRIDGE_HEALTH, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
-  type AgyCheck, type AgyModel, type AntigravityAgentOptions, type Answer, type Approval, type Effort, type Kept, type Mode,
+  type AgyCheck, type AgyModel, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Effort, type Kept, type Mode,
 } from './shared.ts'
 import { turnTask, type TurnHost } from './turn.ts'
 
@@ -75,6 +75,8 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       const find = executable ?? (() => findAgy(given, superego.loginEnv))
       // What each Antigravity thread keeps: its session, model, context and title as of its last turn.
       const kept = superego.state<Kept>({ publish: { key: KEPT, empty: {} } })
+      // Internal MCP host-tool bridge health per thread (verified tools/list, errors, reset on reconnect).
+      const bridgeHealth = superego.scopedValue<BridgeHealth | null>(BRIDGE_HEALTH, null)
 
       // ── What Antigravity waits on the user for ──────────────────────────────────────────────────────────────────
       const waiting = superego.scopedValue<Approval[]>(WAITING, [])
@@ -260,7 +262,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
 
       superego.thread<Kept>({
         starting(draft) { if (draft.profile?.spec.agent === about.name) return { state: {} } },
-        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id) },
+        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
         // Sent to again (or going on): it no longer waits.
         turnStart(thread) { stopWaiting(thread.id) },
       })
@@ -323,6 +325,9 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           // Antigravity's calls never go through Superego's tool round: told to `toolCalls` from here.
           ended: (record) => {
             try { superego.reportToolCall(record) } catch (error) { console.error(`Antigravity: telling extensions of thread ${record.thread}'s tool call ${record.call.name} failed:`, error) }
+          },
+          bridgeHealth: (thread, health) => {
+            bridgeHealth.set(thread, health as BridgeHealth & Json)
           },
         }),
       })

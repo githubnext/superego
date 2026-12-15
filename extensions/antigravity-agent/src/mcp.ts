@@ -71,6 +71,11 @@ export type McpTurnBinding = {
   unbind(): void
 }
 
+/** Verification and failure events observed on the local MCP bridge. */
+export type McpBridgeEvent =
+  | { kind: 'verified'; count: number; at: number }
+  | { kind: 'error'; error: string; at: number }
+
 type JsonRpcMessage = {
   jsonrpc?: string
   id?: string | number | null
@@ -223,8 +228,19 @@ export class ThreadMcpTransport {
   #nextTurn = 0
   #closed = false
   #closePromise: Promise<void> | undefined
+  #verified: { count: number; at: number } | undefined
+  #lastError: string | undefined
+  #onHealth: ((event: McpBridgeEvent) => void) | undefined
 
-  private constructor(thread: string, name: string, version: string, server: Server, tokenHex: string, url: string) {
+  private constructor(
+    thread: string,
+    name: string,
+    version: string,
+    server: Server,
+    tokenHex: string,
+    url: string,
+    onHealth?: (event: McpBridgeEvent) => void,
+  ) {
     this.thread = thread
     this.name = name
     this.version = version
@@ -232,13 +248,15 @@ export class ThreadMcpTransport {
     this.#tokenHex = tokenHex
     this.#token = Buffer.from(tokenHex, 'utf8')
     this.#url = url
+    this.#onHealth = onHealth
   }
 
   /** Start a new per-thread MCP transport listening on `127.0.0.1:0`. */
-  static async start({ thread, name = MCP_SERVER_NAME, version = '1.0.0' }: {
+  static async start({ thread, name = MCP_SERVER_NAME, version = '1.0.0', onHealth }: {
     thread: string
     name?: string
     version?: string
+    onHealth?: (event: McpBridgeEvent) => void
   }): Promise<ThreadMcpTransport> {
     const tokenHex = randomBytes(32).toString('hex')
     let transport!: ThreadMcpTransport
@@ -252,13 +270,22 @@ export class ThreadMcpTransport {
     })
     const address = server.address() as AddressInfo
     const url = `http://127.0.0.1:${address.port}/rpc`
-    transport = new ThreadMcpTransport(thread, name, version, server, tokenHex, url)
+    transport = new ThreadMcpTransport(thread, name, version, server, tokenHex, url, onHealth)
     return transport
   }
 
   get closed() { return this.#closed }
   get url() { return this.#url }
   get activeTurnId() { return this.#active?.id }
+  /** Set once a client completes `tools/list` during an active turn on this transport. */
+  get verified() { return this.#verified }
+  /** Last `tools/list` error observed on this transport, if any. */
+  get lastError() { return this.#lastError }
+
+  /** Update the health listener (used across reused turns on the same process). */
+  setHealthListener(onHealth: ((event: McpBridgeEvent) => void) | undefined) {
+    this.#onHealth = onHealth
+  }
 
   /**
    * Standard ACP stdio `McpServerConfig` for `session/new` and `session/resume`.
@@ -413,8 +440,20 @@ export class ThreadMcpTransport {
       case 'tools/list': {
         const turn = this.#active
         if (!turn || turn.controller.signal.aborted) return { tools: [] }
-        const tools = await turn.provider.list(turn.controller.signal)
+        let tools: readonly McpToolDefinition[]
+        try {
+          tools = await turn.provider.list(turn.controller.signal)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          this.#lastError = message
+          this.#onHealth?.({ kind: 'error', error: message, at: Date.now() })
+          throw error
+        }
         if (this.#active?.id !== turn.id || turn.controller.signal.aborted) return { tools: [] }
+        const at = Date.now()
+        this.#verified = { count: tools.length, at }
+        this.#lastError = undefined
+        this.#onHealth?.({ kind: 'verified', count: tools.length, at })
         return {
           tools: tools.map((t) => ({
             name: t.name,
