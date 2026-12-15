@@ -26,7 +26,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
-  call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
+  call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadCards, useThreads, useValue, XIcon,
   ProjectSectionRow,
   type AnsweredFrom, type Block, type Card, type DeckCard, type ImageItem, type MachineEntry, type PaneProps, type ProjectSlotProps, type SlotProps, type ThreadInfo, type ToolCallProps, type ToolRow,
@@ -73,9 +73,9 @@ const PAST_WORDS = { landed: 'landed', done: 'done', dropped: 'archived, not mer
 const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 
 /** A track's centre in the gutter. */
-const col = (track: number) => MAIN_X + track * TRACK
-/** The gutter's width: b2's 78px for five tracks, a track's more for each past them (live lanes never fold away). */
-const gutterOf = (graph: { rows: readonly Row[] }) => Math.max(78, col(Math.max(0, ...graph.rows.map((r) => r.track))) + 12)
+const col = (track: number) => MAIN_X + track * TRACK + (track ? 3 : 0)
+/** Main needs only its own mark. Alongside branches, clear the outermost rail. */
+const gutterOf = (graph: { rows: readonly Row[] }) => col(Math.max(0, ...graph.rows.map((r) => r.track))) + 20
 
 /**
  * A lane of the lead's, by its key (a thread here by its id; one on another machine by `remoteKey`): its thread's id
@@ -291,6 +291,11 @@ export function toKnow(report: string | undefined): number {
     else if (line.trim() && n) break
   }
   return n
+}
+
+function ProofGap({ gaps }: { gaps: string[] }) {
+  if (!gaps.length) return null
+  return <span className="lead-board__gap" title={gaps.join('\n')} role="img" aria-label={gaps.join('; ')}>!</span>
 }
 
 /**
@@ -680,7 +685,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const callOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.activity : activity[c.key]
   const changesOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.changes : mine?.changes[c.key]
   const moreOpen = folded['more'] === false
-  const graph = graphOf({ plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }, { more: moreOpen })
+  const [hidePast, setHidePast] = useState(false)
+  const input = { plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }
+  const graph = graphOf(input, { more: moreOpen, hidePast })
   const answered = decisions.filter((d) => d.answer)
   const answeredOpen = folded['section:answered'] === false
 
@@ -710,14 +717,15 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   useEffect(() => { if (cursor && cursor.key !== at?.key) setSelection(undefined) }, [cursor, at?.key])
 
   // A lane named elsewhere in the window (a batch line's): its row, opened to its report, else the landed wave it's in.
-  const shown = useRef(items)
-  shown.current = items
+  const shown = useRef(input)
+  shown.current = input
   useEffect(() => {
     const show = (lead: string, lane: string) => {
       if (lead !== thread.id) return
       const its = (n: Node | undefined) => Boolean(n && (n.thread === lane || same(n.title, lane)))
-      const item = shown.current.find((i) => its(nodeOf(i))) ?? shown.current.find((i) => i.kind === 'row' && i.row.type === 'wave' && i.row.nodes.some(its))
+      const item = graphOf(shown.current).rows.find((r) => r.type === 'node' ? its(r.node) : r.type === 'wave' && r.nodes.some(its))
       if (!item) return
+      setHidePast(false)
       setCursor(item.key)
       setOpened((o) => ({ ...o, [item.key]: true }))
     }
@@ -756,13 +764,18 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       return Math.max(0, Math.min(box.scrollHeight - box.clientHeight, start - 8,
         Math.max(start - box.clientHeight * .45, bottom + 22 - box.clientHeight)))
     }
+    let pinned = box.scrollTop
     const keep = () => {
       if (!following) return
       box.scrollTop = target()
+      pinned = box.scrollTop
       const first = box.querySelector('.lead-board__row')
       setPastFirst(Boolean(box.scrollTop > 0 && first && first.getBoundingClientRect().bottom <= box.getBoundingClientRect().top))
     }
-    const scroll = () => follow(Math.abs(box.scrollTop - target()) < 32)
+    // Our scroll event may arrive after a question or another row resized. Compare against
+    // the position we wrote (clamped if content shrank), not the next layout's target.
+    const stillPinned = () => Math.abs(box.scrollTop - Math.min(pinned, box.scrollHeight - box.clientHeight)) < 32
+    const scroll = () => follow(following ? stillPinned() : Math.abs(box.scrollTop - target()) < 32)
     keep()
     box.addEventListener('scroll', scroll)
     let frame = 0
@@ -770,7 +783,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         if (svg.current) drawWires(list, svg.current, edges.current)
-        keep()
+        // A manual scroll can precede its scroll event (notably just after Back to Now).
+        // Don't overwrite it with a queued resize. Shrinking content can also clamp scrollTop.
+        if (stillPinned()) keep()
       })
     })
     observer.observe(box)
@@ -1140,12 +1155,18 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return names.length ? `waits on ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}` : undefined
   }
 
+  // Main can use the whole width again once the last branch has merged into it.
+  const merges = new Set(graph.edges.filter((e) => e.shape === 'merge').map((e) => e.to))
+  const lastMerge = graph.rows.findLastIndex((r) => merges.has(r.key))
+  const through = new Set(graph.rows.slice(graph.rows.findIndex((r) => r.type === 'now'), Math.max(0, lastMerge)).map((r) => r.key))
   const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
-    <div key={item.key} data-key={item.key} className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
+    <div key={item.key} data-key={item.key} data-main={!row.track && !through.has(row.key) || undefined} data-open={opened[item.key] || undefined}
+      className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
       onClick={(e) => {
         // Not a click in a portal (a lightbox, a menu) drawn from it.
         if (!e.currentTarget.contains(e.target as globalThis.Node)) return
-        if (folds(item)) toggle(item)
+        if ((e.target as HTMLElement).closest('.lead-board__inspect, .superego-selectable, button, a')) return
+        if (folds(item) || e.currentTarget.matches('.is-past, .is-plan, .is-live')) toggle(item)
         else setCursor(item.key)
       }}>
       {mark && dot(row.key, row.track, mark)}
@@ -1194,7 +1215,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           )}
           {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
           {changes?.files.length ? <Changed changes={changes} /> : null}
-          
+          {!stall ? <CaretDownIcon className="lead-board__expand" style={{ rotate: opened[item.key] ? '0deg' : '-90deg' }} aria-hidden /> : null}
         </div>
         {child?.on && child.info && (
           <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
@@ -1261,21 +1282,25 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const report = node.report
       const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
       const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
+      const status = PAST_WORDS[node.state as keyof typeof PAST_WORDS]
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
           {titleOf(node)}
-          {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
-          {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
-          {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
-          
+          {(node.state === 'dropped' || node.state === 'archived') && <span className="lead-board__meta">{status}</span>}
+          <ProofGap gaps={shortOf(proof)} />
+          <span className="lead-board__totals">{changes?.files.length ? <DiffStat added={changes.added} removed={changes.removed} /> : null}</span>
+          <span className="lead-board__age" title={status}>{report && ago(now - report.at)}</span>
         </div>
-        {(node.state !== 'landed' || report || changes?.files.length) && (
+        {opened[item.key] && <>
           <div className="lead-board__l2">
-            <span>{PAST_WORDS[node.state as keyof typeof PAST_WORDS]}{report && node.state !== 'archived' ? ` ${ago(now - report.at) === 'now' ? 'just now' : `${ago(now - report.at)} ago`}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+            {status}{report && ` · ${ago(now - report.at)}`}
+            {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
+            {changes?.files.length ? <Changed changes={changes} /> : null}
+            {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
+            {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
           </div>
-        )}
-        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
-        {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
+          <ProofChips proof={proof} said={said} onClick={inspect(item)} />
+        </>}
         {decided(node)}{extra}
         {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
       </>, node.mark)
@@ -1286,12 +1311,12 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       <div className="lead-board__l1">
         {titleOf(node)}
         {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
-        {node.mark === 'gate' && <span className="lead-board__chip" title="Waiting on your OK">Will ask for your OK</span>}
+        {node.mark === 'gate' && <span className="lead-board__gate" title="Waiting on your OK"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3" /></svg>Will ask for your OK</span>}
         
       </div>
       {node.state === 'scheduled' ? (
         <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
-      ) : waiting ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
+      ) : waiting && opened[item.key] ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
       {decided(node)}{extra}
     </>, node.mark)
   }
@@ -1344,13 +1369,14 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
             const n = row.nodes.filter((node) => node.state === state).length
             return n ? [`${n} ${state}`] : []
           }))}</span>
+          <ProofGap gaps={row.nodes.flatMap((n) => shortOf(n.report?.proof).map((gap) => `${n.title}: ${gap}`))} />
           {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
           
         </div>
         {open && (
           <div className="lead-board__commits">
             {row.nodes.map((n) => (
-              <div key={n.key}><Glyph shape="landed" className={`lead-board__mark--${n.state}`} /><span className="lead-board__title">{n.title}</span>{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
+              <div key={n.key}><Glyph shape="landed" className={`lead-board__mark--${n.state}`} />{titleOf(n)}<ProofGap gaps={shortOf(n.report?.proof)} />{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
             ))}
           </div>
         )}
@@ -1401,6 +1427,10 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return <button key={key} type="button" onClick={jump}><NodeMark mark={node?.mark ?? 'asks'} /><span>{words}</span></button>
   })
 
+  const clearMenu = <>
+    <Menu.Item disabled={!landedNodes.length} onClick={clearLanded} title="Remove completed lanes and their reports (x)">Clear landed</Menu.Item>
+    <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered decisions (X)">Clear everything</Menu.Item>
+  </>
   const nowRow = graph.rows.find((r) => r.type === 'now')!
   // A wave of the plan is a divider (its title), not a badge on each row: only before one with more than three lanes,
   // where it starts on main below Now.
@@ -1420,14 +1450,12 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
           {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
         </PaneNote>
-        {!following && <PaneButton onClick={() => { follow(true); root.current?.focus() }}>Back to Now</PaneButton>}
-        <PaneButton onClick={clearLanded} disabled={!landedNodes.length} title="What landed, is done or was dropped, off the plan with its reports (x)">Clear landed</PaneButton>
-        <PaneItem label="More" icon={DotsThreeIcon} menu={<Menu.Item disabled={!clearable} onClick={clear}>Clear everything</Menu.Item>}>
+        {!following && <PaneAction label="Back to Now" onClick={() => { follow(true); root.current?.focus() }} />}
+        {graph.hasHistory && <PaneAction label={hidePast ? 'Show completed' : 'Hide completed'} onClick={() => setHidePast(!hidePast)} />}
+        <PaneItem label="More" icon={DotsThreeIcon} menu={clearMenu}>
           <Menu.Root>
             <Menu.Trigger render={<IconButton label="More" className="lead-board__more" />}><DotsThreeIcon size={16} weight="bold" aria-hidden /></Menu.Trigger>
-            <Menu.Popup>
-              <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered decisions (X)">Clear everything</Menu.Item>
-            </Menu.Popup>
+            <Menu.Popup>{clearMenu}</Menu.Popup>
           </Menu.Root>
         </PaneItem>
       </PaneHeader>
@@ -1865,19 +1893,16 @@ export function leadBoard(options: BoardOptions = {}) {
         weight: 1,
       })
 
-      // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart (wider for more, `--gutter`), nodes 14px on their
-      // track's centre 7px into a row, every rail 2px. A node knocks the rails out only as far as its glyph's ring (`--r`),
-      // in its row's wash, so a rail meets the ring itself with no halo.
       const css = `
         .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
-        .lead-board__overview { max-height: 35%; overflow: auto; overflow-wrap: anywhere; padding: 12px 14px 0; line-height: 1.4; }
+        .lead-board__overview { max-height: 35%; overflow: auto; overflow-wrap: anywhere; padding: 22px 20px 0; font-size: 14px; line-height: 1.4; }
         .lead-board__overview:empty { display: none; }
-        .lead-board__body { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 14px 22px; line-height: 1.4; container-type: inline-size; }
+        .lead-board__body { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 10px 22px; font-size: 14px; line-height: 1.4; container-type: inline-size; }
         .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
         .lead-board__needing { color: var(--superego-status-blocked-text); }
         .lead-board__plan { margin-bottom: 2px; }
-        .lead-board__programme { font-weight: 600; font-size: 13.5px; }
-        .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
+        .lead-board__programme { font-weight: 600; font-size: 17px; letter-spacing: -.02em; }
+        .lead-board__summary { color: var(--superego-muted); margin-top: 6px; line-height: 1.5; }
         .lead-strip__plan { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
         .lead-strip__title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
         .lead-strip__summary { flex: 1; min-width: 0; color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1891,28 +1916,29 @@ export function leadBoard(options: BoardOptions = {}) {
 
         .lead-board__metro { position: relative; margin-top: 12px; }
         .lead-board__wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
-        .lead-board__wire { fill: none; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
+        .lead-board__wire { fill: none; stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round; }
         .lead-board__wire.is-past { stroke: var(--superego-faint); opacity: .45; stroke-linecap: round; }
         .lead-board__wire.is-live { stroke: var(--superego-status-working); stroke-linecap: round; }
         .lead-board__wire.is-ask { stroke: var(--superego-status-blocked); stroke-linecap: round; }
         .lead-board__wire.is-next { stroke: var(--superego-faint); opacity: .55; }
         .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
-        .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
+        .lead-board__wire.is-rule { clip-path: inset(-1px 10px -1px 10px); stroke: var(--superego-accent); stroke-width: 1; opacity: .35; }
 
-        .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; min-width: 0; border-radius: 6px; overflow-wrap: anywhere; }
+        .lead-board__row { position: relative; padding: 10px 10px 10px var(--gutter, 10px); min-height: 40px; min-width: 0; border-radius: 6px; overflow-wrap: anywhere; }
         .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
         .lead-board__row.is-ask { background: var(--ask-wash); }
-        .lead-board__row.is-cursor { background: var(--superego-hover); }
+        .lead-board__row.is-cursor:not(.is-past) { background: var(--superego-hover); }
         .lead-board:focus-within .lead-board__row.is-cursor { background: var(--superego-selected); }
         .lead-board__row.is-ask.is-cursor { background: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
         .lead-board__row > *:not(.lead-board__dot), .lead-board__now > *:not(.lead-board__dot) { position: relative; z-index: 2; }
-        .lead-board__dot { position: absolute; top: 7px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
+        .lead-board__dot { position: absolute; top: 13px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
           background: radial-gradient(circle, var(--wash) var(--r), transparent calc(var(--r) + .01px)), radial-gradient(circle, var(--superego-bg) var(--r), transparent calc(var(--r) + .01px)); }
+        .lead-board__row.is-live .lead-board__dot { --wash: color-mix(in srgb, var(--superego-accent) 8%, transparent); }
         .lead-board__row.is-ask .lead-board__dot { --wash: var(--ask-wash); }
-        .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-hover); }
+        .lead-board__row.is-cursor:not(.is-past) .lead-board__dot { --wash: var(--superego-hover); }
         .lead-board:focus-within .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-selected); }
         .lead-board__row.is-ask.is-cursor .lead-board__dot { --wash: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
-        .lead-board .lead-board__mark--landed { color: var(--superego-status-success); }
+        .lead-board .lead-board__mark--landed { color: var(--superego-muted); }
         .lead-board .lead-board__mark--ready { color: var(--superego-accent); }
         .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
         .lead-board .lead-board__mark--gate, .lead-board .lead-board__mark--archived { color: var(--superego-faint); }
@@ -1951,7 +1977,36 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__cardbtn:disabled { opacity: .6; cursor: default; }
         .lead-board__card .lead-board__reply { margin-top: 4px; }
         .lead-board__inlinebtn.lead-board__land:disabled { opacity: .6; cursor: default; }
-        .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
+        .lead-board__row.is-past { font-size: 13.5px; }
+        .lead-board__row.is-past .lead-board__title { color: var(--superego-muted); }
+        .lead-board__row.is-past .lead-board__l1 { gap: 12px; }
+        .lead-board__row.is-plan { min-height: 42px; }
+        .lead-board__row[data-main] { padding-left: 38px; }
+        .lead-board__row:is(.is-plan,.is-past,.is-live) { cursor: pointer; }
+        .lead-board__row:is(.is-plan,.is-past):hover { background: var(--superego-hover); }
+        .lead-board__title.is-link:hover { text-decoration: underline; }
+        .lead-board__gap { flex: none; width: 13px; height: 13px; border: 1.5px solid; border-radius: 50%; color: var(--superego-status-blocked-text); text-align: center; font: bold 10px/11px var(--superego-font); }
+        .lead-board__totals, .lead-board__age { flex: none; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .lead-board__totals { display: grid; grid-template-columns: 35px 33px; gap: 3px; filter: saturate(.58); }
+        .lead-board__totals .stat--del { grid-column: 2; }
+        .lead-board__age { width: 58px; color: var(--superego-faint); }
+        .lead-board__gate { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--superego-muted); }
+        .lead-board__gate svg { flex: none; }
+        .lead-board__row.is-live { padding-block: 12px; min-height: 69px; background: color-mix(in srgb, var(--superego-accent) 8%, transparent); }
+        .lead-board__row.is-live .lead-board__dot { top: 16px; }
+        .lead-board__row.is-live .lead-board__title { font-size: 15px; color: var(--superego-link); }
+        .lead-board__row.is-live .lead-board__doing { margin-top: 5px; }
+        .lead-board__row.is-live:not([data-open]) .lead-board__ago { display: none; }
+        .lead-board__row[data-open] :is(.lead-board__l1, .lead-board__l2) { flex-wrap: wrap; }
+        .lead-board__row[data-open] .lead-board__step, .lead-board__row.is-plan .lead-board__l2 > span { white-space: normal; }
+        .lead-board__row[data-open] .lead-board__title { white-space: normal; min-width: 5em; }
+        .lead-board__row.is-live .lead-board__stat { font-size: 12.5px; }
+        .lead-board__nowline .lead-board__intent--test { background: none; font-size: 13px; padding: 0; }
+        .lead-board__expand { color: var(--superego-faint); flex: none; }
+        @container (max-width: 495px) {
+          .lead-board__age, .lead-board__totals, .lead-board__row.is-live:not([data-open]) .lead-board__l1 .lead-board__stat { display: none; }
+          .lead-board__gate { max-width: 45%; }
+        }
         .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
         .lead-board__wavehead { font-size: var(--superego-text-xs); color: var(--superego-faint); padding: 8px 0 2px calc(var(--gutter) + 4px); border-top: 1px solid var(--superego-border); margin-top: 4px; }
         .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
@@ -1959,7 +2014,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__chip.is-error { color: var(--superego-status-error-text); }
         .lead-board__stall { display: inline-flex; align-items: center; gap: 3px; border: 0; font: inherit; font-size: 11px; line-height: 17px; cursor: pointer; }
         .lead-board__stall:hover, .lead-board__stall[data-popup-open] { background: color-mix(in srgb, var(--ask-wash), currentColor 10%); }
-        .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
+        .lead-board__chip.is-now { background: var(--superego-bg); color: var(--superego-link); font-size: 14px; font-weight: 600; padding: 0 6px; }
         .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .lead-board__l1 .lead-board__stat { flex: none; }
@@ -1987,13 +2042,13 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__said .md { line-height: 1.45; }
         .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
         .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
-        .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: var(--gutter, 78px); margin: 2px 0; }
-        .lead-board__now .lead-board__dot { top: 8px; }
-        .lead-board__nowline { margin: 0; padding-right: 6px; background: var(--superego-bg); }
+        .lead-board__now { position: relative; display: flex; align-items: center; height: 32px; padding-left: 26px; margin-top: 6px; }
+        .lead-board__now .lead-board__dot { top: 9px; }
+        .lead-board__doing.lead-board__nowline { margin: 0; padding: 0 11px 0 5px; color: var(--superego-link); background: var(--superego-bg); }
 
         .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
         .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
-        .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: 11.5px; }
+        .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: 12px; }
         /* What a lane is at: Test, Build, Install and Land calm, Push and Deploy a little louder (Metro's chip: 11px, 17px high). */
         .lead-board__intent { --intent: var(--superego-muted); flex: none; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
           color: color-mix(in oklab, var(--intent) 85%, var(--superego-text)); background: color-mix(in oklab, var(--intent) 12%, transparent); }
@@ -2029,8 +2084,8 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__reply { margin-top: 6px; width: 100%; }
         .lead-board__row.is-answered { padding-left: 8px; opacity: .6; }
         .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
-        .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding-left: 8px; margin-top: var(--superego-space-4); }
-        .lead-board__sectitle { flex: 1; font-weight: 600; color: var(--superego-muted); }
+        .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding: 22px 0 8px; margin: 14px 10px 0; border-top: 1px solid var(--superego-border); border-radius: 0; }
+        .lead-board__sectitle { flex: 1; color: var(--superego-muted); }
         .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
         .lead-board__chev.is-open { transform: rotate(90deg); }
         .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
@@ -2046,10 +2101,10 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__help td:first-child { white-space: nowrap; display: flex; gap: 4px; }
         /* Maximized: a lane's live line beside its title, in a second column. */
         @container (min-width: 820px) {
-          .lead-board__metro > .lead-board__row:not(.is-ask) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-content: start; }
-          .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__l1 { grid-column: 1; }
-          .lead-board__metro > .lead-board__row:not(.is-ask) > :not(.lead-board__l1):not(.lead-board__dot) { grid-column: 2; margin-top: 0; min-height: 20px; }
-          .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__commits { grid-column: 1 / -1; }
+          .lead-board__metro > .lead-board__row:not(.is-ask,.is-past,.is-plan) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-content: start; }
+          .lead-board__metro > .lead-board__row:not(.is-ask,.is-past,.is-plan) > .lead-board__l1 { grid-column: 1; }
+          .lead-board__metro > .lead-board__row:not(.is-ask,.is-past,.is-plan) > :not(.lead-board__l1):not(.lead-board__dot) { grid-column: 2; margin-top: 0; min-height: 20px; }
+          .lead-board__metro > .lead-board__row:not(.is-ask,.is-past,.is-plan) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask,.is-past,.is-plan) > .lead-board__commits { grid-column: 1 / -1; }
         }
       `
       superego.style(css + `

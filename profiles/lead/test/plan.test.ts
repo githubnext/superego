@@ -326,8 +326,14 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: review!.id, text: 'Yes' })
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
-  const button = () => [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Clear landed')!
-  await t.window!.until(() => Boolean(button()) && !button().disabled, 'Clear landed offered')
+  const button = () => [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Hide completed')!
+  await t.window!.until(() => Boolean(button()) && !button().disabled, 'history offered')
+  button().click()
+  await t.window!.until(() => !pane.find('[data-key="lane:Pushed"]'), 'completed hidden')
+  expect(pane.find('[data-key="lane:Shipped"]')!.textContent).toContain('Still open?')
+  expect(watched.value.plan!.waves.flatMap((w) => w.lanes)).toHaveLength(4)
+  pane.find('button[aria-label="Show completed"]')!.click()
+  await t.window!.until(() => Boolean(pane.find('[data-key="lane:Pushed"]')), 'completed restored')
   pane.find('.lead-board')!.focus()
   await t.window!.key('x')
   await watched.until((b) => b.plan?.waves.flatMap((w) => w.lanes).length === 2, 'what landed cleared')
@@ -336,7 +342,7 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   expect(watched.value.plan!.waves).toEqual([{ lanes: [{ ref: 'Fix' }] }, { lanes: [{ ref: 'Review', after: ['Fix'] }] }])
   expect(watched.value.decisions.map((d) => d.id)).toEqual([review!.id, open!.id])
   await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes(`On the board, the user cleared what's landed: \\"Shipped\\", \\"Pushed\\"`), 'the lead told')
-  await t.window!.until(() => button().disabled, 'nothing landed left')
+  await t.window!.until(() => !button(), 'nothing landed left')
   expect(pane.find('[data-key="lane:Shipped"]')).toBeNull()
   expect(pane.find('[data-key="lane:Fix"]')).toBeTruthy()
 }, 30_000)

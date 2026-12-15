@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lead’s board keeps completed lanes compact. Open a row for its report and proof, or hide completed lanes without clearing them.
+
 ## 0.19.0
 
 ### Onboarding

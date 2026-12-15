@@ -1,8 +1,8 @@
 // Metro's wires (the board's rails), worked out from where its nodes sit: pure, so a test checks the geometry, and
 // board.tsx draws what it answers in one SVG under the rows. Drawn precisely:
 // - every node's centre is on whole pixels (the board nudges each onto them before asking), so every coordinate is an
-//   integer and every 2px rail crisp;
-// - tracks are 13px apart, and a node sits on its track's centre;
+//   integer and every rail centred;
+// - tracks are 13px apart (16px off main), and a node sits on its track's centre;
 // - one branch shape and one merge shape, the same height for every lane: a branch leaves the Now node at an angle of
 //   its own (never along main) and lands vertical on its track; a merge leaves its track vertical and enters its node
 //   at an angle of its own. The lanes at a node share out 70°..20°, the inner track steepest, so they part at once;
@@ -14,7 +14,7 @@ import type { Edge, EdgeKind, Mark } from './graph.ts'
 /** Pixels between tracks. */
 export const TRACK = 13
 /** Main's centre from the gutter's left edge. */
-export const MAIN_X = 14
+export const MAIN_X = 18
 /** The tallest a branch or merge is, from its node to where it meets its track. */
 const HEIGHT = 32
 /** How far the handle at a node reaches, at the lane's angle; and the one at the track, straight along it. */

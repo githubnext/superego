@@ -83,6 +83,7 @@ export type EdgeKind = 'past' | 'live' | 'ask' | 'next' | 'soft'
 export type Edge = { from: string; to: string; kind: EdgeKind; shape: 'main' | 'branch' | 'merge' | 'rail' }
 
 export type Graph = {
+  hasHistory: boolean
   rows: Row[]
   edges: Edge[]
   /** Every node, by key, drawn or not. */
@@ -305,7 +306,7 @@ export function nodesOf(input: GraphInput): Node[] {
 }
 
 /** The graph: rows in order, each on its track, and the edges between them. `more`: the folded lanes opened. */
-export function graphOf(input: GraphInput, { more = false }: { more?: boolean } = {}): Graph {
+export function graphOf(input: GraphInput, { more = false, hidePast = false }: { more?: boolean; hidePast?: boolean } = {}): Graph {
   const nodes = nodesOf(input)
   const index = new Map(nodes.map((n, i) => [n.key, i]))
   const past = nodes.filter((n) => PAST.has(n.state))
@@ -319,7 +320,9 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
     const of = nodes.filter((n) => n.wave === wave)
     if (of.length > 1 && of.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)) folded.add(wave)
   }
+  // A decision still needs its row even after the lane lands.
   for (const n of past) {
+    if (hidePast && !n.decision) continue
     if (n.wave !== undefined && folded.has(n.wave)) {
       if (!rows.some((r) => r.type === 'wave' && r.wave === n.wave)) {
         rows.push({ key: `wave:${n.wave}`, type: 'wave', wave: n.wave, nodes: past.filter((p) => p.wave === n.wave), track: 0, ...(input.plan?.waves[n.wave]?.title ? { title: input.plan.waves[n.wave]!.title } : {}) })
@@ -389,5 +392,5 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
 
   // Every open decision is drawn: on its lane's row, else above the graph.
   const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.decision ? [r.node.decision.id] : []))
-  return { rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
+  return { hasHistory: past.some((n) => !n.decision), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
 }

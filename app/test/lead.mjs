@@ -76,6 +76,7 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
       }
       const answer = await run(event, machine, method, params)
       if (answer.ok && machine === 'local' && method === 'value.watch' && params?.key === 'lead.board') boards.set(params.scope, { ...answer.result })
+      if (longPlan && answer.ok && method === 'value.watch' && params?.key === 'lead.board') return { ...answer, result: { ...answer.result, value: { ...answer.result.value, plan: longPlan } } }
       if (!remote.on || !answer.ok || machine !== 'local') return answer
       if (method === 'lead.lanes' && params?.id === remote.lead) return { ...answer, result: [...answer.result, ...lanesThere()] }
       if (method === 'value.watch' && params?.key === 'lead.board' && params.scope === remote.lead) return { ...answer, result: { ...answer.result, value: boardOf(answer.result.value) } }
@@ -145,18 +146,18 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const loose = await run(`[...document.querySelectorAll('.transcript > .msg-from:not(.transcript__batch)')].map((m) => m.textContent)`)
   if (loose.some((m) => m.includes(CHILDREN.publish.title))) t.fail(`publishing's report not folded into the line: ${JSON.stringify(loose)}`)
   const publishRow = `[...document.querySelectorAll('.lead-board__row')].find((r) => r.querySelector('.lead-board__title')?.textContent === ${JSON.stringify(CHILDREN.publish.title)})`
-  await until(`[...(${publishRow}?.querySelectorAll('.lead-board__pchip') ?? [])].map((c) => c.textContent).join() === '1 check,2 to know'`, "publishing's proof on its row", 60_000)
+  await until(`Boolean(${publishRow}?.querySelector('.lead-board__mark--landed'))`, "publishing landed on its row", 60_000)
   // What the children's branches changed: the board's tick works it out every 30s.
-  await until(`document.querySelectorAll('.lead-board .lead-board__stat').length >= 2`, 'the branches\' changes on the board', 60_000)
+  await until(`Boolean(document.querySelector('.lead-board .is-live .lead-board__stat') && ${publishRow}.querySelector('.lead-board__totals .stat--add'))`, 'the branches\' changes on the board', 60_000)
   // What the working lane is at: its tests, a Test badge on its row.
   await until(`document.querySelector('.lead-board .lead-board__intent')?.textContent === 'Test'`, 'the shop\'s Test badge', 60_000)
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)
   // More landed than fits, with another screen of plans below the working lanes.
-  const watch = boards.get(lead.id)
-  const original = watch.value.plan
+  const original = boards.get(lead.id).value.plan
   const history = (count) => {
+    const watch = boards.get(lead.id)
     const past = Array.from({ length: count }, (_, i) => ({ lanes: [{ ref: `Farm upgrade ${i + 1}`, landed: { sha: (0xabc0000 + i).toString(16) } }] }))
     const future = { lanes: Array.from({ length: 40 }, (_, i) => `Next release ${i + 1}`) }
     longPlan = count ? { ...original, waves: [...past, ...original.waves, future] } : undefined
@@ -166,11 +167,26 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const back = `[...document.querySelectorAll('button')].find(b => b.textContent === 'Back to Now')`
   const current = `(() => {
     const b = ${body}, view = b.getBoundingClientRect(), now = b.querySelector('.lead-board__now').getBoundingClientRect()
-    return now.top >= view.top && b.querySelector('.is-live').getBoundingClientRect().bottom <= view.bottom && b.scrollTop > 500 && b.scrollHeight - b.scrollTop > b.clientHeight + 500
+    const end = b.querySelector('.lead-board__row.is-live').getBoundingClientRect().bottom
+    const target = Math.min(now.top - view.top - 8, Math.max(now.top - view.top - b.clientHeight * .45, end - view.bottom + 22))
+    return Math.abs(target) < 1 && now.top >= view.top && end <= view.bottom && b.scrollTop > 500 && b.scrollHeight - b.scrollTop > b.clientHeight + 500
   })()`
   history(45)
   await until(current, 'Now between long history and future')
+  await run(`${body}.closest('[data-column]').querySelector('.panes__close').click()`)
+  await until(`!${body}`, 'board closed')
+  await run(`document.querySelector('.lead-ask__board').click()`)
+  await until(`${body} && ${body}.querySelector('.lead-board__row.is-live') && ${current}`, 'opening on Now with overflowing history')
   const start = await run(`${body}.scrollTop`)
+  await t.resize(width, height + 180)
+  await until(`${body}.scrollTop < ${start - 40} && ${current} && !${back}`, 'Now follows the taller viewport')
+  await t.resize(width, height)
+  await until(`Math.abs(${body}.scrollTop - ${start}) < 2 && ${current}`, 'Now follows the shorter viewport')
+  const completed = (verb) => `[...document.querySelectorAll('button')].find(b => b.textContent === '${verb} completed')`
+  await run(`${completed('Hide')}.click()`)
+  await until(`!${body}.querySelector('.is-past') && !${back}`, 'history hidden')
+  await run(`${completed('Show')}.click()`)
+  await until(`${current} && !${back}`, 'history restored at Now')
   history(55)
   await until(`${body}.scrollTop > ${start + 200} && ${current}`, 'following new landings')
   await t.shot('lead-board-follow', `${body}.closest('[data-column]')`)
@@ -195,6 +211,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`${publishRow}.classList.contains('is-cursor')`, 'moved up from the first active lane')
   await press(' ')
   await until(`Boolean(${publishRow}.querySelector('.lead-board__proof'))`, 'proof opened by keyboard')
+  await t.check(`[...${publishRow}.querySelectorAll('.lead-board__pchip')].map((c) => c.textContent).join() === '1 check,2 to know'`, "publishing's proof on its row")
   const reading = await run(`${body}.scrollTop`)
   history(70)
   await until(`${body}.textContent.includes('Farm upgrade 70')`, 'new landing during inspection')
@@ -424,7 +441,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // line of what needs the user names it. The chip's menu: Ignore, or Remind me in 15 min or 1 hour. Ignored, it's off
   // the board.
   const resend = () => t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watched.sub, key: 'lead.board', value: watched.value } })
-  remote.stall = Date.now() - 17 * 60_000
+  // Mid-minute: the board's clock ticks every 20 seconds.
+  remote.stall = Date.now() - 17.5 * 60_000
   resend()
   const stalled = `${board}.querySelector('.lead-board__stall')`
   await until(`${stalled}?.textContent === 'running 17m' && ${board}.querySelector('.lead-board__needs').textContent.includes('Wheel physics running long')`, 'the lane at its tests stalled')

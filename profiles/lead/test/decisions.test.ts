@@ -42,7 +42,11 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   expect(ranger().className).toContain('is-ask')
   expect(ranger().textContent).toContain('Keep the pill')
   expect(pane.find('[data-key="lane:Ship"]')!.textContent).toContain('your OK')
-  expect(pane.find('[data-key="lane:Ship"]')!.textContent).toContain('waits on Ranger feel and Sound')
+  const shipRow = () => pane.find('[data-key="lane:Ship"]')!
+  expect(shipRow().textContent).not.toContain('waits on')
+  shipRow().click()
+  await t.window!.until(() => shipRow().textContent!.includes('waits on Ranger feel and Sound'), 'gate dependencies on demand')
+  pane.find('.lead-board__row.is-loose')!.click()
   // The one about no lane, above the graph; the wires drawn between them.
   expect(pane.find('.lead-board__row.is-loose')!.textContent).toContain('Ship the lookbook?')
   // The wires drawn between them (happy-dom lays nothing out: every node at one spot, so the dashed ones, with no room
