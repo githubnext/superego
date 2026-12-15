@@ -867,6 +867,8 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     if (!rect) {
       entry.placed = false
       entry.shown = false
+      entry.inPage = false
+      if (!native.webContents.isDestroyed() && native.webContents.isFocused() && !window.browser.isDestroyed() && !window.contents.isDestroyed()) window.contents.focus()
       draw(entry)
     } else {
       // The page's CSS pixels, at its zoom, in the window's. Not shown, it's put off the window's top left corner at

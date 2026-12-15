@@ -179,28 +179,37 @@ export default async function browser(t) {
   process.env.PATH = path
   rmSync(bin, { recursive: true, force: true })
 
-  // Behind another pane in a stack, the page isn't shown at all.
+  // Live-reloading an unfocused Browser pane (e.g. dev server calling location.reload()) must not steal focus from an
+  // Editor pane, both when hidden behind it in Stack mode and when beside it in Scroll mode.
   writeFileSync(join(home, 'notes.md'), 'editing beside browser\n')
   await t.call('pane.open', { thread, kind: 'editor', params: { path: 'notes.md' } })
-  // Live-reloading an unfocused Browser pane (e.g. dev server calling location.reload()) must not steal focus from an Editor pane beside it.
   await t.until(`Boolean(document.querySelector('.cm-content'))`, 'editor mounted')
   // The window is hidden, so none of its contents has native focus: the page's focus as a shown window's has it, for
   // the click into the editor to move the pane's focus as a user's would.
   await t.emulateFocus()
-  await t.click('.cm-content')
-  await t.until(`Boolean(document.activeElement?.closest('.cm-editor'))`, 'editor focused')
-  const reloadsBefore = await page().executeJavaScript(`window.__reloadMark = (window.__reloadMark || 0) + 1`, true)
-  if (reloadsBefore !== 1) t.fail(`unexpected reload mark ${reloadsBefore}`)
-  await page().executeJavaScript(`location.reload()`, true)
-  await t.until(async () => page()?.isLoading() === false && await page().executeJavaScript(`window.__reloadMark === undefined`, true), 'unfocused browser pane reloaded')
-  await t.settled()
-  if (!await t.run(`Boolean(document.activeElement?.closest('.cm-editor'))`)) t.fail('browser reload stole DOM focus from the editor')
-  if (page().isFocused()) t.fail('browser reload stole native focus to the page')
-  await t.click('.strip__layout [aria-label="Stack panes"]')
+  const checkReloadKeepsEditorFocus = async (mode) => {
+    await t.click('.cm-content')
+    await t.until(`Boolean(document.activeElement?.closest('.cm-editor'))`, `editor focused (${mode})`)
+    const reloadsBefore = await page().executeJavaScript(`window.__reloadMark = (window.__reloadMark || 0) + 1`, true)
+    if (reloadsBefore !== 1) t.fail(`unexpected reload mark ${reloadsBefore} (${mode})`)
+    await page().executeJavaScript(`location.reload()`, true)
+    await t.until(async () => page()?.isLoading() === false && await page().executeJavaScript(`window.__reloadMark === undefined`, true), `unfocused browser pane reloaded (${mode})`)
+    await t.settled()
+    if (!await t.run(`Boolean(document.activeElement?.closest('.cm-editor'))`)) t.fail(`browser reload stole DOM focus from the editor (${mode})`)
+    if (page().isFocused()) t.fail(`browser reload stole native focus to the page (${mode})`)
+  }
+  // Behind the editor in Stack mode: the page isn't shown at all, and reloading it must not steal focus or surface it.
+  if (!await t.run(`Boolean(document.querySelector('.panes--stack'))`)) {
+    await t.click('.strip__layout [aria-label="Stack panes"]')
+  }
   await t.until(`Boolean(document.querySelector('.panes--stack'))`, 'stacked')
   await t.until(() => !viewShown(), 'hidden behind the editor')
+  await checkReloadKeepsEditorFocus('stack')
+  if (viewShown()) t.fail('browser reload surfaced the stacked view over the editor')
+  // Beside the editor in Scroll mode: reloading it must not steal focus either.
   await t.click('.strip__layout [aria-label="Scroll panes"]')
   await t.until(`!document.querySelector('.panes--stack')`, 'scrolled again')
+  await checkReloadKeepsEditorFocus('scroll')
 
   // The panes scrolled under the thread kept in view: the page cut short by it is a still in its place, which the thread
   // covers (the view itself would draw over the thread); wholly under it, not placed at all; scrolled back, shown.

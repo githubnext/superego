@@ -278,10 +278,11 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, releaseOn
       // frame in it. The window's page doesn't have the keyboard then (the view does), so it doesn't hear its own focus
       // move: it's told, as a frame's would.
       if (event.type === 'focus') {
+        if (el.closest('[inert]')) return
         setInPage(true)
         if (document.activeElement !== el) {
           el.focus({ preventScroll: true })
-          el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+          if (document.activeElement === el) el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
         }
       }
       listener.current?.(event)

@@ -395,6 +395,30 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(focusEventsFor('v1')).toHaveLength(1)
   })
 
+  it('clears page focus when hidden behind a stack (unplaced) so a background reload never steals focus', () => {
+    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const view = openView('v1')
+    sendOp('v1', 'place', { x: 0, y: 0, width: 500, height: 300 }, true)
+    view.focus()
+    expect(focusEventsFor('v1')).toHaveLength(1)
+
+    // Another pane opens in front in Stack mode: the view is unplaced (no blur with relatedTarget).
+    sendOp('v1', 'place', null, false)
+    expect(focusedContents).toBe(windowContents)
+    focusedContents = undefined
+    windowContents.focusCalls = 0
+
+    // Background reload in a hidden window must restore focus to the window and never emit a renderer focus event.
+    view.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'http://localhost:4321/' })
+    stealFocusTwice(view)
+    view.emit('did-navigate')
+    view.emit('did-stop-loading')
+
+    expect(focusedContents).toBe(windowContents)
+    expect(windowContents.focusCalls).toBe(2)
+    expect(focusEventsFor('v1')).toHaveLength(1)
+  })
+
   it('with nothing in a hidden window focused, gives the focus back to the page that last had the keyboard', () => {
     const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
     const sibling = openView('sibling', 'http://localhost:3000/')
