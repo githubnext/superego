@@ -1,6 +1,6 @@
 // Threads held together in the sidebar, to act on at once (bundle.tsx): ⌘-click (Ctrl-click) a thread's row to add it
 // or drop it, ⇧-click for the rows between the last one picked and this one, in the sidebar's order (across projects),
-// Esc to let go. The first ⌘-click holds the thread shown too. Held, a row looks selected, the last one picked (the
+// Esc to let go. The first ⌘-click holds the thread shown too, when it's a row (not one snoozed or archived). Held, a row looks selected, the last one picked (the
 // top of the bundle) ringed; two or more held, the bundle takes the thread's place. One left, it's shown instead;
 // none, the thread shown again. A plain click, or another thread shown, lets go. This window's, not kept.
 import { useSyncExternalStore, type MouseEvent } from 'react'
@@ -101,7 +101,9 @@ export function holdClicks({ shown, show }: { shown: HeldKey | undefined; show(k
         event.preventDefault()
         event.stopPropagation()
         const order = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-hold]')].map((el) => el.dataset.hold!)
-        const { hold, show: one, landed } = holdClick(holdStore.get(), row.dataset.hold!, { shown, order, range: event.shiftKey && !mod })
+        // The thread shown is held with them only if it's a row here: not one snoozed or archived, opened by its id.
+        const listed = shown && order.includes(shown) ? shown : undefined
+        const { hold, show: one, landed } = holdClick(holdStore.get(), row.dataset.hold!, { shown: listed, order, range: event.shiftKey && !mod })
         holdStore.set({ ...hold, landed })
         if (one) show(one)
         return

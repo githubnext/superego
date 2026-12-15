@@ -104,6 +104,24 @@ it('holds threads by ⌘- and ⇧-click, shows them as a bundle, and lets go', a
   await ui.until(() => !$('.bundle') && Boolean($('.psb [data-hold="local/c"].is-selected')), 'c shown')
 })
 
+it('leaves out the thread shown when it isn’t a row: one snoozed, opened by its id', async () => {
+  const m = fakeMachine({
+    threads: THREADS, snoozed: [inside('z', 'site', { snoozed: { at: now } })], features: [...FEATURES],
+    values: { projects: [project('site', 'Site', 2), project('tuna', 'Tuna', 1)] as never },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, machines: [m], select: { thread: 'z' } })
+  await ui.until(() => Boolean($('.psb [data-hold="local/c"]')) && Boolean($('.titlebar__snoozed')), 'the snoozed thread shown')
+  // ⌘-click one row: one held is no bundle, so it's shown, as a click would.
+  click(line('b'), { metaKey: true })
+  await ui.until(() => Boolean($('.psb [data-hold="local/b"].is-selected')), 'b shown')
+  expect($('.bundle')).toBeNull()
+  // Two rows: a bundle of those two.
+  click(line('c'), { metaKey: true })
+  await ui.until(() => cards().length === 2, 'two held')
+  expect(cards()).toEqual(['c title', 'b title'])
+})
+
 it('archives them all, with Undo, saying which failed', async () => {
   refuse = 'c'
   const m = machine()
