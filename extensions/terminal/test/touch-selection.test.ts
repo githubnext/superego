@@ -280,6 +280,8 @@ describe('TerminalPane touch selection UI', () => {
       else delete doc.execCommand
     }
 
+    expect(document.activeElement).not.toBe(textarea())
+    expect(document.querySelector('.pane-header__keyboard')).toBeNull()
     // Clear selection button dismisses handles and header actions.
     const clearButton = document.querySelector<HTMLButtonElement>('button[aria-label="Clear selection"]')!
     expect(clearButton).toBeTruthy()

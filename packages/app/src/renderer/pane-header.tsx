@@ -9,7 +9,7 @@
 // same way.
 import { createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Menu, SegmentedControl, Tooltip, usePortalAttributes, type Icon, type SegmentedOption } from '@superegotools/ui'
+import { KeyboardIcon, Menu, SegmentedControl, Tooltip, usePortalAttributes, type Icon, type SegmentedOption } from '@superegotools/ui'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowMenu, OverflowProvider, OverflowRow, useOverflowItem } from './overflow.tsx'
 
@@ -20,14 +20,25 @@ import { Overflow, OverflowMenu, OverflowProvider, OverflowRow, useOverflowItem 
 export const HeaderSlot = createContext<{ at: HTMLElement | null; title: string } | null>(null)
 
 /** Shown in the pane's header, beside its title, rather than in its body; outside a pane, as a bar at the top. */
-export function PaneHeader({ children }: { children: ReactNode }) {
+export function PaneHeader({ children, keyboard }: {
+  children?: ReactNode
+  /** The pane's content has the keyboard, not the app. Mark its tab while that's true. */
+  keyboard?: boolean
+}) {
   const head = useContext(HeaderSlot)
   // Portalled out of the pane's tree: still marked as what drew it is (a profile's), so its styles reach.
   const marked = usePortalAttributes()
   // Outside a pane, a bar of its own: its items as they are (it gives way to none of the window's bars).
+  if (!head && children == null) return null
   if (!head) return <OverflowProvider value={null}><div className="pane-bar">{children}</div></OverflowProvider>
   if (!head.at) return null
-  return createPortal(Object.keys(marked).length ? <span className="profile-scope" {...marked}>{children}</span> : children, head.at)
+  const items = (
+    <>
+      {keyboard && <span className="pane-header__keyboard" role="img" aria-label="Keyboard focus"><KeyboardIcon size={17} weight="bold" /></span>}
+      {children}
+    </>
+  )
+  return createPortal(Object.keys(marked).length ? <span className="profile-scope" {...marked}>{items}</span> : items, head.at)
 }
 
 /** The title the pane's tab shows, when this is drawn in a pane (its header beside it); outside one, none. */

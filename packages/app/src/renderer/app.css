@@ -1595,6 +1595,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    to its ··· (overflow.tsx), after its notes and before its title, which keeps PANE_TITLE_KEPT (its max-width no less). */
 .panes__tab { --overflow-end: 8px; }
 .panes__tools { display: contents; }
+.panes__tab:has(.pane-header__keyboard) { background: color-mix(in srgb, var(--superego-accent) 16%, var(--superego-pane-tab)); }
+.pane-header__keyboard { display: flex; flex: none; color: color-mix(in srgb, var(--superego-accent) 65%, var(--superego-text)); }
+.pane-header__keyboard + .pane-header__note { color: var(--superego-text); }
+.panes__tab:has(.pane-header__keyboard + .pane-header__note) .panes__fill { flex-grow: 0; }
 .panes__fill { flex: 1 1 0; min-width: 0; }
 .pane-item { display: inline-flex; align-items: center; flex: none; }
 .panes__more, .pane-toolbar__more { flex: none; display: flex; }

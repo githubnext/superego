@@ -176,6 +176,8 @@ export type SiteApps = Record<string, string[]>
 export type WebViewEvent =
   | { type: 'state'; state: WebViewState }
   | { type: 'focus' }
+  /** Actual keyboard ownership, including loss of window focus. */
+  | { type: 'keyboard'; active: boolean }
   | { type: 'download'; name: string; path: string; state: 'progressing' | 'completed' | 'cancelled' | 'interrupted' }
   | { type: 'denied'; permission: string }
   /** The user allowed the site the camera or microphone, but the system doesn't let the app use it. */

@@ -106,7 +106,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   const [attempt, setAttempt] = useState(0)
   // The pane's column holds the focus while the terminal isn't capturing keys (left with Shift+Escape): the window's
   // shortcuts work, and Return puts the keyboard back into the terminal.
-  const [waiting, setWaiting] = useState(false)
+  const [keyboard, setKeyboard] = useState<'screen' | 'column'>()
   const [touchSelection, setTouchSelection] = useState<TouchSelectionState>({ active: false, text: '', geometry: null })
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const touchHandle = useRef<TouchSelectionHandle | null>(null)
@@ -146,7 +146,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
     const element = host.current
     if (!element || !connected || !look) return
     setProblem(undefined)
-    setWaiting(false)
+    setKeyboard(undefined)
     setTouchSelection({ active: false, text: '', geometry: null })
     setCopyState('idle')
     let disposed = false
@@ -169,7 +169,6 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       const release = () => {
         if (!column) return
         column.focus({ preventScroll: true })
-        setWaiting(true)
       }
       // Shift+Escape leaves the terminal for the pane's column, never reaching the shell; Escape alone is the shell's,
       // sent at once (vim, readline, TUIs).
@@ -204,16 +203,11 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
           term.focus()
         }
         const onFocusIn = (event: FocusEvent) => {
-          if (event.target === column) {
-            setWaiting(true)
-          } else if (event.target instanceof Node && element.contains(event.target)) {
-            setWaiting(false)
-          }
+          const target = event.target
+          if (target === column) setKeyboard('column')
+          else if (target instanceof Node && element.contains(target)) setKeyboard('screen')
         }
-        const onFocusOut = (event: FocusEvent) => {
-          const next = event.relatedTarget
-          if (!(next instanceof Node) || !column.contains(next)) setWaiting(false)
-        }
+        const onFocusOut = () => setKeyboard(undefined)
         column.addEventListener('keydown', onColumnKey)
         column.addEventListener('focusin', onFocusIn)
         column.addEventListener('focusout', onFocusOut)
@@ -266,6 +260,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       if (autoFocusOnOpen() && column?.contains(document.activeElement)) term.focus()
     })().catch((error: Error) => { if (!disposed) setProblem(error.message) })
     return () => {
+      setKeyboard(undefined)
       disposed = true
       channel?.close()
       for (const cleanup of cleanups.reverse()) cleanup()
@@ -274,14 +269,17 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   }, [machine.id, connected, thread.id, pane.id, look, attempt])
 
   const copyLabel = copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Couldn’t copy' : 'Copy'
-  const showHeader = waiting || touchSelection.active
+  const capturing = keyboard === 'screen' && !problem && connected
+  const showHeader = capturing || keyboard === 'column' || touchSelection.active
 
   return (
     <div className="terminal-pane">
       {showHeader && (
-        <PaneHeader>
+        <PaneHeader keyboard={capturing}>
           {touchSelection.active ? (
-            <>
+            // A click outside the canvas clears ghostty's selection, and a column click can
+            // focus the screen again. Leave both to these actions while selecting by touch.
+            <span style={{ display: 'contents' }} onClick={(event) => event.stopPropagation()}>
               <PaneAction
                 label={copyLabel}
                 icon={copyState === 'copied' ? CheckIcon : CopyIcon}
@@ -294,7 +292,9 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
                 iconOnly
                 onClick={() => touchHandle.current?.clear()}
               />
-            </>
+            </span>
+          ) : capturing ? (
+            <PaneNote>{keyLabel('shift+escape')}<span className="terminal-release"> to release</span></PaneNote>
           ) : (
             <PaneNote>{keyLabel(REENTER_KEYS)} to type</PaneNote>
           )}

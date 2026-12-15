@@ -74,8 +74,8 @@ export type WebViewProps = {
   /** Framed (in a browser): what the frame may do, as its `sandbox`. */
   sandbox: string
   /**
-   * Where the page is now, and what it did. Framed, only whether it's loading (its `state`, at `src`): a frame's page
-   * doesn't say where it went, nor anything else.
+   * Where the page is now, and what it did. Framed, only loading (its `state`, at `src`) and keyboard focus:
+   * a frame's page doesn't say where it went.
    */
   onEvent?(event: WebViewEvent): void
   /** Whether the pane has the keyboard and its page doesn't, as that changes: Return passes it in (a hint can say so). */
@@ -143,6 +143,35 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
   listener.current = onEvent
   const loading = (loading: boolean) => listener.current?.({ type: 'state', state: { url: src, title: '', loading, canGoBack: false, canGoForward: false } })
   useEffect(() => { loading(true) }, [src, key])
+  // Entering a cross-origin frame blurs this window before activeElement settles. While
+  // inside, only the child hears a window switch, so recheck just that frame until we leave.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let active = false
+    const sync = () => {
+      const inside = document.activeElement === frame.current
+      const next = inside && !document.hidden && document.hasFocus()
+      if (next !== active) {
+        active = next
+        listener.current?.({ type: 'keyboard', active })
+      }
+      if (inside && !document.hidden) timer = setTimeout(sync, 200)
+    }
+    const changed = () => {
+      clearTimeout(timer)
+      timer = setTimeout(sync, 0)
+    }
+    window.addEventListener('focus', changed)
+    window.addEventListener('blur', changed)
+    document.addEventListener('visibilitychange', changed)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', changed)
+      window.removeEventListener('blur', changed)
+      document.removeEventListener('visibilitychange', changed)
+      if (active) listener.current?.({ type: 'keyboard', active: false })
+    }
+  }, [key])
   // A framed page's own moves aren't seen: going somewhere is going to `src`, as the pane points it there. Nor can its
   // loading be stopped, its document being another origin's: the pane stops waiting for it.
   useImperativeHandle(ref, () => ({
@@ -237,6 +266,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
       window.removeEventListener('focus', regained, true)
       placing.stop()
       placer.current = undefined
+      listener.current?.({ type: 'keyboard', active: false })
       holding.release()
       held.current = undefined
     }

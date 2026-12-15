@@ -46,6 +46,9 @@ it('gives the textarea the keyboard as the focused terminal is drawn, a paste th
   // Escape alone is the shell's, at once: `cat -v` shows it in the line it's in, as ^[. Shift+Escape never reaches it,
   // and lets go of the keyboard (to the pane's column, its note saying how back); Return takes it back in.
   const column = screen()!.closest<HTMLElement>('[data-column]')!
+  const indicator = () => column.querySelector('.panes__tab .pane-header__keyboard')
+  const release = `${keyLabel('shift+escape')} to release`
+  await ui.until(() => Boolean(indicator()) && column.textContent!.includes(release), 'the terminal owns the keyboard')
   const press = (key: string, extra: KeyboardEventInit = {}) =>
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, bubbles: true, cancelable: true, ...extra }))
   const lines = () => screen()!.text!().split('\n')
@@ -68,12 +71,18 @@ it('gives the textarea the keyboard as the focused terminal is drawn, a paste th
   document.activeElement!.dispatchEvent(leave)
   window.removeEventListener('keydown', onWindow)
   await ui.until(() => document.activeElement === column && column.textContent!.includes(note), 'the keyboard let go of')
+  expect(indicator()).toBeNull()
+  expect(column.textContent).not.toContain(release)
   expect(windowSaw).toBe(false)
   press('Enter')
   await ui.until(() => document.activeElement === textarea() && !column.textContent!.includes(note), 'the keyboard back in the terminal')
+  expect(indicator()).not.toBeNull()
   for (const key of 'two') press(key)
   press('Enter')
   // Shown as cat gives it back: nothing of Shift+Escape before it.
   await ui.until(() => lines().filter((line) => line.includes('two')).length === 2, 'the next line, as the shell had it')
   expect(lines().filter((line) => line.includes('two'))).toEqual(['two', 'two'])
+  column.querySelector<HTMLButtonElement>('.panes__close')!.focus()
+  await ui.until(() => !indicator() && !column.textContent!.includes(release), 'a header control has the keyboard')
+  expect(column.textContent).not.toContain(note)
 })

@@ -79,3 +79,6 @@
   font-size: var(--superego-text-sm);
 }
 .terminal-pane__problem span { flex: 1; }
+
+/* Keep the shortcut whole when the rest of the note won't fit. */
+@container (max-width: 9em) { .terminal-release { display: none; } }

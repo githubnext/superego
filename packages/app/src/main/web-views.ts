@@ -145,6 +145,7 @@ type Held = AskingView & OpeningView & {
   restoreFocus?: WebContents
   /** The page has the keyboard, as its window's page last had it: given it (Return, a click into it), until the pane's focus moves on. */
   inPage?: boolean
+  keyboard?: boolean
 }
 
 /** A window's handle on a pane's page that another window has: where its pane would draw it, to take it there. */
@@ -225,6 +226,20 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     if (view.window && view.id !== undefined) tellAt(view.window, view.id, event)
     if (view.key && (event.type === 'state' || event.type === 'driving')) for (const stub of stubs.values()) if (stub.key === view.key) tellAt(stub.window, stub.id, event)
   }
+  // A guest can remain the window's first responder while another window is frontmost.
+  // Report ownership separately from 'focus', which also moves the app's pane selection.
+  function keyboard(entry: Held, focused = entry.view.webContents.isFocused()) {
+    const active = Boolean(focused && entry.shown && entry.window?.browser.isFocused())
+    if (active === Boolean(entry.keyboard)) return
+    entry.keyboard = active
+    tell(entry, { type: 'keyboard', active })
+  }
+  app.on('browser-window-blur', (_, browser) => {
+    for (const entry of held.values()) if (entry.window?.browser === browser) keyboard(entry, false)
+  })
+  app.on('browser-window-focus', (_, browser) => {
+    for (const entry of held.values()) if (entry.window?.browser === browser) keyboard(entry)
+  })
   const stateOf = (view: Held): WebViewState => {
     const contents = view.view.webContents
     return {
@@ -589,7 +604,9 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       }
       entry.inPage = true
       tell(entry, { type: 'focus' })
+      keyboard(entry, true)
     })
+    contents.on('blur', () => keyboard(entry, false))
     // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
     contents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') {
@@ -630,6 +647,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
    * using it.
    */
   function give(entry: Held, window: AppWindow, id: string) {
+    keyboard(entry, false)
     const from = entry.window, fromId = entry.id
     entry.restoreFocus = undefined
     entry.inPage = false
@@ -851,6 +869,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       entry.shown = shown
       entry.size = { width, height }
     }
+    keyboard(entry)
     if (was === Boolean(entry.placed)) return
     entry.page?.placedChanged()
     // No longer drawn here: a window waiting to draw it (a stub placed) takes it.

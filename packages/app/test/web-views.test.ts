@@ -62,7 +62,7 @@ class FakeWebContentsView {
 
 vi.mock('electron', () => ({
   protocol: {},
-  app: { getPath: () => '/tmp', dock: undefined },
+  app: Object.assign(new EventEmitter(), { getPath: () => '/tmp', dock: undefined }),
   BaseWindow: class {
     readonly contentView = { children: [] as unknown[], addChildView() {}, removeChildView() {} }
     isDestroyed() { return false }
@@ -90,6 +90,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/context-menu.ts', () => ({ attachContextMenu: () => {} }))
 vi.mock('../src/main/artifacts.ts', () => ({ SCHEME: 'superego-artifact', serveArtifacts: () => {} }))
 
+const { app } = await import('electron')
 const { browserKey, mayNavigate, opensInBrowser, savePath, serveWebViews } = await import('../src/main/web-views.ts')
 const { createOutsideApps } = await import('../src/main/outside-apps.ts')
 type OpeningView = import('../src/main/web-views.ts').OpeningView
@@ -135,6 +136,7 @@ describe('a web view', () => {
 
 describe('web view focus restoration on cross-document navigation', () => {
   function setup() {
+    app.removeAllListeners()
     ipcOn.clear()
     createdViews.length = 0
     focusedContents = undefined
@@ -142,6 +144,7 @@ describe('web view focus restoration on cross-document navigation', () => {
     const windowContents = new FakeWebContents()
     const appWindow = {
       browser: {
+        isFocused: () => true,
         isDestroyed: () => false,
         contentView: { addChildView: () => {}, removeChildView: () => {} },
       },
@@ -200,8 +203,31 @@ describe('web view focus restoration on cross-document navigation', () => {
       target.emit('focus')
     }
 
-    return { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice }
+    return { browser: appWindow.browser, windowContents, openView, sendOp, focusEventsFor, stealFocusTwice }
   }
+
+  it('reports keyboard ownership only for the visible guest in the front window', () => {
+    const { browser, windowContents, openView, sendOp } = setup()
+    const view = openView('page')
+    const rect = { x: 0, y: 0, width: 500, height: 300 }
+    const changes = () => windowContents.sent.flatMap(({ payload }) => {
+      const { event } = payload as { event: WebViewEvent }
+      return event.type === 'keyboard' ? [event.active] : []
+    })
+    sendOp('page', 'place', rect, true)
+    expect(changes()).toEqual([])
+    view.focus()
+    app.emit('browser-window-blur', {}, browser)
+    app.emit('browser-window-focus', {}, browser)
+    expect(changes()).toEqual([true, false, true])
+    sendOp('page', 'place', rect, false)
+    view.focus()
+    expect(changes()).toEqual([true, false, true, false])
+    sendOp('page', 'place', rect, true)
+    windowContents.focus()
+    view.emit('blur')
+    expect(changes()).toEqual([true, false, true, false, true, false])
+  })
 
   it('restores focus to the window contents and suppresses renderer focus events on unfocused reload', () => {
     const { windowContents, openView, focusEventsFor, stealFocusTwice } = setup()
