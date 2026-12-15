@@ -57,7 +57,7 @@ beforeEach(async () => {
     model: [
       say('Hello.'),
       // Two reports, each landed without a word; a quiet notice between them.
-      callTool('land', { name: 'Docs' }), silent(),
+      callTool('task_start', { title: 'Landing Docs' }), callTool('land', { name: 'Docs' }), silent(),
       callTool('land', { name: 'Icons' }), silent(),
       // One that speaks.
       callTool('task_start', { title: 'Checking tests' }),
@@ -91,12 +91,13 @@ it('keeps one disclosure through live work and the answer, but not across failur
   line.click()
   await ui.until(() => Boolean($('.transcript__batch-items')), 'opened')
   expect($$('.transcript__batch-items > .msg-from .msg-from__line').map((l) => l.textContent)).toEqual(['Docs finished.', 'Started Tests from the queue.', 'Icons finished.'])
+  expect($('.transcript__batch-items .task--success .task__title')?.textContent).toBe('Landing Docs')
   expect($$('.landed').map((a) => a.textContent)).toEqual(['Docs', 'Icons'])
 
   await api.threads.send(thread.id, 'Tests finished.')
   await ui.until(() => Boolean(finish) && line.textContent === 'Checking tests · 3 steps', 'live task')
   expect($('.transcript__working')).toBeNull()
-  expect($('.transcript__batch-items .task__title')?.textContent).toBe('Checking tests')
+  expect($('.transcript__batch-items .task--running .task__title')?.textContent).toBe('Checking tests')
   finish!()
   await ui.until(() => line.textContent === '3 updates · 3 steps' && $$('.msg__text').length === 2, 'the answer')
   expect(top().slice(-2)).toEqual(['batch: 3 updates · 3 steps', 'msg'])
@@ -139,7 +140,7 @@ it('keeps a failure standing, though the turn it started says nothing: a failed 
 
 it('requires explicit quiet even for waking notices without a failure flag', async () => {
   const thread = await daemon.thread('hi', { title: 'Lead' })
-  ui = await mountUi({ window: true, extensions: [lanesUi], machines: [daemon], select: { thread: thread.id } })
+  ui = await mountUi({ window: true, extensions: [lanesUi, tasksUi], machines: [daemon], select: { thread: thread.id } })
   await api.threads.notice(thread.id, { text: 'Lane ready.', wake: true, quiet: true })
   await daemon.idle(thread.id)
   await api.threads.notice(thread.id, { text: 'Could not deliver the held note.', wake: true })

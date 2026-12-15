@@ -9,6 +9,7 @@ import { defineApp, MESSAGE_ENTRY, type ThreadInfo } from '@superegotools/protoc
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider } from '../src/renderer/registry.tsx'
 import { registerToolRows } from '../src/renderer/tool-rows.tsx'
+import tasksUi from '../../../extensions/tasks/src/ui.tsx'
 import { Transcript } from '../src/renderer/transcript.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -40,10 +41,10 @@ let root: Root | undefined
 let container: HTMLElement
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; container?.remove() })
 
-async function draw(entries: EntryRecord[]) {
+async function draw(entries: EntryRecord[], divider = tasks) {
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
-  const registry = createRegistry(app, [tasks], registerToolRows)
+  const registry = createRegistry(app, [divider], registerToolRows)
   await act(async () => root!.render(h(RegistryProvider, { registry, children: h(Transcript, { machine, thread, view: { entries } as never, live: undefined }) })))
 }
 
@@ -141,4 +142,22 @@ it('streams background work into one stable line, not unknown prose or a blocked
   await stream([], 'blocked')
   expect(container.querySelector('.transcript__batch')).toBeNull()
   expect(container.querySelector('.msg-from__line')?.textContent).toBe('report')
+})
+
+it('shows a silent stop as done and a task cut off after tool use as interrupted in the same disclosure', async () => {
+  const report = (title: string) => [
+    { ...user(title), data: { by: 'thread-reports' } },
+    entry('pi.assistant', [{ role: 'assistant', stopReason: 'toolUse', content: [
+      { type: 'toolCall', name: 'task_start', id: title, arguments: { title } }, bash(`${title}-step`, 'pwd'),
+    ] }]),
+    result(`${title}-step`, '/'),
+  ]
+  await draw([
+    user('go'), ...report('First'), entry('pi.assistant', [{ role: 'assistant', stopReason: 'stop', content: [] }]),
+    ...report('Second'),
+  ], tasksUi)
+  await click(container.querySelector('.transcript__activity')!)
+  const rows = container.querySelectorAll('.transcript__batch-items .task__row')
+  expect([...rows].map((row) => row.getAttribute('aria-label'))).toEqual(['First — Done', 'Second — Interrupted'])
+  expect(container.querySelector('.msg__text')).toBeNull()
 })

@@ -28,7 +28,7 @@ import { writeInComposer } from './composer-items.ts'
 import { composerOf, isReached, navStop, reach, stopKey } from './message-nav.ts'
 
 /** A message in the conversation, as the model sees it. */
-export type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
+export type Message = { role: string; content: string | Block[]; stopReason?: string; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
 
 /** The thread a transcript belongs to, for extension renderers. */
 const Here = createContext<{ machine: MachineEntry; thread: ThreadInfo }>(undefined as never)
@@ -509,7 +509,7 @@ type Item =
   | { type: 'error'; key: string; text: string }
   | { type: 'entry'; key: string; entry: EntryRecord }
   | { type: 'text'; key: string; text: string; narration: boolean; streaming?: boolean }
-  // \`answered\`: the agent's answer follows it.
+  // `answered`: the agent replied or committed a silent stop.
   | { type: 'work'; key: string; blocks: Block[]; answered?: boolean }
   | { type: 'end'; key: string; blocks: Block[] }
   | { type: 'working'; key: string; blocks: Block[]; since: number | undefined; waiting?: string | undefined }
@@ -549,8 +549,15 @@ function flattenEntries(entries: readonly EntryRecord[]): { items: Item[]; turn:
   const pass = () => { items.push(...boundaries); boundaries = [] }
   for (const entry of entries) {
     const message = entry.model?.[0] as Message | undefined
-    if (message?.role === 'assistant') { pass(); appendAssistant(items, message, String(entry.id)); turn.push(...blocks(message)) }
-    else if (message?.role === 'toolResult' || entry.kind === 'pi.system') continue
+    if (message?.role === 'assistant') {
+      // A silent completion has no text to mark the preceding work answered. Only a committed
+      // stop counts: an empty streaming partial or a run cut off after tool use doesn't.
+      const last = items.at(-1)
+      if (last?.type === 'work' && message.stopReason === 'stop' && !message.content.length) last.answered = true
+      pass()
+      appendAssistant(items, message, String(entry.id))
+      turn.push(...blocks(message))
+    } else if (message?.role === 'toolResult' || entry.kind === 'pi.system') continue
     else if (contextOf(entry)) boundaries.push({ type: 'entry', key: String(entry.id), entry })
     else {
       // A notice the agent was told of (placed mid-run, say) starts no turn, unless it woke the agent.
