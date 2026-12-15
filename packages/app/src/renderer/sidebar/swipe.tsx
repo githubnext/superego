@@ -28,7 +28,7 @@ const FLICK = 0.4
 /** The row that's open (or being swiped): opening another closes it. */
 let current: { close(): void } | undefined
 /** When a finger last went sideways on a line: a long press then isn't one, whatever its timer says. */
-let sidewaysAt = 0
+let sidewaysAt = -Infinity
 
 /** Whether a line is open on its actions, or a finger just swiped one: its long press (the context menu) is none. */
 export const swipedJustNow = () => current !== undefined || performance.now() - sidewaysAt < 800

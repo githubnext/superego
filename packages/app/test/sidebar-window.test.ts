@@ -871,8 +871,9 @@ it('lists the pinned threads above the projects, pins and unpins from a row, and
   await ui!.until(() => names().length === 3 && Boolean(otherLine('Earlier 3')), 'the projects')
   expect($('.psb-pinned')).toBeNull()
 
-  // A thread's line: Pin, from its right-click.
-  rightClick(otherLine('Earlier 3')!)
+  // Right-click during the first 800 ms: opening the window isn't a swipe.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(500)
+  try { rightClick(otherLine('Earlier 3')!) } finally { clock.mockRestore() }
   await ui!.until(() => Boolean(exactItem('Pin')), 'its menu')
   exactItem('Pin')!.click()
   await ui!.until(() => pinnedTitles().join() === 'Earlier 3', 'pinned, in Pinned')

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Right-clicking a thread now opens its menu even just after the window opens.
 - Source-only Artifacts now gives agents a shared HTML style and examples for decisions, comparisons and checklists.
 - With source-only Artifacts enabled, reopen any published artifact from the thread header.
 - Drop text or images from another app onto a sidebar project or thread to add them to its draft.
