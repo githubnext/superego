@@ -219,6 +219,9 @@ importers:
       '@superegotools/canvas':
         specifier: workspace:*
         version: link:../extensions/canvas
+      '@superegotools/cards':
+        specifier: workspace:*
+        version: link:../extensions/cards
       '@superegotools/claude-agent':
         specifier: workspace:*
         version: link:../extensions/claude-agent
@@ -231,9 +234,6 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../packages/daemon
-      '@superegotools/cards':
-        specifier: workspace:*
-        version: link:../extensions/cards
       '@superegotools/files':
         specifier: workspace:*
         version: link:../extensions/files
@@ -502,6 +502,28 @@ importers:
         specifier: ^19.2.0
         version: 19.3.1(react@19.3.1)
 
+  extensions/cards:
+    dependencies:
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superegotools/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+
   extensions/claude-agent:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
@@ -538,40 +560,27 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
+      '@superegotools/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@superegotools/github':
         specifier: workspace:*
         version: link:../github
+      '@superegotools/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@superegotools/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@superegotools/thread-reports':
         specifier: workspace:*
         version: link:../thread-reports
       '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
-      '@types/react':
-        specifier: ^19
-        version: 19.3.0
-      react:
-        specifier: ^19
-        version: 19.3.1
-
-  extensions/cards:
-    dependencies:
-      '@superegotools/app':
-        specifier: workspace:*
-        version: link:../../packages/app
-      '@superegotools/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
-      '@superegotools/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-    devDependencies:
-      '@superegotools/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
       '@types/react':
         specifier: ^19
         version: 19.3.0

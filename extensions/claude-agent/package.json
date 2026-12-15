@@ -23,8 +23,11 @@
     "@superegotools/ui": "workspace:*"
   },
   "devDependencies": {
+    "@superegotools/browser": "workspace:*",
     "@superegotools/github": "workspace:*",
+    "@superegotools/processes": "workspace:*",
     "@superegotools/sdk": "workspace:*",
+    "@superegotools/tasks": "workspace:*",
     "@superegotools/thread-reports": "workspace:*",
     "@superegotools/thread-tools": "workspace:*",
     "@types/react": "^19",

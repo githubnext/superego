@@ -9,7 +9,8 @@
 import { randomUUID } from 'node:crypto'
 import { query, type CanUseTool, type Options, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
-import { superegoServer, type ToolRun } from './tools.ts'
+import type { ToolRun } from '@superegotools/daemon/agent-tools'
+import { superegoServer } from './tools.ts'
 import { SERVER } from './shared.ts'
 
 /** What a user message gives Claude Code: Messages API content blocks. */

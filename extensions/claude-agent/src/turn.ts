@@ -22,12 +22,13 @@ import type { Context } from '@earendil-works/chord/context'
 import { AssistantEntry, defineDoc, defineTask, InboxDoc, LiveDoc, placeSteers, ToolResultEntry, type EntryId, type EntryRecord, type LiveState, type TaskRuntime, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
 import type { Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
+import { offeredTools, runTool } from '@superegotools/daemon/agent-tools'
 import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './asks.ts'
 import { explain, NOT_INSTALLED, signedOut } from './claude.ts'
 import { assistantMessage, contentOf, partialAnswer, resultText, toolCall, toolResultMessage, type Block, type StreamEvent } from './messages.ts'
 import { ClaudeProcess, type ClaudeProcesses, type Content, type TurnHandlers } from './session.ts'
 import { limitSaid, SERVER, SETTING_SOURCES, type Answer, type Approval, type ClaudeAgentOptions, type SubagentSteps } from './shared.ts'
-import { appendedPrompt, offeredTools, runTool } from './tools.ts'
+import { appendedPrompt } from './tools.ts'
 
 /**
  * A thread's Claude Code session: its `session_id`, resumed by every turn after the first, and the context it belongs
@@ -416,10 +417,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
 
   /** Wait for a call's row before asking about it (bounded: a call the loop never saw is asked about anyway). */
-  const rowOf = async (id: string) => {
+  const rowOf = async (id: string, signal?: AbortSignal) => {
+    if (signal?.aborted) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([row(id).promise, new Promise((r) => { timer = setTimeout(r, ROW_WAIT_MS) })])
-    clearTimeout(timer)
+    await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+      timer = setTimeout(done, ROW_WAIT_MS)
+      signal?.addEventListener('abort', done, { once: true })
+      void row(id).promise.then(done)
+    })
   }
 
   // ── What Claude Code asks first ──────────────────────────────────────────────────────────────────────────────────
@@ -427,7 +433,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // Superego's own tools run as a Superego thread's do, without asking: those of the server this turn gave it.
     if (options.mcpServer?.source === 'sdk' && options.mcpServer.name === SERVER) return { behavior: 'allow', updatedInput: input }
     const signal = either(options.signal, runtime.signal)
-    await rowOf(options.toolUseID)
+    await rowOf(options.toolUseID, signal)
     signal.throwIfAborted()
     if (toolName === 'AskUserQuestion') return askQuestions(input, options.toolUseID, signal)
     const approval = approvalOf(toolName, input, options, thread, runtime.now())
@@ -442,7 +448,9 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     if (!ask) return { behavior: 'deny', message: "The user can't be asked questions in this thread (Superego's Agent UI is off). Ask in your answer instead." }
     const answers: Record<string, string> = {}
     for (const [index, question] of questionsOf(input).entries()) {
-      const run = await runTool(ask, askUserArgs(question), { runtime, callId: `${id}/${index + 1}`, signal, context, details: () => {} })
+      const run = await runTool(ask, askUserArgs(question), {
+        runtime, callId: `${id}/${index + 1}`, signal, context, details: () => {}, threadLabel: 'a Claude Agent thread',
+      })
       signal.throwIfAborted()
       const said = (run.details as { answer?: unknown } | undefined)?.answer
       if (run.isError || typeof said !== 'string') return { behavior: 'deny', message: `The question couldn't be asked: ${run.content.map((c) => c.type === 'text' ? c.text : '').join('')}` }
@@ -606,8 +614,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     },
     canUseTool,
     runTool: async (tool, args, callId, signal) => {
-      await rowOf(callId)
-      const run = await runTool(tool, args, { runtime, callId, signal: either(signal, runtime.signal), context, details: (value) => report(callId, value) })
+      const combined = either(signal, runtime.signal)
+      await rowOf(callId, combined)
+      const run = await runTool(tool, args, {
+        runtime, callId, signal: combined, context, details: (value) => report(callId, value), threadLabel: 'a Claude Agent thread',
+      })
       if (run.details !== undefined) details.set(callId, run.details)
       return run
     },
