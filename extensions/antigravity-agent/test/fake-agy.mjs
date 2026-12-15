@@ -227,13 +227,17 @@ async function prompt(sessionId, blocks) {
         const call = {
           toolCallId: callId,
           name: acpName,
-          args: step.arguments ?? {},
+          ...(step.acpArgs !== undefined ? (step.acpArgs === null ? {} : { args: step.acpArgs }) : { args: step.arguments ?? {} }),
           ...(step.kind ? { kind: step.kind } : {}),
           title: step.title ?? acpName,
-          rawInput: step.arguments ?? {},
+          ...(step.acpRawInput !== undefined ? (step.acpRawInput === null ? {} : { rawInput: step.acpRawInput }) : { rawInput: step.arguments ?? {} }),
         }
         if (step.emitAcp !== false) {
           update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+        }
+        if (step.lateRawInput) {
+          call.rawInput = step.lateRawInput
+          update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, rawInput: step.lateRawInput, status: 'in_progress' })
         }
         if (step.requirePermission) {
           update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
@@ -307,6 +311,39 @@ async function prompt(sessionId, blocks) {
       }
       writeFileSync(join(dir, 'mcp-report.json'), JSON.stringify({ tools: listed.tools.map((t) => t.name), results }))
       say(`STEPS_DONE:${results.length}`)
+    }
+  } else if (text.startsWith('McpParallel ')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) say('NO_MCP')
+    else {
+      const steps = JSON.parse(text.slice('McpParallel '.length))
+      const listed = await client.request('tools/list', {}).promise
+      const results = []
+      const calls = steps.map((step, i) => {
+        const callId = step.id ?? `mcp_par_${i + 1}`
+        const call = {
+          toolCallId: callId,
+          name: step.acpName ?? 'call_mcp_tool',
+          ...(step.kind ? { kind: step.kind } : {}),
+          title: step.title ?? `MCP Tool ${step.name}`,
+          rawInput: step.acpRawInput ?? { serverName: 'superego', toolName: step.name, arguments: step.arguments ?? {} },
+        }
+        update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+        return { step, callId, call }
+      })
+      await Promise.all(calls.map(async ({ step, callId, call }) => {
+        const res = await client.request('tools/call', { name: step.name, arguments: step.arguments ?? {} }).promise
+        results.push({ id: callId, name: step.name, result: res })
+        const textOut = (res.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n')
+        update(sessionId, {
+          sessionUpdate: 'tool_call_update',
+          ...call,
+          status: res.isError ? 'failed' : 'completed',
+          content: [{ type: 'content', content: { type: 'text', text: textOut } }],
+        })
+      }))
+      writeFileSync(join(dir, 'mcp-report.json'), JSON.stringify({ tools: listed.tools.map((t) => t.name), results }))
+      say(`MCP_PARALLEL_DONE:${results.length}`)
     }
   } else if (text.startsWith('McpWait')) {
     const client = mcpClients.get(sessionId)

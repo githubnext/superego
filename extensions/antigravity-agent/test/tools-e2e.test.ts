@@ -473,4 +473,67 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     })
     expect((await daemon.info(thread)).agent?.capabilities?.[0]).toMatchObject({ id: 'host-tools', status: 'offline' })
   })
+
+  it('unwraps call_mcp_tool approvals, late tool_call_update inputs, and concurrent calls accurately', async () => {
+    const { daemon, cwd } = await setup()
+    const thread = await daemon.thread(undefined, { cwd })
+    const waiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
+
+    // 1. Structured call_mcp_tool with kind=execute + late rawInput before permission: approval preserves server/tool/args
+    //    (not fake bash command) and transcript records native `process_start` tool name.
+    const steps = [{
+      id: 'wrap_1',
+      name: 'process_start',
+      acpName: 'call_mcp_tool',
+      kind: 'execute',
+      title: 'MCP Tool process_start',
+      acpArgs: null,
+      acpRawInput: null,
+      lateRawInput: {
+        serverName: 'superego',
+        toolName: 'process_start',
+        arguments: { name: 'echo-svc', command: 'node -e "console.log(\'READY\'); setTimeout(() => {}, 5000)"', ready: 'READY' },
+      },
+      arguments: { name: 'echo-svc', command: 'node -e "console.log(\'READY\'); setTimeout(() => {}, 5000)"', ready: 'READY' },
+      requirePermission: true,
+    }, {
+      id: 'wrap_2',
+      name: 'process_stop',
+      acpName: 'call_mcp_tool',
+      kind: 'execute',
+      title: 'MCP Tool process_stop',
+      acpArgs: null,
+      acpRawInput: { serverName: 'superego', toolName: 'process_stop', arguments: { id: 'echo-svc' } },
+      arguments: { id: 'echo-svc' },
+    }]
+
+    void daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+    const approvals = await waiting.until((list) => Boolean(list?.length), 'call_mcp_tool approval')
+    expect(approvals![0]).toMatchObject({
+      id: 'wrap_1',
+      tool: 'process_start',
+      title: 'MCP Tool process_start',
+    })
+    expect(approvals![0]!.kind).toBeUndefined()
+    expect(JSON.parse(approvals![0]!.preview!)).toEqual({
+      server: 'superego',
+      tool: 'process_start',
+      arguments: { name: 'echo-svc', command: 'node -e "console.log(\'READY\'); setTimeout(() => {}, 5000)"', ready: 'READY' },
+    })
+    await daemon.dispatch(AGY_ANSWER, { id: approvals![0]!.id, choice: 'allow' })
+    await daemon.idle(thread.id)
+
+    // 2. Two concurrent call_mcp_tool calls to the same tool with distinct arguments pair with their own rows/results.
+    const parallel = [
+      { id: 'par_a', name: 'pane_open', kind: 'execute', arguments: { kind: 'editor', params: { path: 'a.txt' } } },
+      { id: 'par_b', name: 'pane_open', kind: 'execute', arguments: { kind: 'editor', params: { path: 'b.txt' } } },
+    ]
+    expect((await daemon.send(thread, `McpParallel ${JSON.stringify(parallel)}`)).status.msg).toBe('MCP_PARALLEL_DONE:2')
+
+    const { results } = await transcriptTools(daemon, thread.id)
+    expect(results.find((r) => r.toolCallId === 'wrap_1')?.toolName).toBe('process_start')
+    expect(results.find((r) => r.toolCallId === 'wrap_2')?.toolName).toBe('process_stop')
+    expect(results.find((r) => r.toolCallId === 'par_a')?.toolName).toBe('pane_open')
+    expect(results.find((r) => r.toolCallId === 'par_b')?.toolName).toBe('pane_open')
+  })
 })

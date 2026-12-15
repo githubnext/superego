@@ -6,6 +6,7 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
 import type { ToolRun } from '@superegotools/daemon/agent-tools'
 import type { PromptUsage, ToolCallContent, ToolCallInfo } from './acp.ts'
+import { MCP_SERVER_NAME } from './mcp.ts'
 import { normalizeSuperegoToolName } from './tools.ts'
 
 /** The provider and API an Antigravity thread's messages name. */
@@ -17,6 +18,57 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined
 
 /** What a call was given: Antigravity's `args`, else ACP's `rawInput`. */
 const inputOf = (call: ToolCallInfo) => record(call.args ?? call.rawInput)
+
+/** Parsed arguments object from an MCP wrapper (plain object or JSON-encoded object string). */
+function mcpArgsOf(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch { /* keep opaque */ }
+  }
+  return undefined
+}
+
+export type UnwrappedMcpCall = {
+  /** Structured MCP server name from input fields (never inferred from `call.title`). */
+  server?: string
+  /** Structured MCP tool name from input fields (never inferred from `call.title`). */
+  tool?: string
+  /** Structured MCP tool arguments object when present. */
+  args?: Record<string, unknown>
+  /** Canonical Superego short tool name ONLY when `server === 'superego'` and `tool` is an offered Superego tool. */
+  superegoTool?: string
+  /** Original raw input object from `call.args ?? call.rawInput`. */
+  rawInput: Record<string, unknown>
+}
+
+/**
+ * Unwrap Antigravity's `call_mcp_tool` ACP wrapper using ONLY structured input fields (never trusting `call.title`
+ * or promoting bare tool names without an explicit `server === 'superego'` field).
+ */
+export function unwrapMcpCall(call: ToolCallInfo): UnwrappedMcpCall | undefined {
+  if (call.name !== 'call_mcp_tool') return undefined
+  const rawInput = inputOf(call)
+  const server = text(rawInput.serverName) ?? text(rawInput.ServerName) ?? text(rawInput.server_name)
+    ?? text(rawInput.server) ?? text(rawInput.Server) ?? text(rawInput.mcpServer) ?? text(rawInput.mcp_server)
+  const tool = text(rawInput.toolName) ?? text(rawInput.ToolName) ?? text(rawInput.tool_name)
+    ?? text(rawInput.tool) ?? text(rawInput.Tool) ?? text(rawInput.name) ?? text(rawInput.Name)
+  const args = mcpArgsOf(
+    rawInput.arguments ?? rawInput.Arguments ?? rawInput.args ?? rawInput.Args
+      ?? rawInput.input ?? rawInput.Input ?? rawInput.params ?? rawInput.Params
+      ?? rawInput.toolInput ?? rawInput.tool_input,
+  )
+  const superegoTool = server === MCP_SERVER_NAME && tool ? normalizeSuperegoToolName(tool) : undefined
+  return {
+    ...(server ? { server } : {}),
+    ...(tool ? { tool } : {}),
+    ...(args !== undefined ? { args } : {}),
+    ...(superegoTool ? { superegoTool } : {}),
+    rawInput,
+  }
+}
 /** The file a call is about: by any of the names Antigravity's tools give it, else its first location. */
 function pathOf(call: ToolCallInfo, input = inputOf(call)) {
   for (const key of ['Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'File', 'path', 'file_path', 'filePath']) {
@@ -32,6 +84,13 @@ const diffOf = (call: ToolCallInfo) => call.content?.find((c): c is Extract<Tool
  * (by ACP's `kind`, or Antigravity's own name), else Antigravity's name and what it was given.
  */
 export function toolCall(call: ToolCallInfo): Pick<ToolCall, 'name' | 'arguments'> {
+  // Handle Antigravity's `call_mcp_tool` wrapper BEFORE the `kind === 'execute'` -> `bash` branch so MCP calls
+  // are never misclassified as shell commands with `call.title` as a fake command line.
+  const wrapped = unwrapMcpCall(call)
+  if (wrapped) {
+    if (wrapped.superegoTool) return { name: wrapped.superegoTool, arguments: (wrapped.args ?? {}) as Args }
+    return { name: 'call_mcp_tool', arguments: wrapped.rawInput as Args }
+  }
   const input = inputOf(call)
   const name = call.name ?? call.title ?? 'tool'
   const superego = normalizeSuperegoToolName(name)

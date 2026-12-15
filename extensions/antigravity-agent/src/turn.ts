@@ -21,7 +21,7 @@ import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
-import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage } from './messages.ts'
+import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Kept, type Mode } from './shared.ts'
 import { appendedPrompt as renderAntigravityPrompt, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
@@ -207,9 +207,27 @@ export function optionFor(options: readonly PermissionOption[], { choice }: Answ
 /** What Antigravity asks, as the user is asked it. */
 export function approvalOf(request: PermissionRequest, thread: string, at: number): Approval {
   const call = request.toolCall
-  const { name, arguments: args } = toolCall(call)
-  const command = typeof args.command === 'string' ? args.command : undefined
   const always = request.options.find((o) => o.kind === 'allow_always')
+  const wrapped = unwrapMcpCall(call)
+  if (wrapped) {
+    const structured = Boolean(wrapped.server || wrapped.tool || wrapped.args !== undefined)
+    const previewObj = structured
+      ? {
+          ...(wrapped.server ? { server: wrapped.server } : {}),
+          ...(wrapped.tool ? { tool: wrapped.tool } : {}),
+          ...(wrapped.args !== undefined ? { arguments: wrapped.args } : {}),
+        }
+      : wrapped.rawInput
+    const preview = Object.keys(previewObj).length ? JSON.stringify(previewObj, null, 2) : undefined
+    const tool = wrapped.superegoTool ?? 'call_mcp_tool'
+    const fallbackTitle = wrapped.server && wrapped.tool ? `${wrapped.server}:${wrapped.tool}` : 'call_mcp_tool'
+    return {
+      id: call.toolCallId, thread, at, tool, title: call.title ?? fallbackTitle,
+      ...(preview ? { preview } : {}), ...(always ? { always: always.name ?? 'Always allow' } : {}),
+    }
+  }
+  const { name, arguments: args } = toolCall(call)
+  const command = name === 'bash' && typeof args.command === 'string' ? args.command : undefined
   const input = call.args ?? call.rawInput
   const preview = command ?? (input && typeof input === 'object' && Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined)
   return {
@@ -314,8 +332,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
   }
 
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical)
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]))
+    }
+    return value
+  }
   const sameArgs = (a: unknown, b: unknown) => {
-    try { return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {}) } catch { return false }
+    try { return JSON.stringify(canonical(a ?? {})) === JSON.stringify(canonical(b ?? {})) } catch { return false }
   }
 
   /** Find an open, unpaired ACP call matching an incoming MCP `tools/call`. */
@@ -628,19 +653,28 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
   flushPending = flush
   /** A call Antigravity made (or asks about before saying it made it): its row. */
+  const pairWithInFlight = (toolCallId: string, made: { call: Call; paired: boolean }) => {
+    if (made.paired) return
+    const pendingMcp = inFlightMcp.find((m) => !m.pairedId && m.name === made.call.name && sameArgs(m.args, made.call.arguments))
+      ?? inFlightMcp.find((m) => !m.pairedId && m.name === made.call.name)
+    if (pendingMcp) {
+      pendingMcp.pairedId = toolCallId
+      made.paired = true
+      if (pendingMcp.latestDetails !== undefined) callDetails.set(toolCallId, pendingMcp.latestDetails)
+    }
+  }
   const see = async (info: ToolCallInfo) => {
     const known = calls.get(info.toolCallId)
-    if (known) { merge(known.info, info); return known }
+    if (known) {
+      merge(known.info, info)
+      known.call = toolCall(known.info)
+      pairWithInFlight(info.toolCallId, known)
+      return known
+    }
     const parsed = toolCall(info)
     const made = { info: { ...info }, call: parsed, done: false, paired: false }
     // Pair with an already-running MCP host tool call if it arrived slightly before ACP `tool_call`.
-    const pendingMcp = inFlightMcp.find((m) => !m.pairedId && m.name === parsed.name && sameArgs(m.args, parsed.arguments))
-      ?? inFlightMcp.find((m) => !m.pairedId && m.name === parsed.name)
-    if (pendingMcp) {
-      pendingMcp.pairedId = info.toolCallId
-      made.paired = true
-      if (pendingMcp.latestDetails !== undefined) callDetails.set(info.toolCallId, pendingMcp.latestDetails)
-    }
+    pairWithInFlight(info.toolCallId, made)
     calls.set(info.toolCallId, made)
     content.push({ type: 'toolCall', id: info.toolCallId, ...made.call })
     await flush()
@@ -730,7 +764,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // Still ask permission even if rendering the preview row failed.
     await seen.catch(() => {})
     try {
-      const answer = await host.ask(approvalOf(request, thread, runtime.now()), runtime.signal)
+      const merged = calls.get(request.toolCall.toolCallId)?.info ?? request.toolCall
+      const answer = await host.ask(approvalOf({ ...request, toolCall: merged }, thread, runtime.now()), runtime.signal)
       const option = optionFor(request.options, answer)
       if (!option) console.error(`Antigravity: no option of ${request.options.map((o) => o.kind).join(', ')} answers ${answer.choice}`)
       return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : CANCELLED

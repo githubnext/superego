@@ -10,6 +10,7 @@
 - A command run from ⌘K that fails says why in the window.
 - Agents keep Processes for background jobs (dev servers, watchers, long builds and test runs), not ordinary commands, and a job that ends while its agent is still at work no longer posts a report into the thread.
 - Quiet threads keep the agent's failed commands inside the fold, counted on its line ("2 failed"), instead of showing each one.
+- Antigravity `call_mcp_tool` approvals and transcript rows now preserve structured MCP server, tool, and argument details instead of rendering as shell commands.
 - Bundled Lead threads can now run on your installed Claude Agent or Antigravity (selected explicitly or as the machine default) without a separate model provider, with no silent fallback to another provider for threads or auxiliary calls.
 - Antigravity and Claude Agent threads show a quiet clickable capability label (such as Limited or Tools offline) in the title bar and model picker with reasons and next steps.
 - Panes now share one tabbed column by default. Choose Scroll in Settings → Workspace to see them side by side.
