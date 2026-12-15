@@ -6,13 +6,13 @@
 // - the model (`threads.model`), in the title bar: its provider's mark, a button that shows or hides the details, and
 //   pointed at, a card of the model (whose it is, its thinking, whose choice, what the thread has spent)
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
-import { Fragment, useMemo, type MouseEvent } from 'react'
+import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import {
   defineAction, defineUiExtension, fileKind, paneKind, paneTitle, shownPanes, Slot, useAllThreads, useDispatch,
   useMachines, usePlacement, useRegistry, useShortcut, useThreadView, type MachineEntry, type WindowContext,
 } from '@superegotools/app/ui'
-import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
-import { CaretRightIcon, HoverCard, machineColour, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import { summarizeAgentCapabilities, threadPaneParams, type AgentCapability, type AgentCapabilityAction, type ThreadInfo } from '@superegotools/protocol'
+import { CaretRightIcon, HoverCard, machineColour, Popover, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { linkedThread, registerLinks, registerRows } from './rows.tsx'
@@ -88,25 +88,118 @@ export function contextCompact({ tokens, max }: { tokens: number; max: number })
   return `${max ? Math.round((tokens / max) * 100) : 0}% · ${shortCount(tokens)}`
 }
 
+/**
+ * Quiet title-bar label when a thread's agent has capability gaps ("Antigravity · Limited",
+ * "Antigravity · Tools offline", "Claude Agent · Limited"). Absent when healthy or native.
+ */
+export function modelButtonLabel(thread: ThreadInfo): string | undefined {
+  if (!thread.agent) return undefined
+  const summary = summarizeAgentCapabilities(thread.agent.capabilities)
+  return summary.badge ? `${thread.agent.title} · ${summary.badge}` : undefined
+}
+
+/** Collect deduplicated remedy actions from capability gaps. */
+function remedyActions(gaps: readonly AgentCapability[]): AgentCapabilityAction[] {
+  const actions: AgentCapabilityAction[] = []
+  let hasNewThread = false
+  let hasDetails = false
+  const seenActions = new Set<string>()
+  for (const gap of gaps) {
+    const action = gap.action
+    if (!action) continue
+    if (action.kind === 'new-thread') {
+      if (!hasNewThread) { hasNewThread = true; actions.push(action) }
+    } else if (action.kind === 'details') {
+      if (!hasDetails) { hasDetails = true; actions.push(action) }
+    } else if (!seenActions.has(action.action)) {
+      seenActions.add(action.action)
+      actions.push(action)
+    }
+  }
+  return actions
+}
+
 /** The model's row in the title bar's ··· menu, when there's no room for its button. */
 function ModelItem({ thread }: { thread: ThreadInfo }) {
-  return <>Model: {thread.model ?? 'none'}</>
+  const label = modelButtonLabel(thread)
+  return label ? <>{label}</> : <>Model: {thread.model ?? 'none'}</>
 }
 
 /**
  * In the title bar: the model the thread runs with, as its provider's mark, a button that shows or hides the thread's
- * details (lit while they're shown); pointed at, a card of the model.
+ * details (lit while they're shown); pointed at, a card of the model. When an agent kind reports capability gaps
+ * (Limited, Tools offline, Signed out, Checking…), it becomes a quiet clickable label whose popover explains the real
+ * reasons and remedies on click or keyboard activation.
  */
-export function ModelButton({ thread }: { thread: ThreadInfo }) {
+export function ModelButton({ machine, thread }: { machine?: MachineEntry; thread: ThreadInfo }) {
   const [on, setOn] = usePlacement(DETAILS, 'beside')
+  const [open, setOpen] = useState(false)
+  const dispatch = useDispatch()
   const keys = useShortcut(DETAILS)
   const card = modelCard(thread)
+  const summary = summarizeAgentCapabilities(thread.agent?.capabilities)
+  const label = modelButtonLabel(thread)
+
+  const runAction = (action: AgentCapabilityAction) => {
+    setOpen(false)
+    if (action.kind === 'details') { setOn(); return }
+    if (action.kind === 'new-thread') {
+      void dispatch('thread.draft', { machine: machine?.id ?? 'local', cwd: thread.cwd }, { source: 'threads' })
+        .catch((error) => console.error(error))
+      return
+    }
+    void dispatch(action.action, action.params ?? {}, { ...(machine ? { machine: machine.id } : {}), source: 'threads' })
+      .catch((error) => console.error(error))
+  }
+
+  if (label && summary.state !== 'healthy') {
+    const actions = remedyActions(summary.gaps)
+    return (
+      <Popover open={open} onOpenChange={setOpen} side="bottom" align="end" className="threads-model-popover" trigger={
+        <button type="button"
+          className={`threads-model threads-model--labeled threads-model--${summary.state} ${open ? 'is-on' : ''}`}
+          aria-label={`${label}: ${card.title}, show capability details`}
+          data-capability-state={summary.state}>
+          {thread.provider ? <ProviderMark provider={thread.provider} size={14} aria-hidden /> : <SparkleIcon size={14} aria-hidden />}
+          <span className="threads-model__label">{label}</span>
+        </button>
+      }>
+        <div className="threads-model-card__head">
+          <div className="threads-model-card__name">{card.title}</div>
+          {summary.badge && <span className={`threads-model-card__badge threads-model-card__badge--${summary.state}`}>{summary.badge}</span>}
+        </div>
+        {card.line && <div className="threads-model-card__line">{card.line}</div>}
+        <ul className="threads-model-card__gaps">
+          {summary.gaps.map((gap) => (
+            <li key={gap.id} className="threads-model-card__gap">
+              <div className="threads-model-card__reason">{gap.reason ?? gap.label}</div>
+              {gap.remedy && <div className="threads-model-card__remedy">{gap.remedy}</div>}
+            </li>
+          ))}
+        </ul>
+        <div className="threads-model-card__actions">
+          {actions.map((action) => (
+            <button key={action.kind === 'action' ? action.action : action.kind} type="button"
+              className={`superego-button ${action.kind === 'action' ? 'superego-button--primary' : ''}`}
+              onClick={() => runAction(action)}>
+              {action.label}
+            </button>
+          ))}
+          <button type="button" className="superego-button superego-button--ghost" onClick={() => { setOpen(false); setOn() }}>
+            Thread details{keys && <kbd>{keys}</kbd>}
+          </button>
+        </div>
+        {card.rows.length > 0 && <dl>{card.rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
+      </Popover>
+    )
+  }
+
   return (
     <HoverCard side="bottom" className="threads-model-card" card={
       <>
         <div className="threads-model-card__name">{card.title}</div>
         {card.line && <div className="threads-model-card__line">{card.line}</div>}
-        {card.rows.length > 0 && <dl>{card.rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>}
+        {card.rows.length > 0 && <dl>{card.rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
         {keys && <div className="threads-model-card__keys">Thread details <kbd>{keys}</kbd></div>}
       </>
     }>
@@ -248,6 +341,20 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
   const contextPct = thread.context?.max ? Math.min(100, Math.max(0, Math.round((thread.context.tokens / thread.context.max) * 100))) : 0
   const metaSummary = [shortDate(thread.createdAt), thread.profile?.name].filter(Boolean).join(' · ')
   const toolsSummary = totalCalls > 0 ? `${totalCalls}${failedCalls ? ` · ${failedCalls} failed` : ''}` : undefined
+  const capabilitySummary = summarizeAgentCapabilities(thread.agent?.capabilities)
+  const capabilityActions = remedyActions(capabilitySummary.gaps)
+
+  const runCapabilityAction = (action: AgentCapabilityAction) => {
+    if (action.kind === 'new-thread') {
+      void dispatch('thread.draft', { machine: machine.id, cwd: thread.cwd }, { source: 'details' })
+        .catch((error) => console.error(error))
+      return
+    }
+    if (action.kind === 'action') {
+      void dispatch(action.action, action.params ?? {}, { machine: machine.id, source: 'details' })
+        .catch((error) => console.error(error))
+    }
+  }
 
   const openThread = (ref: RelatedThread, event: MouseEvent) => {
     event.preventDefault()
@@ -299,6 +406,38 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
           </div>
         )}
       </header>
+
+      {capabilitySummary.state !== 'healthy' && (
+        <section className="threads-details__section threads-details__capabilities" data-capability-state={capabilitySummary.state}>
+          <div className="threads-details__section-head">
+            <h5>{thread.agent?.title ?? 'Agent'}</h5>
+            {capabilitySummary.badge && (
+              <span className={`threads-model-card__badge threads-model-card__badge--${capabilitySummary.state}`}>
+                {capabilitySummary.badge}
+              </span>
+            )}
+          </div>
+          <ul className="threads-model-card__gaps">
+            {capabilitySummary.gaps.map((gap) => (
+              <li key={gap.id} className="threads-model-card__gap">
+                <div className="threads-model-card__reason">{gap.reason ?? gap.label}</div>
+                {gap.remedy && <div className="threads-model-card__remedy">{gap.remedy}</div>}
+              </li>
+            ))}
+          </ul>
+          {capabilityActions.length > 0 && (
+            <div className="threads-model-card__actions">
+              {capabilityActions.map((action) => (
+                <button key={action.kind === 'action' ? action.action : action.kind} type="button"
+                  className={`superego-button ${action.kind === 'action' ? 'superego-button--primary' : ''}`}
+                  onClick={() => runCapabilityAction(action)}>
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Active surfaces: open panes + extension details.section slots */}
       <section className="threads-details__section threads-details__surfaces">

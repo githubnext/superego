@@ -17,7 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
-import { envName, lit, obj, RpcError, str, threadEnv, union, type Json } from '@superegotools/protocol'
+import { envName, lit, obj, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AgyProcesses, IDLE_MS } from './acp.ts'
 import { agyEnv, checkAgy, findAgy, NOT_INSTALLED } from './agy.ts'
 import { Parallel } from './parallel.ts'
@@ -45,6 +45,26 @@ export type AntigravityAgentSetup = {
   /** For tests: how long a thread's `agy` waits for its next turn (otherwise 5 minutes). */
   idleMs?: number
 }
+
+/** Honest current capabilities for Antigravity threads: no host tool bridge yet, and thread fork is gated. */
+const ANTIGRAVITY_CAPABILITIES: AgentCapability[] = [
+  {
+    id: 'host-tools',
+    label: 'Superego tools',
+    status: 'unsupported',
+    reason: "Antigravity can't use Superego tools (browser pane, managed processes, or opening panes) yet.",
+    remedy: 'Start a new thread on another agent when you need Superego tools.',
+    action: { label: 'New thread in this folder', kind: 'new-thread' },
+  },
+  {
+    id: 'fork',
+    label: 'Thread fork',
+    status: 'unsupported',
+    reason: "You can't fork an Antigravity thread.",
+    remedy: 'Start a new thread in the same folder to branch off.',
+    action: { label: 'New thread in this folder', kind: 'new-thread' },
+  },
+]
 
 /** The daemon half. */
 export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = IDLE_MS }: AntigravityAgentSetup = {}) {
@@ -260,6 +280,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           return {
             title: about.title, description: 'Runs your Antigravity CLI',
             models: found.models.map((m) => ({ value: m.value, label: m.label, thinking: [...m.thinking] })),
+            capabilities: ANTIGRAVITY_CAPABILITIES,
             ...(unavailable ? { unavailable } : {}),
           }
         },
@@ -278,6 +299,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
             provider: 'google',
             ...(effort ? { thinking: effort } : {}),
             about: 'runs your Antigravity CLI',
+            capabilities: ANTIGRAVITY_CAPABILITIES,
             ...(state?.context ? { context: state.context } : {}),
           }
         },

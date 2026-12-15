@@ -81,14 +81,18 @@ it('offers Claude Agent in the model menus where Claude Code is installed, its m
   const signedIn = fakeClaude({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro' })
   daemon = await started(async () => signedIn)
   const models = await daemon.call<ModelCatalog>('agent.models', {})
-  expect(models.agents).toEqual([{
+  expect(models.agents).toEqual([expect.objectContaining({
     kind: 'claude-agent', title: 'Claude Agent', description: 'Runs your Claude Code', profile: 'claude',
     models: [
       { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'medium', 'high', 'xhigh', 'max'] },
       { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'medium', 'high', 'max'] },
       { value: 'claude-agent/haiku', label: 'Haiku', thinking: [] },
     ],
-  }])
+    capabilities: expect.arrayContaining([
+      expect.objectContaining({ id: 'host-tools', status: 'supported' }),
+      expect.objectContaining({ id: 'fork', status: 'unsupported' }),
+    ]),
+  })])
   // Settings has it, as last looked at, with the machine's permission mode and how many run at once.
   const settings = await daemon.call<{ value: SettingsSnapshot }>('settings.watch', {})
   const section = settings.value.sections.find((s) => s.id === SECTION)!

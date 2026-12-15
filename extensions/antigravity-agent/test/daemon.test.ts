@@ -168,14 +168,18 @@ describe('a turn', () => {
   it('runs on the model and thinking picked in the model menu, starting with the antigravity profile it makes', async () => {
     await start({ profile: { 'profile.ts': 'export default {}\n' } })
     const models = await d!.call<ModelCatalog>('agent.models', {})
-    expect(models.agents).toEqual([{
+    expect(models.agents).toEqual([expect.objectContaining({
       kind: 'antigravity-agent', title: 'Antigravity', description: 'Runs your Antigravity CLI', profile: 'antigravity',
       models: [
         { value: 'antigravity-agent/gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low', 'high'] },
         { value: 'antigravity-agent/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', thinking: ['low', 'medium', 'high', 'xhigh'] },
         { value: 'antigravity-agent/orchestrator', label: 'Orchestrator', thinking: [] },
       ],
-    }])
+      capabilities: expect.arrayContaining([
+        expect.objectContaining({ id: 'host-tools', status: 'unsupported' }),
+        expect.objectContaining({ id: 'fork', status: 'unsupported' }),
+      ]),
+    })])
     const thread = await d!.call<ThreadInfo>('thread.start', { cwd, model: 'antigravity-agent/gemini-4-neon', thinking: 'low', prompt: 'Say hi' })
     expect(thread).toMatchObject({ profile: { name: 'antigravity' }, model: 'Gemini 4 Neon', thinking: 'low', provider: 'google' })
     expect(readFileSync(join(d!.dataDir, 'profiles', 'antigravity', 'profile.ts'), 'utf8')).toContain("agent: 'antigravity-agent'")

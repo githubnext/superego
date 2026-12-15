@@ -12,7 +12,7 @@
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superegotools/protocol'
 import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
+import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
 import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -24,6 +24,7 @@ import type { RunRecord } from './recap.ts'
 import type { MachineDraft, MachinePatch } from './relay.ts'
 import type { PageSession } from './pages.ts'
 
+export type { AgentCapability } from '@superegotools/protocol'
 export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
 /**
@@ -423,6 +424,8 @@ export type AgentKindThread = {
   profile?: Record<string, unknown>
   /** This extension's state with it. */
   state?: Json
+  /** Optional extensions this thread goes without (switched off on the machine, or left out by its profile). */
+  without?: string[]
 }
 
 /** What a thread of an agent kind runs on, as said: see `AgentKind.describe`. */
@@ -437,6 +440,11 @@ export type AgentKindDescription = {
   about?: string
   /** How full its context is: the tokens in it, of how many fit. */
   context?: { tokens: number; max: number }
+  /**
+   * Capabilities of this agent on this thread, for quiet status labels and remedies in the title bar and details rail.
+   * Report only ordinary thread capabilities; entries naming a disabled optional `extension` are omitted automatically.
+   */
+  capabilities?: AgentCapability[]
 }
 
 /** An extension of the app's here (the core's, a bundled one or a window's; not a profile's), as `extensions()` lists it. */

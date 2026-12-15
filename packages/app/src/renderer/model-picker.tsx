@@ -5,7 +5,7 @@
 // it; so does ⌘D (Ctrl+D) on the highlighted row. The list is laid out as it opens: a model starred or unstarred keeps its
 // place until it's opened again, so a star clicked by mistake is undone where it was.
 import { useMemo, useRef, useState } from 'react'
-import type { ModelCatalog } from '@superegotools/protocol'
+import { summarizeAgentCapabilities, type AgentCapability, type AgentCapabilityState, type ModelCatalog } from '@superegotools/protocol'
 import { BaseUI, CaretDownIcon, popupFocus, StarIcon, usePortalAttributes } from '@superegotools/ui'
 import { keyLabel } from '../shared/shortcuts.ts'
 
@@ -20,8 +20,14 @@ export function withFavourites(catalog: ModelCatalog, next: string[]): ModelCata
   return { ...catalog, favourites: next.flatMap((value) => { const m = known.get(value); return m ? [{ value, label: m.label, group: m.group, ...('unavailable' in m && m.unavailable ? { unavailable: m.unavailable } : {}) }] : [] }) }
 }
 
-type Row = { value: string | null; label: string; group: string; unavailable?: string; starred: boolean; kind?: string }
-type Group = { group: string; items: Row[]; about?: string }
+type Row = {
+  value: string | null; label: string; group: string; unavailable?: string; starred: boolean; kind?: string
+  capabilityState?: AgentCapabilityState; capabilityBadge?: string; capabilityReason?: string
+}
+type Group = {
+  group: string; items: Row[]; about?: string
+  capabilityState?: AgentCapabilityState; capabilityBadge?: string; capabilityGaps?: AgentCapability[]
+}
 type Favourite = NonNullable<ModelCatalog['favourites']>[number]
 
 /**
@@ -41,9 +47,18 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
   // Other kinds of agent next: few, and a choice of their own.
   for (const menu of agents ? catalog.agents ?? [] : []) {
     if (only && menu.kind !== only) continue
+    const summary = menu.unavailable ? undefined : summarizeAgentCapabilities(menu.capabilities)
+    const degraded = summary && summary.state !== 'healthy' ? summary : undefined
+    const capabilityReason = degraded ? degraded.gaps.map((g) => g.reason ?? g.label).join(' ') : undefined
     out.push({
-      group: menu.title, about: [menu.description && where ? `${menu.description} ${where}` : menu.description, menu.unavailable].filter(Boolean).join(' · '),
-      items: menu.models.map((m) => ({ value: m.value, label: m.label, group: menu.title, starred: false, kind: menu.kind, ...(menu.unavailable ? { unavailable: menu.unavailable } : {}) })),
+      group: menu.title,
+      about: [menu.description && where ? `${menu.description} ${where}` : menu.description, menu.unavailable].filter(Boolean).join(' · '),
+      ...(degraded ? { capabilityState: degraded.state, capabilityBadge: degraded.badge, capabilityGaps: degraded.gaps } : {}),
+      items: menu.models.map((m) => ({
+        value: m.value, label: m.label, group: menu.title, starred: false, kind: menu.kind,
+        ...(menu.unavailable ? { unavailable: menu.unavailable } : {}),
+        ...(degraded ? { capabilityState: degraded.state, capabilityBadge: degraded.badge, ...(capabilityReason ? { capabilityReason } : {}) } : {}),
+      })),
     })
   }
   if (!only) {
@@ -110,9 +125,11 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   }
 
   const current = groups.flatMap((g) => g.items).find((row) => row.value === value)
-  // Another kind's model says whose it is: "Claude Agent · Opus".
+  // Another kind's model says whose it is: "Claude Agent · Opus" (and its quiet capability badge when degraded).
   const currentLabel = current && (current.kind ? `${current.group} · ${current.label}` : current.label)
   const shownLabel = (catalog && (value === null && nullShown !== undefined ? nullShown : currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
+  const triggerBadge = value !== null && current?.capabilityBadge ? current.capabilityBadge : undefined
+  const triggerTitle = current?.capabilityReason ? `${shownLabel} · ${current.capabilityBadge} — ${current.capabilityReason}` : trigger ? label : undefined
   return (
     <Combobox.Root<Row> items={groups} filteredItems={shown} autoHighlight
       value={current ?? null} onValueChange={(row) => { if (row && !row.unavailable) onChange(row.value) }}
@@ -120,8 +137,23 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       itemToStringLabel={(row) => row.label} itemToStringValue={(row) => row.value ?? ''}
       inputValue={query} onInputValueChange={setQuery} onOpenChange={(open) => { if (!open) setQuery(''); setPlaced(open ? favourites : undefined) }}
       onItemHighlighted={(row) => { highlighted.current = row }} disabled={disabled || !catalog}>
-      <Combobox.Trigger className={trigger ?? (chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button')} aria-label={label} title={trigger ? label : undefined}>
-        {chip || trigger ? <><span className="start-chip__text">{shownLabel}</span><CaretDownIcon size={9} aria-hidden /></> : shownLabel}
+      <Combobox.Trigger
+        className={trigger ?? (chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button')}
+        aria-label={label}
+        title={triggerTitle}
+        data-capability-state={triggerBadge ? current?.capabilityState : undefined}>
+        {chip || trigger ? (
+          <>
+            <span className="start-chip__text">{shownLabel}</span>
+            {triggerBadge && <span className={`model-picker__badge model-picker__badge--${current?.capabilityState}`}>{triggerBadge}</span>}
+            <CaretDownIcon size={9} aria-hidden />
+          </>
+        ) : (
+          <span className="model-picker__button-content">
+            <span className="model-picker__button-text">{shownLabel}</span>
+            {triggerBadge && <span className={`model-picker__badge model-picker__badge--${current?.capabilityState}`}>{triggerBadge}</span>}
+          </span>
+        )}
       </Combobox.Trigger>
       <Combobox.Portal>
         <Combobox.Positioner {...marked} className="superego-layer" side={side} align="start" sideOffset={6}>
@@ -138,8 +170,22 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
                 <Combobox.Group key={group.group} items={group.items} className="model-picker__group">
                   {group.group && (
                     <Combobox.GroupLabel className="model-picker__heading">
-                      {group.group}{group.about && <span className="model-picker__about">{group.about}</span>}
+                      <span className="model-picker__heading-title">{group.group}</span>
+                      {group.capabilityBadge && (
+                        <span className={`model-picker__badge model-picker__badge--${group.capabilityState}`}>{group.capabilityBadge}</span>
+                      )}
+                      {group.about && <span className="model-picker__about">{group.about}</span>}
                     </Combobox.GroupLabel>
+                  )}
+                  {group.capabilityGaps && group.capabilityGaps.length > 0 && (
+                    <div className="model-picker__capability-note" data-capability-state={group.capabilityState}>
+                      {group.capabilityGaps.map((gap) => (
+                        <div key={gap.id} className="model-picker__capability-line">
+                          {gap.reason ?? gap.label}
+                          {gap.remedy ? ` ${gap.remedy}` : ''}
+                        </div>
+                      ))}
+                    </div>
                   )}
                   <Combobox.Collection>
                     {(row: Row) => (

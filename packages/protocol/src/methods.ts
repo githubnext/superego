@@ -199,11 +199,12 @@ export type ThreadInfo = {
    */
   modelFrom?: 'thread' | 'extension' | 'profile' | 'machine'
   /**
-   * For a thread of another kind of agent than Superego's own (an extension's: Claude Agent): which kind, its title, and
-   * what it says of itself where the model shows ("runs your Claude Code"). Its `model`, `provider` and `thinking` are
-   * then as that kind says them ("Claude Opus").
+   * For a thread of another kind of agent than Superego's own (an extension's: Claude Agent, Antigravity): which kind,
+   * its title, what it says of itself where the model shows ("runs your Claude Code"), and its capabilities on this
+   * thread (`capabilities`, for quiet status labels and remedies). Its `model`, `provider` and `thinking` are then as
+   * that kind says them ("Claude Opus").
    */
-  agent?: { kind: string; title: string; about?: string }
+  agent?: { kind: string; title: string; about?: string; capabilities?: AgentCapability[] }
   /** How full its context is, as its agent last said: the tokens in it, of how many fit. */
   context?: { tokens: number; max: number }
   /** What it has spent so far, in dollars, as the providers price it. */
@@ -330,6 +331,78 @@ export type ModelCatalog = {
   agents?: AgentKindMenu[]
 }
 
+/**
+ * How a capability of another kind of agent stands, for a thread (`ThreadInfo.agent.capabilities`) or before starting
+ * (`AgentKindMenu.capabilities`).
+ * - `supported`: verified or known to work here.
+ * - `unsupported`: this agent kind or version doesn't have it (a structural gap → Limited).
+ * - `offline`: expected to work, but its bridge or tool connection dropped or didn't connect (a live failure → Tools offline).
+ * - `checking`: still being verified on this session.
+ * - `permission_required`: blocked on a user permission or approval.
+ * - `signed_out`: blocked because the vendor CLI isn't signed in.
+ */
+export type AgentCapabilityStatus = 'supported' | 'unsupported' | 'offline' | 'checking' | 'permission_required' | 'signed_out'
+
+/** A remedy button offered for an agent capability gap. */
+export type AgentCapabilityAction =
+  | { label: string; kind: 'new-thread' }
+  | { label: string; kind: 'details' }
+  | { label: string; kind: 'action'; action: string; params?: Record<string, Json> }
+
+/**
+ * One capability reported by an agent kind (`ThreadInfo.agent.capabilities`, `AgentKindMenu.capabilities`).
+ * Only features expected on an ordinary thread belong here (never separate surfaces like Home). When `extension` names
+ * an optional extension, the daemon omits this capability for threads (or machines) where the user switched it off.
+ */
+export type AgentCapability = {
+  id: string
+  label: string
+  status: AgentCapabilityStatus
+  /** Optional extension this capability belongs to; omitted when the user disabled that extension. */
+  extension?: string
+  /** Plain explanation of what isn't available or why it's offline. */
+  reason?: string
+  /** Plain next step for the user. */
+  remedy?: string
+  /** Optional interactive remedy button. */
+  action?: AgentCapabilityAction
+}
+
+/** Overall capability status derived from an agent's reported `AgentCapability[]`. */
+export type AgentCapabilityState = 'healthy' | 'checking' | 'limited' | 'tools-offline' | 'signed-out'
+
+export type AgentCapabilitySummary = {
+  state: AgentCapabilityState
+  /** Short quiet status word ("Limited", "Tools offline", "Checking…", "Signed out"); absent when healthy. */
+  badge?: string
+  /** Non-supported capabilities, ordered most urgent first (signed-out, offline, permission, unsupported, checking). */
+  gaps: AgentCapability[]
+}
+
+const CAPABILITY_PRIORITY: Record<Exclude<AgentCapabilityStatus, 'supported'>, number> = {
+  signed_out: 0,
+  offline: 1,
+  permission_required: 2,
+  unsupported: 3,
+  checking: 4,
+}
+
+/**
+ * Derive the quiet label state and ordered gaps from an agent's reported capabilities.
+ * Driven strictly by real capability gaps — never by `thread.agent` truthiness. An empty list or all `supported`
+ * capabilities is `healthy` with no badge.
+ */
+export function summarizeAgentCapabilities(capabilities?: readonly AgentCapability[]): AgentCapabilitySummary {
+  const gaps = (capabilities ?? [])
+    .filter((c) => c.status !== 'supported')
+    .sort((a, b) => CAPABILITY_PRIORITY[a.status as Exclude<AgentCapabilityStatus, 'supported'>] - CAPABILITY_PRIORITY[b.status as Exclude<AgentCapabilityStatus, 'supported'>])
+  if (!gaps.length) return { state: 'healthy', gaps: [] }
+  if (gaps.some((c) => c.status === 'signed_out')) return { state: 'signed-out', badge: 'Signed out', gaps }
+  if (gaps.some((c) => c.status === 'offline')) return { state: 'tools-offline', badge: 'Tools offline', gaps }
+  if (gaps.some((c) => c.status === 'unsupported' || c.status === 'permission_required')) return { state: 'limited', badge: 'Limited', gaps }
+  return { state: 'checking', badge: 'Checking…', gaps }
+}
+
 /** A kind of agent as a model menu offers it: its group's title and description, its models, and the profile it starts with. */
 export type AgentKindMenu = {
   kind: string
@@ -338,6 +411,8 @@ export type AgentKindMenu = {
   profile: string
   models: { value: string; label: string; thinking: string[] }[]
   unavailable?: string
+  /** Known capabilities of this agent kind before starting a thread, for quiet status labels in model menus. */
+  capabilities?: AgentCapability[]
 }
 
 /**

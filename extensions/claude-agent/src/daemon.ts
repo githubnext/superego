@@ -24,7 +24,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
-import { envName, lit, obj, opt, RpcError, str, threadEnv, union, type Json } from '@superegotools/protocol'
+import { envName, lit, obj, opt, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AlwaysAllowed } from './always.ts'
 import { checkClaude, claudeEnv, findClaude, NOT_INSTALLED } from './claude.ts'
 import { Parallel } from './parallel.ts'
@@ -65,6 +65,19 @@ export type ClaudeAgentSetup = {
   /** For tests: how long a thread's Claude Code waits for its next turn (otherwise 5 minutes). */
   idleMs?: number
 }
+
+/** Honest current capabilities for Claude Agent threads: host tools are wired over MCP, while thread fork is gated. */
+const CLAUDE_CAPABILITIES: AgentCapability[] = [
+  { id: 'host-tools', label: 'Superego tools', status: 'supported' },
+  {
+    id: 'fork',
+    label: 'Thread fork',
+    status: 'unsupported',
+    reason: "You can't fork a Claude Agent thread.",
+    remedy: 'Start a new thread in the same folder to branch off.',
+    action: { label: 'New thread in this folder', kind: 'new-thread' },
+  },
+]
 
 /** The daemon half. */
 export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), userConfig, idleMs = IDLE_MS }: ClaudeAgentSetup = {}) {
@@ -384,7 +397,12 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           if (found instanceof Error) return { unavailable: found.message }
           if (!found?.installed) return { unavailable: "Claude Code isn't installed here" }
           const unavailable = found.loggedIn ? undefined : found.error ? "Couldn't tell whether Claude Code is signed in here" : "Claude Code isn't signed in here: run claude, then /login"
-          return { title: about.title, description: 'Runs your Claude Code', models: MODELS.map((m) => ({ ...m, thinking: [...m.thinking] })), ...(unavailable ? { unavailable } : {}) }
+          return {
+            title: about.title, description: 'Runs your Claude Code',
+            models: MODELS.map((m) => ({ ...m, thinking: [...m.thinking] })),
+            capabilities: CLAUDE_CAPABILITIES,
+            ...(unavailable ? { unavailable } : {}),
+          }
         },
         profile: { name: PROFILE_NAME, make: makeProfile },
         // Claude Code compacts as asked with its own command; its turn says it did (turn.ts).
@@ -402,6 +420,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
             provider: 'anthropic',
             ...(effort ? { thinking: effort } : {}),
             about: 'runs your Claude Code',
+            capabilities: CLAUDE_CAPABILITIES,
             ...(state?.context ? { context: state.context } : {}),
           }
         },

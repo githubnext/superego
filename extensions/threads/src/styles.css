@@ -365,16 +365,48 @@
   padding: 14px 16px 20px;
 }
 
-/* The thread's model in the title bar: a quiet button that shows its details. */
+/* The thread's model in the title bar: a quiet button that shows its details, or a quiet clickable capability label
+   when the agent has real limitations or offline tools. */
 .threads-model { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--superego-radius); background: none; color: var(--superego-muted); cursor: default; }
 .threads-model:hover { background: var(--superego-hover); color: var(--superego-text); }
+.threads-model:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .threads-model.is-on { background: var(--superego-selected); color: var(--superego-text); }
-/* Pointed at: the model, and a few facts about it (as the profile's card has them). */
-.threads-model-card__name { font-weight: 500; overflow-wrap: anywhere; }
+.threads-model--labeled { width: auto; max-width: 100%; padding: 0 8px 0 6px; gap: 5px; background: var(--superego-fill); font: inherit; font-size: var(--superego-text-xs); font-weight: 500; line-height: 1; white-space: nowrap; }
+.threads-model--labeled:hover { background: var(--superego-hover); }
+.threads-model--labeled.is-on { background: var(--superego-selected); }
+.threads-model--tools-offline,
+.threads-model--signed-out { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.threads-model--tools-offline:hover,
+.threads-model--signed-out:hover { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.threads-model__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 520px) {
+  .threads-model--labeled { padding: 0 6px 0 5px; gap: 4px; max-width: 180px; }
+}
+@media (max-width: 640px) {
+  .threads-model--labeled { padding: 0 6px 0 5px; gap: 4px; max-width: 180px; }
+}
+/* Pointed at or opened: the model, capability reasons/remedies, and a few facts about it. */
+.threads-model-popover { width: 320px; max-width: calc(100vw - 24px); padding: 12px 14px; font-size: var(--superego-text-ui); color: var(--superego-text); }
+.threads-model-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.threads-model-card__name { font-weight: 600; overflow-wrap: anywhere; }
+.threads-model-card__badge { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
+.threads-model-card__badge--tools-offline,
+.threads-model-card__badge--signed-out { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
 .threads-model-card__line { margin-top: 2px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
-.threads-model-card dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: var(--superego-text-sm); }
-.threads-model-card dt { color: var(--superego-faint); }
-.threads-model-card dd { margin: 0; }
+.threads-model-card__gaps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.threads-model-card__gap { display: flex; flex-direction: column; gap: 2px; }
+.threads-model-card__reason { font-size: var(--superego-text-sm); color: var(--superego-text); line-height: 1.4; }
+.threads-model-card__remedy { font-size: var(--superego-text-xs); color: var(--superego-muted); line-height: 1.4; }
+.threads-model-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.threads-model-card__actions .superego-button { min-height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); }
+.threads-model-card__actions kbd { margin-left: 4px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.threads-model-card dl,
+.threads-model-popover dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--superego-line); font-size: var(--superego-text-sm); }
+.threads-model-card dl { margin-top: 8px; padding-top: 0; border-top: 0; }
+.threads-model-card dt,
+.threads-model-popover dt { color: var(--superego-faint); }
+.threads-model-card dd,
+.threads-model-popover dd { margin: 0; }
 .threads-model-card__keys { margin-top: 8px; font-size: var(--superego-text-sm); color: var(--superego-faint); }
 .threads-model-card__keys kbd { margin-left: 4px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); }
 /* A thread a tool row names (the one started, read or messaged): it gives way when the row is tight, centred in it. */

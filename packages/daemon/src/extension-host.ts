@@ -8,7 +8,7 @@ import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   bool, lit, obj, parseVersion, RpcError, str, union, UNVERSIONED, DATA_VIEWS, KEY_ASKS, type KeyAsk, type KeyReader, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
-  type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
+  type AgentCapability, type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
@@ -360,9 +360,16 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return kind === undefined ? meta.thinking : kind ?? undefined
   }
 
+  /** Omit capabilities whose optional extension the user deliberately switched off. */
+  function filterCapabilities(capabilities: readonly AgentCapability[] | undefined, without: ReadonlySet<string>): AgentCapability[] | undefined {
+    if (!capabilities?.length) return undefined
+    const kept = capabilities.filter((cap) => !cap.extension || !without.has(cap.extension))
+    return kept.length ? kept : undefined
+  }
+
   /**
    * What a thread of another kind of agent runs on, as its kind says (`describe`): its model, provider and thinking, the
-   * kind, and how full its context is. Nothing for Superego's own threads, or a kind that isn't here for it.
+   * kind, its capabilities, and how full its context is. Nothing for Superego's own threads, or a kind that isn't here for it.
    */
   function kindInfoOf(id: string, meta: ThreadMeta, without: Set<string>): Pick<ThreadInfo, 'model' | 'provider' | 'thinking' | 'agent' | 'context'> {
     const found = meta.agent ? kinds.get(meta.agent) : undefined
@@ -375,13 +382,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         id, ...(meta.model ? { model: meta.model } : {}), ...(thinking ? { thinking } : {}),
         ...(later.profiles().loaded(meta) ? { profile: later.profiles().loaded(meta)!.spec as Record<string, unknown> } : {}),
         ...(stateOf(meta, found.owner) !== undefined ? { state: stateOf(meta, found.owner) as Json } : {}),
+        ...(without.size ? { without: [...without].sort() } : {}),
       })
     } catch (error) {
       console.error(`Extension ${found.owner}: describing thread ${id} failed:`, error)
     }
     if (!said) return { agent }
+    const capabilities = filterCapabilities(said.capabilities, without)
     return {
-      agent: { ...agent, ...(said.about ? { about: said.about } : {}) },
+      agent: { ...agent, ...(said.about ? { about: said.about } : {}), ...(capabilities ? { capabilities } : {}) },
       model: said.model, ...(said.provider ? { provider: said.provider } : {}), ...(said.thinking ? { thinking: said.thinking } : {}),
       ...(said.context ? { context: said.context } : {}),
     }
@@ -547,7 +556,16 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         }
         if (!offer) return { kind, unavailable: `${kindTitle(kind)} isn't available here` }
         if (!('models' in offer)) return { kind, unavailable: offer.unavailable }
-        return { kind, menu: { ...offer, kind, profile: found.profile!.name, models: offer.models.map((m) => ({ ...m, value: `${kind}/${m.value}` })) } }
+        const { capabilities: rawCapabilities, ...rest } = offer
+        const capabilities = filterCapabilities(rawCapabilities, machineSwitchedOff())
+        return {
+          kind,
+          menu: {
+            ...rest, kind, profile: found.profile!.name,
+            models: offer.models.map((m) => ({ ...m, value: `${kind}/${m.value}` })),
+            ...(capabilities ? { capabilities } : {}),
+          },
+        }
       } catch (error) {
         console.error(`Extension ${found.owner}: the model menu of ${kind} failed:`, error)
         return { kind, unavailable: `${kindTitle(kind)} failed to say whether it can run here: ${(error as Error).message}` }

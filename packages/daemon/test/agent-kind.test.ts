@@ -9,7 +9,7 @@ import { expect, it } from 'vitest'
 import { createModels } from '@earendil-works/pi-ai'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { AssistantEntry, createRegistry, defineExtension, defineTask, Harness, InboxDoc, LiveDoc, MemoryStorage, placeSteers, ToolResultEntry, type ConversationId, type EntryId, type PlacedSteer } from '@earendil-works/pi-durable'
-import { defineApp, PROTOCOL_VERSION, type Hello, type ModelCatalog, type SettingsSnapshot, type SetupProbe, type ThreadInfo } from '@superegotools/protocol'
+import { defineApp, PROTOCOL_VERSION, summarizeAgentCapabilities, type AgentCapability, type Hello, type ModelCatalog, type SettingsSnapshot, type SetupProbe, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 
@@ -344,6 +344,103 @@ it("runs another kind's model at this machine's Thinking, moved to the nearest l
     const small = await run({})
     expect(small.told).toBeUndefined()
     expect(small.info.thinking).toBeUndefined()
+  } finally {
+    socket.destroy(); server.close(); await daemon.close(); await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('carries structured agent capabilities through menu and describe across healthy, offline, restored, and disabled-extension states', async () => {
+  let dir = ''
+  let bridgeStatus: 'supported' | 'offline' = 'supported'
+  let forkStatus: 'supported' | 'unsupported' = 'supported'
+  let invalidate: () => void = () => {}
+  const caps = (): AgentCapability[] => [
+    {
+      id: 'host-tools',
+      label: 'Superego tools',
+      status: bridgeStatus,
+      ...(bridgeStatus === 'offline' ? { reason: "Superego tools didn't connect.", remedy: 'Retry the tool bridge.' } : {}),
+    },
+    {
+      id: 'fork',
+      label: 'Thread fork',
+      status: forkStatus,
+      ...(forkStatus === 'unsupported' ? { reason: "You can't fork this thread.", remedy: 'Start a new thread in the same folder.' } : {}),
+    },
+    {
+      id: 'optional-ext',
+      label: 'Optional tool',
+      status: 'unsupported',
+      extension: 'opt-ext',
+      reason: 'Optional tool is unsupported.',
+    },
+  ]
+  const optionalExt = defineDaemonExtension({ name: 'opt-ext', version: '1.0.0', api: '^5.3', setup() {} })
+  const offered = defineDaemonExtension({
+    name: 'echo-agent', version: '1.0.0', api: '^5.3',
+    setup(s) {
+      invalidate = () => s.invalidate()
+      s.agentKind({
+        name: 'echo-agent', runner: Echo,
+        menu: () => ({
+          title: 'Echo',
+          description: 'Runs Echo',
+          models: [{ value: 'big', label: 'Big', thinking: [] }],
+          capabilities: caps(),
+        }),
+        profile: {
+          name: 'echo',
+          async make() { mkdirSync(join(dir, 'profiles', 'echo'), { recursive: true }); writeFileSync(join(dir, 'profiles', 'echo', 'profile.ts'), "export default { agent: 'echo-agent' }\n") },
+        },
+        describe: () => ({ model: 'Big', provider: 'google', about: 'runs Echo', capabilities: caps() }),
+      })
+    },
+  })
+  dir = await mkdtemp(join(tmpdir(), 'superego-agent-kind-'))
+  delete process.env.SUPEREGO_MODEL
+  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
+  const daemon = await openDaemon({ app: defineApp({ name: 'superego', id: 'superego' }), dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), extensions: [optionalExt, offered], localServers: [] })
+  const server = await listen(daemon, join(dir, 'superego.sock'))
+  const { peer, socket } = await connectSocket(join(dir, 'superego.sock'))
+  try {
+    await peer.call<Hello>('hello', { client: 'test', version: PROTOCOL_VERSION })
+    // Disable the optional extension so its unsupported capability is omitted (not a false positive).
+    await peer.call('settings.set', { key: 'extensions.opt-ext', value: false })
+
+    // 1. Healthy: all applicable capabilities supported -> no gaps in menu or thread.
+    const menuHealthy = (await peer.call<ModelCatalog>('agent.models', {})).agents?.find((a) => a.kind === 'echo-agent')
+    expect(menuHealthy?.capabilities?.map((c) => c.id)).toEqual(['host-tools', 'fork'])
+    expect(summarizeAgentCapabilities(menuHealthy?.capabilities)).toEqual({ state: 'healthy', gaps: [] })
+
+    const started = await peer.call<ThreadInfo>('thread.start', { model: 'echo-agent/big', prompt: 'Hi' })
+    let info = started
+    await until(async () => { info = (await peer.call<{ thread: ThreadInfo }>('thread.read', { thread: started.id })).thread; return info.status.state === 'done' })
+    expect(summarizeAgentCapabilities(info.agent?.capabilities)).toEqual({ state: 'healthy', gaps: [] })
+
+    // 2. Tools offline (distinct from unsupported): state becomes tools-offline.
+    bridgeStatus = 'offline'
+    forkStatus = 'unsupported'
+    invalidate()
+    const offlineInfo = (await peer.call<{ thread: ThreadInfo }>('thread.read', { thread: started.id })).thread
+    const offlineSummary = summarizeAgentCapabilities(offlineInfo.agent?.capabilities)
+    expect(offlineSummary.state).toBe('tools-offline')
+    expect(offlineSummary.badge).toBe('Tools offline')
+    expect(offlineSummary.gaps.map((g) => g.id)).toEqual(['host-tools', 'fork'])
+
+    // 3. Tools restored while fork still unsupported: transitions to limited.
+    bridgeStatus = 'supported'
+    invalidate()
+    const limitedInfo = (await peer.call<{ thread: ThreadInfo }>('thread.read', { thread: started.id })).thread
+    const limitedSummary = summarizeAgentCapabilities(limitedInfo.agent?.capabilities)
+    expect(limitedSummary.state).toBe('limited')
+    expect(limitedSummary.badge).toBe('Limited')
+    expect(limitedSummary.gaps.map((g) => g.id)).toEqual(['fork'])
+
+    // 4. Fully restored: back to healthy with zero gaps.
+    forkStatus = 'supported'
+    invalidate()
+    const restoredInfo = (await peer.call<{ thread: ThreadInfo }>('thread.read', { thread: started.id })).thread
+    expect(summarizeAgentCapabilities(restoredInfo.agent?.capabilities)).toEqual({ state: 'healthy', gaps: [] })
   } finally {
     socket.destroy(); server.close(); await daemon.close(); await rm(dir, { recursive: true, force: true })
   }

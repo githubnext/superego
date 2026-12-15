@@ -66,11 +66,11 @@ it("offers Claude Agent's models in the New thread dialog, and starts a thread o
   $('.new-thread [aria-label="Model"]')!.click()
   await ui!.until(() => $$('.model-picker__heading').some((h) => h.textContent?.startsWith('Claude Agent')), 'the Claude Agent group')
   const heading = $$('.model-picker__heading').find((h) => h.textContent?.startsWith('Claude Agent'))!
-  expect(heading.textContent).toBe('Claude AgentRuns your Claude Code')
+  expect(heading.textContent).toBe('Claude AgentLimitedRuns your Claude Code')
   const rows = () => $$('.model-picker__item').map((row) => row.textContent)
   expect(rows()).toEqual(expect.arrayContaining(['Opus', 'Sonnet', 'Haiku']))
   $$('.model-picker__item').find((row) => row.textContent === 'Sonnet')!.click()
-  await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Claude Agent · Sonnet', 'Sonnet picked')
+  await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Claude Agent · SonnetLimited', 'Sonnet picked')
   // The profile that runs on it is picked with it (once the folder's profiles are listed).
   await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile picked')
   $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
