@@ -578,6 +578,20 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return deliver(lead, key, note)
       }
 
+      // Handoff moves the remote registry, but the lane still names the lead that started it.
+      // Follow only reciprocal handoff links, never a fork or another thread on this machine.
+      async function continues(lead: ThreadInfo, owner: string) {
+        const seen = new Set<string>()
+        while (lead.id !== owner) {
+          if (!lead.continues || seen.has(lead.id)) return false
+          seen.add(lead.id)
+          const previous = await superego.threads.get(lead.continues)
+          if (previous.continuedIn !== lead.id) return false
+          lead = previous
+        }
+        return true
+      }
+
       // Preflight can be repeated safely. Only the winner of the subsequent compare-and-move can dispatch.
       async function deliver(lead: ThreadInfo, key: string, note: HeldNote) {
         const id = lead.id
@@ -587,8 +601,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const { lane, remote } = destination
           if (destination.key !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return 'waiting'
           if (remote) {
-            if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread || lane.parentAt?.machine !== superego.machine.id || lane.parentAt.thread !== id ||
-              (await claimThere(remote.link, [lane.id]))?.has(lane.id) !== false) return 'waiting'
+            if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread ||
+              lane.parentAt?.machine !== superego.machine.id || !await continues(lead, lane.parentAt.thread)) return 'waiting'
+            const ownership = await claimThere(remote.link, [lane.id])
+            if (!ownership?.guarded || ownership.taken.has(lane.id)) return 'waiting'
           } else if (lane.parent !== id) return 'waiting'
         } catch (error) {
           console.error(`lead: checking ${key} before sending failed:`, error)
@@ -1036,9 +1052,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             if (told) await post(leadId, `${label} is back (unreachable since ${clock(since)}): ${theirs} ${lanes.length === 1 ? 'is' : 'are'} read again.`, { wake: false, quiet: true, mark: back })
             else await state.update(leadId, (s) => back(s ?? {}))
           }
-          for (const [key] of lanes) judged.add(key)
           await remirror(leadThread, link as MachineEntry & { machine: { id: string } }, lanes.map(([, r]) => r.project))
-          const taken = await claimThere(link, lanes.map(([, r]) => r.thread))
+          const ownership = await claimThere(link, lanes.map(([, r]) => r.thread))
+          if (!ownership) {
+            for (const [key] of lanes) problems[key] = 'Waiting to confirm lane ownership.'
+            continue
+          }
+          for (const [key] of lanes) judged.add(key)
           let archived: Promise<ThreadInfo[]> | undefined
           for (const [key, r] of lanes) {
             // One lane's trouble doesn't keep the others from theirs: it's tried again on the next tick, and said on its row.
@@ -1054,7 +1074,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 await keep(leadId, (s) => ({ ...withRemote(s, key, ({ archived: _, ...rest }) => rest), reports: (s.reports ?? []).filter((x) => x.id !== key) }))
               }
               // The user's now (they wrote to it there): not reported, said once.
-              if (r.taken || taken?.has(r.thread)) {
+              if (r.taken || ownership.taken.has(r.thread)) {
                 if (!r.taken) {
                   await post(leadId, `${name} is the user's now (they wrote to it on ${label}): it isn't reported to you any more.`,
                     { wake: false, quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
@@ -1066,7 +1086,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const current = await state.get(leadId)
               const note = current?.held?.[key]
               if (note && !current.sending?.[key] && now !== 'working' && now !== 'blocked') {
-                if (!taken || await deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
+                if (!ownership.guarded) problems[key] = `Update Superego on ${label} to deliver held notes.`
+                else if (await deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
               }
               if (now === 'working') {
                 if (at - lane.activeAt < stall) continue
@@ -1102,6 +1123,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               // In Thread reports' words, as a lane here's report would be, naming it as a lane there.
               const report = (await describeReport(lane, async () => answer, {}, name, '(lane_read has the rest.)')).named
               const proof = await proofFor(r.thread, answer, link)
+              // An answer read after the first check can already be the user's. Confirm before publishing it.
+              if ((await claimThere(link, [r.thread]))?.taken.has(r.thread) !== false) continue
               // Folded in the thread, as a lane's report here is: the lead's turn on it speaks if there's need. One that
               // errored is a failure, as Thread reports says a lane's here is: never folded away.
               // Kept for its Proof card too (Board.remoteReports): what it said, how it ended; landed again from here once more.
@@ -1156,16 +1179,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       /**
        * A lead's lanes on a machine, claimed there as still heard (Thread reports there lets go of one unclaimed for
        * long): those the user has taken over there, by writing to them. A claim that fails is the extension's problem,
-       * said; unknown ownership blocks delivery.
+       * said; unknown ownership blocks delivery and reporting. Older receivers can report but cannot guard sends.
        */
       async function claimThere(link: MachineEntry, threads: string[]) {
-        const answer = await remoteCall<{ taken: string[] }>(link.id, 'thread-reports.claim', { threads }).catch((error: unknown) => {
+        const answer = await remoteCall<{ taken: string[]; guarded?: boolean }>(link.id, 'thread-reports.claim', { threads }).catch((error: unknown) => {
           // Gone since it was read: the next tick says it's unreachable, if it stays away.
           if ((error as { kind?: unknown } | null)?.kind === 'disconnected') return null
           if (!superego.signal.aborted) superego.problem(`Telling ${link.label} its lanes there are still heard failed (going on, they're let go there in time): ${message(machineError(error, link.label))}`)
           return null
         })
-        return Array.isArray(answer?.taken) ? new Set(answer.taken) : null
+        return Array.isArray(answer?.taken) ? { taken: new Set(answer.taken), guarded: answer.guarded === true } : null
       }
 
       /**
@@ -2084,7 +2107,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const how = result === 'sent' ? 'sent it' : result === 'blocked' ? 'delivery pending or unconfirmed; check the board, don’t resend' : 'held it for when the lane is free'
           void poke()
           const where = card === 'proof' ? `On ${name}'s Proof card, the user sent it back instead of landing it` : `On ${name}'s ${card === 'stalled' ? 'Stalled' : 'Failed'} card, the user wrote to it`
-          await relay(id, `${where} (${how}):\n→ ${body}`)
+          // The lane has accepted the reply. A failure to notify the lead must not offer a retry of the card.
+          try {
+            await relay(id, `${where} (${how}):\n→ ${body}`)
+          } catch (error) {
+            const text = `Reply for ${name} saved. Couldn't notify the lead: ${message(error)}. Don't send the reply again.`
+            console.error(`lead: ${text}`, error)
+            await superego.threads.notice(id, { text, failed: true, agent: false }).catch((failure: unknown) => {
+              console.error('lead: showing the relay failure failed:', failure)
+              superego.problem(`${text} Couldn't show this in the thread: ${message(failure)}`)
+            })
+          }
           return null
         },
       }))

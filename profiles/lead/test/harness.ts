@@ -127,8 +127,8 @@ export function leadTest() {
      * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too,
      * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.
      */
-    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options)) => {
-      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports] })
+    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options), boxExtensions: DaemonOptions['extensions'] = []) => {
+      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports, ...boxExtensions] })
       t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },

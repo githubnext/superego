@@ -848,6 +848,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     return undefined
   }
+  // Transforms may await another input (even to this thread), so never lock across them. If a user's
+  // message overtakes a parent's, the parent's earlier ownership check no longer authorizes submission.
+  const userAdmission = new WeakMap<Mounted, symbol>()
+
   /**
    * Send `text` to a thread, with the model and thinking it chose, else what this machine's settings say now. `origin`,
    * how it came (`MessageOrigin`): `by` the extension sending it (`threads.send`, `threads.start`'s prompt), none for a
@@ -861,11 +865,16 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     await ready(id, m, 'send to it')
     if (!m.meta.title) await updateMeta(id, (meta) => { meta.title = titleOf(text.trim() || attachments.map((a) => a.name).join(', ')) })
     const said = originOf(origin)
+    const parent = said.by && (m.meta.parentAt || (said.from && said.from === m.meta.parent))
+    const before = userAdmission.get(m)
     const words = await transformed(id, m, { text, attachments, ...said }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
     // What the sending extension tells the agent alone, after what transforms made of the words.
     const told = Boolean(extra?.trim())
     const content = told ? [...typeof words === 'string' ? [{ type: 'text' as const, text: words }] : words, { type: 'text' as const, text: extra! }] : words
     const data: MessageData = { ...said, ...(told ? { context: 1 } : {}), ...(failed ? { failed: true as const } : {}) }
+    // Synchronous with admission: no await between this fence and submit.
+    if (parent && before !== userAdmission.get(m)) throw new RpcError('busy', 'The user wrote to this thread while its parent was sending')
+    if (!said.by) userAdmission.set(m, Symbol())
     const submission = await m.conversation.submit({ type: 'input', content, requestId, ...(whenBusy ? { whenBusy } : {}), entry: { kind: MESSAGE_ENTRY, data } }, context)
     return String(submission.id)
   })

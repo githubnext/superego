@@ -1,6 +1,7 @@
 // Real profile store and lane transcripts, with faults confined to the lead's transport and store boundaries.
 import { expect, it } from 'vitest'
 import threadReports from '@superegotools/thread-reports/daemon'
+import type { DaemonExtension } from 'superego'
 import { callTool, say } from 'superego/testing'
 import type { State } from '../lead.ts'
 import { BOARD, PANE, type Board } from '../shared.ts'
@@ -23,11 +24,18 @@ export default { ...extension, setup(api) {
     if (mode === 'reject') throw Error('rejected')
     if (mode === 'overlap' || mode === 'takeover') await gate
     const receipt = await dispatch()
+    if (mode === 'disconnect') { paused = true; await gate; throw Error('disconnected') }
     if (mode === 'lost' || mode === 'overlap' && attempts === 1) throw Error('reply lost')
     return receipt
   }
   return extension.setup({ ...api,
-    threads: { ...api.threads, send: (...args) => send(() => api.threads.send(...args)) },
+    threads: { ...api.threads, async get(id) {
+      if (mode === 'archiveLocal' && held && !paused && id === '10') { paused = true; await gate }
+      return api.threads.get(id)
+    }, async send(...args) {
+      if (mode === 'relay' && !args[2]?.from) throw Error('relay refused')
+      return send(() => api.threads.send(...args))
+    } },
     machines: { ...api.machines, async call(link, method, params) {
       if (method === 'thread.read' && held && !paused && (mode === 'append' || mode === 'replaceFree' || mode === 'preflight')) {
         paused = true
@@ -36,7 +44,8 @@ export default { ...extension, setup(api) {
       }
       if (method === 'thread.send') return send(() => api.machines.call(link, method, params))
       if (mode === 'archive' && method === 'thread.archive') throw Error('archive refused')
-      if (mode === 'archive' && method === 'thread-reports.claim') throw Object.assign(Error('offline'), { kind: 'disconnected' })
+      if (mode === 'archive' && method === 'thread-reports.claim') return { taken: [] } // older receiver
+      if (mode === 'unknown' && method === 'thread-reports.claim') throw Object.assign(Error('offline'), { kind: 'disconnected' })
       return api.machines.call(link, method, params)
     } },
     state: () => ({ ...store, async update(id, edit) {
@@ -70,6 +79,13 @@ export default { ...extension, setup(api) {
 
 async function started(remote: boolean, mode: string) {
   const work = t.hold('work')
+  let resume!: () => void, entered = false
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  const pause: DaemonExtension = { name: 'pause', setup(api) {
+    api.beforeSend(async ({ by, text }) => {
+      if (by === 'lead' && text.includes('NoteAlpha')) { entered = true; await gate }
+    })
+  } }
   const lane = [callTool('bash', { command: work.command }), say('Finished'), say('Received'), say('Next')]
   const thread = remote ? '2' : '10'
   const { mac, box } = await t.upWithBox({}, [
@@ -81,7 +97,8 @@ async function started(remote: boolean, mode: string) {
     ...mode === 'append' || mode === 'replaceFree' ? [callTool('lane_send', { thread, text: 'NoteBeta', replace: mode === 'replaceFree' }), say('Sent')] : [],
     ...mode === 'archive' ? [callTool('lane_archive', { thread }), say('Refused')] : [],
     say('Noted'), say('Next'), say('Done'),
-  ], remote ? lane : [], !remote && mode === 'takeover' ? [threadReports] : [], fault(mode))
+  ], remote ? lane : [], !remote && mode === 'transform' ? [threadReports, pause] : !remote && mode === 'takeover' ? [threadReports] : [],
+  fault(mode), remote && mode === 'transform' ? [pause] : [])
   const lead = remote ? await mac.thread('Start', { cwd: (await linkedProject(t)).here }) : await mac.thread(undefined, { title: 'Lead' })
   const id = lead.id
   const target = remote ? box : mac
@@ -92,8 +109,8 @@ async function started(remote: boolean, mode: string) {
   await mac.send(id, 'Follow up')
   const [key, original] = Object.entries((await read()).state.held!)[0]!
   expect(original.text).toBe('NoteAlpha')
-  if (mode !== 'away') work.release()
-  return { mac, box, target, thread, lead, id, read, board, key, original }
+  if (!['away', 'handoff', 'unknown'].includes(mode)) work.release()
+  return { mac, box, target, thread, lead, id, read, board, key, original, work, entered: () => entered, resume }
 }
 
 it('keeps a held note available to drop across a real disconnect', async () => {
@@ -128,6 +145,7 @@ it('keeps the lane and note on archive failure, and the note after external arch
   expect(after.state.remote?.[key]).toBeDefined()
   expect(after.state.held?.[key]).toEqual(original)
   expect(after.attempts).toBe(0)
+  await board.until(b => Boolean(b.problems[key]?.includes('Update Superego')), 'old receiver cannot guard admission')
   await box.dispatch('thread.archive', { thread })
   await board.until(b => Boolean(b.unavailable?.includes(key)), 'orphaned')
   expect(board.value.held[key]).toEqual(original)
@@ -135,6 +153,18 @@ it('keeps the lane and note on archive failure, and the note after external arch
 
 for (const remote of [false, true]) {
   const where = remote ? 'linked' : 'local'
+  it(`${where}: user admission overtakes a paused transform after the ownership check`, async () => {
+    const { mac, target, thread, board, key, entered, resume } = await started(remote, 'transform')
+    try {
+      await mac.until(entered, 'in later transform')
+      await target.send(thread, 'Mine now')
+    } finally { resume() }
+    await board.until(b => Boolean(b.unconfirmed?.[key]), 'overtaken send refused')
+    const transcript = await target.transcript(thread)
+    expect(transcript).toContain('Mine now')
+    expect(transcript).not.toContain('NoteAlpha')
+  }, 25_000)
+
   it(`${where}: a stale edit cannot claim a replacement`, async () => {
     const { mac, read, key, target, thread } = await started(remote, 'replace')
     await mac.until(async () => (await read()).paused, 'stale claim returned')
@@ -199,3 +229,73 @@ for (const remote of [false, true]) {
     }
   }, 25_000)
 }
+
+it('keeps the note across local archive and delivers once on unarchive', async () => {
+  const { mac, thread, read, key, original } = await started(false, 'archiveLocal')
+  await mac.until(async () => (await read()).paused, 'before checking availability')
+  await mac.dispatch('thread.archive', { thread })
+  await mac.call('lead.release', {})
+  await ticks(3)
+  expect((await read()).state.held?.[key]).toEqual(original)
+  expect((await read()).attempts).toBe(0)
+  await mac.dispatch('thread.unarchive', { thread })
+  await mac.until(async () => (await mac.transcript(thread)).includes('NoteAlpha'), 'delivered after unarchive')
+  expect((await read()).attempts).toBe(1)
+}, 25_000)
+
+it('does not publish a user answer or advance reported while ownership is unknown', async () => {
+  const { mac, box, id, read, board, thread, key, work } = await started(true, 'unknown')
+  const before = (await read()).state.remote![key]!.reported
+  await box.call('thread.send', { thread, text: 'Mine now' })
+  work.release()
+  await box.until(async () => (await box.transcript(thread)).includes('Received'), 'user reply')
+  await board.until(b => Boolean(b.problems[key]?.includes('ownership')), 'ownership unknown')
+  await ticks(4)
+  expect((await read()).attempts).toBe(0)
+  expect((await read()).state.remote![key]!.reported).toBe(before)
+  expect(await mac.transcript(id)).not.toContain('Received')
+}, 25_000)
+
+it('delivers a held linked note after handoff to the continuing lead', async () => {
+  const { mac, box, id, thread, work, key } = await started(true, 'handoff')
+  const { thread: next } = await mac.call<{ thread: string }>('thread.handoff', { thread: id })
+  const board = await mac.watch<Board>(BOARD, { scope: next })
+  await board.until(b => Boolean(b.held[key]), 'held note transferred')
+  work.release()
+  await box.until(async () => (await box.transcript(thread)).includes('NoteAlpha'), 'continuation delivered')
+  expect((await box.transcript(thread)).split('NoteAlpha')).toHaveLength(2)
+  expect(await box.transcript(thread)).toContain(`thread ${next} on`)
+}, 25_000)
+
+it('does not replay after receiver acceptance, disconnect and lost acknowledgement', async () => {
+  const { mac, box, thread, board, key, read } = await started(true, 'disconnect')
+  await mac.until(async () => (await read()).paused, 'accepted but no receipt')
+  await box.idle(thread)
+  expect(await box.transcript(thread)).toContain('NoteAlpha')
+  await box.restart({ model: 'echo', whileStopped: async () => {
+    await mac.call('lead.release', {})
+    await board.until(b => Boolean(b.unconfirmed?.[key]), 'uncertain while disconnected')
+  } })
+  await ticks(4)
+  expect((await read()).attempts).toBe(1)
+  expect((await box.transcript(thread)).split('NoteAlpha')).toHaveLength(2)
+}, 25_000)
+
+it.each([true, false])('accepts the Proof reply once even if the lead relay fails (busy: %s)', async busy => {
+  const work = t.hold('proof')
+  const { mac } = await t.upWithBox({}, [callTool('bash', { command: work.command }), say('Finished'), say('Received')], [], [], fault('relay'))
+  const { id } = await mac.thread(undefined, { title: 'Lead' })
+  const lane = '10'
+  await mac.call('lead.startTestLane', { id })
+  await mac.until(async () => (await mac.toolCalls(lane)).length > 0, 'working')
+  if (!busy) { work.release(); await mac.idle(lane) }
+  await mac.dispatch('lead.sendBack', { id, lane, card: 'proof', text: 'Add tests first' })
+  expect(await mac.transcript(id)).toContain('relay refused')
+  if (busy) {
+    const { state } = await mac.call<{ state: State }>('lead.notes', { id })
+    expect(state.held![lane]!.count).toBe(1)
+    work.release()
+  }
+  await mac.until(async () => (await mac.transcript(lane)).includes('Add tests first'), 'reply delivered')
+  expect((await mac.transcript(lane)).split('Add tests first')).toHaveLength(2)
+}, 25_000)

@@ -77,7 +77,7 @@ const forParent = (working: Working | undefined) => working === true || (typeof 
  */
 export type LetGo = { afterMs: number; everyMs: number }
 export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_000 }
-/** The method a parent on another machine claims its threads here by: `{ threads }` → `{ taken }`, those the user took over. */
+/** The method a parent on another machine claims its threads here by: `{ threads }` → `{ taken, guarded }`, those the user took over and support for guarded parent sends. */
 export const CLAIM = 'thread-reports.claim'
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
@@ -292,7 +292,7 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         }
         settle(id, true)
       }
-      return { taken }
+      return { taken, guarded: true }
     }, { params: obj({ threads: arr(str()) }) })
     s.agent(defineExtension({
       name: 'thread-reports',

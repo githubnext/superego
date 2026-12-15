@@ -372,7 +372,7 @@ it("keeps a thread started from another machine its parent's while the parent cl
     await daemon.idle(lane.id)
     const claim = (threads: string[]) => daemon.call<{ taken: string[] }>('thread-reports.claim', { threads })
     // Claimed as its parent reads it: quiet, so its finishing isn't unread here.
-    expect(await claim([lane.id, 'nope'])).toEqual({ taken: [] })
+    expect(await claim([lane.id, 'nope'])).toEqual({ taken: [], guarded: true })
     expect(await quiet(daemon, lane.id)).toBe(true)
     // Unclaimed for long (its lead's machine gone for good): an ordinary thread here, unread.
     await daemon.until(async () => await quiet(daemon, lane.id) === undefined, 'let go')
@@ -385,7 +385,7 @@ it("keeps a thread started from another machine its parent's while the parent cl
     // The user writes to it: theirs, and its parent is told so as it claims it.
     await claim([lane.id])
     await daemon.send(lane.id, 'Mine now')
-    expect(await claim([lane.id])).toEqual({ taken: [lane.id] })
+    expect(await claim([lane.id])).toEqual({ taken: [lane.id], guarded: true })
     expect(await quiet(daemon, lane.id)).toBeUndefined()
   } finally {
     await daemon.close()
