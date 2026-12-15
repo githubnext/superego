@@ -152,12 +152,24 @@ it('shows a silent stop as done and a task cut off after tool use as interrupted
     ] }]),
     result(`${title}-step`, '/'),
   ]
+  const stop = (...content: unknown[]) => entry('pi.assistant', [{ role: 'assistant', stopReason: 'stop', content }])
   await draw([
-    user('go'), ...report('First'), entry('pi.assistant', [{ role: 'assistant', stopReason: 'stop', content: [] }]),
-    ...report('Second'),
+    user('go'),
+    ...report('Empty'), stop(),
+    ...report('Thinking only'), stop({ type: 'thinking', thinking: 'private marker' }),
+    ...report('Redacted'), stop({ type: 'thinking', thinking: '', redacted: true }),
+    ...report('Whitespace'), stop({ type: 'text', text: '  \n' }),
+    ...report('Calling'), stop(bash('another', 'pwd')),
+    ...report('Cut off'),
   ], tasksUi)
   await click(container.querySelector('.transcript__activity')!)
   const rows = container.querySelectorAll('.transcript__batch-items .task__row')
-  expect([...rows].map((row) => row.getAttribute('aria-label'))).toEqual(['First — Done', 'Second — Interrupted'])
+  expect([...rows].map((row) => row.getAttribute('aria-label'))).toEqual([
+    'Empty — Done', 'Thinking only — Done', 'Redacted — Done', 'Whitespace — Done',
+    'Calling — Interrupted', 'Cut off — Interrupted',
+  ])
+  await click(rows[1]!)
+  expect(container.querySelector('.run__steps')).not.toBeNull()
+  expect(container.textContent).not.toContain('private marker')
   expect(container.querySelector('.msg__text')).toBeNull()
 })

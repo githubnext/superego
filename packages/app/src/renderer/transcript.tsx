@@ -550,13 +550,17 @@ function flattenEntries(entries: readonly EntryRecord[]): { items: Item[]; turn:
   for (const entry of entries) {
     const message = entry.model?.[0] as Message | undefined
     if (message?.role === 'assistant') {
-      // A silent completion has no text to mark the preceding work answered. Only a committed
-      // stop counts: an empty streaming partial or a run cut off after tool use doesn't.
-      const last = items.at(-1)
-      if (last?.type === 'work' && message.stopReason === 'stop' && !message.content.length) last.answered = true
+      const content = blocks(message)
+      // A committed silent stop completes the work. Its thinking (including redacted blocks)
+      // isn't an answer or another step. Calls and interrupted runs never qualify.
+      if (message.stopReason === 'stop' && content.every((b) => b.type === 'thinking' || (b.type === 'text' && !b.text?.trim()))) {
+        const last = items.at(-1)
+        if (last?.type === 'work') last.answered = true
+        continue
+      }
       pass()
       appendAssistant(items, message, String(entry.id))
-      turn.push(...blocks(message))
+      turn.push(...content)
     } else if (message?.role === 'toolResult' || entry.kind === 'pi.system') continue
     else if (contextOf(entry)) boundaries.push({ type: 'entry', key: String(entry.id), entry })
     else {
