@@ -24,6 +24,7 @@
 - The source-only Cards view brings questions and other cards from all projects and machines together, waiting ones first.
 - GitHub releases now list downloads by platform and label the Apple Silicon ZIP `mac-arm64`.
 - Source-only experiments can open a page from the sidebar and return to the previous thread.
+- GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after the children are archived.
 
 ## 0.18.0
 

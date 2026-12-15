@@ -111,6 +111,38 @@ it("attaches the pull request the agent's `gh pr create` opened, and tells the a
   expect(gone.conversation?.body).toBe('Mentions of things, with **@kind:id**.')
 })
 
+it('keeps only lane PRs on the immediate parent across archive and restart, respecting detach', async () => {
+  const second = `${URL}0`
+  const other = `${URL}1`
+  const world = (state: string) => ({ login: 'octocat', prs: {
+    'acme/app#7': prNode('acme', 'app', 7), 'acme/app#70': prNode('acme', 'app', 70, { state }),
+    'acme/app#71': prNode('acme', 'app', 71),
+  } })
+  const gh = await fakeGh(dir, world('OPEN'))
+  const create = (url: string) => callTool('bash', { command: `echo ${url} # gh pr create` })
+  daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals: FAST })], model: [
+    callTool('bash', { command: `echo ${other} # gh pr view` }), create(URL), create(second), create(URL), say('Opened.'),
+    create(URL), say('Again.'),
+  ] })
+  const root = await daemon.thread()
+  const lead = await daemon.call<ThreadInfo>('thread.start', { cwd: root.cwd, parent: root.id })
+  const lane = await daemon.call<ThreadInfo>('thread.start', { cwd: root.cwd, parent: lead.id })
+  await daemon.dispatch(ATTACH, { thread: lane.id, url: other })
+  await daemon.send(lane, 'Open two PRs')
+  await daemon.idle(lane)
+  await until('both open', (f) => f?.prs.filter((p) => p.state === 'open').length === 2, lead)
+  expect((await factsOf(lead))!.prs.map((p) => [p.url, p.how]).sort()).toEqual([[URL, 'lane'], [second, 'lane']])
+  expect(await factsOf(root)).toBeUndefined()
+  await daemon.dispatch(DETACH, { thread: lead.id, pr: URL })
+  await daemon.send(lane, 'Rediscover')
+  await daemon.idle(lane)
+  await daemon.call('thread.archive', { thread: lane.id })
+  await daemon.restart()
+  await gh.set(world('MERGED'))
+  await until('still followed', (f) => f?.prs[0]?.state === 'merged', lead)
+  expect((await factsOf(lead))!.prs.map((p) => p.url)).toEqual([second])
+})
+
 it("attaches a worktree thread's branch's pull request once it's pushed, but never one detached there", async () => {
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
   const repo = join(dir, 'repo')
@@ -121,7 +153,8 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   git(repo, 'remote', 'add', 'origin', join(dir, 'origin.git'))
   const gh = await fakeGh(dir, { login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) } })
   daemon = await testDaemon({ extensions: [worktrees, githubExtension({ env: gh.env, intervals: FAST })], dataDir: join(dir, 'data') })
-  const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, title: 'Mentions', options: { worktrees: true } })
+  const lead = await daemon.thread()
+  const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, parent: lead.id, title: 'Mentions', options: { worktrees: true } })
   const { branch } = thread.facts!.worktrees as { branch: string }
   await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) }, branches: { [branch]: [URL] } })
   // Not pushed: not looked for. (A thread's refresh answers once its branch has been looked at.)
@@ -132,6 +165,7 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   git(thread.cwd, 'push', '-q', '-u', 'origin', branch)
   await daemon.dispatch(REFRESH, { thread: thread.id })
   await until("its branch's", (f) => f?.prs[0]?.how === 'branch', thread)
+  expect((await factsOf(lead))?.prs[0]).toMatchObject({ key: KEY, how: 'lane' })
   expect((await gh.calls()).find((c) => c.args[1] === 'list')?.cwd).toContain(branch.split('/').pop())
 
   await daemon.dispatch(DETACH, { thread: thread.id, pr: KEY })

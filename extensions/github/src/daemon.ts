@@ -172,6 +172,7 @@ export function githubExtension(options: GithubOptions = {}) {
       })
       const link = (key: PrKey, thread: string) => (linked.get(key) ?? linked.set(key, new Set()).get(key)!).add(thread)
       const unlink = (key: PrKey, thread: string) => { linked.get(key)?.delete(thread); if (!linked.get(key)?.size) linked.delete(key) }
+      const discovered = (how: How) => how === 'created' || how === 'branch'
       const indexed = (async () => {
         await loaded
         const lists = await Promise.all([superego.threads.list(), superego.threads.list({ archived: true })])
@@ -179,7 +180,11 @@ export function githubExtension(options: GithubOptions = {}) {
           if (signal.aborted) return
           if (thread.archived) archived.add(thread.id)
           const kept = await keptOf(thread.id)
-          for (const pr of kept?.prs ?? []) link(pr.key, thread.id)
+          for (const pr of kept?.prs ?? []) {
+            link(pr.key, thread.id)
+            // Include archived lanes, and recover if the daemon stopped between the two writes.
+            if (thread.parent && discovered(pr.how) && !linked.get(pr.key)?.has(thread.parent)) await followLane(thread.parent, pr.url)
+          }
         }
       })()
 
@@ -196,21 +201,33 @@ export function githubExtension(options: GithubOptions = {}) {
       const publishAll = async () => { for (const key of [...linked.keys()]) await publish(key) }
 
       // ── Attaching and detaching ──────────────────────────────────────────────────────────────────────────────────
+      // A separate link, not ownership: it survives the lane and never travels up another level.
+      async function followLane(parent: string, url: string) {
+        const what = `lane ${parent} ${url}`
+        try {
+          const lead = await threadOf(parent)
+          if (lead && !lead.without?.includes(about.name)) await attach(parent, url, 'lane')
+          trouble(what)
+        } catch (error) {
+          trouble(what, `attaching ${url} to thread ${parent} failed: ${messageOf(error)}`, error)
+        }
+      }
+
       /**
-       * Attach a pull request to a thread; by itself (`created`, `branch`) never one detached there by hand. One attached
+       * Attach a pull request to a thread; by itself (`created`, `branch`, `lane`) never one detached there by hand. One attached
        * already is found to be the thread's own (`created`, `branch`) when it is: it says so from then on.
        */
       async function attach(thread: string, url: string, how: How): Promise<PrSummary> {
         const ref = parsePr(url)
         if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
-        const own = how === 'created' || how === 'branch'
+        const own = discovered(how)
         let added = false
         let refused = false
         await state.update(thread, (s) => {
           const kept = s ?? empty()
           const had = kept.prs.find((p) => p.key === ref.key)
-          if (had) return own && had.how !== 'created' && had.how !== 'branch' ? { ...kept, prs: kept.prs.map((p) => p === had ? { ...p, how } : p) } : kept
-          if (kept.detached.includes(ref.key) && own) { refused = true; return kept }
+          if (had) return own && !discovered(had.how) ? { ...kept, prs: kept.prs.map((p) => p === had ? { ...p, how } : p) } : kept
+          if (kept.detached.includes(ref.key) && (own || how === 'lane')) { refused = true; return kept }
           added = true
           const pr: PrLink = { key: ref.key, url: ref.url, how, at: Date.now() }
           // Opened from the thread's branch: it isn't without one any more (until it's looked at again).
@@ -224,7 +241,11 @@ export function githubExtension(options: GithubOptions = {}) {
           link(ref.key, thread)
           if (!archived.has(thread)) entry(ref.key).hotUntil = Date.now() + intervals.hot
         }
-        if (added) void poll([ref.key])
+        if (own && !refused) {
+          const parent = (await threadOf(thread))?.parent
+          if (parent) await followLane(parent, ref.url)
+        }
+        if (added && how !== 'lane') void poll([ref.key])
         return summaryOf(ref.key, entries.get(ref.key), problems.get(ref.key) ?? ghProblem)
       }
 

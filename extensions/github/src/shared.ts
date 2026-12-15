@@ -118,9 +118,9 @@ export function refOf(key: PrKey): PrRef | undefined {
 // ── What a thread keeps and shows ────────────────────────────────────────────────────────────────────────────────
 /**
  * How a pull request came to a thread: its agent ran `gh pr create` (`created`), the thread's own branch has it
- * (`branch`), the user attached it (`hand`), or the agent did (`agent`, `pr_attach`).
+ * (`branch`), a child thread opened it (`lane`), the user attached it (`hand`), or the agent did (`agent`, `pr_attach`).
  */
-export type How = 'created' | 'branch' | 'hand' | 'agent'
+export type How = 'created' | 'branch' | 'lane' | 'hand' | 'agent'
 /**
  * A watch on a thread's pull request: its agent is woken when its checks finish (`checks`) or it's reviewed (`reviews`,
  * new review comments too); both unless said. `until: 'checks'`: once, when its checks next finish. Over once merged or
@@ -334,7 +334,7 @@ export const branchOf = (thread: Pick<ThreadInfo, 'facts'>) => {
  * else's work the thread follows.
  */
 export const ownPr = (pr: Pick<PrFact, 'how' | 'branch'>, branch: string | undefined) =>
-  pr.how === 'created' || pr.how === 'branch' || (branch !== undefined && pr.branch === branch)
+  pr.how === 'created' || pr.how === 'branch' || (pr.how !== 'lane' && branch !== undefined && pr.branch === branch)
 
 /**
  * Whether a thread coordinates others, so no pull request finishes its work: a child thread of its not archived (at
@@ -431,7 +431,7 @@ export function homePrs<M extends { id: string }, T extends { id: string; active
 }
 
 /** How it came to the thread, as the details say it. */
-export const howWord: Record<How, string> = { created: 'opened by this thread', branch: "its branch's", hand: 'attached by you', agent: 'attached by the agent' }
+export const howWord: Record<How, string> = { created: 'opened by this thread', branch: "its branch's", lane: 'opened by a child thread', hand: 'attached by you', agent: 'attached by the agent' }
 
 /** What a problem with `gh` means for the user, and how to fix it, on machine `where`. */
 export function problemText(problem: GhProblem, where = 'this machine'): string {
