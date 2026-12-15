@@ -1,17 +1,20 @@
-// artifacts, UI half: a card for each artifact a thread published (`artifacts.list`, the daemon half's), kind Artifact,
-// for its project's deck. Its face: the summary, a preview where there is one (an image, a still of it, or a Markdown
-// document's opening), and where it is. Open shows it beside its thread (the thread shown, the pane given the
-// keyboard): an HTML page or a web address in Browser, Markdown, an image or a PDF in the pane that shows such a file
-// (the editor). Done ends it; a reply goes to the thread as a message. A new version is a new card version: back on
-// the deck if it was put off or done.
-import { defineUiExtension, fileKind, urlKind, useDispatch, useRegistry, useSelection, useValue, type Block, type Card, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
+// A thread’s published artifacts, independent of card status. The header and project cards share the live
+// list and open each artifact beside its thread, in Browser for a page or the registered pane for a file.
+import { defineUiExtension, Dialog, HeaderChip, ThreadMenuItem, fileKind, urlKind, useDispatch, useRegistry, useSelection, useValue, type Block, type Card, type SlotProps } from '@superegotools/app/ui'
 import { BROWSER } from '@superegotools/browser/shared'
 import { about, ARTIFACTS, TYPE_LABEL, type Artifact } from './shared.ts'
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.cards(useArtifacts)
+    superego.cards(useCards)
+    // A phone closes the thread sheet before opening the pane. Keep failures visible after it closes.
+    const problem = superego.store<string | null>('problem', null)
+    superego.slot('overlay', function OpenProblem() {
+      const message = problem.use()
+      return message && <Dialog title="Couldn’t open artifact" size="small" onClose={() => problem.set(null)}><p role="alert">{message}</p></Dialog>
+    })
+    superego.slot('header.chips', (props) => <Artifacts {...props} failed={problem.set} />)
   },
 })
 
@@ -38,7 +41,25 @@ export function paneFor(artifact: Artifact, kinds: { file(path: string): string 
   return kind ? { kind, params: { path: artifact.path } } : undefined
 }
 
-function useArtifacts({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Card[] {
+type Where = SlotProps['header.chips']
+
+function Artifacts({ failed, ...where }: Where & { failed(message: string): void }) {
+  const { artifacts, open } = useArtifacts(where)
+  if (!artifacts.length) return null
+  // The daemon appends each publish, including a new version of an existing path.
+  const menu = artifacts.toReversed().map((artifact) => (
+    <ThreadMenuItem key={artifact.key} onClick={() => void open(artifact).catch((error) => {
+      console.error('Opening artifact', artifact.title, error)
+      failed(`${artifact.title}: ${error instanceof Error ? error.message : String(error)}`)
+    })}>
+      <span title={artifact.path ?? artifact.url} style={{ display: 'block', maxWidth: 'min(36ch, 70vw)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{artifact.title}</span>
+      <span style={{ fontSize: 'var(--superego-text-xs)', opacity: 0.75 }}>{TYPE_LABEL[artifact.type]} · v{artifact.version}</span>
+    </ThreadMenuItem>
+  ))
+  return <HeaderChip menu={menu}>Artifacts {artifacts.length}</HeaderChip>
+}
+
+function useArtifacts({ machine, thread }: Where) {
   const artifacts = useValue<Artifact[]>(machine, ARTIFACTS, { scope: thread.id }) ?? []
   const dispatch = useDispatch()
   const registry = useRegistry()
@@ -55,6 +76,12 @@ function useArtifacts({ machine, thread }: { machine: MachineEntry; thread: Thre
     if (opened?.id) await dispatch('pane.focus', { thread: thread.id, pane: opened.id }, options)
   }
 
+  return { artifacts, open, dispatch, options }
+}
+
+function useCards(where: Where): Card[] {
+  const { artifacts, open, dispatch, options } = useArtifacts(where)
+  const { thread } = where
   return artifacts.map((artifact): Card => ({
     key: artifact.key,
     version: String(artifact.version),

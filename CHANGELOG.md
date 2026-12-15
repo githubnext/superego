@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With source-only Artifacts enabled, reopen any published artifact from the thread header.
 - Drop text or images from another app onto a sidebar project or thread to add them to its draft.
 - Project images fill the header tile on source-only Project pages.
 - On source-only Project pages, choose which machine opens a pinned pane.

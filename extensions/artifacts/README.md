@@ -1,9 +1,10 @@
 # Artifacts
 
-An agent publishes something it made for the user to look at — a report, an audit, a design mock, a page — and it
-shows as an **Artifact** card on the project's deck (the project page's On deck, Home's and the sidebar's lists of
-cards). Bundled, optional (Settings → Extensions & MCP → Artifacts; a profile can leave it out with
-`without: ['artifacts']`), in the Full preset, loaded on request.
+Source-only experiment. Run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh` and turn on Artifacts in Settings → Extensions & MCP.
+
+**Artifacts 3** in the thread header lists the thread’s published items, most recently updated first. Choose a title
+to reopen it beside the thread. Look in **···** when the title bar is crowded, or the thread sheet on a phone.
+Closing a pane or marking a card Done or Dismissed leaves the list intact. Neither Project pages nor Cards is required.
 
 ## The tool
 
@@ -22,7 +23,9 @@ to which version, and why a page has no preview when the still couldn't be taken
 
 The agent is told (once it loads the extension) to use it for finished pieces meant to be read, not for every file.
 
-## The card
+## The optional card
+
+With Project pages enabled, the project’s Cards section also shows each artifact.
 
 Kind `Artifact`, tone `artifact`; it doesn't wait on the user. Its face: the summary, a preview, and where it is
 (its type and path or address).
@@ -46,6 +49,6 @@ fitted to 640×400, so History shows a card as it was.
 
 - `src/daemon.ts`: the tool; each thread's artifacts are its state (`superego.state`), published as the live value
   `artifacts.list` by thread (`Artifact[]`, oldest first), kept across restarts and gone with the thread.
-- `src/ui.tsx`: `superego.cards`, a card per artifact (`faceOf`, `paneFor`).
-- Tests: `test/daemon.test.ts` (the tool and the value, against a real daemon), `test/ui.test.ts` (the card on a
+- `src/ui.tsx`: `header.chips` and `superego.cards`, sharing pane opening (`faceOf`, `paneFor`).
+- Tests: `test/daemon.test.ts` (the tool and the value, against a real daemon), `test/ui.test.ts` (the thread list, the card on a
   project's deck, Open, Done and a reply). `app/test/look.sh <dir> on-deck` shows one, with a still, and opened.
