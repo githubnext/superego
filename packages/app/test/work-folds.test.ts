@@ -115,3 +115,30 @@ it('draws no chevron on a task with nothing to open', async () => {
   expect(task.tagName).toBe('DIV')
   expect(task.querySelector('.row__chevron')).toBeNull()
 })
+
+it('streams background work into one stable line, not unknown prose or a blocked turn', async () => {
+  container = document.body.appendChild(document.createElement('div'))
+  root = createRoot(container)
+  const registry = createRegistry(app, [tasks], registerToolRows)
+  const entries = [user('go'), { ...user('report'), data: { by: 'checks' } }, assistant(bash('one', 'ls'))]
+  const stream = (content: unknown[], state: 'working' | 'blocked' = 'working') => act(async () => {
+    const live = { run: {}, generation: { message: { role: 'assistant', content } } } as never
+    root!.render(h(RegistryProvider, { registry, children: h(Transcript, {
+      machine, thread: { ...thread, status: { state } }, view: { entries } as never, live,
+    }) }))
+  })
+  await stream([bash('two', 'pwd')])
+  const line = container.querySelector('.transcript__activity')!
+  expect(line.textContent).toBe('Working · 2 steps')
+  expect(container.querySelector('.transcript__working, .step--tool')).toBeNull()
+  const divisions = answered.length
+  await stream([{ type: 'text', text: 'A' }])
+  await stream([{ type: 'text', text: 'A reply.' }])
+  expect(answered).toHaveLength(divisions)
+  expect(container.querySelector('.transcript__activity')).toBe(line)
+  expect(line.textContent).toBe('Working · 1 step')
+  expect(container.querySelector('.transcript > .msg__text')?.textContent).toBe('A reply.')
+  await stream([], 'blocked')
+  expect(container.querySelector('.transcript__batch')).toBeNull()
+  expect(container.querySelector('.msg-from__line')?.textContent).toBe('report')
+})

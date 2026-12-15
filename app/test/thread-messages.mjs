@@ -41,6 +41,8 @@ await openApp({ name: 'thread-messages', timeout: 240_000, size: [1100, 760] }, 
   // The first report, then the other two, close together: one message from both.
   await until(`document.querySelectorAll('.msg-from').length >= 2`, 'the reports in', 120_000)
   await until(`${byTitle('Date fixes')}.then((t) => t?.status.state !== 'working')`, 'the lead done', 60_000)
+  await run(`document.querySelectorAll('.transcript__activity').forEach((line) => line.click())`)
+  await until(`document.querySelectorAll('.msg-from__who').length >= 2`, 'reports open')
   for (const thread of await t.call('thread.list', {})) if (thread.status.state === 'error') t.fail(`${thread.title} failed: ${thread.status.msg}`)
   await t.check(`[...document.querySelectorAll('.msg-from .msg-from__who')].some((w) => w.textContent === 'From Offline seeds capped')`, 'a report from Offline seeds capped, by name')
   await t.check(`[...document.querySelectorAll('.msg-from .msg-from__line')].some((l) => /^finished/i.test(l.textContent))`, "its line saying it finished, without the signature")
@@ -49,12 +51,13 @@ await openApp({ name: 'thread-messages', timeout: 240_000, size: [1100, 760] }, 
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('thread-messages', end)
   // The first opened, to read it whole.
-  await run(`document.querySelector('.msg-from summary').click()`)
+  await run(`document.querySelector('.transcript__batch-items .msg-from summary').click()`)
   await until(`Boolean(document.querySelector('.msg-from__said'))`, 'opened')
   await t.both('thread-messages-open', `document.querySelector('.msg-from').scrollIntoView({ block: 'center' })`)
   // The lane: its brief whole, the lead's message to it folded.
   await open('Offline seeds capped')
   await until(`Boolean(document.querySelector('.msg--by .msg__bubble')) && Boolean(document.querySelector('.msg-from'))`, "the lane's brief and the lead's message")
   await run(`document.activeElement?.blur()`)
+  await run(`document.querySelector('.transcript__activity')?.click()`)
   await t.both('thread-messages-lane', end)
 })

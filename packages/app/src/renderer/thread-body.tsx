@@ -170,12 +170,20 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
+    // Expanding history means reading back. Closing it may return to the end without a scroll event.
+    const toggled = (event: Event) => {
+      const details = event.target
+      if (!(details instanceof HTMLDetailsElement) || !details.parentElement?.classList.contains('transcript__batch')) return
+      if (details.open) keep.release()
+      else keep.scrolled()
+    }
+    el.addEventListener('toggle', toggled, true)
     observer.observe(column)
     observer.observe(content)
     if (dock) observer.observe(dock)
     // The thread's own height: the keyboard coming up moves the composer without resizing it.
     observer.observe(el)
-    return () => { observer.disconnect(); hold.stop(); keep.stop(); column.style.minHeight = ''; column.style.transition = '' }
+    return () => { el.removeEventListener('toggle', toggled, true); observer.disconnect(); hold.stop(); keep.stop(); column.style.minHeight = ''; column.style.transition = '' }
   }, [readOnly])
   // Its entries drawn: from here, it has landed once its height stays put.
   const drawn = view !== undefined

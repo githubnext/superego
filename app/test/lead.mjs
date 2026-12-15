@@ -141,7 +141,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
   await until(`document.querySelectorAll('.transcript .msg, .transcript .msg-from').length >= 3`, 'the transcript in')
   // Publishing's report handled without a word: one line in the thread, its report and proof on the board.
-  await until(`document.querySelector('.transcript__batch-done')?.textContent === 'Landed Publish to itch.io'`, 'the batch line')
+  await until(`document.querySelector('.transcript__activity')?.textContent === '1 update · 2 steps'`, 'the batch line')
   const loose = await run(`[...document.querySelectorAll('.transcript > .msg-from:not(.transcript__batch)')].map((m) => m.textContent)`)
   if (loose.some((m) => m.includes(CHILDREN.publish.title))) t.fail(`publishing's report not folded into the line: ${JSON.stringify(loose)}`)
   const publishRow = `[...document.querySelectorAll('.lead-board__row')].find((r) => r.querySelector('.lead-board__title')?.textContent === ${JSON.stringify(CHILDREN.publish.title)})`
@@ -224,8 +224,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`document.querySelector('.transcript__batch summary').click()`)
   await until(`Boolean(document.querySelector('.transcript__batch-items .msg-from'))`, 'the batch opened')
   await t.both('lead-batch', `document.querySelector('.transcript__batch').scrollIntoView({ block: 'center' })`)
+  await run(`document.querySelector('.transcript__batch-items .turn-end a').click()`)
   await run(`document.querySelector('.transcript__batch summary').click()`)
-  await run(`document.querySelector('.transcript__batch-done a').click()`)
   await until(`Boolean(${publishRow}?.querySelector('.lead-board__proof'))`, "publishing's row opened to its proof")
   await t.check(`${publishRow}.querySelector('.lead-board__check')?.textContent === 'node --test test/publish.test.mjspassed'`, 'its check, passed')
   for (const theme of ['light', 'dark']) {
