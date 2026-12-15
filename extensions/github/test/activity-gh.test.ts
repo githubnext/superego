@@ -121,3 +121,36 @@ it('handles gh versions which refuse ANSI in piped logs and returns plain text',
   }
   expect(await log(gh, url, 9, 2, signal)).toEqual({ text: 'failed' })
 })
+
+const description = `serving_sha=${sha} traffic=25%`
+it('attributes reports only to the matching deployment, not other environments or successful runs', async () => {
+  const nodes = [deployment, { ...deployment, databaseId: 74, environment: 'canary', latestStatus: { state: 'SUCCESS', description } },
+    { ...deployment, databaseId: 75, environment: 'production', commitOid: other, latestStatus: { state: 'SUCCESS', description } }]
+  const { gh, calls } = fake(path => path.includes('mergeCommit') ? merged : path.includes('deployments')
+    ? { object: { deployments: { nodes } } } : { workflow_runs: [{ ...run, display_title: description }] })
+  const { evidence } = await inspect(gh, pull, signal, true)
+  expect(calls.some(path => path.includes('latestStatus{state createdAt description}'))).toBe(true)
+  expect(evidence).toContain(`#73 of ${sha} to "test". Serving revision unknown`)
+  expect(evidence).toContain(`#74 of ${sha} to "canary". That status reported 25% traffic`)
+  expect(evidence).toContain('not independently verified or necessarily current')
+  expect(evidence).not.toContain('production')
+})
+
+it.each([0, 100])('reports explicit %i%% traffic from the latest REST status', async percent => {
+  const { gh } = fake(path => path.includes('statuses') ? [{ state: 'success', description: `serving_sha=${sha} traffic=${percent}%` }]
+    : { id: 73, sha, environment: 'test' })
+  expect((await inspect(gh, `${root}/deployments/73`, signal)).evidence).toContain(`reported ${percent}% traffic`)
+})
+
+it.each([description.replace(sha, other), description.replace(sha, 'aaaaaaa'), description.replace('25', '101'),
+  description.replace('25', '2.5'), `job ${description}`, `${description} extra`, `${description} ${description}`])('rejects malformed or unrelated status: %s', async text => {
+  const { gh } = fake(path => path.includes('statuses') ? [{ state: 'success', description: text }, { state: 'success', description }]
+    : { id: 73, sha, environment: 'test', description })
+  expect((await inspect(gh, `${root}/deployments/73`, signal)).evidence).toContain('Serving revision unknown')
+})
+
+it('does not promote a stale success or a pending traffic report', async () => {
+  const { gh } = fake(path => path.includes('statuses') ? [{ state: 'pending', description }, { state: 'success', description }]
+    : { id: 73, sha, environment: 'test' })
+  expect((await inspect(gh, `${root}/deployments/73`, signal)).evidence).toBe('Successful deployment unknown. Serving revision unknown.')
+})

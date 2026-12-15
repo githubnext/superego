@@ -88,7 +88,7 @@ function deployment(root: string, row: Row, latest?: Row): Item {
   return { ...base(root, 'deployment', row.id ?? row.databaseId, row.environment, latest?.created_at ?? latest?.createdAt ?? row.updated_at ?? row.updatedAt),
     ...status(latest ?? {}), sha, branch, subtitle: [branch !== sha && branch, sha?.slice(0, 7)].filter(Boolean).join(' · ') }
 }
-const deploymentFields = 'databaseId environment commitOid updatedAt ref{name} latestStatus{state createdAt}'
+const deploymentFields = 'databaseId environment commitOid updatedAt ref{name} latestStatus{state createdAt description}'
 const common = 'number title updatedAt state'
 const pr = `${common} isDraft baseRefName headRefName`
 const issue = `${common} comments { totalCount }`
@@ -139,13 +139,31 @@ async function statuses({ partial, rest }: Reads, id: number, brief: boolean) {
     return rows
   })
 }
-const serving = 'Serving revision unknown. GitHub environment status does not verify traffic.'
+// Opt in via the entire latest deployment status description (only on success):
+// serving_sha=<40 lowercase hex digits> traffic=<integer 0–100>%
+// The deployment supplies the environment and SHA. Never parse job or run text.
+function deploymentEvidence(records: { item: Item; latest?: Row }[]) {
+  const reports: string[] = []
+  for (const { item, latest } of records) {
+    if (latest?.state !== 'success' && latest?.state !== 'SUCCESS') continue
+    if (latest.environment && latest.environment !== item.title) continue
+    if (typeof item.sha !== 'string' || !/^[a-f0-9]{40}$/.test(item.sha) || !item.title?.trim()) continue
+    const report = `GitHub reported successful deployment #${item.id} of ${item.sha} to ${JSON.stringify(item.title)}.`
+    const traffic = typeof latest.description === 'string' && /^serving_sha=([a-f0-9]{40}) traffic=(0|[1-9]\d?|100)%$/.exec(latest.description)
+    reports.push(traffic && traffic[1] === item.sha
+      ? `${report} That status reported ${traffic[2]}% traffic for this SHA, not independently verified or necessarily current.`
+      : `${report} Serving revision unknown. Environment success does not verify live traffic.`)
+  }
+  return reports.join(' ') || 'Successful deployment unknown. Serving revision unknown.'
+}
+
 async function deploymentDetail(api: Reads, { root, id }: Ref, brief: boolean): Promise<Detail> {
   const row = await api.rest(`deployments/${id}`)
   const history = await statuses(api, id, brief)
   const item = deployment(root, row, history?.[0])
-  if (brief) return { item }
-  return { item, body: row.description ?? '', evidence: serving, comments: history?.reverse().map(s => ({
+  const evidence = deploymentEvidence(item.id === id ? [{ item, latest: history?.[0] }] : [])
+  if (brief) return { item, evidence }
+  return { item, body: row.description ?? '', evidence, comments: history?.reverse().map(s => ({
     author: s.creator?.login ?? 'ghost', at: s.created_at, body: [s.state, s.description].filter(Boolean).join(' · '),
   })) }
 }
@@ -168,7 +186,8 @@ async function delivery(api: Reads, ref: Ref, sha: string, branch: string, brief
       } }`)
       const page = data.object.deployments
       if (page.totalCount > page.nodes.length) warnings.push('Showing the latest 30 deployments')
-      return page.nodes.filter((d: Row) => d.commitOid === sha).map((d: Row) => deployment(ref.root, d, d.latestStatus))
+      return (page.nodes as Row[]).filter(d => d.commitOid === sha)
+        .map(d => ({ item: deployment(ref.root, d, d.latestStatus), latest: d.latestStatus }))
     }),
   ])
   const items = (head ?? []).filter(r => r.head_sha === sha && r.event === 'push' && r.head_branch === branch).map(r => runItem(ref.root, r))
@@ -187,7 +206,8 @@ async function delivery(api: Reads, ref: Ref, sha: string, branch: string, brief
   }
   if (!attributed) evidence.push('Downstream trigger unknown.')
   if (candidates) evidence.push('A matching workflow_run head does not identify the triggering commit.')
-  return { delivery: [...items, ...(deployments ?? [])], evidence: [...evidence, serving].join(' ') }
+  evidence.push(deploymentEvidence(deployments ?? []))
+  return { delivery: [...items, ...(deployments ?? []).map(d => d.item)], evidence: evidence.join(' ') }
 }
 
 async function prDetail(api: Reads, ref: Ref, brief: boolean): Promise<Detail> {
