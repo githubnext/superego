@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Process reports and Run config errors fit on one line. Click to see the details.
 - Lead handles small, clear edits directly instead of starting a lane.
 
 ## 0.19.0

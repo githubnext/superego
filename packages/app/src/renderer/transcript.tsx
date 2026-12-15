@@ -3,7 +3,7 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superegotools/protocol'
-import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superegotools/ui'
+import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, WarningIcon, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
@@ -446,12 +446,13 @@ function YourMessage({ className, entry, text, children }: { className: string; 
  * A message from another thread or an extension, folded to a line: whose it is, then its first line ("From Lane ·
  * finished."). Opened, the whole of it, drawn only then.
  */
-function FoldedMessage({ who, line, children }: { who: ReactNode; line: string; children: ReactNode }) {
+function FoldedMessage({ who, line, children, failed }: { failed?: boolean; who: ReactNode; line: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  const Icon = failed ? WarningIcon : ChatTextIcon
   return (
     <div className="steps msg-from">
-      <details className="step step--from" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="row"><ChatTextIcon className="row__icon" size={14} aria-hidden /><span className="row__label msg-from__who">{who}</span>{line && <span className="row__summary msg-from__line" title={line}>{line}</span>}<Chevron /></summary>
+      <details className={failed ? 'step step--from step--failed' : 'step step--from'} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="row"><Icon className="row__icon" size={14} aria-hidden /><span className="row__label msg-from__who">{who}</span>{line && <span className="row__summary msg-from__line" title={line}>{line}</span>}<Chevron /></summary>
         {open && <div className="step__context msg-from__said">{children}</div>}
       </details>
     </div>
@@ -854,12 +855,18 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
     }
   }
   const Drawn = drawn?.component
-  if (note.quiet && !Drawn && !note.actions?.length && !note.held) {
-    return <FoldedMessage who={extensionTitle(registry, note.by, here.machine.id)} line={foldedLine(note.text)}><Markdown text={note.text} /></FoldedMessage>
+  // Installed Run versions send this as plain text, without a kind or failure flag.
+  const prefix = 'The dev command’s config is broken:'
+  const configError = note.by === 'run' && !note.kind && note.text.startsWith(prefix)
+  if ((note.quiet || configError) && !Drawn && !note.actions?.length && !note.held) {
+    const line = foldedLine(configError ? `Config error:${note.text.slice(prefix.length)}` : note.text)
+    return <FoldedMessage failed={configError} who={extensionTitle(registry, note.by, here.machine.id)} line={line}><Markdown text={note.text} /></FoldedMessage>
   }
+  // A process report already has a fold and an Open button. Put Restart beside it.
+  const inline = Boolean(Drawn && note.by === 'processes' && note.kind === 'processes.report')
   return (
-    <div className="msg notice" data-by={note.by}>
-      <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>
+    <div className={inline ? 'notice notice--inline' : 'msg notice'} data-by={note.by}>
+      {!inline && <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>}
       {Drawn
         ? <Contained name={drawn.owner.extension} scope={drawn.owner.profile}><Drawn {...here} entry={{ id, kind: note.kind!, data: note.data }} /></Contained>
         : <Markdown text={note.text} />}
@@ -867,7 +874,7 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
       {note.actions?.length ? (
         <div className="notice__actions">
           {note.actions.map((action, index) => (
-            <NoticeButton key={index} action={action} machine={here.machine.id} disabled={busy !== undefined} onClick={() => void press(action, index)} />
+            <NoticeButton key={index} action={action} inline={inline} machine={here.machine.id} disabled={busy !== undefined} onClick={() => void press(action, index)} />
           ))}
         </div>
       ) : null}
@@ -877,9 +884,9 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
 }
 
 /** A notice's button: one that runs an action with keys shows them, as keycaps in its tooltip. */
-function NoticeButton({ action, machine, disabled, onClick }: { action: NoticeAction; machine: string; disabled: boolean; onClick(): void }) {
+function NoticeButton({ action, inline, machine, disabled, onClick }: { action: NoticeAction; inline: boolean; machine: string; disabled: boolean; onClick(): void }) {
   const keys = useShortcut('action' in action ? action.action : '', machine)
-  const button = <Button variant={action.style ?? 'default'} disabled={disabled} onClick={onClick}>{action.label}</Button>
+  const button = <Button variant={inline ? 'ghost' : action.style ?? 'default'} disabled={disabled} onClick={onClick}>{action.label}</Button>
   return keys ? <Tooltip content={action.label} keys={keys} side="bottom">{button}</Tooltip> : button
 }
 

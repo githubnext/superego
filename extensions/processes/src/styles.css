@@ -78,8 +78,9 @@
 
 /* A report, in its notice's card: one quiet line (how it ended; a failure's last line, tinted) that folds open to its last
    lines, as a tool call's row does: the chevron shows on hover or while open, and turns. */
-.processes-report { position: relative; min-width: 0; }
-.processes-report__head { display: flex; align-items: center; gap: 8px; height: 26px; min-width: 0; margin: 0 -6px; padding: 0 52px 0 6px; border-radius: 6px;
+.processes-report { display: flex; gap: 6px; min-width: 0; }
+.processes-report__fold { flex: 1; min-width: 0; }
+.processes-report__head { display: flex; align-items: center; gap: 8px; height: 26px; min-width: 0; margin: 0 -6px; padding: 0 6px; border-radius: 6px;
   list-style: none; cursor: default; font-size: var(--superego-text-sm); -webkit-user-select: none; user-select: none; }
 .processes-report__head::-webkit-details-marker { display: none; }
 .processes-report__head:hover { background: var(--superego-hover); }
@@ -90,7 +91,7 @@
 .processes-report__title { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: var(--superego-text-xs); font-weight: 600; }
 .processes-report__how { flex: 1 1 0; color: var(--superego-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .processes-report__last { font-family: var(--superego-mono); font-size: var(--superego-text-xs); color: var(--processes-red); }
-.processes-report__open { position: absolute; top: 3px; right: -2px; height: 20px; border: 0; background: none; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; color: var(--superego-muted); cursor: default; padding: 0 4px; border-radius: 4px; }
+.processes-report__open { flex: none; margin-top: 3px; height: 20px; border: 0; background: none; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; color: var(--superego-muted); cursor: default; padding: 0 4px; border-radius: 4px; }
 .processes-report__open:hover { color: var(--superego-text); background: var(--superego-hover); }
 .processes-report__tail { margin: 4px 0 2px; padding: 8px 10px; border-radius: var(--superego-radius); max-height: 14em; overflow: auto; font-family: var(--superego-mono); font-size: 11.5px;
   line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--superego-muted); background: var(--superego-hover); }

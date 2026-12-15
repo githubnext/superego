@@ -14,15 +14,17 @@ let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close(); daemon = undefined })
 
 describe.skipIf(process.platform === 'win32')('a report in the transcript', () => {
-  it('is one line, folded, and opens to its last lines on a click', async () => {
+  it.each(['server', 'task'])('folds a %s to one line and opens to its last lines on a click', async (kind) => {
     daemon = await testDaemon({ extensions: [processes], model: [
-      callTool('process_start', { command: 'echo building; echo "src/a.ts(1,2): error TS2322"; exit 3', name: 'build' }),
+      callTool('process_start', { command: 'echo building; echo "src/a.ts(1,2): error TS2322"; exit 3', name: 'build', kind }),
       say('Started it.'),
       say('It failed.'),
     ] })
     const thread = await daemon.thread('Build it')
     ui = await mountUi({ window: true, extensions: [processesUi], machines: [daemon], select: { thread: thread.id } })
     await ui.until(() => Boolean($('.notice .processes-report')), 'the report', 10_000)
+    expect($('.notice .msg__by')).toBeNull()
+    expect($('.notice--inline .notice__actions button')?.textContent).toBe(kind === 'server' ? 'Restart' : undefined)
     const report = $('.processes-report__fold') as HTMLDetailsElement
     expect(report.tagName).toBe('DETAILS')
     expect(report.open).toBe(false)
@@ -32,7 +34,7 @@ describe.skipIf(process.platform === 'win32')('a report in the transcript', () =
     expect(head.querySelector('.processes-report__how')!.textContent).toMatch(/^exited with 3 after \d+s · src\/a\.ts\(1,2\): error TS2322$/)
     // Open shows it in the pane, and leaves the fold as it was: it's beside the line, not in what folds.
     expect(report.contains($('.processes-report__open'))).toBe(false)
-    expect($('.processes-chip')).toBeNull()
+    if (kind === 'task') expect($('.processes-chip')).toBeNull()
     await ui.window!.click('Open')
     await ui.until(() => Boolean($('.processes-pane')), 'the pane')
     expect(report.open).toBe(false)

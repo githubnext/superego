@@ -536,7 +536,7 @@ function Report({ machine, thread, entry }: EntryProps) {
         </summary>
         {data.tail ? <pre className="processes-report__tail superego-selectable">{data.tail}</pre> : <div className="processes-report__none">No output.</div>}
       </details>
-      {/* Over the line's end, not in it: a click on it opens the pane, not the fold. */}
+      {/* Beside the line, not in it: a click on it opens the pane, not the fold. */}
       <button type="button" className="processes-report__open" onClick={open}>Open</button>
     </div>
   )

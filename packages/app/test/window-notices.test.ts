@@ -19,6 +19,8 @@ const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(sele
 /** An extension of CI checks: it tells the thread when they fail, offers to rerun them, and shows them as a chip. */
 const reruns: number[] = []
 let api: DaemonApi
+let run: DaemonApi
+const runExtension = defineDaemonExtension({ name: 'run', title: 'Run', setup(api) { run = api } })
 const checks = defineDaemonExtension({
   name: 'checks', title: 'Checks',
   setup(superego) {
@@ -52,7 +54,7 @@ const checksUi = defineUiExtension({
 
 let daemon: TestDaemon
 let ui: TestWindow | undefined
-beforeEach(async () => { reruns.length = 0; daemon = await testDaemon({ model: 'echo', extensions: [checks] }) })
+beforeEach(async () => { reruns.length = 0; daemon = await testDaemon({ model: 'echo', extensions: [checks, runExtension] }) })
 afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon.close() })
 
 const answers = () => $$('.msg__text').map((m) => m.textContent)
@@ -92,6 +94,20 @@ it('draws a notice as a card naming its extension, drawn by it or as text, and i
   await api.threads.notice(thread.id, { text: 'Deploy **done**.' })
   await ui.until(() => $$('.notice').length === 2, 'the second notice')
   expect($$('.notice')[1]!.querySelector('strong')!.textContent).toBe('done')
+})
+
+it('folds Run’s config error but leaves other Run notices alone', async () => {
+  const thread = await daemon.thread('hello')
+  ui = await mountUi({ window: true, machines: [daemon], select: { thread: thread.id } })
+  const text = 'The dev command’s config is broken: run (p_92056506) is running already: restart it (process_restart), or give another name.'
+  await run.threads.notice(thread.id, { text })
+  await run.threads.notice(thread.id, { text: 'Something else.' })
+  await ui.until(() => Boolean($('.step--failed summary') && $('.notice')), 'both notices')
+  expect($('.notice')!.textContent).toBe('RunSomething else.')
+  expect($('.step--failed .msg-from__who')!.textContent).toBe('Run')
+  expect($('.step--failed .msg-from__line')!.textContent).toMatch(/^Config error: run/)
+  $('.step--failed summary')!.click()
+  await ui.until(() => $('.msg-from__said')?.textContent === text, 'the full error')
 })
 
 it('folds a quiet notice to a line saying whose, opened to the whole; a quiet one with buttons stays a card', async () => {
