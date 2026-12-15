@@ -152,7 +152,7 @@ export function Bundle() {
   // Told by the snooze choices how it went, thread by thread.
   const snoozed = ({ snoozed, failed }: SnoozeResult) => {
     const of = (at: { machine: string; thread: string }) => top.find((i) => i.machine === at.machine && i.thread.id === at.thread)!
-    void putAway('snooze', 'Snoozed', async () => ({ done: snoozed.map(of), failed: failed.map(({ at, error }) => ({ item: of(at), error })) }), { id: 'thread.unsnooze', doing: 'wake' })
+    void putAway('snooze', 'Snoozed', async () => ({ done: snoozed.map(of), failed: failed.map(({ at, error }) => ({ item: of(at), error })) }), { id: 'thread.unsnooze', doing: 'unsnooze' })
   }
   const focus = () => {
     holdStore.set({ held: [] })
