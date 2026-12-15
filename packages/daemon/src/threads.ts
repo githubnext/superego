@@ -1560,8 +1560,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const LONGEST_TIMER = 2 ** 31 - 1
   const snoozeTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /**
-   * What needed the user in each snoozed thread mounted, as it was snoozed: needing anything else wakes it. What it no
-   * longer waits on (a question answered) is dropped, so being asked again wakes it.
+   * What needed the user in each snoozed thread mounted, as it was snoozed (kept in its `snoozed.needs`): needing
+   * anything else wakes it. What it no longer waits on (a question answered) is dropped, there too, so being asked
+   * again wakes it, a restart in between or not.
    */
   const snoozeBaseline = new Map<string, string[]>()
 
@@ -1591,7 +1592,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     snoozeTimers.delete(id)
     const snoozed = m.meta.snoozed
     if (!snoozed || m.meta.archived) { snoozeBaseline.delete(id); return }
-    snoozeBaseline.set(id, snoozed.needs ?? [])
+    // As kept, once mounted; a step of a long wait leaves it as it is now.
+    if (!snoozeBaseline.has(id)) snoozeBaseline.set(id, snoozed.needs ?? [])
     if (snoozed.until !== undefined) {
       const left = snoozed.until - Date.now()
       if (left <= 0) return void endSnoozeLater(id, 'time')
@@ -1626,7 +1628,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (!m?.meta.snoozed || m.meta.archived) { snoozeBaseline.delete(id); continue }
       const needs = snoozeNeeds(id, m)
       if (needs.some((need) => !baseline.includes(need))) { snoozeBaseline.delete(id); endSnoozeLater(id, 'needed'); continue }
-      snoozeBaseline.set(id, baseline.filter((need) => !passes(need) || needs.includes(need)))
+      const kept = baseline.filter((need) => !passes(need) || needs.includes(need))
+      if (kept.length === baseline.length) continue
+      snoozeBaseline.set(id, kept)
+      void updateMeta(id, (meta) => {
+        if (!meta.snoozed) return
+        if (kept.length) meta.snoozed.needs = kept
+        else delete meta.snoozed.needs
+      }).catch((error) => console.error(`Thread ${id}: keeping what it no longer needs the user for while snoozed failed:`, error))
     }
   }
 
@@ -1646,6 +1655,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       meta.snoozed = { at: now, ...(until !== undefined ? { until } : {}), ...(needs.length ? { needs } : {}) }
       delete meta.unsnoozed
     })
+    snoozeBaseline.set(id, needs)
     armSnooze(id, m)
     return { at: now, ...(until !== undefined ? { until } : {}) }
   })

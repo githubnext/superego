@@ -14,11 +14,13 @@ let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'superego-snooze-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
-/** A daemon with an extension (`api`) that can tell threads things and say one asks the user something (`asking`). */
-async function open() {
+/**
+ * A daemon with an extension (`api`) that can tell threads things and say one asks the user something (`asking`, as
+ * given: what's asked as it starts).
+ */
+async function open(asking = new Map<string, StatusContribution>()) {
   process.env.SUPEREGO_MODEL = 'faux'
   let api: DaemonApi | undefined
-  const asking = new Map<string, StatusContribution>()
   const checks = defineDaemonExtension({ name: 'checks', title: 'Checks', setup(superego) { api = superego; superego.status((id) => asking.get(id)) } })
   const daemon = await openDaemon({ app: SUPEREGO, dataDir: join(dir, 'home'), defaultCwd: dir, extensions: [checks] })
   const server = await listen(daemon, join(dir, 'home', 'superego.sock'))
@@ -157,5 +159,28 @@ it('comes back at its time, a restart in between too; one due while the daemon w
   expect(await listed(peer, { snoozed: true })).toEqual([later.id])
   await until(async () => (await listed(peer)).includes(later.id), 5000)
   expect((await find(peer, later.id)).unsnoozed?.woke).toBe('time')
+  await close()
+}, 20_000)
+
+it('keeps what it no longer needs the user for: a question answered while snoozed, asked again after a restart, brings it back', async () => {
+  let { peer, api, asking, close } = await open()
+  const thread = await seenThread(peer)
+  const question: StatusContribution = { kind: 'question', msg: 'Which branch?' }
+  asking.set(thread.id, question)
+  api.invalidate()
+  await until(async () => (await find(peer, thread.id)).status.state === 'blocked')
+  await snooze(peer, thread.id)
+  // Answered while snoozed: no longer what it needed as it was snoozed, kept so.
+  asking.delete(thread.id)
+  api.invalidate()
+  await until(async () => (await find(peer, thread.id)).status.state !== 'blocked')
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect((await find(peer, thread.id)).snoozed).toBeDefined()
+  await close()
+
+  // Asked again as it starts: back.
+  ;({ peer, close } = await open(new Map([[thread.id, question]])))
+  await until(async () => (await listed(peer)).includes(thread.id))
+  expect((await find(peer, thread.id)).unsnoozed?.woke).toBe('needed')
   await close()
 }, 20_000)
