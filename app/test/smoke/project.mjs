@@ -20,9 +20,12 @@ export default async function project(t) {
   if (schedules?.state !== 'set up') t.fail(`Schedules page not enabled: ${JSON.stringify(schedules)}`)
   const row = `document.querySelector('.psb-destination[data-destination="schedules-page"]')`
   await t.until(`Boolean(${row})`, 'Schedules in the sidebar')
-  await t.call('settings.set', { key: 'extensions.schedules-page', value: false })
+  // The full smoke has a second machine. Any connected machine can supply the window-wide row.
+  const machines = await t.run(`window.superego.machines().then(list => list.filter(m => m.state === 'connected').map(m => m.id))`)
+  const setPage = (value) => Promise.all(machines.map(id => t.call('settings.set', { key: 'extensions.schedules-page', value }, id)))
+  await setPage(false)
   await t.until(`!${row}`, 'Schedules page opted out')
-  await t.call('settings.set', { key: 'extensions.schedules-page', value: true })
+  await setPage(true)
   await t.until(`Boolean(${row})`, 'Schedules page back on')
   for (const name of ['project-pages', 'artifacts', 'cards']) {
     const entry = extensions.find((e) => e.name === name)
