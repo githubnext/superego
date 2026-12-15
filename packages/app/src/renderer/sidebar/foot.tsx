@@ -104,14 +104,6 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
           </List>
         )}
         <List className="psb-foot__rows">
-          {destinations.pages.map((page) => (
-            <ListItem key={page.id} className="psb-destination" data-destination={page.id}
-              selected={!settings.open && destinations.active === page} onClick={() => destinations.open(page.id)}
-              leading={<Contained inline name={page.owner.extension}>{page.icon}</Contained>}
-              trailing={page.count && <Contained inline name={page.owner.extension}><span className="psb-count"><page.count /></span></Contained>}>
-              {page.label}
-            </ListItem>
-          ))}
           {agent ? (
             <ListItem {...shortcutAttributes(superegoKeys)} className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={Boolean(shown) && isSuperego(thread)} onClick={openSuperego}
               {...(count ? { 'aria-expanded': open } : {})} onKeyDown={foldKeys}
@@ -134,6 +126,14 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
               {unreadWord}
             </ListItem>
           )}
+          {destinations.pages.map((page) => (
+            <ListItem key={page.id} className="psb-destination" data-destination={page.id}
+              selected={!settings.open && destinations.active === page} onClick={() => destinations.open(page.id)}
+              leading={<Contained inline name={page.owner.extension}>{page.icon}</Contained>}
+              trailing={page.count && <Contained inline name={page.owner.extension}><span className="psb-count"><page.count /></span></Contained>}>
+              {page.label}
+            </ListItem>
+          ))}
           <ListItem {...shortcutAttributes(settingsKeys)} className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
             leading={<GearSixIcon size={15} aria-hidden />}
             trailing={onCommands && (

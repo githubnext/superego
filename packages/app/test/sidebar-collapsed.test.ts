@@ -40,12 +40,13 @@ const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site
 const agent = defineUiExtension({
   name: 'superego-agent', version: '0.0.0', api: '^5.75',
   setup(superego) {
+    superego.destination({ id: 'review', label: 'Review', icon: '▤', component: () => 'Review' })
     superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
   },
 })
 const mount = async () => {
   const m = fakeMachine({
-    threads: threads(), features: [...FEATURES], values: { projects: PROJECTS as never },
+    threads: threads(), extensions: ['superego-agent'], features: [...FEATURES], values: { projects: PROJECTS as never },
     hidden: [testThread({ id: 'agent', title: 'Superego', facts: { 'superego-agent': true }, profile: null })],
     methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
@@ -61,6 +62,14 @@ it('shows five of a group’s threads, the one shown among them, and how many mo
   expect(shownThreads(list, undefined).more).toBe(2)
   expect(shownThreads(list, { machine: 'local', thread: 'g' }).shown.map((t) => t.thread.id)).toEqual(['a', 'b', 'c', 'd', 'g'])
   expect(shownThreads(list.slice(0, 3), undefined)).toEqual({ shown: list.slice(0, 3), more: 0 })
+})
+
+it('keeps Superego and its threads ahead of destinations, with Settings last', async () => {
+  await mount()
+  expect($$('.psb-foot__rows > *')).toEqual([$('.psb-superego'), $('.psb-destination'), $('.psb-settings')])
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean($('.psb-col')), 'collapsed')
+  expect($$('.psb-col__foot button').map((b) => b.getAttribute('aria-label'))).toEqual(['Superego test', 'Loose', 'Review', 'Settings'])
 })
 
 it('collapses to a column of groups from ⌘/ and the button after the window’s buttons, and back', async () => {
