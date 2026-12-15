@@ -301,11 +301,10 @@ describe('the wires', () => {
   } as Record<string, [number, number, keyof typeof RING]>).map(([key, [x, y, mark]]) => [key, { x, y, r: RING[mark] }]))
 
   it('draws what Metro b2 draws, to the pixel', () => {
-    const wires = wiresOf(graphOf(MOCK).edges, at, 492)
+    const wires = wiresOf(graphOf(MOCK).edges, at)
     const drawn = Object.fromEntries(wires.map((w) => [w.d, w]))
     // The mock's paths (its wireB2), with their dashes.
     const mock: [string, string, string?, number?][] = [
-      ['rule', 'M14 96H492'],
       ['past', 'M14 14V96'],
       ['next', 'M14 96V413', '4 4', -5.5],
       ['next', 'M14 413V462', '4 3.2', -3.5],
@@ -332,10 +331,27 @@ describe('the wires', () => {
     }
   })
 
+  it('turns over 48px at both ends of a parallel run, but stays compact for one track', () => {
+    const positions = new Map<string, Placed>([
+      ['now', { x: 18, y: 16, r: RING.now }], ['a', { x: 34, y: 76, r: RING.working }],
+      ['b', { x: 50, y: 146, r: RING.ready }], ['end', { x: 18, y: 206, r: RING.planned }],
+    ])
+    const edges = ['a', 'b'].flatMap((lane) => [
+      { from: 'now', to: lane, kind: 'live' as const, shape: 'branch' as const },
+      { from: lane, to: 'end', kind: 'next' as const, shape: 'merge' as const },
+    ])
+    expect(wiresOf(edges, positions).map((w) => w.d)).toEqual([
+      'M18 16C25 36 34 46 34 64V76', 'M34 76V158C34 176 25 186 18 206',
+      'M18 16C38 23 50 46 50 64V146', 'M50 146V158C50 176 38 199 18 206',
+    ])
+    positions.set('a', { x: 34, y: 55, r: RING.working })
+    expect(wiresOf(edges.slice(0, 2), positions)[0]!.d).toBe('M18 16C28 26 34 36 34 48V55')
+  })
+
   it('draws no dashed wire between rings too close for a dash, and never a negative gap', () => {
     const near = new Map<string, Placed>([['now', { x: 14, y: 10, r: RING.now }], ['a', { x: 14, y: 19, r: RING.planned }], ['b', { x: 14, y: 32, r: RING.planned }]])
-    const wires = wiresOf([{ from: 'now', to: 'a', kind: 'next', shape: 'main' }, { from: 'a', to: 'b', kind: 'next', shape: 'main' }], near, 100)
-    expect(wires.map((w) => w.d)).toEqual(['M14 10H100', 'M14 19V32'])
+    const wires = wiresOf([{ from: 'now', to: 'a', kind: 'next', shape: 'main' }, { from: 'a', to: 'b', kind: 'next', shape: 'main' }], near)
+    expect(wires.map((w) => w.d)).toEqual(['M14 19V32'])
     for (const w of wires) if (w.dash) expect(Number(w.dash.split(' ')[1])).toBeGreaterThanOrEqual(0)
   })
 
@@ -345,8 +361,8 @@ describe('the wires', () => {
       ['c', { x: 53, y: 80, r: RING.working }], ['t', { x: 14, y: 160, r: RING.planned }],
     ])
     const edges = ['a', 'b', 'c'].map((from) => ({ from, to: 't', kind: 'next' as const, shape: 'merge' as const }))
-    const two = wiresOf(edges.slice(0, 2), three, 100).find((w) => w.d.startsWith('M27'))!
-    const all = wiresOf(edges, three, 100).filter((w) => w.kind === 'next')
+    const two = wiresOf(edges.slice(0, 2), three).find((w) => w.d.startsWith('M27'))!
+    const all = wiresOf(edges, three).filter((w) => w.kind === 'next')
     expect(all).toHaveLength(3)
     for (const w of all) {
       // Its dashes end a dash short of the ring: the fitted run is 4px shorter.
@@ -361,11 +377,11 @@ describe('the wires', () => {
   })
 
   it('puts every point on whole pixels, and fits each dashed wire to whole dashes between its rings', () => {
-    for (const wire of wiresOf(graphOf(MOCK).edges, at, 492)) {
+    for (const wire of wiresOf(graphOf(MOCK).edges, at)) {
       for (const n of wire.d.match(/-?\d+(\.\d+)?/g)!) expect(Number.isInteger(Number(n)), `${wire.d}: ${n}`).toBe(true)
     }
     // Main, Now to the review: 317px less both rings, in 4px dashes and even gaps.
-    const main = wiresOf(graphOf(MOCK).edges, at, 492).find((w) => w.d === 'M14 96V413')!
+    const main = wiresOf(graphOf(MOCK).edges, at).find((w) => w.d === 'M14 96V413')!
     const [dash, gap] = main.dash!.split(' ').map(Number)
     const span = 317 - RING.now - RING.planned
     const n = Math.round((span + 4) / 8)

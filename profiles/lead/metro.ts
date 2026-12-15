@@ -2,7 +2,7 @@
 // board.tsx draws what it answers in one SVG under the rows. Drawn precisely:
 // - every node's centre is on whole pixels (the board nudges each onto them before asking), so every coordinate is an
 //   integer and every rail centred;
-// - tracks are 13px apart (16px off main), and a node sits on its track's centre;
+// - a node sits on its track's centre;
 // - one branch shape and one merge shape, the same height for every lane: a branch leaves the Now node at an angle of
 //   its own (never along main) and lands vertical on its track; a merge leaves its track vertical and enters its node
 //   at an angle of its own. The lanes at a node share out 70°..20°, the inner track steepest, so they part at once;
@@ -11,12 +11,11 @@
 //   ends don't bunch in it; and two rings too close for a dash between them have no wire.
 import type { Edge, EdgeKind, Mark } from './graph.ts'
 
-/** Pixels between tracks. */
-export const TRACK = 13
 /** Main's centre from the gutter's left edge. */
 export const MAIN_X = 18
 /** The tallest a branch or merge is, from its node to where it meets its track. */
-const HEIGHT = 32
+const HEIGHT = 48
+const COMPACT = 32
 /** How far the handle at a node reaches, at the lane's angle; and the one at the track, straight along it. */
 const REACH = 14
 const HANDLE = 12
@@ -32,7 +31,7 @@ export const RING: Record<Mark | 'now' | 'more', number> = {
 
 /** A node as placed: its centre, on whole pixels, and its ring. */
 export type Placed = { x: number; y: number; r: number }
-export type Wire = { kind: EdgeKind | 'rule'; d: string; dash?: string; offset?: number }
+export type Wire = { kind: EdgeKind; d: string; dash?: string; offset?: number }
 
 type Pt = [number, number]
 type Seg = { to: Pt } | { c1: Pt; c2: Pt; to: Pt }
@@ -73,9 +72,9 @@ function cubicLength(a: Pt, b: Pt, c: Pt, d: Pt, steps = 64) {
 const round = (n: number) => Math.round(n * 1000) / 1000
 
 /** The handle at a node for the `i`th of `of` lanes there: 70°..20° from the horizontal, the first steepest. */
-function out(i: number, of: number): Pt {
+function out(i: number, of: number, reach: number): Pt {
   const a = ((of === 1 ? 45 : 70 - (50 * i) / (of - 1)) * Math.PI) / 180
-  return [Math.round(REACH * Math.cos(a)), Math.round(REACH * Math.sin(a))]
+  return [Math.round(reach * Math.cos(a)), Math.round(reach * Math.sin(a))]
 }
 
 /** A dash's length, and the least room between two rings for a dashed or dotted wire at all. */
@@ -95,35 +94,32 @@ function fit(kind: EdgeKind, length: number, from: number, to: number): Pick<Wir
   return { dash: `${DASH} ${round(Math.max(0, gap))}`, offset: round(-from) }
 }
 
-/**
- * The wires for `edges` between nodes placed at `at` (by row key; `now`, the Now node), with the Now rule running
- * from the Now node to `width`. Branches and merges are all one height: the shortest room any of them has, up to 32px.
- */
-export function wiresOf(edges: readonly Edge[], at: ReadonlyMap<string, Placed>, width: number): Wire[] {
-  const now = at.get('now')
-  if (!now) return []
+/** Fit the fan between the nearest nodes, leaving a vertical run before the first mark. */
+export function wiresOf(edges: readonly Edge[], at: ReadonlyMap<string, Placed>): Wire[] {
   const placed = edges.flatMap((e) => {
     const from = at.get(e.from), to = at.get(e.to)
     return from && to ? [{ ...e, a: from, b: to }] : []
   })
   const spans = placed.filter((e) => e.shape === 'branch' || e.shape === 'merge').map((e) => e.b.y - e.a.y)
-  const H = Math.max(HANDLE, Math.min(HEIGHT, ...spans))
-  const K = Math.min(HANDLE, H)
+  const room = Math.min(...spans)
+  const H = Math.min(room, HEIGHT, Math.max(COMPACT, room - 10))
+  const K = Math.round(HANDLE * H / COMPACT)
+  const reach = Math.round(REACH * H / COMPACT)
   const branches = placed.filter((e) => e.shape === 'branch').sort((p, q) => p.b.x - q.b.x)
   const mergesInto = (to: string) => placed.filter((e) => e.shape === 'merge' && e.to === to).sort((p, q) => p.a.x - q.a.x)
 
-  const wires: Wire[] = [{ kind: 'rule', d: `M${now.x} ${now.y}H${width}` }]
+  const wires: Wire[] = []
   for (const e of placed) {
     const { a, b } = e
     let shape: { d: string; length: number }
     let short = 0
     if (e.shape === 'branch') {
-      const [dx, dy] = out(branches.indexOf(e), branches.length)
+      const [dx, dy] = out(branches.indexOf(e), branches.length, reach)
       shape = path([a.x, a.y], [{ c1: [a.x + dx, a.y + dy], c2: [b.x, a.y + H - K], to: [b.x, a.y + H] }, { to: [b.x, b.y] }])
     } else if (e.shape === 'merge') {
       const into = mergesInto(e.to)
       if (into.length > 2) short = DASH
-      const [dx, dy] = out(into.indexOf(e), into.length)
+      const [dx, dy] = out(into.indexOf(e), into.length, reach)
       shape = path([a.x, a.y], [{ to: [a.x, b.y - H] }, { c1: [a.x, b.y - H + K], c2: [b.x + dx, b.y - dy], to: [b.x, b.y] }])
     } else shape = path([a.x, a.y], [{ to: [b.x, b.y] }])
     if (e.kind === 'next' || e.kind === 'soft') {

@@ -51,7 +51,7 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   expect(pane.find('.lead-board__row.is-loose')!.textContent).toContain('Ship the lookbook?')
   // The wires drawn between them (happy-dom lays nothing out: every node at one spot, so the dashed ones, with no room
   // for a dash, are left out).
-  await t.window!.until(() => Boolean(pane.find('.lead-board__wire.is-rule') && pane.find('.lead-board__wire.is-past')), 'the wires')
+  await t.window!.until(() => Boolean(pane.find('.lead-board__chip.is-now') && pane.find('.lead-board__wire.is-past')), 'the wires')
   pane.find('.lead-board')!.focus()
   await t.window!.key('j')
   await t.window!.key(' ')

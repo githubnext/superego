@@ -39,7 +39,7 @@ import {
 import { shortOf } from './proof.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
-import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
+import { MAIN_X, RING, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
@@ -71,11 +71,6 @@ const clock = (at: number, now: number) => {
 const PAST_WORDS = { landed: 'landed', done: 'done', dropped: 'archived, not merged', archived: 'archived' } as const
 /** A list in words: "a, b and c". */
 const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-
-/** A track's centre in the gutter. */
-const col = (track: number) => MAIN_X + track * TRACK + (track ? 3 : 0)
-/** Main needs only its own mark. Alongside branches, clear the outermost rail. */
-const gutterOf = (graph: { rows: readonly Row[] }) => col(Math.max(0, ...graph.rows.map((r) => r.track))) + 20
 
 /**
  * A lane of the lead's, by its key (a thread here by its id; one on another machine by `remoteKey`): its thread's id
@@ -459,7 +454,7 @@ function drawWires(list: HTMLElement, svg: SVGSVGElement, edges: Parameters<type
     at.set(d.dataset.node!, { x: Math.round(r.left + r.width / 2) - ox, y: Math.round(r.top + r.height / 2) - oy, r: Number(d.dataset.ring) })
   }
   const NS = 'http://www.w3.org/2000/svg'
-  svg.replaceChildren(...wiresOf(edges, at, Math.round(R.width)).map((w) => {
+  svg.replaceChildren(...wiresOf(edges, at).map((w) => {
     const p = document.createElementNS(NS, 'path')
     p.setAttribute('d', w.d)
     p.setAttribute('class', `lead-board__wire is-${w.kind}`)
@@ -1156,11 +1151,17 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   }
 
   // Main can use the whole width again once the last branch has merged into it.
+  const lastTrack = graph.rows.findLast((r) => r.track > 0)
+  const tracks = lastTrack?.track ?? 0
+  // Keep the compact pitch for crowded boards. The label and lane titles clear the same outer rail.
+  const pitch = tracks > 4 ? 13 : 16
+  const col = (track: number) => MAIN_X + (track ? 16 + (track - 1) * pitch : 0)
   const merges = new Set(graph.edges.filter((e) => e.shape === 'merge').map((e) => e.to))
   const lastMerge = graph.rows.findLastIndex((r) => merges.has(r.key))
   const through = new Set(graph.rows.slice(graph.rows.findIndex((r) => r.type === 'now'), Math.max(0, lastMerge)).map((r) => r.key))
+  const beforeMerge = tracks > 1 && merges.size ? lastTrack : undefined
   const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
-    <div key={item.key} data-key={item.key} data-main={!row.track && !through.has(row.key) || undefined} data-open={opened[item.key] || undefined}
+    <div key={item.key} data-key={item.key} data-before-merge={row === beforeMerge || undefined} data-main={!row.track && !through.has(row.key) || undefined} data-open={opened[item.key] || undefined}
       className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
       onClick={(e) => {
         // Not a click in a portal (a lightbox, a menu) drawn from it.
@@ -1473,7 +1474,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       </div>
       <div className="lead-board__body" ref={body}>
         {items.filter((i) => i.kind === 'own' || i.kind === 'loose').map(renderItem)}
-        <div className="lead-board__metro" ref={setList} style={{ '--gutter': `${gutterOf(graph)}px` } as CSSProperties}>
+        <div className="lead-board__metro" data-parallel={tracks > 1 || undefined} ref={setList} style={{ '--gutter': `${col(tracks) + 20}px` } as CSSProperties}>
           <svg ref={svg} className="lead-board__wires" aria-hidden />
           {graph.rows.map((row) => {
             if (row.type === 'now') {
@@ -1922,7 +1923,6 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__wire.is-ask { stroke: var(--superego-status-blocked); stroke-linecap: round; }
         .lead-board__wire.is-next { stroke: var(--superego-faint); opacity: .55; }
         .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
-        .lead-board__wire.is-rule { clip-path: inset(-1px 10px -1px 10px); stroke: var(--superego-accent); stroke-width: 1; opacity: .35; }
 
         .lead-board__row { position: relative; padding: 10px 10px 10px var(--gutter, 10px); min-height: 40px; min-width: 0; border-radius: 6px; overflow-wrap: anywhere; }
         .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
@@ -2014,7 +2014,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__chip.is-error { color: var(--superego-status-error-text); }
         .lead-board__stall { display: inline-flex; align-items: center; gap: 3px; border: 0; font: inherit; font-size: 11px; line-height: 17px; cursor: pointer; }
         .lead-board__stall:hover, .lead-board__stall[data-popup-open] { background: color-mix(in srgb, var(--ask-wash), currentColor 10%); }
-        .lead-board__chip.is-now { background: var(--superego-bg); color: var(--superego-link); font-size: 14px; font-weight: 600; padding: 0 6px; }
+        .lead-board__chip.is-now { background: none; color: var(--superego-link); font-size: 14px; font-weight: 600; padding: 0; }
         .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .lead-board__l1 .lead-board__stat { flex: none; }
@@ -2042,9 +2042,12 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__said .md { line-height: 1.45; }
         .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
         .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
-        .lead-board__now { position: relative; display: flex; align-items: center; height: 32px; padding-left: 26px; margin-top: 6px; }
+        .lead-board__now { position: relative; display: flex; align-items: center; height: 32px; padding-inline: var(--gutter) 10px; margin-top: 6px; }
+        .lead-board__now::after { content: ''; flex: 1; margin-left: 6px; height: 1px; background: var(--superego-accent); opacity: .35; }
+        .lead-board__metro[data-parallel] .lead-board__now { margin-bottom: 24px; }
+        .lead-board__row[data-before-merge] { margin-bottom: 18px; }
         .lead-board__now .lead-board__dot { top: 9px; }
-        .lead-board__doing.lead-board__nowline { margin: 0; padding: 0 11px 0 5px; color: var(--superego-link); background: var(--superego-bg); }
+        .lead-board__doing.lead-board__nowline { margin: 0; padding-left: 10px; color: var(--superego-link); }
 
         .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
         .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }

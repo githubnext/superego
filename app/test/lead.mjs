@@ -305,12 +305,35 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   }
   t.contents().setZoomFactor(1)
   await run(`${spinning}.forEach((d) => d.querySelector('.superego-glyph__spin').getAnimations().forEach((a) => a.play()))`)
+  const startLanes = async (lanes) => {
+    for (const { title, prompt } of lanes) await t.call('thread.start', { cwd: project, parent: lead.id, title, prompt })
+  }
+  const pair = MORE.slice(0, 2)
+  await t.resize(width, 980)
+  await startLanes(pair)
+  // Four branches meeting at Review, in a narrow pane.
+  longPlan = { ...original, waves: original.waves.map((w) => w.title === 'Build'
+    ? { ...w, lanes: [...w.lanes, ...pair.map(({ title }) => ({ ref: title }))] } : w) }
+  const watch = boards.get(lead.id)
+  t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watch.sub, key: 'lead.board', value: watch.value } })
+  await run(`(() => { const col = ${body}.closest('[data-column]'); col.style.flex = '0 0 420px'; col.style.width = '420px' })()`)
+  await until(`(() => {
+    const b = ${body}, label = b.querySelector('.is-now').getBoundingClientRect()
+    const curves = [...b.querySelectorAll('.lead-board__wire')].filter(p => p.getAttribute('d').includes('C'))
+    const first = b.querySelector('.lead-board__now + .lead-board__row .lead-board__dot').getBoundingClientRect()
+    return curves.length === 8 && curves.every(p => p.getBoundingClientRect().right < label.left - 10)
+      && first.top - label.bottom > 40 && b.scrollWidth <= b.clientWidth
+  })()`, 'four branches clear Now and have room to turn before the first node')
+  await run(`${body}.querySelector('.lead-board__now').scrollIntoView({ block: 'start' })`)
+  await t.theme('light')
+  await t.shot('lead-board-four', `${body}.closest('[data-column]')`)
+  history(0)
   // Seven lanes live at once, past the board's five tracks: none folded away, the gutter wider for them.
-  for (const { title, prompt } of MORE) await t.call('thread.start', { cwd: project, parent: lead.id, title, prompt })
+  await t.resize(width, height)
+  await startLanes(MORE.slice(2))
   for (const { title } of MORE) await until(`${state(title)}.then((s) => s === 'working')`, `${title} working`, 60_000)
   await until(`(() => { const b = document.querySelector('.lead-board'); return ${JSON.stringify(MORE.map((m) => m.title))}.every((t) => b?.textContent.includes(t)) && !b.querySelector('[data-key="more"]') })()`, 'every live lane on the board', 30_000)
-  // At 420px.
-  await run(`(() => { const col = document.querySelector('.lead-board').closest('[data-column]'); col.style.flex = '0 0 420px'; col.style.width = '420px' })()`)
+
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-many-${theme}`, `document.querySelector('.lead-board').closest('[data-column]')`)
