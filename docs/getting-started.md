@@ -2,13 +2,32 @@
 
 ## Install
 
-On a Mac with Apple Silicon, download `Superego-<version>-mac-arm64.zip` (older releases: `Superego-<version>-arm64.zip`) from
+On Apple Silicon Macs and Linux desktops (x64 or arm64), run:
+
+```bash
+curl -fsSL https://githubnext.github.io/superego/install.sh | bash
+```
+
+Open `Superego.app` or `Superego-linux-<arch>.AppImage` in `~/Applications`. The installer checks the latest
+release’s SHA-256 and signature. It won’t open or replace the app, change your checkout, or install a service or
+command. On Linux it needs Python 3 and either minisign or OpenSSL 3 or newer. If the Linux files aren’t ready
+yet, try again after the release build finishes.
+
+### Superego on macOS
+
+On Apple Silicon you can also use Homebrew:
+
+```bash
+brew install --cask mikker/tap/superego
+```
+
+Or download `Superego-<version>-mac-arm64.zip` (older releases: `Superego-<version>-arm64.zip`) from
 [the latest release](https://github.com/githubnext/superego/releases/latest), unzip it and move Superego to
 Applications. It updates itself after that.
 
 ### Superego on Linux
 
-On Linux, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE, which
+To install by hand, download `Superego-linux-x64.AppImage` (or `-arm64`), make it executable and run it (it needs FUSE, which
 most desktops have: on Ubuntu, `sudo apt install fuse3`). Keep it in a folder you can write to, like your home folder:
 it updates itself in place. Or, without FUSE, unpack the `.tar.gz` and run `superego` in it, which doesn't update
 itself: download the next release when it's out.
