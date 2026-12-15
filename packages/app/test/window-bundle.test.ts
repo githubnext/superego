@@ -192,3 +192,17 @@ it('says which failed to unsnooze on Undo, as the window says it anywhere', asyn
   await ui.until(() => cards().length === 2, 'the rest back, and held again')
   refuse = undefined
 })
+
+it('snoozes the threads held from ⌘⇧S, not the one shown alone', async () => {
+  const m = machine()
+  ui = await mountUi({ window: true, machines: [m], select: { thread: 'c' } })
+  await ui.until(() => Boolean($('.psb [data-hold="local/a"]')), 'the threads in the sidebar')
+  click(line('a'), { metaKey: true })
+  await ui.until(() => cards().length === 2, 'two held')
+  await ui.key('mod+shift+s')
+  await ui.until(() => ($('.snooze-picker .palette__input') as HTMLInputElement | null)?.placeholder === 'Snooze 2 threads until…', 'the choices, for both')
+  await ui.type('.snooze-picker .palette__input', 'tomorrow')
+  await ui.key('enter')
+  await ui.until(() => !$('.bundle') && $('.bundle-notice__line')?.textContent === 'Snoozed 2 threadsUndo', 'both snoozed, and said')
+  expect(ran(m, 'thread.snooze')).toEqual(['a', 'c'])
+})

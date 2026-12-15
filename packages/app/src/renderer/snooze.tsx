@@ -7,7 +7,7 @@
 // (`threads.unsnooze`), each thread's failure said. Opening a snoozed thread ends its snooze (seen.ts); one snoozed
 // while it's shown, from elsewhere, says so in its title bar, with Unsnooze; one back by itself has a mark on its line
 // until it's looked at (`BackMark`).
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
 import { BellIcon, Button, ClockIcon, Dialog, IconButton, Menu, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -20,6 +20,7 @@ import { createStore } from './local-state.ts'
 import { Picker } from './picker.tsx'
 import { stepBeside, type Project } from './projects.ts'
 import { useRegistry } from './registry.tsx'
+import { heldAt, holdStore } from './sidebar/held.ts'
 import { sayFailure } from './sidebar/state.ts'
 
 /** The machine feature snoozing needs: without it, no snooze UI for that machine's threads. */
@@ -184,14 +185,45 @@ export const unsnoozeAction = defineWindowAction({
 export const unsnooze = (dispatch: Dispatch, threads: SnoozeTarget[], source: string) =>
   dispatch('threads.unsnooze', { threads }, { source }).then(() => undefined, (error: unknown) => sayFailure('Snooze', 'Couldn’t unsnooze', error))
 
-/** ⌘⇧S: the choices for the thread shown, one the window can snooze. */
+/** The threads held (sidebar/held.ts), two or more, the last picked first, as the bundle stacks them; else none. */
+function heldTargets(): SnoozeTarget[] {
+  const { held } = holdStore.get()
+  return held.length >= 2 ? [...held].reverse().map(heldAt) : []
+}
+
+/** Told how a snooze of the threads held went: the bundle, while it's drawn (`useHeldSnoozed`). */
+let heldSnoozed: OnSnoozed | undefined
+
+/** The bundle's: told how a snooze of the threads held from ⌘⇧S went, as its Snooze all is. */
+export function useHeldSnoozed(onSnoozed: OnSnoozed) {
+  const latest = useRef(onSnoozed)
+  latest.current = onSnoozed
+  useEffect(() => {
+    const told: OnSnoozed = (result) => latest.current(result)
+    heldSnoozed = told
+    return () => { if (heldSnoozed === told) heldSnoozed = undefined }
+  }, [])
+}
+
+/**
+ * ⌘⇧S: the choices for the threads held, while two or more are (the bundle's, as its Snooze all), else for the thread
+ * shown: one the window can snooze.
+ */
 export const snoozePickAction = defineWindowAction({
   id: 'thread.snoozePick', title: 'Snooze…', keys: 'mod+shift+s',
   when: (c) => {
-    const thread = c.selection && c.threadOf(c.selection)
-    return Boolean(thread && !thread.snoozed && snoozable(c.machines.find((m) => m.id === c.selection!.machine), thread))
+    const held = heldTargets()
+    const can = (at: SnoozeTarget) => {
+      const thread = c.threadOf(at)
+      return Boolean(thread && !thread.snoozed && snoozable(c.machines.find((m) => m.id === at.machine), thread))
+    }
+    return held.length ? held.some(can) : Boolean(c.selection && can(c.selection))
   },
-  run: (_p, c) => { if (c.selection) askSnooze([c.selection]) },
+  run: (_p, c) => {
+    const held = heldTargets()
+    if (held.length) return askSnooze(held, { onSnoozed: heldSnoozed })
+    if (c.selection) askSnooze([c.selection])
+  },
 })
 
 /** The palette's Unsnooze: only while the thread shown is snoozed. */
@@ -294,14 +326,14 @@ function SnoozeOverlay() {
   const asked = asking.use()
   if (!asked) return null
   const close = () => asking.set(null)
-  return asked.time ? <PickTime threads={asked.threads} onSnoozed={asked.onSnoozed} onClose={close} /> : <SnoozePicker threads={asked.threads} onClose={close} />
+  return asked.time ? <PickTime threads={asked.threads} onSnoozed={asked.onSnoozed} onClose={close} /> : <SnoozePicker threads={asked.threads} onSnoozed={asked.onSnoozed} onClose={close} />
 }
 
 type PickerChoice = SnoozeChoice | { id: 'pick'; label: string; until?: undefined }
 
 /** ⌘⇧S: the choices to type a few letters of, or ⌃1–⌃5. */
-function SnoozePicker({ threads, onClose }: { threads: SnoozeTarget[]; onClose(): void }) {
-  const snooze = useSnooze()
+function SnoozePicker({ threads, onSnoozed, onClose }: { threads: SnoozeTarget[]; onSnoozed?: OnSnoozed | undefined; onClose(): void }) {
+  const snooze = useSnooze(onSnoozed)
   const [now] = useState(Date.now)
   const items: PickerChoice[] = [...snoozeChoices(now), { id: 'pick', label: 'Pick a time…' }]
   return (
@@ -310,7 +342,7 @@ function SnoozePicker({ threads, onClose }: { threads: SnoozeTarget[]; onClose()
       filter={(list, query) => list.filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()))}
       row={(item) => ({ key: item.id, title: item.label, ...(item.until !== undefined ? { detail: whenWords(item.until, now) } : {}) })}
       onPick={(item) => {
-        if (item.id === 'pick') return askSnooze(threads, { time: true })
+        if (item.id === 'pick') return askSnooze(threads, { time: true, onSnoozed })
         onClose()
         snooze(threads, item.until, 'keys')
       }} />

@@ -4,6 +4,7 @@
 
 - **Hold several threads** in the sidebar with ⌘-click and ⇧-click (Esc lets go) to see them as a stack and focus, snooze or archive them all at once.
 - **Snooze a thread** to put it out of the way while it keeps running: from its right-click, its title bar or ⌘⇧S, until you're needed or a time you pick. It comes back then, or as soon as it needs you, marked in the sidebar; All threads' Snoozed (⌥S) lists the snoozed ones (`superego snooze`, `superego unsnooze`, `superego threads --snoozed`).
+- ⌘⇧S with several threads held snoozes them all.
 - Opening a snoozed thread unsnoozes it, whatever it's doing.
 - A command run from ⌘K that fails says why in the window.
 - Quiet threads keep questions and failures in order and show live progress on each running tool.

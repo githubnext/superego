@@ -4,7 +4,7 @@
 // word and when it was last active, then what it asks, did (its recap) or failed on, and its folder, model and profile.
 // One picked lands on top; one dropped lifts off. Under the stack, a bar: how many, Focus all (the top one shown, the
 // rest as thread panes beside it, as ⌘⏎ in All threads opens one), Snooze all (the threads' own snooze choices,
-// snooze.tsx), Archive all, and Esc. Snoozed or archived, the cards file away and a notice says so, with Undo
+// snooze.tsx; ⌘⇧S too), Archive all, and Esc. Snoozed or archived, the cards file away and a notice says so, with Undo
 // (`threads.unsnooze`, `thread.unarchive`) and, thread by thread, what failed.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { statusShape, statusWord, threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
@@ -14,7 +14,7 @@ import { eachThread, errorWords, ThreadsFailed, type EachResult } from './each-t
 import { createStore } from './local-state.ts'
 import { ProjectIcon } from './project-icon.tsx'
 import { useRegistry } from './registry.tsx'
-import { snoozable, SnoozeMenuItems, type SnoozeResult } from './snooze.tsx'
+import { snoozable, SnoozeMenuItems, useHeldSnoozed, type SnoozeResult } from './snooze.tsx'
 import { useAllThreads, useMachines, useSelection } from './state.tsx'
 import { ago, homely } from './sidebar/model.ts'
 import { heldAt, holdStore, letGo, setHeld, useHeld, type HeldKey } from './sidebar/held.ts'
@@ -163,6 +163,8 @@ export function Bundle() {
     void putAway('snooze', 'Snoozed', async () => ({ done: done.map(of), failed: failed.map(({ item, error }) => ({ item: of(item), error })) }),
       { run: (items) => unsnoozeAll(dispatch, items), doing: 'unsnooze' })
   }
+  // ⌘⇧S snoozes the threads held, told here as Snooze all is.
+  useHeldSnoozed(snoozed)
   const focus = () => {
     holdStore.set({ held: [] })
     void focusAll(dispatch, top, machines, select).then(({ failed }) => { if (failed.length) said.set({ failed: failures('open beside', failed) }) })
