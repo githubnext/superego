@@ -31,7 +31,7 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
+import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneNote, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
 import type { Pane } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superegotools/ui'
 import './styles.css'
@@ -235,7 +235,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   const agentHas = driving?.by === 'agent'
   useTabGlyph(busy ? <Spinner /> : agentHas ? <CursorClickIcon size={14} className="browser-tab-driven" aria-label="The agent is using this page" /> : null, busy ? 'busy' : String(agentHas))
   const [notice, setNotice] = useState<Notice>()
-  const [keyboard, setKeyboard] = useState(false)
+  const [keyboard, setKeyboard] = useState<'held' | 'releasable'>()
   const [waiting, setWaiting] = useState(false)
   const [editing, setEditing] = useState(false)
   // Gone somewhere from the address bar: the page has the keyboard once it's there.
@@ -252,7 +252,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   }, [src])
 
   const onEvent = (event: WebViewEvent) => {
-    if (event.type === 'keyboard') setKeyboard(event.active)
+    if (event.type === 'keyboard') setKeyboard(!event.active ? undefined : event.canRelease ? 'releasable' : 'held')
     if (event.type === 'state') {
       setState(event.state)
       if (event.state.loading) setStarting(0)
@@ -336,7 +336,9 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   return (
     <div ref={frame} className="browser-frame" aria-busy={busy}
       onKeyDown={(event) => { if (event.key === 'Escape' && picking.picking && !event.defaultPrevented) { event.preventDefault(); picking.cancel() } }}>
-      {keyboard && <PaneHeader keyboard />}
+      {keyboard && <PaneHeader keyboard>
+        {keyboard === 'releasable' && <PaneNote>{keyLabel('shift+escape')}<span className="browser-release"> to release</span></PaneNote>}
+      </PaneHeader>}
       {/* Short of room, its buttons give way to its ··· (PaneToolbar): Open in browser, then Forward and Back, the size,
           Select element, Reload; the address keeps its room until they've gone, its hints give theirs first. */}
       <PaneToolbar className="browser-toolbar" label="More page actions">
@@ -393,7 +395,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
       <div ref={stage} className={`browser-stage ${fitted ? 'is-sized' : ''}`}>
         {target && 'src' in target
           ? <div className="browser-page" style={fitted && pageStyle(fitted, viewport!)}>
-              <WebView ref={view} src={target.src} partition={target.partition} revision={target.revision} title={url ?? path ?? 'Browser'}
+              <WebView releaseOnShiftEscape ref={view} src={target.src} partition={target.partition} revision={target.revision} title={url ?? path ?? 'Browser'}
                 sandbox={target.partition === 'browser' ? 'allow-scripts allow-same-origin allow-forms allow-popups' : 'allow-scripts allow-forms allow-popups'}
                 onEvent={onEvent} onWaiting={setWaiting} sized={Boolean(fitted)} />
             </div>

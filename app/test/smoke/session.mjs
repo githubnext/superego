@@ -276,6 +276,12 @@ export default async function session(t, s) {
   t.key('Return', [])
   await t.until(() => given === 1, 'return passes the keyboard into the page')
   await t.until(`!(${hint})`, 'the hint gone')
+  // Shift+Escape is consumed before the page sees it; Return on the same wrapper goes back in.
+  for (const type of ['keyDown', 'keyUp']) shown.sendInputEvent({ type, keyCode: 'Escape', modifiers: ['shift'] })
+  await t.until(`document.activeElement?.matches('.web-view') && (${hint})`, 'Shift+Escape releases the page')
+  await ringed('Browser')
+  t.key('Return', [])
+  await t.until(() => given === 2, 'Return re-enters the page')
   shown.focus = giveFocus
   // Out of it again: the page has the keyboard, so the window takes the key before it.
   for (const type of ['keyDown', 'keyUp']) shown.sendInputEvent({ type, keyCode: 'Left', modifiers: [MOD, 'alt'] })

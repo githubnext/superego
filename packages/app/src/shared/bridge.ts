@@ -107,9 +107,10 @@ export type WebViewPartition = 'browser' | 'artifact'
  * A box in the window's page, in its CSS pixels. With a `layout` (a page at a set size), the page in it is laid out at
  * that size whatever the window's zoom (what its media queries see), and drawn to fill the box (smaller, when the box is
  * shrunk by a CSS transform). With a `radius`, its corners are rounded by that much, all four (the box's own corners: a
- * view can't be cut by the page, so it's rounded itself).
+ * view can't be cut by the page, so it's rounded itself). The host's release shortcut travels with its placement,
+ * so a kept page takes the policy of the window showing it, including when handed over from another window.
  */
-export type WebViewRect = { x: number; y: number; width: number; height: number; radius?: number; layout?: { width: number; height: number } }
+export type WebViewRect = { x: number; y: number; width: number; height: number; radius?: number; releaseOnShiftEscape?: boolean; layout?: { width: number; height: number } }
 
 /** Where a web view's page is, as its window's main process tells it. */
 export type WebViewState = {
@@ -177,7 +178,8 @@ export type WebViewEvent =
   | { type: 'state'; state: WebViewState }
   | { type: 'focus' }
   /** Actual keyboard ownership, including loss of window focus. */
-  | { type: 'keyboard'; active: boolean }
+  | { type: 'keyboard'; active: boolean; canRelease?: boolean }
+  | { type: 'release' }
   | { type: 'download'; name: string; path: string; state: 'progressing' | 'completed' | 'cancelled' | 'interrupted' }
   | { type: 'denied'; permission: string }
   /** The user allowed the site the camera or microphone, but the system doesn't let the app use it. */

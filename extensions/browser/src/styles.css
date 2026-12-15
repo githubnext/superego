@@ -159,3 +159,5 @@ a.superego-icon-button { text-decoration: none; }
 .browser-dialog__field { font: inherit; font-size: var(--superego-text-body); padding: 6px 10px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 1px var(--superego-line); background: var(--superego-bg); color: var(--superego-text); }
 .browser-dialog__field:focus { outline: 2px solid var(--superego-accent); outline-offset: -1px; }
 .browser-dialog__answers { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+
+@container (max-width: 9em) { .browser-release { display: none; } }

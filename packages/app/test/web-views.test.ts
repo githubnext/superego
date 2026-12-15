@@ -229,6 +229,28 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(changes()).toEqual([true, false, true, false, true, false])
   })
 
+  it('releases only an opted-in page on Shift+Escape alone', () => {
+    const { windowContents, openView, sendOp } = setup()
+    const page = openView('page')
+    const rect = { x: 0, y: 0, width: 500, height: 300 }
+    const press = (overrides = {}) => {
+      const preventDefault = vi.fn()
+      page.emit('before-input-event', { preventDefault }, { type: 'keyDown', key: 'Escape', shift: true, ...overrides })
+      return preventDefault.mock.calls.length
+    }
+    sendOp('page', 'place', rect, true)
+    page.focus()
+    expect(press()).toBe(0)
+    sendOp('page', 'place', { ...rect, releaseOnShiftEscape: true }, true)
+    for (const change of [{ shift: false }, { control: true }, { meta: true }, { alt: true }, { isComposing: true }, { type: 'keyUp' }, { key: 'Enter' }]) {
+      expect(press(change)).toBe(0)
+    }
+    expect(page.isFocused()).toBe(true)
+    expect(press()).toBe(1)
+    expect(windowContents.isFocused()).toBe(true)
+    expect(windowContents.sent.at(-1)?.payload).toMatchObject({ id: 'page', event: { type: 'release' } })
+  })
+
   it('restores focus to the window contents and suppresses renderer focus events on unfocused reload', () => {
     const { windowContents, openView, focusEventsFor, stealFocusTwice } = setup()
     const view = openView('v1')

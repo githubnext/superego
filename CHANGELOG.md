@@ -15,6 +15,7 @@
 
 ### Core
 
+- Double-click a pane title to maximize or restore it.
 - **Drop text or images** from another app onto a project or thread in the sidebar to add them to its draft.
 - Superego chat comes first in the sidebar footer. You can right-click a thread for its menu as soon as the window opens.
 - Routine lane reports and quiet notices fold into one expandable line showing the current task and step count. Board replies stay visible.
@@ -25,7 +26,7 @@
 - Archiving a thread hides its schedules for up to 30 days. Restore the thread to choose which schedules to resume.
 - After a reconnect, Schedules waits for fresh data before showing controls.
 - **Artifacts is on by default.** Reopen published reports, pages and files from the thread header.
-- Terminal and Browser headers show when they have the keyboard. Press Shift+Esc to release it from Terminal.
+- Terminal and Browser headers show when they have the keyboard. Where shown, press Shift+Esc to release it and Return to go back in.
 - Lead keeps notes on the board when delivery is uncertain so you can check before sending again.
 - GitHub pull requests opened by child threads on the same machine stay visible on the parent thread after you archive the children.
 - **API note:** Extension API 5.84 adds `superego.destination` and the `Destination` type for sidebar pages. App extensions can register them; profile extensions can’t. See “Sidebar destinations” in `docs/development.md` and the Superego skill’s `ui` topic.

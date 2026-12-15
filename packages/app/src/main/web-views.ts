@@ -146,6 +146,7 @@ type Held = AskingView & OpeningView & {
   /** The page has the keyboard, as its window's page last had it: given it (Return, a click into it), until the pane's focus moves on. */
   inPage?: boolean
   keyboard?: boolean
+  releaseOnShiftEscape?: boolean
 }
 
 /** A window's handle on a pane's page that another window has: where its pane would draw it, to take it there. */
@@ -232,7 +233,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     const active = Boolean(focused && entry.shown && entry.window?.browser.isFocused())
     if (active === Boolean(entry.keyboard)) return
     entry.keyboard = active
-    tell(entry, { type: 'keyboard', active })
+    tell(entry, { type: 'keyboard', active, canRelease: Boolean(entry.releaseOnShiftEscape) })
   }
   app.on('browser-window-blur', (_, browser) => {
     for (const entry of held.values()) if (entry.window?.browser === browser) keyboard(entry, false)
@@ -497,6 +498,14 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     // The window's shortcuts first (⌘W closes the pane, from inside it too), then a browser's own.
     contents.on('before-input-event', (event, input) => {
       if (entry.window?.takeKey(input)) return event.preventDefault()
+      if (entry.releaseOnShiftEscape && entry.window && entry.shown && input.type === 'keyDown' && input.key === 'Escape'
+        && input.shift && !input.meta && !input.control && !input.alt && !input.isComposing) {
+        event.preventDefault()
+        entry.inPage = false
+        entry.window.contents.focus()
+        tell(entry, { type: 'release' })
+        return
+      }
       const key = browserKey(input, process.platform === 'darwin')
       // A key the user pressed in the page, a browser's own too (the agent's typing never comes this way): theirs from
       // then, if it's driven.
@@ -848,6 +857,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
   function placeAt(entry: Held, rect: WebViewRect | null, shown: boolean) {
     const window = entry.window
     if (!window) return
+    entry.releaseOnShiftEscape = rect?.releaseOnShiftEscape === true
     const native = entry.view
     const was = Boolean(entry.placed)
     if (!rect) {

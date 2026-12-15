@@ -85,6 +85,8 @@ export type WebViewProps = {
    * whatever the window's zoom; a CSS transform on the box (scaled to fit) draws it smaller, as it does the box.
    */
   sized?: boolean
+  /** Shift+Escape returns the keyboard to the box waiting for Return. */
+  releaseOnShiftEscape?: boolean
   ref?: Ref<WebViewHandle>
 }
 
@@ -125,7 +127,7 @@ function useWaiting(waiting: boolean, onWaiting: WebViewProps['onWaiting']) {
   useEffect(() => () => listener.current?.(false), [])
 }
 
-function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWaiting, ref }: WebViewProps) {
+function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWaiting, releaseOnShiftEscape, ref }: WebViewProps) {
   const [key, setKey] = useState(0)
   // What it shows changed: loaded again.
   const shown = useRef(revision)
@@ -148,30 +150,51 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let active = false
+    let child: Document | null = null
+    const release = (event: globalThis.KeyboardEvent) => {
+      if (document.activeElement !== frame.current) return
+      if (event.key !== 'Escape' || !event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      frame.current?.parentElement?.focus({ preventScroll: true })
+    }
     const sync = () => {
+      clearTimeout(timer)
       const inside = document.activeElement === frame.current
       const next = inside && !document.hidden && document.hasFocus()
-      if (next !== active) {
-        active = next
-        listener.current?.({ type: 'keyboard', active })
+      // contentDocument is null across origins and in opaque sandboxes. Never ask those pages to forward keys.
+      const doc = releaseOnShiftEscape ? frame.current?.contentDocument ?? null : null
+      if (doc !== child) {
+        child?.removeEventListener('keydown', release, true)
+        doc?.addEventListener('keydown', release, true)
       }
+      if (next !== active || (next && doc !== child)) {
+        active = next
+        listener.current?.({ type: 'keyboard', active, canRelease: Boolean(doc) })
+      }
+      child = doc
       if (inside && !document.hidden) timer = setTimeout(sync, 200)
     }
     const changed = () => {
       clearTimeout(timer)
       timer = setTimeout(sync, 0)
     }
+    const element = frame.current
+    element?.addEventListener('load', sync)
+    sync()
     window.addEventListener('focus', changed)
     window.addEventListener('blur', changed)
     document.addEventListener('visibilitychange', changed)
     return () => {
       clearTimeout(timer)
+      element?.removeEventListener('load', sync)
+      child?.removeEventListener('keydown', release, true)
       window.removeEventListener('focus', changed)
       window.removeEventListener('blur', changed)
       document.removeEventListener('visibilitychange', changed)
       if (active) listener.current?.({ type: 'keyboard', active: false })
     }
-  }, [key])
+  }, [key, releaseOnShiftEscape])
   // A framed page's own moves aren't seen: going somewhere is going to `src`, as the pane points it there. Nor can its
   // loading be stopped, its document being another origin's: the pane stops waiting for it.
   useImperativeHandle(ref, () => ({
@@ -199,7 +222,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
 
 export type Still = { url: string; width: number }
 
-function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = false, ref }: WebViewProps) {
+function NativeWebView({ src, partition, revision, onEvent, onWaiting, releaseOnShiftEscape, sized = false, ref }: WebViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const held = useRef<HeldWebView>(undefined)
   const view = () => held.current?.view
@@ -243,6 +266,10 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
         setError(event.state.error)
         placer.current?.block(failed)
       }
+      if (event.type === 'release') {
+        setInPage(false)
+        el.focus({ preventScroll: true })
+      }
       // The page has the keyboard (Return, a click into it). Clicked, the pane takes the focus as well, as it would for a
       // frame in it. The window's page doesn't have the keyboard then (the view does), so it doesn't hear its own focus
       // move: it's told, as a frame's would.
@@ -259,7 +286,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
     // The window's page has the keyboard again (a click on it, a shortcut from the page): the page hasn't.
     const regained = (event: Event) => { if (event.target === window) setInPage(false) }
     window.addEventListener('focus', regained, true)
-    const placing = placeView(el, holding.view, setStill, () => sizedRef.current)
+    const placing = placeView(el, holding.view, setStill, () => sizedRef.current, decodeStill, releaseOnShiftEscape)
     placing.block(failed)
     placer.current = placing
     return () => {
@@ -271,7 +298,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
       held.current = undefined
     }
     // The pane by its key: a new object for the same pane is the same pane.
-  }, [paneKey, partition])
+  }, [paneKey, partition, releaseOnShiftEscape])
   useEffect(() => { held.current?.ask(asked.current) }, [src, revision])
   useImperativeHandle(ref, () => ({
     load: (url) => view()?.load(url), go: (by) => view()?.go(by), reload: () => view()?.reload('user'), stop: () => view()?.stop(), focus: () => enterRef.current(),
@@ -348,7 +375,7 @@ const PLACED_MS = 500
  * (`setStill`) in its place. Checked each frame while anything moves (a resize, a scroll, the window's page changing,
  * an animation), until it's been still a while. A still is kept under it while it's shown, so it can go at once.
  */
-export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (still: Still | undefined) => void, sized: () => boolean, decode = decodeStill): Placer {
+export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (still: Still | undefined) => void, sized: () => boolean, decode = decodeStill, releaseOnShiftEscape = false): Placer {
   let mode: Mode = 'none'
   let placed = ''
   let blocked = false
@@ -365,7 +392,7 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
   let placing: ReturnType<typeof setTimeout> | undefined
 
   const place = (rect: WebViewRect | null, show: boolean) => {
-    view.place(rect, show)
+    view.place(rect && releaseOnShiftEscape ? { ...rect, releaseOnShiftEscape } : rect, show)
     shown = Boolean(rect) && show
   }
   const swapStill = (next: Still | undefined) => {
