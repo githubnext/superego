@@ -1,0 +1,643 @@
+<!--
+  Bulk select in the sidebar: holding several threads as a bundle on the mat.
+  Source: the brief in thread "Snooze and bulk select"; packages/app/src/renderer/sidebar/Sidebar.tsx, pane-mat.tsx, app.css, Shell.tsx
+  Date: 2026-07-14
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bulk select in the sidebar</title>
+<style>
+:root {
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+  --paper: #ffffff; --ground: #ebebee; --ink: #262628; --ink-soft: #58595a; --ink-mute: #6d6d6e; --line: #e3e3e6;
+  --accent: #1453ad; --accent-50: #eef4fd; --risk: #d70015; --pick: #117e32;
+  --edge: 0 0 0 .5px #d1d1d4, 0 1px 3px rgb(0 0 0 / .06), 0 12px 40px -16px rgb(0 0 0 / .18);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.45 var(--font); background: var(--ground); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.page { max-width: 1320px; margin: 0 auto; padding: 56px 40px 120px; }
+.doc-title { font-size: 30px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; }
+.doc-subtitle { font-size: 15.5px; color: var(--ink-soft); max-width: 760px; margin: 0 0 16px; line-height: 1.55; }
+.doc-meta { display: flex; gap: 20px; align-items: center; color: var(--ink-mute); font-size: 12px; }
+.doc-meta b { color: var(--ink-soft); font-weight: 500; }
+.variant { margin-top: 72px; }
+.variant-head { display: flex; gap: 14px; align-items: baseline; margin-bottom: 16px; }
+.variant-letter { flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 600; transform: translateY(5px); }
+.variant-head h2 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
+.variant-tradeoff { margin: 0; color: var(--ink-soft); font-size: 13.5px; }
+.preview-frame { background: var(--paper); border-radius: 16px; box-shadow: var(--edge); overflow: hidden; }
+.variant-analysis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 18px; padding: 0 4px; }
+.variant-analysis h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.variant-analysis .is-risk h4 { color: var(--risk); }
+.variant-analysis .is-pick h4 { color: var(--pick); }
+.variant-analysis p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.decision { margin-top: 88px; }
+.decision h3 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+.decision-cell b { display: block; font-weight: 600; margin-bottom: 2px; }
+.decision-cell span { color: var(--ink-soft); }
+.theme-switch { display: inline-flex; padding: 2px; border-radius: 9px; background: rgb(38 38 40 / .06); margin-left: auto; }
+.theme-switch button { font: inherit; font-size: 12px; border: 0; background: none; color: var(--ink-soft); padding: 3px 10px; border-radius: 7px; cursor: pointer; }
+.theme-switch button.is-on { background: #fff; color: var(--ink); box-shadow: 0 0 0 .5px #d1d1d4, 0 1px 2px rgb(0 0 0 / .06); }
+.how { margin: 10px 0 0; color: var(--ink-mute); font-size: 12px; }
+.how kbd { font: 11px var(--mono); }
+
+body.is-only { background: transparent; }
+body.is-only .page { padding: 0; max-width: none; }
+body.is-only header, body.is-only .variant-head, body.is-only .variant-analysis, body.is-only .decision, body.is-only .variant:not(.is-shown) { display: none; }
+body.is-only .variant { margin: 0; }
+body.is-only .preview-frame { border-radius: 0; box-shadow: none; }
+
+.sx-app {
+  color-scheme: light;
+  --bg: light-dark(#ffffff, #1d1d1f); --ground: light-dark(#ebebee, #141416); --chrome: light-dark(#efeff2, #232325);
+  --line: light-dark(#e3e3e6, #343436); --raised: light-dark(#ffffff, #2c2c2e); --border: light-dark(#d1d1d4, #444446);
+  --surface: light-dark(#f3f3f6, #262628);
+  --text: light-dark(#262628, #e3e4e5); --chrome-text: light-dark(#383839, #d1d2d3);
+  --muted: light-dark(#58595a, #b1b1b2); --faint: light-dark(#6d6d6e, #929394);
+  --accent: light-dark(#1453ad, #2f67ba); --link: light-dark(#1453ad, #5993ea);
+  --blocked: light-dark(#e47800, #ff9230); --blocked-text: light-dark(#a55a00, #ff9f0a); --error-text: light-dark(#d70015, #ff6961);
+  --card-edge: 0 0 0 .5px var(--border), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .3));
+  --on: var(--ground);
+  --hover: oklch(from var(--on) calc(l + clamp(-.028, (.5 - l) * .2, .028)) c h);
+  --fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
+  --selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
+  --sm: 12px; --xs: 11px; --ui: 13px;
+  position: relative; height: 660px; display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 38px 1fr;
+  background: var(--ground); color: var(--text); font: var(--ui)/1.45 var(--font); user-select: none; overflow: hidden; cursor: default;
+}
+html[data-theme="dark"] .sx-app { color-scheme: dark; }
+.sx-app button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+.sx-app kbd { font: var(--xs) var(--mono); color: var(--faint); }
+
+.sx-bar { grid-column: 1 / -1; display: grid; grid-template-columns: 232px 1fr; align-items: center; }
+.sx-bar__side { display: flex; align-items: center; padding: 0 10px 0 16px; gap: 8px; }
+.sx-lights { display: flex; gap: 8px; margin-right: 18px; }
+.sx-lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .12); }
+.sx-lights i:nth-child(2) { background: #febc2e; } .sx-lights i:nth-child(3) { background: #28c840; }
+.sx-ib { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+.sx-ib.is-off { color: var(--faint); opacity: .55; }
+.sx-hist { margin-left: auto; display: flex; gap: 2px; }
+.sx-bar__main { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-width: 0; }
+.sx-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; font-size: var(--ui); color: var(--chrome-text); }
+.sx-crumb__project { color: var(--muted); }
+.sx-crumb__title { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.sx-crumb__word { color: var(--accent); }
+.sx-crumb__word.is-blocked { color: var(--blocked-text); }
+.sx-crumb .sx-g { font-size: 13px; }
+
+.sx-side { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 0 10px; color: var(--chrome-text); }
+.sx-head { display: flex; align-items: center; height: 34px; padding: 0 0 0 5px; margin-bottom: 2px; font-weight: 600; color: var(--text); }
+.sx-head span:first-child { flex: 1; }
+.sx-acts { display: flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+.sx-acts i { width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); }
+.sx-list { flex: 1; min-height: 0; overflow: hidden; padding-top: 2px; }
+.sx-project { display: flex; flex-direction: column; gap: 2px; }
+.sx-project + .sx-project { margin-top: 12px; }
+.sx-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 4px 5px; border-radius: 8px; transition: background-color .12s, box-shadow .12s; }
+.sx-other { display: flex; align-items: center; gap: 6px; height: 24px; margin-left: 5px; padding: 0 8px; border-radius: 8px; font-size: var(--sm); color: var(--muted); transition: background-color .12s, box-shadow .12s, opacity .2s; }
+.sx-row:hover, .sx-other:hover, .sx-foot__row:hover { background: var(--fill); }
+.sx-row.is-open, .sx-other.is-open { background: var(--raised); box-shadow: var(--card-edge); color: var(--text); }
+.sx-row.is-gone, .sx-other.is-gone { display: none; }
+.sx-lead { position: relative; flex: none; display: grid; place-items: center; width: 18px; height: 19px; font-size: 13px; }
+.sx-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sx-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sx-name b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-row.is-open .sx-name b { font-weight: 600; }
+.sx-caret { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--faint); }
+.sx-line2 { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--xs); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.sx-line2 .sx-work { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sx-line2 .sx-work + span::before { content: '·'; margin-right: 4px; color: var(--faint); font-weight: 400; }
+.sx-word { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.sx-word .sx-g { font-size: 10px; }
+.sx-word--working, .sx-word--done { color: var(--accent); }
+.sx-word--blocked { color: var(--blocked-text); font-weight: 500; }
+.sx-ago { flex: none; color: var(--faint); }
+.sx-mark { position: relative; flex: none; display: grid; place-items: center; width: 12px; font-size: 11px; }
+.sx-otitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-otitle.is-unread { font-weight: 600; color: var(--text); }
+.sx-other.is-open .sx-otitle { color: var(--text); }
+.sx-other .sx-ago { margin-left: auto; font-size: var(--xs); }
+.sx-other .sx-ago::before { content: none; }
+.sx-chip { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 4px; font-size: 10px; font-weight: 600; color: light-dark(#1f7a55, #4cc38a); background: color-mix(in srgb, currentColor 14%, transparent); }
+.sx-label { margin: 6px 0 0 31px; line-height: 18px; font-size: var(--xs); font-weight: 600; color: var(--faint); }
+.sx-tick { position: absolute; display: none; place-items: center; }
+.sx-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 0 10px; }
+.sx-foot__row { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px 0 7px; border-radius: 8px; color: var(--muted); }
+.sx-foot__row:first-of-type { color: var(--text); font-weight: 600; }
+.sx-foot__row svg { width: 16px; }
+
+.sx-g { display: inline-flex; width: 1em; height: 1em; flex: none; }
+.sx-g svg { width: 100%; height: 100%; overflow: visible; }
+.sx-g--working { color: var(--accent); }
+.sx-g--working svg { animation: sx-spin 1.1s linear infinite; }
+.sx-g--question { color: var(--blocked); }
+.sx-g--done { color: var(--accent); }
+@keyframes sx-spin { to { rotate: 360deg; } }
+
+.sx-main { position: relative; min-width: 0; min-height: 0; padding: 4px 8px 8px 0; }
+.sx-sheet { position: absolute; inset: 4px 8px 8px 0; border-radius: 8px; background: var(--bg); box-shadow: 0 0 0 .5px var(--line); display: flex; flex-direction: column; padding: 28px 0 0; overflow: hidden; transition: opacity .18s; }
+.sx-sheet__col { width: min(640px, 100% - 48px); margin: 0 auto; flex: 1; display: flex; flex-direction: column; gap: 16px; font-size: 13.5px; line-height: 1.6; }
+.sx-bubble { align-self: flex-end; max-width: 80%; padding: 9px 14px; border-radius: 14px; background: light-dark(#eef2f8, #26303d); }
+.sx-said { margin: 0; }
+.sx-step { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: var(--sm); }
+.sx-composer { margin: auto 0 16px; height: 50px; border-radius: 14px; box-shadow: var(--card-edge); background: var(--bg); color: var(--faint); display: flex; align-items: center; padding: 0 18px; }
+.sx-mat {
+  --mat-ruler: 20px; --mat-minor: color-mix(in oklab, var(--border) 45%, transparent); --mat-major: light-dark(var(--border), #3a3a3d);
+  --mat-edge: light-dark(var(--border), var(--line));
+  position: absolute; inset: 4px 8px 8px 0; overflow: hidden; border-radius: 8px; background: var(--ground); box-shadow: inset 0 0 0 .5px var(--mat-edge);
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.sx-app.is-holding .sx-mat { opacity: 1; pointer-events: auto; }
+.sx-app.is-holding .sx-sheet { opacity: 0; pointer-events: none; }
+.sx-mat__grid { position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); opacity: .7; pointer-events: none;
+  background-image:
+    repeating-linear-gradient(90deg, var(--mat-major) 0 .75px, transparent .75px 70px),
+    repeating-linear-gradient(180deg, var(--mat-major) 0 .75px, transparent .75px 70px),
+    repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px),
+    repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px); }
+.sx-mat__ruler, .sx-mat__corner { position: absolute; background: color-mix(in oklab, var(--chrome) 30%, transparent); }
+.sx-mat__ruler > i { position: absolute; inset: 0; opacity: .7; background-repeat: no-repeat; }
+.sx-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--mat-edge); }
+.sx-mat__ruler--top > i { background-image: repeating-linear-gradient(90deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px); background-size: 100% 70%, 100% 30%; background-position: bottom left, bottom left; }
+.sx-mat__ruler--left { left: 0; top: var(--mat-ruler); bottom: 0; width: var(--mat-ruler); border-right: .5px solid var(--mat-edge); }
+.sx-mat__ruler--left > i { background-image: repeating-linear-gradient(180deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px); background-size: 70% 100%, 30% 100%; background-position: top right, top right; }
+.sx-mat__corner { left: 0; top: 0; width: var(--mat-ruler); height: var(--mat-ruler); border-right: .5px solid var(--line); border-bottom: .5px solid var(--line); }
+.sx-mat__on { position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); }
+.sx-bundle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+
+.sx-slot { position: absolute; left: -170px; top: -86px; width: 340px; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .25s; transform-origin: 50% 50%; }
+.sx-card { position: relative; height: 172px; padding: 12px 14px 0; border-radius: 10px; background: var(--bg); overflow: hidden;
+  box-shadow: 0 0 0 .5px var(--border), 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .3)), 0 10px 24px -10px light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .6)); }
+.sx-card__title { display: flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; }
+.sx-card__title span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.sx-card__title .sx-g { font-size: 12px; }
+.sx-card__where { display: flex; align-items: center; gap: 5px; margin: 2px 0 10px 19px; font-size: var(--xs); color: var(--faint); white-space: nowrap; }
+.sx-card__where .is-blocked { color: var(--blocked-text); font-weight: 500; }
+.sx-card__where .is-working, .sx-card__where .is-done { color: var(--accent); }
+.sx-card__body { display: flex; flex-direction: column; gap: 8px; font-size: var(--sm); line-height: 1.5; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent); }
+.sx-card__you { align-self: flex-end; max-width: 86%; padding: 5px 10px; border-radius: 10px; background: light-dark(#eef2f8, #26303d); }
+.sx-card__said { margin: 0; color: var(--muted); }
+.sx-slot.is-landing .sx-card { animation: sx-land .5s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes sx-land {
+  0% { transform: translate(14px, -70px) rotate(-7deg) scale(1.08); opacity: 0; box-shadow: 0 0 0 .5px var(--border), 0 30px 40px -12px rgb(0 0 0 / .25); }
+  55% { opacity: 1; }
+  100% { transform: none; }
+}
+.sx-slot.is-leaving { pointer-events: none; }
+.sx-slot.is-leaving .sx-card { animation: sx-lift .3s ease-in forwards; }
+@keyframes sx-lift { to { transform: translate(-10px, -60px) rotate(5deg) scale(1.04); opacity: 0; } }
+.sx-slot.is-filed .sx-card { animation: sx-file .36s cubic-bezier(.5, 0, .8, .4) forwards; }
+@keyframes sx-file { to { transform: translateY(260px) scale(.7); opacity: 0; } }
+.sx-drop { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; display: none; place-items: center; background: var(--raised); box-shadow: var(--card-edge); color: var(--muted); }
+.sx-drop:hover { color: var(--text); }
+
+.sx-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; white-space: nowrap; color: var(--text); }
+.sx-btn svg { color: var(--muted); }
+.sx-btn:hover { background: var(--hover); }
+.sx-esc { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 2px; padding: 0 8px; border-radius: 7px; color: var(--faint); }
+.sx-esc:hover { background: var(--hover); color: var(--text); }
+.sx-count { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sx-toast { position: absolute; right: 24px; bottom: 24px; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 9px; background: var(--raised); box-shadow: var(--card-edge), 0 8px 20px -8px rgb(0 0 0 / .2); font-size: var(--sm); opacity: 0; translate: 0 8px; transition: opacity .2s, translate .2s; pointer-events: none; }
+.sx-toast.is-on { opacity: 1; translate: 0 0; pointer-events: auto; }
+.sx-toast button { color: var(--link); }
+
+.va-actions { position: absolute; left: 50%; bottom: 28px; translate: -50% 0; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 14px; border-radius: 12px; background: var(--raised); box-shadow: var(--card-edge), 0 12px 28px -12px light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .7)); transition: translate .3s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+.va-actions .sx-count { margin-right: 8px; }
+.va-actions i { width: .5px; height: 16px; margin: 0 4px; background: var(--border); }
+.sx-app:not(.is-holding) .va-actions { translate: -50% 80px; opacity: 0; }
+.va .sx-row.is-held, .va .sx-other.is-held { background: var(--raised); box-shadow: var(--card-edge); color: var(--text); }
+.va .sx-other.is-held .sx-otitle { color: var(--text); }
+.va .sx-row.is-top, .va .sx-other.is-top { box-shadow: 0 0 0 1px var(--accent), var(--card-edge); }
+
+.vb .sx-row.is-held, .vb .sx-other.is-held { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: none; color: var(--text); }
+.vb .sx-other.is-held .sx-otitle { color: var(--text); }
+.vb-actions { position: absolute; left: 50%; top: calc(50% - 118px); translate: -50% 0; z-index: 20; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vb-actions > * { background: var(--ground); box-shadow: 0 0 0 4px var(--ground); }
+.vb-actions .sx-count { padding: 0 6px; margin-right: 6px; line-height: 28px; border-radius: 7px; }
+.vb-actions .sx-btn { color: var(--muted); }
+.vb-actions .sx-btn:hover { color: var(--text); }
+.vb-actions .sx-btn--main { color: var(--text); background: var(--raised); box-shadow: var(--card-edge), 0 0 0 4px var(--ground); }
+.vb .sx-slot { transform-origin: 50% 140%; }
+
+.vc .sx-row.is-held, .vc .sx-other.is-held { background: var(--raised); box-shadow: var(--card-edge); color: var(--text); }
+.vc .sx-other.is-held .sx-otitle { color: var(--text); }
+.vc .is-held .sx-tick { display: grid; inset: 0; color: #fff; }
+.vc .sx-other.is-held .sx-mark > :not(.sx-tick) { visibility: hidden; }
+.vc .sx-other .sx-tick { inset: auto; width: 13px; height: 13px; border-radius: 4px; background: var(--accent); }
+.vc .sx-row.is-held .sx-tick { inset: auto; right: -4px; bottom: -3px; width: 12px; height: 12px; border-radius: 4px; background: var(--accent); box-shadow: 0 0 0 1.5px var(--raised); }
+.vc-held { display: flex; flex-direction: column; gap: 2px; padding: 6px; margin: 0 -2px 6px; border-radius: 10px; background: var(--raised); box-shadow: var(--card-edge); transition: opacity .2s, translate .25s cubic-bezier(.2, .8, .2, 1); }
+.sx-app:not(.is-holding) .vc-held { opacity: 0; translate: 0 12px; pointer-events: none; position: absolute; }
+.vc-held__head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 2px 7px; height: 28px; }
+.vc-held .sx-btn { justify-content: flex-start; height: 28px; padding: 0 7px; gap: 9px; }
+.vc-held .sx-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.vc .sx-bundle { cursor: default; }
+.vc .is-spread .sx-drop { display: grid; }
+.vc .is-spread .sx-slot { transition-duration: .45s; }
+.vc-hint { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; font-size: var(--sm); color: var(--faint); background: var(--ground); box-shadow: 0 0 0 4px var(--ground); padding: 1px 6px; border-radius: 7px; white-space: nowrap; transition: opacity .2s; }
+.vc .is-spread ~ .vc-hint { opacity: 0; }
+
+.vd .sx-row.is-held, .vd .sx-other.is-held { background: var(--raised); box-shadow: var(--card-edge); color: var(--text); }
+.vd .sx-other.is-held .sx-otitle { color: var(--text); }
+.vd .is-held .sx-tick { display: grid; font: 600 10px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--muted); }
+.vd .sx-tick svg { display: none; }
+.vd .is-held .sx-tick::after { content: attr(data-n); }
+.vd .sx-other.is-held .sx-mark > :not(.sx-tick) { visibility: hidden; }
+.vd .sx-other .sx-tick { inset: -2px; width: 16px; height: 16px; margin: auto; border-radius: 50%; background: var(--fill); }
+.vd .sx-row.is-held .sx-tick { right: -6px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 1.5px var(--raised); }
+.vd .is-top .sx-tick { background: var(--accent) !important; color: #fff !important; }
+.vd-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; opacity: 0; translate: 0 -4px; transition: opacity .2s, translate .2s; pointer-events: none; }
+.sx-app.is-holding .vd-tools { opacity: 1; translate: 0 0; pointer-events: auto; }
+.vd-seg { display: flex; padding: 2px; border-radius: 9px; background: var(--fill); --on: var(--ground); }
+.vd-seg .sx-btn { height: 24px; padding: 0 9px; border-radius: 7px; font-size: var(--sm); }
+.vd-seg .sx-btn:hover { background: var(--raised); box-shadow: var(--card-edge); }
+.vd-seg .sx-btn--main { background: var(--raised); box-shadow: var(--card-edge); }
+.vd .sx-esc { height: 24px; }
+.vd-icons { display: inline-flex; margin-right: 2px; }
+.vd-icons span { width: 18px; height: 18px; display: grid; place-items: center; margin-left: -5px; border-radius: 5px; background: var(--raised); box-shadow: 0 0 0 1.5px var(--ground); font-size: 11px; }
+.vd-icons span:first-child { margin-left: 0; }
+.vd-clip { position: absolute; left: -26px; top: -128px; width: 52px; z-index: 200; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .25)); transition: transform .38s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.vd-clip.is-bump { animation: vd-bump .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes vd-bump { 30% { transform: translateY(-6px) rotate(-4deg); } }
+.vd-hint { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; font-size: var(--sm); color: var(--faint); background: var(--ground); box-shadow: 0 0 0 4px var(--ground); padding: 1px 6px; border-radius: 7px; white-space: nowrap; }
+.vd-hint kbd { margin: 0 2px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <h1 class="doc-title">Bulk select in the sidebar</h1>
+    <p class="doc-subtitle">Hold several threads at once, across projects, and act on them together. While two or more are held, the main view becomes the bundle: miniatures of the threads on the cutting mat, the last one picked on top.</p>
+    <div class="doc-meta"><div><b>Source</b> sidebar/Sidebar.tsx · pane-mat.tsx · app.css · Shell.tsx</div><div><b>Date</b> 2026-07-14</div>
+      <div class="theme-switch" role="group" aria-label="Theme"><button type="button" data-theme-pick="light">Light</button><button type="button" data-theme-pick="dark">Dark</button></div></div>
+    <p class="how">Every preview is live: click a thread to open it, <kbd>⌘</kbd>-click to add or drop one, <kbd>⇧</kbd>-click for a range, <kbd>Esc</kbd> to let go. The actions run, with Undo.</p>
+  </header>
+
+  <section class="variant" data-v="a">
+    <div class="variant-head"><div class="variant-letter">A</div><div><h2>Card index, bar on the mat</h2><p class="variant-tradeoff">The calmest and most legible: every title peeks out of a neat stack, the actions float in one bar. Least playful.</p></div></div>
+    <div class="preview-frame"><div class="sx-app va" data-variant="a"></div></div>
+    <div class="variant-analysis">
+      <div><h4>What works</h4><p>Back cards are scaled and lifted so each one's title line shows, like an index box: you can read the whole bundle without touching it. The bar is the one place to act, centred under the cards, and leaves the sidebar untouched.</p></div>
+      <div class="is-risk"><h4>What risks</h4><p>Past five or six threads the peeks run out of room and the stack gets tall. The ringed row (the top card) is a second kind of selected to learn.</p></div>
+      <div class="is-pick"><h4>Pick this if</h4><p>Bulk handling should feel like a precise tool and the bundle mostly confirms what's held.</p></div>
+    </div>
+  </section>
+
+  <section class="variant" data-v="b">
+    <div class="variant-head"><div class="variant-letter">B</div><div><h2>Held fan, actions on top</h2><p class="variant-tradeoff">The most "held in the hand": a loose fan with the actions sitting right above it. Back cards show only edges, not titles.</p></div></div>
+    <div class="preview-frame"><div class="sx-app vb" data-variant="b"></div></div>
+    <div class="variant-analysis">
+      <div><h4>What works</h4><p>The fan reads instantly as "several, in your hand", and the slight tilts give it the note of whimsy without decoration. Actions sit on the bundle they act on, as the mat's own names do, knocked out of the grid.</p></div>
+      <div class="is-risk"><h4>What risks</h4><p>Only the top card is readable; the rest is a pile of corners. A blue tint for held rows is a new state beside the raised "open" one.</p></div>
+      <div class="is-pick"><h4>Pick this if</h4><p>You want the bundle to be the delight and the sidebar to carry the reading.</p></div>
+    </div>
+  </section>
+
+  <section class="variant" data-v="c">
+    <div class="variant-head"><div class="variant-letter">C</div><div><h2>Stack that spreads, actions in the sidebar</h2><p class="variant-tradeoff">Tidy at rest, fully readable on hover (each card droppable there). The actions sit where the selection was made, far from the bundle.</p></div></div>
+    <div class="preview-frame"><div class="sx-app vc" data-variant="c"></div></div>
+    <div class="variant-analysis">
+      <div><h4>What works</h4><p>Pointing at the stack lays the cards out in a row, newest first, each with × to drop it: review without leaving the mat. The actions live in the sidebar's foot, by the rows you picked, so the keyboard-and-sidebar flow never crosses the window.</p></div>
+      <div class="is-risk"><h4>What risks</h4><p>The spread is hover-only (no hover on a phone), and the foot panel pushes Superego and Settings down while it's there. Checks on rows are a list-app idiom the sidebar hasn't used.</p></div>
+      <div class="is-pick"><h4>Pick this if</h4><p>Bulk select is mostly a sidebar act and the mat is there to check what you're about to do.</p></div>
+    </div>
+  </section>
+
+  <section class="variant" data-v="d">
+    <div class="variant-head"><div class="variant-letter">D</div><div><h2>Clipped pile, actions in the title bar</h2><p class="variant-tradeoff">Most whimsical (a binder clip holds the pile) and the actions sit where a thread's tools always are. The mat stays bare; the title bar works harder.</p></div></div>
+    <div class="preview-frame"><div class="sx-app vd" data-variant="d"></div></div>
+    <div class="variant-analysis">
+      <div><h4>What works</h4><p>The title bar says "4 threads" where a thread's title goes and swaps the thread's tools for the bundle's: the same place you'd act on one thread. Numbers on the rows say the order picked; the clip bounces as each card lands.</p></div>
+      <div class="is-risk"><h4>What risks</h4><p>The clip is a prop: charming once, possibly cute forever. The actions are a long way from the bundle and the sidebar both, and share the bar with whatever extensions put there.</p></div>
+      <div class="is-pick"><h4>Pick this if</h4><p>Consistency with single-thread tools matters most and you're happy to spend whimsy on the bundle itself.</p></div>
+    </div>
+  </section>
+
+  <section class="decision">
+    <h3>How to pick</h3>
+    <div class="decision-grid">
+      <div class="decision-cell"><b>A</b><span>Want every held title readable at a glance and one obvious bar to act from.</span></div>
+      <div class="decision-cell"><b>B</b><span>Want the bundle to feel held, and the actions right on it.</span></div>
+      <div class="decision-cell"><b>C</b><span>Want to pick and act without leaving the sidebar, and review by pointing.</span></div>
+      <div class="decision-cell"><b>D</b><span>Want the actions where a thread's tools are, and a pile with a wink.</span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const ICON = {
+  caret: '<svg width="10" height="10" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  focus: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11M10 2.5v11"/></svg>',
+  snooze: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13.5 9.6A6 6 0 0 1 6.4 2.5a6 6 0 1 0 7.1 7.1z"/></svg>',
+  archive: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="3.5" rx="1"/><path d="M2.5 6v6.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6M6.5 9h3" stroke-linecap="round"/></svg>',
+  x: '<svg width="10" height="10" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  check: '<svg width="9" height="9" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sidebar: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M5.5 2.5v11"/></svg>',
+  back: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>',
+  fwd: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>',
+  dots: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  gear: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke-linecap="round"/></svg>',
+  mark: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg>',
+};
+const GLYPH = {
+  working: '<span class="sx-g sx-g--working"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="24 40" stroke-linecap="round"/></svg></span>',
+  question: '<span class="sx-g sx-g--question"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg></span>',
+  done: '<span class="sx-g sx-g--done"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.6" fill="currentColor"/></svg></span>',
+  idle: '',
+};
+const WORD = { working: 'Working', question: 'needs you', done: 'unread', idle: '' };
+
+const PROJECTS = [
+  { id: 'superego', name: 'Superego', icon: '🧶', lead: 't-lead', word: { tone: 'working', text: '2 lanes' }, threads: ['t-snooze', 't-mock', '|', 't-shift', 't-fold'], lanes: ['t-snooze', 't-mock'] },
+  { id: 'funnymost', name: 'funnymost', icon: '🎟️', lead: 't-fee', word: { tone: 'blocked', text: 'needs you' }, threads: ['t-verify', 't-reject'] },
+  { id: 'dinky', name: 'Dinky', icon: '🦖', lead: 't-dinky', word: { tone: 'done', text: 'unread' }, threads: ['t-tiles'] },
+  { id: 'hamster', name: 'Hamster Farm', icon: '🐹', lead: 't-hamster', word: { tone: 'idle', text: '3h' }, threads: [] },
+];
+const T = {
+  't-lead': { p: 'superego', title: 'Snooze and bulk select', status: 'working', ago: 'now', you: 'Snooze for threads, and picking several in the sidebar at once.', said: 'Two lanes on it: the daemon’s snooze state and wake-ups, and a mock of bulk select on the mat.' },
+  't-snooze': { p: 'superego', title: 'Snooze: daemon state and wake-ups', status: 'working', ago: 'now', you: 'Keep what’s snoozed across restarts.', said: 'Writing the wake-up timer: a snoozed thread comes back at its time, or as soon as someone sends it a message.' },
+  't-mock': { p: 'superego', title: 'Mock: bulk select in the sidebar', status: 'working', ago: 'now', you: 'Hold several threads; show them as a bundle on the cutting mat.', said: 'Building four directions: a card index, a held fan, a stack that spreads, a clipped pile.' },
+  't-shift': { p: 'superego', title: 'Browser: release the keyboard with Shift+Esc', status: 'idle', ago: '2h', you: 'A page in a pane keeps the keyboard and won’t let go.', said: 'Shift+Esc gives it back to the thread now, during sibling loads too. Tests pass.' },
+  't-fold': { p: 'superego', title: 'Transcript: fold routine work', status: 'idle', ago: '5h', you: 'Reading a file, listing a folder: fold them, they’re noise.', said: 'Routine steps fold into one line, “3 steps”; Appearance chooses how much shows.' },
+  't-fee': { p: 'funnymost', title: 'Seller fee correction', status: 'question', ago: '8m', you: 'May’s fees were charged twice for 12 sellers.', said: 'I have the list and the amounts. Credit them now, or with Thursday’s payout?' },
+  't-verify': { p: 'funnymost', title: 'Verify Stripe access and reconcile before refunds', status: 'question', ago: '12m', you: 'Reconcile, then refund the three double-charged orders.', said: 'Reconciled: the three orders match. Refunds need the live key. May I run stripe refunds create?' },
+  't-reject': { p: 'funnymost', title: 'Reject wrong-currency Stripe imports', status: 'idle', ago: '1h', chip: 'wb', you: 'Imports in SEK are booked as DKK.', said: 'An import in another currency is refused now, with the order named. Merged on workbox.' },
+  't-dinky': { p: 'dinky', title: 'Virtual workspace stability', status: 'done', unread: true, ago: '20m', you: 'Workspaces lose their windows after the Mac sleeps.', said: 'Fixed: windows are re-attached on resume instead of re-created. 14 tests pass.' },
+  't-tiles': { p: 'dinky', title: 'Tile drag snaps to the grid', status: 'idle', ago: '1d', you: 'Dragged tiles land a few pixels off.', said: 'They snap to the 8px grid on drop now, and keep their order.' },
+  't-hamster': { p: 'hamster', title: 'A home page for Hamster Farm', status: 'idle', ago: '3h', you: 'Give Hamster Farm a home page in site/.', said: 'It’s up beside this thread: site/index.html and one stylesheet, nothing to build.' },
+};
+const PROJ = Object.fromEntries(PROJECTS.map((p) => [p.id, p]));
+const START = { open: 't-mock', held: ['t-mock', 't-snooze', 't-verify', 't-dinky'] };
+
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const plural = (n) => `${n} thread${n === 1 ? '' : 's'}`;
+
+function sidebarHtml() {
+  const tick = '<span class="sx-tick">' + ICON.check + '</span>';
+  return PROJECTS.map((p) => {
+    const lead = T[p.lead];
+    const word = p.word.tone === 'idle'
+      ? `<span class="sx-ago">${p.word.text}</span>`
+      : `<span class="sx-word sx-word--${p.word.tone}">${GLYPH[{ working: 'working', blocked: 'question', done: 'done' }[p.word.tone]]}${p.word.text}</span>`;
+    const lines = p.threads.map((id) => {
+      if (id === '|') return '<div class="sx-label">Threads</div>';
+      const t = T[id];
+      return `<div class="sx-other" data-id="${id}"><span class="sx-mark">${GLYPH[t.status]}${tick}</span><span class="sx-otitle ${t.unread ? 'is-unread' : ''}">${esc(t.title)}</span>${t.chip ? `<span class="sx-chip">${t.chip}</span>` : ''}<span class="sx-ago">${t.ago}</span></div>`;
+    }).join('');
+    return `<section class="sx-project"><div class="sx-row" data-id="${p.lead}"><span class="sx-lead">${p.icon}${tick}</span><span class="sx-body"><span class="sx-name"><b>${p.name}</b>${p.threads.length ? `<span class="sx-caret">${ICON.caret}</span>` : ''}</span><span class="sx-line2"><span class="sx-work">${esc(lead.title)}</span>${word}</span></span></div>${lines}</section>`;
+  }).join('');
+}
+
+function cardHtml(id) {
+  const t = T[id], p = PROJ[t.p];
+  const word = WORD[t.status];
+  const cls = { working: 'is-working', question: 'is-blocked', done: 'is-done' }[t.status] || '';
+  return `<div class="sx-card"><div class="sx-card__title">${GLYPH[t.status] || '<span class="sx-g"></span>'}<span>${esc(t.title)}</span></div>
+    <div class="sx-card__where"><span>${p.icon}</span><span>${p.name}</span><span>·</span>${word ? `<span class="${cls}">${word}</span><span>·</span>` : ''}<span>${t.ago}</span></div>
+    <div class="sx-card__body"><div class="sx-card__you">${esc(t.you)}</div><p class="sx-card__said">${esc(t.said)}</p></div></div>`;
+}
+
+const actionButtons = (main = '') =>
+  `<button type="button" class="sx-btn ${main}" data-act="focus">${ICON.focus}Focus all</button>` +
+  `<button type="button" class="sx-btn" data-act="snooze">${ICON.snooze}Snooze all</button>` +
+  `<button type="button" class="sx-btn" data-act="archive">${ICON.archive}Archive all</button>`;
+const escButton = `<button type="button" class="sx-esc" data-act="clear" aria-label="Let go of the selection"><kbd>Esc</kbd>${ICON.x}</button>`;
+
+const CLIP = `<svg class="vd-clip" viewBox="0 0 52 60"><g style="fill:none;stroke:light-dark(#9a9ba0,#8a8b90);stroke-width:2.2;stroke-linecap:round"><path d="M14 30 C10 14 14 4 20 4 C26 4 26 12 23 30"/><path d="M38 30 C42 14 38 4 32 4 C26 4 26 12 29 30"/></g><path d="M6 30 H46 L42 56 H10 Z" style="fill:light-dark(#2a2a2d,#0c0c0e);stroke:light-dark(#111,#46464b);stroke-width:1"/><path d="M9 33 H43" style="stroke:light-dark(#4a4a50,#2c2c30);stroke-width:1.5"/></svg>`;
+
+const LAYOUT = {
+  a: { base: [0, 46], place: (i) => ({ x: 0, y: -i * 30, r: 0, s: 1 - i * 0.045, o: i > 5 ? 0 : 1 }) },
+  b: { base: [0, 64], place: (i) => {
+    const r = [-1.2, 5.5, -6.5, 10, -11, 14, -15][i] ?? 0, x = [0, 16, -18, 30, -34, 42, -46][i] ?? 0, y = [0, 4, 6, 12, 14, 20, 22][i] ?? 0;
+    return { x, y, r, s: 1, o: i > 6 ? 0 : 1 };
+  } },
+  c: { base: [0, 6], place: (i) => ({ x: i * 6, y: i * 6, r: 0, s: 1, o: i > 4 ? 0 : 1 }) },
+  d: { base: [0, 30], place: (i) => {
+    const r = [0, -3, 3.5, -6, 2, -4.5][i] ?? 0, x = [0, -10, 12, -16, 8, 14][i] ?? 0, y = [0, 6, -3, 10, -8, 4][i] ?? 0;
+    return { x, y, r, s: 1, o: i > 5 ? 0 : 1 };
+  } },
+};
+
+let active = null;
+function Variant(root) {
+  const v = root.dataset.variant;
+  const state = { open: START.open, held: [...START.held], anchor: START.held.at(-1), gone: new Set(), spread: false };
+  const actions = {
+    a: `<div class="va-actions"><span class="sx-count"></span>${actionButtons()}<i></i>${escButton}</div>`,
+    b: `<div class="vb-actions"><span class="sx-count"></span>${actionButtons('sx-btn--main')}${escButton}</div>`,
+    c: `<div class="vc-hint">Point at the stack to spread it</div>`,
+    d: `<div class="vd-hint"><kbd>⌘</kbd>-click to add · <kbd>⇧</kbd>-click for a range</div>`,
+  }[v];
+  root.innerHTML = `
+    <div class="sx-bar"><div class="sx-bar__side"><span class="sx-lights"><i></i><i></i><i></i></span><span class="sx-ib">${ICON.sidebar}</span><span class="sx-hist"><span class="sx-ib">${ICON.back}</span><span class="sx-ib is-off">${ICON.fwd}</span></span></div>
+      <div class="sx-bar__main"><span class="sx-crumb"></span>${v === 'd' ? `<span class="vd-tools"><span class="vd-seg">${actionButtons('sx-btn--main')}</span>${escButton}</span>` : ''}</div></div>
+    <aside class="sx-side"><div class="sx-head"><span>Projects</span><span class="sx-acts"><i>${ICON.search}</i><i>${ICON.dots}</i><i>${ICON.plus}</i></span></div>
+      <div class="sx-list">${sidebarHtml()}</div>
+      <div class="sx-foot">${v === 'c' ? `<div class="vc-held"><div class="vc-held__head"><span class="sx-count"></span>${escButton}</div>${actionButtons()}</div>` : ''}
+        <div class="sx-foot__row">${ICON.mark}Superego</div><div class="sx-foot__row">${ICON.gear}Settings</div></div></aside>
+    <div class="sx-main">
+      <div class="sx-sheet"><div class="sx-sheet__col"></div></div>
+      <div class="sx-mat"><div class="sx-mat__grid"></div><div class="sx-mat__ruler sx-mat__ruler--top"><i></i></div><div class="sx-mat__ruler sx-mat__ruler--left"><i></i></div><div class="sx-mat__corner"></div>
+        <div class="sx-mat__on"><div class="sx-bundle">${v === 'd' ? CLIP : ''}</div>${actions}</div></div>
+      <div class="sx-toast"><span></span><button type="button" data-act="undo">Undo</button></div>
+    </div>`;
+  const $ = (s) => root.querySelector(s);
+  const bundle = $('.sx-bundle'), clip = $('.vd-clip'), mat = $('.sx-mat__on');
+  const slots = new Map();
+  let undo = null, toastTimer = 0;
+
+  const visible = () => [...root.querySelectorAll('.sx-list [data-id]')].filter((el) => !state.gone.has(el.dataset.id)).map((el) => el.dataset.id);
+
+  function layout(landing) {
+    const order = [...state.held].reverse();
+    const holding = order.length >= 2;
+    const L = LAYOUT[v];
+    const W = mat.clientWidth || 860;
+    order.forEach((id, i) => {
+      let slot = slots.get(id);
+      const isNew = !slot;
+      if (!slot) {
+        slot = document.createElement('div');
+        slot.className = 'sx-slot';
+        slot.dataset.id = id;
+        slot.innerHTML = cardHtml(id) + `<button type="button" class="sx-drop" data-drop="${id}" aria-label="Drop">${ICON.x}</button>`;
+        bundle.appendChild(slot);
+        slots.set(id, slot);
+      }
+      let p = L.place(i);
+      if (v === 'c' && state.spread) {
+        const rows = order.length > 3 ? 2 : 1, cols = Math.ceil(order.length / rows);
+        const s = Math.min(0.8, (W - 60) / (cols * 356));
+        const col = i % cols, row = Math.floor(i / cols), inRow = Math.min(cols, order.length - row * cols);
+        p = { x: (col - (inRow - 1) / 2) * (340 * s + 16), y: (row - (rows - 1) / 2) * (172 * s + 16) - 6, r: 0, s, o: 1 };
+      }
+      slot.style.zIndex = String(100 - i);
+      slot.style.opacity = holding ? p.o : 0;
+      const tf = `translate(${L.base[0] + p.x}px, ${L.base[1] + p.y}px) rotate(${p.r}deg) scale(${p.s})`;
+      if (isNew) {
+        slot.style.transition = 'none';
+        slot.style.transform = tf;
+        slot.offsetWidth;
+        slot.style.transition = '';
+      } else slot.style.transform = tf;
+      slot.classList.toggle('is-landing', Boolean(landing && id === landing && holding));
+      if (landing && id === landing) setTimeout(() => slot.classList.remove('is-landing'), 520);
+    });
+    for (const [id, slot] of slots) {
+      if (state.held.includes(id)) continue;
+      slots.delete(id);
+      slot.classList.add(state.filing ? 'is-filed' : 'is-leaving');
+      setTimeout(() => slot.remove(), 380);
+    }
+    if (clip) {
+      clip.style.transform = `translate(0, ${LAYOUT.d.base[1]}px)`;
+      if (landing && holding) { clip.classList.remove('is-bump'); clip.offsetWidth; clip.classList.add('is-bump'); }
+    }
+    bundle.classList.toggle('is-spread', state.spread);
+  }
+
+  function render(landing) {
+    const held = state.held;
+    const holding = held.length >= 2;
+    root.classList.toggle('is-holding', holding);
+    root.querySelectorAll('.sx-list [data-id]').forEach((el) => {
+      const id = el.dataset.id;
+      const n = held.indexOf(id);
+      el.classList.toggle('is-gone', state.gone.has(id));
+      el.classList.toggle('is-held', holding && n >= 0);
+      el.classList.toggle('is-top', holding && n === held.length - 1);
+      el.classList.toggle('is-open', !holding && id === state.open);
+      el.querySelector('.sx-tick').dataset.n = n >= 0 ? n + 1 : '';
+    });
+    root.querySelectorAll('.sx-count').forEach((el) => { el.textContent = plural(held.length); });
+    const crumb = $('.sx-crumb');
+    if (holding) {
+      const icons = [...new Set(held.map((id) => PROJ[T[id].p].icon))];
+      crumb.innerHTML = v === 'd'
+        ? `<span class="vd-icons">${icons.map((i) => `<span>${i}</span>`).join('')}</span><span class="sx-crumb__title">${plural(held.length)}</span><span class="sx-crumb__project">in ${icons.length} project${icons.length === 1 ? '' : 's'}</span>`
+        : `<span class="sx-crumb__title">${plural(held.length)}</span>`;
+    } else {
+      const t = T[state.open];
+      crumb.innerHTML = t ? `<span class="sx-crumb__project">${PROJ[t.p].name}</span>${GLYPH[t.status]}<span class="sx-crumb__title">${esc(t.title)}</span>${WORD[t.status] && t.status !== 'done' ? `<span class="sx-crumb__word ${t.status === 'question' ? 'is-blocked' : ''}">${t.status === 'question' ? 'Needs you' : WORD[t.status]}</span>` : ''}` : '';
+      $('.sx-sheet__col').innerHTML = t ? `<div class="sx-bubble">${esc(t.you)}</div><p class="sx-said">${esc(t.said)}</p>${t.status === 'working' ? `<div class="sx-step">${GLYPH.working}Working · 3 steps</div>` : ''}<div class="sx-composer">Steer the agent…</div>` : '';
+    }
+    layout(landing);
+  }
+
+  function pick(id, e) {
+    active = api;
+    const meta = e.metaKey || e.ctrlKey;
+    let landing = null;
+    if (e.shiftKey) {
+      const list = visible();
+      const from = list.indexOf(state.anchor ?? state.open), to = list.indexOf(id);
+      const range = from <= to ? list.slice(from, to + 1) : list.slice(to, from + 1).reverse();
+      const base = state.held.length ? state.held : [state.open];
+      state.held = [...base.filter((x) => !range.includes(x)), ...range];
+      landing = id;
+    } else if (meta) {
+      const base = state.held.length ? state.held : [state.open];
+      if (base.includes(id)) state.held = base.filter((x) => x !== id);
+      else { state.held = [...base, id]; landing = id; }
+      state.anchor = id;
+      if (state.held.length === 1) { state.open = state.held[0]; state.held = []; }
+    } else {
+      state.held = [];
+      state.open = id;
+      state.anchor = id;
+    }
+    render(landing);
+  }
+
+  function clear() {
+    if (!state.held.length) return;
+    state.open = state.held.includes(state.open) ? state.open : state.held.at(-1);
+    state.held = [];
+    state.spread = false;
+    render();
+  }
+
+  function toast(text, restore) {
+    const el = $('.sx-toast');
+    el.querySelector('span').textContent = text;
+    el.classList.add('is-on');
+    undo = restore;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), 6000);
+  }
+
+  function act(what) {
+    active = api;
+    if (what === 'clear') return clear();
+    if (what === 'undo') {
+      $('.sx-toast').classList.remove('is-on');
+      if (undo) { const u = undo; undo = null; u(); }
+      return;
+    }
+    const held = [...state.held];
+    if (held.length < 2) return;
+    const before = { open: state.open, gone: new Set(state.gone) };
+    const restore = () => { state.gone = before.gone; state.open = before.open; state.held = held; render(held.at(-1)); };
+    if (what === 'focus') {
+      state.open = held.at(-1);
+      state.held = [];
+      render();
+      return toast(`Opened ${plural(held.length)} side by side`, restore);
+    }
+    held.forEach((id) => state.gone.add(id));
+    state.open = visible().find((id) => !held.includes(id)) ?? 't-lead';
+    state.held = [];
+    state.spread = false;
+    state.filing = true;
+    render();
+    state.filing = false;
+    toast(what === 'archive' ? `Archived ${plural(held.length)}` : `Snoozed ${plural(held.length)} until tomorrow, 9:00`, restore);
+  }
+
+  root.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
+  root.addEventListener('click', (e) => {
+    const drop = e.target.closest('[data-drop]');
+    if (drop) { e.stopPropagation(); return pick(drop.dataset.drop, { metaKey: true }); }
+    const a = e.target.closest('[data-act]');
+    if (a) return act(a.dataset.act);
+    const row = e.target.closest('.sx-list [data-id]');
+    if (row) pick(row.dataset.id, e);
+  });
+  root.addEventListener('pointerenter', () => { active = api; });
+  if (v === 'c') {
+    bundle.addEventListener('pointerenter', () => { if (state.held.length >= 2) { state.spread = true; layout(); } });
+    mat.addEventListener('pointerleave', () => { if (state.spread) { state.spread = false; layout(); } });
+    mat.addEventListener('pointermove', (e) => {
+      if (!state.spread) return;
+      const r = mat.getBoundingClientRect();
+      if (e.clientY < r.top + r.height * 0.18 || e.clientY > r.bottom - r.height * 0.18) { state.spread = false; layout(); }
+    });
+  }
+  const api = { clear, render, root };
+  render();
+  return api;
+}
+
+const params = new URLSearchParams(location.search);
+const setTheme = (t) => {
+  document.documentElement.dataset.theme = t;
+  document.querySelectorAll('[data-theme-pick]').forEach((b) => b.classList.toggle('is-on', b.dataset.themePick === t));
+};
+setTheme(params.get('theme') === 'dark' ? 'dark' : 'light');
+document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themePick)));
+if (params.get('only')) {
+  document.body.classList.add('is-only');
+  document.querySelector(`.variant[data-v="${params.get('only')}"]`)?.classList.add('is-shown');
+}
+const variants = [...document.querySelectorAll('.sx-app')].map(Variant);
+requestAnimationFrame(() => variants.forEach((x) => x.render()));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active) active.clear(); });
+</script>
+</body>
+</html>
