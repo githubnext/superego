@@ -2,14 +2,16 @@
 // keeps of its pull requests (state) and shows (facts), what the pane reads, and the words and marks a pull request's
 // state is said with, in the window and to the agent alike.
 import { mentionRef, type ExtensionAbout, type ThreadInfo } from '@superegotools/protocol'
+import { ACTIVITY, type Follow } from './activity.ts'
+import type { Tracked } from './activity-watch.ts'
 
 /** The kind of pane that shows one pull request: `{ url }`. */
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.5.0', api: '^5.74', title: 'GitHub', group: 'beside',
-  description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
-  panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
+  name: 'github', version: '1.6.0', api: '^5.74', title: 'GitHub', group: 'beside',
+  description: "Follow pull requests, issues, runs and deployments on a thread. Uses this machine's gh.",
+  panes: { [ACTIVITY]: 'GitHub issues, workflow runs, deployments and pull request delivery. Params: { url?, job? }', [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
 
 // ── Names ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -163,14 +165,14 @@ export type PrFact = PrSummary & { how: How; at: number; watch?: Watch }
  * `facts.github`: the thread's pull requests, newest first; `pushed`, its own branch (a worktree's), pushed with no pull
  * request on GitHub when last looked at: Open pull request offers to ask the agent for one. Absent while it has neither.
  */
-export type GithubFacts = { prs: PrFact[]; pushed?: string }
+export type GithubFacts = { activity?: Follow[]; prs: PrFact[]; pushed?: string }
 
 /**
  * What the daemon half keeps with each thread: its pull requests, those detached by hand (never attached again by
  * itself), their summaries, and the tip of the thread's branch's upstream when it last looked for a pull request there
  * (`pushed`: the branch, when it found none).
  */
-export type GithubState = { prs: PrLink[]; detached: PrKey[]; summaries: Record<PrKey, PrSummary>; looked?: string; pushed?: string }
+export type GithubState = { activity?: Tracked[]; prs: PrLink[]; detached: PrKey[]; summaries: Record<PrKey, PrSummary>; looked?: string; pushed?: string }
 
 /**
  * A notice's data (`NOTICE`): what happened (an event's kind: `checks-failed`, `checks-passed`, `changes`, `approved`,
@@ -355,6 +357,7 @@ export function archivesWith(
   prs: readonly Pick<PrSummary, 'key' | 'state'>[], threads: readonly Pick<ThreadInfo, 'parent' | 'archived'>[],
 ): boolean {
   return !thread.archived && pr.state === 'merged' && ownPr(pr, branchOf(thread))
+    && !(thread.facts?.github as GithubFacts | undefined)?.activity?.some((f) => f.item.kind === 'pr' && f.events.length)
     && !prs.some((p) => p.key !== pr.key && (p.state === 'open' || p.state === 'draft'))
     && !coordinates(thread, threads)
 }

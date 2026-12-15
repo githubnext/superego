@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Lead’s board keeps completed lanes compact. Open a row for its report and proof, or hide completed lanes without clearing them.
+- Attach GitHub issues, runs and deployments to threads, watch for changes and follow delivery for 24 hours after a pull request merges.
 
 ## 0.19.0
 

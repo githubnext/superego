@@ -14,13 +14,16 @@
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
+import { arr, union, bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
+import { ACTIVITY, ACTIVITY_NOTICE, BROWSE, choices, FOLLOW, INSPECT, LOG, type Detail } from './activity.ts'
+import * as activity from './activity-gh.ts'
+import { advance, deliveryWindow, publicFollow, type News, type Tracked } from './activity-watch.ts'
 import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
 import { fetchAttributes, fetchDiff, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
-import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
+import { fetchPrs, ghRunner, ghStatus, GhError, splitResponse, problemOf, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, lookAgain, type Entry, type Intervals } from './schedule.ts'
 import {
   about, ARCHIVE_LABEL, archivesWith, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, INTENTS, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
@@ -33,6 +36,7 @@ export type GithubOptions = {
   env?: () => NodeJS.ProcessEnv | Promise<NodeJS.ProcessEnv>
   /** How often it asks (shorter, in a test). */
   intervals?: Partial<Intervals>
+  activity?: Pick<typeof activity, 'browse' | 'inspect' | 'log'>
 }
 
 /** A watch from what was asked: both checks and reviews unless said. */
@@ -88,9 +92,9 @@ export function githubExtension(options: GithubOptions = {}) {
 
       // ── The thread's pull requests, as clients see them ──────────────────────────────────────────────────────────
       superego.facts<GithubState>(({ state }) => {
-        if (!state?.prs.length && !state?.pushed) return undefined
+        if (!state?.prs.length && !state?.pushed && !state?.activity?.length) return undefined
         const prs = [...state?.prs ?? []].sort((a, b) => b.at - a.at).map((link) => ({ ...state.summaries[link.key] ?? summaryOf(link.key, undefined, undefined), how: link.how, at: link.at, ...(link.watch ? { watch: link.watch } : {}) }))
-        return { prs, ...(state.pushed ? { pushed: state.pushed } : {}) } satisfies GithubFacts
+        return { prs, ...(state.activity?.length ? { activity: state.activity.map(publicFollow) } : {}), ...(state.pushed ? { pushed: state.pushed } : {}) } satisfies GithubFacts
       })
 
       // ── gh's status (Settings) ───────────────────────────────────────────────────────────────────────────────────
@@ -159,6 +163,8 @@ export function githubExtension(options: GithubOptions = {}) {
 
       // ── Which threads have which pull request ────────────────────────────────────────────────────────────────────
       const linked = new Map<PrKey, Set<string>>()
+      const following = new Set<string>()
+      let sweeping: Promise<void> | undefined
       const archived = new Set<string>()
       /** A thread's state, or nothing for one that's gone (deleted since it was named): nothing to show for it then. */
       const keptOf = (id: string) => state.get(id).catch((error: unknown) => {
@@ -180,6 +186,7 @@ export function githubExtension(options: GithubOptions = {}) {
           if (signal.aborted) return
           if (thread.archived) archived.add(thread.id)
           const kept = await keptOf(thread.id)
+          if (kept?.activity?.length) following.add(thread.id)
           for (const pr of kept?.prs ?? []) {
             link(pr.key, thread.id)
             // Include archived lanes, and recover if the daemon stopped between the two writes.
@@ -257,7 +264,7 @@ export function githubExtension(options: GithubOptions = {}) {
           const kept = s ?? empty()
           had = kept.prs.some((p) => p.key === key)
           const { [key]: _gone, ...summaries } = kept.summaries
-          return { ...kept, prs: kept.prs.filter((p) => p.key !== key), detached: [...new Set([...kept.detached, key])], summaries }
+          return { ...kept, ...(kept.activity ? { activity: kept.activity.filter(f => parsePr(f.url)?.key !== key) } : {}), prs: kept.prs.filter((p) => p.key !== key), detached: [...new Set([...kept.detached, key])], summaries }
         })
         unlink(key, thread)
         if (!had) throw new RpcError('not_found', `This thread has no pull request ${key}`)
@@ -297,6 +304,7 @@ export function githubExtension(options: GithubOptions = {}) {
       async function pollDue() {
         const now = Date.now()
         prune(now)
+        if (following.size && !sweeping) sweeping = sweep().then(() => trouble('activity'), (e: unknown) => trouble('activity', `Following GitHub activity failed: ${messageOf(e)}`, e)).finally(() => { sweeping = undefined })
         // Not looked at while gh is missing or signed out, but every so often, and when asked.
         if (ghProblem || !ghNow) {
           if (!pressed.size && now < recheckAt && ghNow) return
@@ -348,7 +356,7 @@ export function githubExtension(options: GithubOptions = {}) {
         try {
           const found = await fetchPrs(gh, host, keys.map((k) => refOf(k)!), now, { signal, conversation })
           for (const [key, talk] of found.conversations) entry(key).talk = talk
-          holds.delete(host)
+          if ((holds.get(host)?.until ?? 0) <= Date.now()) holds.delete(host)
           if (found.remaining !== undefined && found.remaining < RESERVE && found.resetAt) {
             holds.set(host, { failures: 0, until: found.resetAt, limited: true })
             console.error(`github: ${found.remaining} of the rate limit on ${host} left: waiting until ${new Date(found.resetAt).toISOString()}.`)
@@ -417,7 +425,7 @@ export function githubExtension(options: GithubOptions = {}) {
       /** Whether `pr` merging finished the thread's work (archivesWith), as its machine knows it now. */
       async function finishes(id: string, kept: GithubState, link: PrLink, pr: PrDetail) {
         const [thread, threads] = await Promise.all([threadOf(id), superego.threads.list()])
-        if (!thread) return false
+        if (!thread || kept.activity?.some(f => f.item.kind === 'pr' && f.events.length)) return false
         const prs = kept.prs.map((p) => ({ key: p.key, state: kept.summaries[p.key]?.state }))
         return archivesWith(thread, { key: link.key, how: link.how, state: pr.state, branch: pr.branch }, prs, threads)
       }
@@ -725,7 +733,7 @@ export function githubExtension(options: GithubOptions = {}) {
        * Whether `ref`'s host may be asked for the pane's files now: gh there and signed in to it, and not held. A rate
        * limit holds it for everyone; a host backing off after failures, all but what the user asked for now (`asked`).
        */
-      async function mayAsk(ref: PrRef, asked: boolean) {
+      async function mayAsk(ref: Pick<PrRef, 'host'>, asked: boolean) {
         if (!ghNow) await checkGh()
         if (ghProblem) throw new RpcError('unavailable', problemText(ghProblem))
         if (!known(ref.host)) throw new RpcError('unavailable', `gh isn't signed in to ${ref.host}: run \`gh auth login --hostname ${ref.host}\`.`)
@@ -738,7 +746,7 @@ export function githubExtension(options: GithubOptions = {}) {
       async function counted<T extends { rate: Rate }>(host: string, work: Promise<T>): Promise<T> {
         try {
           const done = await work
-          holds.delete(host)
+          if ((holds.get(host)?.until ?? 0) <= Date.now()) holds.delete(host)
           if (done.rate.remaining !== undefined && done.rate.remaining < RESERVE && done.rate.resetAt) {
             holds.set(host, { failures: 0, until: done.rate.resetAt, limited: true })
             console.error(`github: ${done.rate.remaining} of the rate limit on ${host} left: waiting until ${new Date(done.rate.resetAt).toISOString()}.`)
@@ -754,6 +762,132 @@ export function githubExtension(options: GithubOptions = {}) {
             throw new RpcError('unavailable', problemText(error.problem))
           }
           throw error
+        }
+      }
+
+      // Activity reads share the PR host budget. Only gh itself resolves a folder's default repository;
+      // all API requests, including those following that lookup, must name a known host.
+      const activityGh: Gh = async (args, opts) => {
+        if (args[0] === 'repo' && args[1] === 'view' && opts?.cwd) return gh(args, opts)
+        const index = args.indexOf('--hostname')
+        const host = index >= 0 && args[index + 1]?.toLowerCase()
+        if (!host) throw new RpcError('invalid', 'Missing GitHub host')
+        await mayAsk({ host }, false)
+        const run = await gh(args, opts)
+        const { headers, status } = splitResponse(run.stdout)
+        const reset = Number(headers['x-ratelimit-reset']) * 1000
+        const error = run.code !== 0 || (status && status >= 400) ? problemOf(run, headers) : undefined
+        const limited = error?.problem.kind === 'rate-limited' || (Number(headers['x-ratelimit-remaining']) < RESERVE && reset > Date.now())
+        if (limited || (error && (run.code === null || /HTTP 5\d\d|timeout|timed out|connection/i.test(error.message)))) {
+          const failures = (holds.get(host)?.failures ?? 0) + 1
+          const retry = error?.retryAt ?? (limited ? reset : 0)
+          const until = Math.max(holds.get(host)?.until ?? 0, retry > Date.now() ? retry : Date.now() + backoff(failures, intervals))
+          holds.set(host, { failures, until, limited })
+          console.error(`github: waiting until ${timeOf(until)} to ask ${host}: ${error?.message ?? 'low rate limit'}`)
+        } else if (error?.problem.kind === 'signed-out') await checkGh()
+        else if (!error && (holds.get(host)?.until ?? 0) <= Date.now()) holds.delete(host)
+        return run
+      }
+      const reads = options.activity ?? activity
+      const inspect = (url: string, brief = false) => once(`activity ${brief} ${url}`, () => reads.inspect(activityGh, url, signal, brief))
+      superego.method(BROWSE, ({ cwd, kind }) => reads.browse(activityGh, cwd.replace(/^~(?=$|\/)/, homedir()), kind, signal), {
+        params: obj({ cwd: str(), kind: union([lit('issue'), lit('pr'), lit('run'), lit('deployment')]) }),
+      })
+      superego.method(INSPECT, ({ url }) => inspect(url), { params: obj({ url: str() }) })
+      superego.method(LOG, ({ url, job, attempt }) => reads.log(activityGh, url, job, attempt, signal), {
+        params: obj({ url: str(), job: int({ minimum: 1 }), attempt: int({ minimum: 1 }) }),
+      })
+      superego.action(defineAction({
+        id: FOLLOW, title: 'Follow GitHub activity', expose: ['ui', 'cli'],
+        description: 'Attach or detach an issue, run or deployment, or watch delivery for 24 hours after an attached pull request merges.',
+        params: obj({ thread: str(), url: str(), remove: opt(bool()), events: opt(arr(str())), wake: opt(bool()) }),
+        async run({ thread, url, remove, events = [], wake = false }) {
+          await indexed
+          await superego.threads.get(thread)
+          // A stop needs no network, even while rate limited. For a PR, only the delivery watch lives here.
+          if (remove || !events.length) {
+            let found = false
+            await state.update(thread, s => {
+              if (!s?.activity?.some(f => f.url === url)) return s
+              found = true
+              return { ...s, activity: s.activity.flatMap(f => f.url !== url ? f : remove || f.item.kind === 'pr' ? [] : { ...f, events: [], wake: false }) }
+            })
+            if (remove || found) return null
+          }
+          const detail = await inspect(url, true)
+          const item = detail.item
+          if (events.some(e => !Object.hasOwn(choices[item.kind], e))) throw new RpcError('invalid', `Unknown ${item.kind} event`)
+          const next = advance(detail, events, wake).follow
+          if (next.error) console.error(`github: following ${url}: ${next.error}`)
+          await state.update(thread, s => {
+            const kept = s ?? empty()
+            if (item.kind === 'pr') {
+              if (!kept.prs.some(p => p.key === parsePr(next.url)?.key)) throw new RpcError('invalid', 'Attach this pull request first')
+              if (!events.length || item.state === 'closed') throw new RpcError('invalid', 'Choose delivery events for an open or merged pull request')
+              const until = kept.activity?.find(f => f.url === next.url)?.cursor.until
+              if (until) next.cursor.until = until
+            }
+            const others = (kept.activity ?? []).filter(f => f.url !== url && f.url !== item.url)
+            return { ...kept, activity: [...others, next] }
+          })
+          following.add(thread)
+          return publicFollow(next)
+        },
+      }))
+
+      // One serial sweep, independent of PR requests (including the bounded wait while archiving).
+      async function sweep() {
+        const snapshots = new Map<string, Promise<Detail>>()
+        for (const thread of following) {
+          if (signal.aborted) return
+          if (archived.has(thread)) continue
+          const kept = await keptOf(thread)
+          if (!kept?.activity?.length) { following.delete(thread); continue }
+          for (const old of kept.activity) {
+            if (signal.aborted || archived.has(thread)) break
+            const now = Date.now()
+            const expired = old.cursor.until !== undefined && now >= old.cursor.until
+            const merged = old.item.kind === 'pr' && kept.summaries[parsePr(old.url)!.key]?.state === 'merged'
+            const fast = old.events.length && (old.item.tone === 'pending' || (old.cursor.until && old.cursor.until - now > deliveryWindow - intervals.hot))
+            if (!expired && !(merged && !old.cursor.until && !old.error) && now - old.checkedAt < (fast ? intervals.fast : intervals.slow)) continue
+            let next: Tracked | undefined
+            let news: News[] = []
+            if (!expired) {
+              try {
+                const snapshot = snapshots.get(old.url) ?? inspect(old.url, true)
+                snapshots.set(old.url, snapshot)
+                const result = advance(await snapshot, old.events, old.wake, old)
+                next = result.follow
+                news = result.news
+              } catch (error) {
+                next = { ...old, checkedAt: now, error: messageOf(error) }
+              }
+              if (merged && !next.cursor.until) next = { ...next, cursor: { ...next.cursor, until: now + deliveryWindow } }
+              if (next.error && next.error !== old.error) console.error(`github: following ${old.url}: ${next.error}`)
+              if (next.item.kind === 'pr' && next.item.state === 'closed') next = undefined
+            }
+            if (signal.aborted || archived.has(thread)) break
+            // Commit only if still attached with this exact cursor and watch. A detach or edit wins over a late response.
+            let committed = false
+            await state.update(thread, s => {
+              if (!s?.activity || archived.has(thread)) return s
+              const current = s.activity.find(f => f.url === old.url)
+              if (!same(current, old)) return s
+              committed = true
+              return { ...s, activity: s.activity.flatMap(f => f === current ? next ?? [] : f) }
+            })
+            if (!committed || archived.has(thread) || !next || !news.length) continue
+            const headline = news.map(n => n.headline).join(' · ')
+            const job = news.find(n => n.job)?.job
+            const params = { url: next.url, ...(job ? { job } : {}) }
+            const data = { ...params, headline, detail: next.item.title }
+            const { held } = await superego.threads.notice(thread, {
+              kind: ACTIVITY_NOTICE, data, text: `${headline}: ${data.detail}`, failed: news.some(n => n.failed),
+              agent: `${headline}. GitHub: ${next.url}`, ...(next.wake ? { wake: { source: next.url, most: WAKES } } : {}),
+              actions: [{ label: 'Show', action: 'pane.open', params: { thread, kind: ACTIVITY, params } }],
+            })
+            if (held) console.error(`github: not waking thread ${thread} about ${next.url}: ${held}`)
+          }
         }
       }
 
@@ -970,6 +1104,7 @@ export function githubExtension(options: GithubOptions = {}) {
         clearTimeout(timer)
         for (const t of settling.values()) clearTimeout(t)
         await ticking
+        await sweeping
       }
     },
   })
