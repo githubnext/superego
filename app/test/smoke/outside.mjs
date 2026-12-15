@@ -1,6 +1,7 @@
 // Threads outside any project: Superego's, at the sidebar's foot. Folded, its row counts them; its caret unfolds them
 // over it, the most recently active first, as many as fit, then "N more · All threads", which opens All threads. One
-// opened stays in sight folded. With the Superego agent switched off, they stay: a plain Threads heading in its row's
+// opened stays in sight folded; held with others by ⌘- and ⇧-click, they're a bundle in its place until Esc. With the
+// Superego agent switched off, they stay: a plain Threads heading in its row's
 // place folds and unfolds them. Left as found: the agent on, archived, folded.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -44,6 +45,17 @@ export default async function outside(t, s) {
   // One opened from there shows; folded again, it stays in sight, alone.
   await t.run(`[...document.querySelectorAll('.app__sidebar .psb-foot__threads .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === 'Loose 15').click()`)
   await t.until(`document.querySelector('.app__sidebar .psb-foot__threads .psb-other.is-selected .psb-other__title')?.textContent === 'Loose 15'`, 'a thread outside projects opened from the foot')
+
+  // Held with others (sidebar/held.ts): ⌘-click one more, the bundle in the thread's place; ⇧-click two rows on, those
+  // between too; Esc lets go, the thread shown again.
+  const foot = (title) => `[...document.querySelectorAll('.app__sidebar .psb-foot__threads .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === '${title}')`
+  const cards = `[...document.querySelectorAll('.bundle__slot:not(.is-leaving) .bundle__name')].map((el) => el.textContent).join()`
+  await t.run(`${foot('Loose 14')}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`)
+  await t.until(`${cards} === 'Loose 14,Loose 15' && document.querySelector('.app__titlebar .titlebar__title')?.textContent === '2 threads'`, 'two held, the bundle in the thread\'s place')
+  await t.run(`${foot('Loose 12')}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))`)
+  await t.until(`${cards} === 'Loose 12,Loose 13,Loose 14,Loose 15' && document.querySelectorAll('.app__sidebar .psb-other.is-held').length === 4`, 'a range held')
+  t.key('Escape', [])
+  await t.until(`!document.querySelector('.bundle') && !document.querySelector('.app__sidebar .is-held') && document.querySelector('.thread__title')?.textContent === 'Loose 15'`, 'let go, the thread shown again')
   await t.click('.app__sidebar .psb-foot .psb-caret')
   await t.until(`JSON.stringify(${footLines}) === '["Loose 15"]' && !document.querySelector('.app__sidebar .psb-foot__more')`, 'folded, the one shown kept in sight')
 

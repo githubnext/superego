@@ -51,6 +51,8 @@ import { useDestinations, useThread, useAllThreads, useDraft, useHistory, useEdi
 import { markInternal, threadTarget, useDropDestination } from './sidebar/drop.ts'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { CollapsedSidebar } from './sidebar/collapsed.tsx'
+import { useHeld } from './sidebar/held.ts'
+import { Bundle, BundleNotice, plural, useBundleKeys } from './bundle.tsx'
 
 /** Dispatch an action from this window: `dispatch('app.sidebar')`, `dispatch('thread.select', { machine, thread })`. */
 export function useDispatch() {
@@ -170,6 +172,10 @@ export function Shell() {
   useWindowControls(app, narrow ? 'mobilebar' : 'titlebar')
   const fullScreen = useAppEvents(useKeyRouting())
   const setup = useSetup()
+  // Two or more threads held in the sidebar: the bundle in the thread's place (bundle.tsx).
+  const held = useHeld()
+  useBundleKeys(selection)
+  const holding = held.length >= 2 && tab !== 'settings'
 
   const sideOpen = narrow ? drawer : shownAs !== 'hidden'
   const collapsed = !narrow && shownAs === 'collapsed'
@@ -193,6 +199,7 @@ export function Shell() {
           <PlacedViews place="titlebar" frame={withContextMenu('titlebar')} />
           {tab === 'settings'
             ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">Settings</span></span>
+            : holding ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{plural(held.length)}</span></span>
             : active ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{active.label}</span></span>
             : draft ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{draftTitle(draft)}</span></span>
             : paged !== undefined ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{model.all.find((row) => row.id === paged)?.name ?? 'Project'}</span></span>
@@ -202,7 +209,7 @@ export function Shell() {
               <ArrowLeftIcon size={14} aria-hidden /><span>{previous ? `Back to thread${back ? ` · ${back.title}` : ''}` : 'Close'}</span>
             </Button>}
             <span className="app__strip" ref={setStrip} />
-            {tab !== 'settings' && selection && thread && machine && <ThreadTools machine={machine} thread={thread} />}
+            {tab !== 'settings' && !holding && selection && thread && machine && <ThreadTools machine={machine} thread={thread} />}
           </span>
           <OverflowMenu />
         </header>
@@ -258,7 +265,8 @@ export function Shell() {
             </BaseUI.Drawer.Portal>
             </BaseUI.Drawer.Root>
           )}
-          {active ? <div className="sheet sheet--page" data-destination={active.id}>
+          {holding ? <Bundle />
+            : active ? <div className="sheet sheet--page" data-destination={active.id}>
             <Contained key={active.id} name={active.owner.extension}><active.component close={close} /></Contained>
           </div> : draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
             : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension}><Page.component id={paged} /></Contained>
@@ -275,8 +283,9 @@ export function Shell() {
               </div></div>
             : setup ? <div className="sheet sheet--page"><SetupPage key={setup} machine={setup} /></div>
             : <div className="sheet sheet--page"><div className="app__empty">Select or start a thread.</div></div>}
+          <BundleNotice />
         </main>}
-        {tab !== 'settings' && !narrow && where && viewsIn(registry, threadPlaced, 'beside', where).length > 0 && (
+        {tab !== 'settings' && !holding && !narrow && where && viewsIn(registry, threadPlaced, 'beside', where).length > 0 && (
           <aside className="app__beside"><PlacedViews place="beside" machine={machine} thread={thread} frame={withMenuButton('beside', where)} /></aside>
         )}
       </div>

@@ -2,7 +2,8 @@
 // at a time picked or as soon as it needs you. The choices (Until I'm needed, Later today, Tomorrow, Next week, Pick a
 // time…) as menu items for any menu (`SnoozeMenuItems`, `SnoozeMenu`: a submenu), a title bar button, and ⌘⇧S's picker
 // for the thread shown. Each takes a list of threads, and snoozing goes through one window action (`threads.snooze`),
-// which moves the window on to the next thread when the one shown goes. A snoozed thread opened by its id says so in its
+// which moves the window on to the next thread when the one shown goes; whoever offers the choices can be told how it
+// went, thread by thread (`onSnoozed`), and say it themselves. A snoozed thread opened by its id says so in its
 // title bar, with Unsnooze; one back by itself has a mark on its line until it's looked at (`BackMark`).
 import { useEffect, useState, type FormEvent } from 'react'
 import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
@@ -24,6 +25,17 @@ export const SNOOZE = 'thread-snooze'
 
 /** A thread to snooze, by its machine and id. */
 export type SnoozeTarget = { machine: string; thread: string }
+
+/** How a snooze went, thread by thread: those snoozed (till `until`; none, until needed), and those that failed, why. */
+export type SnoozeResult = { snoozed: SnoozeTarget[]; failed: { at: SnoozeTarget; error: unknown }[]; until?: number | undefined }
+/** Told how a snooze went, instead of the window saying what failed. */
+export type OnSnoozed = (result: SnoozeResult) => void
+
+/** `threads.snooze` failing for some: its message names each, and `result` says which went and which didn't. */
+export class SnoozeFailed extends Error {
+  readonly result: SnoozeResult
+  constructor(message: string, result: SnoozeResult) { super(message); this.result = result }
+}
 
 /** Whether a thread can be snoozed here: its machine snoozes, and it's listed (not archived, nor an extension's own). */
 export const snoozable = (machine: MachineEntry | undefined, thread: Pick<ThreadInfo, 'hidden' | 'archived'>) =>
@@ -120,12 +132,13 @@ export function nextAfter(c: Pick<WindowContext, 'steps' | 'selection'> & { proj
   return next ? { machine: shown.machine, thread: next } : undefined
 }
 
-/** Asked for: the choices for these threads (⌘⇧S's picker), or (`time`) the field to pick a time in. */
-type Asking = { threads: SnoozeTarget[]; time?: boolean }
+/** Asked for: the choices for these threads (⌘⇧S's picker), or (`time`) the field to pick a time in; who's told how it went. */
+type Asking = { threads: SnoozeTarget[]; time?: boolean; onSnoozed?: OnSnoozed | undefined }
 const asking = createStore<Asking | null>('snooze.asking', null)
 
 /** Ask when to snooze these threads till: the choices (`time`: straight to picking a time). */
-export const askSnooze = (threads: SnoozeTarget[], { time = false } = {}) => asking.set({ threads, ...(time ? { time } : {}) })
+export const askSnooze = (threads: SnoozeTarget[], { time = false, onSnoozed }: { time?: boolean; onSnoozed?: OnSnoozed | undefined } = {}) =>
+  asking.set({ threads, ...(time ? { time } : {}), ...(onSnoozed ? { onSnoozed } : {}) })
 
 /** The window's snooze actions and its picker, the core's. */
 export function registerSnooze(core: UiApi) {
@@ -152,8 +165,9 @@ function LookedAtBack() {
 }
 
 /**
- * Snooze threads, each on its machine: until `until` (ms since the epoch), else until it's needed. The thread shown
- * among them, the window goes on to the next (`nextAfter`), once its snooze is in. What fails is said, every one.
+ * Snooze threads, each on its machine: until `until` (ms since the epoch), else until it's needed; one on a machine that
+ * can't, refused. The thread shown among them, the window goes on to the next (`nextAfter`), once its snooze is in. What
+ * fails is said, every one (`SnoozeFailed`, with which went).
  */
 export const snoozeAction = defineWindowAction({
   id: 'threads.snooze', title: 'Snooze threads',
@@ -162,16 +176,20 @@ export const snoozeAction = defineWindowAction({
     const shown = c.selection
     const leaving = threads.some((t) => same(shown, t))
     const next = leaving ? nextAfter(c, threads) : undefined
-    const done = await Promise.allSettled(threads.map((t) =>
-      c.dispatch('thread.snooze', { thread: t.thread, ...(until !== undefined ? { until } : {}) }, { machine: t.machine, source: 'snooze' })))
-    const failed = threads.flatMap((t, i) => {
+    const done = await Promise.allSettled(threads.map(async (t) => {
+      const machine = c.machines.find((m) => m.id === t.machine)
+      if (!has(machine, SNOOZE)) throw new Error(`${machine?.label ?? t.machine} can’t snooze threads until it’s updated`)
+      return c.dispatch('thread.snooze', { thread: t.thread, ...(until !== undefined ? { until } : {}) }, { machine: t.machine, source: 'snooze' })
+    }))
+    const failed = threads.flatMap((at, i) => {
       const result = done[i]!
-      return result.status === 'rejected' ? [{ t, error: result.reason as unknown }] : []
+      return result.status === 'rejected' ? [{ at, error: result.reason as unknown }] : []
     })
-    if (leaving && !failed.some(({ t }) => same(shown, t)) && same(c.selection, shown!)) c.select(next)
+    if (leaving && !failed.some(({ at }) => same(shown, at)) && same(c.selection, shown!)) c.select(next)
     if (failed.length) {
-      const said = failed.map(({ t, error }) => `${c.threadOf(t)?.title ?? t.thread}: ${error instanceof Error ? error.message : String(error)}`)
-      throw new Error(`Couldn’t snooze ${said.join('; ')}`)
+      const said = failed.map(({ at, error }) => `${c.threadOf(at)?.title ?? at.thread}: ${error instanceof Error ? error.message : String(error)}`)
+      const snoozed = threads.filter((t) => !failed.some(({ at }) => at === t))
+      throw new SnoozeFailed(`Couldn’t snooze ${said.join('; ')}`, { snoozed, failed, until })
     }
     return null
   },
@@ -187,20 +205,28 @@ export const snoozePickAction = defineWindowAction({
   run: (_p, c) => { if (c.selection) askSnooze([c.selection]) },
 })
 
-/** Snooze `threads` till `until` (none: until needed), as the action does; what fails is said in the window. */
-function useSnooze() {
+/**
+ * Snooze `threads` till `until` (none: until needed), as the action does. `onSnoozed` is told how it went, thread by
+ * thread, and says what failed itself; without it, what fails is said in the window.
+ */
+function useSnooze(onSnoozed?: OnSnoozed) {
   const dispatch = useRegistry().router.dispatch
   return (threads: SnoozeTarget[], until: number | undefined, source: string) =>
-    void dispatch('threads.snooze', { threads, ...(until !== undefined ? { until } : {}) }, { source })
-      .catch((error: unknown) => sayFailure('Snooze', threads.length === 1 ? 'Couldn’t snooze the thread' : `Couldn’t snooze ${threads.length} threads`, error))
+    void dispatch('threads.snooze', { threads, ...(until !== undefined ? { until } : {}) }, { source }).then(
+      () => onSnoozed?.({ snoozed: threads, failed: [], until }),
+      (error: unknown) => {
+        if (!onSnoozed) return sayFailure('Snooze', threads.length === 1 ? 'Couldn’t snooze the thread' : `Couldn’t snooze ${threads.length} threads`, error)
+        console.error('Snooze:', error)
+        onSnoozed(error instanceof SnoozeFailed ? error.result : { snoozed: [], failed: threads.map((at) => ({ at, error })), until })
+      })
 }
 
 /**
  * The choices as a menu's items, for these threads: in any menu (a right-click's, a title bar button's, a selection's).
- * Pick a time… opens a field for one, over the window.
+ * Pick a time… opens a field for one, over the window. `onSnoozed`: told how it went (see `useSnooze`).
  */
-export function SnoozeMenuItems({ threads, source }: { threads: SnoozeTarget[]; source: string }) {
-  const snooze = useSnooze()
+export function SnoozeMenuItems({ threads, source, onSnoozed }: { threads: SnoozeTarget[]; source: string; onSnoozed?: OnSnoozed }) {
+  const snooze = useSnooze(onSnoozed)
   const now = Date.now()
   return (
     <>
@@ -208,7 +234,7 @@ export function SnoozeMenuItems({ threads, source }: { threads: SnoozeTarget[]; 
         <Menu.Item key={choice.id} data-snooze={choice.id} onClick={() => snooze(threads, choice.until, source)}
           hint={choice.until !== undefined ? <span className="snooze-menu__when">{whenWords(choice.until, now)}</span> : undefined}>{choice.label}</Menu.Item>
       ))}
-      <Menu.Item data-snooze="pick" onClick={() => askSnooze(threads, { time: true })}>Pick a time…</Menu.Item>
+      <Menu.Item data-snooze="pick" onClick={() => askSnooze(threads, { time: true, onSnoozed })}>Pick a time…</Menu.Item>
     </>
   )
 }
@@ -272,7 +298,7 @@ function SnoozeOverlay() {
   const asked = asking.use()
   if (!asked) return null
   const close = () => asking.set(null)
-  return asked.time ? <PickTime threads={asked.threads} onClose={close} /> : <SnoozePicker threads={asked.threads} onClose={close} />
+  return asked.time ? <PickTime threads={asked.threads} onSnoozed={asked.onSnoozed} onClose={close} /> : <SnoozePicker threads={asked.threads} onClose={close} />
 }
 
 type PickerChoice = SnoozeChoice | { id: 'pick'; label: string; until?: undefined }
@@ -296,8 +322,8 @@ function SnoozePicker({ threads, onClose }: { threads: SnoozeTarget[]; onClose()
 }
 
 /** Pick a time…: a date and time field, tomorrow at 9:00 to start with, and Snooze. One already past is refused. */
-function PickTime({ threads, onClose }: { threads: SnoozeTarget[]; onClose(): void }) {
-  const snooze = useSnooze()
+function PickTime({ threads, onSnoozed, onClose }: { threads: SnoozeTarget[]; onSnoozed?: OnSnoozed | undefined; onClose(): void }) {
+  const snooze = useSnooze(onSnoozed)
   const [value, setValue] = useState(() => localInput(snoozeChoices().find((c) => c.id === 'tomorrow')!.until!))
   const [problem, setProblem] = useState<string>()
   useEffect(() => setProblem(undefined), [value])

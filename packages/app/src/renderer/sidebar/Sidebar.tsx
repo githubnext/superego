@@ -76,6 +76,7 @@ import { Foot } from './foot.tsx'
 import { ThreadCard } from './card.tsx'
 import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
 import { ProblemNote, Unreachable, useProblem, type Failed } from './problem.tsx'
+import { heldAt, heldClass, holdClicks, useHeld, useHeldRow } from './held.ts'
 import './styles.css'
 
 /**
@@ -300,9 +301,13 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
   const narrowing = useNarrowing()
   // ⌃T comes here from wherever the keyboard is.
   const focusKeys = useShortcut('focus.sidebar')
+  // ⌘- and ⇧-clicks on threads' rows hold them (held.ts).
+  const { selection, select } = useSelection()
+  const holding = useHeld().length > 0
+  const holds = holdClicks({ shown: selection && `${selection.machine}/${selection.thread}`, show: (key) => select(heldAt(key)) })
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
-    <div className={`psb ${ready ? 'is-ready' : ''}`} data-focus-scope {...shortcutAttributes(focusKeys)} onKeyDown={(event) => {
+    <div className={`psb ${ready ? 'is-ready' : ''} ${holding ? 'is-holding' : ''}`} data-focus-scope {...shortcutAttributes(focusKeys)} {...holds} onKeyDown={(event) => {
       if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       setFocus(null)
@@ -487,6 +492,9 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
   const shown = under(row, folds, keep)
   const canFold = foldable(row)
+  // On one machine, the row is its conversation: held as a thread's line is.
+  const holdKey = !lines && lead ? keyOf(lead) : undefined
+  const held = heldClass(useHeldRow(holdKey))
   // Opening it, anywhere: what failed to open it before goes once it opens.
   const open = (doing: string, on?: Seat) => attempt(`open:${row.id}`, doing, () => openProject(row, on))
   // ← and → on the row: fold it, unfold it.
@@ -499,7 +507,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
         <RowMenu row={row} failed={failed} onLead={(seat) => open(`Opening ${row.name} on ${seat.label}`, seat)}>
-          <ListItem {...promptDrop((drop) => openProject(row, undefined, drop))} data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
+          <ListItem {...promptDrop((drop) => openProject(row, undefined, drop))} data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''} ${held}`} data-hold={holdKey}
             selected={Boolean(drafting) || paged === row.id || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
@@ -613,8 +621,9 @@ function LeadLine({ project, seat, line, selected, onOpen }: { project: string; 
   const { selection } = useSelection()
   const lead = line.at
   const word = wordOf({ leads: [lead], threads: seat.family }, selection)
+  const held = heldClass(useHeldRow(keyOf(lead)))
   return (
-    <ListItem {...threadDrop(lead, onOpen)} data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
+    <ListItem {...threadDrop(lead, onOpen)} data-of={project} data-machine={seat.id} data-hold={keyOf(lead)} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''} ${held}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">{seat.signIn ? 'sign in' : 'offline'}</span>}>
       <span className="psb-other__name" title={lead.thread.title}>
@@ -641,10 +650,11 @@ export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: 
   const machine = useMachines().find((m) => m.id === line.at.machine)
   const named = seat ?? (machine && { id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) })
   const swipe = useLineSwipe(line.at)
+  const held = heldClass(useHeldRow(keyOf(line.at)))
   return (
     <Carded at={line.at}>
-      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''}`} selected={selected}
-        data-thread={keyOf(line.at)} {...placed(line)}
+      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
+        data-thread={keyOf(line.at)} data-hold={keyOf(line.at)} {...placed(line)}
         leading={<Mark thread={thread} />}
         onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
         <span className="psb-other__name">
@@ -938,10 +948,11 @@ const PinnedRow = memo(function PinnedRow({ at, where, machine, selected, failed
   selected: boolean; failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
 }) {
   const open = () => onSelect({ machine: at.machine, thread: at.thread.id })
+  const held = heldClass(useHeldRow(keyOf(at)))
   return (
     <ThreadMenu at={at} failed={failed}>
       <Carded at={at}>
-      <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={selected} data-pin={`${at.machine}/${at.thread.id}`}
+      <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'} ${held}`} selected={selected} data-pin={`${at.machine}/${at.thread.id}`} data-hold={keyOf(at)}
         leading={<Mark thread={at.thread} />}
         {...threadDrop(at, open)} onKeyDown={lineKeys} onClick={open} trailing={ago(at.thread.activeAt)}>
         <span className="psb-other__name">

@@ -59,6 +59,12 @@
 .app__sidebar:not(:has(> :not(template))) { display: none; }
 :is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item:hover { background: var(--superego-fill); }
 :is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item.is-selected { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+/* Threads held together (sidebar/held.ts) look selected, the last one picked (the bundle's top card) ringed in the
+   accent; while they're held, the thread shown no longer does, unless it's one of them. */
+:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item.is-held { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item.is-held.is-top { box-shadow: 0 0 0 1px var(--superego-accent), var(--superego-card-edge); }
+:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .psb.is-holding .superego-list-item.is-selected:not(.is-held) { box-shadow: none; }
+:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .psb.is-holding .superego-list-item.is-selected:not(.is-held, :hover) { background: none; }
 /* Its edge (sidebar-edge.tsx), at the panel's (with it hidden, the window's): a strip to drag, quiet until it's pointed
    at or dragged, when a line and a grip show on it, as on the panes' handles.
    Dragged short enough to hide it, the sidebar dims. */
@@ -1728,6 +1734,74 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   border-radius: 9px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); font-size: var(--superego-text-sm); color: var(--superego-text);
 }
 .pane-mat-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
+/* The bundle (bundle.tsx): the threads held, on the mat in the thread's place, stacked like an index box. Each card
+   340 by 172, the one in front low and full size, each behind 30px higher and 4.5% smaller, so every title line shows;
+   the newest lands on top from above, tilted; one let go lifts off; snoozed or archived, they file down out of sight.
+   Under them, the bar: the count, the actions and Esc, raised off the mat. */
+.pane-mat.bundle { flex: 1; min-height: 0; animation: bundle-in .2s ease-out; }
+.app:not(.is-narrow) .pane-mat.bundle { margin: var(--sheet-top) var(--side-inset) var(--side-inset); }
+@keyframes bundle-in { from { opacity: 0; } }
+.bundle__on { position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); }
+.bundle__stack { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.bundle__slot { position: absolute; left: -170px; top: -86px; width: 340px; transform-origin: 50% 50%; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .25s; }
+.bundle__card {
+  position: relative; height: 172px; box-sizing: border-box; padding: 12px 14px 0; border-radius: 10px; background: var(--superego-bg); overflow: hidden;
+  font-size: var(--superego-text-ui); line-height: 1.45; color: var(--superego-text);
+  box-shadow: 0 0 0 .5px var(--superego-border), 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .3)), 0 10px 24px -10px light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .6));
+}
+.bundle__title { display: flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; }
+.bundle__mark { flex: none; display: grid; place-items: center; width: 12px; height: 12px; font-size: 12px; }
+.bundle__mark svg { width: 12px; height: 12px; }
+.bundle__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bundle__where { display: flex; align-items: center; gap: 5px; margin: 2px 0 10px 19px; font-size: var(--superego-text-xs); color: var(--superego-faint); white-space: nowrap; overflow: hidden; }
+.bundle__where .is-working, .bundle__where .is-done { color: var(--superego-accent); }
+.bundle__where .is-blocked { color: var(--superego-status-blocked-text); font-weight: 500; }
+.bundle__where .is-error { color: var(--superego-status-error-text); font-weight: 500; }
+.bundle__body {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--superego-text-sm); line-height: 1.5;
+  -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent);
+}
+.bundle__said { margin: 0; color: var(--superego-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.bundle__fact { max-width: 100%; color: var(--superego-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bundle__folder { font: var(--superego-text-xs) var(--superego-mono); }
+.bundle__slot.is-landing .bundle__card { animation: bundle-land .5s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes bundle-land {
+  0% { transform: translate(14px, -70px) rotate(-7deg) scale(1.08); opacity: 0; box-shadow: 0 0 0 .5px var(--superego-border), 0 30px 40px -12px rgb(0 0 0 / .25); }
+  55% { opacity: 1; }
+  100% { transform: none; }
+}
+.bundle__slot.is-leaving { pointer-events: none; }
+.bundle__slot.is-leaving .bundle__card { animation: bundle-lift .3s ease-in forwards; }
+@keyframes bundle-lift { to { transform: translate(-10px, -60px) rotate(5deg) scale(1.04); opacity: 0; } }
+.bundle__slot.is-filed .bundle__card { animation: bundle-file .36s cubic-bezier(.5, 0, .8, .4) forwards; }
+@keyframes bundle-file { to { transform: translateY(260px) scale(.7); opacity: 0; } }
+.bundle__bar {
+  position: absolute; left: 50%; bottom: 28px; translate: -50% 0; z-index: 200; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 14px;
+  border-radius: 12px; background: var(--superego-raised); font-size: var(--superego-text-ui); color: var(--superego-text); white-space: nowrap;
+  box-shadow: var(--superego-card-edge), 0 12px 28px -12px light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .7));
+  animation: bundle-bar .3s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes bundle-bar { from { translate: -50% 80px; opacity: 0; } }
+.bundle__count { margin-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bundle__act, .bundle__esc { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font: inherit; color: var(--superego-text); cursor: default; -webkit-app-region: no-drag; }
+.bundle__act svg { color: var(--superego-muted); }
+.bundle__act:is(:hover, [data-popup-open]), .bundle__esc:hover { background: var(--superego-hover); }
+.bundle__rule { width: .5px; height: 16px; margin: 0 4px; background: var(--superego-border); }
+.bundle__esc { margin-left: 2px; padding: 0 8px; color: var(--superego-faint); }
+.bundle__esc:hover { color: var(--superego-text); }
+.bundle__esc kbd { font: var(--superego-text-xs) var(--superego-mono); color: inherit; }
+/* "Archived 4 threads · Undo", and what failed, thread by thread, at the top of the thread's place (its foot is its
+   composer's). */
+.bundle-notice {
+  position: absolute; right: 24px; top: 16px; z-index: 30; display: flex; flex-direction: column; gap: 4px; max-width: min(420px, calc(100% - 48px)); padding: 7px 12px;
+  border-radius: 9px; background: var(--superego-raised); box-shadow: var(--superego-card-edge), 0 8px 20px -8px rgb(0 0 0 / .2); font-size: var(--superego-text-sm); color: var(--superego-text);
+}
+.bundle-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
+.bundle-notice__line { display: flex; align-items: center; gap: 10px; }
+.bundle-notice__failed { color: var(--superego-status-error-text); padding-right: 18px; overflow-wrap: anywhere; }
+.bundle-notice__failed strong { font-weight: 600; }
+.bundle-notice .bundle-notice__close { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--superego-muted); }
+.bundle-notice .bundle-notice__close:hover { background: var(--superego-hover); color: var(--superego-text); }
 .pane-empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); text-align: center; }
 .pane-issue { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--superego-space-2); padding: var(--superego-space-3); overflow: auto; overflow-wrap: anywhere; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 .missing-pane { overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2); }
