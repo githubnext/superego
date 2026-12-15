@@ -4,6 +4,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, 
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, WarningIcon, XIcon } from '@superegotools/ui'
+import type { ThreadDetail } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
@@ -103,7 +104,7 @@ function transcriptThreadKey(thread: ThreadInfo): string {
 }
 
 /** A thread's transcript: `view` as watched (scrolled back), and the run going on (`live`). */
-export const Transcript = memo(function Transcript({ machine, thread, view, live, detail = 'standard' }: { detail?: 'quiet' | 'standard' | 'detailed'; machine: MachineEntry; thread: ThreadInfo; view: ConversationView; live: LiveState | undefined }) {
+export const Transcript = memo(function Transcript({ machine, thread, view, live, detail = 'standard' }: { detail?: ThreadDetail; machine: MachineEntry; thread: ThreadInfo; view: ConversationView; live: LiveState | undefined }) {
   // Stabilize `Here` across `thread.cost` / `activeAt` / `status` updates that don't affect how committed items render.
   const threadKey = transcriptThreadKey(thread)
   const stableThread = useMemo(() => thread, [threadKey])

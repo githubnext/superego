@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
+import type { ThreadDetail } from '../src/shared/app-settings.ts'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider } from '../src/renderer/registry.tsx'
 import { registerToolRows } from '../src/renderer/tool-rows.tsx'
@@ -42,7 +43,7 @@ let root: Root | undefined
 let container: HTMLElement
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; container?.remove() })
 
-async function draw(entries: EntryRecord[], divider = tasks, detail?: 'quiet' | 'detailed') {
+async function draw(entries: EntryRecord[], divider = tasks, detail?: ThreadDetail) {
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
   const registry = createRegistry(app, [divider], registerToolRows)
