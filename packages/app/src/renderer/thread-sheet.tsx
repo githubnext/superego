@@ -18,7 +18,7 @@ import { isPinned } from './pins.ts'
 import { useProjects, useSelection } from './state.tsx'
 import { startRename, useRenaming } from './rename.ts'
 import { TitleField } from './thread-header.tsx'
-import { askSnooze, snoozable } from './snooze.tsx'
+import { askSnooze, snoozable, unsnooze } from './snooze.tsx'
 import { ChipRows, SheetItem, SheetMenu } from './thread-menu.tsx'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -103,7 +103,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                   )}
                   {!thread.archived && <SheetMenu close={close}><Slot name="thread.menu" props={{ machine, thread }} /></SheetMenu>}
                   {thread.snoozed
-                    ? <SheetItem id="unsnooze" icon={ClockIcon} onClick={() => run('thread.unsnooze', { thread: thread.id })}>Unsnooze</SheetItem>
+                    ? <SheetItem id="unsnooze" icon={ClockIcon} onClick={() => { close(); void unsnooze(registry.router.dispatch, [{ machine: machine.id, thread: thread.id }], 'sheet') }}>Unsnooze</SheetItem>
                     : snoozable(machine, thread) && <SheetItem id="snooze" icon={ClockIcon} onClick={() => { close(); askSnooze([{ machine: machine.id, thread: thread.id }]) }}>Snooze…</SheetItem>}
                   {thread.archived
                     ? <SheetItem id="unarchive" icon={ArrowCounterClockwiseIcon} onClick={() => run('thread.unarchive', { thread: thread.id })}>Unarchive</SheetItem>

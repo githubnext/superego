@@ -5,11 +5,12 @@
 // One picked lands on top; one dropped lifts off. Under the stack, a bar: how many, Focus all (the top one shown, the
 // rest as thread panes beside it, as ⌘⏎ in All threads opens one), Snooze all (the threads' own snooze choices,
 // snooze.tsx), Archive all, and Esc. Snoozed or archived, the cards file away and a notice says so, with Undo
-// (`thread.unsnooze`, `thread.unarchive`) and, thread by thread, what failed.
+// (`threads.unsnooze`, `thread.unarchive`) and, thread by thread, what failed.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { statusShape, statusWord, threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ClockIcon, ColumnsIcon, Menu, StatusGlyph, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
+import { eachThread, errorWords, ThreadsFailed, type EachResult } from './each-thread.ts'
 import { createStore } from './local-state.ts'
 import { ProjectIcon } from './project-icon.tsx'
 import { useRegistry } from './registry.tsx'
@@ -21,24 +22,31 @@ import { heldAt, holdStore, letGo, setHeld, useHeld, type HeldKey } from './side
 /** A thread held, as the bundle has it. */
 export type Bundled = { key: HeldKey; machine: string; thread: ThreadInfo }
 /** What an action did, thread by thread. */
-export type BulkResult = { done: Bundled[]; failed: { item: Bundled; error: unknown }[] }
+export type BulkResult = EachResult<Bundled>
 type Dispatch = (id: string, params: Record<string, unknown>, options: { machine?: string; source: string }) => Promise<unknown>
 
 export const plural = (n: number) => `${n} thread${n === 1 ? '' : 's'}`
 
-/** Run `run` for each thread, all at once: which went, and which failed and why. */
-export async function eachThread(items: readonly Bundled[], run: (item: Bundled) => Promise<unknown>): Promise<BulkResult> {
-  const settled = await Promise.allSettled(items.map((item) => Promise.resolve().then(() => run(item))))
-  const done: Bundled[] = []
-  const failed: BulkResult['failed'] = []
-  settled.forEach((s, i) => s.status === 'fulfilled' ? done.push(items[i]!) : failed.push({ item: items[i]!, error: s.reason }))
-  for (const { item, error } of failed) console.error(`The bundle: ${item.thread.title} on ${item.machine}:`, error)
-  return { done, failed }
-}
-
 /** Archive each thread, on its machine (`thread.archive`). */
 export const archiveAll = (dispatch: Dispatch, items: readonly Bundled[]) =>
-  eachThread(items, (item) => dispatch('thread.archive', { thread: item.thread.id }, { machine: item.machine, source: 'bundle' }))
+  eachThread('archive', items, (item) => dispatch('thread.archive', { thread: item.thread.id }, { machine: item.machine, source: 'bundle' }))
+
+/** Unarchive each thread, on its machine (`thread.unarchive`). */
+const unarchiveAll = (dispatch: Dispatch, items: readonly Bundled[]) =>
+  eachThread('unarchive', items, (item) => dispatch('thread.unarchive', { thread: item.thread.id }, { machine: item.machine, source: 'bundle' }))
+
+/** Unsnooze the threads, at once (`threads.unsnooze`), as the window unsnoozes any. */
+async function unsnoozeAll(dispatch: Dispatch, items: readonly Bundled[]): Promise<BulkResult> {
+  const of = (t: { machine: string; thread: string }) => items.find((i) => i.machine === t.machine && i.thread.id === t.thread)!
+  try {
+    await dispatch('threads.unsnooze', { threads: items.map((i) => ({ machine: i.machine, thread: i.thread.id })) }, { source: 'bundle' })
+    return { done: [...items], failed: [] }
+  } catch (error) {
+    if (!(error instanceof ThreadsFailed)) return { done: [], failed: items.map((item) => ({ item, error })) }
+    const { done, failed } = (error as ThreadsFailed<{ machine: string; thread: string }>).result
+    return { done: done.map(of), failed: failed.map(({ item, error }) => ({ item: of(item), error })) }
+  }
+}
 
 /**
  * Focus all: the top one (`items[0]`) shown, the rest beside it as thread panes in its row, in order (`pane.open` of
@@ -71,7 +79,7 @@ type Said = { text?: string; undo?: () => void; failed: { title: string; text: s
 const said = createStore<Said | null>('bundle.said', null)
 
 const failures = (doing: string, failed: BulkResult['failed']) =>
-  failed.map(({ item, error }) => ({ title: item.thread.title, text: `Couldn’t ${doing}: ${error instanceof Error ? error.message : String(error)}` }))
+  failed.map(({ item, error }) => ({ title: item.thread.title, text: `Couldn’t ${doing}: ${errorWords(error)}` }))
 
 /**
  * The threads held, as the bundle draws them: each found among its machine's threads. One listed and then gone
@@ -128,7 +136,7 @@ export function Bundle() {
   const canSnooze = items.some((i) => snoozable(machines.find((m) => m.id === i.machine), i.thread))
 
   /** Archived or snoozed: the cards file away while it runs, then the thread shows again, and the notice says how it went. */
-  const putAway = async (doing: string, past: string, run: () => Promise<BulkResult>, undo: { id: string; doing: string }) => {
+  const putAway = async (doing: string, past: string, run: () => Promise<BulkResult>, undo: { run: (items: readonly Bundled[]) => Promise<BulkResult>; doing: string }) => {
     setFiling(true)
     const [result] = await Promise.all([run(), new Promise((r) => setTimeout(r, 360))])
     holdStore.set({ held: [] })
@@ -139,7 +147,7 @@ export function Bundle() {
         text: `${past} ${plural(done.length)}`,
         undo: () => {
           said.set(null)
-          void eachThread(done, (item) => dispatch(undo.id, { thread: item.thread.id }, { machine: item.machine, source: 'bundle' })).then(({ done: back, failed }) => {
+          void undo.run(done).then(({ done: back, failed }) => {
             if (back.length >= 2) setHeld(back.map((i) => i.key))
             if (failed.length) said.set({ failed: failures(undo.doing, failed) })
           })
@@ -148,11 +156,12 @@ export function Bundle() {
       failed: failures(doing, failed),
     })
   }
-  const archive = () => void putAway('archive', 'Archived', () => archiveAll(dispatch, top), { id: 'thread.unarchive', doing: 'unarchive' })
+  const archive = () => void putAway('archive', 'Archived', () => archiveAll(dispatch, top), { run: (items) => unarchiveAll(dispatch, items), doing: 'unarchive' })
   // Told by the snooze choices how it went, thread by thread.
-  const snoozed = ({ snoozed, failed }: SnoozeResult) => {
+  const snoozed = ({ done, failed }: SnoozeResult) => {
     const of = (at: { machine: string; thread: string }) => top.find((i) => i.machine === at.machine && i.thread.id === at.thread)!
-    void putAway('snooze', 'Snoozed', async () => ({ done: snoozed.map(of), failed: failed.map(({ at, error }) => ({ item: of(at), error })) }), { id: 'thread.unsnooze', doing: 'unsnooze' })
+    void putAway('snooze', 'Snoozed', async () => ({ done: done.map(of), failed: failed.map(({ item, error }) => ({ item: of(item), error })) }),
+      { run: (items) => unsnoozeAll(dispatch, items), doing: 'unsnooze' })
   }
   const focus = () => {
     holdStore.set({ held: [] })

@@ -3,6 +3,7 @@
 // Projects sidebar kept, as an extension, is moved to these keys once: local-state.ts.)
 import { obj, opt, str } from '@superegotools/protocol'
 import { defineWindowAction } from '../actions.tsx'
+import { errorWords, ThreadsFailed } from '../each-thread.ts'
 import { createStore, type Store } from '../local-state.ts'
 import type { Picked, Sort } from './model.ts'
 
@@ -35,10 +36,13 @@ export function readSidebarState() {
   failure = createStore<Failure | null>('sidebar.failure', null)
 }
 
-/** Say in the window (and on the console) that `doing` failed ("Couldn’t open Ledger"), under `title`. */
+/**
+ * Say in the window (and on the console) that `doing` failed ("Couldn’t open Ledger"), under `title`. Failing for
+ * several threads, it's said as that failure says it, thread by thread (`ThreadsFailed`).
+ */
 export function sayFailure(title: string, doing: string, error: unknown) {
   console.error(`${title}: ${doing}`, error)
-  failure.set({ title, text: `${doing}: ${error instanceof Error ? error.message : String(error)}` })
+  failure.set({ title, text: error instanceof ThreadsFailed ? error.message : `${doing}: ${errorWords(error)}` })
 }
 
 /** Focus this window's sidebar on a project (by id), or leave it (null). */

@@ -19,7 +19,7 @@ import { useRegistry } from './registry.tsx'
 import { paneTitle, shownPanes } from './lookups.ts'
 import { useMachines, useSelection, useSnoozedAll } from './state.tsx'
 import { has } from './client.ts'
-import { SNOOZE, untilWords } from './snooze.tsx'
+import { SNOOZE, unsnooze, untilWords } from './snooze.tsx'
 import { ProjectIcon } from './project-icon.tsx'
 import { focusColumn } from './focus.ts'
 import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
@@ -243,8 +243,6 @@ export function AllThreads({ archived: archivedAtFirst = false, snoozed: snoozed
         }),
       }))
     })
-    // Opened, a snoozed thread is unsnoozed: it's back in its list.
-    const unsnooze = (machine: string, thread: ThreadInfo) => dispatch('thread.unsnooze', { thread: thread.id }, { machine, source: 'all threads' })
     const snoozedRows = snoozedThreads(snoozedAll, model.all).map(({ machine, thread, place }): Row => ({
       key: `snoozed:${machine}/${thread.id}`, kind: 'thread', title: thread.title,
       glyph: <StatusGlyph status={thread.status} quiet={thread.quiet} />,
@@ -253,11 +251,15 @@ export function AllThreads({ archived: archivedAtFirst = false, snoozed: snoozed
         <button type="button" className="all-threads__unsnooze" onMouseDown={(e) => e.preventDefault()}
           onClick={(event) => {
             event.stopPropagation()
-            void unsnooze(machine, thread).catch((error: unknown) => sayFailure('All threads', `Couldn’t unsnooze ${thread.title}`, error))
+            void unsnooze(dispatch, [{ machine, thread: thread.id }], 'all threads')
           }}>Unsnooze</button>
       ),
       path: `${placeWords(place)} ${thread.title}`, current: selection?.machine === machine && selection.thread === thread.id,
-      go: (beside) => go(`Couldn’t open ${thread.title}`, async () => { await unsnooze(machine, thread); await show(machine, thread.id, beside) }),
+      // Opened, it's unsnoozed first: back in its list.
+      go: (beside) => go(`Couldn’t open ${thread.title}`, async () => {
+        await dispatch('threads.unsnooze', { threads: [{ machine, thread: thread.id }] }, { source: 'all threads' })
+        await show(machine, thread.id, beside)
+      }),
     }))
     return { threads: threadRows, projects: projectRows, panes: paneRows, snoozed: snoozedRows }
   }, [model, machines, selection?.machine, selection?.thread, withArchived, archived, snoozedAll])

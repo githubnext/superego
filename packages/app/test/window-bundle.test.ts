@@ -48,6 +48,7 @@ const machine = () => {
         return null
       },
       'thread.unsnooze': ({ thread }: { thread: string }) => {
+        if (thread === refuse) throw new Error('it’s busy')
         threads = [...threads, THREADS.find((t) => t.id === thread)!]
         m.setThreads(threads)
         return null
@@ -172,4 +173,22 @@ it('snoozes them all from the snooze choices, Pick a time too, with Undo, saying
   await ui.until(() => Boolean($('.snooze-time__field')), 'the time field')
   $$('.snooze-time button').find((b) => b.textContent === 'Snooze')!.click()
   await ui.until(() => !$('.bundle') && $('.bundle-notice__line')?.textContent === 'Snoozed 2 threadsUndo', 'snoozed at the time picked, and said')
+})
+
+it('says which failed to unsnooze on Undo, as the window says it anywhere', async () => {
+  const m = machine()
+  ui = await mountUi({ window: true, machines: [m], select: { thread: 'b' } })
+  await ui.until(() => Boolean($('.psb [data-hold="local/c"]')), 'the threads in the sidebar')
+  click(line('c'), { shiftKey: true })
+  await ui.until(() => cards().length === 3, 'three held')
+  $('.bundle__act[data-act="snooze"]')!.click()
+  await ui.until(() => Boolean($('[data-snooze="tomorrow"]')), 'the snooze choices')
+  $('[data-snooze="tomorrow"]')!.click()
+  await ui.until(() => $('.bundle-notice__line')?.textContent === 'Snoozed 3 threadsUndo', 'snoozed, and said')
+  refuse = 'b'
+  $('.bundle-notice__line button')!.click()
+  await ui.until(() => $('.bundle-notice__failed')?.textContent === 'b title Couldn’t unsnooze: it’s busy', 'which failed, said')
+  expect(ran(m, 'thread.unsnooze')).toEqual(['a', 'b', 'c'])
+  await ui.until(() => cards().length === 2, 'the rest back, and held again')
+  refuse = undefined
 })

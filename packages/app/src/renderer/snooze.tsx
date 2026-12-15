@@ -3,14 +3,16 @@
 // time…) as menu items for any menu (`SnoozeMenuItems`, `SnoozeMenu`: a submenu), a title bar button, and ⌘⇧S's picker
 // for the thread shown. Each takes a list of threads, and snoozing goes through one window action (`threads.snooze`),
 // which moves the window on to the next thread when the one shown goes; whoever offers the choices can be told how it
-// went, thread by thread (`onSnoozed`), and say it themselves. A snoozed thread opened by its id says so in its
-// title bar, with Unsnooze; one back by itself has a mark on its line until it's looked at (`BackMark`).
+// went, thread by thread (`onSnoozed`), and say it themselves. Unsnoozing, the same: one window action for a list
+// (`threads.unsnooze`), each thread's failure said. A snoozed thread opened by its id says so in its title bar, with
+// Unsnooze; one back by itself has a mark on its line until it's looked at (`BackMark`).
 import { useEffect, useState, type FormEvent } from 'react'
 import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
 import { BellIcon, Button, ClockIcon, Dialog, IconButton, Menu, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { defineWindowAction, type WindowContext } from './actions.tsx'
 import { has } from './client.ts'
+import { eachThread, ThreadsFailed, type EachResult } from './each-thread.ts'
 import type { UiApi } from './extension-api.ts'
 import { useShortcut } from './keys.ts'
 import { createStore } from './local-state.ts'
@@ -27,15 +29,10 @@ export const SNOOZE = 'thread-snooze'
 export type SnoozeTarget = { machine: string; thread: string }
 
 /** How a snooze went, thread by thread: those snoozed (till `until`; none, until needed), and those that failed, why. */
-export type SnoozeResult = { snoozed: SnoozeTarget[]; failed: { at: SnoozeTarget; error: unknown }[]; until?: number | undefined }
+export type SnoozeResult = EachResult<SnoozeTarget> & { until?: number | undefined }
 /** Told how a snooze went, instead of the window saying what failed. */
 export type OnSnoozed = (result: SnoozeResult) => void
-
-/** `threads.snooze` failing for some: its message names each, and `result` says which went and which didn't. */
-export class SnoozeFailed extends Error {
-  readonly result: SnoozeResult
-  constructor(message: string, result: SnoozeResult) { super(message); this.result = result }
-}
+type Dispatch = (id: string, params: Record<string, unknown>, options: { machine?: string; source: string }) => Promise<unknown>
 
 /** Whether a thread can be snoozed here: its machine snoozes, and it's listed (not archived, nor an extension's own). */
 export const snoozable = (machine: MachineEntry | undefined, thread: Pick<ThreadInfo, 'hidden' | 'archived'>) =>
@@ -143,6 +140,7 @@ export const askSnooze = (threads: SnoozeTarget[], { time = false, onSnoozed }: 
 /** The window's snooze actions and its picker, the core's. */
 export function registerSnooze(core: UiApi) {
   core.action(snoozeAction)
+  core.action(unsnoozeAction)
   core.action(snoozePickAction)
   core.action(unsnoozeShownAction)
   core.slot('overlay', SnoozeOverlay)
@@ -168,7 +166,7 @@ function LookedAtBack() {
 /**
  * Snooze threads, each on its machine: until `until` (ms since the epoch), else until it's needed; one on a machine that
  * can't, refused. The thread shown among them, the window goes on to the next (`nextAfter`), once its snooze is in. What
- * fails is said, every one (`SnoozeFailed`, with which went).
+ * fails is said, every one (`ThreadsFailed`, with which went).
  */
 export const snoozeAction = defineWindowAction({
   id: 'threads.snooze', title: 'Snooze threads',
@@ -177,24 +175,31 @@ export const snoozeAction = defineWindowAction({
     const shown = c.selection
     const leaving = threads.some((t) => same(shown, t))
     const next = leaving ? nextAfter(c, threads) : undefined
-    const done = await Promise.allSettled(threads.map(async (t) => {
+    const result = await eachThread('snooze', threads, (t) => {
       const machine = c.machines.find((m) => m.id === t.machine)
       if (!has(machine, SNOOZE)) throw new Error(`${machine?.label ?? t.machine} can’t snooze threads until it’s updated`)
       return c.dispatch('thread.snooze', { thread: t.thread, ...(until !== undefined ? { until } : {}) }, { machine: t.machine, source: 'snooze' })
-    }))
-    const failed = threads.flatMap((at, i) => {
-      const result = done[i]!
-      return result.status === 'rejected' ? [{ at, error: result.reason as unknown }] : []
     })
-    if (leaving && !failed.some(({ at }) => same(shown, at)) && same(c.selection, shown!)) c.select(next)
-    if (failed.length) {
-      const said = failed.map(({ at, error }) => `${c.threadOf(at)?.title ?? at.thread}: ${error instanceof Error ? error.message : String(error)}`)
-      const snoozed = threads.filter((t) => !failed.some(({ at }) => at === t))
-      throw new SnoozeFailed(`Couldn’t snooze ${said.join('; ')}`, { snoozed, failed, until })
-    }
+    if (leaving && !result.failed.some(({ item }) => same(shown, item)) && same(c.selection, shown!)) c.select(next)
+    if (result.failed.length) throw new ThreadsFailed('snooze', result, (at) => c.threadOf(at)?.title ?? at.thread)
     return null
   },
 })
+
+/** Unsnooze threads, each on its machine. What fails is said, every one (`ThreadsFailed`, with which went). */
+export const unsnoozeAction = defineWindowAction({
+  id: 'threads.unsnooze', title: 'Unsnooze threads',
+  params: obj({ threads: arr(obj({ machine: str(), thread: str() }), { minItems: 1 }) }),
+  async run({ threads }, c) {
+    const result = await eachThread('unsnooze', threads, (t) => c.dispatch('thread.unsnooze', { thread: t.thread }, { machine: t.machine, source: 'unsnooze' }))
+    if (result.failed.length) throw new ThreadsFailed('unsnooze', result, (at) => c.threadOf(at)?.title ?? at.thread)
+    return null
+  },
+})
+
+/** Unsnooze threads (`threads.unsnooze`), what fails said in the window: for a button. */
+export const unsnooze = (dispatch: Dispatch, threads: SnoozeTarget[], source: string) =>
+  dispatch('threads.unsnooze', { threads }, { source }).then(() => undefined, (error: unknown) => sayFailure('Snooze', 'Couldn’t unsnooze', error))
 
 /** ⌘⇧S: the choices for the thread shown, one the window can snooze. */
 export const snoozePickAction = defineWindowAction({
@@ -211,12 +216,7 @@ export const unsnoozeShownAction = defineWindowAction({
   id: 'thread.unsnoozeShown', title: 'Unsnooze',
   when: (c) => Boolean(c.selection && c.threadOf(c.selection)?.snoozed),
   run: async (_p, c) => {
-    const shown = c.selection
-    if (!shown) return
-    await c.dispatch('thread.unsnooze', { thread: shown.thread }, { machine: shown.machine, source: 'palette' }).catch((error: unknown) => {
-      sayFailure('Snooze', `Couldn’t unsnooze ${c.threadOf(shown)?.title ?? 'the thread'}`, error)
-      throw error
-    })
+    if (c.selection) await unsnooze(c.dispatch, [{ machine: c.selection.machine, thread: c.selection.thread }], 'palette')
   },
 })
 
@@ -228,11 +228,11 @@ function useSnooze(onSnoozed?: OnSnoozed) {
   const dispatch = useRegistry().router.dispatch
   return (threads: SnoozeTarget[], until: number | undefined, source: string) =>
     void dispatch('threads.snooze', { threads, ...(until !== undefined ? { until } : {}) }, { source }).then(
-      () => onSnoozed?.({ snoozed: threads, failed: [], until }),
+      () => onSnoozed?.({ done: threads, failed: [], until }),
       (error: unknown) => {
         if (!onSnoozed) return sayFailure('Snooze', threads.length === 1 ? 'Couldn’t snooze the thread' : `Couldn’t snooze ${threads.length} threads`, error)
         console.error('Snooze:', error)
-        onSnoozed(error instanceof SnoozeFailed ? error.result : { snoozed: [], failed: threads.map((at) => ({ at, error })), until })
+        onSnoozed(error instanceof ThreadsFailed ? { ...error.result as EachResult<SnoozeTarget>, until } : { done: [], failed: threads.map((item) => ({ item, error })), until })
       })
 }
 
@@ -286,12 +286,10 @@ export function SnoozeButton({ machine, thread, className = '' }: { machine: Mac
 export function SnoozedNote({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const dispatch = useRegistry().router.dispatch
   if (!thread.snoozed) return null
-  const unsnooze = () => void dispatch('thread.unsnooze', { thread: thread.id }, { machine: machine.id, source: 'header' })
-    .catch((error: unknown) => sayFailure('Snooze', `Couldn’t unsnooze ${thread.title}`, error))
   return (
     <>
       <span className="titlebar__snoozed"><ClockIcon size={12} aria-hidden />Snoozed {untilWords(thread.snoozed)}</span>
-      <Button className="thread__unsnooze" onClick={unsnooze}>Unsnooze</Button>
+      <Button className="thread__unsnooze" onClick={() => void unsnooze(dispatch, [{ machine: machine.id, thread: thread.id }], 'header')}>Unsnooze</Button>
     </>
   )
 }
