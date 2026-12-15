@@ -86,6 +86,7 @@ export type NoticeButton = { label: string; action: string; params: { id: string
 export type NewSchedule = {
   thread: string; when: string; message: string; label?: string; action?: Action; until?: string; maxRuns?: number; ends?: string
   /** A command to run each time, doing `action` only when `wakeIf` holds. */
+  stopOnMatch?: boolean
   command?: string; wakeIf?: WakeIf; pattern?: string; timeout?: number
 }
 /** What `schedules.update` changes: what's given (`until: ''` and `command: ''` clear theirs). */
@@ -310,8 +311,12 @@ export function scheduler(host: SchedulerHost) {
     const when = kept?.when ?? read(() => parseWhen(input.when, now, tz()))
     const next = kept ? kept.next : firstRun(when, now)
     if (next === null) throw invalid(`"${input.when}" never comes.`)
-    const out: Pick<Schedule, 'label' | 'message' | 'action' | 'when' | 'said' | 'next' | 'maxRuns' | 'until' | 'ends'> & { command?: Omit<Command, 'by'> } = {
+    const out: Pick<Schedule, 'label' | 'message' | 'action' | 'when' | 'said' | 'next' | 'maxRuns' | 'until' | 'ends' | 'stopOnMatch'> & { command?: Omit<Command, 'by'> } = {
       label: input.label?.trim() || labelOf(message), message, action, when, said: input.when.trim(), next, maxRuns: 1, ...(command ? { command } : {}),
+    }
+    if (input.stopOnMatch) {
+      if (!command || !repeats(when) || input.until?.trim()) throw invalid('stopOnMatch needs a repeating command without until.')
+      out.stopOnMatch = true
     }
     // A reminder, or a command (which wakes the agent only when its result says), may come round more often than a wake.
     const often = action === 'notify' || Boolean(command)
@@ -396,6 +401,7 @@ export function scheduler(host: SchedulerHost) {
   async function fire(s: Schedule, now: number) {
     const pending = s.pending!
     const at = firing(s, now)
+    if (s.stopOnMatch && pending.found) { at.next = null; at.ended ??= 'done' }
     const { missed, late, run, next } = at
     const found = pending.found
     try {
@@ -686,6 +692,9 @@ export function scheduler(host: SchedulerHost) {
     update: (id: string, change: ScheduleChange, who: string = 'user') => serial(async () => {
       const s = { ...find(id) }
       if (s.ended) throw invalid(`${s.label} has ended.`)
+      if (s.pending && (s.stopOnMatch || change.stopOnMatch) && Object.keys(change).some(key => key !== 'label')) {
+        throw invalid('Only the label can change during a pending match check or delivery. Pause to discard it.')
+      }
       const now = host.now()
       const said = change.when?.trim()
       const retimed = said !== undefined && said !== s.said
@@ -696,6 +705,7 @@ export function scheduler(host: SchedulerHost) {
       const pattern = !run ? change.pattern : wakeIf === 'appears' || wakeIf === 'disappears' ? change.pattern ?? s.command?.pattern : change.pattern || undefined
       const timeout = run ? change.timeout ?? s.command?.timeout : change.timeout
       const input: Omit<NewSchedule, 'thread'> = {
+        stopOnMatch: change.stopOnMatch ?? Boolean(run && repeating && s.stopOnMatch),
         when: said ?? s.said, message: change.message ?? s.message, action: change.action ?? s.action,
         // A new message names it anew, unless it had a name of its own.
         label: change.label ?? (change.message !== undefined && s.label === labelOf(s.message) ? '' : s.label),
@@ -711,12 +721,13 @@ export function scheduler(host: SchedulerHost) {
       const was = s.command
       const rewritten = Boolean(command && command.run !== was?.run)
       const reshaped = Boolean(command && was) && (command!.wakeIf !== was!.wakeIf || command!.pattern !== was!.pattern || command!.timeout !== was!.timeout
-        || retimed || shaped.maxRuns > s.maxRuns || (shaped.ends ?? Infinity) > (s.ends ?? Infinity))
+        || Boolean(s.stopOnMatch && !shaped.stopOnMatch) || retimed || shaped.maxRuns > s.maxRuns || (shaped.ends ?? Infinity) > (s.ends ?? Infinity))
       const fresh = rewritten || (reshaped && who !== 'user')
       // Kept words a thread's agent may not run (its shell gone) pause as they're due, as they would unchanged.
       const asks = fresh ? await allowed(s.thread, who, { lenient: !rewritten }) : Boolean(was?.asks)
       const again = fresh && asks && !was?.asks
       Object.assign(s, shaped)
+      if (!shaped.stopOnMatch) delete s.stopOnMatch
       if (!shaped.until) delete s.until
       if (!repeating) { delete s.ends; s.maxRuns = 1 }
       if (command) {
@@ -728,7 +739,7 @@ export function scheduler(host: SchedulerHost) {
       }
       // Its error was the old one's; a firing waiting goes with the new time (a new time, it waits no longer), and a
       // command running goes with its old words.
-      delete s.error
+      if (!s.stopOnMatch || !s.pending) delete s.error
       if (retimed || again || (s.pending?.process && (rewritten || !command))) delete s.pending
       await commit(s)
       if (fresh && asks) await ask(s, rewritten ? {} : { changedBy: who })

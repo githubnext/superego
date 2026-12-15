@@ -163,6 +163,7 @@ export type Schedule = {
   said: string
   /** Recurring: a condition the agent checks each run, and cancels it once it holds ("CI is green"). */
   until?: string
+  stopOnMatch?: boolean
   /** A command it runs each time, doing what it does only when the result says so. */
   command?: Command
   /** How its command's last run went. */

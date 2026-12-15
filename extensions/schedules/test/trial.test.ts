@@ -51,23 +51,49 @@ function fixture() {
 }
 
 const cases = ['prompt', 'late', 'omit', 'file', 'continuous'] as const
-async function episode(name: typeof cases[number]) {
+async function episode(name: typeof cases[number], terminal = false) {
   const f = fixture()
   const input: NewSchedule = name === 'continuous' ? { ...base, wakeIf: 'changed' } :
-    { ...base, until: 'first hit', ...(name === 'file' ? { action: 'notify', wakeIf: 'appears', pattern: 'ready' } : {}) }
+    { ...base, ...(terminal ? { stopOnMatch: true } : { until: 'first hit' }), ...(name === 'file' ? { action: 'notify', wakeIf: 'appears', pattern: 'ready' } : {}) }
   await f.q.add(input, 'agent')
   for (let i = 1; i <= 13; i++) {
     await f.tick()
     if (f.disk.pending?.process) await f.result(i < 3 ? 1 : 0, name === 'file' && i >= 3 ? { output: 'ready' } : {})
-    if ((name === 'prompt' && i === 3) || (name === 'late' && i === 4)) await f.q.cancel('s', { who: 'agent' })
-    if (f.disk.awaiting) await f.q.turnEnded(awaitThread)
+    if (!terminal && ((name === 'prompt' && i === 3) || (name === 'late' && i === 4))) await f.q.cancel('s', { who: 'agent' })
+    if (f.disk.awaiting) await f.q.turnEnded(idleThread)
     if (i === 3) await f.reload()
   }
   const counts = ['start', 'wake', 'notice'].map(key => f.effects.filter(x => x === key).length)
-  assert.deepEqual(counts, { prompt: [3,1,0], late: [4,2,0], omit: [13,11,0], file: [13,0,11], continuous: [13,12,0] }[name])
+  if (terminal && name !== 'continuous') {
+    assert.deepEqual(counts, name === 'file' ? [3,0,1] : [3,1,0])
+    assert.equal(f.disk.ended?.why, 'done')
+    assert.equal(f.disk.next, null)
+    if (name !== 'file') assert.match(JSON.stringify(f.trace), /its last run/)
+  } else assert.deepEqual(counts, { prompt: [3,1,0], late: [4,2,0], omit: [13,11,0], file: [13,0,11], continuous: [13,12,0] }[name])
   return { counts, trace: f.trace }
 }
-const awaitThread = { id: 't', status: { state: 'idle' } } as ThreadInfo
-it.each(cases)('A: %s', async name => {
-  console.log(name, (await episode(name)).counts)
+const idleThread = { id: 't', status: { state: 'idle' } } as ThreadInfo
+it.each(cases)('A/B: %s', async name => {
+  console.log(name, (await episode(name)).counts, (await episode(name, true)).counts)
+})
+
+it('limits opt-in, preserves omission, asks again for expanded scope, clears inheritance', async () => {
+  const f = fixture()
+  f.env.ask = true
+  const input = { ...base, stopOnMatch: true }
+  for (const change of [{ when: 'in 5m' }, { command: '' , wakeIf: undefined }, { until: 'later' }]) {
+    await assert.rejects(f.q.add({ ...input, ...change } as NewSchedule, 'agent'), /stopOnMatch/)
+  }
+  await f.q.add(input, 'agent')
+  await f.q.allow('s')
+  await f.q.update('s', { label: 'new' })
+  assert.ok(f.disk.stopOnMatch)
+  await f.q.update('s', { stopOnMatch: false }, 'agent')
+  assert.ok(f.disk.command?.asks)
+  await f.tick()
+  assert.deepEqual(f.effects, [])
+  assert.ok(!f.disk.stopOnMatch)
+  await f.q.update('s', { stopOnMatch: true })
+  await f.q.update('s', { command: '' })
+  assert.ok(!f.disk.stopOnMatch)
 })
