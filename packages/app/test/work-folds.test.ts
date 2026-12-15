@@ -120,7 +120,7 @@ it('streams background work into one stable line, not unknown prose or a blocked
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
   const registry = createRegistry(app, [tasks], registerToolRows)
-  const entries = [user('go'), { ...user('report'), data: { by: 'checks' } }, assistant(bash('one', 'ls'))]
+  const entries = [user('go'), { ...user('report'), data: { by: 'thread-reports' } }, assistant(bash('one', 'ls'))]
   const stream = (content: unknown[], state: 'working' | 'blocked' = 'working') => act(async () => {
     const live = { run: {}, generation: { message: { role: 'assistant', content } } } as never
     root!.render(h(RegistryProvider, { registry, children: h(Transcript, {

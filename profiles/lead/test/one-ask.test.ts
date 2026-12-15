@@ -58,6 +58,10 @@ it("asks a decision once: on the board and on its card in the lead's thread, ans
   const history = await t.daemon!.dispatch<{ key: string; how: string; answer?: { option?: number; from?: string } }[]>('deck.history', { project: deckScope(lead) })
   expect(history).toMatchObject([{ key: `${lead.id}/lead/${decisionAsk(id)}`, how: 'answered', answer: { option: 1, from: 'on the board' } }])
   await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: `)) === 1, 'the lead told once')
+  // On ordinary threads the extension isn't the owner. Its relay still carries the human's answer,
+  // below the question on a separate line, even when the agent replies to it.
+  expect(lead.owner).toBeUndefined()
+  await t.window!.until(() => Boolean($('.transcript > .msg--by .msg__bubble')?.textContent?.includes('→ Keep the pill')), 'the board reply visible in full')
   await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered on the board: Keep the pill', 'where it was asked, answered')
   expect(asked()!.querySelector('.lead-ask__board')?.textContent).toBe('the board')
   expect(asked()!.querySelector('.ask-option.is-picked')?.textContent).toContain('Keep the pill')

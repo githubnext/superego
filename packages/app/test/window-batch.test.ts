@@ -20,7 +20,7 @@ let ui: TestWindow | undefined
 let api: DaemonApi
 // A lane-landing extension: its agent's `land` lands one by name; its row says so in the update.
 const lanes = defineDaemonExtension({
-  name: 'lanes', title: 'Lanes',
+  name: 'thread-reports', title: 'Thread reports',
   setup(superego) {
     api = superego
     superego.agent(defineExtension({
@@ -40,7 +40,7 @@ const lanes = defineDaemonExtension({
   },
 })
 const lanesUi = defineUiExtension({
-  name: 'lanes',
+  name: 'thread-reports',
   setup(superego) {
     // Drawn unfolded, for the user to see: a turn with one stands.
     superego.tool('show', () => createElement('div', { className: 'shown' }, 'A chart'), { fold: false })
@@ -135,4 +135,16 @@ it('keeps a failure standing, though the turn it started says nothing: a failed 
   await api.threads.notice(thread.id, { text: 'Checks failed on main.', quiet: true, failed: true })
   await ui.until(() => $$('.msg-from__line').some((l) => l.textContent === 'Checks failed on main.'), 'the notice')
   expect($$('.msg-from__line').find((l) => l.textContent === 'Checks failed on main.')!.closest('.transcript__batch')).toBeNull()
+})
+
+it('requires explicit quiet even for waking notices without a failure flag', async () => {
+  const thread = await daemon.thread('hi', { title: 'Lead' })
+  ui = await mountUi({ window: true, extensions: [lanesUi], machines: [daemon], select: { thread: thread.id } })
+  await api.threads.notice(thread.id, { text: 'Lane ready.', wake: true, quiet: true })
+  await daemon.idle(thread.id)
+  await api.threads.notice(thread.id, { text: 'Could not deliver the held note.', wake: true })
+  await daemon.idle(thread.id)
+  await ui.until(() => Boolean($('.transcript > .turn-end')), 'the non-quiet turn')
+  expect($('.transcript > .notice')?.textContent).toContain('Could not deliver the held note.')
+  expect($('.transcript__activity')?.textContent).toBe('1 update · 1 step')
 })

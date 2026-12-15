@@ -356,8 +356,9 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
   const who = from
     ? <>From <ThreadRef machine={here.machine.id} id={from} /></>
     : extensionTitle(registry, by!, here.machine.id)
-  // In an extension's own thread (the Superego agent's), what it sends there is someone's question to it, relayed: shown whole too.
-  const relayed = !from && by !== undefined && here.thread.owner === by
+  // Lead relays board decisions and instructions, including to lanes signed `from` their lead. The answer
+  // can be below the first line. Like a question relayed to an extension's own agent, show it whole.
+  const relayed = by === 'lead' || (!from && by !== undefined && here.thread.owner === by)
   if (opening || relayed || (!text.trim() && drawn.length > 0)) {
     // Yours, but not typed by you: an outlined bubble, whose it is over it.
     return (
@@ -561,6 +562,12 @@ function flattenEntries(entries: readonly EntryRecord[]): { items: Item[]; turn:
   return { items, turn, since, boundaries }
 }
 
+/** Only known agent producers. `by` and even `from` can also accompany a person's instructions
+ * (Lead's Send back). A report covering several children has no `from`, including in old histories. */
+function backgroundMessage({ by, from, failed, exposure }: MessageData) {
+  return !failed && !exposure && (by === 'thread-reports' || (by === 'thread-tools' && Boolean(from)))
+}
+
 /** Fold only known background inputs and their routine prefix. Decide a turn as a whole before joining
  * neighbours: a question or failure can arrive after its work. An answer stays outside, with its turn's
  * step footer moved into the disclosure rather than repeated after the answer. */
@@ -638,12 +645,12 @@ function batched(items: Item[], { opening, shown, results, blocked, parts, custo
       const { entry } = item
       const note = entry.kind === NOTE_ENTRY ? entry.data as Partial<Note> | undefined : undefined
       const message = entry.model?.[0] as Message | undefined
+      // Waking is independent of quiet: Lead also wakes for problems without setting `failed`.
+      const quiet = Boolean(note?.by && note.quiet === true && !note.held && !note.failed && !note.actions?.length && !custom(entry))
       if (message?.role === 'user' && (entry.kind === MESSAGE_ENTRY || note?.wake)) {
         flush()
-        const data = (entry.data ?? {}) as MessageData
-        background = entry.id !== opening && !data.failed && !note?.held && !note?.actions?.length &&
-          (Boolean(note?.wake) || Boolean(data.by) || Boolean(data.from)) && !custom(entry)
-      } else if (!(note?.by && note.quiet && !note.wake && !note.held && !note.failed && !note.actions?.length && !custom(entry))) {
+        background = note ? quiet : entry.id !== opening && backgroundMessage((entry.data ?? {}) as MessageData) && !custom(entry)
+      } else if (!quiet || note?.wake) {
         flush()
         close()
       } else if (!turn.length || !background) {

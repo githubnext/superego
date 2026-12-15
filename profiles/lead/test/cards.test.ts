@@ -138,6 +138,9 @@ it("puts a lane's report before the user as a Proof card: sent back with their w
   expect(await history(lead)).toMatchObject([{ key: `${lead.id}/lead/${proofCard(fix.id)}`, how: 'done', kind: 'Proof', title: 'Fix' }])
   await t.daemon!.until(async () => (await said(lead.id, `On the lane's Proof card, the user pressed Land: Landed [Fix](thread:${fix.id})`)) > 0, 'the lead told')
   await watched.until((b) => b.reports.find((r) => r.id === fix.id)?.merged === true, 'its report kept as landed')
+  // A send-back arrives signed by the lead, but the instruction is the user's, not a lane report.
+  await t.window!.select({ thread: fix.id })
+  await t.window!.until(() => [...document.querySelectorAll('.transcript > .msg--by .msg__bubble')].some((bubble) => bubble.textContent === 'Add a test first.'), 'the instruction visible in the lane')
 }, 40_000)
 
 it("puts a stalled lane before the user as a card: a reply held for the lane, It's fine lets it be", async () => {

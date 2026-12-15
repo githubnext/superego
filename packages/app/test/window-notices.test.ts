@@ -124,13 +124,7 @@ it("folds a message an extension or another thread sent to a line saying whose, 
   const [mine] = $$('.msg--user')
   expect(mine!.querySelector('.msg__by')).toBeNull()
   expect($$('.msg--user').some((m) => m.textContent?.includes('Checks finished'))).toBe(false)
-  const report = async (index: number) => {
-    await ui!.until(() => $$('.transcript__activity').length === index + 1, 'the update')
-    $$('.transcript__activity')[index]!.click()
-    await ui!.until(() => $$('.transcript__batch-items .msg-from').length === index + 1, 'the report')
-    return $$('.transcript__batch-items .msg-from')[index]!
-  }
-  const folded = await report(0)
+  const folded = $('.msg-from')!
   expect(folded.querySelector('.msg-from__who')!.textContent).toBe('Checks')
   expect(folded.querySelector('.msg-from__line')!.textContent).toBe('Checks finished: 2 failing.')
   expect(folded.querySelector('.msg-from__said')).toBeNull()
@@ -143,7 +137,8 @@ it("folds a message an extension or another thread sent to a line saying whose, 
   // From another thread, signed for the agent by send's `from`: "From" and the thread, its first line without the signature.
   const lead = await daemon.thread('lead', { title: 'Lead' })
   await api.threads.send(thread.id, 'Rebase onto main, then land it.', { from: lead.id })
-  const from = await report(1)
+  await ui.until(() => $$('.msg-from').length === 2, 'the second line')
+  const from = $$('.msg-from')[1]!
   expect(from.querySelector('.msg-from__who')!.textContent).toBe('From Lead')
   expect(from.querySelector('.msg-from__who .thread-ref')!.getAttribute('href')).toBe(`thread:${lead.id}`)
   expect(from.querySelector('.msg-from__line')!.textContent).toBe('Rebase onto main, then land it.')
@@ -153,7 +148,8 @@ it("folds a message an extension or another thread sent to a line saying whose, 
 
   // With what the agent alone is told (`context`): not in the message as it's drawn.
   await api.threads.send(thread.id, 'Rerun them.', { context: 'Run 3 of 5; the last two failed on lint.' })
-  const told = await report(2)
+  await ui.until(() => $$('.msg-from').length === 3, 'the third line')
+  const told = $$('.msg-from')[2]!
   told.querySelector('summary')!.click()
   await ui.until(() => Boolean(told.querySelector('.msg-from__said')), 'opened')
   expect(told.querySelector('.msg-from__said')!.textContent).toBe('Rerun them.')

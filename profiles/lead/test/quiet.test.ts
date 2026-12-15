@@ -38,6 +38,8 @@ it("handles a lane's clean report without a word: no message for the user, and n
   expect(await t.said(a!.id, 'Done A.')).toBe(1)
   expect(await t.said(lead.id, 'Done A.')).toBe(1)
   expect((await t.daemon!.info(lead.id)).status).toEqual({ state: 'idle' })
+  await t.showBoard(lead, { window: true })
+  await t.window!.until(() => document.querySelector('.transcript__activity')?.textContent === '1 update · 0 steps', 'the report folded')
 }, 20_000)
 
 it('still speaks, and is unread, for a lane that failed', async () => {
