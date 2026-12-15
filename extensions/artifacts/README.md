@@ -21,7 +21,9 @@ Publishing the same path (or address) again is a new **version** of the same car
 and preview are the new ones, and a card put off or done comes back. The tool answers what it published, or updated
 to which version, and why a page has no preview when the still couldn't be taken.
 
-The agent is told (once it loads the extension) to use it for finished pieces meant to be read, not for every file.
+When the agent loads Artifacts, it gets guidance to publish finished pieces only. Your format and design take priority.
+The defaults favor Markdown for simple documents and self-contained HTML for visual comparisons or interactions.
+Standalone pages inherit no app styles, so the guidance includes light and dark colors and a layout for narrow panes.
 
 ## The optional card
 

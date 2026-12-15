@@ -28,7 +28,13 @@ const PREVIEW_FIT = { maxWidth: 640, maxHeight: 400 }
 /** How long a web page's still may take before it's published without one. */
 const CAPTURE_MS = 10_000
 
-const PROMPT = `When you've made something for the user to look at as a whole (a report, an audit, a design mock, a page or document of findings), publish it with ${TOOL}: the user can reopen it from Artifacts in the thread header. Not for every file you write or change: only finished pieces meant to be read. Publish the same path again after changing it, rather than a new file: the list shows the latest version.`
+const PROMPT = `When you've made something for the user to look at as a whole (a report, an audit, a design mock, a page or document of findings), publish it with ${TOOL}: the user can reopen it from Artifacts in the thread header. Not for every file you write or change: only finished pieces meant to be read. Publish the same path again after changing it, rather than a new file: the list shows the latest version.
+
+Follow the user's format and design. Keep simple documents in Markdown. When a visual comparison or interaction helps, use these defaults for rich artifacts:
+- Lead with what the reader needs to know or do. Write in plain, specific sentences. Cite the source beside each finding, give numbers units and flag estimates. Cut hype and captions that repeat labels.
+- Make standalone HTML self-contained. Inline styles, scripts and assets. Stack columns and scale figures to fit a narrow browser pane. Give visuals a text equivalent. Use labeled native controls with visible keyboard focus and test that they work.
+- The page inherits no Superego tokens. Start with :root { color-scheme: light dark; background: light-dark(#ffffff, #1d1d1f); color: light-dark(#262628, #e3e4e5); font: 16px/1.5 system-ui; } a { color: light-dark(#1453ad, #5993ea); }
+- Use space and sentence-case headings for hierarchy. Skip all-caps labels above headings, nested cards and accent bars. A small detail like a hand-drawn mark pointing to an outlier can add enough playfulness.`
 
 const HTML = /\.html?$/i
 const MARKDOWN = /\.(md|markdown|mdx)$/i

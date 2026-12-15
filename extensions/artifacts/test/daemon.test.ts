@@ -27,6 +27,28 @@ async function run(calls: ReturnType<typeof callTools>[], options: Parameters<ty
 }
 const text = (r: Result | undefined) => r?.content?.map((c) => c.text).join('') ?? ''
 
+it('gives the agent publishing and authoring guidance only after it loads Artifacts', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'superego-artifacts-'))
+  await mkdir(join(dir, 'project'))
+  const { daemon, thread } = await run([callTool('load_extension', { name: 'artifacts' })], { onRequest: true })
+  try {
+    type Entry = { kind: string; model?: { sections?: { artifacts?: string } }[] }
+    const entries: Entry[] = JSON.parse(await daemon.transcript(thread.id))
+    const [first, ...changes] = entries.filter((e) => e.kind === 'pi.system').map((e) => e.model?.[0]?.sections)
+    expect(first).toBeDefined()
+    expect(first?.artifacts).toBeUndefined()
+    const prompt = changes.find((s) => s?.artifacts)?.artifacts
+    expect(prompt).toContain('publish_artifact')
+    expect(prompt).toContain('Publish the same path again')
+    expect(prompt).toContain('Markdown')
+    expect(prompt).toContain('self-contained')
+    expect(prompt).toContain('light-dark(#ffffff, #1d1d1f)')
+    expect(prompt).toContain('keyboard focus')
+  } finally {
+    await daemon.close()
+  }
+})
+
 it('publishes files and pages, one card each, a new version for the same path', async () => {
   dir = await mkdtemp(join(tmpdir(), 'superego-artifacts-'))
   await mkdir(join(dir, 'project/out'), { recursive: true })
