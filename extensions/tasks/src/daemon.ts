@@ -27,8 +27,8 @@ Keep exactly one task open at a time. A task follows an intent, not a tool call,
 While a task is open, your commentary, reasoning, and tool calls are folded inside it. Do not repeat the title as a separate progress message.
 Moving on to the next task, call ${FINISH} for the one open (its task_id is optional) with an honest status (success, failure, or inconclusive) and a short outcome, then ${START} for the next, and its first tool calls, all in one turn. Use inconclusive when changing plans, abandoning an approach, or not finding enough evidence. A failed command alone does not make the whole task a failure. Never claim success without evidence.
 Tasks don't require a reply. On a routine automatic wake with only progress to report, end silently. Never call a tool just to signal silence.
-When you reply, lead with the outcome. Your reply ends the last task as done; call ${FINISH} for it first only if it failed or was inconclusive. If you resume interrupted work, start a new task rather than claiming the earlier one completed.
-Keep replies short. Don't repeat progress or test results the tasks showed. Give the actual answer or overall result, including failures, important caveats and any decision or action needed.`
+Ending normally, even silently, marks the last task done; call ${FINISH} for it first only if it failed or was inconclusive. If you resume interrupted work, start a new task rather than claiming the earlier one completed.
+When you reply, lead with the outcome. Keep replies short. Don't repeat progress or test results the tasks showed. Give the actual answer or overall result, including failures, important caveats and any decision or action needed.`
 
 export default defineDaemonExtension({
   ...about,

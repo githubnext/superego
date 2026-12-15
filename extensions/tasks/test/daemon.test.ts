@@ -2,7 +2,7 @@
 // Settings → Extensions & MCP switching it off.
 import { expect, it } from 'vitest'
 import type { SettingsSnapshot } from '@superegotools/protocol'
-import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import { callTool, callTools, say, silent, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import tasks, { lastOutcome } from '../src/daemon.ts'
 
 type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[] }
@@ -21,6 +21,7 @@ it('gives the agent the tools, and task_start a task_id that is its own call', a
   const prompt = await daemon.transcript(thread.id)
   expect(prompt).toContain('On a routine automatic wake with only progress to report, end silently.')
   expect(prompt).toContain('Never call a tool just to signal silence.')
+  expect(prompt).toContain('Ending normally, even silently, marks the last task done')
   expect(prompt).toContain('When you reply, lead with the outcome.')
   expect(prompt).toContain('failures, important caveats and any decision or action needed')
   // Its done status says what the run did: the last task's outcome.
@@ -29,6 +30,30 @@ it('gives the agent the tools, and task_start a task_id that is its own call', a
   expect([started!.isError, finished!.isError]).toEqual([false, false])
   expect(JSON.parse(started!.content![0]!.text!)).toEqual({ task_id: 'call-1', title: 'Looking around' })
   await daemon.close()
+})
+
+it('records an empty assistant stop after silent work, but not when stopped mid-task', async () => {
+  const work = (command: string) => callTools(
+    { name: 'task_start', args: { title: 'Checking the build' } },
+    { name: 'bash', args: { command } },
+  )
+  const daemon = await testDaemon({ extensions: [tasks], model: [work('echo ok'), silent(), work('node -e "setTimeout(() => {}, 30000)"')] })
+  const assistants = async (id: string) => (JSON.parse(await daemon.transcript(id)) as { model?: Result[] }[])
+    .flatMap((entry) => entry.model ?? []).filter((message) => message.role === 'assistant')
+  try {
+    const done = await daemon.thread('check')
+    expect(await assistants(done.id)).toMatchObject([{ stopReason: 'toolUse' }, { stopReason: 'stop', content: [] }])
+    expect((await results(daemon, done.id)).map((r) => r.isError)).toEqual([false, false])
+
+    const cut = await daemon.thread()
+    await daemon.call('thread.send', { thread: cut.id, text: 'check again' })
+    await daemon.until(async () => (await daemon.toolCalls(cut)).length === 2, 'work started')
+    await daemon.call('thread.stop', { thread: cut.id })
+    await daemon.idle(cut.id)
+    expect(await assistants(cut.id)).toMatchObject([{ stopReason: 'toolUse' }])
+  } finally {
+    await daemon.close()
+  }
 })
 
 it('reports without turns of its own: started beside work, finished beside the next start, the last ended by the answer', async () => {

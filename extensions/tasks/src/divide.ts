@@ -1,5 +1,5 @@
 // Tasks out of a run of work: each `task_start` opens one, titled; what follows belongs to it until its `task_finish`
-// says how it went, or the next `task_start` or the agent's answer ends it, done. Rebuilt from the transcript every
+// says how it went, or the next `task_start` or a normal end to the run closes it as done. Rebuilt from the transcript every
 // time, so tasks survive reloads and restarts.
 import type { WorkBlock, WorkPart, WorkRun } from '@superegotools/app/ui'
 import { ENDINGS, FINISH, START, type Ending } from './shared.ts'
@@ -15,7 +15,7 @@ export function divide({ blocks, active, answered, result, shown = () => false }
   let loose: WorkPart | undefined
   // Each task by its id (its start call's, which task_finish may name: one the next start ended, too).
   const byId = new Map<string, WorkPart>()
-  // A task left open is done when the next one starts or the agent answers, and was cut off when its run ends otherwise.
+  // `answered` includes a silent stop. Successful tool results alone never prove the agent finished.
   const close = (status: 'success' | 'interrupted') => {
     if (open) open.status = status
     open = undefined
