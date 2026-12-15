@@ -24,6 +24,9 @@ export default async function panes(t, s) {
   await t.until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => [...d.shadowRoot?.querySelectorAll('[data-line-type="change-addition"]') ?? []].some((l) => l.textContent.includes('two')))`, 'changes pane shows the edit', 30_000)
   await t.call('pane.open', { thread: paned, kind: 'editor', params: { path: 'notes.md' } })
   await t.until(`document.querySelector('.cm-content')?.textContent.includes('two')`, 'editor pane shows the file')
+  await t.check(`!!document.querySelector('.panes--stack')`, 'panes should stack by default')
+  await t.click('.strip__layout [aria-label="Scroll panes"]')
+  await t.until(`!!document.querySelector('.panes--keep')`, 'switched to Scroll')
   // Rendered: read as a message reads, following the file as it changes; the editor kept behind it, for Live again.
   await t.click('.file-editor__mode button', 'Rendered')
   await t.until(`document.querySelector('.file-editor__rendered .md')?.textContent.includes('two') && document.querySelector('.file-editor__host').hidden`, 'rendered shows the file')

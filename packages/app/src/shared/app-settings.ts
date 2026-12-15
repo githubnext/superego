@@ -65,7 +65,7 @@ export const LAYOUT_SETTING = {
 } as const satisfies SettingSpec
 
 export const PANE_LAYOUT_SETTING: SettingSpec = {
-  key: PANE_LAYOUT, title: 'Panes', default: 'scroll',
+  key: PANE_LAYOUT, title: 'Panes', default: 'stack',
   type: { type: 'choice', options: [
     { value: 'scroll', label: 'Scroll', description: 'Panes sit side by side and scroll horizontally.' },
     { value: 'stack', label: 'Stack', description: 'Panes share one column with tabs at the top.' },

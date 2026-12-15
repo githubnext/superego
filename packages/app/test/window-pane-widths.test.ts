@@ -31,6 +31,12 @@ async function shown(machine: ReturnType<typeof fakeMachine>, { row = 1600, kind
   return ui
 }
 
+/** Only Scroll gives individual panes widths and resize handles. */
+async function scrollPanes() {
+  await ui!.dispatch('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, { machine: 'app' })
+  await ui!.until(() => Boolean($('.panes--keep')), 'Scroll with the thread kept in view')
+}
+
 /** The handle after the thread dragged `by` px to the right, and let go. */
 function drag(by: number) {
   const gap = $('.panes__gap--thread')!
@@ -51,6 +57,7 @@ const threads = () => [
 it("keeps a dragged width in the window, by thread, where the machine can't keep it", async () => {
   const machine = fakeMachine({ threads: threads(), features: FEATURES.filter((f) => f !== 'pane-resize') })
   await shown(machine)
+  expect($('.panes--stack')).not.toBeNull()
   const before = threadWidth()
   drag(100)
   await ui!.until(() => threadWidth() === before + 100, 'the thread dragged wider')
@@ -84,6 +91,7 @@ it('starts a pane as its kind says, a width or a formula over the room, and show
   const machine = fakeMachine({ threads: threads(), features: [...FEATURES] })
   // A row of 2400: the room for columns 2384.
   await shown(machine, { row: 2400, kinds: { 'nothing-drawn': { defaultWidth: (room) => Math.min(900, room * 0.6) } } })
+  await scrollPanes()
   await ui!.until(() => paneWidth() === 900, 'the pane as its kind says')
   expect(threadWidth()).toBe(760)
   // Past it, what it leaves of the row: the mat, bare.
@@ -96,6 +104,7 @@ it('starts a pane the usual way where its kind says something that is not a widt
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
   const machine = fakeMachine({ threads: threads(), features: [...FEATURES] })
   await shown(machine, { kinds: { 'nothing-drawn': { defaultWidth: () => Number.NaN } } })
+  await scrollPanes()
   await ui!.until(() => paneWidth() > 0, 'the pane')
   // A row of 1600: each its reading width.
   expect([threadWidth(), paneWidth()]).toEqual([760, 760])
@@ -107,6 +116,7 @@ it('captures and releases the pointer on handle drag and lets a pane grow past b
   const machine = fakeMachine({ threads: threads(), features: [...FEATURES], methods: { 'pane.resize': () => null } })
   // Row 1200, thread starts at 640 so beside is 1200 - 16 - 20 - 640 = 524.
   await shown(machine, { row: 1200 })
+  await scrollPanes()
   await ui!.until(() => threadWidth() === 640 && paneWidth() === 524, 'default widths beside kept thread')
 
   const gap = document.querySelectorAll<HTMLElement>('.panes > .panes__gap')[1]!

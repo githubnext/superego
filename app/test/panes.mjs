@@ -29,6 +29,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await t.emulateFocus()
+  await t.call('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, 'app')
 
   const both = async (name) => {
     for (const theme of ['light', 'dark']) {

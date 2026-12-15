@@ -27,6 +27,7 @@ await openApp({ name: 'keptpage', timeout: 180_000 }, async (t) => {
   await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await t.emulateFocus()
+  await t.call('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, 'app')
 
   const url = `http://localhost:${server.address().port}/`
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'browser', params: { url: ${JSON.stringify(url)} } })`)

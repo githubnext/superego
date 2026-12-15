@@ -24,6 +24,8 @@ export default async function remote(t, s) {
   const forwarded = await t.run(`document.querySelector('.panes__column:has(.web-view) a[aria-label="Open in browser"]').href`)
   await t.until(() => pageAt(forwarded)?.isLoading() === false && pageAt(forwarded).getTitle() === 'on second', "the second machine's page, through the forward")
   const previewPane = (await t.call('thread.list', {}, s.second)).find((x) => x.id === onSecond).panes.find((p) => p.kind === 'browser').id
+  await t.call('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, 'app')
+  await t.until(`!!document.querySelector('.panes--keep')`, 'scroll layout for pane resizing')
   // Its width, dragged at its end, is kept with the thread on the second machine.
   await t.run(`(() => {
     const gap = document.querySelector('.panes__gap:not(.panes__gap--thread)')
