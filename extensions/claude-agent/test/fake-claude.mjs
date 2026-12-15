@@ -16,7 +16,8 @@ if (args[0] === 'auth' && args[1] === 'status') {
 
 const scenarioPath = process.env.FAKE_CLAUDE_SCENARIO
 const reportPath = process.env.FAKE_CLAUDE_REPORT
-const scenario = scenarioPath ? JSON.parse(readFileSync(scenarioPath, 'utf8')) : { steps: [] }
+const readScenario = () => (scenarioPath ? JSON.parse(readFileSync(scenarioPath, 'utf8')) : { steps: [] })
+let scenario = readScenario()
 
 const report = {
   argv: process.argv.slice(2),
@@ -25,6 +26,8 @@ const report = {
   calls: [],
   permissions: [],
   interrupted: false,
+  turns: 0,
+  mcpStatusCalls: 0,
 }
 const save = () => {
   if (reportPath) writeFileSync(reportPath, JSON.stringify(report, null, 2))
@@ -75,36 +78,51 @@ async function mcpNotify(method, params = {}) {
 
 let interrupted = false
 let running = false
+let turnIndex = 0
+let initialized = false
 
 async function runTurn(userUuid) {
   if (running) return
   running = true
+  interrupted = false
+  scenario = readScenario()
+  const turn = Array.isArray(scenario.turns) ? (scenario.turns[turnIndex] ?? scenario.turns.at(-1) ?? {}) : scenario
+  const currentTurn = turnIndex++
+  report.turns += 1
+  save()
   try {
-    send({
-      type: 'system',
-      subtype: 'init',
-      session_id: scenario.sessionId ?? 'fake-session-1',
-      claude_code_version: '2.1.325',
-      model: 'claude-sonnet-4-5',
-      apiKeySource: 'none',
-      permissionMode: 'auto',
-      mcp_servers: [{ name: 'superego', status: 'connected' }],
-    })
+    const emitInit = turn.emitInit ?? (currentTurn === 0 || !scenario.skipInitOnWarm)
+    if (emitInit) {
+      send({
+        type: 'system',
+        subtype: 'init',
+        session_id: turn.sessionId ?? scenario.sessionId ?? 'fake-session-1',
+        claude_code_version: '2.1.325',
+        model: turn.model ?? scenario.model ?? 'claude-sonnet-4-5',
+        apiKeySource: turn.apiKeySource ?? scenario.apiKeySource ?? 'none',
+        permissionMode: 'auto',
+        mcp_servers: turn.mcpServers ?? scenario.mcpServers ?? [{ name: 'superego', status: 'connected', source: 'sdk' }],
+      })
+    }
 
-    // Initialize the in-process Superego MCP server and list its tools.
-    await mcpRequest('initialize', {
-      protocolVersion: '2024-11-05',
-      capabilities: {},
-      clientInfo: { name: 'fake-claude', version: '1.0.0' },
-    })
-    await mcpNotify('notifications/initialized')
-    const listed = await mcpRequest('tools/list')
-    report.mcpTools = (listed?.result?.tools ?? []).map((t) => t.name)
-    save()
+    // Initialize the in-process Superego MCP server and list its tools once per process unless skipped.
+    const connectMcp = turn.connectMcp ?? scenario.connectMcp ?? true
+    if (!initialized && connectMcp) {
+      initialized = true
+      await mcpRequest('initialize', {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'fake-claude', version: '1.0.0' },
+      })
+      await mcpNotify('notifications/initialized')
+      const listed = await mcpRequest('tools/list')
+      report.mcpTools = (listed?.result?.tools ?? []).map((t) => t.name)
+      save()
+    }
 
     let msgSeq = 1
     let callSeq = 1
-    for (const step of scenario.steps ?? []) {
+    for (const step of turn.steps ?? []) {
       if (interrupted) break
       if (step.type === 'mcp_call') {
         const toolUseId = step.id ?? `toolu_${callSeq++}`
@@ -198,7 +216,7 @@ async function runTurn(userUuid) {
     }
 
     if (!interrupted) {
-      const answer = scenario.answer ?? 'Done.'
+      const answer = turn.answer ?? scenario.answer ?? 'Done.'
       send({
         type: 'assistant',
         message: {
@@ -226,6 +244,7 @@ async function runTurn(userUuid) {
       })
     }
   } finally {
+    running = false
     save()
   }
 }
@@ -270,6 +289,23 @@ rl.on('line', (line) => {
         response: { subtype: 'success', request_id: msg.request_id, response: { still_queued: [] } },
       })
       send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Interrupted'] })
+      return
+    }
+    if (req.subtype === 'mcp_status') {
+      scenario = readScenario()
+      const turn = Array.isArray(scenario.turns) ? (scenario.turns[turnIndex] ?? scenario.turns.at(-1) ?? {}) : scenario
+      report.mcpStatusCalls += 1
+      save()
+      const respond = () => {
+        const mcpServers = turn.mcpStatus ?? scenario.mcpStatus ?? turn.mcpServers ?? scenario.mcpServers ?? [{ name: 'superego', status: 'connected', source: 'sdk' }]
+        send({
+          type: 'control_response',
+          response: { subtype: 'success', request_id: msg.request_id, response: { mcpServers } },
+        })
+      }
+      const delay = turn.mcpStatusDelayMs ?? scenario.mcpStatusDelayMs ?? 0
+      if (delay > 0) setTimeout(respond, delay)
+      else respond()
       return
     }
     if (req.subtype === 'get_context_usage') {

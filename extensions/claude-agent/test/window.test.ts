@@ -66,7 +66,7 @@ it("offers Claude Agent's models in the New thread dialog, and starts a thread o
   $('.new-thread [aria-label="Model"]')!.click()
   await ui!.until(() => $$('.model-picker__heading').some((h) => h.textContent?.startsWith('Claude Agent')), 'the Claude Agent group')
   const heading = $$('.model-picker__heading').find((h) => h.textContent?.startsWith('Claude Agent'))!
-  expect(heading.textContent).toBe('Claude AgentLimitedRuns your Claude Code')
+  expect(heading.textContent).toBe('Claude AgentLimitedRuns your installed Claude Code')
   const rows = () => $$('.model-picker__item').map((row) => row.textContent)
   expect(rows()).toEqual(expect.arrayContaining(['Opus', 'Sonnet', 'Haiku']))
   $$('.model-picker__item').find((row) => row.textContent === 'Sonnet')!.click()
@@ -101,11 +101,11 @@ it("makes Claude Code the machine's default when it's used in setup, Claude Agen
   $('.setup__another')!.click()
   const claude = () => $$('.setup__row').find((r) => r.querySelector('.setup__what')?.firstElementChild?.textContent === 'Claude Code')
   await ui!.until(() => Boolean(claude()?.querySelector('button')), 'Claude Code found')
-  expect(claude()!.textContent).toContain('Signed in with your Claude Max plan · experimental')
+  expect(claude()!.textContent).toContain('Signed in via claude.ai (Claude Max plan) · experimental')
   claude()!.querySelector('button')!.click()
   await ui!.until(() => Boolean($('.setup')?.textContent?.includes('New threads run on your Claude Code')), 'Claude Code used')
   // Named as it was found, saying once that it's experimental.
-  expect($('.setup__rows .setup__what')!.textContent).toBe('Claude CodeSigned in with your Claude Max plan · experimental')
+  expect($('.setup__rows .setup__what')!.textContent).toBe('Claude CodeSigned in via claude.ai (Claude Max plan) · experimental')
   expect($('.setup__models .setup__note')!.textContent).toBe('New threads run on your Claude Code.')
   expect((await daemon!.call<{ default: { model?: string } }>('agent.models', {})).default.model).toBe('claude-agent/opus')
   expect((await daemon!.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.values['extensions.claude-agent']).toBe(true)
@@ -132,11 +132,12 @@ async function settings(what: string) {
   return $('.claude-agent-settings')!.closest('.settings-section')!.textContent ?? ''
 }
 
-it('shows Claude Code in Settings: its version, where it is and the plan it is signed in with', async () => {
+it('shows Claude Code in Settings: its version, where it is and the effective sign-in method/source', async () => {
   const claude = await open({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })
-  const text = await settings('Signed in with your Claude Max plan')
+  const text = await settings('Signed in via claude.ai (Claude Max plan)')
   expect(text).toContain('Claude Code 2.1.325')
   expect(text).toContain(claude)
+  expect(text).toContain('Shell API keys and cloud provider variables aren’t passed through.')
   expect(text).toContain('Permission mode')
   expect(text).toContain('Threads at once')
   expect(text).not.toContain('Open a terminal')

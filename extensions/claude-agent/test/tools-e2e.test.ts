@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
+import { PROTOCOL_VERSION, RpcError, siteOf, summarizeAgentCapabilities, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import browser from '@superegotools/browser/daemon'
@@ -14,7 +14,7 @@ import { ANSWER as BROWSER_ANSWER, ASKS as BROWSER_ASKS, type SiteAsk } from '@s
 import processes from '@superegotools/processes/daemon'
 import tasks from '@superegotools/tasks/daemon'
 import { claudeAgent } from '../src/daemon.ts'
-import { ANSWER as CLAUDE_ANSWER, WAITING as CLAUDE_WAITING, type Approval } from '../src/shared.ts'
+import { ANSWER as CLAUDE_ANSWER, RECONNECT, WAITING as CLAUDE_WAITING, type Approval } from '../src/shared.ts'
 
 const UI_WAITING = 'agent-ui.waiting'
 const UI_ANSWER = 'agent-ui.answer'
@@ -30,6 +30,8 @@ type FakeReport = {
   calls: { id: string; name: string; result: { content: { type: string; text?: string }[]; isError?: boolean } }[]
   permissions: { id: string; toolName: string; response: { behavior: string; message?: string } }[]
   interrupted: boolean
+  turns: number
+  mcpStatusCalls: number
 }
 
 const dirs: string[] = []
@@ -40,7 +42,7 @@ afterEach(async () => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
 })
 
-async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks] }: { extensions?: unknown[] } = {}) {
+async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks], idleMs = 200 }: { extensions?: unknown[]; idleMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'claude-tools-e2e-'))
   dirs.push(dir)
   const scenarioPath = join(dir, 'scenario.json')
@@ -56,7 +58,7 @@ async function setup(scenario: object, { extensions = [agentUi, processes, brows
       claudeAgent({
         executable: async () => wrapper,
         env: () => ({ PATH: process.env.PATH ?? '', FAKE_CLAUDE_SCENARIO: scenarioPath, FAKE_CLAUDE_REPORT: reportPath }),
-        idleMs: 200,
+        idleMs,
       }),
       ...extensions,
     ],
@@ -64,7 +66,8 @@ async function setup(scenario: object, { extensions = [agentUi, processes, brows
   } as Parameters<typeof testDaemon>[0])
   daemons.push(daemon)
   const report = () => JSON.parse(readFileSync(reportPath, 'utf8')) as FakeReport
-  return { daemon, dir, report }
+  const setScenario = (next: object) => writeFileSync(scenarioPath, JSON.stringify(next))
+  return { daemon, dir, report, setScenario }
 }
 
 /** A fake Superego desktop app handling `page.drive` for the real Browser extension. */
@@ -309,5 +312,107 @@ describe('Claude Agent shared host tools e2e (fake Claude)', () => {
     const results = await transcriptToolResults(daemon, thread.id)
     expect(results.some((r) => r.toolName === 'ask_user' && r.isError && r.content?.[0]?.text === 'Stopped')).toBe(true)
     expect(report().interrupted).toBe(true)
+  })
+
+  it('detects missing/failed real host bridge (avoiding custom "superego" servers), reconnects safely without duplicate actions, and clears on recovery', async () => {
+    // Only a custom user server named "superego" connected — the real SDK host bridge is missing.
+    const { daemon, report, setScenario } = await setup({
+      mcpServers: [{ name: 'superego', status: 'connected', source: 'user' }],
+      connectMcp: false,
+      apiKeySource: '/login managed key',
+      answer: 'Answered without host tools.',
+    }, { idleMs: 60_000 })
+
+    const thread = await daemon.thread()
+    await daemon.call('thread.send', { thread: thread.id, text: 'First turn' })
+    await daemon.idle(thread.id)
+
+    // Capability contract reports Tools offline with actionable reconnect, and thread.agent.about shows vendor-reported apiKeySource.
+    const offline = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+    expect(offline.agent?.about).toBe('runs your installed Claude Code · API key (/login managed key)')
+    const offlineSummary = summarizeAgentCapabilities(offline.agent?.capabilities)
+    expect(offlineSummary.state).toBe('tools-offline')
+    expect(offlineSummary.badge).toBe('Tools offline')
+    expect(offlineSummary.gaps[0]).toMatchObject({
+      id: 'host-tools',
+      status: 'offline',
+      reason: "Superego tools didn't connect to Claude Code (host bridge missing).",
+      action: { label: 'Reconnect tools', kind: 'action', action: RECONNECT, params: { thread: thread.id } },
+    })
+
+    // Clicking Reconnect tools (even twice) is safe and idempotent: never re-sends a prompt or duplicates actions.
+    await daemon.dispatch(RECONNECT, { thread: thread.id })
+    await daemon.dispatch(RECONNECT, { thread: thread.id })
+    expect(report().turns).toBe(1)
+
+    const checking = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+    const hostCap = checking.agent?.capabilities?.find((c) => c.id === 'host-tools')
+    expect(hostCap).toMatchObject({ id: 'host-tools', status: 'checking' })
+    expect(hostCap?.action).toBeUndefined()
+
+    // Next user send starts a fresh process with the real SDK host bridge connected (alongside a failing custom "superego" server).
+    setScenario({
+      mcpServers: [
+        { name: 'superego', status: 'failed', source: 'project' },
+        { name: 'superego', status: 'connected', source: 'sdk' },
+      ],
+      connectMcp: true,
+      apiKeySource: 'none',
+      answer: 'Tools are back.',
+    })
+    await daemon.call('thread.send', { thread: thread.id, text: 'Second turn' })
+    await daemon.idle(thread.id)
+
+    const restored = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+    const restoredSummary = summarizeAgentCapabilities(restored.agent?.capabilities)
+    expect(restoredSummary.state).toBe('limited')
+    expect(restoredSummary.badge).toBe('Limited')
+    expect(restoredSummary.gaps.map((g) => g.id)).toEqual(['fork'])
+    expect(restored.agent?.capabilities?.find((c) => c.id === 'host-tools')).toMatchObject({ status: 'supported' })
+  })
+
+  it('detects a failed host bridge on a warm process (without re-emitting init) and keeps health scoped per thread', async () => {
+    const { daemon, report, setScenario } = await setup({
+      skipInitOnWarm: true,
+      turns: [
+        { mcpServers: [{ name: 'superego', status: 'connected', source: 'sdk' }], answer: 'Turn 1 healthy.' },
+        { mcpStatus: [{ name: 'superego', status: 'failed', source: 'sdk', error: 'transport closed' }], answer: 'Turn 2 warm offline.' },
+      ],
+    }, { idleMs: 60_000 })
+
+    const threadA = await daemon.thread()
+    const threadB = await daemon.thread()
+
+    // Turn 1 on both threads: healthy.
+    await daemon.call('thread.send', { thread: threadA.id, text: 'A1' })
+    await daemon.idle(threadA.id)
+    await daemon.call('thread.send', { thread: threadB.id, text: 'B1' })
+    await daemon.idle(threadB.id)
+
+    // Turn 2 on thread A reuses the warm process (no system:init); mcp_status detects the failed SDK bridge.
+    await daemon.call('thread.send', { thread: threadA.id, text: 'A2' })
+    await daemon.idle(threadA.id)
+    expect(report().mcpStatusCalls).toBeGreaterThanOrEqual(1)
+
+    const list = await daemon.call<ThreadInfo[]>('thread.list')
+    const infoA = list.find((t) => t.id === threadA.id)!
+    const infoB = list.find((t) => t.id === threadB.id)!
+    expect(summarizeAgentCapabilities(infoA.agent?.capabilities).state).toBe('tools-offline')
+    expect(infoA.agent?.capabilities?.find((c) => c.id === 'host-tools')?.reason).toContain('failed: transport closed')
+    // Thread B remains healthy (scoped per thread).
+    expect(summarizeAgentCapabilities(infoB.agent?.capabilities).state).toBe('limited')
+    expect(infoB.agent?.capabilities?.find((c) => c.id === 'host-tools')?.status).toBe('supported')
+
+    // Turn 3 on thread A spawns a fresh process (broken warm process was closed) and restores healthy status.
+    setScenario({
+      mcpServers: [{ name: 'superego', status: 'connected', source: 'sdk' }],
+      answer: 'Turn 3 restored.',
+    })
+    await daemon.call('thread.send', { thread: threadA.id, text: 'A3' })
+    await daemon.idle(threadA.id)
+
+    const restoredA = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === threadA.id)!
+    expect(summarizeAgentCapabilities(restoredA.agent?.capabilities).state).toBe('limited')
+    expect(restoredA.agent?.capabilities?.find((c) => c.id === 'host-tools')?.status).toBe('supported')
   })
 })

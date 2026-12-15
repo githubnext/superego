@@ -270,7 +270,7 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
     const thread = await d.call<ThreadInfo>('thread.start', { cwd: dir, model: 'claude-agent/sonnet', thinking: 'high', prompt: 'Say hi' })
     expect(thread).toMatchObject({ profile: { name: 'claude' }, chosen: { model: 'claude-agent/sonnet', thinking: 'high' } })
     // Its model card's: the model and effort, Anthropic's, run by the user's Claude Code.
-    expect(thread).toMatchObject({ model: 'Claude Sonnet', thinking: 'high', provider: 'anthropic', modelFrom: 'thread', agent: { kind: 'claude-agent', title: 'Claude Agent', about: 'runs your Claude Code' } })
+    expect(thread).toMatchObject({ model: 'Claude Sonnet', thinking: 'high', provider: 'anthropic', modelFrom: 'thread', agent: { kind: 'claude-agent', title: 'Claude Agent', about: 'runs your installed Claude Code · API key (ANTHROPIC_API_KEY)' } })
     expect(readFileSync(join(d.dataDir, 'profiles', 'claude', 'profile.ts'), 'utf8')).toContain("agent: 'claude-agent'")
     expect((await d.idle(thread)).status.state).toBe('done')
     // Claude Code ran it on that model.

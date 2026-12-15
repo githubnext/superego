@@ -67,7 +67,7 @@ function run(executable: string, args: string[], env: Record<string, string>): P
 export async function checkClaude(executable: string, env: Record<string, string>): Promise<Omit<ClaudeInstalled, 'installed' | 'path'>> {
   const [version, status] = await Promise.all([run(executable, ['--version'], env), run(executable, ['auth', 'status', '--json'], env)])
   const number = /\d+\.\d+\.\d+\S*/.exec(version.stdout)?.[0]
-  let said: { loggedIn?: unknown; authMethod?: unknown; subscriptionType?: unknown }
+  let said: { loggedIn?: unknown; authMethod?: unknown; apiKeySource?: unknown; subscriptionType?: unknown }
   try {
     said = JSON.parse(status.stdout) as typeof said
   } catch {
@@ -75,8 +75,9 @@ export async function checkClaude(executable: string, env: Record<string, string
     return { ...(number ? { version: number } : {}), loggedIn: false, error: why }
   }
   const how = typeof said.authMethod === 'string' && said.authMethod !== 'none' ? said.authMethod : undefined
+  const source = typeof said.apiKeySource === 'string' && said.apiKeySource !== 'none' ? said.apiKeySource : undefined
   const plan = typeof said.subscriptionType === 'string' && said.subscriptionType ? said.subscriptionType : undefined
-  return { ...(number ? { version: number } : {}), loggedIn: said.loggedIn === true, ...(how ? { how } : {}), ...(plan ? { plan } : {}) }
+  return { ...(number ? { version: number } : {}), loggedIn: said.loggedIn === true, ...(how ? { how } : {}), ...(source ? { source } : {}), ...(plan ? { plan } : {}) }
 }
 
 /** The message for a machine without `claude`. */

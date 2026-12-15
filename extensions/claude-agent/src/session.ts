@@ -7,7 +7,7 @@
 // It's only kept while Claude Code is idle between turns: a turn that leaves work going on in the background (a
 // subagent) closes it, as does Claude Code starting a turn of its own, which no Superego turn would mirror.
 import { randomUUID } from 'node:crypto'
-import { query, type CanUseTool, type Options, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { query, type CanUseTool, type McpServerStatus, type Options, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
 import type { ToolRun } from '@superegotools/daemon/agent-tools'
 import { superegoServer } from './tools.ts'
@@ -60,6 +60,7 @@ export class ClaudeProcess {
   #abort = new AbortController()
   #turn: TurnHandlers | undefined
   #closed = false
+  #recycle = false
   #idle: ReturnType<typeof setTimeout> | undefined
   #onClosed: (process: ClaudeProcess) => void
   /** Settles when no turn is attached (detached, or closed). */
@@ -141,9 +142,21 @@ export class ClaudeProcess {
   detach(idleMs: number) {
     this.#turn = undefined
     this.#freed()
-    if (this.#closed) return
+    if (this.#closed || this.#recycle) { this.close(); return }
     this.#idle = setTimeout(() => this.close(), idleMs)
     this.#idle.unref?.()
+  }
+
+  /** Close now if idle, or as soon as the current turn detaches so the next turn starts a fresh process. */
+  closeAfterTurn() {
+    if (!this.#turn) this.close()
+    else this.#recycle = true
+  }
+
+  /** Current MCP server statuses reported by this running Claude Code process, when supported. */
+  async mcpServers(): Promise<McpServerStatus[] | undefined> {
+    const servers = await this.#query.mcpServerStatus()
+    return Array.isArray(servers) ? servers : undefined
   }
 
   /** Give Claude Code a user message; its id (`uuid`), to know when it took it in (`command_lifecycle`). */
@@ -202,6 +215,9 @@ export class ClaudeProcesses {
 
   /** End `thread`'s Claude Code, if it runs. */
   close(thread: string) { this.#running.get(thread)?.close() }
+
+  /** Close `thread`'s Claude Code if idle, or right after its current turn finishes so the next turn starts fresh. */
+  recycle(thread: string) { this.#running.get(thread)?.closeAfterTurn() }
 
   /** End them all, and wait until they're gone. */
   async closeAll() {

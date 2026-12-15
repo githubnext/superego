@@ -10,7 +10,7 @@ import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon, type TestDaemonOptions } from '@superegotools/sdk/testing'
 import { claudeAgent } from '../src/daemon.ts'
 import type { ModelCatalog, SettingsSnapshot } from '@superegotools/protocol'
-import { CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, TERMINAL } from '../src/shared.ts'
+import { about, authDetail, CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, signedIn, TERMINAL } from '../src/shared.ts'
 
 let dir: string | undefined
 const dirs: string[] = []
@@ -58,6 +58,25 @@ it('says Claude Code is signed in, asking it without Anthropic credentials', asy
   } finally { delete process.env.ANTHROPIC_API_KEY }
 })
 
+it('reports vendor-reported apiKeySource and auth method without unconditional subscription promises', async () => {
+  expect(about.description).not.toMatch(/works with your subscription/i)
+  const claude = fakeClaude({ loggedIn: true, authMethod: 'api_key', apiKeySource: '/login managed key' })
+  daemon = await started(async () => claude)
+  const checked = await daemon.dispatch(CHECK)
+  expect(checked).toEqual({ installed: true, path: claude, version: '2.1.325', loggedIn: true, how: 'api_key', source: '/login managed key' })
+  expect(signedIn(checked as never)).toBe('Signed in via API key (/login managed key)')
+  expect(authDetail(checked as never)).toBe('API key (/login managed key)')
+
+  // apiKeyHelper overrides plan reporting so billing source is never obscured.
+  expect(signedIn({ installed: true, path: claude, loggedIn: true, how: 'claude.ai', plan: 'max', source: 'apiKeyHelper' }))
+    .toBe('Signed in via apiKeyHelper (claude.ai)')
+  expect(authDetail({ installed: true, path: claude, loggedIn: true, how: 'claude.ai', plan: 'max' }, '/login managed key'))
+    .toBe('API key (/login managed key)')
+  // Unknown / unreported method is never inferred.
+  expect(signedIn({ installed: true, path: claude, loggedIn: true })).toBe('Signed in')
+  expect(authDetail({ installed: true, path: claude, loggedIn: true })).toBeUndefined()
+})
+
 it('says when Claude Code is signed out, or not installed', async () => {
   const claude = fakeClaude({ loggedIn: false, authMethod: 'none' })
   daemon = await started(async () => claude)
@@ -82,7 +101,7 @@ it('offers Claude Agent in the model menus where Claude Code is installed, its m
   daemon = await started(async () => signedIn)
   const models = await daemon.call<ModelCatalog>('agent.models', {})
   expect(models.agents).toEqual([expect.objectContaining({
-    kind: 'claude-agent', title: 'Claude Agent', description: 'Runs your Claude Code', profile: 'claude',
+    kind: 'claude-agent', title: 'Claude Agent', description: 'Runs your installed Claude Code', profile: 'claude',
     models: [
       { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'medium', 'high', 'xhigh', 'max'] },
       { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'medium', 'high', 'max'] },

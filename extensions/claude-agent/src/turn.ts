@@ -88,7 +88,11 @@ export type TurnHost = {
   /** How long a thread's Claude Code waits for its next turn before it goes. */
   idleMs: number
   /** A turn ended: how full the thread's context is, as Claude Code says, and the model it ran on. */
-  ran(thread: string, facts: { context: { tokens: number; max: number }; model: string }): void
+  ran(thread: string, facts: { context: { tokens: number; max: number }; model: string; auth?: string }): void
+  /** Effective `apiKeySource` Claude Code reported on `system:init`. */
+  auth?(thread: string, source: string): void
+  /** Live health of Superego's in-process MCP bridge for this thread. */
+  toolsHealth?(thread: string, health: { status: 'connected' } | { status: 'offline'; reason: string }): void
   /** What Claude Code reported of the plan's limits (`rate_limit_event`): the user's own, on this machine. */
   limit(info: SDKRateLimitInfo): void
   /** A turn failed as Claude Code isn't signed in: the thread waits for it to be. */
@@ -238,6 +242,57 @@ const either = (a: AbortSignal, b: AbortSignal) => AbortSignal.any([a, b])
 
 /** How long Stop waits for Claude Code to end its turn as asked, before its process goes. */
 const STOP_MS = 2000
+/** How long a warm process's MCP status probe waits before continuing without blocking the turn. */
+const MCP_STATUS_MS = 3000
+
+export type McpServerInfo = { name: string; status: string; source?: string; error?: string }
+
+/**
+ * Evaluate whether Superego's real in-process SDK MCP bridge connected to Claude Code.
+ * Uses `source === 'sdk'` when the CLI reports `source`, so a user/project/plugin server that happens to be named
+ * "superego" is never misidentified as the host bridge. Falls back to name matching only when no entry carries
+ * `source` (older CLIs that predate the field).
+ */
+export function hostBridgeHealth(
+  servers: readonly McpServerInfo[],
+  { expected = true }: { expected?: boolean } = {},
+): { status: 'connected' } | { status: 'offline'; reason: string } {
+  if (!expected) return { status: 'connected' }
+  const sdk = servers.find((s) => s.name === SERVER && s.source === 'sdk')
+  const hasSource = servers.some((s) => s.source !== undefined)
+  const found = sdk ?? (!hasSource ? servers.find((s) => s.name === SERVER) : undefined)
+  if (!found) {
+    return { status: 'offline', reason: "Superego tools didn't connect to Claude Code (host bridge missing)." }
+  }
+  if (found.status !== 'connected') {
+    const detail = found.error ? `${found.status}: ${found.error}` : found.status
+    return { status: 'offline', reason: `Superego tools didn't connect to Claude Code (${detail}).` }
+  }
+  return { status: 'connected' }
+}
+
+async function probeMcpServers(claude: ClaudeProcess, signal: AbortSignal): Promise<McpServerInfo[] | undefined> {
+  if (signal.aborted) return undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  try {
+    return await Promise.race([
+      claude.mcpServers().catch((error: unknown) => {
+        if (!signal.aborted) console.error('Claude Agent: checking MCP server status failed:', error)
+        return undefined
+      }),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), MCP_STATUS_MS)
+        timer.unref?.()
+        onAbort = () => resolve(undefined)
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
 
 async function runTurn(runtime: Runtime, executable: string, host: TurnHost, context: Context) {
   const conversationId = runtime.conversationId
@@ -487,10 +542,18 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let refused: SDKRateLimitInfo | undefined
   let settled = false
   let notSignedIn = false
+  let bridgeOffline = false
+  let authSource = session?.auth
   /** What a compaction asked for said: the answer of a turn with none of its own. */
   let compacted: string | undefined
   const end = later()
   let broke: Error | undefined
+  const checkBridge = (servers: readonly McpServerInfo[]) => {
+    const health = hostBridgeHealth(servers, { expected: tools.length > 0 })
+    bridgeOffline = health.status === 'offline'
+    if (health.status === 'offline') console.error(`Claude Agent: ${health.reason}`)
+    host.toolsHealth?.(thread, health)
+  }
   const message = async (message: SDKMessage) => {
     const parent = 'parent_tool_use_id' in message ? message.parent_tool_use_id : null
     if (parent) return subagent(message, parent)
@@ -502,10 +565,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           keep(message.tool_use_id)
         } else if (message.subtype === 'init') {
           model = message.model
+          authSource = message.apiKeySource
           const started: Session = { id: message.session_id, head, version: message.claude_code_version, model: message.model, auth: message.apiKeySource, permissionMode: message.permissionMode }
           await write(async (tx) => { Object.assign(await tx.doc(SessionDoc, conversationId), started); return undefined })
-          const failed = message.mcp_servers.find((s) => s.name === SERVER && s.status !== 'connected')
-          if (failed) console.error(`Claude Agent: Superego's tools didn't reach Claude Code (${failed.status})`)
+          host.auth?.(thread, message.apiKeySource)
+          checkBridge(message.mcp_servers)
         } else if (message.subtype === 'compact_boundary') {
           // Claude Code's own compaction: said where it happened, as Superego says its own.
           await flush()
@@ -641,6 +705,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   // Stop: Claude Code is asked to end its turn, as the user would ask it; one that doesn't, or would still run messages
   // it was given, goes.
   const stop = () => {
+    if (!given.size) { settled = true; end.resolve(); return }
     const stopped = claude.interrupt().then(
       (queued) => { if (queued.length) claude.close() },
       (error: unknown) => {
@@ -655,10 +720,16 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   runtime.signal.addEventListener('abort', stop, { once: true })
   try {
     inbox?.start(async () => steer())
-    given.add(claude.send(prompt))
-    // What was sent before the turn started, as steers (none, usually): given too.
-    steer()
-    await Promise.race([end.promise, new Promise<void>((resolve) => runtime.signal.addEventListener('abort', () => resolve(), { once: true }))])
+    if (reused && tools.length > 0 && typeof claude.mcpServers === 'function') {
+      const servers = await probeMcpServers(claude, runtime.signal)
+      if (!runtime.signal.aborted && servers) checkBridge(servers)
+    }
+    if (!runtime.signal.aborted) {
+      given.add(claude.send(prompt))
+      // What was sent before the turn started, as steers (none, usually): given too.
+      steer()
+      await Promise.race([end.promise, new Promise<void>((resolve) => runtime.signal.addEventListener('abort', () => resolve(), { once: true }))])
+    }
   } finally {
     ending = true
     inbox?.stop()
@@ -667,7 +738,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // Subagents still going (in the background) end with the process, which can't wait for its next turn then.
     const going = [...subagents].filter(([, work]) => work.status === 'running')
     for (const [call, work] of going) { work.status = 'stopped'; keep(call) }
-    if (going.length || broke) claude.close()
+    if (going.length || broke || bridgeOffline) claude.close()
     if (runtime.signal.aborted) {
       // Detached once Claude Code ended the turn it was asked to stop (or goes, above).
       void Promise.race([end.promise, claude.done]).then(() => claude.detach(host.idleMs))
@@ -676,7 +747,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   runtime.signal.throwIfAborted()
   await writes
   if (settled && !claude.closed) {
-    await claude.context().then((usage) => host.ran(thread, { context: usage, model }), (error: unknown) => console.error(`Claude Agent: thread ${thread}'s context usage:`, error))
+    await claude.context().then((usage) => host.ran(thread, { context: usage, model, ...(authSource ? { auth: authSource } : {}) }), (error: unknown) => console.error(`Claude Agent: thread ${thread}'s context usage:`, error))
   }
   // Refused for the plan's limits, said as Claude Code says it; not signed in, the thread waits for it to be.
   if (refused) failure = limitSaid(refused, true)

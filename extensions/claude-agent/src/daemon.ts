@@ -32,9 +32,9 @@ import { ClaudeProcesses } from './session.ts'
 import { writePlugin } from './plugin.ts'
 import { projectConfig, ProjectAllowances } from './project.ts'
 import {
-  about, ALLOW, ANSWER, CHECK, CLAUDE, modelLabel, DEFAULT_MODES, EFFORTS, KEPT, LIMIT, limitOf, MAKE_PROFILE, MODELS, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, SECTION,
+  about, ALLOW, ANSWER, authDetail, CHECK, CLAUDE, modelLabel, DEFAULT_MODES, EFFORTS, KEPT, LIMIT, limitOf, MAKE_PROFILE, MODELS, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
-  type Answer, type ClaudeCheck, type Approval, type ClaudeAgentOptions, type Effort, type Kept, type Limit, type PermissionMode, type ProjectFacts, type SubagentSteps,
+  type Answer, type ClaudeCheck, type Approval, type ClaudeAgentOptions, type Effort, type Kept, type Limit, type PermissionMode, type ProjectFacts, type SubagentSteps, type ToolsHealth,
 } from './shared.ts'
 import { turnTask, type TurnHost } from './turn.ts'
 
@@ -66,18 +66,37 @@ export type ClaudeAgentSetup = {
   idleMs?: number
 }
 
-/** Honest current capabilities for Claude Agent threads: host tools are wired over MCP, while thread fork is gated. */
-const CLAUDE_CAPABILITIES: AgentCapability[] = [
-  { id: 'host-tools', label: 'Superego tools', status: 'supported' },
-  {
-    id: 'fork',
-    label: 'Thread fork',
-    status: 'unsupported',
-    reason: "You can't fork a Claude Agent thread.",
-    remedy: 'Start a new thread in the same folder to branch off.',
-    action: { label: 'New thread in this folder', kind: 'new-thread' },
-  },
-]
+/** Build honest capabilities for Claude Agent threads (or the model menu when `threadId` is omitted). */
+function claudeCapabilities(threadId: string | undefined, health: ToolsHealth | undefined): AgentCapability[] {
+  const hostTools: AgentCapability = health?.status === 'offline' && threadId
+    ? {
+        id: 'host-tools',
+        label: 'Superego tools',
+        status: 'offline',
+        reason: health.reason,
+        remedy: 'Reconnect to restart the tool bridge on your next message.',
+        action: { label: 'Reconnect tools', kind: 'action', action: RECONNECT, params: { thread: threadId } },
+      }
+    : health?.status === 'checking'
+      ? {
+          id: 'host-tools',
+          label: 'Superego tools',
+          status: 'checking',
+          reason: 'Superego tools will reconnect on your next message.',
+        }
+      : { id: 'host-tools', label: 'Superego tools', status: 'supported' }
+  return [
+    hostTools,
+    {
+      id: 'fork',
+      label: 'Thread fork',
+      status: 'unsupported',
+      reason: "You can't fork a Claude Agent thread.",
+      remedy: 'Start a new thread in the same folder to branch off.',
+      action: { label: 'New thread in this folder', kind: 'new-thread' },
+    },
+  ]
+}
 
 /** The daemon half. */
 export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), userConfig, idleMs = IDLE_MS }: ClaudeAgentSetup = {}) {
@@ -277,6 +296,8 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
 
       // ── Each thread's Claude Code, kept running while it's in use ────────────────────────────────────────────────
       const processes = new ClaudeProcesses()
+      /** Live Superego MCP host bridge health per thread (in-memory: a daemon restart starts fresh processes). */
+      const toolsHealth = new Map<string, ToolsHealth>()
 
       superego.action(defineAction({
         id: CHECK, title: 'Look at Claude Code here', runs: 'machine', expose: ['ui', 'cli'],
@@ -310,11 +331,24 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           return await superego.dispatch(TERMINAL_RUN, { thread, command: [found.path] }) as Json
         },
       }))
+      superego.action(defineAction({
+        id: RECONNECT, title: 'Reconnect Superego tools', runs: 'machine', expose: ['ui', 'cli'],
+        description: "Close a Claude Agent thread's idle Claude Code process (or recycle it after the current turn) so Superego's MCP tools reconnect on the next message without re-sending anything.",
+        params: obj({ thread: str() }),
+        run({ thread }) {
+          processes.recycle(thread)
+          if (toolsHealth.get(thread)?.status === 'offline') {
+            toolsHealth.set(thread, { status: 'checking' })
+            superego.invalidate()
+          }
+          return { reconnecting: true }
+        },
+      }))
 
       // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────
       superego.settings.register({
         id: SECTION, title: 'Claude Agent', order: 27, ui: SECTION, value: CLAUDE,
-        description: 'Threads that run your own Claude Code, on its sign-in and your plan’s limits.',
+        description: 'Threads run your installed Claude Code with its own sign-in. Shell API keys and cloud provider variables aren’t passed through.',
         settings: [
           {
             key: SETTINGS.permissionMode, title: 'Permission mode', description: "For threads whose profile doesn't pick one.", default: 'auto',
@@ -376,7 +410,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         // to say before its first turn what that turn would go without.
         starting(draft) { if (draft.profile?.spec.agent === 'claude-agent') return { state: {} } },
         async started(thread) { if (await kept.get(thread.id)) await look(thread.id, thread.cwd) },
-        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id) },
+        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
         // Sent to again (or going on): it no longer waits.
         turnStart(thread) { stopWaiting(thread.id) },
       })
@@ -398,9 +432,9 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           if (!found?.installed) return { unavailable: "Claude Code isn't installed here" }
           const unavailable = found.loggedIn ? undefined : found.error ? "Couldn't tell whether Claude Code is signed in here" : "Claude Code isn't signed in here: run claude, then /login"
           return {
-            title: about.title, description: 'Runs your Claude Code',
+            title: about.title, description: 'Runs your installed Claude Code',
             models: MODELS.map((m) => ({ ...m, thinking: [...m.thinking] })),
-            capabilities: CLAUDE_CAPABILITIES,
+            capabilities: claudeCapabilities(undefined, undefined),
             ...(unavailable ? { unavailable } : {}),
           }
         },
@@ -415,12 +449,13 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           const state = thread.state as Kept | undefined
           const picked = own ?? profile?.model
           const effort = own ? thread.thinking : profile?.effort
+          const auth = authDetail(claude.get(), state?.auth)
           return {
             model: picked ? modelLabel(picked) : state?.model ?? "Claude Code's default",
             provider: 'anthropic',
             ...(effort ? { thinking: effort } : {}),
-            about: 'runs your Claude Code',
-            capabilities: CLAUDE_CAPABILITIES,
+            about: auth ? `runs your installed Claude Code · ${auth}` : 'runs your installed Claude Code',
+            capabilities: claudeCapabilities(thread.id, toolsHealth.get(thread.id)),
             ...(state?.context ? { context: state.context } : {}),
           }
         },
@@ -444,9 +479,25 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           subagent,
           processes,
           idleMs,
-          ran: (thread, { context, model }) => {
-            void kept.update(thread, (current) => ({ ...current, context, model }))
+          ran: (thread, { context, model, auth }) => {
+            void kept.update(thread, (current) => ({ ...current, context, model, ...(auth ? { auth } : {}) }))
               .then(() => superego.invalidate(), (error: unknown) => console.error(`Claude Agent: keeping thread ${thread}'s context usage failed:`, error))
+          },
+          auth: (thread, source) => {
+            void kept.update(thread, (current) => current?.auth === source ? current : { ...current, auth: source })
+              .then(() => superego.invalidate(), (error: unknown) => console.error(`Claude Agent: keeping thread ${thread}'s auth source failed:`, error))
+          },
+          toolsHealth: (thread, health) => {
+            const prev = toolsHealth.get(thread)
+            if (health.status === 'connected') {
+              if (!prev) return
+              toolsHealth.delete(thread)
+              superego.invalidate()
+              return
+            }
+            if (prev?.status === 'offline' && prev.reason === health.reason) return
+            toolsHealth.set(thread, health)
+            superego.invalidate()
           },
           limit: (info) => limit.set(limitOf(info) as Limit & Json),
           signedOut: waitForSignIn,

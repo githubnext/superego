@@ -85,7 +85,7 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
   it("says how full the context is, and what it runs on, from Claude Code's own count", async () => {
     const d = await start()
     const thread = await d.thread(undefined, { cwd: dir })
-    expect(await d.info(thread)).toMatchObject({ agent: { kind: 'claude-agent', title: 'Claude Agent', about: 'runs your Claude Code' }, model: "Claude Code's default", provider: 'anthropic' })
+    expect(await d.info(thread)).toMatchObject({ agent: { kind: 'claude-agent', title: 'Claude Agent', about: expect.stringMatching(/^runs your installed Claude Code/) }, model: "Claude Code's default", provider: 'anthropic' })
     expect((await d.info(thread)).context).toBeUndefined()
     await d.send(thread, 'Say hi')
     await d.until(async () => (await d.info(thread)).context !== undefined, 'the context', 10_000)

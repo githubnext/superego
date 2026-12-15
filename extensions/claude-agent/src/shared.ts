@@ -4,7 +4,7 @@ import type { ExtensionAbout, Json } from '@superegotools/protocol'
 
 export const about = {
   name: 'claude-agent', version: '0.8.0', api: '^5.82', title: 'Claude Agent', experimental: true,
-  description: 'Runs your Claude Code in threads. Works with your subscription.',
+  description: 'Runs your installed Claude Code in threads using its own sign-in.',
 } satisfies ExtensionAbout
 
 /** What each thread's Claude Code waits on the user for, oldest first: a scoped value by thread (`Approval[]`). */
@@ -17,6 +17,8 @@ export const CHECK = 'claude-agent.check'
 export const CLAUDE = 'claude-agent.claude'
 /** Open a terminal on this machine running `claude`, beside a thread: for the user to sign in themselves (`/login`). */
 export const TERMINAL = 'claude-agent.terminal'
+/** Reset a thread's idle Claude Code process so Superego's MCP tools reconnect on the next message. */
+export const RECONNECT = 'claude-agent.reconnect'
 /** The Settings section. */
 export const SECTION = 'claude-agent'
 /** Settings: the permission mode threads start in when their profile says none, and how many turns run at once. */
@@ -29,9 +31,10 @@ export const MAKE_PROFILE = 'claude-agent.makeProfile'
 export const PROFILE_NAME = 'claude'
 /**
  * Claude Code here, installed: where (`path`), its version, whether it's signed in, how (its auth method: "claude.ai",
- * say) and on which plan (`plan`: "max", say), as `claude auth status` reports them; `error`: why that couldn't be told.
+ * say), where an API key came from (`source`: `apiKeySource` when not `none`, never the key itself), and on which plan
+ * (`plan`: "max", say), as `claude auth status` reports them; `error`: why that couldn't be told.
  */
-export type ClaudeInstalled = { installed: true; path: string; version?: string; loggedIn: boolean; how?: string; plan?: string; error?: string }
+export type ClaudeInstalled = { installed: true; path: string; version?: string; loggedIn: boolean; how?: string; source?: string; plan?: string; error?: string }
 /** Claude Code here: not installed, or installed (`ClaudeInstalled`). */
 export type ClaudeCheck = { installed: false } | ClaudeInstalled
 
@@ -151,9 +154,17 @@ export type Kept = {
   context?: { tokens: number; max: number }
   /** The model its last turn ran on, as Claude Code said ("claude-opus-4-5"). */
   model?: string
+  /** Effective `apiKeySource` Claude Code last reported for this thread (`none` when not using an API key). */
+  auth?: string
   /** Its last turn failed as Claude Code isn't signed in, and it goes on once it is (kept across restarts). */
   signedOut?: true
 }
+
+/** Live health of Superego's in-process MCP bridge for a Claude Agent thread. */
+export type ToolsHealth =
+  | { status: 'connected' }
+  | { status: 'offline'; reason: string }
+  | { status: 'checking' }
 
 /** A subagent's work, as its Agent call shows it: how it stands, what it said and the tools it called, with their results. */
 export type SubagentSteps = {
@@ -185,12 +196,27 @@ export type ProjectFacts = ProjectConfig & {
 /** The action allowing a folder's Claude Code configuration, as it is now (or at `hash`, the one shown). */
 export const ALLOW = 'claude-agent.allow'
 
-/** How Claude Code here is signed in, in a few words: "Signed in with your Claude Max plan", or why not. */
+function planName(plan: string) {
+  return `Claude ${plan[0]!.toUpperCase()}${plan.slice(1)} plan`
+}
+
+/** Effective vendor-reported auth method/source in short form, or undefined when not reported. */
+export function authDetail(check: ClaudeCheck | null | undefined, sessionAuth?: string): string | undefined {
+  if (sessionAuth && sessionAuth !== 'none') return `API key (${sessionAuth})`
+  if (!check?.installed || !check.loggedIn) return undefined
+  if (check.source) return check.how && check.how !== 'api_key' ? `${check.source} (${check.how})` : `API key (${check.source})`
+  if (check.plan) return check.how ? `${check.how} (${planName(check.plan)})` : planName(check.plan)
+  if (check.how === 'api_key') return 'API key'
+  return check.how
+}
+
+/** How Claude Code here is signed in, using vendor-reported method/source when known. */
 export function signedIn(check: ClaudeInstalled): string {
   if (check.error) return `Couldn't tell whether it's signed in: ${check.error}`
   if (!check.loggedIn) return 'Not signed in'
-  if (check.plan) return `Signed in with your Claude ${check.plan[0]!.toUpperCase()}${check.plan.slice(1)} plan`
-  return check.how === 'api_key' ? 'Signed in with an API key' : check.how ? `Signed in with ${check.how}` : 'Signed in'
+  if (check.source) return check.how && check.how !== 'api_key' ? `Signed in via ${check.source} (${check.how})` : `Signed in via API key (${check.source})`
+  if (check.plan) return check.how ? `Signed in via ${check.how} (${planName(check.plan)})` : `Signed in (${planName(check.plan)})`
+  return check.how === 'api_key' ? 'Signed in via API key' : check.how ? `Signed in via ${check.how}` : 'Signed in'
 }
 
 /**

@@ -32,8 +32,8 @@ export function ClaudeFound({ machine, use }: { machine: MachineEntry; use(found
     )
   }
   const detail = `${signedIn(status)} · experimental`
-  // A Max plan has room for Opus; any other, Sonnet.
-  const model = `${about.name}/${status.plan === 'max' ? 'opus' : 'sonnet'}`
+  // A Max plan (without an overriding API key source) has room for Opus; any other, Sonnet.
+  const model = `${about.name}/${!status.source && status.plan === 'max' ? 'opus' : 'sonnet'}`
   return (
     <SetupRow icon={<TerminalIcon size={14} />} title="Claude Code" detail={detail}
       end={<Button onClick={() => use({ label: 'Claude Code', detail, model })}>Use</Button>} />
