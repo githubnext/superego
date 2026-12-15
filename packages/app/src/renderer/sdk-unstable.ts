@@ -34,6 +34,7 @@ export { ToolSteps } from './transcript.tsx'
 // What's unread: one rule for the bell, notifications and the counts (see @superegotools/protocol's status.ts).
 export { unread } from '@superegotools/protocol'
 export { HomeBriefing, useStartThread } from './Home.tsx'
+export { FolderField, recentFolders } from './folder-field.tsx'
 // The model menu and a list of models in the user's order, as Settings → Models & Providers has them (Canvas's image models too).
 export { ModelPicker, modelGroups } from './model-picker.tsx'
 export { ModelList, type ListedModel } from './settings/model-list.tsx'

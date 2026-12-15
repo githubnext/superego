@@ -1,13 +1,18 @@
 // @vitest-environment happy-dom
 // The Superego agent in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
 // from the sidebar's Superego row; gone when the agent is switched off there.
-import { afterEach, expect, it } from 'vitest'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it, onTestFinished } from 'vitest'
+import { defineTask } from '@earendil-works/pi-durable'
+import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superegotools/app/ui'
 import { superegoAgent } from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { BRIEFING_ASK } from '../src/briefing.tsx'
-import { ONBOARDED, type SettingsSnapshot } from '@superegotools/protocol'
+import { ONBOARDED, type ActionLogEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -152,4 +157,200 @@ it('asks the agent for a briefing from Home, empty or talking, answered in its c
   await ui.until(() => Boolean($('.thread .home-strip')) || !$('.thread .home'), 'talking now')
   // Still there once talking.
   expect($('.superego-agent-modes .superego-agent-brief')).not.toBeNull()
+})
+
+/** A stub external agent kind for UI tests: zero live inference, optional signed-out toggle and menu call counter. */
+function fakeVendorUiAgent(
+  kind: string,
+  title: string,
+  profileName: string,
+  models: { value: string; label: string; thinking: string[] }[],
+  options: { unavailable?: () => string | undefined; onMenu?: () => void } = {},
+): DaemonExtension {
+  const runner = defineTask({
+    name: `${kind}.ui-runner`,
+    version: 1,
+    initial: (): { phase: 'run' } => ({ phase: 'run' }),
+    phases: {
+      run: async (_task, runtime, context) => {
+        await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: {} } }), context)
+      },
+    },
+    abort: async (_task, runtime, context) => {
+      await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'aborted' } }), context)
+    },
+  })
+  return defineDaemonExtension({
+    name: kind,
+    title,
+    setup(superego) {
+      superego.agentKind({
+        name: kind,
+        runner,
+        menu: async () => {
+          options.onMenu?.()
+          const unavailable = options.unavailable?.()
+          return { title, models, ...(unavailable ? { unavailable } : {}) }
+        },
+        profile: {
+          name: profileName,
+          async make() {
+            await mkdir(join(superego.dataDir, 'profiles', profileName), { recursive: true })
+            await writeFile(
+              join(superego.dataDir, 'profiles', profileName, 'profile.ts'),
+              `export default { agent: '${kind}' }\n`,
+            )
+          },
+        },
+      })
+    },
+  })
+}
+
+it('shows safe Home for Claude Agent default, switches to Antigravity and chosen folder, preserves draft, and starts a visible thread without busy loops', async () => {
+  let menuCalls = 0
+  const claude = fakeVendorUiAgent('claude-agent', 'Claude Agent', 'claude', [
+    { value: 'sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+  ], { onMenu: () => { menuCalls++ } })
+  const agy = fakeVendorUiAgent('antigravity-agent', 'Antigravity', 'antigravity', [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low', 'high'] },
+  ])
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent(), claude, agy] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  const projectA = join(daemon.dataDir, 'project-a')
+  const projectB = join(daemon.dataDir, 'project-b')
+  await mkdir(projectA, { recursive: true })
+  await mkdir(projectB, { recursive: true })
+  await daemon.thread(undefined, { title: 'Existing work', cwd: projectA })
+  await daemon.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi, listing] })
+  await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'safe Home vendor bar')
+
+  // Briefing still shows existing threads, without privileged Ask Superego row actions or native modes/briefing/NoModel.
+  expect($$('.thread .home-row__title').map((r) => r.textContent)).toEqual(['Existing work'])
+  expect($('.thread .home-row__action')).toBeNull()
+  expect($('.superego-agent-modes')).toBeNull()
+  expect($('.superego-agent-brief')).toBeNull()
+  expect($('.setup-card')).toBeNull()
+  expect($$('[role="progressbar"], [aria-busy="true"]')).toEqual([])
+
+  // Default agent is Claude Agent, folder pre-filled from recent thread.
+  expect(prompt()?.placeholder).toBe('Start a Claude Agent thread…')
+  const folderInput = $<HTMLInputElement>('.superego-agent-vendor .folder-field input')!
+  expect(folderInput.value).toBe(projectA)
+
+  // Type a draft, switch agent to Antigravity and change folder: draft stays intact and nothing is sent automatically.
+  await ui.type('.dock .composer textarea', 'Run the dev server')
+  const agentSelect = $<HTMLSelectElement>('.superego-agent-vendor__agent')!
+  agentSelect.value = 'antigravity-agent'
+  agentSelect.dispatchEvent(new Event('change', { bubbles: true }))
+  await ui.until(() => prompt()?.placeholder === 'Start an Antigravity thread…', 'switched to Antigravity')
+  expect(prompt()?.value).toBe('Run the dev server')
+  await ui.type('.superego-agent-vendor .folder-field input', projectB)
+  expect(prompt()?.value).toBe('Run the dev server')
+
+  // No busy loops: agent.models menu checks stay bounded.
+  const callsBeforeWait = menuCalls
+  await new Promise((r) => setTimeout(r, 150))
+  expect(menuCalls).toBe(callsBeforeWait)
+
+  // Still only 1 visible thread before explicit submit (never sent automatically).
+  expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toHaveLength(1)
+
+  // Explicit submit dispatches thread.start for an ordinary visible Antigravity thread in projectB, leaving hidden Home empty.
+  // (happy-dom cannot dynamically import a temp profile.ts; full end-to-end vendor thread start is verified in daemon.test.ts.)
+  prompt()!.focus()
+  await ui.key('enter')
+  await ui.until(async () => (await daemon!.call<ActionLogEntry[]>('action.log', {})).some((e) => e.id === 'thread.start' && (e.params as { cwd?: string })?.cwd === projectB), 'thread.start dispatched for projectB')
+  const asked = (await daemon.call<ActionLogEntry[]>('action.log', {})).find((e) => e.id === 'thread.start' && (e.params as { cwd?: string })?.cwd === projectB)!
+  expect(asked.params).toMatchObject({ cwd: projectB, model: 'antigravity-agent/gemini-4-neon', prompt: 'Run the dev server' })
+  const hidden = (await daemon.call<ThreadInfo[]>('thread.list', { hidden: true })).find((t) => t.owner === 'superego-agent')!
+  const hiddenView = await daemon.call<{ value: { entries: unknown[] } }>('thread.watch', { thread: hidden.id })
+  expect(hiddenView.value.entries).toEqual([])
+})
+
+it('uses Antigravity default in safe Home and updates Setup welcome copy', async () => {
+  const agy = fakeVendorUiAgent('antigravity-agent', 'Antigravity', 'antigravity', [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low'] },
+  ])
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent(), agy] })
+  await daemon.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
+
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.registry.router.dispatch('app.setup')
+  await ui.until(() => Boolean($('.superego-agent__welcome')), 'welcome in setup')
+  await ui.until(() => $('.superego-agent__welcome p')?.textContent?.includes('Home shows what needs your attention') === true, 'subscription Home welcome copy')
+  $$('.superego-agent__welcome button').find((b) => b.textContent === 'Open Home')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'safe Home opened from setup')
+  expect($('.superego-agent-vendor__agent-label')?.textContent).toBe('Antigravity')
+  expect(prompt()?.placeholder).toBe('Start an Antigravity thread…')
+})
+
+it('handles signed-out vendor agent without claiming no model, preserves draft, and recovers on Check again', async () => {
+  let unavailable: string | undefined = 'Sign in to Claude Code'
+  const claude = fakeVendorUiAgent('claude-agent', 'Claude Agent', 'claude', [
+    { value: 'sonnet', label: 'Sonnet', thinking: [] },
+  ], { unavailable: () => unavailable })
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent(), claude] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  await daemon.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.until(() => Boolean($('.psb-superego')), 'Superego row')
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor__status')), 'signed-out notice')
+
+  expect($('.superego-agent-vendor__status')?.textContent).toContain('Sign in to Claude Code')
+  expect($('.setup-card')).toBeNull()
+  expect(document.body.textContent).not.toContain('No model is set up')
+
+  // Typing a draft while signed out keeps it intact; Enter does not send or clear it.
+  await ui.type('.dock .composer textarea', 'Check the tests')
+  const sendBtn = $<HTMLButtonElement>('.dock .composer__send')
+  expect(sendBtn?.disabled).toBe(true)
+  await ui.key('enter')
+  expect(prompt()?.value).toBe('Check the tests')
+  expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toEqual([])
+
+  // Sign in and click Check again: notice clears, draft stays intact (not sent automatically).
+  unavailable = undefined
+  $$('.superego-agent-vendor__status button').find((b) => b.textContent === 'Check again')!.click()
+  await ui.until(() => !$('.superego-agent-vendor__status') && prompt()?.placeholder === 'Start a Claude Agent thread…', 'recovered after sign-in')
+  expect(prompt()?.value).toBe('Check the tests')
+  expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toEqual([])
+
+  // Now submitting dispatches thread.start for an ordinary visible Claude Agent thread.
+  await ui.key('enter')
+  await ui.until(async () => (await daemon!.call<ActionLogEntry[]>('action.log', {})).some((e) => e.id === 'thread.start'), 'thread.start dispatched after recovery')
+  const asked = (await daemon.call<ActionLogEntry[]>('action.log', {})).find((e) => e.id === 'thread.start')!
+  expect(asked.params).toMatchObject({ model: 'claude-agent/sonnet', prompt: 'Check the tests' })
+})
+
+it('preserves unsent draft and shows clean error when starting a thread from safe Home fails', async () => {
+  const claude = fakeVendorUiAgent('claude-agent', 'Claude Agent', 'claude', [
+    { value: 'sonnet', label: 'Sonnet', thinking: [] },
+  ])
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent(), claude] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  await daemon.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.until(() => Boolean($('.psb-superego')), 'Superego row')
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'safe Home')
+
+  const missingDir = join(daemon.dataDir, 'does-not-exist')
+  await ui.type('.superego-agent-vendor .folder-field input', missingDir)
+  await ui.type('.dock .composer textarea', 'Fix the build')
+  await ui.key('enter')
+
+  await ui.until(() => Boolean($('.dock .composer__error')), 'start error shown')
+  expect($('.dock .composer__error')?.textContent).toContain('No folder')
+  expect($('.setup-card')).toBeNull()
+  // Unsent draft is preserved.
+  expect(prompt()?.value).toBe('Fix the build')
+  expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toEqual([])
 })

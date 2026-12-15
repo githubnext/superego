@@ -928,7 +928,30 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (m.meta.owner && (!extensions.offered(m.meta.owner) || without.has(m.meta.owner))) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's, which is off here`)
     // A thread of another kind of agent has its turns run by that kind's runner, not a model: one only while it's here.
     const runner = runnerOf(m.meta, without)
-    if (!model && !runner) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+    // Home's built-in agent must not silently bill an unrelated native provider when the machine default is an external
+    // agent and Home has no explicit native model chosen. Checked synchronously via `agent.kindModel()` so healthy native
+    // sends never probe external CLIs.
+    if (!runner && m.meta.owner === 'superego-agent' && !m.meta.model) {
+      const kindModel = agent.kindModel()
+      if (kindModel) {
+        const title = extensions.kindTitle(kindModel.slice(0, kindModel.indexOf('/')))
+        const kindDef = await agent.kindDefault()
+        const detail = kindDef?.unavailable ? ` (${kindDef.unavailable})` : ''
+        throw new RpcError(
+          'model_unavailable',
+          `${options.app.name}'s built-in agent can't run on ${title}${detail}. Start a regular ${kindDef?.unavailable ? '' : `${title} `}thread instead.`,
+          { hint: 'Start a regular thread on your installed agent instead.' },
+        )
+      }
+    }
+    if (!model && !runner) {
+      if (m.meta.hidden && (await extensions.agentMenus()).length) {
+        throw new RpcError('model_unavailable', `${options.app.name}'s built-in thread needs a Superego model and can't run on an installed external agent`, {
+          hint: 'Start a regular thread on your installed agent instead.',
+        })
+      }
+      throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+    }
     await m.conversation.configure({ ...(runner ? { runner, model: null, thinkingLevel: null } : { model, thinkingLevel: thinkingLevel ?? null, runner: null }), ...rest }, context)
     if (!runner && !m.live?.run) await loadFromStart(id, m)
   }

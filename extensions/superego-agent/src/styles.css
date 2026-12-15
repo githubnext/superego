@@ -17,3 +17,17 @@
 .superego-agent-brief:hover:not(:disabled) { background: var(--superego-hover); }
 .superego-agent-brief:disabled { opacity: .6; }
 .superego-agent-brief svg { color: var(--superego-accent); }
+
+/* Safe Home bar when Home cannot run natively: start an ordinary visible thread on the selected external agent and folder. */
+.superego-agent-vendor { display: flex; flex-direction: column; gap: var(--superego-space-2); padding: 0 4px 8px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.superego-agent-vendor__head { display: flex; align-items: center; gap: var(--superego-space-2); }
+.superego-agent-vendor__note { min-width: 0; line-height: 1.4; }
+.superego-agent-vendor__controls { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; }
+.superego-agent-vendor__agent { flex: 0 1 auto; min-width: 0; max-width: 220px; min-height: 28px; height: 28px; font-size: var(--superego-text-sm); }
+.superego-agent-vendor__agent-label { flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: var(--superego-radius-md); background: var(--superego-fill); color: var(--superego-text); font-weight: 500; white-space: nowrap; }
+.superego-agent-vendor__controls > .folder-field { flex: 1 1 180px; min-width: 0; }
+.superego-agent-vendor__controls > .folder-field .superego-field { min-height: 28px; height: 28px; font-size: var(--superego-text-sm); }
+/* Open the folder list upward so it is never clipped by the bottom of the window. */
+.superego-agent-vendor .folder-field__list { top: auto; bottom: calc(100% + 4px); }
+.superego-agent-vendor__status { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; color: var(--superego-status-warn-text, var(--superego-status-error-text)); }
+.superego-agent-vendor__status .superego-btn { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); }

@@ -1,5 +1,5 @@
 // What both halves of the Superego agent agree on: what it is, and the actions that open and clear its thread.
-import type { ExtensionAbout } from '@superegotools/protocol'
+import type { AgentKindMenu, ExtensionAbout, ModelCatalog } from '@superegotools/protocol'
 
 /** Open the Superego agent's thread (made the first time), with a message if given: its ThreadInfo. */
 export const ASK = 'superego-agent.ask'
@@ -19,6 +19,49 @@ export const OUTSIDE = '<outside-agent>This message is from an outside agent (an
 /** The blocks of a sent message that say it came from an outside agent. */
 export const outsideBlocks = (blocks: readonly { type: string; text?: string }[]) =>
   blocks.flatMap((block, index) => block.type === 'text' && block.text === OUTSIDE ? [index] : [])
+
+/**
+ * Whether Home's built-in privileged agent can run natively on this machine, or only installed external agents exist
+ * (or are set as the machine's default without an explicit native model on Home).
+ */
+export type HomeAvailability =
+  | { kind: 'native' }
+  | { kind: 'vendor-only'; reason: 'no-native-model' | 'vendor-default'; agents: AgentKindMenu[]; defaultAgent?: AgentKindMenu; defaultModel?: string }
+  | { kind: 'none' }
+
+const agentForModel = (agents: readonly AgentKindMenu[], model: string | undefined): AgentKindMenu | undefined =>
+  model ? agents.find((a) => a.models.some((m) => m.value === model) || model.startsWith(`${a.kind}/`)) : undefined
+
+/**
+ * Determine whether Home can run its own privileged native agent without surprise billing.
+ * Native Home runs when native models exist and either the machine default is not an external agent or Home's thread
+ * has an explicit native model chosen by the user.
+ */
+export function homeAvailability(catalog: ModelCatalog, threadChosenModel?: string): HomeAvailability {
+  const agents = catalog.agents ?? []
+  const defaultAgent = agentForModel(agents, catalog.default.model)
+  const hasNative = catalog.models.length > 0
+  const threadHasNative = Boolean(threadChosenModel && catalog.models.some((m) => m.value === threadChosenModel))
+  if (hasNative && (!defaultAgent || threadHasNative)) return { kind: 'native' }
+  if (agents.length > 0) {
+    return {
+      kind: 'vendor-only',
+      reason: hasNative ? 'vendor-default' : 'no-native-model',
+      agents,
+      ...(defaultAgent ? { defaultAgent } : {}),
+      ...(catalog.default.model ? { defaultModel: catalog.default.model } : {}),
+    }
+  }
+  return { kind: 'none' }
+}
+
+/** Pick the model value to start an ordinary thread on `agent`, preferring `defaultModel` when it belongs to `agent`. */
+export function pickVendorModel(agent: AgentKindMenu, defaultModel?: string): string | undefined {
+  if (defaultModel && (agent.models.some((m) => m.value === defaultModel) || defaultModel.startsWith(`${agent.kind}/`))) {
+    return defaultModel
+  }
+  return agent.models[0]?.value
+}
 
 /**
  * Optional: switched off, a machine has no Superego agent (its thread stays, hidden and taking no messages, until it's

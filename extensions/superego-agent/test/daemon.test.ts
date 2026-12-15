@@ -5,11 +5,11 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
-import type { ConversationView } from '@earendil-works/pi-durable'
+import { defineTask, type ConversationView } from '@earendil-works/pi-durable'
 import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superegotools/sdk/testing'
-import { defineAction, defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
-import { obj } from '@superegotools/protocol'
-import type { SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
+import { defineAction, defineDaemonExtension, openDaemon, type DaemonExtension } from '@superegotools/daemon'
+import { defineApp, obj, RpcPeer } from '@superegotools/protocol'
+import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import threadTools from '@superegotools/thread-tools/daemon'
 import { threadReports } from '@superegotools/thread-reports/daemon'
 import { superegoAgent } from '../src/daemon.ts'
@@ -250,3 +250,154 @@ it("starts no thread for an outside agent, unless the machine lets outside agent
   await again.until(async () => (await titles()).length === 2, 'the allowed thread')
   expect(await titles()).toEqual(['Allowed', 'For the user'])
 }, 30_000)
+
+/** A stub external agent kind (Claude Agent or Antigravity) with zero live inference. */
+function fakeVendorAgent(
+  kind: string,
+  title: string,
+  profileName: string,
+  models: { value: string; label: string; thinking: string[] }[],
+  getUnavailable?: () => string | undefined,
+  onMenu?: () => void,
+): DaemonExtension {
+  const runner = defineTask({
+    name: `${kind}.runner`,
+    version: 1,
+    initial: (): { phase: 'run' } => ({ phase: 'run' }),
+    phases: {
+      run: async (_task, runtime, context) => {
+        await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: {} } }), context)
+      },
+    },
+    abort: async (_task, runtime, context) => {
+      await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'aborted' } }), context)
+    },
+  })
+  return defineDaemonExtension({
+    name: kind,
+    title,
+    setup(superego) {
+      superego.agentKind({
+        name: kind,
+        runner,
+        menu: async () => {
+          onMenu?.()
+          const unavailable = getUnavailable?.()
+          return {
+            title,
+            models,
+            ...(unavailable ? { unavailable } : {}),
+          }
+        },
+        profile: {
+          name: profileName,
+          async make() {
+            await mkdir(join(superego.dataDir, 'profiles', profileName), { recursive: true })
+            const { writeFile } = await import('node:fs/promises')
+            await writeFile(
+              join(superego.dataDir, 'profiles', profileName, 'profile.ts'),
+              `import { defineProfile } from 'superego'\nexport default defineProfile({ agent: '${kind}' })\n`,
+            )
+          },
+        },
+      })
+    },
+  })
+}
+
+it('refuses to run Home on an unrelated native provider when default is Claude Agent or Antigravity (no surprise billing), and preserves signed-out status', async () => {
+  let claudeUnavailable: string | undefined
+  let menuProbes = 0
+  const claude = fakeVendorAgent('claude-agent', 'Claude Agent', 'claude', [
+    { value: 'sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+  ], () => claudeUnavailable, () => { menuProbes++ })
+  const agy = fakeVendorAgent('antigravity-agent', 'Antigravity', 'antigravity', [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low', 'high'] },
+  ], undefined, () => { menuProbes++ })
+  // Unrelated native model is configured (`say('SURPRISE BILL')`): Home must NOT bill it when default is a vendor agent.
+  const d = await open([say('SURPRISE BILL')], [claude, agy])
+
+  // Default: Claude Agent
+  await d.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+  const home = await d.call<ThreadInfo>('superego-agent.ask', {})
+  expect(home).toMatchObject({ hidden: true, facts: { 'superego-agent': true } })
+  // Sending via superego-agent.ask or direct thread.send (user or outside) is refused with model_unavailable, never billing native.
+  await expect(d.call('superego-agent.ask', { prompt: 'hello' })).rejects.toMatchObject({
+    kind: 'model_unavailable',
+    message: expect.stringContaining('Claude Agent'),
+  })
+  await expect(d.call('thread.send', { thread: home.id, text: 'hello' })).rejects.toMatchObject({
+    kind: 'model_unavailable',
+    message: expect.stringContaining('Claude Agent'),
+  })
+  await expect(d.call('action.run', { id: 'superego-agent.ask', params: { prompt: 'from outside' }, exposure: 'outside' })).rejects.toMatchObject({
+    kind: 'model_unavailable',
+  })
+  expect(await entries(d, home.id)).toEqual([])
+
+  // Signed-out Claude Agent: refusal includes signed-out reason, never claims machine lacks a model.
+  claudeUnavailable = 'Sign in to Claude Code'
+  await expect(d.call('superego-agent.ask', { prompt: 'hello' })).rejects.toMatchObject({
+    kind: 'model_unavailable',
+    message: expect.stringContaining('Sign in to Claude Code'),
+  })
+
+  // Default: Antigravity
+  await d.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
+  await expect(d.call('superego-agent.ask', { prompt: 'hello' })).rejects.toMatchObject({
+    kind: 'model_unavailable',
+    message: expect.stringContaining('Antigravity'),
+  })
+  expect(await entries(d, home.id)).toEqual([])
+
+  // Switching back to native restores normal native Home (no surprise turn was consumed earlier) with zero menu probes on send.
+  await d.call('settings.set', { key: 'agent.model', value: null })
+  const probesBeforeNativeSend = menuProbes
+  await d.send(home.id, 'back to native')
+  expect(menuProbes).toBe(probesBeforeNativeSend)
+  expect(await d.transcript(home.id)).toContain('SURPRISE BILL')
+})
+
+it('opens Home without a native model when only external agents exist, and refuses sending with model_unavailable (not no_model)', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'superego-agent-subonly-'))
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+  const work = join(dataDir, 'work')
+  await mkdir(work, { recursive: true })
+  const claude = fakeVendorAgent('claude-agent', 'Claude Agent', 'claude', [
+    { value: 'sonnet', label: 'Sonnet', thinking: [] },
+  ])
+  const app = defineApp({ name: 'Superego subonly', id: `superego-subonly-${process.pid}-${Date.now()}` })
+  const raw = await openDaemon({
+    app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'),
+    extensions: [superegoAgent(), claude], secrets: 'file', localServers: [],
+  })
+  onTestFinished(() => raw.close())
+  await raw.profilesLoaded
+  const client = new RpcPeer((msg) => server.receive(msg))
+  const server = new RpcPeer((msg) => client.receive(msg))
+  const unserve = raw.serve(server)
+  onTestFinished(() => unserve())
+
+  // Confirm truly subscription-only: no native models, only claude-agent.
+  const catalog = await client.call<ModelCatalog>('agent.models', {})
+  expect(catalog.models).toEqual([])
+  expect(catalog.agents?.map((a) => a.kind)).toEqual(['claude-agent'])
+
+  // Opening Home (no prompt) succeeds.
+  const home = await client.call<ThreadInfo>('superego-agent.ask', {})
+  expect(home).toMatchObject({ hidden: true, owner: 'superego-agent', facts: { 'superego-agent': true } })
+
+  // Sending via superego-agent.ask or direct thread.send refuses with model_unavailable (never no_model).
+  await expect(client.call('superego-agent.ask', { prompt: 'hi' }))
+    .rejects.toMatchObject({ kind: 'model_unavailable' })
+  await expect(client.call('thread.send', { thread: home.id, text: 'hi' }))
+    .rejects.toMatchObject({ kind: 'model_unavailable' })
+
+  // Starting an ordinary visible thread on the installed vendor agent succeeds with no hidden Home facts/context.
+  const visible = await client.call<ThreadInfo>('thread.start', { cwd: work, model: 'claude-agent/sonnet', prompt: 'Build the app' })
+  expect(visible.hidden).toBeFalsy()
+  expect(visible.owner).toBeUndefined()
+  expect(visible.facts?.['superego-agent']).toBeUndefined()
+  expect(visible.chosen?.model).toBe('claude-agent/sonnet')
+  expect(visible.agent?.kind).toBe('claude-agent')
+})

@@ -35,12 +35,12 @@ import type { Message } from './transcript.tsx'
  * Something above the composer that wants what is typed: an answer to a question, say. The newest claim wins. `keyDown`
  * sees the composer's keys first (with what's typed) and returns true for those it took: picking an option, say.
  */
-export type ComposerClaim = { draftKey?: string; placeholder: string; submit(text: string): Promise<unknown>; keyDown?(event: KeyboardEvent, text: string): boolean }
-const ClaimContext = createContext<(claim: ComposerClaim) => () => void>(() => () => {})
+export type ComposerClaim = { draftKey?: string; placeholder: string; label?: string; disabled?: boolean; submit(text: string): Promise<unknown>; keyDown?(event: KeyboardEvent, text: string): boolean }
+const ClaimContext = createContext<{ register(claim: ComposerClaim): () => void; touch(): void }>({ register: () => () => {}, touch: () => {} })
 
 /** While mounted (and given a claim), the composer's text goes to `claim.submit` instead of the thread. */
 export function useComposerClaim(claim: ComposerClaim | undefined) {
-  const register = useContext(ClaimContext)
+  const { register, touch } = useContext(ClaimContext)
   const latest = useRef(claim)
   latest.current = claim
   useEffect(() => {
@@ -48,10 +48,15 @@ export function useComposerClaim(claim: ComposerClaim | undefined) {
     return register({
       ...(claim.draftKey ? { draftKey: claim.draftKey } : {}),
       get placeholder() { return latest.current?.placeholder ?? '' },
+      get label() { return latest.current?.label },
+      get disabled() { return latest.current?.disabled },
       submit: (text) => latest.current!.submit(text),
       keyDown: (event, text) => latest.current?.keyDown?.(event, text) ?? false,
     })
   }, [Boolean(claim), claim?.draftKey, register])
+  useEffect(() => {
+    if (claim) touch()
+  }, [Boolean(claim), claim?.placeholder, claim?.label, claim?.disabled, touch])
 }
 
 /** The composer, to what's above it (`composer.above`): what's typed, and ways to put words in it. */
@@ -173,10 +178,14 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const promptKeys = useShortcut('focus.prompt')
   const dispatch = useRegistry().router.dispatch
   const [claims, setClaims] = useState<ComposerClaim[]>([])
-  const register = useMemo(() => (claim: ComposerClaim) => {
-    setClaims((list) => [...list, claim])
-    return () => setClaims((list) => list.filter((c) => c !== claim))
-  }, [])
+  const [, bumpClaim] = useState(0)
+  const claimApi = useMemo(() => ({
+    register: (claim: ComposerClaim) => {
+      setClaims((list) => [...list, claim])
+      return () => setClaims((list) => list.filter((c) => c !== claim))
+    },
+    touch: () => bumpClaim((n) => n + 1),
+  }), [])
   const claim = claims.at(-1)
   // A draft per thread, kept until it's sent: switching threads or reloading doesn't lose it.
   // A pending answer is neither the message in progress nor another card's answer.
@@ -274,7 +283,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
    * `plain`: as a message, not read as a command again).
    */
   const send = async (whenBusy: 'steer' | 'followUp' = 'steer', typed?: string, plain = false) => {
-    if (reads.blocked()) return
+    if (reads.blocked() || claim?.disabled) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
     const value = (typed ?? input.current?.value ?? text).trim()
     const sending = claim ? [] : files
@@ -401,7 +410,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     else if (event.key === 'Escape') { event.preventDefault(); transcriptOf(event.currentTarget)?.focus({ preventScroll: true, focusVisible: true }) }
   }
   return (
-    <ClaimContext.Provider value={register}>
+    <ClaimContext.Provider value={claimApi}>
     <ComposerContext.Provider value={composer}>
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
     <ComposerBox reads={reads} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
@@ -425,7 +434,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
             </Button>
           )
           : (
-            <SendButton label={claim ? 'Answer' : 'Send'} disabled={disabled || reads.pending || !sendable} onClick={() => void send()} />
+            <SendButton label={claim ? (claim.label ?? 'Answer') : 'Send'} disabled={disabled || reads.pending || !sendable || Boolean(claim?.disabled)} onClick={() => void send()} />
           )}
       // Under the box, quietly: attach and model/thinking controls at the left; while the agent works, Queue and Stop at the right.
       footer={!archived && {

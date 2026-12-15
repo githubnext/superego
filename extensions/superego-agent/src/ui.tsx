@@ -8,17 +8,19 @@
 // row's button (Fix, Commit…) puts the ask in its composer. The composer asks Superego, or starts a thread of its own
 // (New thread, or ⌘⏎ while the agent isn't busy); at its right, Give me a briefing asks it for one (briefing.tsx).
 import {
-  Chip, defineAction, defineUiExtension, factsOf, has, HomeBriefing, mentionRef, useApp, useComposer, useComposerClaim, useDispatch, useMachines,
-  useStartThread, type HomeAsk, type SlotProps, type Store, type ViewProps,
+  Chip, defineAction, defineUiExtension, factsOf, FolderField, has, HomeBriefing, mentionRef, recentFolders, useAllProjects, useApp, useComposer, useComposerClaim,
+  useDispatch, useMachines, useMethod, useSelection, useStartThread, useThreads, type HomeAsk, type SlotProps, type Store, type ViewProps,
 } from '@superegotools/app/ui'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { agentName, type ThreadInfo } from '@superegotools/protocol'
-import { useEffect, useMemo, useState } from 'react'
+import { agentName, type AgentKindMenu, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Select, SuperegoMark } from '@superegotools/ui'
 import { keyLabel, type MachineEntry } from '@superegotools/app/ui'
 import './styles.css'
-import { about, ASK, CLEAR, OPEN, outsideBlocks } from './shared.ts'
+import { about, ASK, CLEAR, homeAvailability, OPEN, outsideBlocks, pickVendorModel, type HomeAvailability } from './shared.ts'
 import { BriefingButton } from './briefing.tsx'
+
+const EMPTY_PARAMS = {}
 
 const isAgent = (thread: ThreadInfo | undefined) => thread !== undefined && factsOf<true>(thread, about) === true
 /** The machines whose agent the window can open now. */
@@ -28,6 +30,23 @@ const agentMachine = (machines: MachineEntry[], chosen: string) => {
   const ones = withAgent(machines)
   return (ones.find((m) => m.id === chosen) ?? ones.find((m) => m.id === 'local') ?? ones[0])?.id
 }
+
+/** Whether Home on `machine` can run natively, or only installed external agents are available. */
+function useHomeAvailability(machine: MachineEntry, thread: ThreadInfo | undefined) {
+  const enabled = isAgent(thread) && machine.state === 'connected'
+  const models = useMethod<ModelCatalog>(machine.id, 'agent.models', EMPTY_PARAMS, {
+    enabled,
+    refresh: thread?.chosen?.model ?? '',
+  })
+  const availability = useMemo<HomeAvailability | undefined>(
+    () => models.data ? homeAvailability(models.data, thread?.chosen?.model) : undefined,
+    [models.data, thread?.chosen?.model],
+  )
+  return { availability, catalog: models.data, error: models.error, refetch: models.refetch }
+}
+
+/** Choose "an" before a vowel-starting agent title ("Antigravity"), "a" otherwise ("Claude Agent"). */
+const articleFor = (title: string) => /^[aeiou]/i.test(title.trim()) ? 'an' : 'a'
 
 export default defineUiExtension({
   ...about,
@@ -41,8 +60,9 @@ export default defineUiExtension({
     // What a row's button asks, waiting for the composer to take it in.
     const asked = superego.store<string | null>('asked', null)
     const mode = superego.store<Mode>('mode', 'ask')
+    const vendorAgent = superego.store<string | null>('vendor-agent', null, { persist: true })
     superego.slot('thread.lead', (props: SlotProps['thread.lead']) => <AgentHome {...props} asked={asked} />)
-    superego.slot('composer.above', (props: SlotProps['composer.above']) => <Modes {...props} asked={asked} mode={mode} />, { order: 10 })
+    superego.slot('composer.above', (props: SlotProps['composer.above']) => <Modes {...props} asked={asked} mode={mode} vendorAgent={vendorAgent} />, { order: 10 })
     superego.composer.sentWith({
       read: (blocks) => { const at = outsideBlocks(blocks); return at.length ? { items: [true], blocks: at } : undefined },
       component: OutsideChip,
@@ -69,6 +89,8 @@ function Welcome({ machine, welcoming }: SlotProps['welcome'] & { welcoming: Sto
   const app = useApp()
   const dispatch = useDispatch()
   const shown = withAgent([machine]).length > 0
+  const models = useMethod<ModelCatalog>(machine.id, 'agent.models', EMPTY_PARAMS, { enabled: shown })
+  const vendorOnly = models.data ? homeAvailability(models.data).kind === 'vendor-only' : false
   useEffect(() => {
     if (!shown) return
     welcoming.set(true)
@@ -79,11 +101,18 @@ function Welcome({ machine, welcoming }: SlotProps['welcome'] & { welcoming: Sto
   return (
     <section className="superego-agent__welcome" aria-label={name}>
       <span className="superego-agent__welcome-mark" aria-hidden><SuperegoMark size={17} /></span>
-      <p>
-        Tell <strong>{name}</strong> what you want — a tool, a pane, a board — and it builds it for you.
-        {' '}It lives at the foot of the sidebar.
-      </p>
-      <Button onClick={() => void dispatch(OPEN, { machine: machine.id }, { source: 'setup' }).catch((error) => console.error(error))}>Open {name}</Button>
+      {vendorOnly ? (
+        <p>
+          <strong>Home</strong> shows what needs your attention and starts threads on your installed agent.
+          {' '}It lives at the foot of the sidebar.
+        </p>
+      ) : (
+        <p>
+          Tell <strong>{name}</strong> what you want — a tool, a pane, a board — and it builds it for you.
+          {' '}It lives at the foot of the sidebar.
+        </p>
+      )}
+      <Button onClick={() => void dispatch(OPEN, { machine: machine.id }, { source: 'setup' }).catch((error) => console.error(error))}>{vendorOnly ? 'Open Home' : `Open ${name}`}</Button>
     </section>
   )
 }
@@ -124,20 +153,133 @@ type Mode = 'ask' | 'new'
 /** At the head of its conversation: Home's briefing while it's empty, its strip once you're talking. */
 function AgentHome({ machine, thread, empty, asked }: SlotProps['thread.lead'] & { asked: Store<string | null> }) {
   const machines = useMachines()
+  const { availability } = useHomeAvailability(machine, thread)
   const ask = useMemo<HomeAsk>(() => ({
     ask: (text) => asked.set(text),
     ref: (on, id) => mentionRef('thread', on === machine.id ? id : `${on}/${id}`),
   }), [machine.id])
   if (!isAgent(thread)) return null
-  return <HomeBriefing machines={machines} compact={empty !== true} ask={ask} />
+  return <HomeBriefing machines={machines} compact={empty !== true} ask={availability?.kind === 'vendor-only' ? undefined : ask} />
+}
+
+/**
+ * Over Home's composer when Home cannot run natively (subscription-only or vendor-agent default without an explicit
+ * native model on Home): starts an ordinary visible thread on the user's selected installed agent and chosen folder,
+ * preserving unsent drafts and never sending automatically or falling back to an unrelated provider.
+ */
+function VendorStart({
+  machine, availability, vendorAgent, onRefetch,
+}: {
+  machine: MachineEntry
+  availability: Extract<HomeAvailability, { kind: 'vendor-only' }>
+  vendorAgent: Store<string | null>
+  onRefetch(): void
+}) {
+  const dispatch = useDispatch()
+  const { select } = useSelection()
+  const machineThreads = useThreads(machine.id) ?? []
+  const machineProjects = useAllProjects()[machine.id] ?? []
+  const remembered = vendorAgent.use()
+  const [starting, setStarting] = useState(false)
+
+  // Pick the remembered agent if still installed, else the machine's default vendor agent, else the first signed-in one.
+  const selectedAgent: AgentKindMenu = useMemo(() => {
+    const byRemembered = remembered ? availability.agents.find((a) => a.kind === remembered) : undefined
+    if (byRemembered) return byRemembered
+    if (availability.defaultAgent) return availability.defaultAgent
+    return availability.agents.find((a) => !a.unavailable) ?? availability.agents[0]!
+  }, [remembered, availability.agents, availability.defaultAgent])
+
+  const selectedModel = pickVendorModel(selectedAgent, availability.defaultModel)
+  const folders = useMemo(() => {
+    const recent = recentFolders(machineThreads)
+    const projectRoots = machineProjects.flatMap((p) => p.paths)
+    return [...new Set([...recent, ...projectRoots])]
+  }, [machineThreads, machineProjects])
+
+  const touched = useRef(false)
+  const [folder, setFolder] = useState(() => folders[0] ?? '')
+  useEffect(() => {
+    touched.current = false
+    setFolder(folders[0] ?? '')
+  }, [machine.id])
+  useEffect(() => {
+    if (!touched.current && !folder && folders[0]) setFolder(folders[0])
+  }, [folders, folder])
+
+  const unavailable = selectedAgent.unavailable ?? (!selectedModel ? `${selectedAgent.title} has no models available` : undefined)
+  const submit = async (text: string) => {
+    if (unavailable || !selectedModel) throw new Error(unavailable ?? `${selectedAgent.title} is unavailable`)
+    setStarting(true)
+    try {
+      const cwd = folder.trim() || undefined
+      const created = await dispatch('thread.start', {
+        ...(cwd ? { cwd } : {}),
+        model: selectedModel,
+        prompt: text,
+      }, { machine: machine.id, source: 'home' }) as ThreadInfo
+      select({ machine: machine.id, thread: created.id })
+    } catch (error) {
+      console.error(`Starting a ${selectedAgent.title} thread from Home failed`, error)
+      throw error
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  useComposerClaim({
+    placeholder: unavailable ? unavailable : `Start ${articleFor(selectedAgent.title)} ${selectedAgent.title} thread…`,
+    label: 'Start thread',
+    disabled: Boolean(unavailable) || starting,
+    submit,
+  })
+
+  return (
+    <div className="superego-agent-vendor">
+      <div className="superego-agent-vendor__head">
+        <span className="superego-agent-vendor__note">
+          Home's built-in agent doesn't run on external agents. Start a regular thread below.
+        </span>
+      </div>
+      <div className="superego-agent-vendor__controls">
+        {availability.agents.length > 1 ? (
+          <Select aria-label="Agent" className="superego-agent-vendor__agent" value={selectedAgent.kind}
+            options={availability.agents.map((a) => ({ value: a.kind, label: a.unavailable ? `${a.title} (signed out)` : a.title }))}
+            onChange={(next) => { if (next) vendorAgent.set(next) }} />
+        ) : (
+          <span className="superego-agent-vendor__agent-label">{selectedAgent.title}</span>
+        )}
+        <FolderField value={folder} onChange={(next) => { touched.current = true; setFolder(next) }} folders={folders} />
+      </div>
+      {unavailable && (
+        <div className="superego-agent-vendor__status" role="status">
+          <span className="superego-selectable">{unavailable}.</span>
+          <Button variant="ghost" onClick={() => onRefetch()}>Check again</Button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 /**
  * Over its composer: Ask Superego or New thread. New thread claims the composer, starting a thread with what's sent where
  * Home starts them; ⌘⏎ does that from Ask Superego too, while the agent isn't busy (busy, it's the composer's
- * follow-up). Takes in what a Home row asked.
+ * follow-up). Takes in what a Home row asked. When Home cannot run natively and an external agent is installed, shows
+ * `VendorStart` instead.
  */
-function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode> }) {
+function Modes({ machine, thread, asked, mode, vendorAgent }: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; vendorAgent: Store<string | null> }) {
+  const agent = isAgent(thread)
+  const { availability, error: catalogError, refetch } = useHomeAvailability(machine, thread)
+  if (!agent) return null
+  if (availability?.kind === 'vendor-only') {
+    return <VendorStart machine={machine} availability={availability} vendorAgent={vendorAgent} onRefetch={refetch} />
+  }
+  return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} catalogError={catalogError} onRetryCatalog={refetch} />
+}
+
+function NativeModes({
+  machine, thread, asked, mode, catalogError, onRetryCatalog,
+}: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; catalogError?: Error; onRetryCatalog(): void }) {
   const app = useApp()
   const machines = useMachines()
   const composer = useComposer()
@@ -145,7 +287,6 @@ function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & {
   const [failed, setFailed] = useState<string>()
   const chosen = mode.use()
   const waiting = asked.use()
-  const agent = isAgent(thread)
   const name = agentName(app)
   const start = async (text: string) => {
     setFailed(undefined)
@@ -158,20 +299,21 @@ function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & {
       throw error
     }
   }
-  useComposerClaim(agent && chosen === 'new' ? {
+  useComposerClaim(chosen === 'new' ? {
     placeholder: starting.ready ? 'What should a new thread work on?' : 'No machine is connected to start a thread on',
+    label: 'Start thread',
     submit: start,
   } : undefined)
   // A row's ask, in the composer to send (Ask Superego).
   useEffect(() => {
-    if (!agent || waiting === null) return
+    if (waiting === null) return
     mode.set('ask')
     composer.fill(waiting)
     asked.set(null)
-  }, [agent, waiting])
+  }, [waiting])
   // ⌘⏎ from Ask Superego: a thread of its own, with what's typed.
   useEffect(() => {
-    if (!agent || chosen !== 'ask') return
+    if (chosen !== 'ask') return
     const mac = navigator.platform.startsWith('Mac')
     const onKey = (event: KeyboardEvent) => {
       const box = event.target as HTMLElement
@@ -185,14 +327,19 @@ function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [agent, chosen, thread.status.state, starting.ready, starting.where])
-  if (!agent) return null
+  }, [chosen, thread.status.state, starting.ready, starting.where])
   return (
     <div className="superego-agent-modes">
       <SegmentedControl<Mode> label="What the composer does" value={chosen} onChange={(next) => mode.set(next)}
         options={[{ value: 'ask', label: `Ask ${name}` }, { value: 'new', label: 'New thread' }]} />
       <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${keyLabel('mod+enter')} starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
       <BriefingButton machine={machine} onFailed={setFailed} />
+      {catalogError && (
+        <span className="superego-agent-modes__failed superego-selectable" role="alert">
+          Couldn't check available agents: {catalogError.message}{' '}
+          <Button variant="ghost" onClick={onRetryCatalog}>Try again</Button>
+        </span>
+      )}
       {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
     </div>
   )
