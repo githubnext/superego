@@ -11,6 +11,7 @@
 - Agents keep Processes for background jobs (dev servers, watchers, long builds and test runs), not ordinary commands, and a job that ends while its agent is still at work no longer posts a report into the thread.
 - Quiet threads keep the agent's failed commands inside the fold, counted on its line ("2 failed"), instead of showing each one.
 - Quiet threads keep questions and failures in order and show live progress on each running tool.
+- Antigravity threads ask to retry or start fresh instead of silently starting a new session when resuming fails.
 - Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
 - Process reports and Run config errors fit on one line. Click to see the details.
 - Lead handles small, clear edits directly instead of starting a lane.

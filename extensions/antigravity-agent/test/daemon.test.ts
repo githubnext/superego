@@ -9,7 +9,7 @@ import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/
 import { defineDaemonExtension, type ToolCallRecord } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { antigravityAgent } from '../src/daemon.ts'
-import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
+import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, SECTION, SESSION_RECOVERY_KIND, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const profileOf = (antigravityAgent?: object, prompt?: string) => ({
@@ -78,7 +78,7 @@ describe('a turn', () => {
     expect(await d!.info(thread)).toMatchObject({ model: 'Gemini 4 Hydrogen', thinking: 'high', provider: 'google', agent: { kind: 'antigravity-agent' } })
   })
 
-  it('resumes its session in a new agy once the last one went idle, and starts a new one when that fails', async () => {
+  it('resumes its session in a new agy once the last one went idle, retries transport failures, and asks before starting fresh', async () => {
     await start({ idleMs: 50 })
     const thread = await d!.thread(undefined, { cwd })
     expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
@@ -89,11 +89,66 @@ describe('a turn', () => {
     expect(fake.calls('session/resume')).toEqual([{ sessionId: fake.calls('session/new')[0] && expect.any(String), cwd, mcpServers: [] }])
     expect(fake.calls('session/new')).toHaveLength(1)
 
-    // Its session gone (cleared, another machine's): a new one.
+    // Transient transport failure on resume: automatically retried once on a fresh process without losing the session.
+    await new Promise((r) => setTimeout(r, 300))
+    writeFileSync(join(fake.dir, 'fail-resume-once'), '')
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 3 of this session')
+    expect(fake.calls('session/new')).toHaveLength(1)
+
+    // Missing session: does NOT silently start a new session — asks Retry or Start fresh.
+    const saved = readFileSync(join(fake.dir, 'sessions.json'), 'utf8')
     rmSync(join(fake.dir, 'sessions.json'))
     await new Promise((r) => setTimeout(r, 300))
-    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    const { approval: retryPrompt, waiting } = await asked(thread, 'Count')
+    expect(retryPrompt).toMatchObject({ kind: SESSION_RECOVERY_KIND, tool: 'session/resume', title: "Couldn't resume Antigravity session" })
+    expect(fake.calls('session/new')).toHaveLength(1)
+
+    // Restoring the session and picking Retry preserves the same session.
+    writeFileSync(join(fake.dir, 'sessions.json'), saved)
+    await d!.dispatch(ANSWER, { id: retryPrompt.id, choice: 'allow' })
+    await waiting.until((list) => list.length === 0, 'recovery answered')
+    expect((await d!.idle(thread)).status.msg).toBe('Turn 4 of this session')
+    expect(fake.calls('session/new')).toHaveLength(1)
+
+    // Missing session again, and user explicitly picks Start fresh: starts a new session and preserves transcript.
+    rmSync(join(fake.dir, 'sessions.json'))
+    await new Promise((r) => setTimeout(r, 300))
+    const { approval: freshPrompt, waiting: waiting2 } = await asked(thread, 'Count')
+    expect(freshPrompt.kind).toBe(SESSION_RECOVERY_KIND)
+    await d!.dispatch(ANSWER, { id: freshPrompt.id, choice: 'deny' })
+    await waiting2.until((list) => list.length === 0, 'start fresh answered')
+    expect((await d!.idle(thread)).status.msg).toBe('Turn 1 of this session')
     expect(fake.calls('session/new')).toHaveLength(2)
+    expect(await d!.transcript(thread)).toContain('Turn 4 of this session')
+  })
+
+  it('stopping during session recovery leaves the stored session intact without creating a new one', async () => {
+    await start({ idleMs: 50 })
+    const thread = await d!.thread(undefined, { cwd })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    const saved = readFileSync(join(fake.dir, 'sessions.json'), 'utf8')
+    rmSync(join(fake.dir, 'sessions.json'))
+    await new Promise((r) => setTimeout(r, 300))
+    const { waiting } = await asked(thread, 'Count')
+    await d!.call('thread.stop', { thread: thread.id })
+    await waiting.until((list) => list.length === 0, 'recovery withdrawn')
+    await d!.idle(thread)
+    expect(fake.calls('session/new')).toHaveLength(1)
+    // Restoring the session lets the next send resume Turn 2 of the original session.
+    writeFileSync(join(fake.dir, 'sessions.json'), saved)
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 2 of this session')
+    expect(fake.calls('session/new')).toHaveLength(1)
+  })
+
+  it('skips private systemPrompt.append metadata when the server does not advertise it', async () => {
+    await start({ profile: profileOf(undefined, 'Speak plainly.') })
+    writeFileSync(join(fake.dir, 'no-prompt-append'), '')
+    const thread = await d!.thread(undefined, { cwd })
+    const done = await d!.send(thread, 'Say hi')
+    expect(done.status).toMatchObject({ state: 'done', msg: 'Hello there' })
+    const [created] = fake.calls('session/new')
+    expect(created).toEqual({ cwd, mcpServers: [] })
+    expect(created._meta).toBeUndefined()
   })
 
   it('gives Antigravity the images sent with a message, and other files by their path', async () => {

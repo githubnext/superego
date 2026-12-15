@@ -8,7 +8,7 @@ import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type Tes
 import { antigravityAgent } from '../src/daemon.ts'
 import { choicesOf } from '../src/approval.tsx'
 import { INSTALL } from '../src/settings.tsx'
-import { AGY, ANSWER, CHECK, SIGNED_OUT, TERMINAL, WAITING, type AgyCheck, type Approval } from '../src/shared.ts'
+import { AGY, ANSWER, CHECK, SESSION_RECOVERY_KIND, SIGNED_OUT, TERMINAL, WAITING, type AgyCheck, type Approval } from '../src/shared.ts'
 import antigravityUi from '../src/ui.tsx'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
@@ -92,6 +92,23 @@ it('denies with what is typed in the composer, sending it on as the thread\'s ne
   expect(machine.calls.find((c) => (c.params as { id: string }).id === 'thread.send')!.params).toMatchObject({ params: { thread: thread.id, text: 'Use rg instead', whenBusy: 'followUp' } })
   await ui!.until(() => machine.deck('thread-1').history.length === 1, 'kept')
   expect(machine.deck('thread-1').history[0]).toMatchObject({ how: 'answered', answer: { text: 'Use rg instead' } })
+})
+
+it('shows a session recovery card with Retry and Start fresh when resuming fails', async () => {
+  const recovery: Approval = {
+    id: 'session-recovery:s1:1:10', thread: thread.id, at: 10, tool: 'session/resume', kind: SESSION_RECOVERY_KIND,
+    title: "Couldn't resume Antigravity session", preview: 'Failed to read session s1',
+  }
+  const machine = await shown([recovery])
+  const card = $('.thread .ask')!
+  expect(card.dataset.tone).toBe('problem')
+  expect(card.querySelector('.ask__label')!.textContent).toBe('Session')
+  expect(card.querySelector('.ask__question')!.textContent).toBe("Couldn't resume Antigravity session")
+  expect(card.querySelector('.ask__face')!.textContent).toContain('Failed to read session s1')
+  expect($$('.ask-option .ask-option__label').map((l) => l.textContent)).toEqual(['Retry', 'Start fresh'])
+  option('Start fresh').click()
+  await ui!.until(() => answered(machine).length === 1, 'Start fresh answered')
+  expect(answered(machine)).toEqual([{ id: recovery.id, choice: 'deny' }])
 })
 
 it("says on the card when an answer couldn't be given", async () => {

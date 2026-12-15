@@ -3,7 +3,7 @@
 import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
+import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 let fake: FakeAgy
@@ -22,6 +22,9 @@ describe('AcpClient', () => {
     client = new AcpClient({ executable: fake.path, handlers: { update: (n) => updates.push(n) } })
     const init = await client.initialize('0.1.0')
     expect(init).toMatchObject({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' } })
+    expect(supportsPromptAppend(init)).toBe(true)
+    expect(supportsPromptAppend({ protocolVersion: 1, agentCapabilities: { loadSession: true } })).toBe(false)
+    expect(supportsPromptAppend(undefined)).toBe(false)
     expect(fake.calls('initialize')[0]).toEqual({
       protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'superego', version: '0.1.0' },
     })

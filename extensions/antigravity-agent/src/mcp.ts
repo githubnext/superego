@@ -1,0 +1,461 @@
+// Local per-thread MCP transport for Antigravity (`agy acp`): a loopback HTTP server in the daemon, paired with a
+// tiny self-contained stdio bridge (`BRIDGE_SCRIPT`) that `agy` spawns as a standard ACP stdio MCP server on both
+// `session/new` and `session/resume`.
+//
+// Why an inline `-e` stdio bridge over loopback HTTP:
+// - Standard ACP v1 requires stdio MCP on every server; `agy` spawns it with `ELECTRON_RUN_AS_NODE=1` on both Node and
+//   packaged Electron (`Superego.app` / AppImage) with no extra files to bundle outside `app.asar`.
+// - Loopback HTTP (`127.0.0.1:0`) with a per-transport 256-bit random Bearer token (passed only via env, never argv)
+//   avoids Unix socket path length limits on macOS and leaves no temp files behind if a process crashes.
+// - One transport lives with a thread's `AgyProcess` across turns: each turn binds its own `McpToolProvider` and
+//   `AbortSignal` before `session/new`/`session/resume` and unbinds when the turn ends. Calls outside an active turn,
+//   after cancellation, or after revocation are rejected without touching any handler.
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { McpStdioServer } from './acp.ts'
+
+/** The MCP server name Antigravity sees for Superego's host tools. */
+export const MCP_SERVER_NAME = 'superego'
+
+/** Default MCP protocol version used when a client doesn't specify one. */
+const DEFAULT_PROTOCOL_VERSION = '2025-11-25'
+
+/** JSON-RPC 2.0 error codes used by the MCP server. */
+const PARSE_ERROR = -32700
+const INVALID_REQUEST = -32600
+const METHOD_NOT_FOUND = -32601
+const INVALID_PARAMS = -32602
+const INTERNAL_ERROR = -32603
+const NO_ACTIVE_TURN = -32000
+
+/** A tool offered to Antigravity over MCP. */
+export type McpToolDefinition = {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+/** Content returned by a tool call over MCP. */
+export type McpToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+
+/** The result of running a tool over MCP. */
+export type McpToolResult = {
+  content: McpToolContent[]
+  isError?: boolean
+}
+
+/** Context passed to a tool call handler, scoped to the active turn and cancellable. */
+export type McpToolCallContext = {
+  /** The thread this transport belongs to. */
+  thread: string
+  /** The JSON-RPC request id of this MCP call. */
+  requestId: string | number
+  /** Aborted when the turn stops/ends, the client sends `notifications/cancelled`, the bridge disconnects, or the transport closes. */
+  signal: AbortSignal
+  /** Optional MCP `_meta` attached to the `tools/call` request. */
+  meta?: Record<string, unknown>
+}
+
+/** Generic typed list/call provider bound to an active turn. */
+export type McpToolProvider = {
+  list(signal: AbortSignal): Promise<readonly McpToolDefinition[]> | readonly McpToolDefinition[]
+  call(name: string, args: Record<string, unknown>, context: McpToolCallContext): Promise<McpToolResult>
+}
+
+/** A handle returned by `bindTurn`: call `unbind()` when the turn ends. */
+export type McpTurnBinding = {
+  readonly turnId: number
+  unbind(): void
+}
+
+type JsonRpcMessage = {
+  jsonrpc?: string
+  id?: string | number | null
+  method?: string
+  params?: unknown
+}
+
+type ActiveTurn = {
+  id: number
+  provider: McpToolProvider
+  controller: AbortController
+  cleanup: () => void
+  /** In-flight `tools/call` requests for this turn, keyed by JSON-RPC request id. */
+  inFlight: Map<string, AbortController>
+}
+
+/**
+ * Self-contained Node.js stdio-to-HTTP JSON-RPC bridge run by `agy` with `ELECTRON_RUN_AS_NODE=1`.
+ * Reads NDJSON lines from stdin, forwards each concurrently to `SUPEREGO_MCP_URL` with `SUPEREGO_MCP_TOKEN`,
+ * writes JSON-RPC responses back to stdout, and aborts all in-flight HTTP requests when stdin closes.
+ */
+export const BRIDGE_SCRIPT = [
+  'const http = require("node:http");',
+  'const url = new URL(process.env.SUPEREGO_MCP_URL);',
+  'const token = process.env.SUPEREGO_MCP_TOKEN || "";',
+  'const active = new Set();',
+  'let buf = "";',
+  'const write = (line) => { if (!process.stdout.destroyed) process.stdout.write(line + "\\n"); };',
+  'function send(line) {',
+  '  let id;',
+  '  try { const m = JSON.parse(line); if (m && m.id !== undefined && m.id !== null) id = m.id; } catch {}',
+  '  const req = http.request({',
+  '    hostname: url.hostname, port: url.port, path: url.pathname, method: "POST",',
+  '    headers: { "content-type": "application/json", "authorization": "Bearer " + token, "content-length": Buffer.byteLength(line) },',
+  '  }, (res) => {',
+  '    let body = "";',
+  '    res.setEncoding("utf8");',
+  '    res.on("data", (c) => { body += c; });',
+  '    res.on("end", () => {',
+  '      active.delete(req);',
+  '      const trimmed = body.trim();',
+  '      if (trimmed) write(trimmed);',
+  '      else if (id !== undefined && res.statusCode && res.statusCode >= 400) {',
+  '        write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: "MCP bridge rejected (" + res.statusCode + ")" } }));',
+  '      }',
+  '    });',
+  '  });',
+  '  active.add(req);',
+  '  req.on("error", (err) => {',
+  '    active.delete(req);',
+  '    if (id !== undefined) write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: err.message } }));',
+  '  });',
+  '  req.end(line);',
+  '}',
+  'process.stdin.setEncoding("utf8");',
+  'process.stdin.on("data", (chunk) => {',
+  '  buf += chunk;',
+  '  let i;',
+  '  while ((i = buf.indexOf("\\n")) >= 0) {',
+  '    const line = buf.slice(0, i).trim();',
+  '    buf = buf.slice(i + 1);',
+  '    if (line) send(line);',
+  '  }',
+  '});',
+  'const shutdown = () => { for (const r of active) r.destroy(); active.clear(); process.exit(0); };',
+  'process.stdin.on("end", shutdown);',
+  'process.stdin.on("close", shutdown);',
+].join('\n')
+
+/** Constant-time check for `Authorization: Bearer <token>`. */
+function authorized(header: string | undefined, expected: Buffer | undefined): boolean {
+  if (!header || !expected) return false
+  const prefix = 'Bearer '
+  if (!header.startsWith(prefix)) return false
+  const given = Buffer.from(header.slice(prefix.length), 'utf8')
+  return given.length === expected.length && timingSafeEqual(given, expected)
+}
+
+/** Read a request body as UTF-8, up to `limit` bytes. */
+function readBody(req: IncomingMessage, limit = 16 * 1024 * 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > limit) {
+        req.destroy()
+        reject(new Error('Request body too large'))
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function sendJson(res: ServerResponse, status: number, payload: unknown) {
+  if (res.writableEnded || res.destroyed) return
+  const body = JSON.stringify(payload)
+  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
+  res.end(body)
+}
+
+function sendNoContent(res: ServerResponse) {
+  if (res.writableEnded || res.destroyed) return
+  res.writeHead(204)
+  res.end()
+}
+
+/**
+ * Per-thread local MCP transport: owns one loopback HTTP server and revocable bearer token, reused across turns
+ * of a thread's `AgyProcess`. Each turn binds its `McpToolProvider` and `AbortSignal` with `bindTurn`, and unbinds
+ * when the turn ends. Closing the transport revokes the token, aborts all in-flight calls, and closes the server.
+ */
+export class ThreadMcpTransport {
+  readonly thread: string
+  readonly name: string
+  readonly version: string
+  #server: Server
+  #token: Buffer | undefined
+  #tokenHex: string
+  #url: string | undefined
+  #active: ActiveTurn | undefined
+  #nextTurn = 0
+  #closed = false
+  #closePromise: Promise<void> | undefined
+
+  private constructor(thread: string, name: string, version: string, server: Server, tokenHex: string, url: string) {
+    this.thread = thread
+    this.name = name
+    this.version = version
+    this.#server = server
+    this.#tokenHex = tokenHex
+    this.#token = Buffer.from(tokenHex, 'utf8')
+    this.#url = url
+  }
+
+  /** Start a new per-thread MCP transport listening on `127.0.0.1:0`. */
+  static async start({ thread, name = MCP_SERVER_NAME, version = '1.0.0' }: {
+    thread: string
+    name?: string
+    version?: string
+  }): Promise<ThreadMcpTransport> {
+    const tokenHex = randomBytes(32).toString('hex')
+    let transport!: ThreadMcpTransport
+    const server = createServer((req, res) => { void transport.#handleHttp(req, res) })
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+    const address = server.address() as AddressInfo
+    const url = `http://127.0.0.1:${address.port}/rpc`
+    transport = new ThreadMcpTransport(thread, name, version, server, tokenHex, url)
+    return transport
+  }
+
+  get closed() { return this.#closed }
+  get url() { return this.#url }
+  get activeTurnId() { return this.#active?.id }
+
+  /**
+   * Standard ACP stdio `McpServerConfig` for `session/new` and `session/resume`.
+   * Uses `process.execPath` with `ELECTRON_RUN_AS_NODE=1` so it works identically in Node and packaged Electron.
+   */
+  get serverConfig(): McpStdioServer {
+    if (this.#closed || !this.#url) throw new Error('ThreadMcpTransport is closed')
+    return {
+      name: this.name,
+      command: process.execPath,
+      args: ['-e', BRIDGE_SCRIPT],
+      env: [
+        { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+        { name: 'SUPEREGO_MCP_URL', value: this.#url },
+        { name: 'SUPEREGO_MCP_TOKEN', value: this.#tokenHex },
+      ],
+    }
+  }
+
+  /**
+   * Bind the active turn's tool provider and cancellation signal. Any previously bound turn is unbound and its
+   * in-flight calls are aborted first so stale calls can never cross turn boundaries.
+   */
+  bindTurn(provider: McpToolProvider, signal?: AbortSignal): McpTurnBinding {
+    if (this.#closed) throw new Error('ThreadMcpTransport is closed')
+    this.#unbindCurrent('Superseded by a new turn')
+    const id = ++this.#nextTurn
+    const controller = new AbortController()
+    const onAbort = () => {
+      this.#abortTurn(turn, signal?.reason ?? new Error('Turn aborted'))
+    }
+    const cleanup = () => { signal?.removeEventListener('abort', onAbort) }
+    const turn: ActiveTurn = { id, provider, controller, cleanup, inFlight: new Map() }
+    if (signal?.aborted) {
+      controller.abort(signal.reason ?? new Error('Turn aborted'))
+    } else if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    this.#active = turn
+    return {
+      turnId: id,
+      unbind: () => {
+        if (this.#active?.id === id) this.#unbindCurrent('Turn ended')
+      },
+    }
+  }
+
+  /** Revoke the bearer token, abort all in-flight calls, and close the local HTTP server. Safe to call repeatedly. */
+  close(): Promise<void> {
+    if (this.#closePromise) return this.#closePromise
+    this.#closed = true
+    this.#token = undefined
+    this.#tokenHex = ''
+    this.#url = undefined
+    this.#unbindCurrent('MCP transport closed')
+    this.#closePromise = new Promise<void>((resolve) => {
+      this.#server.closeAllConnections?.()
+      this.#server.close(() => resolve())
+    })
+    return this.#closePromise
+  }
+
+  #abortTurn(turn: ActiveTurn, reason: unknown) {
+    const error = reason instanceof Error ? reason : new Error(String(reason))
+    if (!turn.controller.signal.aborted) turn.controller.abort(error)
+    for (const call of turn.inFlight.values()) {
+      if (!call.signal.aborted) call.abort(error)
+    }
+    turn.inFlight.clear()
+  }
+
+  #unbindCurrent(reason: string) {
+    const current = this.#active
+    if (!current) return
+    this.#active = undefined
+    current.cleanup()
+    this.#abortTurn(current, new Error(reason))
+  }
+
+  async #handleHttp(req: IncomingMessage, res: ServerResponse) {
+    if (this.#closed || !authorized(req.headers.authorization, this.#token)) {
+      sendJson(res, 401, { jsonrpc: '2.0', id: null, error: { code: NO_ACTIVE_TURN, message: 'Unauthorized' } })
+      return
+    }
+    if (req.method !== 'POST' || req.url !== '/rpc') {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    let raw: string
+    try {
+      raw = await readBody(req)
+    } catch (error) {
+      sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: INVALID_REQUEST, message: error instanceof Error ? error.message : String(error) } })
+      return
+    }
+    let message: JsonRpcMessage
+    try {
+      message = JSON.parse(raw) as JsonRpcMessage
+    } catch {
+      sendJson(res, 200, { jsonrpc: '2.0', id: null, error: { code: PARSE_ERROR, message: 'Invalid JSON' } })
+      return
+    }
+    if (!message || typeof message !== 'object' || typeof message.method !== 'string') {
+      sendJson(res, 200, { jsonrpc: '2.0', id: message?.id ?? null, error: { code: INVALID_REQUEST, message: 'Invalid JSON-RPC request' } })
+      return
+    }
+    const hasId = message.id !== undefined && message.id !== null
+    if (!hasId) {
+      this.#handleNotification(message.method, message.params)
+      sendNoContent(res)
+      return
+    }
+    const id = message.id as string | number
+    try {
+      const result = await this.#handleRequest(id, message.method, message.params, res)
+      sendJson(res, 200, { jsonrpc: '2.0', id, result })
+    } catch (error) {
+      const code = error instanceof RpcFailure ? error.code : INTERNAL_ERROR
+      const msg = error instanceof Error ? error.message : String(error)
+      sendJson(res, 200, { jsonrpc: '2.0', id, error: { code, message: msg } })
+    }
+  }
+
+  #handleNotification(method: string, params: unknown) {
+    if (method === 'notifications/cancelled') {
+      const requestId = (params as { requestId?: string | number } | undefined)?.requestId
+      if (requestId === undefined || requestId === null) return
+      const key = String(requestId)
+      const inFlight = this.#active?.inFlight.get(key)
+      if (inFlight && !inFlight.signal.aborted) {
+        const reason = (params as { reason?: string } | undefined)?.reason ?? 'Cancelled by client'
+        inFlight.abort(new Error(reason))
+      }
+      this.#active?.inFlight.delete(key)
+    }
+  }
+
+  async #handleRequest(id: string | number, method: string, params: unknown, res: ServerResponse): Promise<unknown> {
+    switch (method) {
+      case 'initialize': {
+        const requested = (params as { protocolVersion?: unknown } | undefined)?.protocolVersion
+        const protocolVersion = typeof requested === 'string' && requested ? requested : DEFAULT_PROTOCOL_VERSION
+        return {
+          protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: this.name, version: this.version },
+        }
+      }
+      case 'ping':
+        return {}
+      case 'tools/list': {
+        const turn = this.#active
+        if (!turn || turn.controller.signal.aborted) return { tools: [] }
+        const tools = await turn.provider.list(turn.controller.signal)
+        if (this.#active?.id !== turn.id || turn.controller.signal.aborted) return { tools: [] }
+        return {
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          })),
+        }
+      }
+      case 'tools/call': {
+        const turn = this.#active
+        if (!turn || turn.controller.signal.aborted) {
+          throw new RpcFailure(NO_ACTIVE_TURN, 'No active turn for tool call')
+        }
+        const p = params as { name?: unknown; arguments?: unknown; _meta?: unknown } | undefined
+        if (!p || typeof p.name !== 'string' || !p.name) {
+          throw new RpcFailure(INVALID_PARAMS, 'tools/call requires a tool name')
+        }
+        const args = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments)
+          ? p.arguments as Record<string, unknown>
+          : {}
+        const meta = p._meta && typeof p._meta === 'object' && !Array.isArray(p._meta)
+          ? p._meta as Record<string, unknown>
+          : undefined
+
+        const callController = new AbortController()
+        const key = String(id)
+        turn.inFlight.set(key, callController)
+        const onTurnAbort = () => {
+          if (!callController.signal.aborted) callController.abort(turn.controller.signal.reason ?? new Error('Turn aborted'))
+        }
+        const onDisconnect = () => {
+          if (!res.writableEnded && !callController.signal.aborted) callController.abort(new Error('MCP client disconnected'))
+        }
+        turn.controller.signal.addEventListener('abort', onTurnAbort, { once: true })
+        res.once('close', onDisconnect)
+        try {
+          const result = await turn.provider.call(p.name, args, {
+            thread: this.thread,
+            requestId: id,
+            signal: callController.signal,
+            ...(meta ? { meta } : {}),
+          })
+          // Discard stale results if the turn ended, was superseded, or this call was cancelled.
+          if (this.#closed || this.#active?.id !== turn.id || callController.signal.aborted) {
+            throw new RpcFailure(NO_ACTIVE_TURN, 'Tool call cancelled or turn ended')
+          }
+          return {
+            content: result.content,
+            ...(result.isError ? { isError: true } : {}),
+          }
+        } finally {
+          turn.inFlight.delete(key)
+          turn.controller.signal.removeEventListener('abort', onTurnAbort)
+          res.off('close', onDisconnect)
+        }
+      }
+      default:
+        throw new RpcFailure(METHOD_NOT_FOUND, `Method not found: ${method}`)
+    }
+  }
+}
+
+class RpcFailure extends Error {
+  readonly code: number
+  constructor(code: number, message: string) {
+    super(message)
+    this.code = code
+  }
+}

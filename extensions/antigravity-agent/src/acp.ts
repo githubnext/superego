@@ -8,6 +8,7 @@
 // resuming its session. Between turns it waits, and a few idle minutes on it goes (`AgyProcesses`); the next turn
 // starts another, resuming the session. A daemon restart loses it the same way.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ThreadMcpTransport } from './mcp.ts'
 
 /** JSON-RPC's and ACP's error codes this client tells apart. */
 export const AUTH_REQUIRED = -32000
@@ -36,11 +37,30 @@ export const authRequired = (error: unknown) => error instanceof AcpError && err
 // ── ACP's messages, as much of them as Superego reads ───────────────────────────────────────────────────────────────
 export type ContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 export type ConfigOption = { id: string; name?: string; currentValue?: string; options?: { value: string; name?: string; description?: string }[] }
+export type McpEnvVar = { name: string; value: string }
+/** Standard ACP stdio MCP server configuration. */
+export type McpStdioServer = { name: string; command: string; args: string[]; env: McpEnvVar[] }
+/** Optional ACP HTTP MCP server configuration (when `mcpCapabilities.http` is advertised). */
+export type McpHttpServer = { type: 'http'; name: string; url: string; headers: McpEnvVar[] }
+export type McpServerConfig = McpStdioServer | McpHttpServer
+
 export type InitializeResponse = {
   protocolVersion: number
   agentInfo?: { name?: string; version?: string }
-  agentCapabilities?: { promptCapabilities?: { image?: boolean }; [key: string]: unknown }
+  agentCapabilities?: {
+    loadSession?: boolean
+    promptCapabilities?: { image?: boolean; audio?: boolean; embeddedContext?: boolean }
+    sessionCapabilities?: { resume?: object; close?: object; load?: object; list?: object; fork?: object; [key: string]: unknown }
+    mcpCapabilities?: { http?: boolean; sse?: boolean; [key: string]: unknown }
+    _meta?: { antigravity?: { tier?: boolean; systemPrompt?: { append?: boolean }; [key: string]: unknown }; [key: string]: unknown }
+    [key: string]: unknown
+  }
   authMethods?: { id: string; name?: string; description?: string }[]
+}
+
+/** Whether the ACP server advertises Antigravity's `systemPrompt.append` capability on `session/new`. */
+export function supportsPromptAppend(init: InitializeResponse | undefined): boolean {
+  return init?.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true
 }
 export type SessionResponse = {
   sessionId: string
@@ -241,14 +261,14 @@ export class AcpClient {
     })
   }
 
-  /** A new session in `cwd`, with `append` added to Antigravity's system prompt (its `_meta`), when given. */
-  newSession(cwd: string, append?: string) {
-    return this.request<SessionResponse>('session/new', { cwd, mcpServers: [], ...(append ? { _meta: { antigravity: { systemPrompt: { append } } } } : {}) })
+  /** A new session in `cwd`, with `append` added to Antigravity's system prompt (when supported & given) and `mcpServers`. */
+  newSession(cwd: string, append?: string, mcpServers: readonly McpServerConfig[] = []) {
+    return this.request<SessionResponse>('session/new', { cwd, mcpServers: [...mcpServers], ...(append ? { _meta: { antigravity: { systemPrompt: { append } } } } : {}) })
   }
 
   /** Go on with a session this process didn't start (one of an earlier process's), without replaying its history. */
-  resumeSession(sessionId: string, cwd: string) {
-    return this.request<SessionResponse>('session/resume', { sessionId, cwd, mcpServers: [] })
+  resumeSession(sessionId: string, cwd: string, mcpServers: readonly McpServerConfig[] = []) {
+    return this.request<SessionResponse>('session/resume', { sessionId, cwd, mcpServers: [...mcpServers] })
   }
 
   /** Change one of a session's options (`model`, `thought_level`, `mode`): the options as they are then. */
@@ -303,20 +323,25 @@ export class AgyProcess {
   readonly ready: Promise<InitializeResponse>
   /** The sessions it has loaded, by id. */
   readonly sessions = new Map<string, LoadedSession>()
+  /** Optional per-thread MCP transport owned by this process and revoked when it closes. */
+  readonly mcp?: ThreadMcpTransport
   #turn: { session: string; handlers: TurnHandlers } | undefined
   #idle: ReturnType<typeof setTimeout> | undefined
   #onClosed: (process: AgyProcess) => void
   #free: Promise<void> = Promise.resolve()
   #freed: () => void = () => {}
 
-  constructor({ thread, key, executable, args, cwd, env, version, onClosed }: {
+  constructor({ thread, key, executable, args, cwd, env, version, mcp, onClosed }: {
     thread: string; key: string; executable: string; args: string[]; cwd?: string; env?: Record<string, string>
     /** Superego's version, as it introduces itself. */
     version: string
+    /** Optional per-thread MCP transport to revoke when this process closes. */
+    mcp?: ThreadMcpTransport
     onClosed(process: AgyProcess): void
   }) {
     this.thread = thread
     this.key = key
+    this.mcp = mcp
     this.#onClosed = onClosed
     this.client = new AcpClient({
       executable, args, ...(cwd ? { cwd } : {}), ...(env ? { env } : {}),
@@ -372,6 +397,7 @@ export class AgyProcess {
     if (this.#idle) clearTimeout(this.#idle)
     this.#idle = undefined
     this.#freed()
+    void this.mcp?.close()
     this.client.close()
     this.#onClosed(this)
   }
@@ -386,13 +412,13 @@ export class AgyProcesses {
   #running = new Map<string, AgyProcess>()
 
   /** `thread`'s `agy` for a turn: the one running, when started as this turn would start it (`key`), else a new one. */
-  async take(thread: string, key: string, make: (onClosed: (process: AgyProcess) => void) => AgyProcess): Promise<{ process: AgyProcess; reused: boolean }> {
+  async take(thread: string, key: string, make: (onClosed: (process: AgyProcess) => void) => AgyProcess | Promise<AgyProcess>): Promise<{ process: AgyProcess; reused: boolean }> {
     const running = this.#running.get(thread)
     // A turn stopped just now may still be letting go of it.
     await running?.free
     if (running && !running.closed && running.key === key && this.#running.get(thread) === running) return { process: running, reused: true }
     running?.close()
-    const made = make((process) => { if (this.#running.get(process.thread) === process) this.#running.delete(process.thread) })
+    const made = await make((process) => { if (this.#running.get(process.thread) === process) this.#running.delete(process.thread) })
     this.#running.set(thread, made)
     return { process: made, reused: false }
   }
@@ -406,6 +432,6 @@ export class AgyProcesses {
   async closeAll() {
     const all = [...this.#running.values()]
     for (const process of all) process.close()
-    await Promise.all(all.map((process) => process.done))
+    await Promise.all(all.map((process) => Promise.all([process.done, process.mcp?.close()])))
   }
 }

@@ -9,8 +9,13 @@
 // - "Wait": "Working on it", then nothing until it's cancelled;
 // - "Slow": "Slow done", in a while;
 // - "Crash": says why on stderr and exits;
-// - "Image": how many images it got.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+// - "Image": how many images it got;
+// - "McpList": lists tools from the session's MCP server;
+// - "McpCall <name> <json>": invokes a tool on the session's MCP server;
+// - "McpConcurrent": invokes 3 concurrent tool calls on the session's MCP server;
+// - "McpWait": starts a slow MCP tool call and sends notifications/cancelled when session/cancel arrives.
+import { spawn } from 'node:child_process'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = process.env.FAKE_AGY_DIR
@@ -48,6 +53,69 @@ const answers = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = String(++asked); answers.set(id, resolve); send({ jsonrpc: '2.0', id, method, params }) })
 /** The turn of each session going on: what cancels it. */
 const cancels = new Map()
+/** Active MCP stdio clients per sessionId. */
+const mcpClients = new Map()
+
+function spawnMcpClient(cfg) {
+  const env = { ...process.env }
+  for (const entry of cfg.env ?? []) env[entry.name] = entry.value
+  const child = spawn(cfg.command, cfg.args ?? [], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+  let nextId = 0
+  let buf = ''
+  const pending = new Map()
+  const write = (msg) => { if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(msg)}\n`) }
+  child.stdout.on('data', (chunk) => {
+    buf += chunk
+    let at
+    while ((at = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, at).trim()
+      buf = buf.slice(at + 1)
+      if (!line) continue
+      const msg = JSON.parse(line)
+      if (msg.id !== undefined && pending.has(msg.id)) {
+        const p = pending.get(msg.id)
+        pending.delete(msg.id)
+        if (msg.error) p.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code }))
+        else p.resolve(msg.result)
+      }
+    }
+  })
+  const request = (method, params) => {
+    const id = ++nextId
+    const promise = new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject })
+      write({ jsonrpc: '2.0', id, method, params })
+    })
+    return { id, promise }
+  }
+  const notify = (method, params) => write({ jsonrpc: '2.0', method, params })
+  const close = () => {
+    for (const p of pending.values()) p.reject(new Error('MCP client closed'))
+    pending.clear()
+    child.stdin.end()
+    child.kill('SIGTERM')
+  }
+  return { child, request, notify, close }
+}
+
+async function connectMcp(sessionId, mcpServers) {
+  const prev = mcpClients.get(sessionId)
+  if (prev) { prev.close(); mcpClients.delete(sessionId) }
+  const first = (mcpServers ?? []).find((s) => s && typeof s.command === 'string')
+  if (!first) return
+  const client = spawnMcpClient(first)
+  mcpClients.set(sessionId, client)
+  await client.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1.5.25' } }).promise
+  client.notify('notifications/initialized', {})
+  await client.request('tools/list', {}).promise
+}
+
+function closeAllMcp() {
+  for (const client of mcpClients.values()) client.close()
+  mcpClients.clear()
+}
 
 function configOptions(config) {
   return [
@@ -108,6 +176,47 @@ async function prompt(sessionId, blocks) {
   } else if (text.startsWith('Slow')) {
     await new Promise((resolve) => setTimeout(resolve, 400))
     say('Slow done')
+  } else if (text.startsWith('McpList')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) say('NO_MCP')
+    else {
+      const listed = await client.request('tools/list', {}).promise
+      say(`TOOLS:${listed.tools.map((t) => t.name).join(',')}`)
+    }
+  } else if (text.startsWith('McpCall ')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) say('NO_MCP')
+    else {
+      const rest = text.slice('McpCall '.length)
+      const sp = rest.indexOf(' ')
+      const name = sp < 0 ? rest : rest.slice(0, sp)
+      const args = sp < 0 ? {} : JSON.parse(rest.slice(sp + 1))
+      try {
+        const res = await client.request('tools/call', { name, arguments: args }).promise
+        const txt = (res.content ?? []).map((c) => c.text ?? '').join('')
+        say(res.isError ? `TOOL_ERR:${txt}` : `TOOL_OK:${txt}`)
+      } catch (err) {
+        say(`RPC_ERR:${err.message}`)
+      }
+    }
+  } else if (text.startsWith('McpConcurrent')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) say('NO_MCP')
+    else {
+      const results = await Promise.all([1, 2, 3].map((n) =>
+        client.request('tools/call', { name: 'echo', arguments: { n } }).promise.then((r) => r.content[0]?.text ?? '')
+      ))
+      say(`CONCURRENT:${results.join('|')}`)
+    }
+  } else if (text.startsWith('McpWait')) {
+    const client = mcpClients.get(sessionId)
+    if (!client) { await cancelled; return { stopReason: 'cancelled' } }
+    const call = client.request('tools/call', { name: 'slow', arguments: {} })
+    say('Waiting on MCP tool')
+    await cancelled
+    client.notify('notifications/cancelled', { requestId: call.id, reason: 'Session cancelled' })
+    await call.promise.catch(() => {})
+    return { stopReason: 'cancelled' }
   } else if (text.startsWith('Crash')) {
     console.error('boom: something broke')
     process.exit(3)
@@ -121,17 +230,36 @@ async function handle(message) {
   const reply = (result) => send({ jsonrpc: '2.0', id, result })
   const error = (e) => send({ jsonrpc: '2.0', id, error: e })
   switch (method) {
-    case 'initialize':
-      return reply({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } }, authMethods: [{ id: 'oauth-personal', name: 'Log in with Google' }] })
+    case 'initialize': {
+      const noAppend = existsSync(join(dir, 'no-prompt-append'))
+      return reply({
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' },
+        agentCapabilities: {
+          loadSession: true,
+          promptCapabilities: { image: true },
+          ...(noAppend ? {} : { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } }),
+        },
+        authMethods: [{ id: 'oauth-personal', name: 'Log in with Google' }],
+      })
+    }
     case 'session/new': {
       if (!signedIn()) return error(AUTH)
       const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       saveSession(sessionId, { prompts: 0 })
+      await connectMcp(sessionId, params.mcpServers)
       return reply(opened(sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
     }
     case 'session/resume': {
       if (!signedIn()) return error(AUTH)
+      const failOnce = join(dir, 'fail-resume-once')
+      if (existsSync(failOnce)) {
+        rmSync(failOnce, { force: true })
+        console.error('transient transport drop on resume')
+        process.exit(4)
+      }
       if (!sessions()[params.sessionId]) return error({ code: -32603, message: `Failed to read session ${params.sessionId}; retry, or load it with session/load` })
+      await connectMcp(params.sessionId, params.mcpServers)
       return reply(opened(params.sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
     }
     case 'session/set_config_option': {
@@ -147,6 +275,8 @@ async function handle(message) {
       return cancels.get(params.sessionId)?.()
     case 'session/close':
       loaded.delete(params.sessionId)
+      mcpClients.get(params.sessionId)?.close()
+      mcpClients.delete(params.sessionId)
       return reply({})
     default:
       if (id !== undefined) error({ code: -32601, message: `Method not found: ${method}` })
@@ -168,4 +298,5 @@ process.stdin.on('data', (chunk) => {
     else answers.get(String(message.id))?.(message)
   }
 })
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => { closeAllMcp(); process.exit(0) })
+process.on('SIGTERM', () => { closeAllMcp(); process.exit(0) })

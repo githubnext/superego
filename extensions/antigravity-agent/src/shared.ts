@@ -73,9 +73,12 @@ export function modelLabel(model: string, models: readonly AgyModel[] = FALLBACK
 /** What Antigravity offers as answers to a permission request (ACP's `PermissionOption.kind`). */
 export type OptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always'
 
+/** `Approval.kind` for a session resume failure recovery prompt (Retry / Start fresh). */
+export const SESSION_RECOVERY_KIND = 'session_recovery'
+
 /**
  * Something Antigravity asked the user before going on (ACP's `session/request_permission`): a tool call to allow. `id`
- * is the tool call's.
+ * is the tool call's. Also used with `kind: SESSION_RECOVERY_KIND` when resuming a prior session fails.
  */
 export type Approval = {
   id: string

@@ -17,10 +17,11 @@ import { AssistantEntry, defineDoc, defineTask, LiveDoc, ToolResultEntry, type A
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
 import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
-import { AcpError, AgyProcess, authRequired, ENDED, type AgyProcesses, type ConfigOption, type ContentBlock, type LoadedSession, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
+import { AcpError, AgyProcess, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
+import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, resultText, toolCall, toolResultMessage } from './messages.ts'
-import { SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type Kept, type Mode } from './shared.ts'
+import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type Kept, type Mode } from './shared.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -59,11 +60,14 @@ export type TurnHost = {
   signedOut(thread: string): void
   /** A tool call of the thread's Antigravity ended, named as the transcript has it: for extensions' `toolCalls`. */
   ended(record: ToolCallRecord): void
+  /** Optional per-turn MCP tool provider for Superego's host tools; when given, a local stdio MCP bridge is passed on new & resume. */
+  mcpTools?(params: { thread: string; runtime: TurnRuntime; agent: Agent; context: Context }): Promise<McpToolProvider | undefined> | McpToolProvider | undefined
 }
 
 type Checkpoint = { phase: 'run' }
 type Result = { entryId: EntryId }
-type Runtime = TaskRuntime<Record<string, never>, Checkpoint, Result, object>
+export type TurnRuntime = TaskRuntime<Record<string, never>, Checkpoint, Result, object>
+type Runtime = TurnRuntime
 type Tx = Parameters<Parameters<Runtime['commit']>[0]>[0]
 type Call = Pick<ToolCall, 'name' | 'arguments'>
 
@@ -226,6 +230,24 @@ export function approvalOf(request: PermissionRequest, thread: string, at: numbe
   }
 }
 
+/** What the user is asked when resuming a prior Antigravity session fails for a non-auth reason. */
+export function recoveryApproval(sessionId: string, thread: string, reason: string, at: number, attempt = 1): Approval {
+  return {
+    id: `session-recovery:${sessionId}:${attempt}:${at}`,
+    thread,
+    at,
+    tool: 'session/resume',
+    kind: SESSION_RECOVERY_KIND,
+    title: "Couldn't resume Antigravity session",
+    preview: `${reason}\n\nRetry resuming the previous session, or start a fresh Antigravity session (this thread's transcript stays here).`,
+  }
+}
+
+/** Whether an error from `session/resume` is a transient transport failure worth one automatic retry. */
+function isTransportFailure(error: unknown): boolean {
+  return error instanceof AcpError && (error.code === ENDED || error.code === TIMED_OUT)
+}
+
 /** A promise with its resolve. */
 function later() {
   let resolve!: () => void
@@ -257,26 +279,90 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const choices = host.options(thread)
   const cwd = agent.cwd ?? process.cwd()
   const args = choices.sandbox ? ['--sandbox'] : []
-  const key = JSON.stringify({ executable, args, cwd })
-  const { process: agy } = await host.processes.take(thread, key, (onClosed) => new AgyProcess({
-    thread, key, executable, args, cwd, env: host.env(thread), version: host.version, onClosed,
-  }))
+  const provider = host.mcpTools ? await host.mcpTools({ thread, runtime, agent, context }) : undefined
+  const key = JSON.stringify({ executable, args, cwd, mcp: Boolean(provider) })
+  const takeProcess = () => host.processes.take(thread, key, async (onClosed) => {
+    const mcp = provider ? await ThreadMcpTransport.start({ thread, version: host.version }) : undefined
+    try {
+      return new AgyProcess({
+        thread, key, executable, args, cwd, env: host.env(thread), version: host.version,
+        ...(mcp ? { mcp } : {}), onClosed,
+      })
+    } catch (error) {
+      await mcp?.close()
+      throw error
+    }
+  })
+
+  let { process: agy } = await takeProcess()
+  let mcpBinding: McpTurnBinding | undefined
+  const bindMcp = () => {
+    mcpBinding?.unbind()
+    mcpBinding = provider && agy.mcp ? agy.mcp.bindTurn(provider, runtime.signal) : undefined
+  }
+  const mcpServersOf = (): McpServerConfig[] => agy.mcp ? [agy.mcp.serverConfig] : []
 
   // ── Its session, as this turn wants it ───────────────────────────────────────────────────────────────────────────
   let open: LoadedSession
   try {
-    await agy.ready
+    bindMcp()
+    let init: InitializeResponse = await agy.ready
     let found = resume ? agy.sessions.get(resume) : undefined
     if (!found && resume) {
-      try {
-        found = loaded(await agy.client.resumeSession(resume, cwd), resume)
-      } catch (error) {
-        // Not signed in: no new session would do either. Else it's gone (another machine's, or cleared): a new one.
-        if (authRequired(error)) throw error
-        console.error(`Antigravity: resuming thread ${thread}'s session ${resume} failed, starting a new one:`, said(error, agy.stderr))
+      let retriedTransport = false
+      let attempt = 0
+      while (!found) {
+        try {
+          found = loaded(await agy.client.resumeSession(resume, cwd, mcpServersOf()), resume)
+        } catch (error) {
+          if (authRequired(error)) throw error
+          if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+          // Transient transport failure before any prompt was sent: one automatic retry on a fresh process.
+          if (isTransportFailure(error) && !retriedTransport) {
+            retriedTransport = true
+            console.error(`Antigravity: resuming thread ${thread}'s session ${resume} hit a transport failure, retrying:`, said(error, agy.stderr))
+            mcpBinding?.unbind()
+            agy.close()
+            ;({ process: agy } = await takeProcess())
+            bindMcp()
+            init = await agy.ready
+            continue
+          }
+          const detail = said(error, agy.stderr)
+          console.error(`Antigravity: resuming thread ${thread}'s session ${resume} failed:`, detail)
+          attempt++
+          let answer: Answer
+          try {
+            answer = await host.ask(recoveryApproval(resume, thread, detail, runtime.now(), attempt), runtime.signal)
+          } catch {
+            // Withdrawn because the turn was stopped: leave SessionDoc intact and abort cleanly.
+            if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+            throw error
+          }
+          if (answer.choice === 'deny') {
+            // User explicitly chose "Start fresh": ensure we have a live process before calling session/new.
+            if (agy.closed) {
+              mcpBinding?.unbind()
+              ;({ process: agy } = await takeProcess())
+              bindMcp()
+              init = await agy.ready
+            }
+            break
+          }
+          // User chose "Retry": restart if the process died, then try session/resume again.
+          if (agy.closed) {
+            mcpBinding?.unbind()
+            ;({ process: agy } = await takeProcess())
+            bindMcp()
+            init = await agy.ready
+          }
+        }
       }
     }
-    found ??= loaded(await agy.client.newSession(cwd, await appendedPrompt(runtime, agent, context)))
+    if (!found) {
+      const append = supportsPromptAppend(init) ? await appendedPrompt(runtime, agent, context) : undefined
+      found = loaded(await agy.client.newSession(cwd, append, mcpServersOf()))
+    }
     open = found
     agy.sessions.set(open.id, open)
     if (open.id !== session?.id || session.head !== head) {
@@ -295,6 +381,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       if (changed.configOptions) open.options = changed.configOptions
     }
   } catch (error) {
+    mcpBinding?.unbind()
+    if (runtime.signal.aborted) {
+      agy.detach(host.idleMs)
+      runtime.signal.throwIfAborted()
+    }
     // An `agy` that couldn't start the turn isn't kept: what failed it (its sign-in, say) is read as it starts.
     agy.close()
     if (authRequired(error)) {
@@ -471,6 +562,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     failure = notSignedIn ? SIGN_IN : said(error, agy.stderr)
   } finally {
     runtime.signal.removeEventListener('abort', stop)
+    // Unbind immediately so no stale MCP tool calls can execute after the turn ends or is stopped.
+    mcpBinding?.unbind()
     if (runtime.signal.aborted) {
       // Detached once Antigravity ended the turn it was asked to stop (or went).
       void Promise.race([prompted.catch(() => {}), agy.done]).then(() => agy.detach(host.idleMs))
