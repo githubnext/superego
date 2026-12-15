@@ -11,6 +11,8 @@ type Page = { url?: string; job?: number }
 type Open = (item: Item, job?: number) => void
 export const supported = (machine: MachineEntry) => has(machine, 'ext:github@^1.6')
 export const follows = (thread: ThreadInfo) => factsOf<GithubFacts & { activity?: Follow[] }>(thread, about)?.activity ?? []
+export const sameRef = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase()
+const followFor = (thread: ThreadInfo, url: string) => follows(thread).find(f => sameRef(f.url, url))
 const groups = { issue: 'Issues', pr: 'Pull requests', run: 'Actions', deployment: 'Deployments' }
 const state = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ')
 const meta = (item: Item) => [item.attempt && `Attempt ${item.attempt}`, item.subtitle || item.branch, item.kind !== 'deployment' && item.sha?.slice(0, 7)].filter(Boolean).join(' · ')
@@ -61,7 +63,7 @@ function Browser({ machine, thread, pane }: PaneProps) {
   const page = pages.at(-1)!
   const open: Open = (item, job) => {
     if (item.kind === 'pr') return showPr(machine.id, thread.id, item.url, 'overview')
-    const back = pages.findIndex(p => p.url === item.url && p.job === job)
+    const back = pages.findIndex(p => p.url && sameRef(p.url, item.url) && p.job === job)
     setPages(back < 0 ? [...pages, { url: item.url, job }] : pages.slice(0, back + 1))
   }
   const bySha = (sha: string) => { setFilter(sha.slice(0, 7)); setPages([{}]) }
@@ -88,8 +90,8 @@ export function investigation(item: Item, job?: Job) {
 
 function Controls({ machine, thread, item, job }: Here & { item: Item; job?: Job }) {
   const dispatch = useDispatch()
-  const follow = follows(thread).find(f => f.url.toLowerCase() === item.url.toLowerCase())
-  const pr = prsOf(thread).find(p => p.url.toLowerCase() === item.url.toLowerCase())
+  const follow = followFor(thread, item.url)
+  const pr = prsOf(thread).find(p => sameRef(p.url, item.url))
   const delivery = item.kind === 'pr'
   const attached = delivery ? pr : follow
   const [dialog, setDialog] = useState<'watch' | 'ask'>()
@@ -150,7 +152,7 @@ function Logs({ machine, item, job, refresh }: { machine: MachineEntry; item: It
 }
 
 function ObjectView({ machine, thread, url, job, open, refresh, bySha }: Here & { bySha(sha: string): void; url: string; job?: number; open: Open; refresh: number }) {
-  const follow = follows(thread).find(f => f.url === url)
+  const follow = followFor(thread, url)
   const { data, error } = useMethod<Detail>(machine.id, INSPECT, { url }, { refresh: `${refresh}/${follow?.checkedAt}` })
   if (error) return <>{follow && <Controls machine={machine} thread={thread} item={follow.item} />}<Problem message={error.message} /></>
   if (!data) return <>Loading…</>
@@ -191,9 +193,9 @@ function ObjectView({ machine, thread, url, job, open, refresh, bySha }: Here & 
 }
 
 export function Delivery({ machine, thread, pr, refresh }: Here & { pr: PrDetail; refresh: number }) {
-  const follow = follows(thread).find(f => f.url === pr.url)
+  const follow = followFor(thread, pr.url)
   const { data, error } = useMethod<Detail>(machine.id, INSPECT, { url: pr.url }, { refresh: `${refresh}/${pr.state}/${follow?.checkedAt}` })
-  const open: Open = item => item.kind === 'pr' ? showPr(machine.id, thread.id, item.url) : showActivity(machine.id, thread.id, item.url)
+  const open: Open = item => showActivity(machine.id, thread.id, item.url)
   const failed = data?.delivery?.find(i => i.tone === 'fail' && !i.subtitle?.includes('unconfirmed'))
   return <section className="gha">
     <Controls machine={machine} thread={thread} item={data?.item ?? { kind: 'pr', url: pr.url, title: pr.title ?? '', state: pr.state ?? '', tone: 'quiet', id: pr.number }} />

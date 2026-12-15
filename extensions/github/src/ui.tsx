@@ -22,7 +22,7 @@ import {
 import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch, Tooltip } from '@superegotools/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { ACTIVITY, ACTIVITY_NOTICE } from './activity.ts'
-import { ActivityNotice, ActivityPane, ActivityRows, follows, supported } from './activity-pane.tsx'
+import { ActivityNotice, ActivityPane, ActivityRows, follows, sameRef, supported } from './activity-pane.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
@@ -78,7 +78,7 @@ export const askToMerge = (machine: string, thread: string, url: string) => {
 export function useArchiveOffer(machine: string, thread: ThreadInfo, key?: string): PrFact | undefined {
   const threads = useAllThreads()[machine] ?? []
   const prs = prsOf(thread)
-  return prs.find((p) => (key === undefined || p.key === key) && archivesWith(thread, p, prs, threads))
+  return prs.find((p) => (key === undefined || sameRef(p.key, key)) && archivesWith(thread, p, prs, threads))
 }
 /** Archive a thread, as its title bar's Archive does: its worktree and branch as archiving goes with them. */
 export const archiveThread = (machine: string, thread: string) => reported(run('thread.archive', { thread }, machine), 'Archiving the thread')
@@ -105,7 +105,8 @@ const onGitHub = (url: string) => { window.open(url, '_blank', 'noopener,norefer
 export const watchPr = (machine: string, thread: string, pr: PrFact) => asking.set({ watch: { machine, thread, pr } })
 
 export const showActivity = (machine: string, thread: string, url?: string, job?: number) => {
-  if (url && parsePr(url)) return showPr(machine, thread, url, 'overview')
+  const pr = url && parsePr(url)
+  if (pr) return showPr(machine, thread, pr.url, 'overview')
   reported(run('pane.open', { thread, kind: ACTIVITY, params: { url, job } }, machine), 'Browsing GitHub')
 }
 
@@ -189,7 +190,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
   const prs = prsOf(thread)
   const first = lead(prs)
   const done = useArchiveOffer(machine.id, thread)
-  const delivery = supported(machine) && follows(thread).some(f => f.url === first?.url && f.events.length)
+  const delivery = supported(machine) && follows(thread).some(f => sameRef(f.url, first?.url) && f.events.length)
   // On a phone, the chip's own rows of the sheet have them, and the thread's menu.
   const branch = unopened(thread)
   if (!first) {
@@ -315,7 +316,7 @@ function PrDetails({ machine, thread }: SlotProps['details.section']) {
               <span className="github-details__title">{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</span>
             </button>
             <span className="github-details__said">{word(pr)} · {howWord[pr.how]}</span>
-            {activity.filter(f => f.url === pr.url).map(f => <span className="github-details__said" key={f.url}>{f.error || (f.wake ? 'Watching delivery · wakes agent' : 'Watching delivery')}</span>)}
+            {activity.filter(f => sameRef(f.url, pr.url)).map(f => <span className="github-details__said" key={f.url}>{f.error || (f.wake ? 'Watching delivery · wakes agent' : 'Watching delivery')}</span>)}
           </li>
         ))}
       </ul>
@@ -336,7 +337,7 @@ function useWhereIs(key: string | undefined) {
   if (!key) return found
   for (const [machine, threads] of Object.entries(all)) {
     for (const thread of threads ?? []) {
-      const pr = prsOf(thread).find((p) => p.key === key)
+      const pr = prsOf(thread).find((p) => sameRef(p.key, key))
       if (pr) found.push({ machine, thread, pr })
     }
   }

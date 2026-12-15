@@ -12,7 +12,7 @@ import {
   type PaneProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superegotools/ui'
-import { Delivery, supported } from './activity-pane.tsx'
+import { Delivery, sameRef, supported } from './activity-pane.tsx'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
@@ -59,7 +59,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const url = String((pane.params as { url?: string } | undefined)?.url ?? '')
   const ref = parsePr(url)
   // Read again whenever the thread's summary of it changes (the poller found something new).
-  const summary = factsOf<GithubFacts>(thread, about)?.prs.find((p) => p.key === ref?.key)
+  const summary = factsOf<GithubFacts>(thread, about)?.prs.find((p) => sameRef(p.key, ref?.key))
   const { data, error, refetch } = useMethod<PrView>(machine.id, PR, { url, conversation: true }, { enabled: Boolean(ref), refresh: JSON.stringify(summary ?? null) })
   const dispatch = useDispatch()
   const [refreshing, setRefreshing] = useState<string | false>(false)
@@ -301,7 +301,7 @@ function Threads({ view, url, here, machine }: { view: PrView; url: string; here
   const { select } = useSelection()
   const key = parsePr(url)?.key
   const live = Object.entries(all).flatMap(([machine, threads]) => (threads ?? [])
-    .filter((t) => factsOf<GithubFacts>(t, about)?.prs.some((p) => p.key === key)).map((thread) => ({ machine, id: thread.id, title: thread.title, archived: false })))
+    .filter((t) => factsOf<GithubFacts>(t, about)?.prs.some((p) => sameRef(p.key, key))).map((thread) => ({ machine, id: thread.id, title: thread.title, archived: false })))
   const archived = view.threads.filter((t) => t.archived && !live.some((l) => l.id === t.id)).map((t) => ({ machine, ...t }))
   const listed = [...live, ...archived]
   if (!listed.length) return null

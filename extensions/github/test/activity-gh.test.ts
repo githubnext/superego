@@ -7,9 +7,10 @@ const signal = new AbortController().signal
 const root = 'https://git.example.org/owner/project'
 const url = `${root}/actions/runs/42`
 const sha = 'a'.repeat(40), other = 'b'.repeat(40)
-const run = { id: 42, name: 'CI', run_number: 3, run_attempt: 2, head_sha: sha, event: 'push', head_branch: 'trunk', conclusion: 'success' }
+const mergedAt = '2026-05-01T10:00:00Z'
+const run = { created_at: mergedAt, id: 42, name: 'CI', run_number: 3, run_attempt: 2, head_sha: sha, event: 'push', head_branch: 'trunk', conclusion: 'success' }
 const issue = { number: 1, state: 'OPEN', title: 'Request', comments: { totalCount: 1, nodes: [{ author: null, body: 'Hello', createdAt: 'today' }] }, labels: { nodes: [{ name: 'bug' }] }, assignees: { nodes: [] } }
-const deployment = { databaseId: 73, commitOid: sha, environment: 'test', latestStatus: { state: 'SUCCESS' } }
+const deployment = { createdAt: mergedAt, databaseId: 73, commitOid: sha, environment: 'test', latestStatus: { state: 'SUCCESS' } }
 function fake(answer: (path: string) => unknown) {
   const calls: string[] = []
   const gh: Gh = async (args, opts) => {
@@ -74,8 +75,8 @@ it('distinguishes latest deployment status from serving evidence', async () => {
 })
 
 const pull = `${root}/pull/1`
-const merged = { pullRequest: { ...issue, state: 'MERGED', baseRefName: 'trunk', mergeCommit: { oid: sha } } }
-it('matches merge push by SHA and branch, not schedules, time, or a downstream default branch tip', async () => {
+const merged = { pullRequest: { ...issue, mergedAt, state: 'MERGED', baseRefName: 'trunk', mergeCommit: { oid: sha } } }
+it('matches merge push by SHA and branch, not schedules or a downstream default branch tip', async () => {
   const stack = { ...run, event: 'workflow_run', name: 'Stack', id: 80, conclusion: 'failure' }
   const { gh, calls } = fake(path => {
     if (path.includes('closingIssues')) return { pullRequest: { closingIssuesReferences: { nodes: [{ ...issue, url: `${root}/issues/1` }] } } }
@@ -85,6 +86,9 @@ it('matches merge push by SHA and branch, not schedules, time, or a downstream d
     if (path.includes('event=workflow_run')) return { workflow_runs: [stack, { ...stack, id: 81, head_sha: other, display_title: `Deploy source_sha=${sha}` }, { ...stack, id: 82, head_sha: other }] }
   })
   const detail = await inspect(gh, pull, signal)
+  expect(detail.mergedAt).toBe(mergedAt)
+  expect(calls[0]).toContain('mergedAt')
+  expect(calls.some(c => c.includes('commitOid createdAt'))).toBe(true)
   expect(detail.warning).toBeUndefined()
   expect(detail.related?.[0]?.kind).toBe('issue')
   expect(detail.delivery?.map(i => i.id)).toEqual([42, 80, 81, 73])
@@ -153,4 +157,26 @@ it('does not promote a stale success or a pending traffic report', async () => {
   const { gh } = fake(path => path.includes('statuses') ? [{ state: 'pending', description }, { state: 'success', description }]
     : { id: 73, sha, environment: 'test' })
   expect((await inspect(gh, `${root}/deployments/73`, signal)).evidence).toBe('Successful deployment unknown. Serving revision unknown.')
+})
+
+it.each([false, true])('excludes previews even with later success and traffic reports (brief=%s)', async brief => {
+  const times = ['2026-05-01T09:59:59Z', undefined, 'invalid']
+  const nodes = times.map(createdAt => ({ ...deployment, createdAt, latestStatus: { state: 'SUCCESS', createdAt: mergedAt, description } }))
+  nodes.push({ ...nodes[0]!, createdAt: mergedAt, commitOid: sha.slice(0, 7) })
+  const runs = times.flatMap(created_at => [{ ...run, created_at }, { ...run, created_at, event: 'workflow_run', display_title: `source_sha=${sha}` }])
+  const { gh } = fake(path => path.includes('mergeCommit') ? merged : path.includes('deployments') ? { object: { deployments: { nodes } } }
+    : path.includes('closingIssues') ? { pullRequest: { closingIssuesReferences: { nodes: [] } } } : { workflow_runs: runs })
+  const detail = await inspect(gh, pull, signal, brief)
+  expect(detail.warning).toBeUndefined()
+  expect(detail.delivery).toEqual([])
+  expect(detail.evidence).toContain('Successful deployment unknown')
+  expect(detail.evidence).not.toContain('25%')
+})
+
+it.each([null, 'invalid'])('skips delivery without a known merge time (%s)', async mergedAt => {
+  const { gh, calls } = fake(() => ({ pullRequest: { ...merged.pullRequest, mergedAt } }))
+  const detail = await inspect(gh, pull, signal, true)
+  expect(detail.mergedAt).toBeUndefined()
+  expect(detail.evidence).toContain('Delivery unknown')
+  expect(calls).toHaveLength(1)
 })

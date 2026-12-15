@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
-import github from '../src/ui.tsx'
+import { showTab } from '../src/tabs.ts'
+import github, { showActivity } from '../src/ui.tsx'
 import { ACTIVITY, BROWSE, FOLLOW, INSPECT, LOG, type Detail, type Item } from '../src/activity.ts'
 import { investigation } from '../src/activity-pane.tsx'
 import { PANE, PR } from '../src/shared.ts'
@@ -35,6 +36,7 @@ async function setup(version = '1.6.0') {
     'action.run': () => ({}),
   } })
   ui = await mountUi({ extensions: [github], machines: [machine] })
+  return machine
 }
 it('browses to a job, scopes its log and waits for confirmation before sending', async () => {
   await setup()
@@ -108,4 +110,33 @@ it('shows watched issues in thread details and detaches without changing GitHub'
   const pane = await ui.render({ pane: { kind: ACTIVITY, params: { url: issue.url } }, thread })
   await pane.click('Detach')
   expect(ui.calls.find(c => c.params.id === FOLLOW)?.params.params).toEqual({ thread: 't', url: issue.url, remove: true })
+})
+
+it('opens a PR activity link on overview even when Files was selected', async () => {
+  await setup()
+  showTab(pr.url, 'files')
+  showActivity('local', 't', `${pr.url}#discussion`)
+  await ui.settle()
+  expect(ui.calls.find(c => c.params.id === 'pane.open')?.params.params).toMatchObject({ kind: PANE, params: { url: pr.url } })
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: pr.url } }, thread: 't' })
+  expect(pane.text()).toContain('After merge')
+})
+
+it('matches attached PRs and delivery watches across repository casing', async () => {
+  const machine = await setup()
+  const attached = { ...pr, number: pr.id, repo, state: 'merged', key: 'github.com/Acme/App#44', url: pr.url.replace(repo, 'Acme/App'), how: 'manual' }
+  const activity = [{ url: pr.url.replace(repo, 'ACME/app'), item: pr, events: ['failure'], wake: true, checkedAt: 1 }]
+  const thread = testThread({ id: 't', facts: { github: { prs: [attached], activity } } })
+  expect((await ui.render({ slot: 'details.section', thread })).text()).toContain('Watching delivery · wakes agent')
+  expect((await ui.render({ slot: 'header.chips', thread })).container.innerHTML).toContain('Watching delivery')
+  machine.setThreads([thread])
+  await ui.settle()
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: pr.url } }, thread: 't' })
+  expect(pane.text()).toContain('Detach')
+  expect(pane.text()).toContain('Watching delivery…')
+  const inspections = () => ui.calls.filter(c => c.method === INSPECT).length
+  const before = inspections()
+  machine.setThreads([testThread({ id: 't', facts: { github: { prs: [attached], activity: [{ ...activity[0], checkedAt: 2 }] } } })])
+  await ui.settle()
+  await expect.poll(inspections, { timeout: 3000 }).toBe(before + 1)
 })

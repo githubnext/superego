@@ -88,7 +88,7 @@ function deployment(root: string, row: Row, latest?: Row): Item {
   return { ...base(root, 'deployment', row.id ?? row.databaseId, row.environment, latest?.created_at ?? latest?.createdAt ?? row.updated_at ?? row.updatedAt),
     ...status(latest ?? {}), sha, branch, subtitle: [branch !== sha && branch, sha?.slice(0, 7)].filter(Boolean).join(' · ') }
 }
-const deploymentFields = 'databaseId environment commitOid updatedAt ref{name} latestStatus{state createdAt description}'
+const deploymentFields = 'databaseId environment commitOid createdAt updatedAt ref{name} latestStatus{state createdAt description}'
 const common = 'number title updatedAt state'
 const pr = `${common} isDraft baseRefName headRefName`
 const issue = `${common} comments { totalCount }`
@@ -171,11 +171,13 @@ async function deploymentDetail(api: Reads, { root, id }: Ref, brief: boolean): 
 // workflow_run.head_sha can be the default branch tip, NOT the triggering commit.
 // Only a workflow explicitly naming its source in run-name can attribute that run here.
 // Same-head candidates stay visible on inspection but never enter the watch snapshot.
-async function delivery(api: Reads, ref: Ref, sha: string, branch: string, brief: boolean) {
+async function delivery(api: Reads, ref: Ref, sha: string, branch: string, merged: number, brief: boolean) {
   const { rest, partial, warnings } = api
+  // A preview can share the final commit and receive a status after merge.
+  const sinceMerge = (created: unknown) => typeof created === 'string' && Date.parse(created) >= merged
   const runs = (query: string) => rest(`actions/runs?${query}&per_page=30`).then(page => {
     if (!Array.isArray(page.workflow_runs)) throw new Error('Invalid workflow runs')
-    return page.workflow_runs as Row[]
+    return (page.workflow_runs as Row[]).filter(r => sinceMerge(r.created_at))
   })
   const [head, downstream, deployments] = await Promise.all([
     partial('Merge runs', () => runs(`head_sha=${sha}`)),
@@ -186,7 +188,7 @@ async function delivery(api: Reads, ref: Ref, sha: string, branch: string, brief
       } }`)
       const page = data.object.deployments
       if (page.totalCount > page.nodes.length) warnings.push('Showing the latest 30 deployments')
-      return (page.nodes as Row[]).filter(d => d.commitOid === sha)
+      return (page.nodes as Row[]).filter(d => d.commitOid === sha && sinceMerge(d.createdAt))
         .map(d => ({ item: deployment(ref.root, d, d.latestStatus), latest: d.latestStatus }))
     }),
   ])
@@ -211,7 +213,7 @@ async function delivery(api: Reads, ref: Ref, sha: string, branch: string, brief
 }
 
 async function prDetail(api: Reads, ref: Ref, brief: boolean): Promise<Detail> {
-  const { pullRequest: row } = await api.graph(`pullRequest(number:${ref.id}) { ${pr} mergeCommit{oid} }`)
+  const { pullRequest: row } = await api.graph(`pullRequest(number:${ref.id}) { ${pr} mergedAt mergeCommit{oid} }`)
   if (!row) throw new Error(`Pull request #${ref.id} unavailable`)
   const item = ticket(ref.root, 'pr', row)
   const detail: Detail = { item }
@@ -224,9 +226,13 @@ async function prDetail(api: Reads, ref: Ref, brief: boolean): Promise<Detail> {
     })
   })
   if (item.state !== 'merged') return detail
+  const merged = typeof row.mergedAt === 'string' ? Date.parse(row.mergedAt) : NaN
+  if (Number.isFinite(merged)) detail.mergedAt = row.mergedAt
   const sha = row.mergeCommit?.oid
-  if (!/^[a-f0-9]{40}$/.test(sha) || !item.branch) return { ...detail, evidence: 'Delivery unknown: missing merge SHA or base branch.' }
-  return { ...detail, mergeSha: sha, ...await delivery(api, ref, sha, item.branch, brief) }
+  if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha) || !item.branch) return { ...detail, evidence: 'Delivery unknown: missing merge SHA or base branch.' }
+  detail.mergeSha = sha
+  if (!detail.mergedAt) return { ...detail, evidence: 'Delivery unknown: missing or invalid merge time.' }
+  return { ...detail, ...await delivery(api, ref, sha, item.branch, merged, brief) }
 }
 
 /** Brief reads omit jobs, linked issues, unconfirmed runs and conversation bodies. */
