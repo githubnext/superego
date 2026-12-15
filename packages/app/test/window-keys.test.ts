@@ -3,6 +3,7 @@
 // placing a view and resetting the layout from it; ⌘L to go to a thread; the action log of what ran and from where; back
 // and forward through the threads shown.
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { defineWindowAction } from '../src/renderer/actions.tsx'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
@@ -252,4 +253,18 @@ it('groups ⌘K by what its commands act on while browsing, one list searched', 
   await ui.type('.palette__input', 'show notes')
   await ui.until(() => headings().length === 0, 'one list, searched')
   expect($('.palette__list li.is-active')?.textContent).toContain('Show Notes')
+})
+
+it('says in the window what a command run from ⌘K failed on', async () => {
+  const broken = defineUiExtension({
+    name: 'broken',
+    setup(superego) { superego.action(defineWindowAction({ id: 'broken.run', title: 'Break things', run: () => { throw new Error('it broke') } })) },
+  })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [broken] })
+  await ui.key('mod+k')
+  await ui.until(() => Boolean($('.palette__input')), 'the palette')
+  await ui.type('.palette__input', 'Break things')
+  await ui.until(() => $$('.palette__list li').some((li) => li.textContent?.startsWith('Break things')), 'the command')
+  await ui.key('enter')
+  await ui.until(() => Boolean($$('.superego-dialog, [role=dialog]').find((d) => d.textContent?.includes('Couldn’t run “Break things”: it broke'))), 'said')
 })
