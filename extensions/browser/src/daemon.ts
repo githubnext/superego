@@ -37,7 +37,7 @@ import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff } from '@superegotools/daemon'
-import { localPage, PAGE_EVENTS, RpcError, type Pane, type UploadRefusal } from '@superegotools/protocol'
+import { localPage, PAGE_EVENTS, RpcError, siteOf, type Pane, type UploadRefusal } from '@superegotools/protocol'
 import { about, ANSWER, askLine, ASKS, BROWSER, DRIVING, MENTION, SITE_ANSWERS, TOOLS, type BrowserParams, type DrivingFact, type SiteAnswer, type SiteAsk, type StepDetails, type StepImage } from './shared.ts'
 import { DriveError, Driver, type Still } from './driver.ts'
 import { createQueue } from './queue.ts'
@@ -59,8 +59,16 @@ const PROMPT = `You can use the page in a Browser pane beside this conversation,
 
 /** The user's answer to an ask, and their words with a no. */
 type Answered = { answer: SiteAnswer; message?: string }
+/** Per-thread browser state persisted in the thread's document across daemon restarts. */
+type BrowserState = {
+  /** Sites the user said "Don't allow" to in this thread (not asked again here). */
+  refused?: string[]
+  /** Whether the user took over a page in this thread (handed back on their next message). */
+  taken?: boolean
+}
 /** The user's words with a no, for the agent: why, or what to do instead. */
 const saying = (message: string | undefined) => message ? ` They said: "${message}"` : ''
+const refusedError = (site: string) => new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
 
 const pane = opt(str({ description: 'The Browser pane, by its id; left out, the one you last used, or the only one.' }))
 
@@ -91,9 +99,79 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         const fact = drivingOf(id)
         return fact ? { [DRIVING]: fact } : undefined
       })
-      /** The threads whose page the user took over: a message from them hands it back. */
+      /** Per-thread persisted browser consent denials and takeover state (kept in each thread's document). */
+      const state = superego.state<BrowserState>()
+      /** In-flight background state writes per thread, waited on for that thread before hand-back and for all threads at teardown. */
+      const pending = new Map<string, Set<Promise<void>>>()
+      const trackPending = (thread: string, work: Promise<void>) => {
+        let set = pending.get(thread)
+        if (!set) pending.set(thread, (set = new Set()))
+        set.add(work)
+        void work.finally(() => {
+          set.delete(work)
+          if (!set.size && pending.get(thread) === set) pending.delete(thread)
+        })
+      }
+      const flushPending = async (thread?: string) => {
+        if (thread !== undefined) {
+          while (pending.get(thread)?.size) await Promise.allSettled([...pending.get(thread)!])
+          return
+        }
+        while (pending.size) await Promise.allSettled([...pending.values()].flatMap((set) => [...set]))
+      }
+
+      /** Read and validate a thread's persisted browser state; fails closed with a surfaced error on corruption or I/O failure. */
+      async function readState(thread: string): Promise<BrowserState> {
+        let kept: unknown
+        try {
+          kept = await state.get(thread)
+        } catch (error) {
+          console.error(`Reading browser state for thread ${thread}:`, error)
+          throw new DriveError(`Couldn't read this thread's browser permissions: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        if (kept === undefined) return {}
+        if (typeof kept !== 'object' || kept === null || Array.isArray(kept)) {
+          console.error(`Invalid browser state for thread ${thread}:`, kept)
+          throw new DriveError("This thread's saved browser permissions couldn't be read.")
+        }
+        const { refused: sites, taken: wasTaken } = kept as Record<string, unknown>
+        if (sites !== undefined && (!Array.isArray(sites) || sites.some((s) => typeof s !== 'string'))) {
+          console.error(`Invalid refused sites in browser state for thread ${thread}:`, sites)
+          throw new DriveError("This thread's saved browser permissions couldn't be read.")
+        }
+        if (wasTaken !== undefined && typeof wasTaken !== 'boolean') {
+          console.error(`Invalid takeover state in browser state for thread ${thread}:`, wasTaken)
+          throw new DriveError("This thread's saved browser permissions couldn't be read.")
+        }
+        return {
+          ...(sites ? { refused: sites as string[] } : {}),
+          ...(wasTaken ? { taken: true } : {}),
+        }
+      }
+
+      /** The threads whose page the user took over: a message from them hands it back (persisted across restarts). */
       const taken = new Set<string>()
-      const takenOver = (thread: string, error: unknown) => { if (error instanceof RpcError && error.kind === 'taken_over') taken.add(thread) }
+      const markTaken = (thread: string) => {
+        taken.add(thread)
+        trackPending(thread, state.update(thread, (current) => {
+          const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
+          return base.taken ? current : { ...base, taken: true }
+        }).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error)
+          console.error(`Saving takeover state for thread ${thread}:`, error)
+          superego.threads.notice(thread, { text: `Couldn't save that you took over the page: ${message}` })
+            .catch((failed: unknown) => console.error(`Telling ${thread} its takeover state wasn't saved:`, failed))
+        }))
+      }
+      const clearTaken = async (thread: string) => {
+        taken.delete(thread)
+        await state.update(thread, (current) => {
+          if (!current || typeof current !== 'object' || Array.isArray(current) || !current.taken) return current
+          const { taken: _was, ...rest } = current
+          return rest.refused?.length ? rest : undefined
+        })
+      }
+      const takenOver = (thread: string, error: unknown) => { if (error instanceof RpcError && error.kind === 'taken_over') markTaken(thread) }
       const keyOf = (thread: string, id: string) => `${thread}\n${id}`
 
       /** The thread's Browser pane to use: `asked`, else the last driven, else the only one, else the one in front. */
@@ -113,9 +191,35 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
 
       // ── Asking the user about a site: the thread's question, answered from any window or phone ───────────────────────
       const asks = superego.scopedValue<SiteAsk[]>(ASKS, [])
-      /** What waits on each ask, by its id; the sites the user said no to, by thread (not asked again there). */
-      const waiting = new Map<string, { thread: string; site: string; files?: string[]; answered: Promise<Answered>; resolve(answered: Answered): void }>()
+      /** What waits on each ask, by its id; and an in-memory cache of sites the user said no to, backed by `state`. */
+      const waiting = new Map<string, { id: string; thread: string; site: string; files?: string[]; waiters: number; answered: Promise<Answered>; resolve(answered: Answered): void }>()
       const refused = new Map<string, Set<string>>()
+
+      /** Whether the user previously chose "Don't allow" for `site` in `thread` (persisted across daemon restarts). */
+      async function isRefused(thread: string, site: string): Promise<boolean> {
+        if (refused.get(thread)?.has(site)) return true
+        const kept = await readState(thread)
+        if (!kept.refused?.length) return false
+        const merged = new Set([...refused.get(thread) ?? [], ...kept.refused])
+        refused.set(thread, merged)
+        return merged.has(site)
+      }
+
+      /** Record a per-thread "Don't allow" for `site`; fails closed with a surfaced error if persistence fails. */
+      async function rememberRefused(thread: string, site: string): Promise<void> {
+        refused.set(thread, new Set([...refused.get(thread) ?? [], site]))
+        try {
+          await state.update(thread, (current) => {
+            const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
+            const list = Array.isArray(base.refused) ? base.refused.filter((s): s is string => typeof s === 'string') : []
+            if (list.includes(site)) return current
+            return { ...base, refused: [...list, site] }
+          })
+        } catch (error) {
+          console.error(`Saving refused site ${site} for thread ${thread}:`, error)
+          throw new DriveError(`The user didn't let the agent use ${site} in this thread, and saving that refusal failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
 
       superego.status((thread) => {
         const first = asks.get(thread)[0]
@@ -146,31 +250,35 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
        * waited on with it. Withdrawn as `signal` aborts (the step stopped).
        */
       async function ask(thread: string, what: Pick<SiteAsk, 'site' | 'url' | 'pane' | 'files'>, signal: AbortSignal | undefined): Promise<Answered> {
+        if (signal?.aborted || superego.signal.aborted) throw new DriveError('Stopped.')
         const files = what.files?.join('\n')
         let found = [...waiting.values()].find((w) => w.thread === thread && w.site === what.site && w.files?.join('\n') === files)
-        let id: string | undefined
         if (!found) {
-          id = randomUUID()
+          const id = randomUUID()
           let resolve!: (answered: Answered) => void
           const answered = new Promise<Answered>((done) => { resolve = done })
-          found = { thread, site: what.site, ...(what.files ? { files: what.files } : {}), answered, resolve }
+          found = { id, thread, site: what.site, ...(what.files ? { files: what.files } : {}), waiters: 0, answered, resolve }
           waiting.set(id, found)
           asks.update(thread, (list) => [...list, {
-            id: id!, thread, site: what.site, at: Date.now(),
+            id, thread, site: what.site, at: Date.now(),
             ...(what.url ? { url: what.url } : {}), ...(what.pane ? { pane: what.pane } : {}), ...(what.files ? { files: what.files } : {}),
           }])
           superego.invalidate()
         }
+        found.waiters++
         try {
-          return await abortable(found.answered, signal)
+          return await abortable(found.answered, signal, superego.signal)
         } finally {
-          // Asked here: no longer waiting, answered or withdrawn.
-          if (id) {
-            waiting.delete(id)
-            const left = asks.get(thread).filter((a) => a.id !== id)
-            if (left.length) asks.set(thread, left)
-            else asks.delete(thread)
-            superego.invalidate()
+          // Withdrawn once every caller waiting on this ask has left (answered or cancelled).
+          found.waiters--
+          if (found.waiters === 0) {
+            waiting.delete(found.id)
+            if (!superego.signal.aborted) {
+              const left = asks.get(thread).filter((a) => a.id !== found.id)
+              if (left.length) asks.set(thread, left)
+              else asks.delete(thread)
+              superego.invalidate()
+            }
           }
         }
       }
@@ -180,14 +288,14 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
        * is told (`pages.allow`); not, it throws, saying so.
        */
       async function consent(thread: string, site: string, signal: AbortSignal | undefined, about: { url?: string; pane?: string } = {}): Promise<void> {
-        if (refused.get(thread)?.has(site)) throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
+        if (await isRefused(thread, site)) throw refusedError(site)
         const { answer, message } = await ask(thread, { site, ...about }, signal)
         // Don't allow says no for the thread; words typed say no to this ask only (they may be "yes, but…", or what to do
         // first), so the site is asked about again if the agent comes back to it.
         if (answer === 'deny' && message) throw new DriveError(`The user didn't let the agent use ${site} this time.${saying(message)}`)
         if (answer === 'deny') {
-          refused.set(thread, new Set([...refused.get(thread) ?? [], site]))
-          throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
+          await rememberRefused(thread, site)
+          throw refusedError(site)
         }
         // Always allow is kept by the app the user answered in (its window told it first, for this machine's threads):
         // what's told here is the thread's alone.
@@ -218,6 +326,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         const url = (found.params as BrowserParams | undefined)?.url
         if (found.by !== 'agent' || !url || localPage(url)) return false
         const { site, allowed } = await superego.pages.site(thread, url)
+        if (site && await isRefused(thread, site)) throw refusedError(site)
         if (site && !allowed) await consent(thread, site, signal, { url, pane: found.id })
         await superego.dispatch('pane.update', { thread, pane: found.id, params: found.params ?? {} })
         return true
@@ -235,6 +344,19 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
           takenOver(thread, error)
           throw error
         })
+        // A per-thread "Don't allow" holds even if the site is allowed globally in the app.
+        const pageSite = siteOf(session.page.url)
+        if (pageSite) {
+          let denied: boolean
+          try { denied = await isRefused(thread, pageSite) } catch (error) {
+            await session.detach()
+            throw error
+          }
+          if (denied) {
+            await session.detach()
+            throw refusedError(pageSite)
+          }
+        }
         const driver = new Driver(session)
         drivers.set(key, driver)
         last.set(thread, found.id)
@@ -398,6 +520,8 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             async execute({ url, back, forward, reload, pane: asked }, api, context) {
               const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
               if ([url, back, forward, reload].filter(Boolean).length !== 1) throw new Error('Give one of url, back, forward or reload.')
+              const targetSite = url ? siteOf(url) : undefined
+              if (targetSite && await isRefused(thread, targetSite)) throw refusedError(targetSite)
               // None open: one opened at the address (behind its gate, beyond this computer, until the user allows the
               // site), its page used once a window shows it.
               if (!asked && !(await paneOf(thread).catch(() => undefined))) {
@@ -565,18 +689,49 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
           await driver?.page.detach()
           publish(thread.id)
         },
-        archived: (thread) => { void release(thread.id); last.delete(thread.id); refused.delete(thread.id) },
+        // Runtime caches go; persisted `refused` stays with the thread's document so unarchiving keeps the denial.
+        archived: async (thread) => {
+          await release(thread.id)
+          last.delete(thread.id)
+          refused.delete(thread.id)
+          await clearTaken(thread.id).catch((error: unknown) => console.error(`Clearing takeover state for archived thread ${thread.id}:`, error))
+        },
       })
-      // A message from the user says go on: a page they took over is handed back.
-      superego.beforeSend(({ thread, by, from }) => {
-        if (by || from || !taken.delete(thread.id)) return
-        superego.pages.handBack(thread.id).catch((error: Error) => {
+      // A message from the user says go on: a page they took over is handed back (survives daemon restarts).
+      superego.beforeSend(async ({ thread, by, from }) => {
+        if (by || from) return
+        await flushPending(thread.id)
+        let wasTaken = taken.has(thread.id)
+        if (!wasTaken) {
+          try {
+            wasTaken = (await readState(thread.id)).taken === true
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            console.error(`Checking takeover state for thread ${thread.id}:`, error)
+            superego.threads.notice(thread.id, { text: `Couldn't check whether the page was taken over: ${message}` })
+              .catch((failed: unknown) => console.error(`Telling ${thread.id} about takeover check failure:`, failed))
+            return
+          }
+        }
+        if (!wasTaken) return
+        try {
+          await superego.pages.handBack(thread.id)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
           console.error(`Handing ${thread.id}'s page back:`, error)
-          superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${error.message}` })
+          superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${message}` })
             .catch((failed: unknown) => console.error(`Telling ${thread.id} its page wasn't handed back:`, failed))
+          return
+        }
+        await clearTaken(thread.id).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error)
+          console.error(`Clearing takeover state for thread ${thread.id}:`, error)
+          superego.threads.notice(thread.id, { text: `Couldn't clear the page's takeover state: ${message}` })
+            .catch((failed: unknown) => console.error(`Telling ${thread.id} its takeover state wasn't cleared:`, failed))
         })
       })
       superego.signal.addEventListener('abort', () => { for (const driver of drivers.values()) void driver.page.detach() })
+      return async () => { await flushPending() }
     },
   })
 }

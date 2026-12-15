@@ -1109,3 +1109,33 @@ describe('a still of a page', () => {
     expect(await kindOf(setup().drive({ op: 'capture', thread: 't1', url: 'http://localhost:5173/', width: 10, height: 10 }))).toBe('no_page')
   })
 })
+
+describe('daemon disconnect and reconnect', () => {
+  it('clears pending one-shot upload grants on disconnect while keeping user takeover until handBack', async () => {
+    const app = setup(fakePage('https://github.com/x/issues/new'), { always: ['local github.com'] })
+    app.page.handlers['DOM.describeNode'] = () => ({ node: { nodeName: 'INPUT', attributes: ['type', 'file'] } })
+    await app.attach('s1')
+    // Grant an upload, then disconnect before it is used; a reconnected daemon must not consume the stale grant.
+    await app.drive({ op: 'upload', thread: 't1', site: 'github.com', files: ['/tmp/report.csv'] })
+    app.handle.take()
+    app.close()
+
+    // Reconnect a new daemon peer on the same machine.
+    let reconnectedHandler: ((drive: PageDrive) => Promise<unknown>) | undefined
+    const reconnectedPeer = {
+      notify: () => {},
+      handle: (_method: string, fn: (drive: PageDrive) => Promise<unknown>) => { reconnectedHandler = fn },
+      onClose: () => {},
+    } as unknown as RpcPeer
+    app.pages.serve('local', reconnectedPeer)
+    const drive2 = (op: PageDrive) => reconnectedHandler!(op)
+
+    // Takeover still holds across daemon disconnect until handBack.
+    expect(await kindOf(drive2({ op: 'attach', session: 's2', thread: 't1', pane: 'p1' }))).toBe('taken_over')
+    await drive2({ op: 'handBack', thread: 't1' })
+    await drive2({ op: 'attach', session: 's2', thread: 't1', pane: 'p1' })
+
+    // The pre-disconnect upload grant was cleared: upload is refused until freshly approved.
+    expect(await kindOf(drive2({ op: 'send', session: 's2', method: 'DOM.setFileInputFiles', params: { backendNodeId: 5, files: ['/tmp/report.csv'] } }))).toBe('upload_not_allowed')
+  })
+})

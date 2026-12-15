@@ -1149,6 +1149,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       peer.onClose(() => {
         for (const session of sessions.values()) if (session.page.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
         sessions.clear()
+        // Unused one-shot upload grants belonged to an in-flight step of that daemon connection: never carried across a restart.
+        for (const key of uploads.keys()) if (key.startsWith(`${machine}\n`)) uploads.delete(key)
       })
       peer.handle('page.drive', async (drive: PageDrive) => {
         try {

@@ -1,7 +1,8 @@
 // browser against a real daemon: its pane is told to the agent with no window ever connected while the machine has it
 // on, and opened for it, at a web page or an HTML file; not once it's off. Its tools say plainly when there's no page to
 // use (no app here to show one).
-import { realpath, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { defineDaemonExtension } from '@superegotools/daemon'
@@ -79,6 +80,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
   await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
   const allowed = new Map<string, Set<string>>()
   const always = new Set<string>()
+  const taken = new Set<string>()
   const drives: PageDrive[] = []
   const urls = new Map<string, string>()
   /** Files put into the page, and those the user let go there (by site), each once. */
@@ -92,7 +94,11 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
       case 'allow':
         allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
         return null
+      case 'handBack':
+        taken.delete(drive.thread)
+        return null
       case 'attach': {
+        if (taken.has(drive.thread)) throw new RpcError('taken_over', 'The user took over the page.')
         const url = urls.get(drive.pane) ?? ''
         if (!may(drive.thread, url)) throw new RpcError('site_not_allowed', `The page is on ${siteOf(url)}, which the user hasn't let the agent use in this thread.`, { data: { site: siteOf(url)! } })
         return { url, title: 'Ledger' }
@@ -124,7 +130,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
       default: return null
     }
   })
-  return { peer, close, drives, urls, allowed, always, uploaded }
+  return { peer, close, drives, urls, allowed, always, taken, uploaded }
 }
 
 const results = async (daemon: Awaited<ReturnType<typeof testDaemon>>, thread: string) =>
@@ -314,4 +320,221 @@ it("puts no files into a page from a thread whose agent can't read them", async 
   expect(app.uploaded).toEqual([])
   app.close()
   await daemon.close()
+})
+
+it("persists per-thread Don't allow across daemon restarts and archive/unarchive, isolated per thread and never authorizing actions", async () => {
+  const snapshot = callTool('browser_snapshot', {})
+  const nav = callTool('browser_navigate', { url: 'https://example.com/secret' })
+  const daemon = await testDaemon({ extensions: [browser], model: [nav, say('Denied.')] })
+  let app = await fakeApp(daemon)
+  const threadA = await daemon.thread()
+  const threadB = await daemon.thread()
+  const asksA = await daemon.watch<SiteAsk[]>(ASKS, { scope: threadA.id })
+  await daemon.call('thread.send', { thread: threadA.id, text: 'open example' })
+  await asksA.until((list) => list.length === 1, 'site ask on thread A')
+  await daemon.dispatch(ANSWER, { id: asksA.value[0]!.id, answer: 'deny' })
+  await daemon.idle(threadA.id)
+  expect((await results(daemon, threadA.id))[0]).toMatchObject({ isError: true })
+  expect((await results(daemon, threadA.id))[0]!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  // Gated pane stayed gated, and no allow was ever sent.
+  const paneA = ((await daemon.info(threadA)).panes ?? [])[0]!
+  expect(paneA.by).toBe('agent')
+  expect(app.drives.filter((d) => d.op === 'allow')).toEqual([])
+
+  // Real daemon restart: denial persists in thread A, even if the app later has Always allow on example.com.
+  app.close()
+  await daemon.restart({ model: [snapshot, nav, say('Still denied.'), snapshot, say('Thread B allowed.')] })
+  app = await fakeApp(daemon)
+  app.urls.set(paneA.id, 'https://example.com/secret')
+  app.always.add('example.com')
+  const asksAAfter = await daemon.watch<SiteAsk[]>(ASKS, { scope: threadA.id })
+  await daemon.send(threadA, 'try again after restart')
+  const afterRestart = (await results(daemon, threadA.id)).slice(-2)
+  expect(afterRestart[0]).toMatchObject({ isError: true })
+  expect(afterRestart[0]!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(afterRestart[1]).toMatchObject({ isError: true })
+  expect(afterRestart[1]!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(asksAAfter.seen.flat()).toEqual([])
+  expect(((await daemon.info(threadA)).panes ?? [])[0]!.by).toBe('agent')
+  expect(app.drives.filter((d) => d.op === 'allow' && d.thread === threadA.id)).toEqual([])
+
+  // Thread B is isolated: thread A's denial does not block thread B.
+  app.always.delete('example.com')
+  const paneB = await daemon.call<Pane>('pane.open', { thread: threadB.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(paneB.id, 'https://example.com/')
+  const asksB = await daemon.watch<SiteAsk[]>(ASKS, { scope: threadB.id })
+  await daemon.call('thread.send', { thread: threadB.id, text: 'read in B' })
+  await asksB.until((list) => list.length === 1, 'site ask on thread B')
+  await daemon.dispatch(ANSWER, { id: asksB.value[0]!.id, answer: 'allow' })
+  await daemon.idle(threadB.id)
+  expect((await results(daemon, threadB.id))[0]!.isError).toBeFalsy()
+  expect((await results(daemon, threadB.id))[0]!.content?.[0]?.text).toContain('heading "Issues"')
+
+  // Archive and unarchive thread A (plus another restart): denial stays with thread A's document.
+  await daemon.call('thread.archive', { thread: threadA.id })
+  await daemon.call('thread.unarchive', { thread: threadA.id })
+  app.close()
+  await daemon.restart({ model: [snapshot, say('Still denied after unarchive.')] })
+  app = await fakeApp(daemon)
+  app.urls.set(paneA.id, 'https://example.com/secret')
+  await daemon.send(threadA, 'try again after unarchive')
+  const afterUnarchive = (await results(daemon, threadA.id)).at(-1)!
+  expect(afterUnarchive).toMatchObject({ isError: true })
+  expect(afterUnarchive.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(app.drives.filter((d) => d.op === 'allow' && d.thread === threadA.id)).toEqual([])
+  app.close()
+  await daemon.close()
+})
+
+it('does not auto-resume outstanding site or upload prompts across daemon restart and rejects stale ask ids', async () => {
+  const snapshot = callTool('browser_snapshot', {})
+  const upload = callTool('browser_upload', { ref: 'e4', paths: ['report.csv'] })
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, say('Should not run.')] })
+  let app = await fakeApp(daemon, { files: true })
+  const thread = await daemon.thread(undefined, { cwd: daemon.dataDir })
+  await writeFile(join(daemon.dataDir, 'report.csv'), 'a,b\n')
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(pane.id, 'https://example.com/')
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'read it' })
+  await asks.until((list) => list.length === 1, 'outstanding site ask')
+  const staleSiteAskId = asks.value[0]!.id
+
+  // Restart while site ask is still waiting.
+  app.close()
+  await daemon.restart({ model: [say('Recovered.')] })
+  app = await fakeApp(daemon, { files: true })
+  app.urls.set(pane.id, 'https://example.com/')
+  await daemon.idle(thread.id)
+  const asksAfterSite = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  expect(asksAfterSite.value).toEqual([])
+  expect(app.drives.filter((d) => d.op === 'allow')).toEqual([])
+  await expect(daemon.dispatch(ANSWER, { id: staleSiteAskId, answer: 'allow' })).rejects.toMatchObject({ kind: 'not_found' })
+
+  // Now test an outstanding upload ask across daemon restart: never auto-resumed or uploaded.
+  app.close()
+  await daemon.restart({ model: [snapshot, upload, say('Should not upload.')] })
+  app = await fakeApp(daemon, { files: true })
+  app.urls.set(pane.id, 'https://github.com/x/issues/new')
+  app.always.add('github.com')
+  const uploadAsks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'upload it' })
+  await uploadAsks.until((list) => list.length === 1 && Boolean(list[0]!.files?.length), 'outstanding upload ask')
+  const staleUploadAskId = uploadAsks.value[0]!.id
+
+  app.close()
+  await daemon.restart({ model: [say('Recovered upload.')] })
+  app = await fakeApp(daemon, { files: true })
+  app.urls.set(pane.id, 'https://github.com/x/issues/new')
+  app.always.add('github.com')
+  await daemon.idle(thread.id)
+  const asksAfterUpload = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  expect(asksAfterUpload.value).toEqual([])
+  expect(app.drives.filter((d) => d.op === 'upload')).toEqual([])
+  expect(app.uploaded).toEqual([])
+  await expect(daemon.dispatch(ANSWER, { id: staleUploadAskId, answer: 'allow' })).rejects.toMatchObject({ kind: 'not_found' })
+  app.close()
+  await daemon.close()
+})
+
+it('preserves takeover across daemon restart: agent messages do not hand back, user message does', async () => {
+  const snapshot = callTool('browser_snapshot', {})
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, say('Waiting for user.')] })
+  let app = await fakeApp(daemon)
+  const thread = await daemon.thread()
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'http://localhost:5173/' } })
+  app.urls.set(pane.id, 'http://localhost:5173/')
+  app.taken.add(thread.id)
+  await daemon.send(thread, 'check the page')
+  expect((await results(daemon, thread.id))[0]).toMatchObject({ isError: true })
+  expect((await results(daemon, thread.id))[0]!.content?.[0]?.text).toContain('The user took over the page.')
+
+  // Daemon restarts while the app still has the page taken over by the user.
+  app.close()
+  await daemon.restart({ model: [snapshot, say('Still taken.'), snapshot, say('Back in control.')] })
+  app = await fakeApp(daemon)
+  app.urls.set(pane.id, 'http://localhost:5173/')
+  app.taken.add(thread.id)
+
+  // An agent-origin message (from another thread's shell) must NOT hand the page back.
+  const agentClient = await daemon.connect()
+  await agentClient.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+  await agentClient.peer.call('thread.send', { thread: thread.id, text: 'agent nudge' })
+  await daemon.idle(thread.id)
+  agentClient.close()
+  expect(app.drives.filter((d) => d.op === 'handBack')).toEqual([])
+  expect((await results(daemon, thread.id)).at(-1)).toMatchObject({ isError: true })
+  expect((await results(daemon, thread.id)).at(-1)!.content?.[0]?.text).toContain('The user took over the page.')
+
+  // A user message after restart hands the page back and lets the agent drive it again.
+  await daemon.send(thread, 'go ahead now')
+  expect(app.drives.filter((d) => d.op === 'handBack')).toContainEqual({ op: 'handBack', thread: thread.id })
+  expect((await results(daemon, thread.id)).at(-1)!.isError).toBeFalsy()
+  expect((await results(daemon, thread.id)).at(-1)!.content?.[0]?.text).toContain('heading "Issues"')
+  app.close()
+  await daemon.close()
+})
+
+it('withdraws an outstanding ask on cancellation without granting or permanently refusing the site', async () => {
+  const snapshot = callTool('browser_snapshot', {})
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, snapshot, say('Allowed later.')] })
+  const app = await fakeApp(daemon)
+  const thread = await daemon.thread()
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(pane.id, 'https://example.com/')
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'read it' })
+  await asks.until((list) => list.length === 1, 'the ask')
+  const cancelledId = asks.value[0]!.id
+  await daemon.call('thread.stop', { thread: thread.id })
+  await asks.until((list) => list.length === 0, 'withdrawn on stop')
+  await daemon.idle(thread.id)
+  expect(app.drives.filter((d) => d.op === 'allow')).toEqual([])
+  await expect(daemon.dispatch(ANSWER, { id: cancelledId, answer: 'allow' })).rejects.toMatchObject({ kind: 'not_found' })
+
+  // A later turn asks again (cancelling did not record a permanent Don't allow).
+  await daemon.call('thread.send', { thread: thread.id, text: 'try again' })
+  await asks.until((list) => list.length === 1, 'asked again after cancel')
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'allow' })
+  await daemon.idle(thread.id)
+  expect((await results(daemon, thread.id)).at(-1)!.isError).toBeFalsy()
+  app.close()
+  await daemon.close()
+})
+
+it('fails closed with a surfaced error when persisted browser permissions state is corrupted', async () => {
+  const corrupter = defineDaemonExtension({
+    name: 'browser',
+    setup(superego) {
+      const state = superego.state<any>()
+      superego.method('browser.corrupt', async ({ thread }) => {
+        await state.set(String(thread), { refused: 'not-an-array' })
+        return null
+      })
+    },
+  })
+  const dataDir = await mkdtemp(join(tmpdir(), 'superego-browser-corrupt-'))
+  const shared = { dataDir, appId: `superego-browser-corrupt-${process.pid}` } as Record<string, unknown>
+  try {
+    const first = await testDaemon({ ...shared, extensions: [corrupter] })
+    const thread = await first.thread()
+    await first.call('browser.corrupt', { thread: thread.id })
+    await first.close()
+
+    const daemon = await testDaemon({ ...shared, extensions: [browser], model: [callTool('browser_snapshot', {}), say('Failed closed.')] })
+    const app = await fakeApp(daemon)
+    const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
+    app.urls.set(pane.id, 'https://example.com/')
+    const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+    await daemon.send(thread, 'read it')
+    const [result] = await results(daemon, thread.id)
+    expect(result).toMatchObject({ isError: true })
+    expect(result!.content?.[0]?.text).toContain("saved browser permissions couldn't be read")
+    expect(asks.seen.flat()).toEqual([])
+    expect(app.drives.filter((d) => d.op === 'allow')).toEqual([])
+    app.close()
+    await daemon.close()
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
 })
