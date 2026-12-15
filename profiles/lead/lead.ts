@@ -66,6 +66,7 @@ type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; fail
 export type State = {
   queue?: Queued[]
   held?: Record<string, HeldNote>
+  sending?: Record<string, HeldNote & { revision: string; retry?: boolean }>
   reports?: Report[]
   reported?: Record<string, number>
   warned?: Record<string, number>
@@ -533,6 +534,67 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const text = `From the thread that started you, "${leadThread.title}" (thread ${leadThread.id} on ${superego.machine.name}):\n\n${body.trim()}`
         await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'followUp' })
       }
+      // A claim without a live sender may already have reached the receiver. Never infer failure from a timeout.
+      const activeClaims = new Set<string>()
+      const warnedClaims = new Map<string, string>()
+      async function enqueue(id: string, key: string, body: string, replace = false) {
+        const revision = randomUUID()
+        const next = await keep(id, s => {
+          if (isRemoteKey(key) && (!s.remote?.[key] || s.remote[key].taken)) throw new Error('Lane no longer owned')
+          const prior = replace ? undefined : s.held?.[key]
+          const note = { revision, at: Date.now(), count: (prior?.count ?? 0) + 1,
+            text: prior ? `${prior.text}\n\n---\n\n${body.trim()}` : body.trim() }
+          return { ...s, held: { ...s.held, [key]: note } }
+        })
+        const saved = next?.held?.[key]
+        if (saved?.revision !== revision) throw new Error('Note changed before delivery')
+        return saved
+      }
+
+      async function deliver(lead: ThreadInfo, key: string, snapshot: HeldNote) {
+        const id = lead.id
+        const revision = randomUUID()
+        activeClaims.add(revision)
+        try {
+          const next = await keep(id, s => {
+            const pending = s.sending?.[key]
+            const note = pending ?? s.held?.[key]
+            if (isRemoteKey(key) && (!s.remote?.[key] || s.remote[key].taken || s.remote[key].archived)) return s
+            if (pending && !pending.retry) return s
+            if (!note || note.revision !== snapshot.revision) return s
+            return { ...s, held: pending ? s.held : withoutKey(s.held, key),
+              sending: { ...s.sending, [key]: { ...note, revision, retry: false } } }
+          })
+          const claim = next?.sending?.[key]
+          if (claim?.revision !== revision) return false
+          let dispatched = false
+          try {
+            const { lane, remote, send } = await laneNow(id, key)
+            if ((remote?.key ?? lane.id) !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked' ||
+              (remote && (await claimThere(remote.link, [lane.id]))?.has(lane.id) !== false)) throw new Error('Lane no longer available')
+            dispatched = true
+            await send(lead, claim.text)
+            await keep(id, s => s.sending?.[key]?.revision !== revision ? s : { ...s, sending: withoutKey(s.sending, key) })
+            return true
+          } catch (error) {
+            console.error(`lead: note ${revision} ${dispatched ? 'unconfirmed' : 'deferred'}`, error)
+            if (!dispatched) await keep(id, s => s.sending?.[key]?.revision !== revision ? s :
+              { ...s, sending: { ...s.sending, [key]: { ...claim, retry: true } } })
+            else await post(id, `Delivery to ${key} unconfirmed. Check its transcript before clearing note ${revision}.`, { wake: false })
+            return false
+          }
+        } finally { activeClaims.delete(revision) }
+      }
+
+      function waitingNotes(s?: State) {
+        const notes = { ...s?.held }
+        for (const [key, claim] of Object.entries(s?.sending ?? {})) {
+          if (claim.retry) notes[key] = claim
+          else delete notes[key]
+        }
+        return notes
+      }
+
       /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
       const mirrored = new Map<string, string>()
       const mirrorKey = (machine: string, project: string) => `${machine}:${project}`
@@ -793,6 +855,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const link = linkOf(r.machine)
           return { remote: r, key, link, label: link?.label ?? r.machine }
         }
+        if (isRemoteKey(thread) && remote[thread]) return found(thread, remote[thread])
         if (machine?.trim()) {
           const m = machineNamed(superego.machines.list(), machine)
           if (!m?.machine) throw new Error(`No machine ${machine} here`)
@@ -968,7 +1031,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 await keep(leadId, (s) => ({ ...withRemote(s, key, ({ archived: _, ...rest }) => rest), reports: (s.reports ?? []).filter((x) => x.id !== key) }))
               }
               // The user's now (they wrote to it there): not reported, said once.
-              if (taken.has(r.thread)) {
+              if (taken?.has(r.thread)) {
                 if (!r.taken) {
                   await post(leadId, `${name} is the user's now (they wrote to it on ${label}): it isn't reported to you any more.`,
                     { wake: false, quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
@@ -977,13 +1040,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               }
               const { state: now } = lane.status
               if (now === 'error') failed[key] = { since: lane.activeAt, title: lane.title, ...(lane.status.msg ? { msg: lane.status.msg } : {}) }
-              const held = (await state.get(leadId))?.held?.[key]
-              if (held && now !== 'working' && now !== 'blocked') {
-                await state.update(leadId, (s) => ({ ...s, held: withoutKey(s?.held, key) }))
-                await sendToRemote(leadThread, link.id, r.thread, held.text).catch(async (error: unknown) => {
-                  await post(leadId, `Couldn't deliver the held note to ${name}: ${message(error)}`)
-                })
-              }
+              const held = waitingNotes(await state.get(leadId))[key]
+              if (taken && held && now !== 'working' && now !== 'blocked') await deliver(leadThread, key, held)
               if (now === 'working') {
                 if (at - lane.activeAt < stall) continue
                 const [call, history] = await Promise.all([
@@ -1072,16 +1130,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       /**
        * A lead's lanes on a machine, claimed there as still heard (Thread reports there lets go of one unclaimed for
        * long): those the user has taken over there, by writing to them. A claim that fails is the extension's problem,
-       * said, and none counts as taken.
+       * said; an unknown answer prevents note delivery.
        */
       async function claimThere(link: MachineEntry, threads: string[]) {
         const answer = await remoteCall<{ taken: string[] }>(link.id, 'thread-reports.claim', { threads }).catch((error: unknown) => {
           // Gone since it was read: the next tick says it's unreachable, if it stays away.
-          if ((error as { kind?: unknown } | null)?.kind === 'disconnected') return { taken: [] }
+          if ((error as { kind?: unknown } | null)?.kind === 'disconnected') return null
           if (!superego.signal.aborted) superego.problem(`Telling ${link.label} its lanes there are still heard failed (going on, they're let go there in time): ${message(machineError(error, link.label))}`)
-          return { taken: [] }
+          return null
         })
-        return new Set(answer.taken)
+        return answer && new Set(answer.taken)
       }
 
       /**
@@ -1191,19 +1249,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           await state.update(leadThread.id, (s) => ({ ...s, warned, outbox: [...(s?.outbox ?? []), ...notes.map((text) => ({ id: randomUUID(), text, wake: true }))] }))
         }
 
-        // Held notes: dropped for lanes gone; delivered, as one message, to a lane that's free.
-        for (const [laneId, held] of Object.entries((await state.get(leadThread.id))?.held ?? {})) {
-          // A lane there's: delivered with its machine's lanes, below.
-          if (isRemoteKey(laneId)) continue
-          const lane = lanes.find((l) => l.id === laneId)
-          if (lane && (lane.status.state === 'working' || lane.status.state === 'blocked')) continue
-          await state.update(leadThread.id, (s) => ({ ...s, held: withoutKey(s?.held, laneId) }))
-          if (!lane) continue
-          try {
-            await sendToLane(leadThread, lane.id, held.text)
-          } catch (error) {
-            await post(leadThread.id, `Couldn't deliver the held note to ${linkTo(lane)}: ${message(error)}`)
-          }
+        for (const [key, note] of Object.entries(waitingNotes(await state.get(leadThread.id)))) {
+          if (isRemoteKey(key)) continue
+          const lane = lanes.find(l => l.id === key)
+          if (lane && lane.status.state !== 'working' && lane.status.state !== 'blocked') await deliver(leadThread, key, note)
         }
 
         // Reports: a lane that answered, failed or came to ask something since it was last reported.
@@ -1330,6 +1379,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             })
           }
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
+          for (const [key, claim] of Object.entries(now?.sending ?? {})) {
+            if (activeClaims.has(claim.revision)) continue
+            problems[key] = claim.retry ? 'Note waiting for lane access.' : `Note ${claim.revision} unconfirmed. Check the transcript before clearing it.`
+            if (warnedClaims.get(key) !== claim.revision) {
+              warnedClaims.set(key, claim.revision)
+              console.error(`lead: ${key}: ${problems[key]}`)
+            }
+          }
           board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now) })
         })
       }
@@ -1489,27 +1546,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             async execute({ thread: laneId, text: body, replace, machine }, api) {
               const id = leadOf(api.conversationId)
               const leadThread = await superego.threads.get(id)
-              const { key, lane, name, activity, send } = await laneNow(id, laneId, machine)
+              const { key, lane, name, activity } = await laneNow(id, laneId, machine)
               if (lane.archived) throw new Error(`${name} is archived; unarchive it first.`)
 
-              // Free: delivered now (and a stale held note dropped).
+              const held = await enqueue(id, key, body, replace)
               if (lane.status.state !== 'working' && lane.status.state !== 'blocked') {
-                await keep(id, (s) => s.held?.[key] ? { ...s, held: withoutKey(s.held, key) } : s)
-                await send(leadThread, body)
+                const sent = await deliver(leadThread, key, held)
                 void poke()
-                return text(`Sent to ${name}.`)
+                return text(sent ? `Sent to ${name}.` : `Delivery to ${name} pending or unconfirmed. Check the board.`)
               }
-
-              // Busy: one held note, never a pile in its inbox.
               const now = Date.now()
-              let held!: HeldNote
-              await keep(id, (s) => {
-                const before = s.held?.[key]
-                held = !before || replace
-                  ? { text: body.trim(), at: now, count: 1 }
-                  : { text: `${before.text}\n\n---\n\n${body.trim()}`, at: now, count: before.count + 1 }
-                return { ...s, held: { ...(s.held ?? {}), [key]: held } }
-              })
               const how = lane.status.state === 'blocked'
                 ? 'is waiting on the user'
                 : `is working (last progress ${minutes(now - lane.activeAt)} ago${doing(await activity())})`
@@ -1527,8 +1573,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const held = (await state.get(id))?.held ?? {}
               // Its key without reaching it: a note for a lane whose machine is away can be dropped too.
               const key = !machine && held[laneId] ? laneId : await laneOf(id, laneId, machine).then((f) => f.local ? f.local.id : f.key)
-              if (!held[key]) return text(`No note held for ${laneId}.`)
-              await keep(id, (s) => ({ ...s, held: withoutKey(s.held, key) }))
+              const note = held[key]
+              if (!note) return text(`No unclaimed note for ${laneId}.`)
+              await keep(id, s => {
+                if (!s.held?.[key] || s.held[key].revision !== note.revision) throw new Error('Note changed or already claimed')
+                return { ...s, held: withoutKey(s.held, key) }
+              })
               return text(`Dropped the note held for ${laneId}.`)
             },
           }),
@@ -1849,12 +1899,39 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }))
 
       superego.action(defineAction({
+        id: 'lead.claims', title: 'Inspect outstanding lane notes', expose: ['cli'],
+        params: obj({ id: str() }),
+        async run({ id }, context) {
+          byUser(context, 'inspect outstanding notes')
+          await ownLead(id)
+          return (await state.get(id))?.sending ?? {}
+        },
+      }))
+
+      superego.action(defineAction({
+        id: 'lead.clearClaim', title: 'Clear an unconfirmed note after checking delivery', expose: ['cli'],
+        params: obj({ id: str(), lane: str(), revision: str() }),
+        async run({ id, lane, revision }, context) {
+          byUser(context, 'clear an unconfirmed note')
+          await ownLead(id)
+          await keep(id, s => {
+            if (activeClaims.has(revision) || s.sending?.[lane]?.revision !== revision) throw new Error('No matching stopped delivery')
+            return { ...s, sending: withoutKey(s.sending, lane) }
+          })
+          return null
+        },
+      }))
+
+      superego.action(defineAction({
         id: 'lead.dropNote', title: "Drop a lane's held note", expose: ['ui'],
         params: obj({ id: str(), lane: str() }),
         async run({ id, lane }, context) {
           byUser(context, "drop a lane's note from the board")
           await ownLead(id)
-          await keep(id, (s) => s.held?.[lane] ? { ...s, held: withoutKey(s.held, lane) } : s)
+          await keep(id, s => {
+            if (!s.held?.[lane]) throw new Error('No unclaimed note')
+            return { ...s, held: withoutKey(s.held, lane) }
+          })
           return null
         },
       }))
@@ -2011,17 +2088,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           await ownLead(id)
           if (!await ownLane(id, lane, there)) throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${linkOf(there)?.label ?? there}` : ''} isn't one of this lead's lanes`)
           const leadThread = await superego.threads.get(id)
-          const { key, lane: now, name, send } = await laneNow(id, lane, there)
+          const { key, lane: now, name } = await laneNow(id, lane, there)
           const body = words.trim()
-          let how = 'sent it'
-          if (now.status.state === 'working' || now.status.state === 'blocked') {
-            await keep(id, (s) => {
-              const before = s.held?.[key]
-              const held = before ? { text: `${before.text}\n\n---\n\n${body}`, at: Date.now(), count: before.count + 1 } : { text: body, at: Date.now(), count: 1 }
-              return { ...s, held: { ...(s.held ?? {}), [key]: held } }
-            })
-            how = 'held it for when the lane is free'
-          } else await send(leadThread, body)
+          const note = await enqueue(id, key, body)
+          const sent = now.status.state !== 'working' && now.status.state !== 'blocked' && await deliver(leadThread, key, note)
+          const how = sent ? 'sent it' : now.status.state === 'working' || now.status.state === 'blocked' ? 'held it for when the lane is free' : 'delivery pending or unconfirmed'
           void poke()
           const where = card === 'proof' ? `On ${name}'s Proof card, the user sent it back instead of landing it` : `On ${name}'s ${card === 'stalled' ? 'Stalled' : 'Failed'} card, the user wrote to it`
           await relay(id, `${where} (${how}):\n→ ${body}`)
