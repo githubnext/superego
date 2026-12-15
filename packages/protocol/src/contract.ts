@@ -321,11 +321,13 @@ import type { ExtensionAbout } from './app.ts'
  * is the one); the sidebar's `sidebar.section` slot, a group above its projects.
  * 5.84: app extensions (not profiles) can add a window-wide page to the sidebar footer with `superego.destination`
  * (`UiApi.destination`, `Destination` from 'superego/ui').
+ * 5.85: snoozed threads (`ThreadInfo.snoozed`, `unsnoozed`): `threads.list` lists them with the rest unless given
+ * `snoozed` (true: only those; false: none of them).
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.84.0'
+export const EXTENSION_API = '5.85.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

@@ -126,8 +126,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * (also permanently delete the project's folder(s) on disk). `deck`: the `deck.*` actions and the `deck` value, the
  * core's keeping of cards (deck.ts). `ui-problems`: the `extension.uiProblems` method, what a window says is wrong with
  * the extensions' UI, in `extension.inspect`. `thread-replace`: the `thread.replace` action for `/clear`.
+ * `thread-snooze`: the `thread.snooze` and `thread.unsnooze` actions, `ThreadInfo.snoozed` and `unsnoozed`, and
+ * `snoozed` on `thread.list` and `threads.watch`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'deck', 'ui-problems', 'thread-replace', 'thread-snooze'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -166,6 +168,12 @@ export type ImageStub = { type: 'image'; mimeType: string; bytes: number; width?
  * transcript, by the entry's id, the index of the message in its `model`, and the block's in that message's content.
  */
 export type ImageRef = { path: string } | { entry: number; message: number; block: number }
+
+/**
+ * Why a snooze ended (`ThreadInfo.unsnoozed`): `needed`, the thread needed the user (a question, a failure, something new
+ * to read); `time`, its `until` came; `user`, the user ended it (`thread.unsnooze`, a message, looking at it).
+ */
+export type SnoozeWoke = 'needed' | 'time' | 'user'
 
 /** A thread, as its machine tells clients about it (`thread.list`, `useThreads`). */
 export type ThreadInfo = {
@@ -231,6 +239,19 @@ export type ThreadInfo = {
   archived?: boolean
   /** When it was put away, if it is (and was by a daemon that kept it: `thread-archived`). */
   archivedAt?: number
+  /**
+   * Snoozed (`thread.snooze`, `thread-snooze`): out of the list, listed only with `snoozed`, yet it runs on as ever (its
+   * schedules, processes and watches with it), and takes messages. `at`, when; `until`, when it comes back by itself
+   * (ms since the epoch), absent for one snoozed until it's needed. It comes back sooner the moment it needs the user (it
+   * asks something, fails, or finishes with something new to read), when the user sends it a message or looks at it
+   * (`thread.seen`), or with `thread.unsnooze`; never for a routine wake that ends without a word. Archiving it ends it.
+   */
+  snoozed?: { at: number; until?: number }
+  /**
+   * How its last snooze ended, until the user looks at it (`thread.seen`), writes to it, or it's snoozed or archived
+   * again: `woke`, why (`SnoozeWoke`), and `at`, when.
+   */
+  unsnoozed?: { at: number; woke: SnoozeWoke }
   /**
    * The optional extensions it goes without: turned off on its machine, or left out by its profile. The window draws
    * none of their UI for it either. Absent: it has them all.
@@ -580,8 +601,11 @@ export type Methods = {
    * `forward` {port, host?}, a TCP connection to that port on its loopback (forward.ts).
    */
   'ch.open': { params: { ch: string; kind: string; params?: unknown; window: number }; result: { window: number } }
-  /** The threads, newest first; `archived` lists the ones put away instead, `hidden` those in no list (extensions' own). */
-  'thread.list': { params: { archived?: boolean; hidden?: boolean }; result: ThreadInfo[] }
+  /**
+   * The threads, newest first; `archived` lists the ones put away instead, `hidden` those in no list (extensions' own),
+   * `snoozed` the snoozed ones (`ThreadInfo.snoozed`), which aren't listed otherwise (`thread-snooze`).
+   */
+  'thread.list': { params: { archived?: boolean; hidden?: boolean; snoozed?: boolean }; result: ThreadInfo[] }
   /**
    * The archived threads, the most recently put away first (by `archivedAt`, else last active): the first `limit` of
    * them (all, without), and how many there are in all.
@@ -684,9 +708,9 @@ export type Methods = {
   'thread.watch': { params: { thread: ThreadId }; result: { sub: string; value: ConversationView } }
   /**
    * Snapshot of the thread list, then `threads.changed` notifications with the whole list. `hidden`: the threads no list
-   * shows instead (extensions' own), for a window showing one.
+   * shows instead (extensions' own), for a window showing one; `snoozed`, the snoozed ones instead (`thread-snooze`).
    */
-  'threads.watch': { params: { hidden?: boolean }; result: { sub: string; value: ThreadInfo[] } }
+  'threads.watch': { params: { hidden?: boolean; snoozed?: boolean }; result: { sub: string; value: ThreadInfo[] } }
   unwatch: { params: { sub: string }; result: null }
 
   /** Snapshot of every section and value, then `settings.changed` with the whole snapshot. */

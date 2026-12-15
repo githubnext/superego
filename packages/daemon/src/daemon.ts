@@ -293,6 +293,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   })
   /** The daemon's own: what it set up for its life (the bundled extensions), undone as it closes. */
   const daemonLife = new Lifetime('The daemon')
+  daemonLife.add(async () => threads.stopSnoozes())
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
   const relay = createRelay(options.reach?.(machine), () => ({
     id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),

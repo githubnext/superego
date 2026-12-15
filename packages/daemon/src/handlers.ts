@@ -34,7 +34,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'client.perform': params({ client: str(), action: str(), params: opt(unknown()) }),
   'relay.call': params({ machine: str(), method: str(), params: opt(unknown()) }),
   'relay.as': params({ caller: params({ from: opt(str()), extension: opt(str()) }), method: str(), params: opt(unknown()) }),
-  'thread.list': params({ archived: opt(bool()), hidden: opt(bool()) }),
+  'thread.list': params({ archived: opt(bool()), hidden: opt(bool()), snoozed: opt(bool()) }),
   'thread.archived': params({ limit: opt(int({ minimum: 0 })) }),
   'file.read': params({ thread, path: str(), base64: opt(bool()) }),
   'artifact.read': params({ thread, path: str() }),
@@ -51,7 +51,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'thread.read': params({ thread, wait: opt(bool()) }),
   'thread.activity': params({ thread }),
   'thread.watch': params({ thread }),
-  'threads.watch': params({ hidden: opt(bool()) }),
+  'threads.watch': params({ hidden: opt(bool()), snoozed: opt(bool()) }),
   'value.watch': params({ key: str(), scope: opt(str()) }),
   unwatch: params({ sub: str() }),
   'action.list': params({ exposure: opt(EXPOSURE) }),
@@ -148,7 +148,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       const caller: Caller = { ...own(), ...(given.from && !from ? { from: given.from } : {}), ...(given.extension ? { extension: given.extension } : {}) }
       return run(params, caller)
     },
-    'thread.list': ({ archived, hidden }: Methods['thread.list']['params']) => threads.list({ archived: Boolean(archived), hidden: Boolean(hidden) }),
+    'thread.list': ({ archived, hidden, snoozed }: Methods['thread.list']['params']) => threads.list({ archived: Boolean(archived), hidden: Boolean(hidden), snoozed: Boolean(snoozed) }),
     'thread.archived': ({ limit }: Methods['thread.archived']['params']) => threads.archived({ limit }),
     'agent.models': async () => {
       const agents = await extensions.agentMenus()
@@ -199,10 +199,10 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
         throw error
       }
     },
-    async 'threads.watch'({ hidden = false }: Methods['threads.watch']['params']) {
+    async 'threads.watch'({ hidden = false, snoozed = false }: Methods['threads.watch']['params']) {
       const id = sub()
       const prefix = `{"jsonrpc":"2.0","method":"threads.changed","params":{"sub":${JSON.stringify(id)},"value":`
-      const { value, stop } = await threads.watchList(Boolean(hidden), (_next, json) => {
+      const { value, stop } = await threads.watchList({ hidden: Boolean(hidden), snoozed: Boolean(snoozed) }, (_next, json) => {
         if (subs.has(id)) peer.notifyRaw(`${prefix}${json}}}\n`)
       })
       subs.set(id, stop)

@@ -792,9 +792,10 @@ export type DaemonApi = {
      * The threads in use, newest first; `archived`: those put away instead; `hidden`: those no list shows instead.
      * `mine` (API ^5.40; a profile's half only): just those of the profiles that have it, its own and those that have
      * it through `extends`, rather than by a profile's name, which a profile extending it changes. Since ^5.47, told by
-     * their profile.ts, loaded yet or not (archived threads' too); before, only profiles loaded.
+     * their profile.ts, loaded yet or not (archived threads' too); before, only profiles loaded. Snoozed threads run on,
+     * and are listed with the rest; `snoozed` (API ^5.85): only those (true), or none of them (false).
      */
-    list(options?: { archived?: boolean; hidden?: boolean; mine?: boolean }): Promise<ThreadInfo[]>
+    list(options?: { archived?: boolean; hidden?: boolean; snoozed?: boolean; mine?: boolean }): Promise<ThreadInfo[]>
     /** One thread (archived ones too); `not_found` when there's none. */
     get(id: string): Promise<ThreadInfo>
     /** The thread's conversation, to submit, write entries, or watch. */

@@ -142,6 +142,30 @@ it('reminds the user with a notice, no run, the thread made unread; changes a sc
   expect(await daemon.call('schedules.split', { text: 'check the deploy sometime' })).toBeNull()
 }, 30_000)
 
+it('keeps running a snoozed thread’s schedules: a run that says nothing leaves it snoozed, a reminder brings it back', async () => {
+  const clock = testClock()
+  daemon = await testDaemon({ extensions: [schedulesExtension({ clock })], model: 'echo' })
+  const thread = await daemon.thread()
+  await daemon.dispatch('thread.snooze', { thread: thread.id })
+  // The echo model says nothing to a message that asks it to: a routine run.
+  await daemon.dispatch('schedules.add', { thread: thread.id, when: 'every 30m', message: 'Poll. (say nothing)', label: 'Poll' })
+  clock.advance(30 * MINUTE)
+  await daemon.until(async () => (await said(thread.id)).some((m) => m.by === 'schedules' && m.message?.startsWith('Poll.')), 'the run', 10_000)
+  await daemon.idle(thread)
+  await daemon.until(async () => (await daemon!.call<Schedule[]>('schedules.list', { thread: thread.id }))[0]?.runs === 1, 'the run counted')
+  expect((await daemon.info(thread)).snoozed).toBeDefined()
+  expect((await daemon.info(thread)).status.state).toBe('idle')
+  clock.advance(30 * MINUTE)
+  await daemon.until(async () => (await daemon!.call<Schedule[]>('schedules.list', { thread: thread.id }))[0]?.runs === 2, 'the second run', 10_000)
+  await daemon.idle(thread)
+  expect((await daemon.info(thread)).snoozed).toBeDefined()
+  // A reminder is for the user: back.
+  await daemon.dispatch('schedules.add', { thread: thread.id, when: 'in 10m', message: 'Stretch.', action: 'notify' })
+  clock.advance(10 * MINUTE)
+  await daemon.until(async () => (await daemon!.info(thread)).snoozed === undefined, 'back from the snooze', 10_000)
+  expect((await daemon.info(thread)).unsnoozed).toMatchObject({ woke: 'needed' })
+}, 30_000)
+
 it("keeps the prompt's line for a schedule the same as it runs: where it stands is schedule_list's", () => {
   const s: Schedule = {
     id: 's_1', thread: 't', label: 'Check CI', message: 'Check CI.', action: 'wake', when: { every: 30 * MINUTE, anchor: 0 }, said: 'every 30m',

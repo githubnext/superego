@@ -26,7 +26,13 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
     [
       { use: '[dir] [-p prompt] [-P profile] [-w]', does: 'Start a thread in dir (default: here) and open it in the app', options: [prompt, threadProfile, worktree] },
       { use: 'open <thread>', does: 'Open a thread in the app' },
-      { use: 'threads [--archived]', does: `List threads, or the archived ones (also: ${id} ls)` },
+      { use: 'threads [--archived|--snoozed]', does: `List threads, or the archived or snoozed ones (also: ${id} ls)` },
+      {
+        use: 'snooze <thread> [--until <when>]', does: "Put a thread out of the list while it runs on: back by itself at <when>, or once it\nneeds you (a question, a failure, something new to read), you write to it, or unsnooze it",
+        options: [['    --until <when>', 'A while (30m, 2h, 3d, 1w), a time (9:00, 2pm: the next one), tomorrow [9:00], or a date']],
+        examples: [`${id} snooze <thread> --until tomorrow`, `${id} snooze <thread> --until 2h`, `${id} snooze <thread>`],
+      },
+      { use: 'unsnooze <thread>', does: 'Bring a snoozed thread back to the list now' },
       {
         use: 'unread [--count]', does: "Threads that finished, failed or need you, unseen, on every machine this\ncomputer reaches: the app icon's count. 0 while the daemon isn't running.\n--json: { count, threads: [{ machine, id, title, state }] }",
         options: [['    --count', 'Just how many']],

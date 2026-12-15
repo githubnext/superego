@@ -19,6 +19,7 @@ import { readThread } from './read.ts'
 import { skill } from './skill.ts'
 import { KIND_SAYS, starterKind } from './starter.ts'
 import { commandHelp, commandNames, help } from './usage.ts'
+import { parseWhen } from './when.ts'
 import type { CliCommand, CliContext } from './command.ts'
 import {
   checkIdentity, collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, MachineStore, masterAlive, openLocal, openMachine, routeOf, runUpdate, UiAllowStore, updateScript, within,
@@ -244,17 +245,52 @@ async function startThread(args: { dir?: string; machine?: string; prompt?: stri
   })
 }
 
-async function threads(machineName?: string, archived = false) {
+async function threads(machineName?: string, { archived = false, snoozed = false } = {}) {
+  if (archived && snoozed) throw new RpcError('usage', `${app.id} threads [--archived|--snoozed]: an archived thread isn't snoozed`)
   const machine = resolveMachine(machineName)
-  const { list, rejected } = await on(machine, async (call) => ({
-    list: await call('thread.list', archived ? { archived: true } : {}),
-    rejected: archived ? [] : await rejectedOn(call),
-  }))
+  const { list, rejected } = await on(machine, async (call, hello) => {
+    if (snoozed) snoozes(hello, machine)
+    return {
+      list: await call('thread.list', archived ? { archived: true } : snoozed ? { snoozed: true } : {}),
+      rejected: archived || snoozed ? [] : await rejectedOn(call),
+    }
+  })
   print(list, () => {
-    if (!list.length) console.log(`No threads on ${machine.label}. Start one with: ${app.id}`)
-    else table(list.map((s: ThreadInfo) => [s.id, stateOf(s), s.title, s.cwd]))
+    if (!list.length) console.log(snoozed ? `No snoozed threads on ${machine.label}` : `No threads on ${machine.label}. Start one with: ${app.id}`)
+    else table(list.map((s: ThreadInfo) => [s.id, snoozed ? snoozedFor(s) : stateOf(s), s.title, s.cwd]))
     sayRejected(rejected, machine)
   })
+}
+
+/** Refused where the machine's daemon can't snooze threads (`thread-snooze`): older than this command line. */
+function snoozes(hello: Hello, machine: Machine) {
+  if (!hello.features?.includes('thread-snooze')) throw new RpcError('unsupported', `${machine.label}'s ${app.name} can't snooze threads`, { hint: 'Update it first.' })
+}
+/** How long a thread is snoozed for, as the threads list says it: until when, or until it's needed. */
+const snoozedFor = (thread: ThreadInfo) => thread.snoozed?.until === undefined ? 'Until needed' : `Until ${new Date(thread.snoozed.until).toLocaleString()}`
+
+/** Snooze a thread (`thread.snooze`), until `until` (parseWhen's) or until it's needed. */
+async function snoozeCommand(id: string | undefined, until: string | undefined, machineName?: string) {
+  if (!id) throw new RpcError('usage', `${app.id} snooze <thread> [--until <when>]`)
+  const at = until === undefined ? undefined : parseWhen(until)
+  if (until !== undefined && at === undefined) throw new RpcError('usage', `--until ${until}: a while (30m, 2h, 3d), a time (9:00, 2pm), tomorrow [9:00], or a date to come`)
+  const machine = resolveMachine(machineName)
+  const snoozed = await on(machine, async (call, hello) => {
+    snoozes(hello, machine)
+    return await call('action.run', { id: 'thread.snooze', params: { thread: id, ...(at !== undefined ? { until: at } : {}) }, exposure: 'cli' }) as NonNullable<ThreadInfo['snoozed']>
+  })
+  print({ thread: id, ...snoozed }, () => console.log(`Snoozed thread ${id} ${snoozed.until === undefined ? 'until it needs you' : `until ${new Date(snoozed.until).toLocaleString()}`}`))
+}
+
+/** Bring a snoozed thread back (`thread.unsnooze`). */
+async function unsnoozeCommand(id: string | undefined, machineName?: string) {
+  if (!id) throw new RpcError('usage', `${app.id} unsnooze <thread>`)
+  const machine = resolveMachine(machineName)
+  const { unsnoozed } = await on(machine, async (call, hello) => {
+    snoozes(hello, machine)
+    return await call('action.run', { id: 'thread.unsnooze', params: { thread: id }, exposure: 'cli' }) as { unsnoozed: boolean }
+  })
+  print({ thread: id, unsnoozed }, () => console.log(unsnoozed ? `Thread ${id} is back` : `Thread ${id} wasn't snoozed`))
 }
 
 /**
@@ -1479,7 +1515,7 @@ async function main() {
   // The core's options, and the app's commands' own (typed as Record: the core's code reads only its own).
   const core = {
     machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
-    user: { type: 'boolean' }, archived: { type: 'boolean' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
+    user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
     all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
     start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
     wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
@@ -1502,12 +1538,16 @@ async function main() {
     case 'open': {
       if (!rest[0]) throw new RpcError('usage', `${app.id} open <thread>`)
       const machine = resolveMachine(values.machine)
-      await on(machine, (call) => call('thread.list', {})).then((list) => {
-        if (!list.some((s) => s.id === rest[0])) throw new RpcError('not_found', `No thread ${rest[0]} on ${machine.label}`)
+      await on(machine, async (call, hello) => {
+        // A snoozed one too: opening it brings it back (the window marks it seen).
+        const lists = [await call('thread.list', {}), ...hello.features?.includes('thread-snooze') ? [await call('thread.list', { snoozed: true })] : []]
+        if (!lists.flat().some((s) => s.id === rest[0])) throw new RpcError('not_found', `No thread ${rest[0]} on ${machine.label}`)
       })
       return openInApp(machine.id, rest[0])
     }
-    case 'threads': case 'ls': return threads(values.machine, Boolean(values.archived))
+    case 'threads': case 'ls': return threads(values.machine, { archived: Boolean(values.archived), snoozed: Boolean(values.snoozed) })
+    case 'snooze': return snoozeCommand(rest[0], values.until, values.machine)
+    case 'unsnooze': return unsnoozeCommand(rest[0], values.machine)
     case 'unread': return unreadCommand(values.machine, Boolean(values.count))
     case 'new': case 'start': return startThread({ dir: rest[0], machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: false })
     case 'profile': return profileCommand(rest[0], rest.slice(1), values)

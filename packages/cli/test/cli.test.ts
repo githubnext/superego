@@ -29,6 +29,18 @@ describe('superego', () => {
     expect(await superegoJson(['daemon', 'status'])).toMatchObject({ running: true })
   }, starting(1))
 
+  it('snoozes a thread out of the list until a time, lists the snoozed ones, and unsnoozes it', async () => {
+    const created = await superegoJson(['start', home, '-p', 'snooze me'])
+    expect(await superego(['snooze', created.id, '--until', '2h'])).toMatch(new RegExp(`^Snoozed thread ${created.id} until `))
+    expect((await superegoJson(['threads'])).some((t: any) => t.id === created.id)).toBe(false)
+    const [snoozed] = await superegoJson(['threads', '--snoozed'])
+    expect(snoozed).toMatchObject({ id: created.id, snoozed: { until: expect.any(Number) } })
+    expect(await superego(['threads', '--snoozed'])).toMatch(/Until /)
+    await expect(superego(['snooze', created.id, '--until', 'whenever'])).rejects.toThrow(/--until whenever: a while/)
+    expect(await superego(['unsnooze', created.id])).toBe(`Thread ${created.id} is back\n`)
+    expect((await superegoJson(['threads'])).some((t: any) => t.id === created.id)).toBe(true)
+  }, starting(1))
+
   it("reads a thread's last answer, waiting while it works, a message just sent too", async () => {
     const created = await superegoJson(['start', home, '-p', 'first question'])
     expect(await superegoJson(['read', created.id, '--wait'])).toMatchObject({ thread: { id: created.id, state: 'done' }, answer: 'echo: first question' })

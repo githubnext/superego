@@ -18,7 +18,9 @@ superego [dir] [-p prompt] [-P profile] [-w]         # start a thread in dir (de
 superego start [dir] [-p prompt] [-P profile] [-w]   # the same without the app; prints the id (also: new)
 superego open <thread>                               # show a thread in the app
 superego send <thread> <text...>                     # send a message
-superego threads [--archived]                        # list them (also: ls)
+superego threads [--archived|--snoozed]              # list them (also: ls)
+superego snooze <thread> [--until <when>]            # out of the list while it runs on; back at <when> or once it needs you
+superego unsnooze <thread>                           # back in the list now
 superego read <thread> [--wait]                      # its state and last answer; --wait: once it stops working
 superego unread [--count]                            # what's done, failed or needs you, unseen: the app icon's count
 ```
@@ -63,6 +65,7 @@ superego actions log                            # the latest runs, from anywhere
 | `thread.stop` `thread` | stop the agent and its queued messages. Answers `{ returned }`: the user's own (each its `content` and `attachments`), to write again; others' are withdrawn, and the transcript says so |
 | `thread.compact` `thread instructions?` | summarize the conversation so far to free its context, `instructions` saying what to keep. Waits until it's done; refused while it's too short to compact |
 | `thread.rename` `thread title`, `thread.archive` `thread`, `thread.unarchive` `thread` | `thread.archive` answers `{ notes }`, what extensions did (removed its worktree, say). The Superego agent is never archived |
+| `thread.snooze` `thread until?`, `thread.unsnooze` `thread` | snooze: out of `thread.list` (listed with `snoozed: true`) while it runs on, schedules and processes too; back by itself at `until` (ms since the epoch), or as soon as it needs the user (a question, a failure, something new to read: not a routine wake that ends silently), they write to it or look at it. Answers `{ at, until? }`; `thread.unsnooze` answers `{ unsnoozed }`. `ThreadInfo.unsnoozed.woke` says why one came back (`needed`, `time`, `user`) |
 | `thread.setProfile` `thread profile? noProfile?` | move an idle thread onto another profile (refused while it works) |
 | `thread.retry` `thread lean? compact?`, `thread.handoff` `thread`, `thread.fork` `thread before? at?` | run a failed turn again (`lean`: without old images and long output; `compact` first); go on in a fresh thread from a handoff its model writes; branch a thread at a transcript entry. Each of the last two answers the new `thread` |
 | `pane.open` `thread kind title? params?` | open a pane: `editor`, `thread`; `diff` (git); `browser` (`{ url }` or `{ path }`); a profile's own |

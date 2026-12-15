@@ -155,7 +155,7 @@ export type TestDaemon = {
    * (20s unless given) still bounds it.
    */
   idle(thread: ThreadRef): Promise<ThreadInfo>
-  /** A thread as the daemon lists it now (archived or hidden too). */
+  /** A thread as the daemon lists it now (snoozed, archived or hidden too). */
   info(thread: ThreadRef): Promise<ThreadInfo>
   /**
    * What extensions say about a thread (`superego.facts`), by extension name: `{}` when none say anything.
@@ -375,7 +375,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
   }
   // Any thread: archived, or hidden (an extension's own), too.
   const find = async (id: string) => {
-    for (const list of [{}, { archived: true }, { hidden: true }, { hidden: true, archived: true }]) {
+    for (const list of [{}, { snoozed: true }, { archived: true }, { hidden: true }, { hidden: true, archived: true }]) {
       const found = (await peer().call<ThreadInfo[]>('thread.list', list)).find((t) => t.id === id)
       if (found) return found
     }

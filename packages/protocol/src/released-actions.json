@@ -1545,5 +1545,33 @@
       "project"
     ],
     "additionalProperties": false
+  },
+  "thread.snooze": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "until": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
+  "thread.unsnooze": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
   }
 }

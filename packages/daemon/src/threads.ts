@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
-import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superegotools/protocol'
+import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingForSignIn, waitingIn } from '@superegotools/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
@@ -206,6 +206,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     infoCache.delete(id)
     readAt.delete(id)
     needing.delete(id)
+    forgetSnooze(id)
     // Stopping a watch that already ended (e.g. during teardown) is a no-op; surface real errors.
     if (m) await m.stop().catch((error) => { console.error(`Stopping watch for unmounted thread ${id}:`, error) })
   }
@@ -366,6 +367,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     mounted.set(key, entry)
     changed()
     archiveIfDone(key, entry)
+    armSnooze(key, entry)
     // Its root's project file looked at, once a run: a repository that holds one is a project.
     const root = rootOf(entry)
     if (!host.projects.seen(root)) void host.projects.discover(root).catch((error: Error) => console.error(`Projects: looking at ${root}: ${error.message}`))
@@ -393,6 +395,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...extensions.quietOf(id, m.meta, off),
       ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
       ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
+      ...(m.meta.snoozed ? { snoozed: { at: m.meta.snoozed.at, ...(m.meta.snoozed.until !== undefined ? { until: m.meta.snoozed.until } : {}) } } : {}),
+      ...(m.meta.unsnoozed ? { unsnoozed: { ...m.meta.unsnoozed } } : {}),
       ...(m.meta.parent ? { parent: m.meta.parent } : {}),
       ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
       ...failureOf(m),
@@ -555,8 +559,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
   }
 
-  /** The threads, newest first: the ones in use, or (`archived`) the ones put away; (`hidden`) those in no list instead. */
-  async function list({ archived = false, hidden = false } = {}): Promise<ThreadInfo[]> {
+  /**
+   * The threads, newest first: the ones in use, or (`archived`) the ones put away; (`hidden`) those in no list instead.
+   * `snoozed`: only the snoozed ones (true), or none of them (false); either, unset (an extension's list: they run on).
+   */
+  async function list({ archived = false, hidden = false, snoozed }: { archived?: boolean; hidden?: boolean; snoozed?: boolean } = {}): Promise<ThreadInfo[]> {
+    // An archived thread is never snoozed.
+    if (archived && snoozed) return []
     const { ids, index } = await catalogWithIndex()
     const items: ThreadInfo[] = []
     for (let i = ids.length - 1; i >= 0; i--) {
@@ -569,7 +578,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (built) items.push(built)
       } else {
         const m = await mount(id as ConversationId)
-        if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden) items.push(info(key, m))
+        if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden && (snoozed === undefined || Boolean(m.meta.snoozed) === snoozed)) items.push(info(key, m))
       }
     }
     return items
@@ -860,6 +869,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
     await ready(id, m, 'send to it')
+    // The user writing to it: back from a snooze, if it was snoozed (an extension's or another thread's message isn't them).
+    if (!origin.by && !origin.from) await lookedAt(id)
     if (!m.meta.title) await updateMeta(id, (meta) => { meta.title = titleOf(text.trim() || attachments.map((a) => a.name).join(', ')) })
     const said = originOf(origin)
     const words = await transformed(id, m, { text, attachments, ...said }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
@@ -1485,6 +1496,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (finalStatus) m.archivedStatus = finalStatus
         else delete m.archivedStatus
         delete m.archiveWhenDone
+        // Archived, it's put away for good: no longer snoozed, nor back from a snooze.
+        delete m.snoozed
+        delete m.unsnoozed
       })
       await unmount(id)
     }
@@ -1537,6 +1551,137 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
     }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))
   }
+  // ── Snoozing ────────────────────────────────────────────────────────────────────────────────────────────────────
+  // A snoozed thread is out of the list but runs on, mounted as ever: nothing of it is stopped or told. It comes back
+  // (`endSnooze`) at its `until`, by a timer here (armed again as it's mounted, so a restart keeps it), or the moment
+  // something needs the user in it that didn't as it was snoozed (`heedSnoozes`, as threads change).
+
+  /** setTimeout's longest wait: a later `until` is waited for in steps. */
+  const LONGEST_TIMER = 2 ** 31 - 1
+  const snoozeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /**
+   * What needed the user in each snoozed thread mounted, as it was snoozed: needing anything else wakes it. What it no
+   * longer waits on (a question answered) is dropped, so being asked again wakes it.
+   */
+  const snoozeBaseline = new Map<string, string[]>()
+
+  /**
+   * What needs the user in a thread now, as keys that say which: a question or permission (`blocked:`, not sign-in,
+   * which the machine's notice speaks for), a failed run (`error:` its task), something new to read (`done:` its newest
+   * entry worth a look), and each thing else that waits on them (`waiting:1`…, `facts.waiting`). A quiet thread's runs
+   * ending, failed or not, are its parent's to hear (as `unread` has it). A run that ends without a word leaves its
+   * `done:` as it was (`heedNews`), so a routine wake never adds one.
+   */
+  function snoozeNeeds(id: string, m: Mounted): string[] {
+    const thread = info(id, m)
+    const { status } = thread
+    const needs: string[] = []
+    if (status.state === 'blocked' && !waitingForSignIn(status)) needs.push(`blocked:${status.kind ?? ''}:${status.msg ?? ''}`)
+    if (status.state === 'error' && !thread.quiet) needs.push(`error:${m.live?.runFailure?.taskId ?? ''}`)
+    if (status.state === 'done' && !thread.quiet) needs.push(`done:${m.news ?? ''}`)
+    for (let i = 1; i <= waitingIn(thread); i++) needs.push(`waiting:${i}`)
+    return needs
+  }
+  /** What passes, needed no more: a question answered, a lane dealt with. A run's news and failures are new ever after. */
+  const passes = (need: string) => need.startsWith('blocked:') || need.startsWith('waiting:')
+
+  /** The timer for a snoozed thread's `until` (due already: it ends now), and its needs to heed; none for one that isn't. */
+  function armSnooze(id: string, m: Mounted) {
+    clearTimeout(snoozeTimers.get(id))
+    snoozeTimers.delete(id)
+    const snoozed = m.meta.snoozed
+    if (!snoozed || m.meta.archived) { snoozeBaseline.delete(id); return }
+    snoozeBaseline.set(id, snoozed.needs ?? [])
+    if (snoozed.until !== undefined) {
+      const left = snoozed.until - Date.now()
+      if (left <= 0) return void endSnoozeLater(id, 'time')
+      const timer = setTimeout(() => {
+        snoozeTimers.delete(id)
+        const now = mounted.get(id)
+        if (now) armSnooze(id, now)
+      }, Math.min(left, LONGEST_TIMER))
+      timer.unref?.()
+      snoozeTimers.set(id, timer)
+    }
+    heedSnoozesSoon()
+  }
+  function forgetSnooze(id: string) {
+    clearTimeout(snoozeTimers.get(id))
+    snoozeTimers.delete(id)
+    snoozeBaseline.delete(id)
+  }
+
+  /** Once the change being made is told: the snoozed threads looked at (`heedSnoozes`). */
+  let heedingSnoozes = false
+  function heedSnoozesSoon() {
+    if (heedingSnoozes || !snoozeBaseline.size) return
+    heedingSnoozes = true
+    queueMicrotask(() => { heedingSnoozes = false; heedSnoozes() })
+  }
+  host.onChanged(heedSnoozesSoon)
+  /** Each snoozed thread that needs the user for something it didn't as it was snoozed comes back. */
+  function heedSnoozes() {
+    for (const [id, baseline] of snoozeBaseline) {
+      const m = mounted.get(id)
+      if (!m?.meta.snoozed || m.meta.archived) { snoozeBaseline.delete(id); continue }
+      const needs = snoozeNeeds(id, m)
+      if (needs.some((need) => !baseline.includes(need))) { snoozeBaseline.delete(id); endSnoozeLater(id, 'needed'); continue }
+      snoozeBaseline.set(id, baseline.filter((need) => !passes(need) || needs.includes(need)))
+    }
+  }
+
+  /**
+   * Snooze a thread (`thread.snooze`): out of the list until `until` (ms since the epoch; none: until it's needed), or
+   * until it needs the user, they write to it or look at it, or it's unsnoozed. Snoozed again, it's snoozed from now,
+   * until the new `until`. Refused for an archived thread (archived wins) and an extension's own (in no list anyway).
+   */
+  const snooze = input(async (id: string, until?: number): Promise<NonNullable<ThreadInfo['snoozed']>> => {
+    const m = await get(id)
+    if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to snooze it.' })
+    if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread is in no list to snooze it from')
+    const now = Date.now()
+    if (until !== undefined && !(Number.isFinite(until) && until > now)) throw new RpcError('invalid', 'until is a time to come, in ms since the epoch')
+    const needs = snoozeNeeds(id, m)
+    await updateMeta(id, (meta) => {
+      meta.snoozed = { at: now, ...(until !== undefined ? { until } : {}), ...(needs.length ? { needs } : {}) }
+      delete meta.unsnoozed
+    })
+    armSnooze(id, m)
+    return { at: now, ...(until !== undefined ? { until } : {}) }
+  })
+  /**
+   * End a thread's snooze, if it's snoozed (`woke`, why: kept as `unsnoozed` until the user looks): whether it was.
+   * Its timer and needs are forgotten first, so it ends once.
+   */
+  async function endSnooze(id: string, woke: SnoozeWoke) {
+    forgetSnooze(id)
+    if (!(await metaOf(id)).snoozed) return false
+    let ended = false
+    await updateMeta(id, (meta) => {
+      if (!meta.snoozed) return
+      delete meta.snoozed
+      meta.unsnoozed = { at: Date.now(), woke }
+      ended = true
+    })
+    return ended
+  }
+  function endSnoozeLater(id: string, woke: SnoozeWoke) {
+    void endSnooze(id, woke).catch((error) => console.error(`Thread ${id}: ending its snooze (${woke}) failed:`, error))
+  }
+  /** The user looking at a thread, or writing to it: back from a snooze, and no longer saying how one ended. */
+  async function lookedAt(id: string) {
+    const { meta } = await get(id)
+    if (!meta.snoozed && !meta.unsnoozed) return
+    forgetSnooze(id)
+    await updateMeta(id, (meta) => { delete meta.snoozed; delete meta.unsnoozed })
+  }
+  /** Every snooze's timer stopped, as the daemon closes. */
+  function stopSnoozes() {
+    for (const timer of snoozeTimers.values()) clearTimeout(timer)
+    snoozeTimers.clear()
+    snoozeBaseline.clear()
+  }
+
   /**
    * Stop a thread (`thread.stop`): its run, and what waits its turn. The queue is taken out first, in one commit, so
    * none of it goes in meanwhile. The user's messages (a window's, the command line's: no `by` or `from`) come back,
@@ -1822,7 +1967,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   /**
-   * Shared `threads.watch` broadcaster: one `list()` + one `JSON.stringify()` per filter (`hidden: false | true`),
+   * Shared `threads.watch` broadcaster: one `list()` + one `JSON.stringify()` per filter (`hidden`, `snoozed`),
    * fanned out to every subscribed watcher with the pre-serialized JSON array so each client connection wraps it
    * without re-stringifying `ThreadInfo[]`.
    */
@@ -1834,12 +1979,12 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     again: boolean
     off?: () => void
   }
-  const listWatches: Record<'visible' | 'hidden', ListWatch> = {
-    visible: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
-    hidden: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
-  }
-  async function watchList(hidden: boolean, listener: (value: ThreadInfo[], json: string) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
-    const bucket = hidden ? listWatches.hidden : listWatches.visible
+  const listWatches = new Map<string, ListWatch>()
+  /** The thread list's watchers, `hidden` (those in no list) or not, of the snoozed threads or the rest (`snoozed`). */
+  async function watchList({ hidden = false, snoozed = false }: { hidden?: boolean; snoozed?: boolean }, listener: (value: ThreadInfo[], json: string) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
+    const key = `${hidden}|${snoozed}`
+    const bucket = listWatches.get(key) ?? { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false }
+    listWatches.set(key, bucket)
     const push = async () => {
       if (bucket.listing) { bucket.again = true; return }
       bucket.listing = true
@@ -1847,7 +1992,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         do {
           bucket.again = false
           if (!bucket.listeners.size) break
-          const value = await list({ hidden })
+          const value = await list({ hidden, snoozed })
           const json = JSON.stringify(value)
           if (json !== bucket.lastJson) {
             bucket.lastJson = json
@@ -1862,7 +2007,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       } finally { bucket.listing = false }
     }
     if (!bucket.off) bucket.off = host.onChanged(push)
-    const value = await list({ hidden })
+    const value = await list({ hidden, snoozed })
     bucket.lastJson = JSON.stringify(value)
     bucket.lastValue = value
     bucket.listeners.add(listener)
@@ -1889,6 +2034,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         return false
       },
     },
+    snooze, unsnooze: (id: string) => endSnooze(String(Number(id)), 'user'), lookedAt, stopSnoozes,
     list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }

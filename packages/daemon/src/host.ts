@@ -4,7 +4,7 @@
 import { homedir } from 'node:os'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { type Conversation, type createRegistry, defineDoc, type LiveState } from '@earendil-works/pi-durable'
-import type { Exposure, Json, Pane, Router, ThreadAt } from '@superegotools/protocol'
+import type { Exposure, Json, Pane, Router, SnoozeWoke, ThreadAt } from '@superegotools/protocol'
 import type { SettingsRegistry } from '@superegotools/settings'
 import type { AgentSettings } from './agent-settings.ts'
 import type { AuthFlows } from './auth-flows.ts'
@@ -59,6 +59,13 @@ export type ThreadMeta = {
   archivedActiveAt?: number
   /** Snapshot of final status captured when archived (`error` / `done`), so unmounted archived threads report how they ended. */
   archivedStatus?: { state: 'error' | 'done'; msg?: string }
+  /**
+   * Snoozed (`ThreadInfo.snoozed`): when, and until when (none: until it's needed). `needs`: what needed the user in it
+   * as it was snoozed (`snoozeNeeds`), which doesn't wake it; anything new that does.
+   */
+  snoozed?: { at: number; until?: number; needs?: string[] }
+  /** How its last snooze ended, until the user looks at it or writes to it (`ThreadInfo.unsnoozed`). */
+  unsnoozed?: { at: number; woke: SnoozeWoke }
   /** To be archived once its run ends: asked by the thread itself (thread_archive), mid-turn. */
   archiveWhenDone?: boolean
   /** The panes open beside it, and the one in front. */

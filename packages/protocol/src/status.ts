@@ -59,13 +59,13 @@ export function statusLabel(status: Status, quiet = false): string {
 /**
  * Whether a thread wants the user and they haven't looked: it finished, failed or asks something. Not one waiting for
  * sign-in (one notice for the machine says so), nor a quiet one that finished or failed (someone else hears how its
- * runs end; it still counts when it needs you), nor one in no list (archived, the Superego agent's). The one rule for what's unread:
+ * runs end; it still counts when it needs you), nor one in no list (archived, snoozed, the Superego agent's). The one rule for what's unread:
  * see `unreadThreads`.
  */
 export function unread(thread: ThreadInfo) {
   const { state } = thread.status
   if (state !== 'done' && state !== 'error' && state !== 'blocked') return false
-  if (waitingForSignIn(thread.status) || thread.archived || thread.hidden) return false
+  if (waitingForSignIn(thread.status) || thread.archived || thread.hidden || thread.snoozed) return false
   return state === 'blocked' || !thread.quiet
 }
 
@@ -92,11 +92,11 @@ export function waitingIn(thread: Pick<ThreadInfo, 'facts'>): number {
 
 /**
  * Every thread that waits on the user (`waitingIn`) and isn't unread (those are `unreadThreads`'), nor the one shown,
- * nor archived or hidden: the most recently active first. ⌘U, ⌘. and Home's Needs you list them after the unread.
+ * nor archived, snoozed or hidden: the most recently active first. ⌘U, ⌘. and Home's Needs you list them after the unread.
  */
 export function waitingThreads<T extends { machine: string; thread: ThreadInfo }>(threads: Iterable<T>, shown?: { machine: string; thread: string }): T[] {
   return [...threads]
-    .filter(({ machine, thread }) => waitingIn(thread) > 0 && !unread(thread) && !thread.archived && !thread.hidden && !(shown?.machine === machine && shown.thread === thread.id))
+    .filter(({ machine, thread }) => waitingIn(thread) > 0 && !unread(thread) && !thread.archived && !thread.hidden && !thread.snoozed && !(shown?.machine === machine && shown.thread === thread.id))
     .sort((a, b) => b.thread.activeAt - a.thread.activeAt)
 }
 

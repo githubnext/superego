@@ -86,7 +86,7 @@ it does all of this, and the user sees and stops them.
 
 | | |
 |---|---|
-| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (a profile's half only): those of the profiles that list it, through `extends` too, loaded or not |
+| `threads.list({ archived?, hidden?, snoozed?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. Snoozed ones run on and are listed (`snoozed`, API ^5.85: only them, or `false`, none). `mine` (a profile's half only): those of the profiles that list it, through `extends` too, loaded or not |
 | `threads.get(id)`, `threads.rename(id, title)` | one thread, archived too (`not_found` if none); title it (API ^5.74), not over a title the user gave: answers whether it did |
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
