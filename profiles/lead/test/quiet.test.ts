@@ -83,10 +83,12 @@ it('tells it a queued lane started quietly: no wake, a folded line, nothing unre
   expect(await stateOf(lead.id)).toBe('idle')
 }, 20_000)
 
-it('delivers the silence rule and its exceptions to the lead', async () => {
+it('delivers the delegation and silence rules to the lead', async () => {
   await up({}, [say('Ready.')])
   const lead = await t.daemon!.thread('Ready?')
   const prompt = await t.daemon!.transcript(lead.id)
+  expect(prompt).toContain('Handle small, well-understood changes yourself')
+  expect(prompt).toContain('Skip the lane and board for these')
   expect(prompt).toContain('The board is your status channel; this thread is for what needs the user.')
   expect(prompt).toContain('answer every message of theirs')
   expect(prompt).toContain('the overall result is ready (the final wave is done')

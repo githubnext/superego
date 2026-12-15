@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lead handles small, clear edits directly instead of starting a lane.
+
 ## 0.19.0
 
 ### Core
