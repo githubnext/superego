@@ -188,15 +188,15 @@ it('shows each question in its thread: where the lead asked it, the lane asking,
   row('Worth a sprite?')!.querySelector<HTMLElement>('.lead-board__context')!.click()
   await t.window!.until(() => title() === 'Save v3', 'the lane it is about')
 
-  // A lane's title links as the app's do: ⌘-click, read-only in a pane beside; a click, in full.
+  // A lane's title: a click, read-only in a pane beside the board; ⌘-click, in full.
   await t.window!.select({ thread: lead.id })
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
   const link = () => [...document.querySelectorAll<HTMLElement>('.lead-board__title.is-link')].find((a) => a.textContent === 'Save v3')
   await t.window!.until(() => Boolean(link()), 'the lane linked')
-  link()!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
+  link()!.click()
   await t.window!.until(() => Boolean($('.thread-pane__open')), 'the lane beside, read-only')
   expect(title()).toBe('Lead')
-  link()!.click()
+  link()!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
   await t.window!.until(() => title() === 'Save v3', 'the lane in full')
 }, 30_000)
 

@@ -17,7 +17,7 @@
 //   machine can't be reached stays drawn, muted, saying since when; one done with work to land has Land (l).
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
-// Keys: j/k/↑/↓ move, ⏎ open the lane (⌘⏎ beside, read-only, as the app's thread links do), 1–9 answer (z takes it back for 3s), r answer in words,
+// Keys: j/k/↑/↓ move, ⏎ open the lane beside, read-only (⌘⏎ go to it), 1–9 answer (z takes it back for 3s), r answer in words,
 // o show the question in its thread (Show context: the lane asking, the lane a decision is about, else its card in the
 // lead's thread; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
@@ -429,7 +429,7 @@ function NodeMark({ mark, busy = false }: { mark: Mark | 'now' | 'more'; busy?: 
 
 const KEYS: [string, string][] = [
   ['j k ↓ ↑', 'Move'],
-  [keyLabel('enter'), `Open the thread (${keyLabel('mod+enter')} beside, read-only)`],
+  [keyLabel('enter'), `Open the thread beside, read-only (${keyLabel('mod+enter')} go to it)`],
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words (as Other…, the number after the options)'],
@@ -995,7 +995,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (k === 'Enter' && !e.altKey && !e.ctrlKey) {
       const id = threadOf(at)
       if (folds(at)) toggle(at)
-      else if (id) open(id, e.metaKey)
+      else if (id) open(id, !e.metaKey)
     } else if (e.metaKey || e.ctrlKey || e.altKey) return
     else if (help && (k === 'Escape' || k === '?')) setHelp(false)
     else if (k === 'j' || k === 'ArrowDown' || k === 'k' || k === 'ArrowUp') {
@@ -1181,8 +1181,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const there = childFor(node)?.remote
     const href = there ? `thread:${childFor(node)!.key}` : `thread:${node.thread}`
     const title = node.thread
-      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (${keyLabel('mod+click')}: beside, read-only)`}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
+      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (${keyLabel('mod+click')}: go to it)`}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, !(e.metaKey || e.ctrlKey)) }}>{node.title}</a>
       : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
     return there ? <span className="lead-board__named">{title}<MachineChip there={there} labels={labels} /></span> : title
   }

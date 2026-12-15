@@ -9,6 +9,7 @@
 - Process reports and Run config errors fit on one line. Click to see the details.
 - Lead handles small, clear edits directly instead of starting a lane.
 - Lead's decisions show what they're about: screenshots, each option's look and a link to the mockup, on the board and on the decision's card.
+- Clicking a lane on Lead's board opens it read-only beside the board. ⌘-click goes to it.
 - Images in an agent's or extension's UI open full size when clicked, and a Browser pane can show a page from another thread's folder, such as a lane's worktree.
 
 ## 0.19.0
