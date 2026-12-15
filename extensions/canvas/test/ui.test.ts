@@ -272,6 +272,9 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   const page = window.window!
   const node = () => document.querySelector<HTMLElement>('[data-sc-item="p:r2-p"]')!
   await window.until(() => Boolean(node()) && document.querySelectorAll('.sc-frame img').length === 3, 'the prompt and its image')
+  const pills = (el: HTMLElement) => [...el.querySelectorAll('.sc-pnode__row .sc-pill')].map((b) => b.getAttribute('aria-label') + ': ' + b.textContent)
+  // Its model comes with the models set up (canvas.images), asked apart from its pictures, either first.
+  await window.until(() => pills(node()).some((p) => p.startsWith('Model: ')), 'its model')
   const field = () => node().querySelector<HTMLTextAreaElement>('textarea')!
   expect(field().value).toBe('Sketch')
   expect([...node().querySelectorAll('.sc-chip > span')].map((s) => s.textContent)).toEqual(['r1a'])
@@ -279,7 +282,6 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   expect(document.querySelectorAll('.sc__edges path').length).toBeGreaterThanOrEqual(2)
   const button = (label: string) => [...node().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!
   // Its model and quality, OpenAI's.
-  const pills = (el: HTMLElement) => [...el.querySelectorAll('.sc-pnode__row .sc-pill')].map((b) => b.getAttribute('aria-label') + ': ' + b.textContent)
   expect(pills(node())).toEqual(['How many: ×1', 'Shape: Square', 'Model: GPT Image 2', 'Quality: Draft'])
 
   // New words, and run again: more after its image, the first as it was.
