@@ -3,7 +3,7 @@
 // who it's signed in as (`gh auth status`), the pull requests a branch has (`gh pr list`), and many pull requests at
 // once (`gh api graphql`, every one aliased in one query per host), with the rate limit it reports. The same query, for
 // the pane and `pr_view`, with the description and conversation too: the poll leaves those out, to stay small.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { CONVERSATION, type Check, type Conversation, type GhProblem, type GhStatus, type Mergeable, type PrDetail, type PrRef, type Remark, type ReviewBy, type ReviewComment } from './shared.ts'
@@ -36,18 +36,61 @@ export async function findGh(path: string | undefined): Promise<string | undefin
   return undefined
 }
 
+// Job logs can dwarf execFile's buffer. Keep the -i response head for rate accounting and
+// enough raw text for log() to strip ANSI and mark its 100k display tail as truncated.
+const LOG_TAIL = 256 * 1024
+const HEADER_LIMIT = 64 * 1024
+function streamLog(gh: string, args: string[], env: NodeJS.ProcessEnv, cwd: string | undefined, signal: AbortSignal): Promise<GhRun> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const child = spawn(gh, args, { env, cwd, signal, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] })
+    let head = '', body = '', stderr = '', readingHead = true
+    function fail(error: Error) {
+      child.kill('SIGKILL')
+      reject(error)
+    }
+    child.once('error', error => reject(signal.aborted ? signal.reason : error))
+    child.stdout.once('error', fail)
+    child.stderr.once('error', fail)
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-HEADER_LIMIT)
+    })
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      body += chunk
+      if (readingHead && body.length >= 5) {
+        if (body.startsWith('HTTP/')) {
+          const end = /\r?\n\r?\n/.exec(body)
+          if ((end?.index ?? body.length) > HEADER_LIMIT) return fail(new Error('gh response headers too large'))
+          if (!end) return
+          head = body.slice(0, end.index + end[0].length)
+          body = body.slice(head.length)
+        }
+        readingHead = false
+      }
+      // Trim in batches, not once per pipe read.
+      if (body.length > 2 * LOG_TAIL) body = body.slice(-LOG_TAIL)
+    })
+    child.once('close', code => resolve({ code, stdout: head + body.slice(-LOG_TAIL), stderr }))
+  })
+}
+
 /** A `gh` runner over an environment (the login shell's): found again on each call while it isn't there. */
-export function ghRunner(env: () => Promise<NodeJS.ProcessEnv>): Gh {
+export function ghRunner(env: () => Promise<NodeJS.ProcessEnv>, timeout = TIMEOUT): Gh {
   return async (args, { cwd, signal } = {}) => {
     const vars = await env()
     const gh = await findGh(vars.PATH)
     if (!gh) throw new GhError({ kind: 'missing', message: "gh isn't installed" })
-    return new Promise((done) => {
-      execFile(gh, args, {
-        cwd, signal, timeout: TIMEOUT, maxBuffer: 32 * 1024 * 1024,
-        env: { ...vars, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_SPINNER_DISABLED: '1', CLICOLOR: '0' },
-      }, (error, stdout, stderr) => {
-        const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
+    const settings = { ...vars, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_SPINNER_DISABLED: '1', CLICOLOR: '0' }
+    if (args[0] === 'api' && args.some(arg => /^repos\/[^/]+\/[^/]+\/actions\/jobs\/\d+\/logs$/.test(arg))) {
+      const deadline = AbortSignal.timeout(timeout)
+      return streamLog(gh, args, settings, cwd, signal ? AbortSignal.any([signal, deadline]) : deadline)
+    }
+    return new Promise((done, reject) => {
+      execFile(gh, args, { cwd, signal, timeout, maxBuffer: 32 * 1024 * 1024, env: settings }, (error, stdout, stderr) => {
+        // Local failures aren't a response from the host. A null exit would trigger host-wide backoff.
+        if (signal?.aborted) return reject(signal.reason)
+        if (error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(error)
+        const code = error ? (typeof error.code === 'number' ? error.code : null) : 0
         done({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || (code === null && error ? error.message : '') })
       }).stdin?.end()
     })
