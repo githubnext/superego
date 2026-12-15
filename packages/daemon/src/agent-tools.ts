@@ -1,8 +1,8 @@
 // Superego's host tools for external agents (Claude Code, Antigravity, …): the portable subset of a thread's own agent
-// tools (threads, panes, agent UI, images, tasks, GitHub PRs, processes, schedules, browser), their prompt sections,
-// execution against pi-durable's runtime with argument validation, progress and cancellation, and MCP-shaped tool
-// listing and result conversion. Transport-agnostic: callers bind this to an in-process SDK MCP server or a local stdio
-// MCP bridge without pulling vendor SDKs into the daemon.
+// tools (threads, Lead lanes & board, panes, agent UI, images, tasks, GitHub PRs, processes, schedules, browser), their
+// prompt sections, execution against pi-durable's runtime with argument validation, progress and cancellation, and
+// MCP-shaped tool listing and result conversion. Transport-agnostic: callers bind this to an in-process SDK MCP server
+// or a local stdio MCP bridge without pulling vendor SDKs into the daemon.
 import { randomUUID } from 'node:crypto'
 import { withAbortSignal, type Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
@@ -19,6 +19,8 @@ export type AgentToolRuntime = TaskRuntime<any, any, any, any>
  */
 export const OFFERED_TOOLS: ReadonlySet<string> = new Set([
   'thread_start', 'thread_read', 'thread_send', 'thread_list', 'thread_machines', 'thread_archive',
+  'lane_start', 'lane_send', 'lane_drop_note', 'lane_read', 'lane_dismiss_stall', 'lane_list', 'lane_archive', 'lane_land',
+  'board_plan', 'board_ask', 'board_close', 'board_clear',
   'pane_open',
   'ask_user', 'ask_ui', 'show_ui', 'open_ui', 'update_ui',
   'show_images',
@@ -33,11 +35,11 @@ export const OFFERED_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The sections of a thread's prompt appended to an external agent's own: how the thread shows messages and where it
- * runs, what the offered tools need said (panes, threads, UI blocks, images, tasks, pull request, processes, schedules,
- * browser), and the profile's own instructions, last.
+ * runs, what the offered tools need said (panes, threads, thread reports, UI blocks, images, tasks, pull request,
+ * processes, schedules, browser), and the profile's own instructions, last.
  */
 export const PROMPT_SECTIONS: readonly string[] = [
-  'markdown', 'where', 'panes', 'threads', 'ui_blocks', 'images', 'task_reporting',
+  'markdown', 'where', 'panes', 'threads', 'thread_reports', 'ui_blocks', 'images', 'task_reporting',
   'pull_request', 'processes', 'schedules', 'browser', 'instructions',
 ]
 

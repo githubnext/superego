@@ -73,6 +73,28 @@ describe('offeredTools', () => {
     expect(OFFERED_TOOLS.has('schedule')).toBe(true)
   })
 
+  it('includes Lead lane_* and board_* tools only when the thread profile provides them', () => {
+    const leadTools = [
+      'lane_start', 'lane_send', 'lane_drop_note', 'lane_read', 'lane_dismiss_stall', 'lane_list', 'lane_archive', 'lane_land',
+      'board_plan', 'board_ask', 'board_close', 'board_clear',
+    ]
+    for (const name of leadTools) expect(OFFERED_TOOLS.has(name)).toBe(true)
+
+    const leadAgent = {
+      tools: [...leadTools.map((n) => fakeTool(n)), fakeTool('pane_open')],
+      deferred: [],
+      sections: [],
+    } as unknown as Agent
+    expect(offeredTools(leadAgent).map((t) => t.name)).toEqual([...leadTools, 'pane_open'])
+
+    const plainAgent = {
+      tools: [fakeTool('pane_open')],
+      deferred: [],
+      sections: [],
+    } as unknown as Agent
+    expect(offeredTools(plainAgent).map((t) => t.name)).toEqual(['pane_open'])
+  })
+
   it('supports narrowing or extending the allowed set', () => {
     const agent = {
       tools: [fakeTool('pane_open'), fakeTool('lane_start')],
@@ -121,6 +143,7 @@ describe('prompt rendering', () => {
     // Section order follows PROMPT_SECTIONS: markdown before processes before instructions.
     expect(prompt.indexOf('<markdown>')).toBeLessThan(prompt.indexOf('<processes>'))
     expect(prompt.indexOf('<processes>')).toBeLessThan(prompt.indexOf('Be concise.'))
+    expect(PROMPT_SECTIONS).toContain('thread_reports')
     expect(PROMPT_SECTIONS.at(-1)).toBe('instructions')
   })
 

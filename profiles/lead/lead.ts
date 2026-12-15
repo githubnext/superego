@@ -201,6 +201,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
     }],
     setup(superego) {
       const capOf = () => cap ?? superego.settings.get<number>(SETTINGS.cap)
+      /**
+       * An external agent kind (Claude Agent, Antigravity) running this Lead thread, if any. External-agent Leads run
+       * supervised local lanes one at a time on the parent's own installed agent, model and billing, releasing their
+       * turn before a child starts; native Superego Leads are unchanged.
+       */
+      const externalAgent = (leadThread: ThreadInfo) => leadThread.agent?.kind
+      const laneCapOf = (leadThread: ThreadInfo) => externalAgent(leadThread) ? 1 : capOf()
+      const parentBusy = (leadThread: ThreadInfo) => Boolean(externalAgent(leadThread)) && leadThread.status.state === 'working'
       /** A lead's project's settings, if it's in one (and it's still here). */
       const projectOf = (leadThread: ThreadInfo) => {
         const id = leadThread.project.id
@@ -523,10 +531,31 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * Start a lane: as the profile given, else the one its project's setting names, else the folder's default unless that's a
        * Lead (then none). A Lead never starts another of itself: one named that is, or extends, a Lead is refused.
        * Without the thread tools, always.
+       *
+       * For a Lead running on an external vendor agent (Claude Agent, Antigravity): always start the child on the same
+       * installed agent, model and thinking as the parent (no profile override, no folder-default or project-setting
+       * pinned profile override, no fallback to another provider), without thread-tools (no recursive delegation).
        */
       async function prepareLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
         const given = profile?.trim()
+        if (externalAgent(leadThread)) {
+          if (given) {
+            throw new Error(`Lanes started by a ${leadThread.agent!.title} Lead run on the same agent and model as this thread, and can't override the profile (${given})`)
+          }
+          const model = leadThread.chosen?.model
+          if (!model) {
+            throw new Error(`Can't start a lane: this ${leadThread.agent!.title} Lead thread has no resolved model to inherit`)
+          }
+          if (!(await stat(cwd).then((s) => s.isDirectory(), () => false))) {
+            throw new Error(`No folder ${cwd}`)
+          }
+          return (id?: string) => superego.threads.start({
+            ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id, without: ['thread-tools'],
+            model, ...(leadThread.chosen?.thinking ? { thinking: leadThread.chosen.thinking } : {}), noProfile: true,
+            ...(worktree !== undefined ? { options: { worktrees: worktree } } : {}),
+          })
+        }
         const named = given || laneProfileOf(leadThread)
         if (named) {
           const found = await superego.profiles.find(cwd, named)
@@ -894,6 +923,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        */
       function laneMachineFor(leadThread: ThreadInfo, machine: string | undefined): { link?: ReturnType<typeof laneMachine>; said?: string } {
         const named = machine?.trim()
+        if (externalAgent(leadThread)) {
+          if (named && !HERE.has(named.toLowerCase())) {
+            throw new Error(`Lanes started by a ${leadThread.agent!.title} Lead run locally on this machine; remote lanes (${named}) aren't supported here yet`)
+          }
+          return {}
+        }
         if (named && HERE.has(named.toLowerCase())) return {}
         if (named) return { link: laneMachine(superego.machines.list(), named, allowedOn()) }
         const project = leadThread.project.id
@@ -1388,7 +1423,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
 
         // Queued starts, as slots free up: each machine's own (the cap is each machine's).
+        // For an external-agent Lead, the parent itself holds the single execution slot while working, so queued local
+        // lanes wait until the parent ends its turn and releases the slot.
         await withSlots(leadThread.id, async () => {
+          const latestLead = externalAgent(leadThread) ? (await live(leadThread.id)) ?? leadThread : leadThread
+          const most = laneCapOf(latestLead)
           const free = new Map<string, number>()
           const reserved = new Map<string, number>()
           const queue = (await state.get(leadThread.id))?.queue ?? []
@@ -1427,14 +1466,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 problems[next.id] = `It waits: its lanes on ${link.label} can't be counted (${message(error)})`
                 return Infinity
               }) : await busyOf(leadThread.id)
-              free.set(where, capOf() - busy - (reserved.get(where) ?? 0))
+              const parentSlot = !where && parentBusy(latestLead) ? 1 : 0
+              free.set(where, most - busy - parentSlot - (reserved.get(where) ?? 0))
             }
             if (free.get(where)! <= 0) continue
             let prepared: { start: (id: string) => Promise<ThreadInfo>; project?: string }
             try {
               prepared = link
-                ? await prepareRemote(leadThread, next.args, laneMachine(superego.machines.list(), where, allowedOn()))
-                : { start: await prepareLane(leadThread, next.args) }
+                ? await prepareRemote(latestLead, next.args, laneMachine(superego.machines.list(), where, allowedOn()))
+                : { start: await prepareLane(latestLead, next.args) }
             } catch (error) {
               console.error(`lead: preparing ${next.id} failed:`, error)
               await post(leadThread.id, `Couldn't start the queued "${next.args.title ?? next.id}": ${message(error)}`, { mark: (s) => retire(s, next) })
@@ -1589,29 +1629,33 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const { link, said = '' } = laneMachineFor(leadThread, machine)
               if (link && rest.worktree === false) throw noWorktree(link.label)
               const args: Start = link ? { ...rest, machine: link.machine.id } : rest
+              // Validate admission eagerly for external-agent Leads so invalid profile overrides, missing models, or
+              // nonexistent folders fail right here rather than queuing a doomed request.
+              if (!link && externalAgent(leadThread)) await prepareLane(leadThread, args)
               const where = link ? ` on ${link.label}` : ''
-              type Started = { busy: number; queued: number; most: number; wasEmpty: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
-              const { busy, queued, most, wasEmpty, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
+              type Started = { busy: number; parentSlot: number; queued: number; most: number; wasEmpty: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
+              const { busy, parentSlot, queued, most, wasEmpty, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
                 const wasEmpty = await boardEmpty(leadThread.id)
                 const pending = ((await state.get(leadThread.id))?.queue ?? []).filter((q) => q.args.machine === args.machine)
                 const reserved = pending.filter((q) => q.launching).length
-                const busy = reserved + (link ? await remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at))
+                const parentSlot = !link && parentBusy(leadThread) ? 1 : 0
+                const busy = reserved + parentSlot + (link ? await remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at))
                 const queued = pending.length - reserved
-                const most = capOf()
+                const most = laneCapOf(leadThread)
                 if (busy < most && !pending.length) {
                   if (!link) {
                     const lane = await (await prepareLane(leadThread, args))()
-                    return { busy, queued, most, wasEmpty, lane, name: linkTo(lane) }
+                    return { busy, parentSlot, queued, most, wasEmpty, lane, name: linkTo(lane) }
                   }
                   const { start, project, base } = await prepareRemote(leadThread, args, link)
                   const id = randomUUID()
                   const { lane, problem } = await dispatch(leadThread.id, { id, args, at, launching: { id, project, immediate: true } }, start, link.label)
                   if (!lane) throw new Error(problem)
-                  return { busy, queued, most, wasEmpty, lane, name: named(lane, link.label), base }
+                  return { busy, parentSlot, queued, most, wasEmpty, lane, name: named(lane, link.label), base }
                 }
                 const id = `queued-${randomUUID().slice(0, 8)}`
                 await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
-                return { busy, queued, most, wasEmpty, id }
+                return { busy, parentSlot, queued, most, wasEmpty, id }
               })
               if (wasEmpty) await showBoard(leadThread.id)
               void poke()
@@ -1619,7 +1663,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 const from = base ? ` Its worktree starts from ${base}, this machine's main mirrored there; lane_land lands it once it reports.` : ''
                 return text(`Started ${name} (id ${lane.id}).${from} ${busy + 1} of ${most} lanes at work${where}.${said}`)
               }
-              return text(`Queued as ${id}: ${busy} of ${most} lanes at work${where}${queued ? `, ${queued} queued before it` : ''}. It starts when one finishes, and you'll be told. ` +
+              if (parentSlot && busy === 1 && !queued) {
+                return text(`Queued as ${id}: waiting for this turn to finish before starting (1 concurrent slot). End your turn so it can start; you'll be told when it reports. ` +
+                  `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
+              }
+              const lanesBusy = busy - parentSlot
+              return text(`Queued as ${id}: ${lanesBusy} of ${most} lanes at work${where}${queued ? `, ${queued} queued before it` : ''}. It starts when one finishes, and you'll be told. ` +
                 `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
             },
           }),

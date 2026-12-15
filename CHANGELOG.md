@@ -10,6 +10,7 @@
 - A command run from ⌘K that fails says why in the window.
 - Agents keep Processes for background jobs (dev servers, watchers, long builds and test runs), not ordinary commands, and a job that ends while its agent is still at work no longer posts a report into the thread.
 - Quiet threads keep the agent's failed commands inside the fold, counted on its line ("2 failed"), instead of showing each one.
+- Lead threads running on Claude Agent or Antigravity now expose `lane_*` and `board_*` over MCP and run supervised local child lanes on the same installed agent, model, and billing with a single concurrent execution slot.
 - Claude Agent threads ask to retry or start fresh when a resumed session is missing, Antigravity threads keep waiting for sign-in across daemon restarts, and Reconnect tools on Antigravity waits for active turns to finish.
 - Antigravity `call_mcp_tool` approvals and transcript rows now preserve structured MCP server, tool, and argument details instead of rendering as shell commands.
 - Bundled Lead threads can now run on your installed Claude Agent or Antigravity (selected explicitly or as the machine default) without a separate model provider, with no silent fallback to another provider for threads or auxiliary calls.

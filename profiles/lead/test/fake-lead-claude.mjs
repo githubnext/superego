@@ -1,0 +1,324 @@
+#!/usr/bin/env node
+// Controlled fake Claude Code CLI speaking the real Agent SDK stream-json + control_request stdio protocol,
+// for end-to-end tests of subscription-backed Lead coordination (parent + child lanes, real in-process MCP,
+// real git worktree commits + proof checks, concurrency cap 1 tracking, cancellation, and failed admission).
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const args = process.argv.slice(2)
+if (args.includes('--version') || args.includes('-v')) {
+  process.stdout.write('2.1.325 (Claude Code)\n')
+  process.exit(0)
+}
+if (args[0] === 'auth' && args[1] === 'status') {
+  const dir = process.env.FAKE_LEAD_CLAUDE_DIR
+  const signedOut = dir && existsSync(join(dir, 'signed-out'))
+  process.stdout.write(`${JSON.stringify(signedOut ? { loggedIn: false } : { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })}\n`)
+  process.exit(0)
+}
+
+const stateDir = process.env.FAKE_LEAD_CLAUDE_DIR
+const sessionsDir = join(stateDir, 'sessions')
+mkdirSync(sessionsDir, { recursive: true })
+
+// Extract `--append-system-prompt` from argv if present.
+let appendSystemPrompt
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--append-system-prompt' && args[i + 1] !== undefined) {
+    appendSystemPrompt = args[i + 1]
+    break
+  }
+}
+
+const sessionId = `claude-sess-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+const sessionFile = join(sessionsDir, `${sessionId}.json`)
+const concurrencyFile = join(stateDir, 'concurrency.json')
+
+function bumpConcurrency(delta, role, note) {
+  let data = { active: 0, maxActive: 0, events: [] }
+  if (existsSync(concurrencyFile)) {
+    try { data = JSON.parse(readFileSync(concurrencyFile, 'utf8')) } catch {}
+  }
+  data.active = Math.max(0, data.active + delta)
+  if (data.active > data.maxActive) data.maxActive = data.active
+  data.events.push({ sessionId, role, note, active: data.active, at: Date.now() })
+  writeFileSync(concurrencyFile, JSON.stringify(data, null, 2))
+}
+
+const record = {
+  sessionId,
+  cwd: process.cwd(),
+  argv: args,
+  appendSystemPrompt,
+  mcpTools: [],
+  calls: [],
+  turns: [],
+  interrupted: false,
+}
+const save = () => writeFileSync(sessionFile, JSON.stringify(record, null, 2))
+save()
+
+const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
+let nextReq = 1
+let nextRpc = 1
+const pending = new Map()
+let initialized = false
+let interrupted = false
+let interruptResolve
+
+function controlRequest(request) {
+  const requestId = `req_${nextReq++}`
+  return new Promise((resolve, reject) => {
+    pending.set(requestId, { resolve, reject })
+    send({ type: 'control_request', request_id: requestId, request })
+  })
+}
+
+async function mcpRequest(method, params = {}) {
+  const id = nextRpc++
+  const res = await controlRequest({
+    subtype: 'mcp_message',
+    server_name: 'superego',
+    message: { jsonrpc: '2.0', id, method, params },
+  })
+  return res.mcp_response
+}
+
+async function mcpNotify(method, params = {}) {
+  await controlRequest({
+    subtype: 'mcp_message',
+    server_name: 'superego',
+    message: { jsonrpc: '2.0', method, params },
+  })
+}
+
+async function callMcp(name, input) {
+  const toolUseId = `toolu_${nextReq++}`
+  send({
+    type: 'assistant',
+    message: {
+      id: `msg_${nextReq++}`,
+      role: 'assistant',
+      model: 'claude-sonnet-4-5',
+      content: [{ type: 'tool_use', id: toolUseId, name: `mcp__superego__${name}`, input }],
+    },
+    session_id: sessionId,
+  })
+  const res = await mcpRequest('tools/call', {
+    name,
+    arguments: input,
+    _meta: { 'claudecode/toolUseId': toolUseId },
+  })
+  const result = res?.result ?? { content: [{ type: 'text', text: res?.error?.message ?? 'error' }], isError: true }
+  record.calls.push({ id: toolUseId, name, input, result })
+  save()
+  send({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: toolUseId,
+        content: result.content ?? [],
+        is_error: Boolean(result.isError),
+      }],
+    },
+    session_id: sessionId,
+  })
+  return result
+}
+
+function textOf(result) {
+  return (result?.content ?? []).map((b) => b.text ?? '').join('\n')
+}
+
+function emitNativeTool(name, input, outputText) {
+  const id = `toolu_${nextReq++}`
+  send({
+    type: 'assistant',
+    message: {
+      id: `msg_${nextReq++}`,
+      role: 'assistant',
+      model: 'claude-sonnet-4-5',
+      content: [{ type: 'tool_use', id, name, input }],
+    },
+    session_id: sessionId,
+  })
+  send({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: outputText }], is_error: false }],
+    },
+    session_id: sessionId,
+  })
+}
+
+async function handleTurn(userText) {
+  interrupted = false
+  interruptResolve = undefined
+  if (!initialized) {
+    initialized = true
+    send({
+      type: 'system',
+      subtype: 'init',
+      session_id: sessionId,
+      claude_code_version: '2.1.325',
+      model: 'claude-sonnet-4-5',
+      apiKeySource: 'none',
+      permissionMode: 'auto',
+      mcp_servers: [{ name: 'superego', status: 'connected', source: 'sdk' }],
+    })
+    await mcpRequest('initialize', {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'fake-lead-claude', version: '1.0.0' },
+    })
+    await mcpNotify('notifications/initialized')
+    const listed = await mcpRequest('tools/list')
+    record.mcpTools = (listed?.result?.tools ?? []).map((t) => t.name)
+    save()
+  }
+
+  const isLead = record.mcpTools.includes('lane_start')
+  const role = isLead ? 'lead' : 'child'
+  record.turns.push({ role, prompt: userText })
+  save()
+  bumpConcurrency(1, role, 'start')
+
+  let answer = 'Done.'
+  try {
+    if (isLead && userText.includes('Coordinate greeting')) {
+      const started = await callMcp('lane_start', {
+        title: 'Add greeting',
+        prompt: 'Create greeting.txt and run checks',
+        worktree: true,
+      })
+      const queuedId = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(started))?.[1] ?? 'Add greeting'
+      await callMcp('board_plan', {
+        title: 'Greeting rollout',
+        summary: 'One supervised lane.',
+        waves: [{ title: 'Build', lanes: [queuedId] }],
+      })
+      await callMcp('board_ask', {
+        question: 'Include exclamation mark?',
+        options: ['Yes', 'No'],
+        about: [queuedId],
+      })
+      answer = 'Queued Add greeting and put one decision on the board.'
+    } else if (isLead && userText.includes('Add greeting') && /finished|Added greeting\.txt/i.test(userText)) {
+      // Extract child thread id from thread link `[Add greeting](thread:<id>)`.
+      const childId = /\(thread:(\d+)\)/.exec(userText)?.[1]
+      if (childId) {
+        await callMcp('lane_read', { thread: childId })
+        await callMcp('lane_land', { thread: childId })
+        await callMcp('lane_archive', { thread: childId })
+        await callMcp('board_plan', {
+          title: 'Greeting rollout',
+          summary: 'Landed and archived.',
+          waves: [{ title: 'Build', lanes: [{ ref: childId, landed: true }] }],
+        })
+        answer = `Landed and archived lane ${childId}.`
+      } else {
+        answer = 'Received child report.'
+      }
+    } else if (isLead && userText.includes('Decision ')) {
+      answer = 'Noted your board decision.'
+    } else if (isLead && userText.includes('Test failed admission')) {
+      await callMcp('lane_start', { title: 'Bad profile', prompt: 'Should fail', profile: 'pinned' })
+      await callMcp('lane_start', { title: 'Bad remote', prompt: 'Should fail', machine: 'box' })
+      await callMcp('lane_start', { title: 'Bad cwd', prompt: 'Should fail', cwd: '/nonexistent/lead/folder' })
+      answer = 'Failed admission checks complete.'
+    } else if (isLead && userText.includes('Start cancellable lane')) {
+      await callMcp('lane_start', { title: 'Slow lane', prompt: 'Hold until cancelled', worktree: false })
+      answer = 'Queued Slow lane.'
+    } else if (isLead && userText.includes('Start recovery lane')) {
+      await callMcp('lane_start', { title: 'Recovery lane', prompt: 'Quick done', worktree: false })
+      answer = 'Queued Recovery lane.'
+    } else if (!isLead && userText.includes('Create greeting.txt')) {
+      // Real git worktree edit + commit + passing check for Lead's proof gate.
+      writeFileSync(join(process.cwd(), 'greeting.txt'), 'Hello from supervised lane!\n')
+      emitNativeTool('Write', { file_path: join(process.cwd(), 'greeting.txt') }, 'Wrote greeting.txt')
+      execFileSync('git', ['-C', process.cwd(), 'add', 'greeting.txt'])
+      execFileSync('git', ['-C', process.cwd(), '-c', 'user.email=test@test', '-c', 'user.name=Test', 'commit', '-qm', 'Add greeting'])
+      emitNativeTool('Bash', { command: 'pnpm test' }, 'Test Files  1 passed (1)\nTests  1 passed (1)\n')
+      answer = 'Added greeting.txt and ran pnpm test (1 passed).'
+    } else if (!isLead && userText.includes('Hold until cancelled')) {
+      writeFileSync(join(stateDir, 'child-holding'), sessionId)
+      await new Promise((resolve) => {
+        if (interrupted) return resolve()
+        interruptResolve = resolve
+      })
+      answer = 'Stopped.'
+    } else if (!isLead && userText.includes('Quick done')) {
+      answer = 'Recovery lane finished cleanly.'
+    }
+
+    if (!interrupted) {
+      send({
+        type: 'assistant',
+        message: {
+          id: `msg_${nextReq++}`,
+          role: 'assistant',
+          model: 'claude-sonnet-4-5',
+          content: [{ type: 'text', text: answer }],
+        },
+        session_id: sessionId,
+      })
+    }
+    send({
+      type: 'result',
+      subtype: interrupted ? 'error_during_execution' : 'success',
+      is_error: false,
+      result: answer,
+      session_id: sessionId,
+      usage: { input_tokens: 10, output_tokens: 5 },
+    })
+  } finally {
+    bumpConcurrency(-1, role, 'end')
+  }
+}
+
+const rl = createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const msg = JSON.parse(line)
+  if (msg.type === 'control_response') {
+    const p = pending.get(msg.response?.request_id)
+    if (!p) return
+    pending.delete(msg.response.request_id)
+    if (msg.response.subtype === 'error') p.reject(new Error(msg.response.error ?? 'control error'))
+    else p.resolve(msg.response.response ?? {})
+    return
+  }
+  if (msg.type === 'control_request') {
+    const subtype = msg.request?.subtype
+    if (subtype === 'initialize') {
+      if (msg.request?.appendSystemPrompt) record.appendSystemPrompt = msg.request.appendSystemPrompt
+      save()
+      send({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { commands: [], output_style: 'default', available_output_styles: ['default'] } } })
+    } else if (subtype === 'interrupt') {
+      interrupted = true
+      record.interrupted = true
+      save()
+      interruptResolve?.()
+      send({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: {} } })
+    } else if (subtype === 'mcp_status') {
+      send({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { mcpServers: [{ name: 'superego', status: 'connected' }] } } })
+    } else {
+      send({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: {} } })
+    }
+    return
+  }
+  if (msg.type === 'user') {
+    const content = msg.message?.content
+    const text = typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.map((b) => (typeof b === 'string' ? b : b.text ?? '')).join('\n')
+        : ''
+    void handleTurn(text)
+  }
+})
