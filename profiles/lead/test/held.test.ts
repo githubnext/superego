@@ -164,6 +164,23 @@ it('keeps the lane and note on archive failure, and the note after external arch
   expect(board.value.held[key]).toEqual(original)
 }, 25_000)
 
+it('local: handoff before acceptance rejects the former lead after user takeover', async () => {
+  const { mac, thread, id, key, entered, resume, read } = await started(false, 'transform')
+  let next: string
+  try {
+    await mac.until(entered, 'claimed and paused before admission')
+    expect((await read()).state.sending?.[key]?.text).toBe('NoteAlpha')
+    next = (await mac.call<{ thread: string }>('thread.handoff', { thread: id })).thread
+    expect((await mac.info(thread)).parent).toBe(next)
+    await mac.send(thread, 'Mine now')
+  } finally { resume() }
+  const board = await mac.watch<Board>(BOARD, { scope: next })
+  await mac.until(async () => Boolean(board.value.unconfirmed?.[key]) || (await mac.transcript(thread)).includes('NoteAlpha'), 'admission settled')
+  expect(await mac.transcript(thread)).not.toContain('NoteAlpha')
+  expect(board.value.unconfirmed?.[key]?.text).toBe('NoteAlpha')
+  expect((await read()).attempts).toBe(1)
+}, 25_000)
+
 for (const remote of [false, true]) {
   const where = remote ? 'linked' : 'local'
   it(`${where}: a lookup omitted from both ownership lists grants no permission`, async () => {

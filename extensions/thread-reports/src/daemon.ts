@@ -209,6 +209,9 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     }
     s.thread<Working>({
       [reportAdmission]({ id, parent, parentAt, continues, prompt, state, by, from }) {
+        // A local Lead follow-up names its sender. Handoff can change the parent during transforms;
+        // a mismatch must refuse the send, not turn it into unrelated extension traffic.
+        if (by === 'lead' && !prompt && from && (from !== parent || state !== true)) throw new Error('Local lane ownership not confirmed')
         if (continues && from === continues) return
         if (parentAt) {
           if (by === 'lead' && !prompt && !forParent(state)) throw new Error('Remote lane ownership not confirmed')
@@ -217,7 +220,6 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         }
         if (!by) return { state: false }
         if (parent && from === parent) {
-          if (by === 'lead' && !prompt && state !== true) throw new Error('Local lane ownership not confirmed')
           return { state: true, accepted: prompt ? undefined : () => { asked.add(id) } }
         }
       },

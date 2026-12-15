@@ -893,7 +893,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         accepted?.()
         return String(result.submission)
       }
-      if (!prompt && said.by === 'lead' && (m.meta.parentAt || said.from === m.meta.parent)) {
+      if (!prompt && said.by === 'lead' && (m.meta.parentAt || said.from)) {
         throw new RpcError('refused', 'Thread reports cannot confirm ownership of this lane')
       }
     }
