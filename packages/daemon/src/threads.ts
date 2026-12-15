@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
-import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingForSignIn, waitingIn } from '@superegotools/protocol'
+import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type SnoozeWoke, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR, waitingIn, wantsUser } from '@superegotools/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
@@ -1566,19 +1566,19 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const snoozeBaseline = new Map<string, string[]>()
 
   /**
-   * What needs the user in a thread now, as keys that say which: a question or permission (`blocked:`, not sign-in,
-   * which the machine's notice speaks for), a failed run (`error:` its task), something new to read (`done:` its newest
-   * entry worth a look), and each thing else that waits on them (`waiting:1`…, `facts.waiting`). A quiet thread's runs
-   * ending, failed or not, are its parent's to hear (as `unread` has it). A run that ends without a word leaves its
-   * `done:` as it was (`heedNews`), so a routine wake never adds one.
+   * What needs the user in a thread now, as `unread` and `waitingIn` decide it, as keys that say which: a question or
+   * permission (`blocked:` what it asks), a failed run (`error:` its task), something new to read (`done:` its newest
+   * entry worth a look), and each thing else that waits on them (`waiting:1`…). A run that ends without a word leaves
+   * its `done:` as it was (`heedNews`), so a routine wake never adds one.
    */
   function snoozeNeeds(id: string, m: Mounted): string[] {
     const thread = info(id, m)
     const { status } = thread
+    const wants = wantsUser(thread)
     const needs: string[] = []
-    if (status.state === 'blocked' && !waitingForSignIn(status)) needs.push(`blocked:${status.kind ?? ''}:${status.msg ?? ''}`)
-    if (status.state === 'error' && !thread.quiet) needs.push(`error:${m.live?.runFailure?.taskId ?? ''}`)
-    if (status.state === 'done' && !thread.quiet) needs.push(`done:${m.news ?? ''}`)
+    if (wants === 'blocked') needs.push(`blocked:${status.kind ?? ''}:${status.msg ?? ''}`)
+    if (wants === 'error') needs.push(`error:${m.live?.runFailure?.taskId ?? ''}`)
+    if (wants === 'done') needs.push(`done:${m.news ?? ''}`)
     for (let i = 1; i <= waitingIn(thread); i++) needs.push(`waiting:${i}`)
     return needs
   }

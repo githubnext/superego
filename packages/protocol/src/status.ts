@@ -57,16 +57,24 @@ export function statusLabel(status: Status, quiet = false): string {
 }
 
 /**
- * Whether a thread wants the user and they haven't looked: it finished, failed or asks something. Not one waiting for
- * sign-in (one notice for the machine says so), nor a quiet one that finished or failed (someone else hears how its
- * runs end; it still counts when it needs you), nor one in no list (archived, snoozed, the Superego agent's). The one rule for what's unread:
- * see `unreadThreads`.
+ * What in a thread's own status wants the user, whatever list it's in: a question or permission (`blocked`), a failed
+ * run (`error`) or something new to read (`done`); none. Not waiting for sign-in (one notice for the machine says so),
+ * nor a quiet thread's run ending, failed or not (someone else hears how its runs end; it still counts when it asks).
+ * The one rule both for what's unread and for what brings a snoozed thread back (the daemon's).
+ */
+export function wantsUser(thread: Pick<ThreadInfo, 'status' | 'quiet'>): 'blocked' | 'error' | 'done' | undefined {
+  const { status } = thread
+  if (status.state === 'blocked') return waitingForSignIn(status) ? undefined : 'blocked'
+  if ((status.state === 'done' || status.state === 'error') && !thread.quiet) return status.state
+  return undefined
+}
+
+/**
+ * Whether a thread wants the user (`wantsUser`) and they haven't looked, in a list: not archived, snoozed or the
+ * Superego agent's. The one rule for what's unread: see `unreadThreads`.
  */
 export function unread(thread: ThreadInfo) {
-  const { state } = thread.status
-  if (state !== 'done' && state !== 'error' && state !== 'blocked') return false
-  if (waitingForSignIn(thread.status) || thread.archived || thread.hidden || thread.snoozed) return false
-  return state === 'blocked' || !thread.quiet
+  return Boolean(wantsUser(thread)) && !thread.archived && !thread.hidden && !thread.snoozed
 }
 
 /**
