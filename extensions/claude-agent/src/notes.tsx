@@ -31,7 +31,7 @@ export function SignInNotice({ machine, thread }: SlotProps['composer.above']) {
   }
   return (
     <div className="service-notice claude-agent-signin" role="status" aria-live="polite">
-      <div className="service-notice__label">Claude Code isn’t signed in{machine.id === 'local' ? '' : ` on ${machine.label}`}.</div>
+      <div className="service-notice__label">Claude Code isn't signed in{machine.id === 'local' ? '' : ` on ${machine.label}`}.</div>
       <div className="service-notice__actions">
         <Button variant="primary" onClick={terminal}>Open a terminal</Button>
         <Button onClick={look} disabled={looking}>{looking ? 'Looking…' : 'Check again'}</Button>

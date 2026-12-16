@@ -95,7 +95,7 @@ function boundKvItems(raw: KvItem[]): KvItem[] {
   if (bounded.length <= KV_MAX_PAIRS) return bounded
   const kept = bounded.slice(0, KV_MAX_PAIRS - 1)
   const omitted = bounded.length - kept.length
-  kept.push({ label: 'More', value: `${omitted} more field${omitted === 1 ? '' : 's'}; open Show details` })
+  kept.push({ label: 'More', value: `${omitted} more field${omitted === 1 ? '' : 's'}; use Show details` })
   return kept
 }
 
@@ -142,7 +142,7 @@ export function rawCodeBlocks(
       type: 'callout',
       tone: 'warn',
       title: 'Oversized input',
-      text: `Full input is ${text.length.toLocaleString()} characters. Showing the first ${offset.toLocaleString()} characters below; use Copy raw input to inspect the complete payload.`,
+      text: `Input is ${text.length.toLocaleString()} characters. Showing the first ${offset.toLocaleString()} below. Use Copy raw input for the full text.`,
     })
   }
   const baseTitle = title ?? 'Raw input'

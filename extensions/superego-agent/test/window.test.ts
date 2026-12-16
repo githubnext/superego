@@ -229,9 +229,10 @@ it('shows safe Home for Claude Agent default, switches to Antigravity and chosen
   $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.superego-agent-vendor')), 'safe Home vendor bar')
 
-  // Briefing still shows existing threads, without privileged Ask Superego row actions or native modes/briefing/NoModel.
+  // Briefing still shows existing threads, without privileged Ask Superego row actions, redundant vendor note, or native modes/briefing/NoModel.
   expect($$('.thread .home-row__title').map((r) => r.textContent)).toEqual(['Existing work'])
   expect($('.thread .home-row__action')).toBeNull()
+  expect($('.superego-agent-vendor__note')).toBeNull()
   expect($('.superego-agent-modes')).toBeNull()
   expect($('.superego-agent-brief')).toBeNull()
   expect($('.setup-card')).toBeNull()

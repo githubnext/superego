@@ -110,7 +110,7 @@ it("says Claude Code isn't signed in, opening a terminal beside the thread to si
   })
   ui = await mountUi({ extensions: [claudeAgent], machines: [machine] })
   const drawn = await ui.render({ slot: 'composer.above', thread: thread.id })
-  expect(drawn.text()).toContain('Claude Code isn’t signed in.')
+  expect(drawn.text()).toContain("Claude Code isn't signed in.")
   await drawn.click('Open a terminal')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: TERMINAL, params: { thread: thread.id } })
   await drawn.click('Check again')
@@ -196,9 +196,9 @@ it("says plainly when it's only a CLAUDE.md, and opens it", async () => {
   expect(machine.calls).toContainEqual({ method: 'action.run', params: { id: ALLOW, params: { cwd: '/repo', hash: 'abc' } } })
   await ui!.unmount()
   ui = undefined
-  expect((await notice({ ...facts, changed: true })).drawn!.text()).toContain('This folder’s CLAUDE.md changed since you allowed it.')
+  expect((await notice({ ...facts, changed: true })).drawn!.text()).toContain("This folder's CLAUDE.md changed since you allowed it.")
   await ui!.unmount()
   ui = undefined
   const unsafe = (await notice({ ...facts, unsafe: '/tmp' })).drawn!.text()
-  expect(unsafe).toContain('Claude Code also reads instructions from /tmp, which other users on this computer can change, so it runs here without the folder’s CLAUDE.md.')
+  expect(unsafe).toContain("Claude Code also reads instructions from /tmp, which other users on this computer can change, so it runs here without the folder's CLAUDE.md.")
 })

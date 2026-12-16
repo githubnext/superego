@@ -67,7 +67,7 @@ it('opens an editable sibling handoff draft with exact preview, lets user edit a
 
   // Heading, disclosure banner, and exact deterministic preview are visible.
   expect($('.thread-draft__title')?.textContent).toBe('Handoff from Fix billing')
-  expect($('.thread-draft__handoff')?.textContent).toContain('From Fix billing')
+  expect($('.thread-draft__handoff')?.textContent).toContain('Open original')
   expect($('.thread-draft__handoff')?.textContent).toContain('Only this message goes to the new thread')
   const textarea = $<HTMLTextAreaElement>('.thread-draft textarea')!
   expect(textarea.value).toContain('Continuing from "Fix billing"')
@@ -82,7 +82,7 @@ it('opens an editable sibling handoff draft with exact preview, lets user edit a
   $$('.model-picker__item').find((row) => row.textContent?.includes('Deep'))!.click()
   await ui.until(() => chip('Model') === 'Deep', 'Deep picked')
   expect($('.thread-draft__title')?.textContent).toBe('Handoff from Fix billing')
-  expect($('.thread-draft__handoff')?.textContent).toContain('From Fix billing')
+  expect($('.thread-draft__handoff')?.textContent).toContain('Open original')
 
   // Edit the text, verify Reset text appears, then send edited text.
   const originalPrompt = textarea.value
@@ -150,8 +150,8 @@ it('shows omitted counts in the disclosure card and respects untrusted project p
   await ui.dispatch('thread.handoffSibling', { machine: 'local', thread: '7', at: 12 })
   await ui.until(() => Boolean($('.thread-draft__handoff')), 'handoff draft rendered')
 
-  expect($('.thread-draft__handoff')?.textContent).toContain('From Claude task · Claude Agent · up to selected message')
-  expect($('.thread-draft__handoff-omitted')?.textContent).toBe('Left out of this note: 2 attachments, 1 image, earlier messages.')
+  expect($('.thread-draft__handoff')?.textContent).toContain('Claude Agent · up to selected message · Open original')
+  expect($('.thread-draft__handoff-omitted')?.textContent).toBe('Left out: 2 attachments, 1 image, earlier messages.')
 
   // Sending hits profile_not_allowed first; user must explicitly Allow and start.
   await ui.key('enter')

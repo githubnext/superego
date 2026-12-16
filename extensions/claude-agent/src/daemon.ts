@@ -352,7 +352,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────
       superego.settings.register({
         id: SECTION, title: 'Claude Agent', order: 27, ui: SECTION, value: CLAUDE,
-        description: 'Threads run your installed Claude Code with its own sign-in. Shell API keys and cloud provider variables aren’t passed through.',
+        description: "Threads run your installed Claude Code with its own sign-in. Shell API keys and cloud provider variables aren't passed through.",
         settings: [
           {
             key: SETTINGS.permissionMode, title: 'Permission mode', description: "For threads whose profile doesn't pick one.", default: 'auto',

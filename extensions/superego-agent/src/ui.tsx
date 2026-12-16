@@ -316,11 +316,6 @@ function VendorStart({
 
   return (
     <div className="superego-agent-vendor">
-      <div className="superego-agent-vendor__head">
-        <span className="superego-agent-vendor__note">
-          Home's built-in agent doesn't run on external agents. Start a regular thread below.
-        </span>
-      </div>
       <div className="superego-agent-vendor__controls">
         {availability.agents.length > 1 ? (
           <Select aria-label="Agent" className="superego-agent-vendor__agent" value={selectedAgent.kind}
@@ -333,7 +328,7 @@ function VendorStart({
       </div>
       {unavailable && (
         <div className="superego-agent-vendor__status" role="status">
-          <span className="superego-selectable">{unavailable}.</span>
+          <span className="superego-selectable">{unavailable.endsWith('.') ? unavailable : `${unavailable}.`}</span>
           <Button variant="ghost" onClick={() => onRefetch()}>Check again</Button>
         </div>
       )}

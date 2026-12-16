@@ -1128,7 +1128,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       Object.keys(held).length ? `${Object.keys(held).length} held` : '',
     ].filter(Boolean)
     const waitingText = waitingParts.length
-      ? `${waitingParts.join(' and ')} paused until you resume.`
+      ? `${waitingParts.join(' and ')}, paused until you resume.`
       : 'New lane starts and held notes stay paused until you resume.'
     const showReset = paused.resetsAt !== undefined && (paused.resetsAt <= now || !/\bresets\b/i.test(paused.reason))
     return (
@@ -1139,7 +1139,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div className="lead-board__pausedreason superego-selectable">{paused.reason}</div>
         <div className="lead-board__pausedmeta superego-selectable">
           {showReset && <span>{formatResetTime(paused.resetsAt!, now)} </span>}
-          <span>{where} {waitingText} Failed turns are not retried automatically.</span>
+          <span>{where} {waitingText} Failed turns won't retry automatically.</span>
         </div>
         <div className="lead-board__pausedactions">
           <button type="button" className="lead-board__inlinebtn is-primary" onClick={() => act('lead.resume', { id: thread.id })}>

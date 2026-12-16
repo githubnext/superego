@@ -333,7 +333,7 @@ it('never misclassifies non-MCP JSON with server/tool keys, bounds kv/title, and
   expect(kvBlock.type).toBe('kv')
   if (kvBlock.type === 'kv') {
     expect(kvBlock.items.length).toBe(20)
-    expect(kvBlock.items.at(-1)).toEqual({ label: 'More', value: '8 more fields; open Show details' })
+    expect(kvBlock.items.at(-1)).toEqual({ label: 'More', value: '8 more fields; use Show details' })
     for (const item of kvBlock.items) {
       expect(item.label.length).toBeLessThanOrEqual(80)
       if (typeof item.value === 'string') expect(item.value.length).toBeLessThanOrEqual(240)
@@ -406,7 +406,7 @@ it("says Antigravity isn't signed in, opening agy acp --login beside the thread,
   })
   ui = await mountUi({ extensions: [antigravityUi], machines: [machine] })
   const drawn = await ui.render({ slot: 'composer.above', thread: thread.id })
-  expect(drawn.text()).toContain('Antigravity isn’t signed in.')
+  expect(drawn.text()).toContain("Antigravity isn't signed in.")
   await drawn.click('Sign in to Antigravity')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: TERMINAL, params: { thread: thread.id } })
   await drawn.click('Check again')

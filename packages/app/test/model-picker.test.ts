@@ -1,7 +1,10 @@
+// @vitest-environment happy-dom
 // The model menu's groups: the favourites first, then each provider's; and, while it's open, a star that never moves a row.
-import { describe, expect, it } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelCatalog } from '@superegotools/protocol'
-import { modelGroups, withFavourites } from '../src/renderer/model-picker.tsx'
+import { ModelPicker, modelGroups, withFavourites } from '../src/renderer/model-picker.tsx'
 
 const model = (value: string, group: string) => ({ value, label: value.split('/')[1]!, group, thinking: [] })
 const catalog: ModelCatalog = {
@@ -85,5 +88,101 @@ describe('the model menu', () => {
     expect(offline.capabilityState).toBe('tools-offline')
     expect(offline.capabilityBadge).toBe('Tools offline')
     expect(offline.items[0]!.capabilityBadge).toBe('Tools offline')
+  })
+
+  let host: HTMLDivElement | undefined
+  let root: Root | undefined
+  afterEach(async () => {
+    await act(async () => { root?.unmount() })
+    root = undefined
+    host?.remove()
+    host = undefined
+  })
+
+  it('toggles only that group inline note when clicking or pressing Enter/Space on a Limited badge, keeps Tools offline visible, and never selects a model', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const withAgents: ModelCatalog = {
+      ...catalog,
+      agents: [
+        {
+          kind: 'claude-agent', title: 'Claude Agent', description: 'Runs your installed Claude Code', profile: 'claude',
+          models: [{ value: 'claude-agent/opus', label: 'Opus', thinking: ['high'] }],
+          capabilities: [
+            { id: 'host-tools', label: 'Superego tools', status: 'supported' },
+            { id: 'fork', label: 'Thread fork', status: 'unsupported', reason: "You can't fork a Claude Agent thread.", remedy: 'Hand off to a new thread in the same folder instead.' },
+          ],
+        },
+        {
+          kind: 'antigravity-agent', title: 'Antigravity', description: 'Runs your Antigravity CLI', profile: 'antigravity',
+          models: [{ value: 'antigravity-agent/gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['high'] }],
+          capabilities: [
+            { id: 'host-tools', label: 'Superego tools', status: 'supported' },
+            { id: 'fork', label: 'Thread fork', status: 'unsupported', reason: "You can't fork an Antigravity thread.", remedy: 'Hand off to a new thread in the same folder instead.' },
+          ],
+        },
+        {
+          kind: 'offline-agent', title: 'Offline', description: 'Runs Offline', profile: 'offline',
+          models: [{ value: 'offline-agent/one', label: 'One', thinking: [] }],
+          capabilities: [
+            { id: 'host-tools', label: 'Superego tools', status: 'offline', reason: "Superego tools didn't connect.", remedy: 'Reconnect to restart the tool bridge on your next message.' },
+          ],
+        },
+      ],
+    }
+
+    const onChange = vi.fn()
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(createElement(ModelPicker, {
+        catalog: withAgents,
+        value: null,
+        nullLabel: 'Default',
+        label: 'Model',
+        agents: 'all',
+        onChange,
+      }))
+    })
+
+    const trigger = host.querySelector<HTMLButtonElement>('.model-picker__button')!
+    await act(async () => { trigger.click() })
+
+    const notes = () => [...document.querySelectorAll<HTMLElement>('.model-picker__capability-note')].map((el) => el.textContent)
+    // Tools offline is visible immediately; Limited notes start collapsed.
+    expect(notes()).toEqual(["Superego tools didn't connect. Reconnect to restart the tool bridge on your next message."])
+
+    const claudeBadge = document.querySelector<HTMLButtonElement>('button.model-picker__badge[aria-label^="Claude Agent Limited"]')!
+    const agyBadge = document.querySelector<HTMLButtonElement>('button.model-picker__badge[aria-label^="Antigravity Limited"]')!
+    expect(claudeBadge.getAttribute('aria-expanded')).toBe('false')
+    expect(agyBadge.getAttribute('aria-expanded')).toBe('false')
+
+    // Click Claude Agent Limited badge: opens only Claude Agent's note without selecting any model.
+    await act(async () => { claudeBadge.click() })
+    expect(claudeBadge.getAttribute('aria-expanded')).toBe('true')
+    expect(agyBadge.getAttribute('aria-expanded')).toBe('false')
+    expect(notes()).toEqual([
+      "You can't fork a Claude Agent thread. Hand off to a new thread in the same folder instead.",
+      "Superego tools didn't connect. Reconnect to restart the tool bridge on your next message.",
+    ])
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Keyboard Space on Antigravity Limited badge: opens Antigravity's note without selecting any model.
+    await act(async () => {
+      agyBadge.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+    })
+    expect(agyBadge.getAttribute('aria-expanded')).toBe('true')
+    expect(notes()).toHaveLength(3)
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Clicking Claude Agent Limited badge again collapses only Claude Agent's note.
+    await act(async () => { claudeBadge.click() })
+    expect(claudeBadge.getAttribute('aria-expanded')).toBe('false')
+    expect(agyBadge.getAttribute('aria-expanded')).toBe('true')
+    expect(notes()).toEqual([
+      "You can't fork an Antigravity thread. Hand off to a new thread in the same folder instead.",
+      "Superego tools didn't connect. Reconnect to restart the tool bridge on your next message.",
+    ])
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

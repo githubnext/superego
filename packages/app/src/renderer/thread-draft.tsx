@@ -194,7 +194,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   if (since) {
     return (
       <DraftSheet><div className="thread-draft thread-draft--since">
-        <p className="thread-draft__since">{since.project.name}’s conversation on {machine.label} has started</p>
+        <p className="thread-draft__since">{since.project.name}'s conversation on {machine.label} has started</p>
         <div className="thread-draft__since-actions">
           <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
           {where(machine)}
@@ -274,12 +274,11 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
         <section className="thread-draft__handoff" aria-label="Handoff details">
           <div className="thread-draft__handoff-head">
             <span className="thread-draft__handoff-source">
-              From{' '}
+              {handoff.runtime}{handoff.at !== undefined ? ' · up to selected message' : ''}{' · '}
               <button type="button" className="thread-draft__handoff-link"
                 onClick={() => void dispatch('thread.select', { machine: handoffMachine!, thread: handoff.thread }, { source: 'draft' }).catch((err) => console.error(err))}>
-                {handoff.title}
+                Open original
               </button>
-              {' · '}{handoff.runtime}{handoff.at !== undefined ? ' · up to selected message' : ''}
             </span>
             {canResetHandoff && (
               <Button variant="ghost" className="thread-draft__handoff-reset" onClick={() => { setText(draft.prompt!); input.current?.focus() }}>
@@ -288,10 +287,10 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
             )}
           </div>
           <p className="thread-draft__handoff-body">
-            Edit the text below and pick a model or runtime before sending. Only this message goes to the new thread. The original thread stays untouched, and its history, attachments, open panes, browser state, and vendor session do not transfer.
+            Only this message goes to the new thread. The original thread stays untouched; its history, attachments, panes, browser state, and agent session do not transfer.
           </p>
           {omittedParts.length > 0 && (
-            <p className="thread-draft__handoff-omitted">Left out of this note: {omittedParts.join(', ')}.</p>
+            <p className="thread-draft__handoff-omitted">Left out: {omittedParts.join(', ')}.</p>
           )}
         </section>
       )}

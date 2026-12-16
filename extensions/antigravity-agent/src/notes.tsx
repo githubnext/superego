@@ -31,7 +31,7 @@ export function SignInNotice({ machine, thread }: SlotProps['composer.above']) {
   }
   return (
     <div className="service-notice antigravity-agent-signin" role="status" aria-live="polite">
-      <div className="service-notice__label">Antigravity isn’t signed in{machine.id === 'local' ? '' : ` on ${machine.label}`}.</div>
+      <div className="service-notice__label">Antigravity isn't signed in{machine.id === 'local' ? '' : ` on ${machine.label}`}.</div>
       <div className="service-notice__actions">
         <Button variant="primary" onClick={terminal}>Sign in to Antigravity</Button>
         <Button onClick={look} disabled={looking}>{looking ? 'Looking…' : 'Check again'}</Button>

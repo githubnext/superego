@@ -110,6 +110,15 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
 
   // The favourites as the list opened (none while it's shut): where the rows go until it's opened again.
   const [placed, setPlaced] = useState<readonly Favourite[]>()
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleGroupNote = (group: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(group)) next.delete(group)
+      else next.add(group)
+      return next
+    })
+  }
   const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, ...(placed ? { placed } : {}) }) : [],
     [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed, starred])
 
@@ -137,7 +146,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       value={current ?? null} onValueChange={(row) => { if (row && !row.unavailable) onChange(row.value) }}
       isItemEqualToValue={(a, b) => a.value === b.value}
       itemToStringLabel={(row) => row.label} itemToStringValue={(row) => row.value ?? ''}
-      inputValue={query} onInputValueChange={setQuery} onOpenChange={(open) => { if (!open) setQuery(''); setPlaced(open ? favourites : undefined) }}
+      inputValue={query} onInputValueChange={setQuery} onOpenChange={(open) => { if (!open) { setQuery(''); setExpandedGroups(new Set()) } setPlaced(open ? favourites : undefined) }}
       onItemHighlighted={(row) => { highlighted.current = row }} disabled={disabled || !catalog}>
       <Combobox.Trigger
         className={trigger ?? (chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button')}
@@ -168,18 +177,49 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
               }} />
             <Combobox.Empty className="model-picker__note">No models match</Combobox.Empty>
             <Combobox.List className="model-picker__list">
-              {(group: Group) => (
+              {(group: Group) => {
+                const alwaysVisible = group.capabilityState === 'tools-offline' || group.capabilityState === 'signed-out'
+                const hasGaps = Boolean(group.capabilityGaps && group.capabilityGaps.length > 0)
+                const noteVisible = hasGaps && (alwaysVisible || expandedGroups.has(group.group))
+                const badgeTitle = group.capabilityGaps?.map((gap) => [gap.reason ?? gap.label, gap.remedy].filter(Boolean).join(' ')).join(' ')
+                return (
                 <Combobox.Group key={group.group} items={group.items} className="model-picker__group">
                   {group.group && (
                     <Combobox.GroupLabel className="model-picker__heading">
                       <span className="model-picker__heading-title">{group.group}</span>
                       {group.capabilityBadge && (
-                        <span className={`model-picker__badge model-picker__badge--${group.capabilityState}`}>{group.capabilityBadge}</span>
+                        hasGaps && !alwaysVisible ? (
+                          <button
+                            type="button"
+                            className={`model-picker__badge model-picker__badge--${group.capabilityState}`}
+                            aria-expanded={noteVisible}
+                            aria-label={`${group.group} ${group.capabilityBadge}: ${noteVisible ? 'hide' : 'show'} details`}
+                            title={badgeTitle}
+                            onPointerDown={(e) => { e.stopPropagation() }}
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleGroupNote(group.group) }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                toggleGroupNote(group.group)
+                              }
+                            }}
+                          >
+                            {group.capabilityBadge}
+                          </button>
+                        ) : (
+                          <span
+                            className={`model-picker__badge model-picker__badge--${group.capabilityState}`}
+                            title={badgeTitle}
+                          >
+                            {group.capabilityBadge}
+                          </span>
+                        )
                       )}
                       {group.about && <span className="model-picker__about">{group.about}</span>}
                     </Combobox.GroupLabel>
                   )}
-                  {group.capabilityGaps && group.capabilityGaps.length > 0 && (
+                  {noteVisible && group.capabilityGaps && (
                     <div className="model-picker__capability-note" data-capability-state={group.capabilityState}>
                       {group.capabilityGaps.map((gap) => (
                         <div key={gap.id} className="model-picker__capability-line">
@@ -210,7 +250,8 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
                     )}
                   </Combobox.Collection>
                 </Combobox.Group>
-              )}
+                )
+              }}
             </Combobox.List>
           </Combobox.Popup>
         </Combobox.Positioner>

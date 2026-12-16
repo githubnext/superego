@@ -71,14 +71,15 @@ it("offers Claude Agent's models in the New thread dialog, and starts a thread o
   expect(rows()).toEqual(expect.arrayContaining(['Opus', 'Sonnet', 'Haiku']))
   $$('.model-picker__item').find((row) => row.textContent === 'Sonnet')!.click()
   await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Claude Agent · SonnetLimited', 'Sonnet picked')
-  // The profile that runs on it is picked with it (once the folder's profiles are listed).
-  await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile picked')
+  // The implicit claude profile is shown in the UI via thread.resolve without pinning profile in thread.start.
+  await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile shown')
   $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
-  // It asks for that model with that profile (a happy-dom test can't load a profile's module, so the daemon's side,
-  // starting it, is daemon.test.ts's).
+  // Modern daemons resolve the implicit claude profile from the model, so thread.start sends the model without profile/noProfile.
   await ui!.until(async () => (await daemon!.call<ActionLogEntry[]>('action.log', {})).some((e) => e.id === 'thread.start'), 'started')
   const asked = (await daemon!.call<ActionLogEntry[]>('action.log', {})).find((e) => e.id === 'thread.start')!
-  expect(asked.params).toMatchObject({ model: 'claude-agent/sonnet', profile: 'claude' })
+  expect(asked.params).toMatchObject({ model: 'claude-agent/sonnet' })
+  expect(asked.params).not.toHaveProperty('profile')
+  expect(asked.params).not.toHaveProperty('noProfile')
 })
 
 it("doesn't let Claude Agent's models be picked while Claude Code isn't signed in, saying so", async () => {
@@ -137,7 +138,7 @@ it('shows Claude Code in Settings: its version, where it is and the effective si
   const text = await settings('Signed in via claude.ai (Claude Max plan)')
   expect(text).toContain('Claude Code 2.1.325')
   expect(text).toContain(claude)
-  expect(text).toContain('Shell API keys and cloud provider variables aren’t passed through.')
+  expect(text).toContain("Shell API keys and cloud provider variables aren't passed through.")
   expect(text).toContain('Permission mode')
   expect(text).toContain('Threads at once')
   expect(text).not.toContain('Open a terminal')

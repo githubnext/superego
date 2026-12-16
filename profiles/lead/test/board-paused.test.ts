@@ -138,8 +138,8 @@ it('shows the structured usage-limit pause banner on the board and clears it whe
   expect(banner.textContent).toContain('Paused · Claude Agent usage limit')
   expect(banner.textContent).toContain('5-hour limit reached')
   expect(banner.textContent).toContain('Hit in Quota lane 1.')
-  expect(banner.textContent).toContain('1 queued paused until you resume.')
-  expect(banner.textContent).toContain('Failed turns are not retried automatically.')
+  expect(banner.textContent).toContain('1 queued, paused until you resume.')
+  expect(banner.textContent).toContain("Failed turns won't retry automatically.")
 
   const buttons = [...banner.querySelectorAll<HTMLButtonElement>('button')]
   expect(buttons.map((b) => b.textContent)).toEqual(['Resume', 'Open lane'])

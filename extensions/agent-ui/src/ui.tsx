@@ -29,7 +29,7 @@ function UiPane({ machine, thread, pane }: PaneProps) {
   if (!has(machine, `ext:${about.name}`)) return <PaneMessage>{about.title} is off on {machine.label}.</PaneMessage>
   if (!specs) return <PaneMessage>Loading…</PaneMessage>
   const spec = id ? specs[id] : undefined
-  if (!spec) return <PaneMessage>This pane’s UI is gone.</PaneMessage>
+  if (!spec) return <PaneMessage>This pane's UI is gone.</PaneMessage>
   return (
     <div className="agent-ui-pane">
       {/* Redrawn whole when the agent updates it: its inputs start again from what it says. */}

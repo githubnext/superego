@@ -30,8 +30,8 @@ export function ProjectNotice({ machine, thread }: SlotProps['composer.above']) 
     <div className="service-notice claude-project" role="status" aria-live="polite">
       <div className="service-notice__label">
         {only
-          ? project.changed ? 'This folder’s CLAUDE.md changed since you allowed it.' : 'This folder has a CLAUDE.md.'
-          : project.changed ? 'This folder’s Claude Code settings changed since you allowed them.' : 'This folder has Claude Code settings of its own.'}
+          ? project.changed ? "This folder's CLAUDE.md changed since you allowed it." : 'This folder has a CLAUDE.md.'
+          : project.changed ? "This folder's Claude Code settings changed since you allowed them." : 'This folder has Claude Code settings of its own.'}
       </div>
       <div className="service-notice__note">
         {project.tooBig
@@ -39,11 +39,11 @@ export function ProjectNotice({ machine, thread }: SlotProps['composer.above']) 
             with your own settings only.</>
           : project.unsafe
           ? <>Claude Code also reads {only ? 'instructions' : 'settings'} from <code>{project.unsafe}</code>, which other users on this
-            computer can change, so it runs here {only ? 'without the folder’s CLAUDE.md' : 'with your own settings only (and without the folder’s CLAUDE.md)'}.</>
+            computer can change, so it runs here {only ? "without the folder's CLAUDE.md" : "with your own settings only (and without the folder's CLAUDE.md)"}.</>
           : only
             ? <>Claude Code takes it as instructions, so it runs here without it until you allow it.</>
             : <>Their hooks, skills, MCP servers and permissions can run commands, so Claude Code runs here without them (and without the
-              folder’s CLAUDE.md) until you allow them.</>}
+              folder's CLAUDE.md) until you allow them.</>}
       </div>
       {open && (
         <ul className="claude-project__files">
