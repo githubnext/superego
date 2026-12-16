@@ -16,9 +16,6 @@ export type ArtifactType = 'html' | 'markdown' | 'image' | 'pdf' | 'page'
 
 export const TYPE_LABEL: Record<ArtifactType, string> = { html: 'HTML page', markdown: 'Markdown', image: 'Image', pdf: 'PDF', page: 'Web page' }
 
-/** A still shown on its card: a copy among the thread's files (read with `image.read`), and its size when known. */
-export type Preview = { path: string; width?: number; height?: number }
-
 /** One artifact a thread published, at its latest version. */
 export type Artifact = {
   /** Stable across versions: from its path or address. */
@@ -35,7 +32,4 @@ export type Artifact = {
   /** When it was first published, and last (ms). */
   at: number
   updated: number
-  preview?: Preview
-  /** A Markdown document's opening, shown on its card. */
-  excerpt?: string
 }

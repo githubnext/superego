@@ -14,7 +14,7 @@ afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(
 
 const now = Date.now()
 const audit: Artifact = { key: 'k1', type: 'html', path: 'out/audit.html', title: 'Accessibility audit', summary: 'Three **contrast** problems.', version: 2, at: now - 60_000, updated: now - 30_000 }
-const notes: Artifact = { key: 'k2', type: 'markdown', path: 'notes.md', title: 'Findings', summary: 'What I found.', version: 1, at: now - 90_000, updated: now - 90_000, excerpt: '# Findings\n\nAll good.' }
+const notes: Artifact = { key: 'k2', type: 'markdown', path: 'notes.md', title: 'Findings', summary: 'What I found.', version: 1, at: now - 90_000, updated: now - 90_000 }
 const thread = testThread({ id: 't1', title: 'Audit the site', cwd: '/dev/site', project: { root: '/dev/site', name: 'site', id: 'site' }, profile: null })
 const ran = (m: ReturnType<typeof fakeMachine>) => m.calls.filter((c) => c.method === 'action.run').map((c) => c.params as { id: string; params: Record<string, unknown> })
 
