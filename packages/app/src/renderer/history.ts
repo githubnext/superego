@@ -39,7 +39,10 @@ export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined
 export const draftId = (d: ThreadDraft) => JSON.stringify([
   d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {}),
   ...d.conversation ? ['conversation'] : [],
-  ...d.handoff ? ['handoff', d.handoff.machine ?? d.machine, d.handoff.thread, d.handoff.at ?? ''] : [],
+  ...d.handoff ? [
+    `handoff:${d.handoff.thread}:${d.handoff.at ?? ''}`,
+    ...(d.handoff.machine && d.handoff.machine !== d.machine ? [`from:${d.handoff.machine}`] : []),
+  ] : [],
 ])
 
 export type History = { places: Place[]; at: number }

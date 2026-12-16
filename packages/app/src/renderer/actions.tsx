@@ -135,10 +135,7 @@ export function createWindowRouter() {
   const dispatch: Dispatch = (id, params = {}, { source = 'ui', machine } = {}) => {
     if (router.has(id)) {
       if (!context) return Promise.reject(new Error('The window is not ready'))
-      const filled = machine !== undefined && params.machine === undefined && acceptsMachine(router, id)
-        ? { ...params, machine }
-        : params
-      return router.dispatch(id, filled, context, { source })
+      return router.dispatch(id, params, context, { source })
     }
     if (machine === APP || remote.get(APP)?.some((a) => a.id === id)) {
       return router.track(id, params, source, () => window.superego.call(APP, id, params), { secret: secretOf(APP, id, params) })
@@ -604,12 +601,6 @@ async function movePane(c: WindowContext, by: -1 | 1) {
   const move = paneMove(c, by)
   if (!move) return
   await c.dispatch('pane.move', { thread: move.thread, pane: move.pane, to: move.to }, { machine: move.machine, source: 'keys' })
-}
-
-/** Whether a window action's params schema declares a `machine` property (so `options.machine` can fill it). */
-function acceptsMachine(router: Router<WindowContext>, id: string): boolean {
-  const properties = (router.list().find((a) => a.id === id)?.params as { properties?: Record<string, unknown> } | undefined)?.properties
-  return Boolean(properties && 'machine' in properties)
 }
 
 /** Whether an action can run with no parameters (after the selection fills in a thread's): keys and the palette. */

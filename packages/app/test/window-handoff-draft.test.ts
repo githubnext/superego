@@ -237,14 +237,18 @@ it('keeps handoff origin machine separate across colliding IDs when moving a dra
     },
   })
 
-  // Old draft compatibility + colliding ID draft identity safety.
+  // Old draft compatibility (exact legacy serialized key for same-machine drafts) + colliding ID draft identity safety.
   const oldUnmoved: ThreadDraft = { machine: 'local', cwd: '/local/app', title: 'Billing (handoff)', handoff: { thread: '7', title: 'Local billing', runtime: 'Superego' } }
   const newUnmoved: ThreadDraft = { ...oldUnmoved, handoff: { ...oldUnmoved.handoff!, machine: 'local' } }
+  const legacyKey = JSON.stringify(['local', '/local/app', '', '', '', 'Billing (handoff)', '{}', 'handoff:7:'])
+  expect(draftId(oldUnmoved)).toBe(legacyKey)
+  expect(draftId(newUnmoved)).toBe(legacyKey)
   expect(sameDraft(oldUnmoved, newUnmoved)).toBe(true)
   const movedOld = movedDraft(oldUnmoved, { machine: { id: 'workbox', label: 'Workbox', state: 'connected' } as never, online: true, cwd: '/remote/app' })
   expect(movedOld.machine).toBe('workbox')
   expect(movedOld.handoff?.machine).toBe('local')
   const remoteOrigin: ThreadDraft = { machine: 'workbox', cwd: '/remote/app', title: 'Billing (handoff)', handoff: { machine: 'workbox', thread: '7', title: 'Remote billing', runtime: 'Superego' } }
+  expect(draftId(remoteOrigin)).toBe(JSON.stringify(['workbox', '/remote/app', '', '', '', 'Billing (handoff)', '{}', 'handoff:7:']))
   expect(draftId(movedOld)).not.toBe(draftId(remoteOrigin))
 
   ui = await mountUi({ window: true, machines: [local, workbox] })
@@ -369,11 +373,4 @@ it('routes Claude and Antigravity fork-gap Hand off to new thread to the actual 
   await ui.until(() => remoteHandoffCalls.length === 2, 'workbox handoffDraft called from details')
   expect(localHandoffCalls).toHaveLength(0)
   await detailsDrawn.unmount()
-
-  // 3. Direct dispatch with options.machine only (no params.machine) also routes to workbox, not selected local thread:
-  await ui.dispatch('thread.select', { machine: 'local', thread: '7' })
-  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Local unrelated thread', 'local thread 7 selected again')
-  await ui.registry.router.dispatch('thread.handoffSibling', { thread: '7' }, { machine: 'workbox', source: 'test' })
-  expect(remoteHandoffCalls).toHaveLength(3)
-  expect(localHandoffCalls).toHaveLength(0)
 })
