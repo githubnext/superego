@@ -26,7 +26,7 @@ const msg = (provider: string, text: string) => ({
   timestamp: Date.now(),
 })
 
-type KindState = 'in' | 'out' | 'gone'
+type KindState = 'in' | 'out' | 'out-empty' | 'gone' | 'late'
 
 /** Build a fake vendor agent extension (no live inference) that records starting drafts, agentParts calls, and offered tools. */
 function fakeVendorAgent(name: string, title: string, profileName: string, models: { value: string; label: string; thinking: string[] }[], getDir: () => string, getState: () => KindState) {
@@ -92,7 +92,9 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
         menu: () => {
           menuProbes += 1
           const st = getState()
+          if (st === 'late') return new Promise(() => {})
           if (st === 'gone') return { unavailable: `${title} isn't installed here` }
+          if (st === 'out-empty') return { title, models: [], unavailable: `${title} isn't signed in here` }
           return {
             title,
             models,
@@ -794,5 +796,125 @@ describe('daemon role/runtime resolution', () => {
     const headlessDone = await h.waitDone(headlessStarted.id)
     expect(headlessDone.agent?.kind).toBe('headless-agent')
     expect(headlessDone.status.msg).toBe('headless-agent: ok')
+  })
+
+  it('preserves vendor model_unavailable reasons for explicit models after CLI removal, timeout, or empty unavailable menu, while keeping stale models on healthy menus distinct', async () => {
+    let claudeState: KindState = 'gone'
+    let agyState: KindState = 'gone'
+    // Native provider configured: neither unavailable vendor models nor stale unlisted models may fall back to native.
+    const h = await openHarness({
+      nativeModel: 'faux',
+      claudeState: () => claudeState,
+      agyState: () => agyState,
+    })
+
+    // Wait for daemon startup's initial background `agentMenus()` call to settle before counting probes.
+    await until(() => h.claude.menuProbes > 0 && h.agy.menuProbes > 0)
+
+    const agents = [
+      { kind: 'claude-agent', profileName: 'claude', model: 'claude-agent/sonnet', stale: 'claude-agent/retired', title: 'Claude Agent', vendor: h.claude, other: h.agy },
+      { kind: 'antigravity-agent', profileName: 'antigravity', model: 'antigravity-agent/gemini-pro', stale: 'antigravity-agent/retired', title: 'Antigravity', vendor: h.agy, other: h.claude },
+    ] as const
+
+    // 1. CLI removed (`{ unavailable }`, no menu) and unavailable menu with empty model list (`{ models: [], unavailable }`):
+    //    preserve exact `model_unavailable` reason via both `thread.resolve` and `thread.start`, probing once with no disk side effects.
+    for (const [state, msgOf] of [
+      ['gone', (t: string) => `${t} isn't installed here`],
+      ['out-empty', (t: string) => `${t} isn't signed in here`],
+    ] as const) {
+      claudeState = state
+      agyState = state
+      for (const a of agents) {
+        const expected = msgOf(a.title)
+        h.claude.resetProbes()
+        h.agy.resetProbes()
+        const pred = await h.peer.call<ThreadResolution>('thread.resolve', { model: a.model })
+        expect(pred).toMatchObject({
+          available: false,
+          unavailable: { kind: 'model_unavailable', message: expected },
+        })
+        expect(a.vendor.menuProbes).toBe(1)
+        expect(a.other.menuProbes).toBe(0)
+        expect(existsSync(join(h.dataDir, 'profiles', a.profileName, 'profile.ts'))).toBe(false)
+
+        h.claude.resetProbes()
+        h.agy.resetProbes()
+        await expect(h.peer.call('thread.start', { model: a.model, prompt: 'Should fail' }))
+          .rejects.toMatchObject({ kind: 'model_unavailable', message: expected })
+        expect(a.vendor.menuProbes).toBe(1)
+        expect(a.other.menuProbes).toBe(0)
+        expect(existsSync(join(h.dataDir, 'profiles', a.profileName, 'profile.ts'))).toBe(false)
+      }
+    }
+
+    // Machine-default vendor model with an unavailable empty menu also preserves the vendor reason (not "has no model").
+    claudeState = 'in'
+    await h.peer.call('agent.models', {})
+    await h.peer.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+    claudeState = 'out-empty'
+    const defPred = await h.peer.call<ThreadResolution>('thread.resolve', {})
+    expect(defPred).toMatchObject({
+      available: false,
+      unavailable: { kind: 'model_unavailable', message: "Claude Agent isn't signed in here" },
+    })
+    await expect(h.peer.call('thread.start', { prompt: 'Should fail' }))
+      .rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Agent isn't signed in here" })
+    await h.peer.call('settings.set', { key: 'agent.model', value: null })
+
+    // 2. Menu probe timeout (`{ kind, unavailable }`, no menu): preserves timeout `model_unavailable` reason for both agents.
+    claudeState = 'late'
+    agyState = 'late'
+    h.claude.resetProbes()
+    h.agy.resetProbes()
+    const [claudeTimeoutPred, agyTimeoutPred] = await Promise.all([
+      h.peer.call<ThreadResolution>('thread.resolve', { model: 'claude-agent/sonnet' }),
+      h.peer.call<ThreadResolution>('thread.resolve', { model: 'antigravity-agent/gemini-pro' }),
+    ])
+    expect(claudeTimeoutPred).toMatchObject({
+      available: false,
+      unavailable: { kind: 'model_unavailable', message: "Claude Agent didn't say in 3s whether it can run here" },
+    })
+    expect(agyTimeoutPred).toMatchObject({
+      available: false,
+      unavailable: { kind: 'model_unavailable', message: "Antigravity didn't say in 3s whether it can run here" },
+    })
+    expect(h.claude.menuProbes).toBe(1)
+    expect(h.agy.menuProbes).toBe(1)
+
+    h.claude.resetProbes()
+    h.agy.resetProbes()
+    await Promise.all([
+      expect(h.peer.call('thread.start', { model: 'claude-agent/sonnet', prompt: 'Timed out' }))
+        .rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Agent didn't say in 3s whether it can run here" }),
+      expect(h.peer.call('thread.start', { model: 'antigravity-agent/gemini-pro', prompt: 'Timed out' }))
+        .rejects.toMatchObject({ kind: 'model_unavailable', message: "Antigravity didn't say in 3s whether it can run here" }),
+    ])
+    expect(h.claude.menuProbes).toBe(1)
+    expect(h.agy.menuProbes).toBe(1)
+    expect(existsSync(join(h.dataDir, 'profiles', 'claude', 'profile.ts'))).toBe(false)
+    expect(existsSync(join(h.dataDir, 'profiles', 'antigravity', 'profile.ts'))).toBe(false)
+
+    // 3. Stale unlisted models on healthy menus stay distinct (`invalid`, not `model_unavailable`), with no native fallback.
+    claudeState = 'in'
+    agyState = 'in'
+    for (const a of agents) {
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      const stalePred = await h.peer.call<ThreadResolution>('thread.resolve', { model: a.stale })
+      expect(stalePred).toMatchObject({
+        available: false,
+        unavailable: { kind: 'invalid' },
+      })
+      expect(stalePred.unavailable?.message).toContain(a.stale)
+      expect(a.vendor.menuProbes).toBe(1)
+      expect(a.other.menuProbes).toBe(0)
+
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      await expect(h.peer.call('thread.start', { model: a.stale, prompt: 'Stale' }))
+        .rejects.toMatchObject({ kind: 'invalid' })
+      expect(a.vendor.menuProbes).toBe(1)
+      expect(a.other.menuProbes).toBe(0)
+    }
   })
 })

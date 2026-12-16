@@ -8,7 +8,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
+import { AssistantEntry, defineTask, type EntryId } from '@earendil-works/pi-durable'
 import { FEATURES, type ActionLogEntry, type ModelCatalog, type Project, type ThreadInfo } from '@superegotools/protocol'
+import { defineDaemonExtension } from '../../daemon/src/index.ts'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -628,4 +630,80 @@ it('keeps all models open in drafts on implicit kind profiles and sends the chos
   await ui.until(() => started.length === 1, 'draft started')
   expect(started[0]).toMatchObject({ cwd: '/dev/site', model: 'antigravity-agent/gemini-2.5-pro', prompt: 'Continue on Antigravity' })
   expect(started[0]).not.toHaveProperty('profile')
+})
+
+it('shows the vendor unavailable cause on a saved draft after CLI removal and lets the user switch models without losing text', async () => {
+  localStorage.clear()
+  dir = await mkdtemp(join(tmpdir(), 'superego-draft-unavail-'))
+  const site = join(dir, 'site')
+  await mkdir(site)
+
+  let claudeInstalled = true
+  const noopTurn = defineTask<Record<string, never>, { phase: 'run' }, { entryId: EntryId }>({
+    name: 'claude-agent.turn', version: 1, initial: () => ({ phase: 'run' }),
+    phases: {
+      run: async (_task, runtime, context) => {
+        await runtime.commit(async (tx) => {
+          const entry = await tx.appendEntry(AssistantEntry, runtime.conversationId, { model: [] as never })
+          return { status: 'terminal', outcome: { status: 'completed', result: { entryId: entry.id } } }
+        }, context)
+      },
+    },
+    abort: async (_task, runtime, context) => {
+      await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'aborted' } }), context)
+    },
+  })
+  const fakeClaude = defineDaemonExtension({
+    name: 'claude-agent', version: '1.0.0', api: '^5.9', title: 'Claude Agent',
+    setup(superego) {
+      superego.agentKind({
+        name: 'claude-agent',
+        runner: noopTurn,
+        menu: () => claudeInstalled
+          ? { title: 'Claude Agent', models: [{ value: 'opus', label: 'Opus', thinking: ['low', 'high'] }] }
+          : { unavailable: "Claude Agent isn't installed here" },
+        profile: { name: 'claude', async make() {} },
+      })
+    },
+  })
+
+  daemon = await testDaemon({ model: 'echo', extensions: [fakeClaude] })
+  await writeFile(join(daemon.dataDir, 'models.json'), JSON.stringify({
+    providers: { mock: { name: 'Mock', baseUrl: 'http://127.0.0.1:9/v1', models: [{ id: 'plain', name: 'Plain' }] } },
+  }))
+  await daemon.until(async () => {
+    const cat = await daemon!.call<ModelCatalog>('agent.models', {})
+    return cat.models.some((m) => m.value === 'mock/plain')
+      && Boolean(cat.agents?.some((a) => a.kind === 'claude-agent'))
+  }, 'catalog ready')
+
+  ui = await mountUi({ window: true, machines: [daemon] })
+  const savedDraft = { machine: 'local', cwd: site, title: 'Saved work' }
+  await ui.registry.router.dispatch('thread.draft', savedDraft)
+  await ui.until(() => Boolean(chip('Model')) && !$<HTMLButtonElement>('.thread-draft [aria-label="Model"]')!.disabled, 'draft ready')
+
+  // Pick Claude Agent's Opus, type a draft message, and switch away so the draft is saved.
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Opus'), 'Opus listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Opus')!.click()
+  await ui.until(() => chip('Model') === 'Claude Agent · Opus', 'Opus picked')
+  await ui.type('.thread-draft textarea', 'Keep this draft text')
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: site, title: 'Other draft' })
+  await ui.until(() => $('.thread-draft__title')?.textContent === 'Other draft', 'switched away')
+
+  // Remove the Claude CLI and return to the saved draft: exact vendor cause shown, Send blocked, text kept.
+  claudeInstalled = false
+  await ui.registry.router.dispatch('thread.draft', savedDraft)
+  await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes("Claude Agent isn't installed here")), 'vendor cause shown')
+  expect($('.thread-draft__error')?.textContent).not.toContain('sign in to its provider first')
+  expect($<HTMLButtonElement>('.thread-draft .composer__send')!.disabled).toBe(true)
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Keep this draft text')
+
+  // Pick another model from the Model menu without losing typed text, and start the thread.
+  await ui.window!.click('.thread-draft [aria-label="Model"]')
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Plain'), 'Plain listed')
+  $$('.model-picker__item').find((el) => el.textContent === 'Plain')!.click()
+  await ui.until(() => chip('Model') === 'Plain' && !$('.thread-draft__error'), 'switched to Plain')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Keep this draft text')
+  expect($<HTMLButtonElement>('.thread-draft .composer__send')!.disabled).toBe(false)
 })

@@ -115,10 +115,14 @@ export async function resolveThreadRuntime(
   if (given && deps.extensions.kindModel(given)) {
     const prefix = given.slice(0, given.indexOf('/'))
     const offer = await offerOf(prefix)
+    const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : undefined
+    if (unavailable) {
+      if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(prefix)}`)
+      throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
+    }
     if (offer?.menu?.models.some((m) => m.value === given)) {
       givenKind = prefix
       if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(givenKind)}`)
-      if (offer.menu.unavailable) throw new RpcError('model_unavailable', offer.menu.unavailable, { hint: 'Pick another model with Set up models.' })
     }
   }
 

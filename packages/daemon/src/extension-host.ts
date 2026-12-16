@@ -625,10 +625,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const offer = await kindOffer(kind)
     if (!offer) return `${kindTitle(kind)} isn't on here`
     if (!offer.menu) return offer.unavailable
+    if (offer.menu.unavailable) return offer.menu.unavailable
     if (slash > 0 && !offer.menu.models.some((m) => m.value === modelOrKind)) {
       return `${offer.menu.title} has no model ${modelOrKind.slice(slash + 1)}`
     }
-    return offer.menu.unavailable
+    return undefined
   }
   /** The profile a thread started on one of `kind`'s models runs with when it's given none of that kind: its name, and what makes it. */
   const kindProfile = (kind: string) => kinds.get(kind)?.profile

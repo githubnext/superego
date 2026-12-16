@@ -136,10 +136,11 @@ it('offers Claude Agent in the model menus where Claude Code is installed, its m
   await expect(daemon.call('thread.start', {})).rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Code isn't installed here" })
   await daemon.close()
 
-  // Not installed: not offered, and its models aren't anyone's.
+  // Not installed: not offered, and starting on one of its models says why.
   daemon = await started(async () => undefined)
   expect((await daemon.call<ModelCatalog>('agent.models', {})).agents).toBeUndefined()
-  await expect(daemon.call('thread.start', { model: 'claude-agent/opus' })).rejects.toThrow(/No model claude-agent\/opus here/)
+  await expect(daemon.call('thread.start', { model: 'claude-agent/opus' }))
+    .rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Code isn't installed here" })
   expect((await daemon.watch(CLAUDE)).value).toEqual({ installed: false })
 })
 
