@@ -2,14 +2,15 @@
 // selected explicitly or by machine default without a separate model provider, persistence across send/resume,
 // `thread.resolve` draft/project predictions, intact custom/pinned/hidden/permission boundaries, and zero silent
 // provider fallback (including auxiliary `superego.complete` calls). No live inference.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AssistantEntry, defineTask, type EntryId } from '@earendil-works/pi-durable'
+import { AssistantEntry, defineExtension, defineTask, defineTool, type EntryId } from '@earendil-works/pi-durable'
 import { defineApp, PROTOCOL_VERSION, type Hello, type Project, type ThreadInfo, type ThreadResolution } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
+import { obj } from '../src/sdk.ts'
 import { until } from './until.ts'
 
 const APP = defineApp({ name: 'superego', id: 'superego' })
@@ -27,20 +28,25 @@ const msg = (provider: string, text: string) => ({
 
 type KindState = 'in' | 'out' | 'gone'
 
-/** Build a fake vendor agent extension (no live inference) that records starting drafts and agentParts calls. */
+/** Build a fake vendor agent extension (no live inference) that records starting drafts, agentParts calls, and offered tools. */
 function fakeVendorAgent(name: string, title: string, profileName: string, models: { value: string; label: string; thinking: string[] }[], getDir: () => string, getState: () => KindState) {
   const startedAgents: (string | undefined)[] = []
-  const seenTurns: { id: string; model?: string; thinking?: string; profile?: string; scope?: string }[] = []
+  const startedDrafts: { agent?: string; hasProfile: boolean }[] = []
+  const seenTurns: { id: string; model?: string; thinking?: string; profile?: string; scope?: string; tools?: string[] }[] = []
   const Runner = defineTask<Record<string, never>, { phase: 'run' }, { entryId: EntryId }>({
     name: `${name}.turn`, version: 1, initial: () => ({ phase: 'run' }),
     phases: {
       run: async (_task, runtime, context) => {
-        const view = await runtime.context(runtime.conversationId, context)
+        const [view, agent] = await Promise.all([
+          runtime.context(runtime.conversationId, context),
+          runtime.agent(context),
+        ])
         const said = view.messages
           .filter((m) => m.role === 'user')
           .map((m) => typeof m.content === 'string' ? m.content : m.content.map((c) => c.type === 'text' ? c.text : '').join(''))
           .at(-1)
         const last = seenTurns.at(-1)
+        if (last) last.tools = [...agent.tools, ...agent.deferred].map((t) => t.name)
         await runtime.commit(async (tx) => {
           const entry = await tx.appendEntry(AssistantEntry, runtime.conversationId, {
             model: [msg(name, `${name}[${last?.model ?? 'default'}]: ${said}`)] as never,
@@ -70,8 +76,10 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
       })
       superego.thread({
         starting(draft) {
-          if (draft.profile?.spec.agent === name) {
-            startedAgents.push(draft.profile.spec.agent)
+          const resolved = draft.agent ?? draft.profile?.spec.agent
+          if (resolved === name) {
+            startedAgents.push(resolved)
+            startedDrafts.push({ ...(draft.agent ? { agent: draft.agent } : {}), hasProfile: Boolean(draft.profile) })
             return { state: { initialized: true } }
           }
           return undefined
@@ -106,16 +114,33 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
     },
   })
 
-  return { extension, startedAgents, seenTurns }
+  return { extension, startedAgents, startedDrafts, seenTurns }
 }
 
-/** Create a bundled `app:lead` profile directory (no pinned `agent` or `model`, just like `profiles/lead/profile.ts`). */
+/** Create a bundled `app:lead` profile directory (no pinned `agent` or `model`, with lane/board tools like `profiles/lead`). */
 function makeBundledLeadDir(root: string): string {
   const appProfiles = join(root, 'app-profiles')
   mkdirSync(join(appProfiles, 'lead'), { recursive: true })
   writeFileSync(
+    join(appProfiles, 'lead', 'lead.ts'),
+    `import { defineDaemonExtension, defineExtension, defineTool, obj } from 'superego'
+export default defineDaemonExtension({
+  name: 'lead', version: '1.0.0', api: '^5.9',
+  setup(superego) {
+    superego.agent(defineExtension({
+      name: 'lead',
+      tools: [
+        defineTool({ name: 'lane_start', description: 'Start a lane', parameters: obj({}), execute: async () => ({ output: [] }) }),
+        defineTool({ name: 'board_read', description: 'Read board', parameters: obj({}), execute: async () => ({ output: [] }) }),
+      ],
+    }))
+  },
+})
+`,
+  )
+  writeFileSync(
     join(appProfiles, 'lead', 'profile.ts'),
-    "export default { description: 'Bundled Lead', without: ['thread-tools'], prompt: 'Lead instructions.' }\n",
+    "export default { description: 'Bundled Lead', without: ['thread-tools'], prompt: 'Lead instructions.', extensions: ['./lead.ts'] }\n",
   )
   return appProfiles
 }
@@ -167,8 +192,20 @@ describe('daemon role/runtime resolution', () => {
       name: 'test-helper', version: '1.0.0', api: '^5.9',
       setup(superego) { extApi = superego },
     })
+    const threadToolsExt = defineDaemonExtension({
+      name: 'thread-tools', version: '1.0.0', api: '^5.9',
+      setup(superego) {
+        superego.agent(defineExtension({
+          name: 'thread-tools',
+          tools: [
+            defineTool({ name: 'thread_start', description: 'Start a thread', parameters: obj({}), execute: async () => ({ output: [] }) }),
+            defineTool({ name: 'thread_send', description: 'Send to a thread', parameters: obj({}), execute: async () => ({ output: [] }) }),
+          ],
+        }))
+      },
+    })
 
-    const extensions = [claude.extension, agy.extension, ...(opts.withOther ? [other.extension] : []), helperExt]
+    const extensions = [claude.extension, agy.extension, ...(opts.withOther ? [other.extension] : []), helperExt, threadToolsExt]
     const daemon = await openDaemon({
       app: APP, dataDir, defaultCwd: root, agentsDir: join(dataDir, 'agents'),
       appProfiles, extensions, localServers: [],
@@ -329,9 +366,9 @@ describe('daemon role/runtime resolution', () => {
       flexibleRole: true,
     })
 
-    // Project conversation actual start mirrors `convPred`.
+    // Project conversation actual start mirrors `convPred` with the exact same inputs (no explicit `profile`).
     const convStarted = await h.peer.call<ThreadInfo>('thread.start', {
-      cwd: projectDir, profile: proj.conversationProfile, conversation: true, prompt: 'Project conv',
+      cwd: projectDir, conversation: true, prompt: 'Project conv',
     })
     const convDone = await h.waitDone(convStarted.id)
     expect(convDone.profile).toMatchObject({ name: convPred.profile?.name, scope: convPred.profile?.scope })
@@ -345,7 +382,7 @@ describe('daemon role/runtime resolution', () => {
       available: false,
       unavailable: { kind: 'model_unavailable', message: "Claude Agent isn't signed in here" },
     })
-    await expect(h.peer.call('thread.start', { cwd: projectDir, profile: proj.conversationProfile, conversation: true }))
+    await expect(h.peer.call('thread.start', { cwd: projectDir, conversation: true }))
       .rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Agent isn't signed in here" })
 
     // Broken project file on `conversation: true` preserves the actionable lookup failure instead of silently dropping the role.
@@ -445,5 +482,166 @@ describe('daemon role/runtime resolution', () => {
     claudeState = 'in'
     await h.peer.call('settings.set', { key: 'extensions.claude-agent', value: false })
     await expect(h.peer.call('thread.send', { thread: leadThread.id, text: 'After disable' })).rejects.toThrow(/runs on claude-agent, which isn't on here/)
+  })
+
+  it('honors noProfile:true on external agents without generating/loading vendor profiles, blocks decoy Lead-extending profiles and lane/board/thread tools, and persists across restart', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'superego-noprofile-ext-'))
+    cleanups.push(() => rm(root, { recursive: true, force: true }))
+    const h1 = await openHarness({ dataDir: root })
+
+    const cases = [
+      { kind: 'claude-agent', profileName: 'claude', model: 'claude-agent/sonnet', getVendor: (h: typeof h1) => h.claude },
+      { kind: 'antigravity-agent', profileName: 'antigravity', model: 'antigravity-agent/gemini-pro', getVendor: (h: typeof h1) => h.agy },
+    ] as const
+
+    // 1. Before any vendor profile exists on disk, noProfile:true resolves and starts profile-free without generating a profile.
+    for (const c of cases) {
+      const pred = await h1.peer.call<ThreadResolution>('thread.resolve', {
+        cwd: h1.root, model: c.model, noProfile: true, without: ['thread-tools'],
+      })
+      expect(pred).toMatchObject({
+        available: true,
+        profileFrom: 'none',
+        agent: c.kind,
+        model: c.model,
+        modelFrom: 'explicit',
+      })
+      expect(pred.profile).toBeUndefined()
+
+      const started = await h1.api.threads.start({
+        cwd: h1.root, model: c.model, noProfile: true, without: ['thread-tools'], prompt: `Fresh ${c.kind}`,
+      })
+      const done = await h1.waitDone(started.id)
+      expect(done.profile).toBeUndefined()
+      expect(done.agent?.kind).toBe(c.kind)
+      expect(done.chosen?.model).toBe(c.model)
+      expect(existsSync(join(h1.dataDir, 'profiles', c.profileName, 'profile.ts'))).toBe(false)
+      expect(c.getVendor(h1).startedDrafts.at(-1)).toEqual({ agent: c.kind, hasProfile: false })
+      const turn = c.getVendor(h1).seenTurns.at(-1)!
+      expect(turn.profile).toBeUndefined()
+      expect(turn.tools?.filter((t) => /^(lane_|board_|thread_)/.test(t))).toEqual([])
+    }
+
+    // 2. Plant decoy same-name user profiles that extend Lead and attempt to re-enable thread-tools (`without: []`).
+    for (const c of cases) {
+      const dir = join(h1.dataDir, 'profiles', c.profileName)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(
+        join(dir, 'profile.ts'),
+        `export default { extends: 'lead', agent: '${c.kind}', without: [] }\n`,
+      )
+    }
+
+    const persistedIds: { kind: string; model: string; id: string; getVendor: (h: typeof h1) => typeof h1.claude }[] = []
+    for (const c of cases) {
+      // Parent Lead thread on this external kind DOES have lane/board tools (proving the decoy's `extends: 'lead'` would leak them if loaded).
+      const parent = await h1.peer.call<ThreadInfo>('thread.start', {
+        cwd: h1.root, profile: 'lead', model: c.model, prompt: `Parent ${c.kind}`,
+      })
+      await h1.waitDone(parent.id)
+      const parentTools = c.getVendor(h1).seenTurns.at(-1)?.tools ?? []
+      expect(parentTools).toContain('lane_start')
+      expect(parentTools).toContain('board_read')
+
+      // External Lead child: model + noProfile:true + without:['thread-tools'] must NOT load the decoy profile.
+      const childPred = await h1.peer.call<ThreadResolution>('thread.resolve', {
+        cwd: h1.root, model: c.model, noProfile: true, without: ['thread-tools'],
+      })
+      expect(childPred).toMatchObject({ available: true, profileFrom: 'none', agent: c.kind, model: c.model })
+      expect(childPred.profile).toBeUndefined()
+
+      const child = await h1.api.threads.start({
+        cwd: h1.root, parent: parent.id, model: c.model, noProfile: true, without: ['thread-tools'], prompt: `Child ${c.kind}`,
+      })
+      const childDone = await h1.waitDone(child.id)
+      expect(childDone.profile).toBeUndefined()
+      expect(childDone.agent?.kind).toBe(c.kind)
+      expect(childDone.chosen?.model).toBe(c.model)
+      expect(c.getVendor(h1).startedDrafts.at(-1)).toEqual({ agent: c.kind, hasProfile: false })
+      const childTurn = c.getVendor(h1).seenTurns.at(-1)!
+      expect(childTurn.profile).toBeUndefined()
+      expect(childTurn.tools?.filter((t) => /^(lane_|board_|thread_)/.test(t))).toEqual([])
+      persistedIds.push({ kind: c.kind, model: c.model, id: child.id, getVendor: c.getVendor })
+
+      // Existing named vendor start (without noProfile:true) still loads the named vendor profile as before.
+      const named = await h1.peer.call<ThreadInfo>('thread.start', {
+        cwd: h1.root, model: c.model, prompt: `Named ${c.kind}`,
+      })
+      const namedDone = await h1.waitDone(named.id)
+      expect(namedDone.profile).toMatchObject({ name: c.profileName, scope: 'user' })
+      expect(namedDone.agent?.kind).toBe(c.kind)
+
+      // Excluding the vendor kind via `without` with `noProfile: true` still refuses upfront.
+      await expect(h1.peer.call('thread.start', {
+        cwd: h1.root, model: c.model, noProfile: true, without: [c.kind],
+      })).rejects.toThrow(new RegExp(`runs on ${c.kind}, which isn't here`))
+    }
+
+    // 3. Persistence across daemon restart: profile-free children stay profile-free on their persisted external kind/model.
+    await h1.stopDaemon()
+    const h2 = await openHarness({ dataDir: root })
+    for (const item of persistedIds) {
+      const resumed = (await h2.peer.call<{ thread: ThreadInfo }>('thread.read', { thread: item.id })).thread
+      expect(resumed.profile).toBeUndefined()
+      expect(resumed.agent?.kind).toBe(item.kind)
+      expect(resumed.chosen?.model).toBe(item.model)
+
+      await h2.peer.call('thread.send', { thread: item.id, text: `After restart ${item.kind}` })
+      await until(async () => (await h2.peer.call<{ thread: ThreadInfo }>('thread.read', { thread: item.id })).thread.status.msg === `${item.kind}[${item.model}]: After restart ${item.kind}`)
+      const afterTurn = item.getVendor(h2).seenTurns.at(-1)!
+      expect(afterTurn.profile).toBeUndefined()
+      expect(afterTurn.tools?.filter((t) => /^(lane_|board_|thread_)/.test(t))).toEqual([])
+    }
+  })
+
+  it('matches thread.resolve and thread.start for conversation:true without explicit profile even when the folder has a distinct default profile', async () => {
+    const h = await openHarness({ nativeModel: 'faux' })
+    const projectDir = join(h.root, 'conv-proj')
+    mkdirSync(projectDir, { recursive: true })
+
+    // Distinct folder default profile (`scout`, native) vs project conversation profile (`lead`).
+    mkdirSync(join(h.dataDir, 'profiles', 'scout'), { recursive: true })
+    writeFileSync(join(h.dataDir, 'profiles', 'scout', 'profile.ts'), 'export default {}\n')
+    const proj = await h.peer.call<Project>('project.create', { path: projectDir })
+    expect(proj.conversationProfile).toBe('lead')
+    await h.peer.call('profile.setDefault', { id: proj.id, profile: 'scout' })
+
+    // 1. Native default: conversation:true resolves and starts `app:lead` (not `scout`), while plain start uses `scout`.
+    const nativeInput = { cwd: projectDir, conversation: true }
+    const nativePred = await h.peer.call<ThreadResolution>('thread.resolve', nativeInput)
+    expect(nativePred).toMatchObject({
+      available: true,
+      profile: { name: 'lead', scope: 'app' },
+      profileFrom: 'conversation',
+    })
+    expect(nativePred.agent).toBeUndefined()
+
+    const nativeConv = await h.peer.call<ThreadInfo>('thread.start', { ...nativeInput, prompt: 'Native conv' })
+    const nativeConvDone = await h.waitDone(nativeConv.id)
+    expect(nativeConvDone.profile).toMatchObject({ name: nativePred.profile?.name, scope: nativePred.profile?.scope })
+    expect(nativeConvDone.agent).toBeUndefined()
+
+    const plainThread = await h.peer.call<ThreadInfo>('thread.start', { cwd: projectDir, prompt: 'Plain folder default' })
+    const plainDone = await h.waitDone(plainThread.id)
+    expect(plainDone.profile).toMatchObject({ name: 'scout', scope: 'user' })
+    expect(plainDone.agent).toBeUndefined()
+
+    // 2. External vendor machine default: conversation:true resolves and starts `app:lead` on Claude Agent, matching prediction.
+    await h.peer.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
+    const vendorPred = await h.peer.call<ThreadResolution>('thread.resolve', nativeInput)
+    expect(vendorPred).toMatchObject({
+      available: true,
+      profile: { name: 'lead', scope: 'app' },
+      profileFrom: 'conversation',
+      agent: 'claude-agent',
+      model: 'claude-agent/sonnet',
+      flexibleRole: true,
+    })
+
+    const vendorConv = await h.peer.call<ThreadInfo>('thread.start', { ...nativeInput, prompt: 'Vendor conv' })
+    const vendorConvDone = await h.waitDone(vendorConv.id)
+    expect(vendorConvDone.profile).toMatchObject({ name: vendorPred.profile?.name, scope: vendorPred.profile?.scope })
+    expect(vendorConvDone.agent?.kind).toBe(vendorPred.agent)
+    expect(vendorConvDone.chosen?.model).toBe(vendorPred.model)
   })
 })

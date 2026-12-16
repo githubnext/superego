@@ -235,6 +235,8 @@ export type ThreadDraft = {
   parentAt?: ThreadAt
   /** The profile it starts with, as loaded. */
   profile?: { ref: ProfileRef; spec: LoadedSpec }
+  /** The resolved external agent kind it will run on, if not Superego's own (from its profile, a flexible role, or a profile-free vendor start). */
+  agent?: string
   /** What extensions were asked for, by name: its profile's `options`, then `NewThread.options` over them. */
   options: Record<string, Json>
 }

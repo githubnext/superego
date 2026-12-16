@@ -164,10 +164,10 @@ export async function resolveThreadRuntime(
     throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(modelKind)}`)
   }
 
-  // Started on another kind's model with no profile named: use that kind's own profile (making it on start).
+  // Started on another kind's model with no profile named (and not explicitly profile-free): use that kind's own profile (making it on start).
   let finalRef = ref
   let finalLoaded = loaded
-  if (!finalRef && !pendingKindProfile && !hidden && modelKind) {
+  if (!finalRef && !pendingKindProfile && !hidden && !noProfile && modelKind) {
     const own = deps.extensions.kindProfile(modelKind)
     if (own) {
       if (createKindProfile) {
@@ -188,7 +188,7 @@ export async function resolveThreadRuntime(
   }
 
   // Its kind of agent, for its whole life: pinned profile's `agent`, else for bundled Lead a compatible vendor kind,
-  // else native Superego.
+  // else a pending kind profile or profile-free vendor start (`noProfile: true`), else native Superego.
   const pinnedKind = typeof finalLoaded?.spec.agent === 'string' && finalLoaded.spec.agent ? finalLoaded.spec.agent : undefined
   let kind: string | undefined
   if (pinnedKind) {
@@ -204,16 +204,21 @@ export async function resolveThreadRuntime(
     }
   } else if (pendingKindProfile && modelKind) {
     kind = modelKind
+  } else if (noProfile && !finalRef && modelKind) {
+    kind = modelKind
   }
 
   const effectiveWithout = new Set([...without, ...(finalLoaded?.spec.without ?? [])])
   if (kind && !deps.extensions.runnerOf(kind, effectiveWithout)) {
-    throw new RpcError('invalid', `Profile ${finalRef?.name ?? pendingKindProfile?.name ?? kind} runs on ${kind}, which isn't here`, {
+    const who = finalRef?.name ?? pendingKindProfile?.name
+    throw new RpcError('invalid', `${who ? `Profile ${who}` : 'This thread'} runs on ${kind}, which isn't here`, {
       hint: `Turn on the extension that has ${kind} in Settings.`,
     })
   }
   if (kind && fork) {
-    throw new RpcError('invalid', `Profile ${finalRef!.name} runs on ${deps.extensions.kindTitle(kind)} now: this thread can't be forked with it`)
+    throw new RpcError('invalid', finalRef
+      ? `Profile ${finalRef.name} runs on ${deps.extensions.kindTitle(kind)} now: this thread can't be forked with it`
+      : `This thread runs on ${deps.extensions.kindTitle(kind)}: it can't be forked`)
   }
   if (ownModel && modelKind !== kind) {
     const runsOn = finalRef

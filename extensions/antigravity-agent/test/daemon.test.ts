@@ -1,6 +1,6 @@
 // Antigravity Agent threads end to end, on a fake `agy` (fake-agy.mjs): a daemon with the extension and a profile that
 // picks it. Its turns (streamed, kept, resumed), tool calls and what they ask, Stop, sign-in, the model menu and setup.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -564,5 +564,33 @@ describe('setup', () => {
   it("refuses a profile's antigravityAgent it can't run with", async () => {
     await start({ profile: profileOf({ mode: 'yolo' }) })
     await expect(d!.reload()).rejects.toThrow(/antigravityAgent.mode is one of default, accept-edits, auto, plan/)
+  })
+
+  it('runs profile-free Antigravity threads via starting hook without creating or loading an antigravity profile', async () => {
+    await start()
+    const profileFile = join(d!.dataDir, 'profiles', 'antigravity', 'profile.ts')
+    expect(existsSync(profileFile)).toBe(false)
+
+    // 1. No antigravity profile on disk: noProfile:true runs on Antigravity without generating a profile.
+    const thread = await d!.call<ThreadInfo>('thread.start', {
+      cwd, model: 'antigravity-agent/gemini-4-hydrogen', noProfile: true,
+    })
+    expect(thread.profile).toBeUndefined()
+    expect(thread.agent?.kind).toBe('antigravity-agent')
+    expect(thread.chosen?.model).toBe('antigravity-agent/gemini-4-hydrogen')
+    expect(existsSync(profileFile)).toBe(false)
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    const kept = await d!.watch<Kept>(KEPT, { scope: thread.id })
+    expect(kept.value.sessionId).toBeTruthy()
+
+    // 2. Decoy antigravity profile on disk is ignored when noProfile:true.
+    mkdirSync(join(d!.dataDir, 'profiles', 'antigravity'), { recursive: true })
+    writeFileSync(profileFile, "export default { agent: 'antigravity-agent', prompt: 'decoy' }\n")
+    const second = await d!.call<ThreadInfo>('thread.start', {
+      cwd, model: 'antigravity-agent/gemini-4-hydrogen', noProfile: true,
+    })
+    expect(second.profile).toBeUndefined()
+    expect(second.agent?.kind).toBe('antigravity-agent')
+    expect((await d!.send(second, 'Quiet')).status.msg).toBe('Quiet turn 1')
   })
 })

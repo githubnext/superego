@@ -1349,6 +1349,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...(given !== undefined ? { model: given } : {}),
       ...(thinking !== undefined ? { thinking } : {}),
       ...(leaving !== undefined ? { without: leaving } : {}),
+      ...(conversation !== undefined ? { conversation } : {}),
       hidden: Boolean(hidden),
       fork: Boolean(how.fork),
       ...(how.profile ? { forcedProfile: how.profile } : {}),
@@ -1371,6 +1372,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const draft: ThreadDraft = {
       cwd: dir, root, ...(checkout ? { checkout } : {}), ...(project ? { project } : {}), title: title?.trim() ?? '',
       ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(parentAt ? { parentAt: { ...parentAt } } : {}), ...(ref && draftSpec ? { profile: { ref, spec: draftSpec } } : {}),
+      ...(kind ? { agent: kind } : {}),
       // Its profile's, then what it was started with.
       options: { ...clone(loaded?.spec.options), ...clone(asked) },
     }

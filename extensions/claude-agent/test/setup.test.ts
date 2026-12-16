@@ -1,7 +1,7 @@
 // Setup's side of Claude Agent: whether Claude Code is installed and signed in (`claude auth status`, run on a fake
 // `claude` here, never touching anyone's sign-in), as setup, Settings and the model menus tell it, and the "claude"
 // profile it makes, left alone once there.
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -9,8 +9,8 @@ import { arr, obj, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon, type TestDaemonOptions } from '@superegotools/sdk/testing'
 import { claudeAgent } from '../src/daemon.ts'
-import type { ModelCatalog, SettingsSnapshot } from '@superegotools/protocol'
-import { about, authDetail, CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, signedIn, TERMINAL } from '../src/shared.ts'
+import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
+import { about, authDetail, CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, signedIn, TERMINAL, type ProjectFacts } from '../src/shared.ts'
 
 let dir: string | undefined
 const dirs: string[] = []
@@ -197,4 +197,34 @@ it("looks at Claude Code again before a new thread starts on it by default, once
     vi.setSystemTime(Date.now() + 61_000)
     await expect(daemon.call('thread.start', {})).rejects.toMatchObject({ kind: 'model_unavailable', message: "Claude Code isn't signed in here: run claude, then /login" })
   } finally { vi.useRealTimers() }
+})
+
+it('initializes project config trust checks on profile-free Claude Agent threads without creating or loading a claude profile', async () => {
+  const claude = fakeClaude({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro' })
+  daemon = await started(async () => claude)
+  const repo = mkdtempSync(join(tmpdir(), 'superego-claude-noprofile-'))
+  dirs.push(repo)
+  writeFileSync(join(repo, 'CLAUDE.md'), 'Repo instructions.\n')
+
+  // 1. No claude profile on disk: noProfile:true must not generate one, yet starting + started hooks still inspect CLAUDE.md.
+  const first = await daemon.call<ThreadInfo>('thread.start', {
+    cwd: repo, model: 'claude-agent/sonnet', noProfile: true,
+  })
+  expect(first.profile).toBeUndefined()
+  expect(first.agent?.kind).toBe('claude-agent')
+  expect(first.chosen?.model).toBe('claude-agent/sonnet')
+  expect(existsSync(join(daemon.dataDir, 'profiles', 'claude', 'profile.ts'))).toBe(false)
+  const firstFacts = (await daemon.info(first)).facts?.[about.name] as ProjectFacts | undefined
+  expect(firstFacts).toMatchObject({ cwd: repo, files: ['CLAUDE.md'], onlyInstructions: true, allowed: false, changed: false })
+
+  // 2. Decoy claude profile on disk is ignored when noProfile:true, and trust facts are still populated.
+  mkdirSync(join(daemon.dataDir, 'profiles', 'claude'), { recursive: true })
+  writeFileSync(join(daemon.dataDir, 'profiles', 'claude', 'profile.ts'), "export default { agent: 'claude-agent', prompt: 'decoy' }\n")
+  const second = await daemon.call<ThreadInfo>('thread.start', {
+    cwd: repo, model: 'claude-agent/sonnet', noProfile: true,
+  })
+  expect(second.profile).toBeUndefined()
+  expect(second.agent?.kind).toBe('claude-agent')
+  const secondFacts = (await daemon.info(second)).facts?.[about.name] as ProjectFacts | undefined
+  expect(secondFacts).toMatchObject({ cwd: repo, files: ['CLAUDE.md'], onlyInstructions: true, allowed: false, changed: false })
 })

@@ -325,7 +325,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         void write.finally(() => pendingWrites.delete(write))
       }
       superego.thread<Kept>({
-        starting(draft) { if (draft.profile?.spec.agent === about.name) return { state: {} } },
+        starting(draft) { if ((draft.agent ?? draft.profile?.spec.agent) === about.name) return { state: {} } },
         archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
         // Sent to again (or going on): it no longer waits.
         turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },

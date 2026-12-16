@@ -416,7 +416,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       superego.thread<Kept>({
         // A Claude Agent thread's folder is looked at once it's made (where it works, a worktree's say), for the window
         // to say before its first turn what that turn would go without.
-        starting(draft) { if (draft.profile?.spec.agent === 'claude-agent') return { state: {} } },
+        starting(draft) { if ((draft.agent ?? draft.profile?.spec.agent) === 'claude-agent') return { state: {} } },
         async started(thread) { if (await kept.get(thread.id)) await look(thread.id, thread.cwd) },
         archived(thread) { chosen.delete(thread.id); processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
         // Sent to again (or going on): it no longer waits.
