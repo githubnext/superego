@@ -546,3 +546,86 @@ it('handles unavailable choices and stale-catalog rejections without misleading 
   await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes("Claude Code isn't signed in")), 'rejection surfaced')
   expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Keep me on rejection')
 })
+
+it('keeps all models open in drafts on implicit kind profiles and sends the chosen model to thread.start', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] }],
+    favourites: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic' }],
+    agents: [
+      {
+        kind: 'claude-agent',
+        title: 'Claude Agent',
+        profile: 'claude',
+        models: [
+          { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'high'] },
+          { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+        ],
+      },
+      {
+        kind: 'antigravity-agent',
+        title: 'Antigravity',
+        profile: 'antigravity',
+        models: [{ value: 'antigravity-agent/gemini-2.5-pro', label: 'Gemini 2.5 Pro', thinking: ['low', 'medium'] }],
+      },
+    ],
+    default: { model: 'claude-agent/opus', thinking: 'high' },
+  }
+  const started: Record<string, unknown>[] = []
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'claude', scope: 'user', dir: '/u/claude', allowed: true, agent: 'claude-agent' },
+        { name: 'antigravity', scope: 'user', dir: '/u/antigravity', allowed: true, agent: 'antigravity-agent' },
+      ],
+      'profile.default': () => ({ root: '/dev/site', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; model?: string; thinking?: string }) => {
+        const model = params.model ?? 'claude-agent/opus'
+        const isAgy = model.startsWith('antigravity-agent/')
+        const kindProfile = isAgy ? 'antigravity' : 'claude'
+        return {
+          profile: { name: kindProfile, scope: 'user', dir: `/u/${kindProfile}` },
+          profileFrom: params.profile ? 'explicit' : 'kind',
+          agent: isAgy ? 'antigravity-agent' : 'claude-agent',
+          agentTitle: isAgy ? 'Antigravity' : 'Claude Agent',
+          model,
+          modelFrom: params.model ? 'explicit' : 'machine',
+          thinking: params.thinking ?? 'high',
+          available: true,
+        }
+      },
+      'thread.start': (params: Record<string, unknown>) => {
+        started.push(params)
+        return testThread({ id: 'draft-started-1', cwd: '/dev/site' })
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/dev/site', title: 'Draft pick' })
+  await ui.until(() => $('.thread-draft__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'implicit draft resolved')
+
+  // First click shows Favourites, Claude Agent, and Antigravity.
+  $('.thread-draft [aria-label="Model"]')!.click()
+  await ui.until(() => $$('.model-picker__heading-title').length === 3, 'all groups shown on first click')
+  expect($$('.model-picker__heading-title').map((el) => el.textContent)).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+
+  // Picking Sonnet on the implicit profile keeps all choices open on the next click.
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => $('.thread-draft__summary')?.textContent?.startsWith('Claude Agent · Sonnet') === true, 'Sonnet resolved')
+  $('.thread-draft [aria-label="Model"]')!.click()
+  await ui.until(() => $$('.model-picker__heading-title').length === 3, 'all groups still shown after picking')
+  expect($$('.model-picker__heading-title').map((el) => el.textContent)).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+
+  // Switch to Antigravity and send: draft text preserved until sent, thread.start receives chosen model without explicit profile.
+  $$('.model-picker__item').find((el) => el.textContent === 'Gemini 2.5 Pro')!.click()
+  await ui.until(() => $('.thread-draft__summary')?.textContent?.startsWith('Antigravity · Gemini 2.5 Pro') === true, 'Antigravity resolved')
+  await ui.type('.thread-draft textarea', 'Continue on Antigravity')
+  await ui.key('enter')
+  await ui.until(() => started.length === 1, 'draft started')
+  expect(started[0]).toMatchObject({ cwd: '/dev/site', model: 'antigravity-agent/gemini-2.5-pro', prompt: 'Continue on Antigravity' })
+  expect(started[0]).not.toHaveProperty('profile')
+})

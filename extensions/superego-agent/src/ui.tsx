@@ -8,12 +8,12 @@
 // row's button (Fix, Commit…) puts the ask in its composer. The composer asks Superego, or starts a thread of its own
 // (New thread, or ⌘⏎ while the agent isn't busy); at its right, Give me a briefing asks it for one (briefing.tsx).
 import {
-  Chip, defineAction, defineUiExtension, factsOf, FolderField, has, HomeBriefing, mentionRef, recentFolders, useAllProjects, useApp, useComposer, useComposerClaim,
+  call, Chip, defineAction, defineUiExtension, factsOf, FolderField, has, HomeBriefing, mentionRef, recentFolders, useAllProjects, useApp, useComposer, useComposerClaim,
   useDispatch, useMachines, useMethod, useSelection, useStartThread, useThreads, type HomeAsk, type SlotProps, type Store, type ViewProps,
 } from '@superegotools/app/ui'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { agentName, type AgentKindMenu, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Select, SuperegoMark } from '@superegotools/ui'
 import { keyLabel, type MachineEntry } from '@superegotools/app/ui'
 import './styles.css'
@@ -31,18 +31,96 @@ const agentMachine = (machines: MachineEntry[], chosen: string) => {
   return (ones.find((m) => m.id === chosen) ?? ones.find((m) => m.id === 'local') ?? ones[0])?.id
 }
 
-/** Whether Home on `machine` can run natively, or only installed external agents are available. */
-function useHomeAvailability(machine: MachineEntry, thread: ThreadInfo | undefined) {
+type HomeCheck =
+  | { status: 'loading' }
+  | { status: 'error'; error: Error }
+  | { status: 'ready'; availability: HomeAvailability; catalog: ModelCatalog }
+
+const LOADING_CHECK: HomeCheck = { status: 'loading' }
+
+/**
+ * Shared fail-closed availability tracker for Home (`AgentHome` and `Modes`).
+ * Never serves stale cached responses across machine/model changes, failures, or retries, and drops out-of-order answers.
+ */
+class HomeAvailabilityTracker {
+  #key: string | undefined
+  #seq = 0
+  #state: HomeCheck = LOADING_CHECK
+  #listeners = new Set<() => void>()
+  #holders = new Map<string, number>()
+
+  snapshot(key: string | undefined): HomeCheck {
+    if (!key || this.#key !== key) return LOADING_CHECK
+    return this.#state
+  }
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener)
+    return () => { this.#listeners.delete(listener) }
+  }
+
+  retain(key: string, machineId: string, chosenModel: string | undefined): () => void {
+    this.#holders.set(key, (this.#holders.get(key) ?? 0) + 1)
+    if (this.#key !== key) this.#fetch(key, machineId, chosenModel)
+    return () => {
+      const next = (this.#holders.get(key) ?? 1) - 1
+      if (next > 0) {
+        this.#holders.set(key, next)
+        return
+      }
+      this.#holders.delete(key)
+      if (this.#key === key) {
+        this.#key = undefined
+        this.#seq++
+        this.#state = LOADING_CHECK
+      }
+    }
+  }
+
+  retry(key: string, machineId: string, chosenModel: string | undefined) {
+    this.#fetch(key, machineId, chosenModel)
+  }
+
+  #fetch(key: string, machineId: string, chosenModel: string | undefined) {
+    this.#key = key
+    const seq = ++this.#seq
+    this.#state = LOADING_CHECK
+    this.#notify()
+    void call<ModelCatalog>(machineId, 'agent.models', EMPTY_PARAMS).then(
+      (catalog) => {
+        if (this.#seq !== seq || this.#key !== key) return
+        this.#state = { status: 'ready', catalog, availability: homeAvailability(catalog, chosenModel) }
+        this.#notify()
+      },
+      (error: unknown) => {
+        if (this.#seq !== seq || this.#key !== key) return
+        console.error(`Checking ${machineId}'s available agents for Home failed`, error)
+        this.#state = { status: 'error', error: error instanceof Error ? error : new Error(String(error)) }
+        this.#notify()
+      },
+    )
+  }
+
+  #notify() {
+    for (const listener of this.#listeners) listener()
+  }
+}
+
+/** Whether Home on `machine` can run natively, or only installed external agents are available (fail-closed until known). */
+function useHomeAvailability(tracker: HomeAvailabilityTracker, machine: MachineEntry, thread: ThreadInfo | undefined) {
   const enabled = isAgent(thread) && machine.state === 'connected'
-  const models = useMethod<ModelCatalog>(machine.id, 'agent.models', EMPTY_PARAMS, {
-    enabled,
-    refresh: thread?.chosen?.model ?? '',
-  })
-  const availability = useMemo<HomeAvailability | undefined>(
-    () => models.data ? homeAvailability(models.data, thread?.chosen?.model) : undefined,
-    [models.data, thread?.chosen?.model],
+  const chosenModel = thread?.chosen?.model
+  const key = enabled && thread ? `${machine.id}\0${thread.id}\0${chosenModel ?? ''}` : undefined
+  const check = useSyncExternalStore(tracker.subscribe, () => tracker.snapshot(key))
+  useEffect(() => {
+    if (!key) return
+    return tracker.retain(key, machine.id, chosenModel)
+  }, [tracker, key, machine.id, chosenModel])
+  const retry = useMemo(
+    () => () => { if (key) tracker.retry(key, machine.id, chosenModel) },
+    [tracker, key, machine.id, chosenModel],
   )
-  return { availability, catalog: models.data, error: models.error, refetch: models.refetch }
+  return { check, retry }
 }
 
 /** Choose "an" before a vowel-starting agent title ("Antigravity"), "a" otherwise ("Claude Agent"). */
@@ -61,8 +139,9 @@ export default defineUiExtension({
     const asked = superego.store<string | null>('asked', null)
     const mode = superego.store<Mode>('mode', 'ask')
     const vendorAgent = superego.store<string | null>('vendor-agent', null, { persist: true })
-    superego.slot('thread.lead', (props: SlotProps['thread.lead']) => <AgentHome {...props} asked={asked} />)
-    superego.slot('composer.above', (props: SlotProps['composer.above']) => <Modes {...props} asked={asked} mode={mode} vendorAgent={vendorAgent} />, { order: 10 })
+    const tracker = new HomeAvailabilityTracker()
+    superego.slot('thread.lead', (props: SlotProps['thread.lead']) => <AgentHome {...props} asked={asked} tracker={tracker} />)
+    superego.slot('composer.above', (props: SlotProps['composer.above']) => <Modes {...props} asked={asked} mode={mode} vendorAgent={vendorAgent} tracker={tracker} />, { order: 10 })
     superego.composer.sentWith({
       read: (blocks) => { const at = outsideBlocks(blocks); return at.length ? { items: [true], blocks: at } : undefined },
       component: OutsideChip,
@@ -151,15 +230,16 @@ function OutsideChip() {
 type Mode = 'ask' | 'new'
 
 /** At the head of its conversation: Home's briefing while it's empty, its strip once you're talking. */
-function AgentHome({ machine, thread, empty, asked }: SlotProps['thread.lead'] & { asked: Store<string | null> }) {
+function AgentHome({ machine, thread, empty, asked, tracker }: SlotProps['thread.lead'] & { asked: Store<string | null>; tracker: HomeAvailabilityTracker }) {
   const machines = useMachines()
-  const { availability } = useHomeAvailability(machine, thread)
+  const { check } = useHomeAvailability(tracker, machine, thread)
   const ask = useMemo<HomeAsk>(() => ({
     ask: (text) => asked.set(text),
     ref: (on, id) => mentionRef('thread', on === machine.id ? id : `${on}/${id}`),
   }), [machine.id])
   if (!isAgent(thread)) return null
-  return <HomeBriefing machines={machines} compact={empty !== true} ask={availability?.kind === 'vendor-only' ? undefined : ask} />
+  const canAsk = check.status === 'ready' && check.availability.kind === 'native'
+  return <HomeBriefing machines={machines} compact={empty !== true} ask={canAsk ? ask : undefined} />
 }
 
 /**
@@ -262,24 +342,52 @@ function VendorStart({
 }
 
 /**
+ * Fail-closed composer claim over Home while available agents are loading or failed to load:
+ * blocks all sends (including keyboard) while preserving the user's unsent draft.
+ */
+function UnavailableHome({ error, onRetry }: { error?: Error; onRetry(): void }) {
+  useComposerClaim({
+    placeholder: error ? "Couldn't check available agents" : 'Checking available agents…',
+    label: 'Send',
+    disabled: true,
+    submit: async () => {},
+  })
+  if (error) {
+    return (
+      <div className="superego-agent-status superego-agent-status--error" role="alert">
+        <span className="superego-selectable">Couldn't check available agents: {error.message}</span>
+        <Button variant="ghost" onClick={onRetry}>Try again</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="superego-agent-status" role="status">
+      <span>Checking available agents…</span>
+    </div>
+  )
+}
+
+/**
  * Over its composer: Ask Superego or New thread. New thread claims the composer, starting a thread with what's sent where
  * Home starts them; ⌘⏎ does that from Ask Superego too, while the agent isn't busy (busy, it's the composer's
- * follow-up). Takes in what a Home row asked. When Home cannot run natively and an external agent is installed, shows
- * `VendorStart` instead.
+ * follow-up). Takes in what a Home row asked. Fails closed while `agent.models` is loading or errored; when Home cannot
+ * run natively and an external agent is installed, shows `VendorStart` instead.
  */
-function Modes({ machine, thread, asked, mode, vendorAgent }: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; vendorAgent: Store<string | null> }) {
+function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; vendorAgent: Store<string | null>; tracker: HomeAvailabilityTracker }) {
   const agent = isAgent(thread)
-  const { availability, error: catalogError, refetch } = useHomeAvailability(machine, thread)
+  const { check, retry } = useHomeAvailability(tracker, machine, thread)
   if (!agent) return null
-  if (availability?.kind === 'vendor-only') {
-    return <VendorStart machine={machine} availability={availability} vendorAgent={vendorAgent} onRefetch={refetch} />
+  if (check.status === 'loading') return <UnavailableHome onRetry={retry} />
+  if (check.status === 'error') return <UnavailableHome error={check.error} onRetry={retry} />
+  if (check.availability.kind === 'vendor-only') {
+    return <VendorStart machine={machine} availability={check.availability} vendorAgent={vendorAgent} onRefetch={retry} />
   }
-  return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} catalogError={catalogError} onRetryCatalog={refetch} />
+  return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} />
 }
 
 function NativeModes({
-  machine, thread, asked, mode, catalogError, onRetryCatalog,
-}: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; catalogError?: Error; onRetryCatalog(): void }) {
+  machine, thread, asked, mode,
+}: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode> }) {
   const app = useApp()
   const machines = useMachines()
   const composer = useComposer()
@@ -334,12 +442,6 @@ function NativeModes({
         options={[{ value: 'ask', label: `Ask ${name}` }, { value: 'new', label: 'New thread' }]} />
       <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${keyLabel('mod+enter')} starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
       <BriefingButton machine={machine} onFailed={setFailed} />
-      {catalogError && (
-        <span className="superego-agent-modes__failed superego-selectable" role="alert">
-          Couldn't check available agents: {catalogError.message}{' '}
-          <Button variant="ghost" onClick={onRetryCatalog}>Try again</Button>
-        </span>
-      )}
       {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
     </div>
   )

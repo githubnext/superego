@@ -31,3 +31,7 @@
 .superego-agent-vendor .folder-field__list { top: auto; bottom: calc(100% + 4px); }
 .superego-agent-vendor__status { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; color: var(--superego-status-warn-text, var(--superego-status-error-text)); }
 .superego-agent-vendor__status .superego-btn { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); }
+/* Fail-closed status over Home's composer while available agents are being checked or couldn't be loaded. */
+.superego-agent-status { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; padding: 0 4px 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.superego-agent-status--error { color: var(--superego-status-error-text); }
+.superego-agent-status .superego-btn { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); }

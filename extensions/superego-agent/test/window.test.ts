@@ -7,12 +7,12 @@ import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
 import { defineTask } from '@earendil-works/pi-durable'
 import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { mountUi, testDaemon, fakeMachine, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superegotools/app/ui'
 import { superegoAgent } from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { BRIEFING_ASK } from '../src/briefing.tsx'
-import { ONBOARDED, type ActionLogEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
+import { FEATURES, ONBOARDED, type ActionLogEntry, type ModelCatalog, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -353,4 +353,175 @@ it('preserves unsent draft and shows clean error when starting a thread from saf
   // Unsent draft is preserved.
   expect(prompt()?.value).toBe('Fix the build')
   expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toEqual([])
+})
+
+it('fails closed in Home while agent.models is loading, errored, or stale, preserves drafts, blocks keyboard sends, and makes zero native calls on configured native + external default', async () => {
+  localStorage.clear()
+  const homeThread = testThread({
+    id: 'home-1',
+    title: 'Superego test',
+    hidden: true,
+    owner: 'superego-agent',
+    facts: { 'superego-agent': true },
+    cwd: '/tmp/work',
+  })
+  const workThread = testThread({ id: 'work-1', title: 'Existing work', cwd: '/tmp/work' })
+  const vendorDefaultWithNative: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] }],
+    agents: [{
+      kind: 'claude-agent',
+      title: 'Claude Agent',
+      profile: 'claude',
+      models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'high'] }],
+    }],
+    default: { model: 'claude-agent/sonnet', thinking: 'high' },
+  }
+  const staleNativeOnly: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] }],
+    agents: [],
+    default: { model: 'anthropic/claude-sonnet-4', thinking: 'high' },
+  }
+
+  const nativeCalls: string[] = []
+  const started: Record<string, unknown>[] = []
+  const pending: { resolve(c: ModelCatalog): void; reject(e: Error): void }[] = []
+
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES, 'ext:superego-agent'],
+    threads: [workThread, homeThread],
+    methods: {
+      'thread.watch': () => ({ sub: 'sub-home-1', value: { entries: [], docs: {}, status: { state: 'idle' } } }),
+      'unwatch': () => ({}),
+      'superego-agent.ask': (params: { prompt?: string }) => {
+        if (params?.prompt) nativeCalls.push(`superego-agent.ask:${params.prompt}`)
+        return homeThread
+      },
+      'thread.send': (params: Record<string, unknown>) => {
+        nativeCalls.push(`thread.send:${JSON.stringify(params)}`)
+        return {}
+      },
+      'thread.start': (params: Record<string, unknown>) => {
+        started.push(params)
+        return testThread({ id: 'started-vendor-1', cwd: '/tmp/work' })
+      },
+      'agent.models': () => new Promise<ModelCatalog>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      }),
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine], extensions: [agentUi, listing], select: { thread: homeThread.id } })
+  await ui.until(() => Boolean($('.superego-agent-status')), 'loading status shown')
+  expect(pending).toHaveLength(1)
+
+  // Loading: fail closed — no NativeModes, no briefing button, no HomeBriefing row Ask action, Send disabled.
+  expect($('.superego-agent-status')?.textContent).toContain('Checking available agents')
+  expect($('.superego-agent-modes')).toBeNull()
+  expect($('.superego-agent-brief')).toBeNull()
+  expect($$('.thread .home-row__title').map((r) => r.textContent)).toContain('Existing work')
+  expect($('.thread .home-row__action')).toBeNull()
+
+  await ui.type('.dock .composer textarea', 'Keep my draft safe')
+  expect($<HTMLButtonElement>('.dock .composer__send')?.disabled).toBe(true)
+  await ui.key('enter')
+  await ui.key('ctrl+enter')
+  await ui.key('mod+enter')
+  expect(prompt()?.value).toBe('Keep my draft safe')
+  expect(nativeCalls).toEqual([])
+  expect(started).toEqual([])
+
+  // Error: still fail closed, error + Try again shown, draft preserved, keyboard sends still blocked.
+  pending[0]!.reject(new Error('Catalog timed out'))
+  await ui.until(() => Boolean($('.superego-agent-status--error')), 'error status shown')
+  expect($('.superego-agent-status--error')?.textContent).toContain('Catalog timed out')
+  expect($('.superego-agent-modes')).toBeNull()
+  expect($('.superego-agent-brief')).toBeNull()
+  expect($('.thread .home-row__action')).toBeNull()
+  expect($<HTMLButtonElement>('.dock .composer__send')?.disabled).toBe(true)
+  await ui.key('enter')
+  await ui.key('ctrl+enter')
+  await ui.key('mod+enter')
+  expect(prompt()?.value).toBe('Keep my draft safe')
+  expect(nativeCalls).toEqual([])
+  expect(started).toEqual([])
+
+  // Retry: starts call #2; switch away and back while call #2 is still in flight so a newer Home check starts,
+  // resolve the newer check with vendor-default + native, then resolve stale call #2 with native-only and prove it is ignored.
+  const beforeRetry = pending.length
+  $$('.superego-agent-status--error button').find((b) => b.textContent === 'Try again')!.click()
+  await ui.until(() => pending.length > beforeRetry && Boolean($('.superego-agent-status')) && !$('.superego-agent-status--error'), 'retry loading')
+  const staleCall = pending.at(-1)!
+  expect(prompt()?.value).toBe('Keep my draft safe')
+
+  await ui.select({ thread: workThread.id })
+  await ui.until(() => $('.thread__title')?.textContent === 'Existing work', 'switched away')
+  const beforeReopen = pending.length
+  await ui.select({ thread: homeThread.id })
+  await ui.until(() => pending.length > beforeReopen && Boolean($('.superego-agent-status')), 'fresh check on re-open')
+  const latestCall = pending.at(-1)!
+
+  // Resolve latest check with native + external default -> VendorStart.
+  latestCall.resolve(vendorDefaultWithNative)
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'VendorStart rendered')
+  expect($('.superego-agent-modes')).toBeNull()
+  expect($('.thread .home-row__action')).toBeNull()
+  expect(prompt()?.value).toBe('Keep my draft safe')
+
+  // Now resolve the earlier stale call with native-only: MUST be ignored (no flip to NativeModes, no Ask actions).
+  staleCall.resolve(staleNativeOnly)
+  await new Promise((r) => setTimeout(r, 40))
+  expect($('.superego-agent-vendor')).not.toBeNull()
+  expect($('.superego-agent-modes')).toBeNull()
+  expect($('.thread .home-row__action')).toBeNull()
+  expect(nativeCalls).toEqual([])
+
+  // Explicit submit starts a regular Claude Agent thread, still with zero native calls.
+  prompt()!.focus()
+  await ui.key('enter')
+  await ui.until(() => started.length === 1, 'vendor thread started')
+  expect(started[0]).toMatchObject({ model: 'claude-agent/sonnet', prompt: 'Keep my draft safe' })
+  expect(nativeCalls).toEqual([])
+})
+
+it('recovers to native Home after a transient agent.models failure while preserving the draft', async () => {
+  localStorage.clear()
+  const homeThread = testThread({
+    id: 'home-native',
+    title: 'Superego test',
+    hidden: true,
+    owner: 'superego-agent',
+    facts: { 'superego-agent': true },
+    cwd: '/tmp/work',
+  })
+  const workThread = testThread({ id: 'work-native', title: 'Existing work', cwd: '/tmp/work' })
+  let calls = 0
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES, 'ext:superego-agent'],
+    threads: [workThread, homeThread],
+    methods: {
+      'thread.watch': () => ({ sub: 'sub-home-native', value: { entries: [], docs: {}, status: { state: 'idle' } } }),
+      'unwatch': () => ({}),
+      'superego-agent.ask': () => homeThread,
+      'agent.models': () => {
+        calls++
+        if (calls === 1) return Promise.reject(new Error('Daemon starting'))
+        return {
+          models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] }],
+          agents: [],
+          default: { model: 'anthropic/claude-sonnet-4', thinking: 'high' },
+        } satisfies ModelCatalog
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine], extensions: [agentUi, listing], select: { thread: homeThread.id } })
+  await ui.until(() => Boolean($('.superego-agent-status--error')), 'initial error shown')
+  await ui.type('.dock .composer textarea', 'Ask native Home')
+  expect($('.thread .home-row__action')).toBeNull()
+
+  $$('.superego-agent-status--error button').find((b) => b.textContent === 'Try again')!.click()
+  await ui.until(() => Boolean($('.superego-agent-modes')) && Boolean($('.thread .home-row__action')), 'native Home restored')
+  expect(prompt()?.value).toBe('Ask native Home')
 })

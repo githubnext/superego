@@ -9,6 +9,7 @@
 - Antigravity permission cards now show concise previews of MCP tool inputs with an expandable raw input view, and Antigravity threads receive grouped tool signatures to avoid local schema directory lookups.
 - Lead threads running on Claude Agent or Antigravity pause queued lanes, held notes, and automatic parent wakes when the vendor rejects a turn for a usage limit, retain the paused state and any verified reset time across restarts, and show a Resume banner on the board.
 - A project on several machines lines its status up at the end of its line, with its machines' below it.
+- New thread and drafts keep all models, agents, and favourites open on implicit subscription-default profiles, and Home waits for available agents to load (or offers Try again on failure) before enabling sends or row asks without losing your draft.
 - **Hold several threads** in the sidebar with ⌘-click and ⇧-click (Esc lets go) to see them as a stack and focus, snooze or archive them all at once.
 - **Snooze a thread** to put it out of the way while it keeps running: from its right-click, its title bar or ⌘⇧S, until you're needed or a time you pick. It comes back then, or as soon as it needs you, marked in the sidebar; All threads' Snoozed (⌥S) lists the snoozed ones (`superego snooze`, `superego unsnooze`, `superego threads --snoozed`).
 - ⌘⇧S with several threads held snoozes them all.

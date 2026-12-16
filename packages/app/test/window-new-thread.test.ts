@@ -473,3 +473,224 @@ it('shows daemon-resolved runner, model, and billing source in New thread, prese
   await ui.until(() => started.length === 1, 'started')
   expect(started[0]).toMatchObject({ profile: 'lead', model: 'claude-agent/sonnet', prompt: 'Ship the picker' })
 })
+
+it('keeps all models open on first click and after picking on implicit kind profiles, preserves explicit/folder pins and legacy daemons, and sends the picked model to thread.start', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [
+      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] },
+    ],
+    favourites: [
+      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic' },
+    ],
+    agents: [
+      {
+        kind: 'claude-agent',
+        title: 'Claude Agent',
+        description: 'Runs your installed Claude Code',
+        profile: 'claude',
+        models: [
+          { value: 'claude-agent/opus', label: 'Opus', thinking: ['low', 'high'] },
+          { value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['low', 'high'] },
+        ],
+      },
+      {
+        kind: 'antigravity-agent',
+        title: 'Antigravity',
+        description: 'Runs your Antigravity CLI',
+        profile: 'antigravity',
+        models: [
+          { value: 'antigravity-agent/gemini-2.5-pro', label: 'Gemini 2.5 Pro', thinking: ['low', 'medium'] },
+        ],
+      },
+    ],
+    default: { model: 'claude-agent/opus', thinking: 'high' },
+  }
+  const started: Record<string, unknown>[] = []
+  let folderPinned = false
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'lead', scope: 'app', dir: '/app/lead', allowed: true },
+        { name: 'claude', scope: 'user', dir: '/u/claude', allowed: true, agent: 'claude-agent' },
+        { name: 'antigravity', scope: 'user', dir: '/u/antigravity', allowed: true, agent: 'antigravity-agent' },
+        { name: 'my-claude', scope: 'user', dir: '/u/my-claude', allowed: true, agent: 'claude-agent' },
+      ],
+      'profile.default': () => folderPinned
+        ? { root: '/tmp/work', from: 'project', profile: 'my-claude', fallback: { from: 'none' } }
+        : { root: '/tmp/work', from: 'none', fallback: { from: 'none' } },
+      'thread.resolve': (params: { profile?: string; model?: string; thinking?: string }) => {
+        if (!params.profile && folderPinned) {
+          return {
+            profile: { name: 'my-claude', scope: 'user', dir: '/u/my-claude' },
+            profileFrom: 'project',
+            agent: 'claude-agent',
+            agentTitle: 'Claude Agent',
+            model: params.model ?? 'claude-agent/opus',
+            modelFrom: params.model ? 'explicit' : 'machine',
+            thinking: params.thinking ?? 'high',
+            available: true,
+          }
+        }
+        const model = params.model ?? 'claude-agent/opus'
+        const isAgy = model.startsWith('antigravity-agent/')
+        const isNative = model.startsWith('anthropic/')
+        if (params.profile === 'my-claude') {
+          return {
+            profile: { name: 'my-claude', scope: 'user', dir: '/u/my-claude' },
+            profileFrom: 'explicit',
+            agent: 'claude-agent',
+            agentTitle: 'Claude Agent',
+            model: isAgy || isNative ? 'claude-agent/opus' : model,
+            modelFrom: params.model ? 'explicit' : 'machine',
+            thinking: params.thinking ?? 'high',
+            available: true,
+          }
+        }
+        if (params.profile === 'lead') {
+          return {
+            profile: { name: 'lead', scope: 'app', dir: '/app/lead' },
+            profileFrom: 'explicit',
+            agent: isAgy ? 'antigravity-agent' : isNative ? undefined : 'claude-agent',
+            agentTitle: isAgy ? 'Antigravity' : isNative ? 'Superego' : 'Claude Agent',
+            model,
+            modelFrom: params.model ? 'explicit' : 'machine',
+            thinking: params.thinking ?? 'high',
+            flexibleRole: true,
+            available: true,
+          }
+        }
+        if (isNative) {
+          return {
+            profileFrom: 'none',
+            agentTitle: 'Superego',
+            model,
+            modelFrom: 'explicit',
+            thinking: params.thinking ?? 'high',
+            available: true,
+          }
+        }
+        const kindProfile = isAgy ? 'antigravity' : 'claude'
+        return {
+          profile: { name: kindProfile, scope: 'user', dir: `/u/${kindProfile}` },
+          profileFrom: params.profile ? 'explicit' : 'kind',
+          agent: isAgy ? 'antigravity-agent' : 'claude-agent',
+          agentTitle: isAgy ? 'Antigravity' : 'Claude Agent',
+          model,
+          modelFrom: params.model ? 'explicit' : 'machine',
+          thinking: params.thinking ?? 'high',
+          available: true,
+        }
+      },
+      'thread.start': (params: Record<string, unknown>) => {
+        started.push(params)
+        return testThread({ id: `created-${started.length}`, cwd: '/tmp/work' })
+      },
+    },
+  })
+
+  const openModelMenu = async () => {
+    $('.new-thread [aria-label="Model"]')!.click()
+    await ui!.until(() => $$('.model-picker__item').length > 0, 'model picker open')
+  }
+  const headings = () => $$('.model-picker__heading-title').map((el) => el.textContent)
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'implicit Claude default resolved')
+
+  // First click on implicit kind profile: Favourites, Claude Agent, and Antigravity are all shown.
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+  // Pick another model on the implicit profile (Sonnet): still does NOT lock the picker.
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Sonnet') === true, 'Sonnet resolved')
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+
+  // Switch to Antigravity from the still-open choices and start: model is sent to thread.start without pinning profile.
+  $$('.model-picker__item').find((el) => el.textContent === 'Gemini 2.5 Pro')!.click()
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Antigravity · Gemini 2.5 Pro') === true, 'Antigravity resolved')
+  await ui.type('.new-thread [aria-label="Prompt"]', 'Use Antigravity')
+  await ui.key('mod+enter')
+  await ui.until(() => started.length === 1, 'started on Antigravity')
+  expect(started[0]).toMatchObject({ model: 'antigravity-agent/gemini-2.5-pro', prompt: 'Use Antigravity' })
+  expect(started[0]).not.toHaveProperty('profile')
+
+  // Reopen New thread: switch to a native favourite and verify it is sent to thread.start.
+  await ui.key('mod+n')
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'reopened with default')
+  await openModelMenu()
+  $$('.model-picker__item').find((el) => el.textContent?.includes('Claude Sonnet 4'))!.click()
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Superego · Claude Sonnet 4') === true, 'native model resolved')
+  await ui.type('.new-thread [aria-label="Prompt"]', 'Use native')
+  await ui.key('mod+enter')
+  await ui.until(() => started.length === 2, 'started on native')
+  expect(started[1]).toMatchObject({ model: 'anthropic/claude-sonnet-4', prompt: 'Use native' })
+  expect(started[1]).not.toHaveProperty('profile')
+
+  // Explicit pin (my-claude) locks ModelPicker to Claude Agent only; Lead keeps all choices open.
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'reopened for pin checks')
+  const profileSelect = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+  const view = profileSelect.ownerDocument.defaultView as unknown as typeof globalThis
+  profileSelect.value = 'my-claude'
+  profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('my-claude on Claude Agent') === true, 'explicit pin resolved')
+  await openModelMenu()
+  expect(headings()).toEqual(['Claude Agent'])
+  await ui.key('escape')
+
+  profileSelect.value = 'lead'
+  profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Lead on Claude Agent') === true, 'Lead resolved')
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+  await ui.key('escape')
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+
+  // Folder pin (profileFrom: 'project') locks ModelPicker to that pinned kind.
+  folderPinned = true
+  await ui.key('mod+n')
+  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'folder pin resolved')
+  await openModelMenu()
+  expect(headings()).toEqual(['Claude Agent'])
+  await ui.key('escape')
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed after folder pin')
+
+  // Legacy daemon (no thread.resolve): first click offers all models, and picking a vendor model still sends its kind profile.
+  await ui.unmount()
+  const legacyStarted: Record<string, unknown>[] = []
+  const legacyMachine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'claude', scope: 'user', dir: '/u/claude', allowed: true, agent: 'claude-agent' },
+        { name: 'antigravity', scope: 'user', dir: '/u/antigravity', allowed: true, agent: 'antigravity-agent' },
+      ],
+      'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
+      'thread.start': (params: Record<string, unknown>) => {
+        legacyStarted.push(params)
+        return testThread({ id: 'legacy-1', cwd: '/tmp/work' })
+      },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [legacyMachine] })
+  await ui.key('mod+n')
+  await ui.until(() => $('.new-thread [aria-label="Model"]')?.textContent?.includes('Opus') === true, 'legacy default shown')
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+  $$('.model-picker__item').find((el) => el.textContent === 'Gemini 2.5 Pro')!.click()
+  await ui.until(() => $('.new-thread [aria-label="Model"]')?.textContent?.includes('Gemini 2.5 Pro') === true, 'legacy Antigravity picked')
+  await ui.type('.new-thread [aria-label="Prompt"]', 'Legacy start')
+  await ui.key('mod+enter')
+  await ui.until(() => legacyStarted.length === 1, 'legacy started')
+  expect(legacyStarted[0]).toMatchObject({ profile: 'antigravity', model: 'antigravity-agent/gemini-2.5-pro', prompt: 'Legacy start' })
+})

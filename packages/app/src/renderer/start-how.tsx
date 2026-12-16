@@ -275,7 +275,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
 
   /** The profile shown as picked: the vendor kind's profile when `thread.resolve` (or legacy fallback) assigned it. */
   const shownProfile = resolution
-    ? (profile === null && resolution.profileFrom === 'kind' && resolution.profile ? resolution.profile.name : profile)
+    ? ((profile === null || profile === NO_PROFILE) && resolution.profileFrom === 'kind' && resolution.profile ? resolution.profile.name : profile)
     : resolveUnsupported
       ? (!legacyRuns && legacyAgentModel ? legacyAgentModel.profile : profile)
       : profile
@@ -286,8 +286,12 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   const isFlexible = resolution
     ? Boolean(resolution.flexibleRole)
     : Boolean(picked?.scope === 'app' && picked.name === 'lead' && !picked.agent)
-  /** The external agent kind the picked profile is pinned to; its models alone are offered. */
-  const pickedKind = picked?.agent
+  /** Whether the resolved profile is an implicit vendor-kind profile rather than an explicit or folder pin. */
+  const implicitKindProfile = resolution
+    ? resolution.profileFrom === 'kind'
+    : Boolean(resolveUnsupported && !legacyRuns && legacyAgentModel)
+  /** The external agent kind an explicitly or folder-pinned profile is locked to; its models alone are offered. */
+  const pickedKind = implicitKindProfile ? undefined : picked?.agent
 
   // Effective model, thinking levels, and default labels from `thread.resolve` (or legacy fallback on older daemons).
   const effectiveModelValue = resolution
@@ -362,11 +366,11 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     refresh() {
       setNonce((n) => n + 1)
     },
-    /** Pick a model: preserve bundled Lead and explicitly picked custom profiles; assign a kind profile only when unset. */
+    /** Pick a model: preserve bundled Lead and explicit profiles; only legacy daemons without `thread.resolve` need an explicit kind profile. */
     pickModel(value: string | null) {
       const kind = agentOf(value)
       setHow((was) => {
-        const keepProfile = !kind || isFlexible || pickedKind === kind.kind || (was.profile !== null && was.profile !== NO_PROFILE)
+        const keepProfile = !resolveUnsupported || !kind || isFlexible || pickedKind === kind.kind || (was.profile !== null && was.profile !== NO_PROFILE)
         return { ...was, model: value, thinking: null, ...(!keepProfile ? { profile: kind.profile } : {}) }
       })
     },
