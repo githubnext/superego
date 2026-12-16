@@ -17,7 +17,7 @@ import { Contained } from './contained.tsx'
 import { useShortcut } from './keys.ts'
 import { paneKind } from './lookups.ts'
 import { paneMenu, useLayout } from './placement.tsx'
-import { seenIn, useRegistry, useRegistryVersion, type Owned, type Registry } from './registry.tsx'
+import { seenIn, useRegistry, useRegistryVersion, type Owned, type Registry, styleScope } from './registry.tsx'
 
 /** What the ask puts in the thread's composer, unsent. */
 export const ASK_TEXT = 'Show me your work in a pane.'
@@ -91,7 +91,7 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
   return (
     <>
       {hosts.map((entry) => (
-        <Contained key={hostKey(entry)} name={entry.owner.extension} scope={entry.owner.profile}>
+        <Contained key={hostKey(entry)} name={entry.owner.extension} scope={styleScope(entry.owner)}>
           <SuggestionHost entry={entry} machine={machine} thread={thread} onSuggest={onSuggest} />
         </Contained>
       ))}

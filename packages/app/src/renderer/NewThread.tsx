@@ -12,7 +12,7 @@
 // + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Attachment, Json, ThreadInfo } from '@superegotools/protocol'
-import { useRegistry, type Registry } from './registry.tsx'
+import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
 import { CloneProjectDialog } from './CloneProject.tsx'
@@ -463,8 +463,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
           </div>
           <StartSummary start={how} className="new-thread__summary" />
 
-          {fields.map(({ name, component: Extra }) => (
-            <Contained key={name} name={name}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
+          {fields.map(({ name, component: Extra, owner }) => (
+            <Contained key={name} name={name} scope={styleScope(owner)}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
               onChange={(value) => setOptions(({ [name]: _was, ...rest }) => value === undefined ? rest : { ...rest, [name]: value })} /></Contained>
           ))}
           {profilesFailed && <p className="new-thread__problem">Couldn't list the profiles here: {profilesFailed.message}</p>}

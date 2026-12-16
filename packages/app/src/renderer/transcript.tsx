@@ -8,7 +8,7 @@ import type { ThreadDetail } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, styleScope } from './registry.tsx'
 import { useShortcut } from './keys.ts'
 import { divideWork, entryOwner, entryView, extensionTitle, noticeView, sentWithIn, toolGroup, toolOwner, toolRow, toolView, unfoldedTool } from './lookups.ts'
 import { useRejections, useSelection, useShell } from './state.tsx'
@@ -382,7 +382,7 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
       {text && <Markdown text={sentWords(found, text, { machine: here.machine, thread: here.thread })} breaks />}
       {(drawn.length > 0 || files.length > 0) && (
         <Files files={files} entry={entry}>
-          {drawn.map(({ reader: { component: Component, owner }, items }) => <Contained key={`${owner.profile ?? ''}/${owner.extension}`} name={owner.extension} scope={owner.profile} inline>{Component && <Component {...here} items={items} />}</Contained>)}
+          {drawn.map(({ reader: { component: Component, owner }, items }) => <Contained key={`${owner.profile ?? ''}/${owner.extension}`} name={owner.extension} scope={styleScope(owner)} inline>{Component && <Component {...here} items={items} />}</Contained>)}
         </Files>
       )}
       {children}
@@ -921,7 +921,7 @@ const Entry = memo(function Entry({ entry, opening = false }: { entry: EntryReco
   const registry = useRegistry()
   const where = { machine: here.machine.id, thread: here.thread }
   const custom = entryView(registry, entry.kind, where)
-  if (custom) { const Custom = custom; const owner = entryOwner(registry, entry.kind, where); return <Contained name={owner?.extension ?? entry.kind} scope={owner?.profile}><Custom {...here} entry={{ id: entry.id, kind: entry.kind, data: entry.data }} /></Contained> }
+  if (custom) { const Custom = custom; const owner = entryOwner(registry, entry.kind, where); return <Contained name={owner?.extension ?? entry.kind} scope={styleScope(owner)}><Custom {...here} entry={{ id: entry.id, kind: entry.kind, data: entry.data }} /></Contained> }
   const context = contextOf(entry)
   if (context) return <NewContext {...context} />
   const note = entry.kind === NOTE_ENTRY ? entry.data as Partial<Note> | undefined : undefined
@@ -978,7 +978,7 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
     <div className={inline ? 'notice notice--inline' : 'msg notice'} data-by={note.by}>
       {!inline && <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>}
       {Drawn
-        ? <Contained name={drawn.owner.extension} scope={drawn.owner.profile}><Drawn {...here} entry={{ id, kind: note.kind!, data: note.data }} /></Contained>
+        ? <Contained name={drawn.owner.extension} scope={styleScope(drawn.owner)}><Drawn {...here} entry={{ id, kind: note.kind!, data: note.data }} /></Contained>
         : <Markdown text={note.text} />}
       {note.held && <div className="notice__held">{note.held}</div>}
       {note.actions?.length ? (
@@ -1138,7 +1138,7 @@ function CallGroup({ group, blocks, results, running }: { group: ToolGroup; bloc
   const calls = blocks.map((block) => { const { state: _state, ...call } = callOf(here, block, results.get(block.id!), running.get(block.id!)); return call })
   const owner = toolOwner(registry, blocks[0]!.name ?? '', where)
   const Group = group.component
-  return <><RevealMark ids={blocks.map((b) => b.id)} /><Contained name={owner?.extension ?? blocks[0]!.name ?? 'tools'} scope={owner?.profile}><Group machine={here.machine} thread={here.thread} calls={calls} /></Contained></>
+  return <><RevealMark ids={blocks.map((b) => b.id)} /><Contained name={owner?.extension ?? blocks[0]!.name ?? 'tools'} scope={styleScope(owner)}><Group machine={here.machine} thread={here.thread} calls={calls} /></Contained></>
 }
 
 /**
@@ -1204,8 +1204,8 @@ const ToolCall = memo(function ToolCall({ block, result, slot }: { block: Block;
   const owner = toolOwner(registry, call.call.name, where)
   const name = owner?.extension ?? call.call.name
   const mark = <RevealMark ids={[block.id]} />
-  if (Custom) { const { state: _state, ...props } = call; return <>{mark}<Contained name={name} scope={owner?.profile}><Custom {...props} /></Contained></> }
-  return <>{mark}<Contained name={name} scope={owner?.profile}><DescribedCall row={toolRow(registry, call.call.name, where)} call={call} /></Contained></>
+  if (Custom) { const { state: _state, ...props } = call; return <>{mark}<Contained name={name} scope={styleScope(owner)}><Custom {...props} /></Contained></> }
+  return <>{mark}<Contained name={name} scope={styleScope(owner)}><DescribedCall row={toolRow(registry, call.call.name, where)} call={call} /></Contained></>
 })
 
 /** A manual choice wins over the default. Following a link opens the fold and leaves it open. */

@@ -15,7 +15,7 @@ import { useSettings, useValue } from './client.ts'
 import { Contained } from './contained.tsx'
 import { keyLabel } from './keys.ts'
 import { useLocalState } from './local-state.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, styleScope } from './registry.tsx'
 import { settingsEntry } from './lookups.ts'
 import { Setting } from './settings/controls.tsx'
 import { AllMachines, machineGlyph, Machines } from './settings/machines.tsx'
@@ -402,7 +402,7 @@ const Section = memo(function Section({ machine, section, values, heading }: Sec
           {shown.map((setting) => <SectionSetting key={setting.key} target={target} setting={setting} value={values[setting.key] ?? null} />)}
         </div>
       )}
-      {Custom && <Contained name={section.ui!} scope={custom!.owner.profile}><Custom target={target} section={given} /></Contained>}
+      {Custom && <Contained name={section.ui!} scope={styleScope(custom!.owner)}><Custom target={target} section={given} /></Contained>}
     </section>
   )
 }, (a, b) => a.section === b.section && a.heading === b.heading

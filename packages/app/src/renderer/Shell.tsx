@@ -11,7 +11,7 @@ import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButto
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
 import { useSettings, watched } from './client.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, styleScope } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
 import { focusPrompt, focusSidebar, promptField } from './focus.ts'
 import { PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
@@ -267,9 +267,9 @@ export function Shell() {
           )}
           {holding ? <Bundle />
             : active ? <div className="sheet sheet--page" data-destination={active.id}>
-            <Contained key={active.id} name={active.owner.extension}><active.component close={close} /></Contained>
+            <Contained key={active.id} name={active.owner.extension} scope={styleScope(active.owner)}><active.component close={close} /></Contained>
           </div> : draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
-            : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension}><Page.component id={paged} /></Contained>
+            : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension} scope={styleScope(Page.owner)}><Page.component id={paged} /></Contained>
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

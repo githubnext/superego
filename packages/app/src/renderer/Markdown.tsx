@@ -20,7 +20,7 @@ import { useSettings } from './client.ts'
 import { copyText } from './copy-text.ts'
 import { matchesMedia } from '@superegotools/ui'
 import { useAppDark } from './appearance.ts'
-import { useOptionalRegistry, useRegistryVersion } from './registry.tsx'
+import { useOptionalRegistry, useRegistryVersion, styleScope } from './registry.tsx'
 import { codeBlockOwner, codeBlockView, linkHandler, linkSchemes } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { Claimed, LinkPlace, WIKILINK, wikilinks } from './links.tsx'
@@ -64,7 +64,7 @@ function CodeBlock(props: ComponentProps<'pre'> & { node?: unknown }) {
   if (!Custom) return <PlainCodeBlock {...props} />
   const owner = codeBlockOwner(registry!, fence!.language, where)!
   return (
-    <Contained name={owner.extension} scope={owner.profile}>
+    <Contained name={owner.extension} scope={styleScope(owner)}>
       <Custom language={fence!.language} code={fence!.code} compact={compact} streaming={streaming} />
     </Contained>
   )

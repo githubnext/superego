@@ -11,7 +11,7 @@ type Props = {
   children: ReactNode
   /** In running text (a chip, a link): a span rather than a block. */
   inline?: boolean
-  /** The profile's scope it's of (`Owner.profile`), if a profile's. */
+  /** The scope its styles reach (`styleScope`): a profile's, or an installed extension's on its machine. */
   scope?: string | undefined
 }
 

@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
 import { hasParent, ParentRef } from './thread-ref.tsx'
@@ -180,7 +180,7 @@ function ViewRow({ view, machine, thread }: { view: Registry['views'][number]; m
   return (
     <OverflowRow icon={view.icon}>
       {Item
-        ? <ViewScopeProvider value={{ machine: machine.id, thread }}><Contained name={view.owner.extension} scope={view.owner.profile} inline><Item place="header" machine={machine} thread={thread} /></Contained></ViewScopeProvider>
+        ? <ViewScopeProvider value={{ machine: machine.id, thread }}><Contained name={view.owner.extension} scope={styleScope(view.owner)} inline><Item place="header" machine={machine} thread={thread} /></Contained></ViewScopeProvider>
         : <ShownText id={`view:${view.id}`} title={view.title} />}
     </OverflowRow>
   )

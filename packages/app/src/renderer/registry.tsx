@@ -38,7 +38,8 @@ export type Owner = {
    * An installed extension's UI, by its scope (`profileScope`, of its folder on its machine): the app's, and optional
    * as a bundled one's, but taken down with it, and drawn for its machine's threads only (`drawsFor`). Installed on
    * several machines, it's set up once for each, each drawing for its own: one header chip, not one per machine. What
-   * is the window's (window views, themes, styles, actions, …) one copy holds for all (`windowWide` in `setUp`).
+   * is the window's (window views, themes, actions, …) one copy holds for all (`windowWide` in `setUp`). Its styles
+   * are each copy's, scoped to what that copy draws (`styleScope`), as the copies can be at different versions.
    */
   installed?: string
   /**
@@ -563,12 +564,11 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       },
       style(css) {
         life.live('a style')
-        // A profile's is scoped to what it draws (profile-style.ts); an app's is the window's.
-        return windowWide(() => {
-          const remove = addStyle(css, { extension: extension.name, scope: profile })
-          life.add(remove, 'a style')
-          return remove
-        })
+        // A profile's, or an installed one's copy's, is scoped to what it draws (profile-style.ts): each copy its own,
+        // as two machines can run it at different versions. A bundled one's is the window's.
+        const remove = addStyle(css, { extension: extension.name, scope: styleScope(owner) })
+        life.add(remove, 'a style')
+        return remove
       },
       theme(theme) {
         const checked = checkTheme(theme, `${profile ? 'Profile extension' : 'Extension'} ${extension.name}'s theme`)
@@ -705,8 +705,14 @@ export function useRegistry(): Registry {
 /** The extension a registration is of, by name: what "<extension> failed to draw" says. */
 export const whose = (entry: object | undefined, otherwise = 'An extension') => (entry as { owner?: Owner } | undefined)?.owner?.extension ?? otherwise
 
-/** The profile's scope a registration is of, if a profile's: what it draws is marked with, for its styles (`Contained`). */
-export const scopeOfEntry = (entry: object | undefined) => (entry as { owner?: Owner } | undefined)?.owner?.profile
+/**
+ * The scope an owner's styles reach (profile-style.ts): a profile's (`Owner.profile`), or an installed extension's on
+ * its machine (`Owner.installed`). What it draws is marked with it (`Contained`). None for a bundled extension's.
+ */
+export const styleScope = (owner: Owner | undefined) => owner?.profile ?? owner?.installed
+
+/** The scope a registration's styles reach, if a profile's or an installed extension's (`styleScope`). */
+export const scopeOfEntry = (entry: object | undefined) => styleScope((entry as { owner?: Owner } | undefined)?.owner)
 
 /** The registry, where there is one (Markdown drawn outside the app has none). */
 export const useOptionalRegistry = () => useContext(RegistryContext)

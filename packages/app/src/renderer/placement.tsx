@@ -12,7 +12,7 @@ import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
 import { paneKind } from './lookups.ts'
-import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where } from './registry.tsx'
+import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where, styleScope } from './registry.tsx'
 
 /**
  * Draw every component in `slot` that its thread sees (`seenIn`), with `props`; each in its `frame`, if given, by a key
@@ -67,7 +67,7 @@ function Drawn<S extends BehaviourSlot>({ name, props, frame, entries, propsOf }
   return <>{entries.map((entry, index) => {
     const { component: Component, owner } = entry
     const key = `${owner.profile ?? ''}/${owner.extension}-${index}`
-    const drawn = <Contained key={key} name={owner.extension} scope={owner.profile} inline={name === 'header.chips' || name === 'thread.badge' || name === 'editor.bar'}><Component {...(propsOf?.get(entry) ?? props)} /></Contained>
+    const drawn = <Contained key={key} name={owner.extension} scope={styleScope(owner)} inline={name === 'header.chips' || name === 'thread.badge' || name === 'editor.bar'}><Component {...(propsOf?.get(entry) ?? props)} /></Contained>
     return <Inspected key={key} info={() => ({ kind: 'slot', id: name, title: name, owner })}>{frame ? <Fragment key={key}>{frame(key, drawn)}</Fragment> : drawn}</Inspected>
   })}</>
 }
@@ -152,7 +152,7 @@ export function PlacedView({ view, place, machine, thread, frame }: {
 }) {
   const where = machine && thread ? { machine: machine.id, thread } : undefined
   const Component = view.component as ComponentType<ViewProps>
-  const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={view.owner.profile} inline={place === 'header' || place === 'titlebar'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
+  const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={styleScope(view.owner)} inline={place === 'header' || place === 'titlebar'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
   return <Inspected info={() => viewInfo(view, place)}>{frame ? frame(view, drawn) : drawn}</Inspected>
 }
 

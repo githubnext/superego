@@ -8,7 +8,7 @@ import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
 import type { ViewProps } from './extension-api.ts'
-import { useRegistry, type Registry } from './registry.tsx'
+import { useRegistry, type Registry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, viewsIn, ViewScopeProvider } from './placement.tsx'
 import { withMenuButton } from './view-menu.tsx'
 import { Contained } from './contained.tsx'
@@ -205,5 +205,5 @@ const clean = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').tr
 function Said({ view, machine, thread }: { view: Registry['views'][number]; machine: MachineEntry; thread: ThreadInfo }) {
   const Item = view.menuItem as ComponentType<ViewProps> | undefined
   if (!Item) return null
-  return <ViewScopeProvider value={{ machine: machine.id, thread }}><Contained name={view.owner.extension} scope={view.owner.profile} inline><Item place="header" machine={machine} thread={thread} /></Contained></ViewScopeProvider>
+  return <ViewScopeProvider value={{ machine: machine.id, thread }}><Contained name={view.owner.extension} scope={styleScope(view.owner)} inline><Item place="header" machine={machine} thread={thread} /></Contained></ViewScopeProvider>
 }

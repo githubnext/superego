@@ -17,7 +17,7 @@ import { Contained } from './contained.tsx'
 import { useComposer, useComposerClaim } from './composer-view.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { Markdown } from './Markdown.tsx'
-import { useRegistry, type Owner } from './registry.tsx'
+import { useRegistry, type Owner, styleScope } from './registry.tsx'
 import { scrollBehavior } from './scroll.ts'
 
 // ── Keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -201,7 +201,7 @@ function WaitingCard({ board, held, place, composer }: { composer: boolean; boar
   return (
     <section className="ask ask--card" data-ask={held.id} data-card={card.id} data-tone={card.tone} role="group" aria-label={card.kind}>
       <div className="ask__label"><Glyph shape={toneShape(card.tone)} />{card.kind}{place && <span className="ask__place">{place}</span>}</div>
-      <Contained name={held.owner.extension} scope={held.owner.profile}>
+      <Contained name={held.owner.extension} scope={styleScope(held.owner)}>
         <QuestionView question={held.question} detail={<CardFace card={card} />} options={held.options}
           keys={answers} active={answers && board.highlight?.key === held.key ? board.highlight.index : undefined}
           busy={busy} pick={held.pick ? (index) => board.pick(held, index) : undefined} />

@@ -25,7 +25,7 @@ import { ArrowRightIcon, ArrowSquareOutIcon, AtIcon, Button, autoFocusOnOpen, Ca
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
-import { useRegistry, whose } from './registry.tsx'
+import { useRegistry, whose, styleScope } from './registry.tsx'
 import { fileKind, paneKind, paneTitle, shownPanes } from './lookups.ts'
 import { ViewScopeProvider } from './placement.tsx'
 import { useNarrow } from './media.ts'
@@ -1173,14 +1173,14 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
   if (!kind) return <MissingPane machine={machine} thread={thread} kind={pane.kind} />
   const Component = kind.component
-  const scope = kind.owner.profile ?? kind.owner.installed
+  const scope = styleScope(kind.owner)
   // A view open as a pane is drawn for its thread: its placement hooks read and change that thread's places. A web page
   // in it is kept for the pane, drawn or not (kept-web-views.ts).
   return (
     <ViewScopeProvider value={{ machine: machine.id, thread }}>
       <WebViewPane.Provider value={{ machine: machine.id, thread: thread.id, pane: pane.id }}>
         {scope && <PaneLoadError scope={scope} machine={machine} thread={thread} />}
-        <Contained name={whose(kind, pane.kind)} scope={kind.owner.profile}><Component machine={machine} thread={thread} pane={pane} /></Contained>
+        <Contained name={whose(kind, pane.kind)} scope={scope}><Component machine={machine} thread={thread} pane={pane} /></Contained>
       </WebViewPane.Provider>
     </ViewScopeProvider>
   )

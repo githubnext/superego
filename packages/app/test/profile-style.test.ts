@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // An extension's styles (`superego.style`): a profile's reach only what that profile draws on its machine, so the same
-// profile at two versions (on two machines), or two profiles with the same class names, each style only their own; an
-// app extension's are the window's. Each goes at its extension's teardown.
+// profile at two versions (on two machines), or two profiles with the same class names, each style only their own. So
+// do an installed extension's copies, one per machine it's installed on; a bundled extension's are the window's. Each goes at its extension's teardown.
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
@@ -9,7 +9,7 @@ import { defineApp } from '@superegotools/protocol'
 import { Menu } from '@superegotools/ui'
 import { Contained } from '../src/renderer/contained.tsx'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
-import { createRegistry, profileScope } from '../src/renderer/registry.tsx'
+import { createRegistry, profileScope, styleScope } from '../src/renderer/registry.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -50,6 +50,30 @@ it("applies a profile's styles to what that profile draws, and to no other scope
   expect(getComputedStyle(container.querySelector('#here')!).fontWeight).toBe('700')
   expect(getComputedStyle(container.querySelector('#nested')!).fontWeight).not.toBe('700')
   expect(colour('#window')).not.toMatch(/rgb\((0, 128, 0|255, 0, 0)\)/)
+})
+
+it("scopes an installed extension's styles to each machine's copy, and marks what each copy draws with its scope", async () => {
+  const gunk = { scope: 'user' as const, name: 'gunk', dir: '/home/me/extensions/gunk', extension: true as const }
+  // The same extension installed on two machines at different versions: each with its own rule for one class.
+  const version = (css: string, id: string) => defineUiExtension({ name: 'gunk', setup(superego) {
+    superego.style(css)
+    superego.pane('gunk', { title: 'Gunk', component: () => h('span', { id, className: 'gunk-doc' }, id) })
+  } })
+  const registry = createRegistry(app, [], () => {})
+  registry.installProfile('local', gunk, [version('.gunk-doc { color: rgb(0, 128, 0); }', 'here')], { installed: true })
+  registry.installProfile('box', gunk, [version('.gunk-doc { color: rgb(255, 0, 0); font-weight: 700; }', 'there')], { installed: true })
+  // Both copies' styles are in the window, not only the first's.
+  expect(document.head.querySelectorAll('style')).toHaveLength(2)
+  const panes = registry.panes.filter((p) => p.kind === 'gunk')
+  expect(panes.map((p) => styleScope(p.owner))).toEqual([profileScope('local', gunk), profileScope('box', gunk)])
+  await draw(...panes.map((p) => h(Contained, { key: styleScope(p.owner), name: 'gunk', scope: styleScope(p.owner), children: h(p.component as () => null) })))
+  expect(colour('#here')).toBe('rgb(0, 128, 0)')
+  expect(getComputedStyle(container.querySelector('#here')!).fontWeight).not.toBe('700')
+  expect(colour('#there')).toBe('rgb(255, 0, 0)')
+  // One machine's copy going takes its styles, not the other's.
+  registry.installProfile('box', gunk, [], { installed: true })
+  expect(document.head.querySelectorAll('style')).toHaveLength(1)
+  expect(colour('#here')).toBe('rgb(0, 128, 0)')
 })
 
 it("marks what a profile's UI portals out (a menu) with its scope, so its styles reach there", async () => {

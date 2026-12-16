@@ -11,7 +11,7 @@ import { type ReactNode } from 'react'
 import { unread } from '@superegotools/protocol'
 import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superegotools/ui'
 import { Contained } from '../contained.tsx'
-import { useRegistry, useApp } from '../registry.tsx'
+import { useRegistry, useApp, styleScope } from '../registry.tsx'
 import { useShortcut } from '../keys.ts'
 import { useMachines, useDestinations, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
 import { ProjectIcon } from '../project-icon.tsx'
@@ -161,7 +161,7 @@ function Foot({ outside }: { outside: readonly At[] }) {
         <Tooltip key={page.id} content={page.label}>
           <button type="button" className={`psb-col__destination ${!settings.open && destinations.active === page ? 'is-on' : ''}`}
             aria-label={page.label} aria-current={(!settings.open && destinations.active === page) || undefined} onClick={() => destinations.open(page.id)}>
-            <Contained inline name={page.owner.extension}>{page.icon}</Contained>
+            <Contained inline name={page.owner.extension} scope={styleScope(page.owner)}>{page.icon}</Contained>
           </button>
         </Tooltip>
       ))}

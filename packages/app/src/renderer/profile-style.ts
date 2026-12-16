@@ -1,7 +1,9 @@
 // A profile's styles reach only what that profile draws: its components are drawn inside an element marked with its
 // scope (`data-profile-scope`, see `Contained`), and its CSS (`superego.style`) is wrapped in an `@scope` of that mark,
 // which stops at another scope's mark. Two machines running a profile at different versions, or two profiles using the
-// same class names, style only their own. The app's and bundled extensions' styles are the window's.
+// same class names, style only their own. So does an extension installed on a machine, by its scope there
+// (`Owner.installed`): two machines running it at different versions style only what each draws. Bundled extensions'
+// styles are the window's.
 
 /** The attribute a profile's UI is drawn inside, by scope. */
 export const SCOPE_ATTRIBUTE = 'data-profile-scope'

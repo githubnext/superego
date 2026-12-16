@@ -11,7 +11,7 @@ import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton,
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
 import { Contained } from '../contained.tsx'
-import { useApp, useRegistry } from '../registry.tsx'
+import { useApp, useRegistry, styleScope } from '../registry.tsx'
 import { useDestinations, useSelection, useSettingsDialog, useShell } from '../state.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
@@ -129,8 +129,8 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
           {destinations.pages.map((page) => (
             <ListItem key={page.id} className="psb-destination" data-destination={page.id}
               selected={!settings.open && destinations.active === page} onClick={() => destinations.open(page.id)}
-              leading={<Contained inline name={page.owner.extension}>{page.icon}</Contained>}
-              trailing={page.count && <Contained inline name={page.owner.extension}><span className="psb-count"><page.count /></span></Contained>}>
+              leading={<Contained inline name={page.owner.extension} scope={styleScope(page.owner)}>{page.icon}</Contained>}
+              trailing={page.count && <Contained inline name={page.owner.extension} scope={styleScope(page.owner)}><span className="psb-count"><page.count /></span></Contained>}>
               {page.label}
             </ListItem>
           ))}

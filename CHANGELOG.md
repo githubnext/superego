@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An extension installed on several machines at different versions styles each machine's panes and rows with that machine's own styles, instead of all with one machine's.
+
 ## 0.20.0
 
 ### Core

@@ -11,7 +11,7 @@ import type { AnsweredFrom, Card } from './extension-api.ts'
 import type { Waiting, WaitingBoard } from './waiting.tsx'
 import { call, has, useHeardValue } from './client.ts'
 import { Contained } from './contained.tsx'
-import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry } from './registry.tsx'
+import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry, styleScope } from './registry.tsx'
 import { useAllThreads, useHidden, useMachines, useThreads } from './state.tsx'
 
 /**
@@ -87,7 +87,7 @@ export const CardHosts = memo(function CardHosts({ board, machine, thread }: { b
   return (
     <>
       {seenIn(registry.cards, { machine: machine.id, thread }).map((entry) => (
-        <Contained key={hostKey(entry)} name={entry.owner.extension} scope={entry.owner.profile}>
+        <Contained key={hostKey(entry)} name={entry.owner.extension} scope={styleScope(entry.owner)}>
           <CardHost board={board} entry={entry} machine={machine} thread={thread} />
         </Contained>
       ))}
