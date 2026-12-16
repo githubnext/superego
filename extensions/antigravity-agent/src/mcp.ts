@@ -98,7 +98,7 @@ type ActiveTurn = {
  * writes JSON-RPC responses back to stdout, and aborts all in-flight HTTP requests when stdin closes.
  */
 export const BRIDGE_SCRIPT = [
-  'try { process.chdir(require("node:os").tmpdir()); } catch {}',
+  'try { process.chdir(require("node:os").tmpdir()); } catch (error) { console.error("Antigravity bridge: could not leave the worktree:", error); }',
   'const http = require("node:http");',
   'const url = new URL(process.env.SUPEREGO_MCP_URL);',
   'const token = process.env.SUPEREGO_MCP_TOKEN || "";',

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   nearestThinking,
+  shipsWithApp,
   PROJECTS,
   type AgentKindMenu,
   type Json,
@@ -27,6 +28,8 @@ import { useRegistry } from './registry.tsx'
 export type StartHow = { profile: string | null; model: string | null; thinking: string | null }
 
 export const NO_PICKS: StartHow = { profile: null, model: null, thinking: null }
+
+const isBundledLead = (p: ProfileInfo | undefined) => Boolean(p && shipsWithApp(p) && p.name === 'lead' && !p.agent)
 
 type Failure = { kind?: string; message: string; hint?: string }
 
@@ -285,7 +288,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   /** Whether the resolved profile is a runtime-flexible role (bundled Lead) rather than pinned to one runtime. */
   const isFlexible = resolution
     ? Boolean(resolution.flexibleRole)
-    : Boolean(picked?.scope === 'app' && picked.name === 'lead' && !picked.agent)
+    : isBundledLead(picked)
   /** Whether the resolved profile is an implicit vendor-kind profile rather than an explicit or folder pin. */
   const implicitKindProfile = resolution
     ? resolution.profileFrom === 'kind'
@@ -378,7 +381,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     pickProfile(name: string | null) {
       const next = profileList?.find((p) => p.name === profileOf(name, fallback))
       const kind = next?.agent
-      const nextFlexible = Boolean(next && next.scope === 'app' && next.name === 'lead' && !next.agent)
+      const nextFlexible = isBundledLead(next)
       setHow((was) => {
         const modelKind = agentOf(was.model)?.kind
         const compatible = !was.model || modelKind === kind || (nextFlexible && (!modelKind || modelKind === 'claude-agent' || modelKind === 'antigravity-agent'))

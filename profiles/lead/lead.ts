@@ -1573,7 +1573,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (!superego.signal.aborted) {
           await flush(leadThread.id)
           if (externalAgent(leadThread) && !(await state.get(leadThread.id))?.paused && !await externalSlotBusy(leadThread.id)) {
-            await superego.call('thread-reports.idle', { thread: leadThread.id }).catch(() => {})
+            if (superego.extensions().some((e) => e.name === 'thread-reports' && e.on)) {
+              await superego.call('thread-reports.idle', { thread: leadThread.id })
+            }
           }
         }
         if (failed) throw failed.error

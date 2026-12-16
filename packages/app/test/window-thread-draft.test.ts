@@ -101,7 +101,7 @@ it('offers the lead a lead draft was overtaken by, instead of starting a second 
   ui = await mountUi({ window: true, machines: [site('site-lead')] })
   await ui.registry.router.dispatch('thread.draft', leadDraft)
   await ui.until(() => Boolean($('.thread-draft__since')), 'the lead it has')
-  expect($('.thread-draft__since')?.textContent).toBe('Site’s conversation on local has started')
+  expect($('.thread-draft__since')?.textContent).toBe("Site's conversation on local has started")
   expect($('.thread-draft textarea')).toBeNull()
   await ui.window!.click('Open')
   await ui.until(() => !$('.thread-draft') && $<HTMLElement>('.app__titlebar .thread__title')?.dataset.title === 'Lead Site', 'the lead')
@@ -269,7 +269,7 @@ it('says a lead draft moved to a machine with a lead has one there, and moves ba
   await ui.type('.thread-draft textarea', 'Plan the release')
   await ui.window!.click('.thread-draft [aria-label="Machine"]')
   await pick('box')
-  await ui.until(() => $('.thread-draft__since')?.textContent === 'Site’s conversation on box has started', "box's lead")
+  await ui.until(() => $('.thread-draft__since')?.textContent === "Site's conversation on box has started", "box's lead")
   expect($('.thread-draft textarea')).toBeNull()
   // Its machine there too, to move back: what was typed comes along.
   await ui.window!.click('.thread-draft--since [aria-label="Machine"]')
