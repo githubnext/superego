@@ -235,7 +235,7 @@ export type ThreadDraft = {
   parentAt?: ThreadAt
   /** The profile it starts with, as loaded. */
   profile?: { ref: ProfileRef; spec: LoadedSpec }
-  /** The resolved external agent kind it will run on, if not Superego's own (from its profile, a flexible role, or a profile-free vendor start). */
+  /** (API ^5.86) The resolved external agent kind it will run on, if not Superego's own (from its profile, a flexible role, or a profile-free vendor start). Extensions supporting older hosts can fall back to `draft.profile?.spec.agent`. */
   agent?: string
   /** What extensions were asked for, by name: its profile's `options`, then `NewThread.options` over them. */
   options: Record<string, Json>
@@ -426,7 +426,7 @@ export type AgentKindThread = {
   profile?: Record<string, unknown>
   /** This extension's state with it. */
   state?: Json
-  /** Optional extensions this thread goes without (switched off on the machine, or left out by its profile). */
+  /** (API ^5.86) Optional extensions this thread goes without (switched off on the machine, or left out by its profile). */
   without?: string[]
 }
 
@@ -443,7 +443,7 @@ export type AgentKindDescription = {
   /** How full its context is: the tokens in it, of how many fit. */
   context?: { tokens: number; max: number }
   /**
-   * Capabilities of this agent on this thread, for quiet status labels and remedies in the title bar and details rail.
+   * (API ^5.86) Capabilities of this agent on this thread, for quiet status labels and remedies in the title bar and details rail.
    * Report only ordinary thread capabilities; entries naming a disabled optional `extension` are omitted automatically.
    */
   capabilities?: AgentCapability[]

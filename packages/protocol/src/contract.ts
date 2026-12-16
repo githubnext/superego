@@ -323,11 +323,17 @@ import type { ExtensionAbout } from './app.ts'
  * (`UiApi.destination`, `Destination` from 'superego/ui').
  * 5.85: snoozed threads (`ThreadInfo.snoozed`, `unsnoozed`): `threads.list` lists them with the rest unless given
  * `snoozed` (true: only those; false: none of them).
+ * 5.86: `ThreadDraft.agent`: the resolved external agent kind in `starting(draft)` (including profile-free `noProfile: true`
+ * vendor starts and flexible roles; extensions supporting older hosts can fall back to `draft.profile?.spec.agent`).
+ * Agent capabilities (`AgentCapability` on `AgentKindOffer.capabilities`, `AgentKindDescription.capabilities`,
+ * `ThreadInfo.agent.capabilities`, and `AgentKindMenu.capabilities`, plus `AgentKindThread.without`), in-thread model
+ * switching (`thread.setModel`, `ThreadInfo.chosen`), and read-only runtime prediction (`thread.resolve`,
+ * `ThreadResolution`).
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.85.0'
+export const EXTENSION_API = '5.86.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
