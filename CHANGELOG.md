@@ -2,46 +2,44 @@
 
 ## Unreleased
 
-- A lane's line counts on Lead's board no longer break onto two lines when they're large.
-- Lead threads on Claude Agent or Antigravity run follow-ups, relays, and child reports one at a time, drain paused reports on resume, and keep idle lanes idle while a note is held.
-- Hand off a thread to an editable draft in the same folder across Superego, Claude Agent, and Antigravity, with no automatic send or hidden state transfer.
-- Home lets subscription-only users start a thread on their installed agent and chosen folder without asking for another provider.
-- New thread, drafts, and project conversations resolve their runner, model, thinking level, and sign-in source via `thread.resolve`, keep bundled Lead on Claude Agent or Antigravity, and block unavailable picks without losing your draft.
-- Antigravity permission cards summarize MCP tool inputs with an expandable raw view, and Antigravity threads receive grouped tool signatures.
-- Lead threads on Claude Agent or Antigravity pause queued lanes, held notes, and automatic wakes on usage limits, keep the paused state and reset time across restarts, and show a Resume banner on the board.
-- A project on several machines lines its status up at the end of its line, with its machines' below it.
-- New thread and drafts keep all models and favourites available on default subscription profiles, and Home waits for available agents to load before enabling sends.
-- Archiving a clean Antigravity or Claude Agent worktree thread closes its idle CLI process first so the worktree is removed right away while keeping its session for unarchive.
-- **Hold several threads** in the sidebar with ⌘-click and ⇧-click (Esc lets go) to see them as a stack and focus, snooze or archive them all at once.
-- **Snooze a thread** to put it out of the way while it keeps running: from its right-click, its title bar or ⌘⇧S, until you're needed or a time you pick. It comes back then, or as soon as it needs you, marked in the sidebar; All threads' Snoozed (⌥S) lists the snoozed ones (`superego snooze`, `superego unsnooze`, `superego threads --snoozed`).
-- ⌘⇧S with several threads held snoozes them all.
-- Opening a snoozed thread unsnoozes it, whatever it's doing.
-- A command run from ⌘K that fails says why in the window.
-- Agents keep Processes for background jobs (dev servers, watchers, long builds and test runs), not ordinary commands, and a job that ends while its agent is still at work no longer posts a report into the thread.
-- Quiet threads keep the agent's failed commands inside the fold, counted on its line ("2 failed"), instead of showing each one.
-- Lead threads on Claude Agent or Antigravity expose `lane_*` and `board_*` over MCP and run local child lanes one at a time on the same agent and billing.
-- Claude Agent threads ask to retry or start fresh when a resumed session is missing, Antigravity threads keep waiting for sign-in across daemon restarts, and Reconnect tools on Antigravity waits for active turns to finish.
-- Antigravity `call_mcp_tool` approvals and transcript rows preserve structured MCP server, tool, and argument details instead of rendering as shell commands.
-- Bundled Lead threads run on your installed Claude Agent or Antigravity without a separate model provider or fallback to another provider.
-- Profile-free Claude Agent and Antigravity threads (`noProfile: true`) skip named vendor profiles, `starting` hooks receive `ThreadDraft.agent` (API ^5.86), `thread.start` matches `thread.resolve` for `conversation: true`, and pinned external-agent profiles check CLI availability.
-- Antigravity and Claude Agent threads show a quiet clickable capability label (such as Limited or Tools offline) in the title bar and model picker with reasons and next steps.
-- Panes now share one tabbed column by default. Choose Scroll in Settings → Workspace to see them side by side.
-- Quiet threads keep questions and failures in order and show live progress on each running tool.
-- Antigravity threads ask to retry or start fresh instead of silently starting a new session when resuming fails.
-- Antigravity threads can use Superego's host tools (Processes, Browser, panes, questions, images, and tasks) over a per-thread MCP bridge across new, resumed, and restarted sessions.
-- Choose Quiet, Standard or Detailed in Settings → Appearance to control how much work threads show.
-- Process reports and Run config errors fit on one line. Click to see the details.
-- Claude Agent detects missing or failed Superego tool bridges (showing Tools offline with a safe reconnect) and displays Claude Code's reported sign-in method and source.
-- Antigravity approval replies keep your draft and show the error if sending the follow-up or denying the approval fails, without sending duplicate follow-ups on retry.
-- Lead handles small, clear edits directly instead of starting a lane.
-- Lead threads on Claude Agent or Antigravity hold their execution slot while waiting on a permission approval and check fresh activity before waking.
-- Lead's decisions show what they're about: screenshots, each option's look and a link to the mockup, on the board and on the decision's card.
-- Clicking a lane on Lead's board opens it read-only beside the board. ⌘-click goes to it.
-- Images in an agent's or extension's UI open full size when clicked, and a Browser pane can show a page from another thread's folder, such as a lane's worktree.
-- First-run setup refreshes an agent's model catalog before applying it, shows pending feedback on Use, and offers Try again if it fails.
-- Switch a thread's model and thinking level from its composer within the same agent kind (Superego, Claude Agent or Antigravity) without changing defaults or losing your draft.
-- Browser site "Don't allow" choices and page takeovers now persist per thread across daemon restarts.
-- Handoff drafts keep their origin machine when moved, route remote capability-gap handoffs to the right machine, and count attached images once.
+## 0.20.0
+
+### Core
+
+- **Snooze a thread** to put it away while it keeps running, until you're needed or a time you pick. It comes back when it needs you, marked in the sidebar. Right-click it, use its title bar or press ⌘⇧S; All threads (⌘L) lists the snoozed ones under Snoozed (⌥S).
+- **Hold several threads** with ⌘-click and ⇧-click in the sidebar to see them as a stack, then focus, snooze or archive them all at once.
+- **Thread detail.** Choose Quiet, Standard or Detailed in Settings → Appearance to set how much of an agent's work threads show. Quiet folds routine work, failed commands included, into one line.
+- Switch a thread's model and thinking level from its composer without changing your defaults or losing your draft.
+- Hand a thread off to an editable draft in the same folder, on any agent.
+- Panes share one tabbed column by default. Choose Scroll in Settings → Workspace to see them side by side.
+- Process reports and config errors fit on one line; click one for the details.
+- Images in an agent's or extension's UI open full size when clicked.
+- A failed command from ⌘K says why.
+- A project on several machines lines up its status with its machines' below it.
+
+### Claude Agent and Antigravity
+
+- **Use Superego's tools from Antigravity:** Processes, Browser, panes, questions, images and tasks.
+- Home lets you start a thread on an installed agent without setting up another provider.
+- Both show when their tools or sign-in need attention, with what to do about it.
+- Both ask to retry or start fresh when a session can't be resumed.
+- Antigravity's permission cards summarize what a tool is about to do, with the full input a click away.
+- Archiving a thread in a worktree closes its agent first, so the worktree goes at once.
+- First-run setup checks an agent's models before using it, and offers Try again if that fails.
+
+### Lead
+
+- **Lead runs on Claude Agent or Antigravity**, its lanes on the same agent and plan. It pauses at usage limits and shows Resume on the board.
+- Decisions show what they're about: screenshots, each option's look and a link to the mockup.
+- Clicking a lane on the board opens it read-only beside the board; ⌘-click goes to it.
+- Lead makes small, clear edits itself instead of starting a lane.
+- A lane's line counts on the board stay on one line.
+
+### Extensions
+
+- Agents keep Processes for background jobs such as dev servers and watchers, and a job that ends while its agent is still at work no longer posts a report.
+- The Browser remembers "Don't allow" choices and page takeovers per thread across restarts.
+- **API note:** API 5.85 adds snoozed threads (`ThreadInfo.snoozed`, `snoozed` on `superego.threads.list`); 5.86 adds `ThreadDraft.agent` for `starting` hooks.
 
 ## 0.19.0
 
