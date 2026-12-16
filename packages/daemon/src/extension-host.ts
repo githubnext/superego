@@ -12,7 +12,7 @@ import {
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
-import type { AgentChoice, AgentKind, AgentKindDescription, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
+import type { AgentChoice, AgentKind, AgentKindDescription, AgentKindOffer, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { defineAction } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import { machineGit } from './machine-git.ts'
@@ -541,41 +541,56 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
+   * Probe one agent kind's `menu()`, bounded by `MENU_LIMIT`. Returns `{ kind }` with no `menu` or `unavailable` when
+   * the kind has no menu (extensions without menus are treated as available).
+   */
+  async function probeKind(kind: string, found: { owner: string; menu?: () => AgentKindOffer | Promise<AgentKindOffer>; profile?: { name: string; make(): Promise<void> } }): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string }> {
+    if (!found.menu) return { kind }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const offer = await Promise.race([
+        Promise.resolve().then(() => found.menu!()),
+        new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), MENU_LIMIT) }),
+      ])
+      if (offer === 'late') {
+        console.warn(`Extension ${found.owner}: the model menu of ${kind} took over ${MENU_LIMIT / 1000}s; left out`)
+        return { kind, unavailable: `${kindTitle(kind)} didn't say in ${MENU_LIMIT / 1000}s whether it can run here` }
+      }
+      if (!offer) return { kind, unavailable: `${kindTitle(kind)} isn't available here` }
+      if (!('models' in offer)) return { kind, unavailable: offer.unavailable }
+      const { capabilities: rawCapabilities, ...rest } = offer
+      const capabilities = filterCapabilities(rawCapabilities, machineSwitchedOff())
+      return {
+        kind,
+        menu: {
+          ...rest, kind, profile: found.profile?.name ?? kind,
+          models: offer.models.map((m) => ({ ...m, value: `${kind}/${m.value}` })),
+          ...(capabilities ? { capabilities } : {}),
+        },
+      }
+    } catch (error) {
+      console.error(`Extension ${found.owner}: the model menu of ${kind} failed:`, error)
+      return { kind, unavailable: `${kindTitle(kind)} failed to say whether it can run here: ${(error as Error).message}` }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  /**
+   * Probe a single registered, enabled agent kind's menu (without probing other kinds). Undefined when the kind isn't
+   * registered or its extension is off; `{ kind }` when it has no menu.
+   */
+  async function kindOffer(kind: string): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string } | undefined> {
+    const found = kinds.get(kind)
+    if (!found || !offered().some((e) => e.name === found.owner)) return undefined
+    return probeKind(kind, found)
+  }
+  /**
    * The kinds of agent here (their extension on, with a menu and a profile), each as its menu says now: its group in
    * the model menus, or why it isn't offered (its own words, else that it said nothing, failed or took too long).
    */
   async function offers(): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string }[]> {
     const on = new Set(offered().map((e) => e.name))
-    const listed = await Promise.all([...kinds].filter(([, found]) => on.has(found.owner) && found.menu && found.profile).map(async ([kind, found]) => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        const offer = await Promise.race([
-          Promise.resolve().then(() => found.menu!()),
-          new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), MENU_LIMIT) }),
-        ])
-        if (offer === 'late') {
-          console.warn(`Extension ${found.owner}: the model menu of ${kind} took over ${MENU_LIMIT / 1000}s; left out`)
-          return { kind, unavailable: `${kindTitle(kind)} didn't say in ${MENU_LIMIT / 1000}s whether it can run here` }
-        }
-        if (!offer) return { kind, unavailable: `${kindTitle(kind)} isn't available here` }
-        if (!('models' in offer)) return { kind, unavailable: offer.unavailable }
-        const { capabilities: rawCapabilities, ...rest } = offer
-        const capabilities = filterCapabilities(rawCapabilities, machineSwitchedOff())
-        return {
-          kind,
-          menu: {
-            ...rest, kind, profile: found.profile!.name,
-            models: offer.models.map((m) => ({ ...m, value: `${kind}/${m.value}` })),
-            ...(capabilities ? { capabilities } : {}),
-          },
-        }
-      } catch (error) {
-        console.error(`Extension ${found.owner}: the model menu of ${kind} failed:`, error)
-        return { kind, unavailable: `${kindTitle(kind)} failed to say whether it can run here: ${(error as Error).message}` }
-      } finally {
-        clearTimeout(timer)
-      }
-    }))
+    const listed = await Promise.all([...kinds].filter(([, found]) => on.has(found.owner) && found.menu && found.profile).map(([kind, found]) => probeKind(kind, found)))
     const menus = listed.flatMap((offer) => offer.menu ?? [])
     // As last listed, for what needs them at once (the Model setting's choices): told again when they change.
     if (JSON.stringify(menus) !== JSON.stringify(menusSeen)) { menusSeen = menus; host.settings.invalidate() }
@@ -591,18 +606,28 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   /** The kind whose model `model` is (`<kind>/<model>`), if it's one an extension here offers. */
   async function kindOfModel(model: string) {
-    return (await agentMenus()).find((menu) => menu.models.some((m) => m.value === model))?.kind
+    const slash = model.indexOf('/')
+    if (slash <= 0) return undefined
+    const kind = model.slice(0, slash)
+    const found = kinds.get(kind)
+    if (!found || !found.menu || !found.profile || !offered().some((e) => e.name === found.owner)) return undefined
+    const offer = await probeKind(kind, found)
+    return offer.menu?.models.some((m) => m.value === model) ? kind : undefined
   }
   /**
-   * Why another kind's model (`<kind>/<model>`) can't run a thread here now, if it can't: its kind's menu doesn't list
-   * it, or says it's unavailable (not installed, not signed in), in the kind's own words where it gave them.
+   * Why another kind (`<kind>`) or its model (`<kind>/<model>`) can't run a thread here now, if it can't: its extension
+   * isn't on, its menu doesn't list the model, or its menu says it's unavailable (not installed, not signed in). Kinds
+   * without a menu are respected as available. Probes only the named kind.
    */
-  async function kindUnavailable(model: string): Promise<string | undefined> {
-    const kind = model.slice(0, Math.max(model.indexOf('/'), 0))
-    const offer = (await offers()).find((o) => o.kind === kind)
+  async function kindUnavailable(modelOrKind: string): Promise<string | undefined> {
+    const slash = modelOrKind.indexOf('/')
+    const kind = slash > 0 ? modelOrKind.slice(0, slash) : modelOrKind
+    const offer = await kindOffer(kind)
     if (!offer) return `${kindTitle(kind)} isn't on here`
     if (!offer.menu) return offer.unavailable
-    if (!offer.menu.models.some((m) => m.value === model)) return `${offer.menu.title} has no model ${model.slice(kind.length + 1)}`
+    if (slash > 0 && !offer.menu.models.some((m) => m.value === modelOrKind)) {
+      return `${offer.menu.title} has no model ${modelOrKind.slice(slash + 1)}`
+    }
     return offer.menu.unavailable
   }
   /** The profile a thread started on one of `kind`'s models runs with when it's given none of that kind: its name, and what makes it. */
@@ -1673,7 +1698,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   return {
     setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
-    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf, appliesTo,
+    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindOffer, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */

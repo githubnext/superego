@@ -33,6 +33,7 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
   const startedAgents: (string | undefined)[] = []
   const startedDrafts: { agent?: string; hasProfile: boolean }[] = []
   const seenTurns: { id: string; model?: string; thinking?: string; profile?: string; scope?: string; tools?: string[] }[] = []
+  let menuProbes = 0
   const Runner = defineTask<Record<string, never>, { phase: 'run' }, { entryId: EntryId }>({
     name: `${name}.turn`, version: 1, initial: () => ({ phase: 'run' }),
     phases: {
@@ -89,6 +90,7 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
         name,
         runner: Runner,
         menu: () => {
+          menuProbes += 1
           const st = getState()
           if (st === 'gone') return { unavailable: `${title} isn't installed here` }
           return {
@@ -114,7 +116,7 @@ function fakeVendorAgent(name: string, title: string, profileName: string, model
     },
   })
 
-  return { extension, startedAgents, startedDrafts, seenTurns }
+  return { extension, startedAgents, startedDrafts, seenTurns, get menuProbes() { return menuProbes }, resetProbes() { menuProbes = 0 } }
 }
 
 /** Create a bundled `app:lead` profile directory (no pinned `agent` or `model`, with lane/board tools like `profiles/lead`). */
@@ -160,6 +162,7 @@ describe('daemon role/runtime resolution', () => {
     agyState?: () => KindState
     otherState?: () => KindState
     withOther?: boolean
+    withMenuLess?: boolean
   } = {}) {
     const ownDir = !opts.dataDir
     const root = opts.dataDir ?? await mkdtemp(join(tmpdir(), 'superego-runtime-res-'))
@@ -205,7 +208,35 @@ describe('daemon role/runtime resolution', () => {
       },
     })
 
-    const extensions = [claude.extension, agy.extension, ...(opts.withOther ? [other.extension] : []), helperExt, threadToolsExt]
+    const menuLessRunner = defineTask<Record<string, never>, { phase: 'run' }, { entryId: EntryId }>({
+      name: 'headless-agent.turn', version: 1, initial: () => ({ phase: 'run' }),
+      phases: {
+        run: async (_task, runtime, context) => {
+          await runtime.commit(async (tx) => {
+            const entry = await tx.appendEntry(AssistantEntry, runtime.conversationId, {
+              model: [msg('headless-agent', 'headless-agent: ok')] as never,
+            })
+            return { status: 'terminal', outcome: { status: 'completed', result: { entryId: entry.id } } }
+          }, context)
+        },
+      },
+      abort: async (_task, runtime, context) => {
+        await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'aborted' } }), context)
+      },
+    })
+    const menuLessExt = defineDaemonExtension({
+      name: 'headless-agent', version: '1.0.0', api: '^5.9', title: 'Headless Agent',
+      setup(superego) {
+        superego.agentKind({ name: 'headless-agent', runner: menuLessRunner })
+      },
+    })
+
+    const extensions = [
+      claude.extension, agy.extension,
+      ...(opts.withOther ? [other.extension] : []),
+      ...(opts.withMenuLess ? [menuLessExt] : []),
+      helperExt, threadToolsExt,
+    ]
     const daemon = await openDaemon({
       app: APP, dataDir, defaultCwd: root, agentsDir: join(dataDir, 'agents'),
       appProfiles, extensions, localServers: [],
@@ -643,5 +674,125 @@ describe('daemon role/runtime resolution', () => {
     expect(vendorConvDone.profile).toMatchObject({ name: vendorPred.profile?.name, scope: vendorPred.profile?.scope })
     expect(vendorConvDone.agent?.kind).toBe(vendorPred.agent)
     expect(vendorConvDone.chosen?.model).toBe(vendorPred.model)
+  })
+
+  it('checks menu health for pinned vendor profiles on Default/no explicit model without repeated probes, native fallback, or breaking menu-less agent kinds', async () => {
+    let claudeState: KindState = 'out'
+    let agyState: KindState = 'out'
+    // Configure an unrelated native provider (`faux`) to prove unavailable pinned vendor profiles never fall back to native.
+    const h = await openHarness({
+      nativeModel: 'faux',
+      claudeState: () => claudeState,
+      agyState: () => agyState,
+      withMenuLess: true,
+    })
+
+    // Named vendor profiles + custom pinned profiles + menu-less custom agentKind profile.
+    for (const [name, agent] of [
+      ['claude', 'claude-agent'],
+      ['my-claude', 'claude-agent'],
+      ['antigravity', 'antigravity-agent'],
+      ['my-agy', 'antigravity-agent'],
+      ['my-headless', 'headless-agent'],
+    ] as const) {
+      mkdirSync(join(h.dataDir, 'profiles', name), { recursive: true })
+      writeFileSync(join(h.dataDir, 'profiles', name, 'profile.ts'), `export default { agent: '${agent}' }\n`)
+    }
+
+    // Wait for daemon startup's initial background `agentMenus()` call to settle before counting probes.
+    await until(() => h.claude.menuProbes > 0 && h.agy.menuProbes > 0)
+
+    // 1. Signed-out vendor CLIs: both named and custom pinned profiles with no explicit model fail in resolve & start,
+    //    with a single probe of ONLY the resolved kind and no native fallback.
+    for (const c of [
+      { profile: 'claude', kind: 'claude-agent', msg: "Claude Agent isn't signed in here", vendor: h.claude, other: h.agy },
+      { profile: 'my-claude', kind: 'claude-agent', msg: "Claude Agent isn't signed in here", vendor: h.claude, other: h.agy },
+      { profile: 'antigravity', kind: 'antigravity-agent', msg: "Antigravity isn't signed in here", vendor: h.agy, other: h.claude },
+      { profile: 'my-agy', kind: 'antigravity-agent', msg: "Antigravity isn't signed in here", vendor: h.agy, other: h.claude },
+    ] as const) {
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      const pred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: c.profile })
+      expect(pred).toMatchObject({
+        available: false,
+        unavailable: { kind: 'model_unavailable', message: c.msg },
+      })
+      expect(c.vendor.menuProbes).toBe(1)
+      expect(c.other.menuProbes).toBe(0)
+
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      await expect(h.peer.call('thread.start', { profile: c.profile, prompt: 'Should fail' }))
+        .rejects.toMatchObject({ kind: 'model_unavailable', message: c.msg })
+      expect(c.vendor.menuProbes).toBe(1)
+      expect(c.other.menuProbes).toBe(0)
+    }
+
+    // 2. Not-installed vendor CLIs: custom pinned profiles with no explicit model also fail with `model_unavailable`.
+    claudeState = 'gone'
+    agyState = 'gone'
+    for (const [profile, msg] of [
+      ['my-claude', "Claude Agent isn't installed here"],
+      ['my-agy', "Antigravity isn't installed here"],
+    ] as const) {
+      const pred = await h.peer.call<ThreadResolution>('thread.resolve', { profile })
+      expect(pred).toMatchObject({
+        available: false,
+        unavailable: { kind: 'model_unavailable', message: msg },
+      })
+      await expect(h.peer.call('thread.start', { profile, prompt: 'Gone' }))
+        .rejects.toMatchObject({ kind: 'model_unavailable', message: msg })
+    }
+
+    // 3. Healthy vendor CLIs: pinned profiles on Default model predict available and start on their vendor runtime,
+    //    probing only their own kind once per resolution (and explicit-model resolution also probes only once).
+    claudeState = 'in'
+    agyState = 'in'
+    for (const c of [
+      { profile: 'my-claude', kind: 'claude-agent', explicitModel: 'claude-agent/sonnet', vendor: h.claude, other: h.agy },
+      { profile: 'my-agy', kind: 'antigravity-agent', explicitModel: 'antigravity-agent/gemini-pro', vendor: h.agy, other: h.claude },
+    ] as const) {
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      const pred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: c.profile })
+      expect(pred).toMatchObject({
+        available: true,
+        profile: { name: c.profile, scope: 'user' },
+        agent: c.kind,
+      })
+      expect(c.vendor.menuProbes).toBe(1)
+      expect(c.other.menuProbes).toBe(0)
+
+      // Explicit model on the same pinned profile also probes its own kind once (no duplicate kindOfModel + kindUnavailable probe).
+      h.claude.resetProbes()
+      h.agy.resetProbes()
+      const explicitPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: c.profile, model: c.explicitModel })
+      expect(explicitPred).toMatchObject({ available: true, agent: c.kind, model: c.explicitModel })
+      expect(c.vendor.menuProbes).toBe(1)
+      expect(c.other.menuProbes).toBe(0)
+
+      const started = await h.peer.call<ThreadInfo>('thread.start', { profile: c.profile, prompt: `Healthy ${c.profile}` })
+      const done = await h.waitDone(started.id)
+      expect(done.profile).toMatchObject({ name: c.profile, scope: 'user' })
+      expect(done.agent?.kind).toBe(c.kind)
+      expect(done.status.msg).toBe(`${c.kind}[default]: Healthy ${c.profile}`)
+    }
+
+    // 4. Extensions registered without a menu are respected as available (no menu probe required, no native fallback).
+    h.claude.resetProbes()
+    h.agy.resetProbes()
+    const headlessPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'my-headless' })
+    expect(headlessPred).toMatchObject({
+      available: true,
+      profile: { name: 'my-headless', scope: 'user' },
+      agent: 'headless-agent',
+    })
+    expect(h.claude.menuProbes).toBe(0)
+    expect(h.agy.menuProbes).toBe(0)
+
+    const headlessStarted = await h.peer.call<ThreadInfo>('thread.start', { profile: 'my-headless', prompt: 'Go headless' })
+    const headlessDone = await h.waitDone(headlessStarted.id)
+    expect(headlessDone.agent?.kind).toBe('headless-agent')
+    expect(headlessDone.status.msg).toBe('headless-agent: ok')
   })
 })

@@ -446,8 +446,9 @@ describe('failures', () => {
     expect(recFailed.status.msg).not.toContain('Failed to read session')
   })
   it("waits for agy to be signed in when it isn't, and goes on once it is", async () => {
-    await start({ signedIn: false })
+    await start()
     const thread = await d!.thread(undefined, { cwd })
+    fake.signOut()
     await d!.call('thread.send', { thread: thread.id, text: 'Say hi' })
     await d!.until(async () => (await d!.info(thread)).status.state === 'blocked', 'the thread waiting for sign-in', 10_000)
     expect((await d!.info(thread)).status).toEqual({ state: 'blocked', kind: 'auth', msg: SIGN_IN })
@@ -459,16 +460,18 @@ describe('failures', () => {
   })
 
   it('persists auth wait status across a daemon restart: still-waiting threads resume on sign-in, cancelled/archived ones do not', async () => {
-    await start({ signedIn: false })
-    const blocked = async (text: string) => {
-      const thread = await d!.thread(undefined, { cwd })
+    await start()
+    const waits = await d!.thread(undefined, { cwd })
+    const archived = await d!.thread(undefined, { cwd })
+    const sentAgain = await d!.thread(undefined, { cwd })
+    fake.signOut()
+    const block = async (thread: ThreadInfo, text: string) => {
       await d!.call('thread.send', { thread: thread.id, text })
       await d!.until(async () => (await d!.info(thread)).status.state === 'blocked', `${text}: waiting for sign-in`, 10_000)
-      return thread
     }
-    const waits = await blocked('Say hi')
-    const archived = await blocked('Count')
-    const sentAgain = await blocked('Quiet')
+    await block(waits, 'Say hi')
+    await block(archived, 'Count')
+    await block(sentAgain, 'Quiet')
     await d!.call('thread.archive', { thread: archived.id })
 
     await d!.restart()

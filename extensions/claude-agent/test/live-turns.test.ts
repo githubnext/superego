@@ -1,7 +1,7 @@
 // Claude Agent threads' turns, live (see live.ts): a turn and its tool calls, credentials and sign-in, a folder's own
 // settings, CLAUDE.md and skills, the model menu, turns at once, and streaming.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ModelCatalog, ThreadInfo } from '@superegotools/protocol'
@@ -76,8 +76,10 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
   }, 60_000)
 
   it("waits for Claude Code to be signed in when it isn't, and goes on once it is", async () => {
+    writeFileSync(join(dir, 'signed-in'), '')
     const d = await start({ signedIn: 'file' })
     const thread = await d.thread(undefined, { cwd: dir })
+    rmSync(join(dir, 'signed-in'), { force: true })
     await d.call('thread.send', { thread: thread.id, text: 'Say hi' })
     await d.until(async () => (await d.info(thread)).status.state === 'blocked', 'the thread waiting for sign-in', 30_000)
     expect((await d.info(thread)).status).toEqual({ state: 'blocked', kind: 'auth', msg: SIGN_IN })
@@ -91,16 +93,19 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
   }, 60_000)
 
   it('keeps the threads waiting for sign-in across a restart: those still waiting go on once signed in, no others', async () => {
+    writeFileSync(join(dir, 'signed-in'), '')
     const d = await start({ signedIn: 'file' })
-    const blocked = async (text: string) => {
-      const thread = await d.thread(undefined, { cwd: dir })
+    const waits = await d.thread(undefined, { cwd: dir })
+    const archived = await d.thread(undefined, { cwd: dir })
+    const sentAgain = await d.thread(undefined, { cwd: dir })
+    rmSync(join(dir, 'signed-in'), { force: true })
+    const block = async (thread: ThreadInfo, text: string) => {
       await d.call('thread.send', { thread: thread.id, text })
       await d.until(async () => (await d.info(thread)).status.state === 'blocked', `${text}: waiting for sign-in`, 30_000)
-      return thread
     }
-    const waits = await blocked('Say waited')
-    const archived = await blocked('Say archived')
-    const sentAgain = await blocked('Say sent again')
+    await block(waits, 'Say waited')
+    await block(archived, 'Say archived')
+    await block(sentAgain, 'Say sent again')
     await d.call('thread.archive', { thread: archived.id })
     await d.restart()
     // Still waiting, as it was.

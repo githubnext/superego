@@ -44,7 +44,7 @@ export type RuntimeResolutionInput = {
 
 export type RuntimeResolutionDeps = {
   roots(): UserRoot[]
-  extensions: Pick<ExtensionHost, 'known' | 'kindOfModel' | 'kindModel' | 'kindUnavailable' | 'kindProfile' | 'runnerOf' | 'kindTitle' | 'agentOf'>
+  extensions: Pick<ExtensionHost, 'known' | 'kindOfModel' | 'kindModel' | 'kindOffer' | 'kindUnavailable' | 'kindProfile' | 'runnerOf' | 'kindTitle' | 'agentOf'>
   agent: Pick<AgentSettings, 'kindDefault' | 'kindThinking' | 'catalog'>
   profiles: {
     defaultFor(dir: string): Promise<ProfileDefault>
@@ -103,12 +103,23 @@ export async function resolveThreadRuntime(
   }
 
   const roots = deps.roots()
-  // Another kind of agent's model (Claude Agent's, Antigravity's): check its kind and availability upfront.
-  const givenKind = given ? await deps.extensions.kindOfModel(given) : undefined
-  if (given && givenKind) {
-    if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(givenKind)}`)
-    const unavailable = await deps.extensions.kindUnavailable(given)
-    if (unavailable) throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
+  // Memoize per-kind menu probes within this resolution so each kind is probed at most once.
+  const probed = new Map<string, ReturnType<RuntimeResolutionDeps['extensions']['kindOffer']>>()
+  const offerOf = (k: string) => {
+    let p = probed.get(k)
+    if (!p) probed.set(k, p = deps.extensions.kindOffer(k))
+    return p
+  }
+  // Another kind of agent's model (Claude Agent's, Antigravity's): check its kind and availability upfront in one probe.
+  let givenKind: string | undefined
+  if (given && deps.extensions.kindModel(given)) {
+    const prefix = given.slice(0, given.indexOf('/'))
+    const offer = await offerOf(prefix)
+    if (offer?.menu?.models.some((m) => m.value === given)) {
+      givenKind = prefix
+      if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(givenKind)}`)
+      if (offer.menu.unavailable) throw new RpcError('model_unavailable', offer.menu.unavailable, { hint: 'Pick another model with Set up models.' })
+    }
   }
 
   // Resolve the candidate profile: explicit (or conversation), else the folder's default (except for hidden threads or
@@ -156,7 +167,12 @@ export async function resolveThreadRuntime(
   }
 
   const ownModel = given ?? kindDefault?.model
-  const modelKind = given ? givenKind : ownModel ? await deps.extensions.kindOfModel(ownModel) : undefined
+  // When `kindDefault` resolved a model without `unavailable`, `agent.kindDefault()` already verified that kind's menu.
+  const modelKind = given
+    ? givenKind
+    : kindDefault?.model
+      ? kindDefault.model.slice(0, kindDefault.model.indexOf('/'))
+      : undefined
   if (ownModel && !modelKind && !deps.agent.catalog().models.some((m) => m.value === ownModel)) {
     throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
   }
@@ -227,6 +243,14 @@ export async function resolveThreadRuntime(
     throw new RpcError('invalid', `${runsOn}, not ${deps.extensions.kindTitle(modelKind)}: ${ownModel} isn't one of its models`, {
       hint: modelKind ? `Pick a profile that runs on ${deps.extensions.kindTitle(modelKind)}, or none.` : 'Pick one of its models, or another profile.',
     })
+  }
+  // Check menu health for the resolved external kind (e.g. a pinned vendor profile started with Default / no explicit
+  // model). Reuses any probe already done for `given`, skips if `kindDefault` already verified this kind, and respects
+  // extensions registered without a menu. Never falls back to native Superego.
+  if (kind && !(kindDefault && modelKind === kind)) {
+    const offer = await offerOf(kind)
+    const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : `${deps.extensions.kindTitle(kind)} isn't on here`
+    if (unavailable) throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
   }
 
   return {

@@ -20,7 +20,7 @@
 - Claude Agent threads ask to retry or start fresh when a resumed session is missing, Antigravity threads keep waiting for sign-in across daemon restarts, and Reconnect tools on Antigravity waits for active turns to finish.
 - Antigravity `call_mcp_tool` approvals and transcript rows now preserve structured MCP server, tool, and argument details instead of rendering as shell commands.
 - Bundled Lead threads can now run on your installed Claude Agent or Antigravity (selected explicitly or as the machine default) without a separate model provider, with no silent fallback to another provider for threads or auxiliary calls.
-- Profile-free threads on Claude Agent or Antigravity (`noProfile: true`) no longer load or create named vendor profiles, `starting` hooks receive the resolved kind on `ThreadDraft.agent` (API ^5.86), and `thread.start` with `conversation: true` matches `thread.resolve`.
+- Profile-free threads on Claude Agent or Antigravity (`noProfile: true`) no longer load or create named vendor profiles, `starting` hooks receive the resolved kind on `ThreadDraft.agent` (API ^5.86), `thread.start` with `conversation: true` matches `thread.resolve`, and pinned external-agent profiles check CLI availability even on their default model.
 - Antigravity and Claude Agent threads show a quiet clickable capability label (such as Limited or Tools offline) in the title bar and model picker with reasons and next steps.
 - Panes now share one tabbed column by default. Choose Scroll in Settings → Workspace to see them side by side.
 - Quiet threads keep questions and failures in order and show live progress on each running tool.
