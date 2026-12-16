@@ -6,6 +6,7 @@
 
 ### Core
 
+- ⌃D and ⌃U scroll whichever pane you're in.
 - **Snooze a thread** to put it away while it keeps running, until you're needed or a time you pick. It comes back when it needs you, marked in the sidebar. Right-click it, use its title bar or press ⌘⇧S; All threads (⌘L) lists the snoozed ones under Snoozed (⌥S).
 - **Hold several threads** with ⌘-click and ⇧-click in the sidebar to see them as a stack, then focus, snooze or archive them all at once.
 - **Thread detail.** Choose Quiet, Standard or Detailed in Settings → Appearance to set how much of an agent's work threads show. Quiet folds routine work, failed commands included, into one line.

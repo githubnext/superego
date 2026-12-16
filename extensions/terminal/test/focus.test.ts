@@ -82,6 +82,12 @@ it('gives the textarea the keyboard as the focused terminal is drawn, a paste th
   // Shown as cat gives it back: nothing of Shift+Escape before it.
   await ui.until(() => lines().filter((line) => line.includes('two')).length === 2, 'the next line, as the shell had it')
   expect(lines().filter((line) => line.includes('two'))).toEqual(['two', 'two'])
+  // ⌃D is the shell's too, not the window's half-page scroll: cat ends on it, and the shell runs the next line.
+  press('d', { ctrlKey: true })
+  for (const key of 'echo after') press(key)
+  press('Enter')
+  await ui.until(() => lines().includes('after'), 'cat ended by ⌃D, the shell running the next line')
+  expect(ui.registry.router.router.log().some((e) => e.id === 'scroll.down')).toBe(false)
   column.querySelector<HTMLButtonElement>('.panes__close')!.focus()
   await ui.until(() => !indicator() && !column.textContent!.includes(release), 'a header control has the keyboard')
   expect(column.textContent).not.toContain(note)

@@ -289,7 +289,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     run: (_p, c) => { if (document.activeElement?.closest('.app__sidebar')) c.leaveSidebar(); else c.focusSidebar() },
   }),
   defineWindowAction({ id: 'focus.thread', title: 'Focus the thread', run: () => focusThread() }),
-  // What has the focus (the thread from its prompt) scrolls half a page.
+  // The column the user is in (last pressed on or focused; the thread from its prompt) scrolls half a page.
   defineWindowAction({ id: 'scroll.down', title: 'Scroll down half a page', keys: 'ctrl+d', run: () => scrollHalfPage(1) }),
   defineWindowAction({ id: 'scroll.up', title: 'Scroll up half a page', keys: 'ctrl+u', run: () => scrollHalfPage(-1) }),
   // Within a thread: the thread itself, then each pane beside it.
