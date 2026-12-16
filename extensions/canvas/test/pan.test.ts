@@ -42,11 +42,13 @@ it('pans and zooms by the world\'s transform alone, its layer and pictures kept 
   const pictures = [...world.querySelectorAll('img')]
   expect(pictures.map((img) => img.getAttribute('src'))).toEqual(['blob:pictures/r1a', 'blob:pictures/r1b'])
 
+  const edges = world.querySelector<SVGSVGElement>('.sc__edges')!
+  const ink = world.querySelector<SVGSVGElement>('.sc__ink')!
   const changed: string[] = []
   const watch = new MutationObserver((records) => {
     for (const r of records) {
-      // The world's own transform (and the zoom its lines are drawn at) is what a pan or a zoom changes.
-      if (r.type === 'attributes' && r.target === world && r.attributeName === 'style') continue
+      // Pan mutates only the world's transform; zoom also updates --sc-z on .sc__edges and .sc__ink (never on frames, notes or prompts).
+      if (r.type === 'attributes' && r.attributeName === 'style' && (r.target === world || r.target === edges || r.target === ink)) continue
       changed.push(r.type === 'attributes' ? `${(r.target as Element).className || (r.target as Element).tagName}[${r.attributeName}]` : `${(r.target as Element).className} children`)
     }
   })

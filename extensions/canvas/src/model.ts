@@ -359,7 +359,7 @@ export type Line = { pts: Pt[]; from: number; to: number }
  * sources', then its results'), the side each faced, the lines; and the lines as last drawn, set apart from others'
  * (nudge): drawn so again while something else is dragged, never routed from.
  */
-export type Route = { ends: Rect[]; faces: number[]; lines: Line[]; drawn?: Line[] }
+export type Route = { ends: Rect[]; faces: number[]; lines: Line[]; drawn?: Line[]; d?: string }
 /** Routes kept from one drawing to the next, by group (its sources and results): the board keeps them while it's open. */
 export type Kept = Map<string, Route>
 /**
@@ -410,15 +410,28 @@ export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined
   if (!groups.length) { keep?.routes.clear(); return [] }
   const ends = canvas.rounds.flatMap((r) => [...r.frames.map((f) => f.id), ...(r.prompt ? [r.prompt.id] : [])]).flatMap((id) => rectOf(id) ? [end(id)] : [])
   const walls = [...ends.map(boxOf), ...others]
-  const routes = route(new Grid(walls, ends.map((e) => e.r)), groups, walls, keep)
+  const keptOut: (Route | undefined)[] = groups.map((g) => {
+    const was = keep?.routes.get(g.key)
+    const gEnds = [...g.sources, ...g.targets].map(boxOf)
+    return was && was.ends.length === gEnds.length && was.ends.every((r, i) => sameRect(r, gEnds[i]!)) && was.lines.every((l) => clear(l.pts, walls)) ? was : undefined
+  })
+  // While dragging/resizing, if every group is kept and its drawn path is still clear, nothing needs routing or redrawing.
+  if (keep?.moving && keptOut.every((r) => r?.d && r.drawn?.every((l) => clear(l.pts, walls)))) {
+    return groups.map((g, k) => ({ ids: g.ids, d: keptOut[k]!.d! }))
+  }
+  const routes = route(new Grid(walls, ends.map((e) => e.r)), groups, keptOut, keep)
   // While something's dragged, a route kept is drawn as it was (where that still runs through nothing): the others are set apart from it.
   const pinned = groups.map((g, k) => keep?.moving && routes[k] === keep.routes.get(g.key) && routes[k]!.drawn?.every((l) => clear(l.pts, walls)) ? routes[k]!.drawn : undefined)
   const lines = nudge(routes, groups, walls, pinned)
+  const out = groups.map((g, k) => {
+    const d = pinned[k] && routes[k]!.d ? routes[k]!.d! : draw(lines[k]!, g, walls)
+    return { ids: g.ids, d }
+  })
   if (keep) {
     keep.routes.clear()
-    groups.forEach((g, k) => keep.routes.set(g.key, { ...routes[k]!, drawn: lines[k]! }))
+    groups.forEach((g, k) => keep.routes.set(g.key, { ...routes[k]!, drawn: lines[k]!, d: out[k]!.d }))
   }
-  return groups.map((g, k) => ({ ids: g.ids, d: draw(lines[k]!, g, walls) }))
+  return out
 }
 
 /** Results that share their sources, joined by one path; `key` names it from one drawing to the next. */
@@ -430,12 +443,8 @@ type Group = { key: string; ids: string[]; sources: End[]; targets: End[] }
  * (SHORTER). The rest are routed again, one after another, each keeping to the way it ran before where it can (KEPT),
  * and to the sides its ends faced (STICK): a line being dragged doesn't jump between ways about as good.
  */
-function route(grid: Grid, groups: Group[], walls: Rect[], keep?: Keep): Route[] {
-  const out: (Route | undefined)[] = groups.map((g) => {
-    const was = keep?.routes.get(g.key)
-    const ends = [...g.sources, ...g.targets].map(boxOf)
-    return was && was.ends.length === ends.length && was.ends.every((r, i) => sameRect(r, ends[i]!)) && was.lines.every((l) => clear(l.pts, walls)) ? was : undefined
-  })
+function route(grid: Grid, groups: Group[], keptOut: (Route | undefined)[], keep?: Keep): Route[] {
+  const out = keptOut
   // What's kept is where it is: the others go around it as they would have.
   out.forEach((r, k) => { if (r) grid.mark(r.lines, k) })
   const fresh = (g: Group, k: number, was?: Route): Route => {
@@ -467,13 +476,21 @@ const price = (lines: Line[]) => lines.reduce((s, { pts }) => s + pts.reduce((t,
 function clear(pts: Pt[], walls: Rect[]) {
   const pad = MARGIN / 2
   const n = pts.length - 1
+  if (n <= 0) return true
+  let minX = pts[0]![0], maxX = minX, minY = pts[0]![1], maxY = minY
+  for (let i = 1; i <= n; i++) {
+    const [x, y] = pts[i]!
+    if (x < minX) minX = x; else if (x > maxX) maxX = x
+    if (y < minY) minY = y; else if (y > maxY) maxY = y
+  }
   const on = (p: Pt, w: Rect) => p[0] >= w.x && p[0] <= w.x + w.w && p[1] >= w.y && p[1] <= w.y + w.h
-  for (let i = 0; i < n; i++) {
-    const [p, q] = [pts[i]!, pts[i + 1]!]
-    for (const w of walls) {
+  for (const w of walls) {
+    if (w.x + w.w + pad < minX || w.x - pad > maxX || w.y + w.h + pad < minY || w.y - pad > maxY) continue
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [pts[i]!, pts[i + 1]!]
       if (i === 0 || i === n - 1) {
         if (!(i === 0 && on(p, w)) && !(i === n - 1 && on(q, w)) && cuts(p, q, w)) return false
-      } else if (cuts(p, q, { x: w.x - pad, y: w.y - pad, w: w.w + 2 * pad, h: w.h + 2 * pad })) return false
+      } else if (cuts(p, q, w, pad)) return false
     }
   }
   return true
@@ -762,6 +779,55 @@ const portsOf = ({ r, room }: End, face?: number, toward?: Pt, was: Pt[] = []) =
  * middles and quarters, where lines leave them), each crossing a node. A node within MARGIN of a thing is blocked, and so is a step
  * between two nodes that passes within it. Lines are found by Dijkstra over (node, heading), a turn costing TURN.
  */
+/** Reusable Grid scratch buffers (synchronous single-threaded routing): avoids multi-MB allocation per pointermove. */
+let scratchDist = new Float64Array(0)
+let scratchPrev = new Int32Array(0)
+let scratchBlocked = new Uint8Array(0)
+let scratchStepX = new Uint8Array(0)
+let scratchStepY = new Uint8Array(0)
+let scratchOwnX = new Int32Array(0)
+let scratchOwnY = new Int32Array(0)
+let scratchWasX = new Uint8Array(0)
+let scratchWasY = new Uint8Array(0)
+
+function borrowGridBuffers(cells: number) {
+  if (scratchBlocked.length < cells) {
+    const cap = Math.max(cells, scratchBlocked.length * 2)
+    scratchBlocked = new Uint8Array(cap)
+    scratchStepX = new Uint8Array(cap)
+    scratchStepY = new Uint8Array(cap)
+    scratchOwnX = new Int32Array(cap)
+    scratchOwnY = new Int32Array(cap)
+    scratchWasX = new Uint8Array(cap)
+    scratchWasY = new Uint8Array(cap)
+  }
+  const states = cells * 4 + 1
+  if (scratchDist.length < states) {
+    const cap = Math.max(states, scratchDist.length * 2)
+    scratchDist = new Float64Array(cap).fill(Infinity)
+    scratchPrev = new Int32Array(cap).fill(-1)
+  }
+  scratchBlocked.fill(0, 0, cells)
+  scratchStepX.fill(0, 0, cells)
+  scratchStepY.fill(0, 0, cells)
+  scratchOwnX.fill(-1, 0, cells)
+  scratchOwnY.fill(-1, 0, cells)
+  scratchWasX.fill(0, 0, cells)
+  scratchWasY.fill(0, 0, cells)
+  return {
+    blocked: scratchBlocked, stepX: scratchStepX, stepY: scratchStepY,
+    ownX: scratchOwnX, ownY: scratchOwnY, wasX: scratchWasX, wasY: scratchWasY,
+    dist: scratchDist, prev: scratchPrev,
+  }
+}
+
+/** First index in sorted `vs` with `vs[i] >= v`. */
+function lowerBound(vs: number[], v: number) {
+  let lo = 0, hi = vs.length
+  while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m]! < v) lo = m + 1; else hi = m }
+  return lo
+}
+
 class Grid {
   xs: number[]
   ys: number[]
@@ -769,6 +835,7 @@ class Grid {
   wx: Float64Array
   wy: Float64Array
   nx: number
+  cells: number
   blocked: Uint8Array
   /** Steps right from a node (to the next x) and down from it (to the next y): blocked, and which group's line takes them (-1 none, -2 several). */
   stepX: Uint8Array
@@ -778,10 +845,9 @@ class Grid {
   /** Steps along the way the group being routed ran before (1), which it keeps to where it can. */
   wasX: Uint8Array
   wasY: Uint8Array
-  /** Dijkstra's costs and ways back, by state (node × heading, and one past for arriving), and the states it touched. */
+  /** Dijkstra's costs and ways back, by state (node × heading, and one past for arriving). */
   dist: Float64Array
   prev: Int32Array
-  touched: number[] = []
 
   walls: Rect[]
 
@@ -804,27 +870,33 @@ class Grid {
     ;[this.xs, this.wx] = lanes(walls.flatMap((r) => [r.x, r.x + r.w]), ends.flatMap((r) => ALONG.map((f) => r.x + f * r.w)))
     ;[this.ys, this.wy] = lanes(walls.flatMap((r) => [r.y, r.y + r.h]), ends.flatMap((r) => ALONG.map((f) => r.y + f * r.h)))
     const [nx, ny] = [this.xs.length, this.ys.length]
+    const cells = nx * ny
     this.nx = nx
-    this.blocked = new Uint8Array(nx * ny)
-    this.stepX = new Uint8Array(nx * ny)
-    this.stepY = new Uint8Array(nx * ny)
-    this.ownX = new Int32Array(nx * ny).fill(-1)
-    this.ownY = new Int32Array(nx * ny).fill(-1)
-    this.wasX = new Uint8Array(nx * ny)
-    this.wasY = new Uint8Array(nx * ny)
-    this.dist = new Float64Array(nx * ny * 4 + 1).fill(Infinity)
-    this.prev = new Int32Array(nx * ny * 4 + 1).fill(-1)
+    this.cells = cells
+    const buf = borrowGridBuffers(cells)
+    this.blocked = buf.blocked
+    this.stepX = buf.stepX
+    this.stepY = buf.stepY
+    this.ownX = buf.ownX
+    this.ownY = buf.ownY
+    this.wasX = buf.wasX
+    this.wasY = buf.wasY
+    this.dist = buf.dist
+    this.prev = buf.prev
     /** The first index whose lane is past `v`. */
     const after = (vs: number[], v: number) => { let lo = 0, hi = vs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m]! > v) hi = m; else lo = m + 1 } return lo }
     const before = (vs: number[], v: number) => { let lo = 0, hi = vs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m]! < v) lo = m + 1; else hi = m } return lo - 1 }
     for (const w of walls) {
       const [x0, x1, y0, y1] = [w.x - MARGIN, w.x + w.w + MARGIN, w.y - MARGIN, w.y + w.h + MARGIN]
       const [i0, i1, j0, j1] = [after(this.xs, x0), before(this.xs, x1), after(this.ys, y0), before(this.ys, y1)]
+      const sx0 = Math.max(0, i0 - 1), sx1 = Math.min(nx - 2, i1)
+      const sy0 = Math.max(0, j0 - 1), sy1 = Math.min(ny - 2, j1)
       for (let j = j0; j <= j1; j++) {
-        for (let i = i0; i <= i1; i++) this.blocked[i + j * nx] = 1
-        for (let i = Math.max(0, i0 - 1); i <= Math.min(nx - 2, i1); i++) this.stepX[i + j * nx] = 1
+        const row = j * nx
+        if (i0 <= i1) this.blocked.fill(1, row + i0, row + i1 + 1)
+        if (sx0 <= sx1) this.stepX.fill(1, row + sx0, row + sx1 + 1)
       }
-      for (let i = i0; i <= i1; i++) for (let j = Math.max(0, j0 - 1); j <= Math.min(ny - 2, j1); j++) this.stepY[i + j * nx] = 1
+      if (i0 <= i1) for (let j = sy0; j <= sy1; j++) this.stepY.fill(1, j * nx + i0, j * nx + i1 + 1)
     }
   }
 
@@ -836,7 +908,10 @@ class Grid {
    */
   private along(lines: Line[], f: (a: number, b: number) => void) {
     const { xs, ys, nx } = this
-    const lane = (vs: number[], v: number) => vs.findIndex((x) => Math.abs(x - v) < 0.5)
+    const lane = (vs: number[], v: number) => {
+      const i = lowerBound(vs, v - 0.5)
+      return i < vs.length && Math.abs(vs[i]! - v) < 0.5 ? i : -1
+    }
     for (const { pts } of lines) {
       for (let k = 1; k < pts.length; k++) {
         const [p, q] = [pts[k - 1]!, pts[k]!]
@@ -846,8 +921,7 @@ class Grid {
         const [lo, hi] = flat ? [Math.min(p[0], q[0]), Math.max(p[0], q[0])] : [Math.min(p[1], q[1]), Math.max(p[1], q[1])]
         const vs = flat ? xs : ys
         let last = -1
-        for (let i = 0; i < vs.length; i++) {
-          if (vs[i]! < lo - 0.5 || vs[i]! > hi + 0.5) continue
+        for (let i = lowerBound(vs, lo - 0.5); i < vs.length && vs[i]! <= hi + 0.5; i++) {
           const n = flat ? i + j * nx : j + i * nx
           if (last >= 0) f(last, n)
           last = n
@@ -860,7 +934,7 @@ class Grid {
   mark(lines: Line[], g: number) { this.along(lines, (a, b) => this.take(a, b, g)) }
 
   /** No lines taken. */
-  unmark() { this.ownX.fill(-1); this.ownY.fill(-1) }
+  unmark() { this.ownX.fill(-1, 0, this.cells); this.ownY.fill(-1, 0, this.cells) }
 
   /** The box around some nodes. */
   private around(ns: number[]): Rect { return boundsOf(ns.map((n) => { const [x, y] = this.at(n); return { x, y, w: 0, h: 0 } })) }
@@ -898,8 +972,8 @@ class Grid {
    * to the points its lines left or reached it by before (STAY).
    */
   lines(sources: End[], targets: End[], g: number, was?: Route, moving = false): { lines: Line[]; faces: number[] } {
-    this.wasX.fill(0)
-    this.wasY.fill(0)
+    this.wasX.fill(0, 0, this.cells)
+    this.wasY.fill(0, 0, this.cells)
     if (was) this.along(was.lines, (a, b) => { (Math.abs(a - b) === 1 ? this.wasX : this.wasY)[Math.min(a, b)] = 1 })
     /** The tree: its nodes (a grid node, or -1 - k for the k-th end) and where each is. */
     const next = new Map<number, Set<number>>()
@@ -1069,13 +1143,13 @@ class Grid {
 
   /** Dijkstra from `starts` (node, heading, cost so far) to the first node and heading `finish` prices: the nodes on the way, and the headings it starts and ends with. */
   private search(starts: { n: number; d: number; c: number }[], finish: (n: number, d: number) => number | undefined, g: number, toward: Rect): { nodes: number[]; start: number; end: number } | undefined {
-    const N = this.blocked.length
+    const N = this.cells
     const S = N * 4
     const { dist, prev } = this
-    for (const st of this.touched) { dist[st] = Infinity; prev[st] = -1 }
-    this.touched = [S]
+    const touched: number[] = [S]
     dist[S] = Infinity
     prev[S] = -1
+    const cleanup = () => { for (const st of touched) { dist[st] = Infinity; prev[st] = -1 } }
     const heap = new Heap()
     // A*, led on by how far a node is from where it's going (not always less than what's left, where a line can run
     // along its group's: near enough the cheapest, and much sooner).
@@ -1088,13 +1162,13 @@ class Grid {
     }
     const relax = (st: number, c: number, from: number) => {
       if (c >= dist[st]!) return
-      if (dist[st] === Infinity) this.touched.push(st)
+      if (dist[st] === Infinity) touched.push(st)
       dist[st] = c
       prev[st] = from
       heap.push(c + ahead(st), st)
     }
     for (const s of starts) relax(s.n * 4 + s.d, s.c, -1)
-    const nx = this.nx
+    const { nx, blocked, stepX, stepY, ownX, ownY, wasX, wasY, wx, wy } = this
     while (heap.size) {
       const st = heap.pop()
       const c = dist[st]!
@@ -1103,28 +1177,38 @@ class Grid {
         const states: number[] = []
         for (let at = prev[S]!; at >= 0; at = prev[at]!) states.push(at)
         states.reverse()
+        cleanup()
         return { nodes: states.map((x) => x >> 2), start: states[0]! & 3, end: states.at(-1)! & 3 }
       }
       const n = st >> 2
       const d = st & 3
       const done = finish(n, d)
       if (done !== undefined) relax(S, c + done, st)
-      const [i, j] = [n % nx, Math.floor(n / nx)]
+      const i = n % nx
+      const j = (n - i) / nx
       for (let d2 = 0; d2 < 4; d2++) {
         if (d2 === (d ^ 1)) continue
         const m = d2 === 0 ? (i + 1 < nx ? n + 1 : -1) : d2 === 1 ? (i > 0 ? n - 1 : -1) : d2 === 2 ? (n + nx < N ? n + nx : -1) : (j > 0 ? n - nx : -1)
-        if (m < 0 || this.blocked[m]) continue
-        const step = this.cost(n, m, g)
-        if (step === undefined) continue
-        let cost = c + step + (d2 === d ? 0 : TURN)
+        if (m < 0 || blocked[m]) continue
+        const flat = d2 < 2
+        const stepIdx = m < n ? m : n
+        if ((flat ? stepX : stepY)[stepIdx]) continue
+        const own = (flat ? ownX : ownY)[stepIdx]!
+        const kept = (flat ? wasX : wasY)[stepIdx]
+        const len = flat
+          ? Math.abs(xs[d2 === 0 ? i + 1 : i - 1]! - xs[i]!) * wy[j]!
+          : Math.abs(ys[d2 === 2 ? j + 1 : j - 1]! - ys[j]!) * wx[i]!
+        let cost = c + len * (own === g ? SHARE : kept ? KEPT : 1) + (own !== -1 && own !== g ? APART : 0) + (d2 === d ? 0 : TURN)
         // Straight across another group's line.
         if (d2 === d) {
-          const across = d2 < 2 ? [this.ownY[n]!, j > 0 ? this.ownY[n - nx]! : -1] : [this.ownX[n]!, i > 0 ? this.ownX[n - 1]! : -1]
-          if (across.some((o) => o !== -1 && o !== g)) cost += APART
+          const o0 = flat ? ownY[n]! : ownX[n]!
+          const o1 = flat ? (j > 0 ? ownY[n - nx]! : -1) : (i > 0 ? ownX[n - 1]! : -1)
+          if ((o0 !== -1 && o0 !== g) || (o1 !== -1 && o1 !== g)) cost += APART
         }
         relax(m * 4 + d2, cost, st)
       }
     }
+    cleanup()
     return undefined
   }
 
@@ -1222,9 +1306,9 @@ function bez(ps: Pt[], t: number): Pt {
   return cur[0]!
 }
 
-/** Whether the segment from p to q passes into r (grazing an edge doesn't count). */
-function cuts(p: Pt, q: Pt, r: Rect) {
-  const [x0, x1, y0, y1] = [r.x + 1, r.x + r.w - 1, r.y + 1, r.y + r.h - 1]
+/** Whether the segment from p to q passes into r (expanded by `pad`; grazing an edge doesn't count). */
+function cuts(p: Pt, q: Pt, r: Rect, pad = 0) {
+  const [x0, x1, y0, y1] = [r.x - pad + 1, r.x + r.w + pad - 1, r.y - pad + 1, r.y + r.h + pad - 1]
   if (x0 >= x1 || y0 >= y1) return false
   const dx = q[0] - p[0], dy = q[1] - p[1]
   let t0 = 0, t1 = 1

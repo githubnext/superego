@@ -229,9 +229,12 @@ await openApp({ name: 'canvas-lines', timeout: 180_000 }, async (t) => {
   // what the transform's text keeps of it).
   const oneGrid = async (what) => {
     const got = await run(`(() => {
-      const p = document.querySelectorAll('.sc__grid pattern'), [, x, y] = /translate\\(([-\\d.e]+)px, ([-\\d.e]+)px\\)/.exec(${world}).map(Number)
+      const g = document.querySelector('.sc__grid'), p = document.querySelectorAll('.sc__grid pattern')
+      const [, x, y] = /translate\\(([-\\d.e]+)px, ([-\\d.e]+)px\\)/.exec(${world}).map(Number)
+      const [, ox = 0, oy = 0] = (/translate3d\\(([-\\d.e]+)px, ([-\\d.e]+)px/.exec(g?.style.transform ?? '') ?? []).map(Number)
       const w = p[0] && Number(p[0].getAttribute('width'))
-      return { grids: document.querySelectorAll('.sc__grid').length, patterns: p.length, dx: p[0] && Number(p[0].getAttribute('x')) + w / 2 - x, dy: p[0] && Number(p[0].getAttribute('y')) + w / 2 - y }
+      const wrap = (d) => ((d % w) + w + w / 2) % w - w / 2
+      return { grids: document.querySelectorAll('.sc__grid').length, patterns: p.length, dx: p[0] && wrap(Number(p[0].getAttribute('x')) + w / 2 + ox - x), dy: p[0] && wrap(Number(p[0].getAttribute('y')) + w / 2 + oy - y) }
     })()`)
     if (got.grids !== 1 || got.patterns !== 1 || Math.abs(got.dx) > 0.01 || Math.abs(got.dy) > 0.01) t.fail(`${what}: ${JSON.stringify(got)}`)
   }

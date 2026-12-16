@@ -162,9 +162,11 @@ it('says Images need a key and a model, without one; takes the tools\' keys back
   document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', bubbles: true }))
   await window.until(() => tools().find((b) => b.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label') === 'Circle', 'the circle')
 
-  // The world carries its zoom, which the lines' widths are divided by.
+  // Only .sc__edges and .sc__ink carry --sc-z (never .sc__world), so zooming updates line widths without a style cascade across frames and notes.
   const world = document.querySelector<HTMLElement>('.sc__world')!
-  expect(Number(world.style.getPropertyValue('--sc-z'))).toBe(drawn()[0]!.z)
+  expect(world.style.getPropertyValue('--sc-z')).toBe('')
+  expect(Number(document.querySelector<SVGSVGElement>('.sc__edges')!.style.getPropertyValue('--sc-z'))).toBe(drawn()[0]!.z)
+  expect(Number(document.querySelector<SVGSVGElement>('.sc__ink')!.style.getPropertyValue('--sc-z'))).toBe(drawn()[0]!.z)
 })
 
 it('draws the agent\'s cards as notes, read in full in a drawer beside the board, or over it when narrow', async () => {

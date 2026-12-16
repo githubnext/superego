@@ -2,7 +2,7 @@
 // shift-click, a marquee), move, resize, pins and marks on frames, curves of what was made from what, a prompt bar that
 // takes the selected frames as its inputs, a focused view of one frame, and each item's right-click menu. React only:
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { keyLabel } from '@superegotools/app/ui'
 import { ContextMenu, Menu, shortcutAttributes, underFinger } from '@superegotools/ui'
 import {
@@ -10,7 +10,7 @@ import {
   type Round, type Shape, type Viewport,
 } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Heights, type Item, type Kept, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Edge, type Head, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
 import { GRID, gridLevels, snapMove, snapResize, type Guide } from './snap.ts'
@@ -311,6 +311,8 @@ export function Board(props: BoardProps) {
   // The note read in full: in a drawer at the board's right, or over all of it when the board is too narrow for both.
   const [reading, setReading] = useState<string | undefined>()
   const [view, setViewState] = useState<View>(() => props.view ?? { x: 60, y: 80, z: 0.25 })
+  const viewRef = useRef(view)
+  viewRef.current = view
   const setView = useCallback((next: View | ((v: View) => View)) => setViewState((v) => {
     const n = typeof next === 'function' ? next(v) : next
     return { ...n, z: clampZ(n.z) }
@@ -345,7 +347,7 @@ export function Board(props: BoardProps) {
   }, [clear, setView])
   const fit = useCallback(() => fitTo(a.bounds), [fitTo, a.bounds])
 
-  const notes = a.items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card')
+  const notes = useMemo(() => a.items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card'), [a])
   const readingAs: 'drawer' | 'sheet' | undefined = reading ? (size.w >= DRAWER_MIN ? 'drawer' : 'sheet') : undefined
   const readingCard = reading ? notes.find((n) => n.id === reading) : undefined
   /** Bring a box into the room left of the drawer, unless it's in it already; zoomed out to fit, never in. */
@@ -754,18 +756,21 @@ export function Board(props: BoardProps) {
     props.onAddImages(files, { centre: { x: r3(x), y: r3(y) } })
   }
 
-  const frames = a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame')
-  const selectedFrames = frames.filter((f) => selected.has(f.key))
+  const frames = useMemo(() => a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame'), [a])
+  const selectedFrames = useMemo(() => frames.filter((f) => selected.has(f.key)), [frames, selected])
+  const selectedFrameObjects = useMemo(() => selectedFrames.map((f) => f.frame), [selectedFrames])
   // "Generate more…" with no mode the user picked on this canvas: images where the selection is images, or, with none
   // selected, where most of the canvas's frames are; pages otherwise.
-  const imageCount = (list: typeof frames) => list.filter((f) => f.frame.kind === 'image').length
-  const guessMode: GenerateMode = selectedFrames.length
-    ? imageCount(selectedFrames) === selectedFrames.length ? 'images' : 'pages'
-    : frames.length && imageCount(frames) * 2 > frames.length ? 'images' : 'pages'
-  const selectedPrompts = a.items.filter((i) => i.kind === 'prompt' && selected.has(i.key)).map((i) => i.id)
+  const guessMode = useMemo<GenerateMode>(() => {
+    const imageCount = (list: typeof frames) => list.filter((f) => f.frame.kind === 'image').length
+    return selectedFrames.length
+      ? imageCount(selectedFrames) === selectedFrames.length ? 'images' : 'pages'
+      : frames.length && imageCount(frames) * 2 > frames.length ? 'images' : 'pages'
+  }, [frames, selectedFrames])
+  const selectedPrompts = useMemo(() => a.items.filter((i) => i.kind === 'prompt' && selected.has(i.key)).map((i) => i.id), [a, selected])
   /** The selected frames a prompt can be made from: those with a picture. */
-  const references = selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id)
-  const frameById = new Map(frames.map((f) => [f.id, f.frame]))
+  const references = useMemo(() => selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id), [selectedFrames])
+  const frameById = useMemo(() => new Map(frames.map((f) => [f.id, f.frame])), [frames])
   const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
 
   /** The command key pressed or let go mid-drag: what's dragged snaps again, or goes free, where the pointer is. */
@@ -902,42 +907,86 @@ export function Board(props: BoardProps) {
     setMenuAt({ key, ids })
   }
 
-  /** An item's rect as it's drawn now: moved or resized mid-gesture. */
-  const liveRect = (i: Item): Rect => {
-    const g = gesture
-    if (g?.kind === 'move' && g.moved && g.keys.includes(i.key)) return { ...i.rect, x: i.rect.x + g.dx, y: i.rect.y + g.dy }
-    if (g?.kind === 'resize' && g.key === i.key) {
-      const h = i.kind === 'frame' ? frameHeight(i.frame.viewport, g.w) : i.rect.h
-      return { ...i.rect, w: g.w, h }
+  const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
+  const liveRects = useMemo(() => {
+    const map = new Map<string, Rect>()
+    const moveKeys = shaping?.kind === 'move' && shaping.moved ? new Set(shaping.keys) : undefined
+    for (const i of a.items) {
+      if (moveKeys?.has(i.key)) {
+        const g = shaping as Extract<Gesture, { kind: 'move' }>
+        map.set(i.key, { ...i.rect, x: i.rect.x + g.dx, y: i.rect.y + g.dy })
+      } else if (shaping?.kind === 'resize' && shaping.key === i.key) {
+        const h = i.kind === 'frame' ? frameHeight(i.frame.viewport, shaping.w) : i.rect.h
+        map.set(i.key, { ...i.rect, w: shaping.w, h })
+      } else {
+        map.set(i.key, i.rect)
+      }
     }
-    return i.rect
-  }
-  const liveRects = new Map(a.items.map((i) => [i.key, liveRect(i)]))
+    return map
+  }, [a, shaping])
   const rectOfFrame = (id: string) => liveRects.get(keyOf.frame(id))
   /** What a mark is on: a frame, or one of the agent's notes. */
   const rectOfTarget = (id: string) => liveRects.get(keyOf.frame(id)) ?? liveRects.get(keyOf.card(id))
   const dragging = gesture?.kind === 'move' && gesture.moved
 
-  const waiting = pending(canvas)
-  const number = new Map(waiting.map((m, i) => [m.id, i + 1]))
-  const pins = canvas.marks.filter((m) => m.shape.kind === 'note')
-  const ink = canvas.marks.filter((m) => m.shape.kind !== 'note')
-  const hot = new Set([...selectedFrames.map((f) => f.id), ...selectedPrompts])
+  const waiting = useMemo(() => pending(canvas), [canvas])
+  const number = useMemo(() => new Map(waiting.map((m, i) => [m.id, i + 1])), [waiting])
+  const ink = useMemo(() => canvas.marks.filter((m) => m.shape.kind !== 'note'), [canvas.marks])
+  const hot = useMemo(() => new Set([...selectedFrames.map((f) => f.id), ...selectedPrompts]), [selectedFrames, selectedPrompts])
 
   // Drawn from where things are now (mid-move too), clear of the notes, the brief and the heads, the same at any zoom (a
-  // line into a frame's top is masked out of its label's room). (liveRects is new each render: what moves them is the memo's.) Each line kept
-  // as it was drawn last unless what it joins moved or something's now in its way: while something's moved or resized,
-  // the rest stay put; let go, a line takes a much shorter way where one opened.
-  const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
+  // line into a frame's top is covered over its label's room). Each line kept as it was drawn last unless what it joins
+  // moved or something's now in its way: while something's moved or resized, the rest stay put; let go, a line takes a
+  // much shorter way where one opened.
   const routes = useRef<Kept>(new Map())
-  const edges = useMemo(() => edgesOf(canvas, (id) => rectOfFrame(id) ?? liveRects.get(keyOf.prompt(id)), [
-    ...a.items.filter((i) => i.kind === 'card' || i.kind === 'ask').map((i) => liveRects.get(i.key)!), ...a.heads,
-  ], { routes: routes.current, moving: Boolean(shaping) }), [canvas, a, shaping])
+  const { edges, topCuts } = useMemo(() => {
+    const out = edgesOf(canvas, (id) => liveRects.get(keyOf.frame(id)) ?? liveRects.get(keyOf.prompt(id)), [
+      ...a.items.filter((i) => i.kind === 'card' || i.kind === 'ask').map((i) => liveRects.get(i.key)!), ...a.heads,
+    ], { routes: routes.current, moving: Boolean(shaping) })
+    // Collect (x, y) where any line enters or leaves a frame's top (through its 60-unit label room), so a tiny
+    // background sliver can cover the line behind the label at any zoom without a giant SVG <mask>.
+    const cuts: { x: number; y: number }[] = []
+    if (out.length) {
+      const seen = new Set<string>()
+      for (const r of routes.current.values()) {
+        for (const l of r.drawn ?? r.lines) {
+          for (const pt of [l.pts[0], l.pts[l.pts.length - 1]]) {
+            if (!pt) continue
+            for (const f of frames) {
+              const fr = liveRects.get(f.key)!
+              if (pt[0] >= fr.x && pt[0] <= fr.x + fr.w && Math.abs(pt[1] - (fr.y - 60)) < 1) {
+                const k = `${pt[0]},${fr.y}`
+                if (!seen.has(k)) { seen.add(k); cuts.push({ x: pt[0], y: fr.y }) }
+                break
+              }
+            }
+          }
+        }
+      }
+    }
+    return { edges: out, topCuts: cuts }
+  }, [canvas, a, shaping, liveRects, frames])
 
-  // Where the lines may be, with room to go around the edge of things, and the mask that keeps them out of the labels.
-  const under = useId()
-  const all = boundsOf([...liveRects.values()])
-  const reach = { x: all.x - 4000, y: all.y - 4000, w: all.w + 8000, h: all.h + 8000 }
+  const inkDraft = gesture?.kind === 'ellipse' || gesture?.kind === 'pen' ? gesture : undefined
+
+  const propsRef = useRef(props)
+  propsRef.current = props
+  const onRemovePrompt = useCallback((id: string) => { propsRef.current.onRemove?.([id]); setSelected(new Set()) }, [])
+  const onCopyPrompt = useCallback((text: string) => { propsRef.current.onCopy?.(text, 'Copied the prompt') }, [])
+  const onDropInput = useCallback((id: string) => setSelected((s) => { const n = new Set(s); n.delete(keyOf.frame(id)); return n }), [])
+  const promptModes = useMemo<GenerateMode[]>(() => [...(props.onAsk ? ['pages' as const] : []), ...(props.onPrompt ? ['images' as const] : [])], [Boolean(props.onAsk), Boolean(props.onPrompt)])
+  const selectedIdsRef = useRef<string[]>([])
+  selectedIdsRef.current = selectedFrames.map((f) => f.id)
+  const onPromptPages = useCallback((prompt: string, n: number) => propsRef.current.onAsk?.({ prompt, inputs: selectedIdsRef.current, n }), [])
+  const sizeRef = useRef(size)
+  sizeRef.current = size
+  const onPromptImages = useCallback((prompt: string, options: PromptOptions) => {
+    const r = box.current!.getBoundingClientRect()
+    const v = viewRef.current
+    const cx = (r.left + sizeRef.current.w / 2 - r.left - v.x) / v.z
+    const cy = (r.top + sizeRef.current.h / 2 - 40 - r.top - v.y) / v.z
+    propsRef.current.onPrompt?.({ prompt, inputs: selectedIdsRef.current, options, centre: { x: cx, y: cy } })
+  }, [])
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
@@ -990,54 +1039,19 @@ export function Board(props: BoardProps) {
       onBlur={(e) => { if (!e.relatedTarget && e.target !== box.current) homeIfDropped() }}
       onKeyDown={key} onKeyUp={(e) => { if (freeKey(e)) return; if (e.key === ' ') setSpace(false) }}>
 
-      {grid && <Dots view={view} />}
+      {grid && <Dots x={view.x} y={view.y} z={view.z} />}
 
       <ContextMenu.Root onOpenChange={opening}>
         <ContextMenu.Trigger>
-          <div className="sc__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
-            <svg className="sc__edges" aria-hidden>
-              <mask id={under} maskUnits="userSpaceOnUse" x={reach.x} y={reach.y} width={reach.w} height={reach.h}>
-                <rect x={reach.x} y={reach.y} width={reach.w} height={reach.h} fill="white" />
-                {frames.map((f) => { const r = liveRects.get(f.key)!; return <rect key={f.key} className="sc-edges__label" x={r.x} y={r.y} width={r.w} fill="black" /> })}
-              </mask>
-              <g mask={`url(#${under})`}>
-                {edges.map((e, i) => <path key={i} d={e.d} className={e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''} />)}
-              </g>
-            </svg>
-            {a.heads.map((h) => (
-              <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>
-                <b>{h.round.n ? `Round ${h.round.n}` : 'Brief'}</b><span>{h.round.kind}</span>
-              </div>
-            ))}
-            {a.items.map((i) => {
-              const r = liveRects.get(i.key)!
-              const style = i.kind === 'frame' ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: r.x, top: r.y, width: r.w / BOARD_SCALE, ...boardScaled }
-              if (i.kind === 'ask') return (
-                <div key={i.key} className="sc-sticky" style={style} ref={measure(i.key)} data-sc-item={i.key}>{i.ask}</div>
-              )
-              if (i.kind === 'card') return (
-                <NoteView key={i.key} item={i} style={style} measure={measure(i.key)} open={reading === i.id} body={props.markdown(i.card.text, 'note')} />
-              )
-              if (i.kind === 'prompt') return (
-                <PromptView key={i.key} item={i} style={style} measure={measure(i.key)} frameOf={(id) => frameById.get(id)} srcOf={srcOf}
-                  references={references} Choice={props.Choice} ModelChoice={props.ModelChoice} blocked={props.imagesBlocked?.(i.prompt.model)}
-                  models={props.imageModels} defaultModel={props.imageModel}
-                  onEdit={props.onEditPrompt && ((change) => props.onEditPrompt!(i.id, change))}
-                  onRun={props.onRunPrompt && ((change) => props.onRunPrompt!(i.id, change))}
-                  onDuplicate={props.onDuplicatePrompt && (() => props.onDuplicatePrompt!(i.id))}
-                  onRemove={props.onRemove && (() => { props.onRemove!([i.id]); setSelected(new Set()) })}
-                  onCopy={props.onCopy && (() => props.onCopy!(i.prompt.text, 'Copied the prompt'))} />
-              )
-              return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} problem={props.problemOf?.(i.frame)} />
-            })}
-            <svg className="sc__ink" aria-hidden>
-              {ink.map((m) => {
-                const r = rectOfFrame(m.on)
-                return r ? <InkMark key={m.id} shape={m.shape} r={r} className={`${markSel === m.id ? 'is-selected' : ''} is-${m.status}`} id={m.id} /> : null
-              })}
-              {gesture?.kind === 'ellipse' && (() => { const r = norm(gesture); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
-              {gesture?.kind === 'pen' && <path className="is-draft" d={smooth(gesture.points)} />}
-            </svg>
+          <div className="sc__world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+            <EdgesLayer z={view.z} edges={edges} topCuts={topCuts} hot={hot} />
+            <WorldItems heads={a.heads} items={a.items} liveRects={liveRects} measure={measure} reading={reading}
+              markdown={props.markdown} frameById={frameById} srcOf={srcOf} problemOf={props.problemOf}
+              references={references} Choice={props.Choice} ModelChoice={props.ModelChoice} imagesBlocked={props.imagesBlocked}
+              imageModels={props.imageModels} imageModel={props.imageModel}
+              onEditPrompt={props.onEditPrompt} onRunPrompt={props.onRunPrompt} onDuplicatePrompt={props.onDuplicatePrompt}
+              onRemovePrompt={props.onRemove ? onRemovePrompt : undefined} onCopyPrompt={props.onCopy ? onCopyPrompt : undefined} />
+            <InkLayer z={view.z} ink={ink} liveRects={liveRects} markSel={markSel} draft={inkDraft} />
           </div>
         </ContextMenu.Trigger>
         {/* Closed, the focus goes back to the board, unless what was picked took it (Send's field). */}
@@ -1054,24 +1068,27 @@ export function Board(props: BoardProps) {
         </ContextMenu.Popup>
       </ContextMenu.Root>
 
-      {/* Screen-sized things over the world: labels, selection, pins, the marquee. */}
+      {/* Screen-sized things over the world: labels, selection, pins, the marquee. Positioned via translate3d for zero layout reflow on pan/zoom. */}
       <div className="sc__over">
         {(() => {
-          const labels: { key: string; x: number; y: number; w: number; text: string; sub?: string; state: string }[] = []
+          const cull = size.w > 0 && size.h > 0
+          const labels: ReactNode[] = []
           for (const f of frames) {
             const r = liveRects.get(f.key)!
-            const [x, y] = toScreen(r.x, r.y)
             const w = r.w * view.z
             if (w < 48) continue
+            const [x, y] = toScreen(r.x, r.y)
+            if (cull && (x + w < 0 || x > size.w || y < 0 || y - 20 > size.h)) continue
             const state = selected.has(f.key) ? 'is-selected' : f.frame.pick === 'chosen' ? 'is-chosen' : ''
-            labels.push({ key: f.key, x, y, w, text: frameTitle(f.frame), sub: f.frame.id, state })
+            const text = frameTitle(f.frame)
+            labels.push(
+              <div key={f.key} className={`sc-label ${state}`} style={{ transform: `translate3d(${x}px, ${y - 20}px, 0)`, width: w }} title={text}>
+                <span className="sc-label__text">{text}</span>
+                {w > 140 && <span className="sc-label__id">{f.frame.id}</span>}
+              </div>
+            )
           }
-          return labels.map((l) => (
-            <div key={l.key} className={`sc-label ${l.state}`} style={{ left: l.x, top: l.y - 20, width: l.w }} title={l.text}>
-              <span className="sc-label__text">{l.text}</span>
-              {l.w > 140 && <span className="sc-label__id">{l.sub}</span>}
-            </div>
-          ))
+          return labels
         })()}
         {[...selected].map((k) => {
           const r = liveRects.get(k)
@@ -1079,7 +1096,7 @@ export function Board(props: BoardProps) {
           const [x, y] = toScreen(r.x, r.y)
           const solo = selected.size === 1 && k.startsWith('f:')
           return (
-            <div key={k} className="sc-sel" style={{ left: x, top: y, width: r.w * view.z, height: r.h * view.z }}>
+            <div key={k} className="sc-sel" style={{ transform: `translate3d(${x}px, ${y}px, 0)`, width: r.w * view.z, height: r.h * view.z }}>
               {solo && !dragging && <div className="sc-sel__handle" data-sc-resize={k} />}
             </div>
           )
@@ -1087,25 +1104,27 @@ export function Board(props: BoardProps) {
         {selected.size > 1 && !dragging && (() => {
           const b = boundsOf([...selected].map((k) => liveRects.get(k)).filter((r): r is Rect => Boolean(r)))
           const [x, y] = toScreen(b.x, b.y)
-          return <div className="sc-group" style={{ left: x - 6, top: y - 6, width: b.w * view.z + 12, height: b.h * view.z + 12 }} />
+          return <div className="sc-group" style={{ transform: `translate3d(${x - 6}px, ${y - 6}px, 0)`, width: b.w * view.z + 12, height: b.h * view.z + 12 }} />
         })()}
         {(gesture?.kind === 'move' && gesture.moved || gesture?.kind === 'resize') && gesture.guides.map((g, i) => {
           const [x, y] = toScreen(g.axis === 'x' ? g.at : g.from, g.axis === 'x' ? g.from : g.at)
           const long = (g.to - g.from) * view.z
-          return <div key={i} className={`sc-guide is-${g.axis}`} style={g.axis === 'x' ? { left: x, top: y, height: long } : { left: x, top: y, width: long }} />
+          return <div key={i} className={`sc-guide is-${g.axis}`} style={g.axis === 'x' ? { transform: `translate3d(${x}px, ${y}px, 0)`, height: long } : { transform: `translate3d(${x}px, ${y}px, 0)`, width: long }} />
         })}
         {gesture?.kind === 'marquee' && (() => {
           const r = norm(gesture)
           const [x, y] = toScreen(r.x, r.y)
-          return <div className="sc-marquee" style={{ left: x, top: y, width: r.w * view.z, height: r.h * view.z }} />
+          return <div className="sc-marquee" style={{ transform: `translate3d(${x}px, ${y}px, 0)`, width: r.w * view.z, height: r.h * view.z }} />
         })()}
         {canvas.marks.map((m) => {
           const r = rectOfTarget(m.on)
           if (!r) return null
           const [ax, ay] = anchorOf(m.shape, r)
           const [x, y] = toScreen(ax, ay)
+          const open = openPin === m.id
+          if (!open && size.w > 0 && size.h > 0 && (x < -40 || x > size.w + 40 || y < -40 || y > size.h + 40)) return null
           return (
-            <Pin key={m.id} mark={m} x={x} y={y} room={size.w} n={number.get(m.id)} open={openPin === m.id} selected={markSel === m.id}
+            <Pin key={m.id} mark={m} x={x} y={y} room={size.w} n={number.get(m.id)} open={open} selected={markSel === m.id}
               onOpen={() => { setOpenPin(m.id); setMarkSel(m.id) }} onClose={() => { setOpenPin(undefined); homeIfDropped() }}
               onSave={(text) => {
                 // A note is its words; a circle or a stroke stays without them.
@@ -1120,7 +1139,7 @@ export function Board(props: BoardProps) {
           if (!r) return null
           const [x, y] = toScreen(r.x + pinDraft.x * r.w, r.y + pinDraft.y * r.h)
           return (
-            <div className="sc-pin is-draft" style={{ left: x, top: y }} data-sc-stop>
+            <div className="sc-pin is-draft" style={{ transform: `translate3d(${x}px, ${y}px, 0)` }} data-sc-stop>
               <span className="sc-pin__dot">{waiting.length + 1}</span>
               <PinField initial="" placeholder="Say what should change…" style={besidePin(x, size.w, 30, 240)} onDone={(text) => {
                 setPinDraft(undefined)
@@ -1169,15 +1188,9 @@ export function Board(props: BoardProps) {
       </div>
 
       {(props.onPrompt || props.onAsk) && (
-        <PromptBar inputs={selectedFrames.map((f) => f.frame)} srcOf={srcOf} Choice={props.Choice} ModelChoice={props.ModelChoice} Send={props.Send} models={props.imageModels}
-          modes={[...(props.onAsk ? ['pages' as const] : []), ...(props.onPrompt ? ['images' as const] : [])]}
-          mode={props.mode} guess={guessMode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
-          onDrop={(id) => setSelected((s) => { const n = new Set(s); n.delete(keyOf.frame(id)); return n })}
-          onPages={(prompt, n) => props.onAsk?.({ prompt, inputs: selectedFrames.map((f) => f.id), n })}
-          onImages={(prompt, options) => {
-            const [cx, cy] = toWorld(box.current!.getBoundingClientRect().left + size.w / 2, box.current!.getBoundingClientRect().top + size.h / 2 - 40)
-            props.onPrompt?.({ prompt, inputs: selectedFrames.map((f) => f.id), options, centre: { x: cx, y: cy } })
-          }} />
+        <PromptBar inputs={selectedFrameObjects} srcOf={srcOf} Choice={props.Choice} ModelChoice={props.ModelChoice} Send={props.Send} models={props.imageModels}
+          modes={promptModes} mode={props.mode} guess={guessMode} onMode={props.onMode} imagesBlocked={props.imagesBlocked} defaultModel={props.imageModel}
+          onDrop={onDropInput} onPages={onPromptPages} onImages={onPromptImages} />
       )}
 
       {toast && <div className="sc__toast" role="status">{toast}</div>}
@@ -1201,31 +1214,104 @@ export function Board(props: BoardProps) {
   )
 }
 
+const EdgesLayer = memo(function EdgesLayer({ z, edges, topCuts, hot }: {
+  z: number; edges: Edge[]; topCuts: { x: number; y: number }[]; hot: Set<string>
+}) {
+  return (
+    <svg className="sc__edges" style={{ '--sc-z': z } as React.CSSProperties} aria-hidden>
+      {edges.map((e, i) => <path key={i} d={e.d} className={e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''} />)}
+      {topCuts.map((c, i) => <rect key={i} className="sc-edges__label" x={c.x} y={c.y} />)}
+    </svg>
+  )
+})
+
+const InkLayer = memo(function InkLayer({ z, ink, liveRects, markSel, draft }: {
+  z: number; ink: Mark[]; liveRects: Map<string, Rect>; markSel?: string
+  draft?: Extract<Gesture, { kind: 'ellipse' | 'pen' }>
+}) {
+  return (
+    <svg className="sc__ink" style={{ '--sc-z': z } as React.CSSProperties} aria-hidden>
+      {ink.map((m) => {
+        const r = liveRects.get(keyOf.frame(m.on))
+        return r ? <InkMark key={m.id} shape={m.shape} r={r} className={`${markSel === m.id ? 'is-selected' : ''} is-${m.status}`} id={m.id} /> : null
+      })}
+      {draft?.kind === 'ellipse' && (() => { const r = norm(draft); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
+      {draft?.kind === 'pen' && <path className="is-draft" d={smooth(draft.points)} />}
+    </svg>
+  )
+})
+
+const WorldItems = memo(function WorldItems({
+  heads, items, liveRects, measure, reading, markdown, frameById, srcOf, problemOf, references,
+  Choice, ModelChoice, imagesBlocked, imageModels, imageModel,
+  onEditPrompt, onRunPrompt, onDuplicatePrompt, onRemovePrompt, onCopyPrompt,
+}: {
+  heads: Head[]; items: Item[]; liveRects: Map<string, Rect>; measure: (key: string) => (el: HTMLElement | null) => void
+  reading?: string; markdown: BoardProps['markdown']; frameById: Map<string, Frame>; srcOf: BoardProps['srcOf']
+  problemOf?: BoardProps['problemOf']; references: string[]; Choice?: ChoiceComponent; ModelChoice?: ModelChoiceComponent
+  imagesBlocked?: BoardProps['imagesBlocked']; imageModels?: ImageModelEntry[]; imageModel?: string
+  onEditPrompt?: BoardProps['onEditPrompt']; onRunPrompt?: BoardProps['onRunPrompt']; onDuplicatePrompt?: BoardProps['onDuplicatePrompt']
+  onRemovePrompt?: (id: string) => void; onCopyPrompt?: (text: string) => void
+}) {
+  return (
+    <>
+      {heads.map((h) => (
+        <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>
+          <b>{h.round.n ? `Round ${h.round.n}` : 'Brief'}</b><span>{h.round.kind}</span>
+        </div>
+      ))}
+      {items.map((i) => {
+        const r = liveRects.get(i.key)!
+        if (i.kind === 'ask') return (
+          <div key={i.key} className="sc-sticky" style={{ left: r.x, top: r.y, width: r.w / BOARD_SCALE, ...boardScaled }} ref={measure(i.key)} data-sc-item={i.key}>{i.ask}</div>
+        )
+        if (i.kind === 'card') return (
+          <NoteView key={i.key} item={i} rect={r} measure={measure} open={reading === i.id} markdown={markdown} />
+        )
+        if (i.kind === 'prompt') return (
+          <PromptView key={i.key} item={i} rect={r} measure={measure} frameById={frameById} srcOf={srcOf}
+            references={references} Choice={Choice} ModelChoice={ModelChoice} blocked={imagesBlocked?.(i.prompt.model)}
+            models={imageModels} defaultModel={imageModel}
+            onEditPrompt={onEditPrompt} onRunPrompt={onRunPrompt} onDuplicatePrompt={onDuplicatePrompt}
+            onRemovePrompt={onRemovePrompt} onCopyPrompt={onCopyPrompt} />
+        )
+        return <FrameView key={i.key} item={i} rect={r} src={srcOf(i.frame)} problem={problemOf?.(i.frame)} />
+      })}
+    </>
+  )
+})
+
 /**
  * The dot grid under the world, on the screen: Snap's grid at this zoom, and five times it; the finer fades out as its
  * dots crowd (snap.ts, gridLevels). A dot sits on each of the grid's crossings.
  *
- * One SVG pattern, a tile of the coarser step with its dot in the middle and the finer ones around it, placed by the
- * same view as the world's transform, in the same render. Not a CSS background per level: Chromium snaps a tile's size
- * to whole pixels, so at most zooms (17.6px, at 44%) the finer level drifted off the coarser one, each coarse dot beside
- * a fine one, the pair parting and meeting again as the board panned.
+ * One SVG pattern, a tile of the coarser step with its dot in the middle and the finer ones around it. On pan (same
+ * zoom), the pattern itself never mutates: the oversized SVG shifts by (x mod coarse, y mod coarse) via GPU translate3d
+ * with zero SVG repaints while keeping exact sub-pixel alignment with the world's origin.
  */
-function Dots({ view }: { view: View }) {
+const Dots = memo(function Dots({ x, y, z }: { x: number; y: number; z: number }) {
   const id = useId()
-  const { fine, coarse, fade } = gridLevels(view.z)
+  const { fine, coarse, fade } = gridLevels(z)
   const mid = coarse / 2
-  const around: ReactNode[] = []
-  if (fade > 0) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) around.push(<circle key={`${i},${j}`} cx={mid + i * fine} cy={mid + j * fine} r={0.9} />)
-  return (
-    <svg className="sc__grid" aria-hidden>
-      <pattern id={id} patternUnits="userSpaceOnUse" x={view.x - mid} y={view.y - mid} width={coarse} height={coarse}>
+  const ox = ((x % coarse) + coarse) % coarse - coarse
+  const oy = ((y % coarse) + coarse) % coarse - coarse
+  const pattern = useMemo(() => {
+    const around: ReactNode[] = []
+    if (fade > 0) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) around.push(<circle key={`${i},${j}`} cx={mid + i * fine} cy={mid + j * fine} r={0.9} />)
+    return (
+      <pattern id={id} patternUnits="userSpaceOnUse" x={-mid} y={-mid} width={coarse} height={coarse}>
         <g className="sc__dots is-fine" opacity={fade}>{around}</g>
         <circle className="sc__dots is-coarse" cx={mid} cy={mid} r={1.1} />
       </pattern>
+    )
+  }, [id, fine, coarse, fade, mid])
+  return (
+    <svg className="sc__grid" aria-hidden style={{ width: `calc(100% + ${coarse * 2}px)`, height: `calc(100% + ${coarse * 2}px)`, transform: `translate3d(${ox}px, ${oy}px, 0)` }}>
+      {pattern}
       <rect width="100%" height="100%" fill={`url(#${id})`} />
     </svg>
   )
-}
+})
 
 const norm = (g: { x0: number; y0: number; x1: number; y1: number }): Rect =>
   ({ x: Math.min(g.x0, g.x1), y: Math.min(g.y0, g.y1), w: Math.abs(g.x1 - g.x0), h: Math.abs(g.y1 - g.y0) })
@@ -1275,8 +1361,8 @@ export function noteFacts(text: string): { table: boolean; questions: number } {
  * The agent's card on the board: a note no taller than NOTE_H, its Markdown cut there and faded, with what it holds
  * past the cut (a table, its questions) and "Read all". Pressed, it opens in the drawer; it's not selected as text here.
  */
-function NoteView({ item, style, measure, open, body }: {
-  item: Extract<Item, { kind: 'card' }>; style: React.CSSProperties; measure: (el: HTMLElement | null) => void; open: boolean; body: ReactNode
+const NoteView = memo(function NoteView({ item, rect, measure, open, markdown }: {
+  item: Extract<Item, { kind: 'card' }>; rect: Rect; measure: (key: string) => (el: HTMLElement | null) => void; open: boolean; markdown: BoardProps['markdown']
 }) {
   const inner = useRef<HTMLDivElement>(null)
   const [cut, setCut] = useState(false)
@@ -1290,9 +1376,13 @@ function NoteView({ item, style, measure, open, body }: {
     if (el.firstElementChild) o.observe(el.firstElementChild)
     return () => o.disconnect()
   }, [])
-  const facts = noteFacts(item.card.text)
+  const markdownRef = useRef(markdown)
+  markdownRef.current = markdown
+  const body = useMemo(() => markdownRef.current(item.card.text, 'note'), [item.card.text])
+  const facts = useMemo(() => noteFacts(item.card.text), [item.card.text])
+  const ref = useMemo(() => measure(item.key), [measure, item.key])
   return (
-    <article className={`sc-note${cut ? ' is-cut' : ''}${open ? ' is-open' : ''}`} style={{ ...style, maxHeight: NOTE_H }} ref={measure} data-sc-item={item.key}>
+    <article className={`sc-note${cut ? ' is-cut' : ''}${open ? ' is-open' : ''}`} style={{ left: rect.x, top: rect.y, width: rect.w / BOARD_SCALE, ...boardScaled, maxHeight: NOTE_H }} ref={ref} data-sc-item={item.key}>
       <div className="sc-note__body" ref={inner}>
         <div>
           <div className="sc-note__who">✦ {item.round.n ? 'Agent' : 'My read'}</div>
@@ -1308,7 +1398,7 @@ function NoteView({ item, style, measure, open, body }: {
       )}
     </article>
   )
-}
+})
 
 /** A note read in full: selectable, at the screen's size whatever the zoom; its round's frames to go to; ‹ › to the others. */
 function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onComment, onGo, onFrame, onClose }: {
@@ -1421,19 +1511,25 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
  * after what it made before. Its controls are its own; the rest of it moves and selects it as any item. Making images,
  * it says so; a run that couldn't start, or made nothing, says why.
  */
-function PromptView({ item, style, measure, frameOf, srcOf, references, Choice = PillChoice, ModelChoice = PlainModelChoice, blocked, models, defaultModel, onEdit, onRun, onDuplicate, onRemove, onCopy }: {
-  item: Extract<Item, { kind: 'prompt' }>; style: React.CSSProperties; measure: (el: HTMLElement | null) => void
-  frameOf(id: string): Frame | undefined; srcOf(f: Frame): string | undefined
+const PromptView = memo(function PromptView({ item, rect, measure, frameById, srcOf, references, Choice = PillChoice, ModelChoice = PlainModelChoice, blocked, models, defaultModel, onEditPrompt, onRunPrompt, onDuplicatePrompt, onRemovePrompt, onCopyPrompt }: {
+  item: Extract<Item, { kind: 'prompt' }>; rect: Rect; measure: (key: string) => (el: HTMLElement | null) => void
+  frameById: Map<string, Frame>; srcOf(f: Frame): string | undefined
   /** The selected images, to make it from instead. */
   references: string[]; Choice?: ChoiceComponent; ModelChoice?: ModelChoiceComponent; blocked?: ReactNode
   /** The models it picks from; unknown yet, none's picked. */
   models?: ImageModelEntry[]
   /** The model it runs with when it doesn't say (none: none set up). */
   defaultModel?: string
-  onEdit?(change: PromptChange): void; onRun?(change?: PromptChange): Promise<unknown> | void
-  onDuplicate?(): void; onRemove?(): void; onCopy?(): void
+  onEditPrompt?: BoardProps['onEditPrompt']; onRunPrompt?: BoardProps['onRunPrompt']
+  onDuplicatePrompt?: BoardProps['onDuplicatePrompt']; onRemovePrompt?: (id: string) => void; onCopyPrompt?: (text: string) => void
 }) {
   const p = item.prompt
+  const onEdit = onEditPrompt ? (change: PromptChange) => onEditPrompt(item.id, change) : undefined
+  const onRun = onRunPrompt ? (change?: PromptChange) => onRunPrompt(item.id, change) : undefined
+  const onDuplicate = onDuplicatePrompt ? () => onDuplicatePrompt(item.id) : undefined
+  const onRemove = onRemovePrompt ? () => onRemovePrompt(item.id) : undefined
+  const onCopy = onCopyPrompt ? () => onCopyPrompt(p.text) : undefined
+  const ref = useMemo(() => measure(item.key), [measure, item.key])
   const [draft, setDraft] = useState(p.text)
   // While it's typed in, the field is the user's: words that come from elsewhere wait till it's left.
   const typing = useRef(false)
@@ -1463,7 +1559,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
   }
   const swap = onEdit && references.length > 0 && references.join() !== p.inputs.join()
   return (
-    <section className={`sc-pnode${busy ? ' is-busy' : ''}`} style={style} ref={measure} data-sc-item={item.key} aria-label={`Prompt ${p.id}`}
+    <section className={`sc-pnode${busy ? ' is-busy' : ''}`} style={{ left: rect.x, top: rect.y, width: rect.w / BOARD_SCALE, ...boardScaled }} ref={ref} data-sc-item={item.key} aria-label={`Prompt ${p.id}`}
       onKeyDown={(e) => { if (e.target !== e.currentTarget) e.stopPropagation() }}>
       <header className="sc-pnode__head">
         <span className="sc-pnode__kind">✦ Prompt</span>
@@ -1479,7 +1575,7 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
         }} />
       <div className="sc-pnode__refs">
         {p.inputs.map((id) => {
-          const f = frameOf(id)
+          const f = frameById.get(id)
           const src = f && srcOf(f)
           return (
             <span key={id} className="sc-chip" title={f ? frameTitle(f) : id}>
@@ -1536,9 +1632,9 @@ function PromptView({ item, style, measure, frameOf, srcOf, references, Choice =
       </div>
     </section>
   )
-}
+})
 
-function FrameView({ item, style, src, problem }: { item: Extract<Item, { kind: 'frame' }>; style: React.CSSProperties; src?: string; problem?: string }) {
+const FrameView = memo(function FrameView({ item, rect, src, problem }: { item: Extract<Item, { kind: 'frame' }>; rect: Rect; src?: string; problem?: string }) {
   const f = item.frame
   const making = f.added ? 'Adding…' : f.kind === 'image' ? 'Generating…' : 'Capturing…'
   // A picture being read (it's read as it nears the view) is a blank page meanwhile.
@@ -1548,12 +1644,12 @@ function FrameView({ item, style, src, problem }: { item: Extract<Item, { kind: 
     : f.snapshot ? null
     : 'No picture yet'
   return (
-    <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${f.capturing ? ' is-making' : ''}`} style={style} data-sc-item={item.key}>
-      {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} decoding="async" />
+    <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${f.capturing ? ' is-making' : ''}`} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} data-sc-item={item.key}>
+      {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} decoding="sync" />
         : <div className={`sc-frame__none${f.error || problem ? ' is-error superego-selectable' : ''}`} role={f.error || problem ? 'alert' : undefined}>{none}</div>}
     </figure>
   )
-}
+})
 
 function InkMark({ shape, r, className, id }: { shape: Shape; r: Rect; className: string; id: string }) {
   if (shape.kind === 'ellipse') {
@@ -1566,13 +1662,13 @@ function InkMark({ shape, r, className, id }: { shape: Shape; r: Rect; className
   return null
 }
 
-function Pin({ mark, x, y, room, n, open, selected, onOpen, onClose, onSave, onDelete }: {
+const Pin = memo(function Pin({ mark, x, y, room, n, open, selected, onOpen, onClose, onSave, onDelete }: {
   mark: Mark; x: number; y: number; room: number; n?: number; open: boolean; selected: boolean
   onOpen(): void; onClose(): void; onSave(text: string): void; onDelete(): void
 }) {
   const editable = mark.status === 'pending'
   return (
-    <div className={`sc-pin is-${mark.status}${selected ? ' is-selected' : ''}`} style={{ left: x, top: y }} data-sc-stop>
+    <div className={`sc-pin is-${mark.status}${selected ? ' is-selected' : ''}`} style={{ transform: `translate3d(${x}px, ${y}px, 0)` }} data-sc-stop>
       <button type="button" className="sc-pin__dot" onClick={() => open ? onClose() : onOpen()} title={mark.text}>
         {n ?? (mark.status === 'resolved' ? '✓' : '•')}
       </button>
@@ -1591,7 +1687,7 @@ function Pin({ mark, x, y, room, n, open, selected, onOpen, onClose, onSave, onD
       )}
     </div>
   )
-}
+})
 
 function PinField({ initial, placeholder, style, onDone }: { initial: string; placeholder?: string; style?: React.CSSProperties; onDone(text: string | undefined): void }) {
   const done = useRef(false)
@@ -1616,7 +1712,7 @@ const MODES: Record<GenerateMode, { label: string; about: string }> = {
  * "Generate more…": a prompt and the selected frames, as pages the agent makes (a message to the thread) or images the
  * image model makes; which is a switch in its head. Images say why they can't be made, when they can't.
  */
-function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, guess, onMode, imagesBlocked, models, defaultModel, Choice = PillChoice, ModelChoice = PlainModelChoice, Send = PlainSend }: {
+const PromptBar = memo(function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: asked, guess, onMode, imagesBlocked, models, defaultModel, Choice = PillChoice, ModelChoice = PlainModelChoice, Send = PlainSend }: {
   inputs: Frame[]; srcOf(f: Frame): string | undefined; onDrop(id: string): void
   onPages(prompt: string, n: number): void; onImages(prompt: string, options: PromptOptions): void
   /** What it makes: as the user last switched it (`mode`), else as the canvas suggests (`guess`). */
@@ -1712,7 +1808,7 @@ function PromptBar({ inputs, srcOf, onDrop, onPages, onImages, modes, mode: aske
       {blocked && <div className="sc-gen__note" role="note">{blocked}</div>}
     </div>
   )
-}
+})
 
 /** A pill showing the choice; pressed, a menu above it. */
 export function PillChoice<T extends string | number>({ label, value, options, onChange }: ChoiceProps<T>) {
