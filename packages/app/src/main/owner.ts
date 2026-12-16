@@ -47,18 +47,22 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
   const log = join(dataDir, 'daemon.log')
   /** The service's last run, when it failed (asked of launchd or systemd in the background: see `look`). */
   let failed: OwnerState['service']
-  let looking = false
+  /** The service manager being asked (see `look`), until it answers. */
+  let looking: Promise<void> | undefined
+  let stopped = false
   /** Ask how the service has done, without blocking, and look again once it's said. */
   function look(pid: number | undefined) {
-    if (looking || translocated) return
-    looking = true
-    void serviceHealthAsync({ app: appConfig }, pid).then((health) => {
+    if (looking || translocated || stopped) return
+    looking = serviceHealthAsync({ app: appConfig }, pid).then((health) => {
+      if (stopped) return
       const next = health?.failing ? { ...(health.lastExit ? { lastExit: health.lastExit } : {}), log: homePath(log) } : undefined
       if (JSON.stringify(next) === JSON.stringify(failed)) return
       if (next) console.error(`This computer's ${appConfig.name} service's last run failed${next.lastExit ? ` (exit ${next.lastExit})` : ''}. See ${log}.`)
       failed = next
       check()
-    }, (error: unknown) => console.error("Couldn't ask how this computer's service has done:", error)).finally(() => { looking = false })
+    }, (error: unknown) => {
+      if (!stopped) console.error("Couldn't ask how this computer's service has done:", error)
+    }).finally(() => { looking = undefined })
   }
 
   /** Look again: as this computer's daemon connects, and every few seconds (a service or command line written meanwhile). */
@@ -85,7 +89,15 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
     set({ ...rest, phase, foreign, left: now.length > 0 && now.every((install) => left.includes(install)), ...(error ? { error } : {}), ...(failed && phase !== 'switching' ? { service: failed } : {}) })
     if (phase !== 'switching') look(hello?.machine.pid)
   }
-  setInterval(check, 5000).unref()
+  const every = setInterval(check, 5000)
+  every.unref()
+
+  /** Look no more; resolves once the service manager, if being asked, has answered (unheard). */
+  async function stop() {
+    stopped = true
+    clearInterval(every)
+    await looking
+  }
 
   /** Whether the daemon this computer runs is another install's: its restarts aren't this app's to offer. */
   const daemonForeign = () => parts.some((part) => part.part === 'daemon')
@@ -172,6 +184,6 @@ export function createOwner({ app: appConfig, dataDir, headless, translocated, m
 
   return {
     get state() { return state },
-    check, daemonForeign, use, leave, registerActions,
+    check, daemonForeign, use, leave, registerActions, stop,
   }
 }

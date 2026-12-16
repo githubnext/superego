@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A tiny fake Claude Code speaking the Claude Agent SDK's stream-json + control_request stdio protocol,
 // for isolated e2e tests of Superego's real in-process MCP tools without a live account or installed `claude`.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const args = process.argv.slice(2)
@@ -12,6 +12,13 @@ if (args.includes('--version') || args.includes('-v')) {
 if (args[0] === 'auth' && args[1] === 'status') {
   process.stdout.write(`${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })}\n`)
   process.exit(0)
+}
+
+/** Written whole, as the tests read these files while it runs: a write in place is an empty file for a moment. */
+const write = (path, value) => {
+  const temp = `${path}.${process.pid}.tmp`
+  writeFileSync(temp, JSON.stringify(value, null, 2))
+  renameSync(temp, path)
 }
 
 const scenarioPath = process.env.FAKE_CLAUDE_SCENARIO
@@ -34,7 +41,7 @@ if (logPath) {
   let lines = []
   try { lines = JSON.parse(readFileSync(logPath, 'utf8')) } catch {}
   lines.push(entry)
-  writeFileSync(logPath, JSON.stringify(lines, null, 2))
+  write(logPath, lines)
 }
 
 const readSessions = () => {
@@ -42,7 +49,7 @@ const readSessions = () => {
   try { return JSON.parse(readFileSync(sessionsPath, 'utf8')) } catch { return {} }
 }
 const writeSessions = (sessions) => {
-  if (sessionsPath) writeFileSync(sessionsPath, JSON.stringify(sessions, null, 2))
+  if (sessionsPath) write(sessionsPath, sessions)
 }
 
 // Simulate real `claude --resume <missing>` exiting immediately on stderr before any init.
@@ -65,7 +72,7 @@ const report = {
   mcpStatusCalls: 0,
 }
 const save = () => {
-  if (reportPath) writeFileSync(reportPath, JSON.stringify(report, null, 2))
+  if (reportPath) write(reportPath, report)
 }
 
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)

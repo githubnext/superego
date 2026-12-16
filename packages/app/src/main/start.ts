@@ -293,7 +293,7 @@ export function startApp(appConfig: AppConfig) {
     }
     lifecycle.quitting()
     pages.quitting()
-    appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop()
+    appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop(); void owner.stop()
   })
 }
 

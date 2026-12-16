@@ -26,7 +26,7 @@ let checkoutDir: string
 let checkout: string[]
 /** What the service manager (launchctl, systemctl) was asked, one line each: its runner (SUPEREGO_SERVICE_RUNNER) records it. */
 let asked: () => string[]
-const cleanups: (() => void)[] = []
+const cleanups: (() => unknown)[] = []
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'superego-owner-')))
   checkoutDir = join(home, 'dev/gh/superego')
@@ -45,8 +45,9 @@ beforeEach(() => {
   vi.stubEnv('SUPEREGO_SERVICE_RUNNER', runner)
   asked = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
 })
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup()
+afterEach(async () => {
+  // An owner's look at the service may still be running the runner, which writes in the home: done before it goes.
+  for (const cleanup of cleanups.splice(0)) await cleanup()
   vi.unstubAllEnvs()
   rmSync(home, { recursive: true, force: true })
 })
@@ -96,6 +97,7 @@ describe("another install's parts", () => {
     const cli = { install: vi.fn(() => writeFileSync(commandLinePath(app), script([ours[0]!, `${APP}/Contents/Resources/app.asar/out/main/cli.js`]))) }
     const states: OwnerState[] = []
     const owner = createOwner({ app, dataDir, headless: true, translocated: false, machines, cli, changed: (state) => states.push(state) })
+    cleanups.push(() => owner.stop())
     return { owner, machines, cli, daemon, dataDir, states, first }
   }
 
@@ -150,6 +152,7 @@ describe("another install's parts", () => {
     expect(owner.state.left).toBe(true)
     // Kept: a new app process doesn't say it again.
     const again = createOwner({ app, dataDir, headless: true, translocated: false, machines: { daemonCommand: ours, local: () => undefined, working: () => [], restartLocal() {} }, cli: { install() {} }, changed() {} })
+    cleanups.push(() => again.stop())
     again.check()
     expect(again.state.left).toBe(true)
     // Another install's command line now: said again.
