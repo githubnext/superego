@@ -1,5 +1,5 @@
 // Lead's daemon half, for the threads of its profile (and of profiles extending it): the leads.
-// - Lanes: lane_start (a child thread, without the thread tools, in a worktree if asked; beyond the cap, queued),
+// - Lanes: lane_start (a child thread, in a worktree if asked; beyond the cap, queued),
 //   lane_send (one held note per working lane, delivered when it's free), lane_drop_note, lane_read, lane_dismiss_stall,
 //   lane_list, lane_archive, lane_land. A lane may run on another machine this one reaches (`machine`): started there for the lead
 //   (`parentAt`), in a worktree from this machine's main mirrored there, read and reported by the tick, landed here by
@@ -662,11 +662,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       /**
        * Start a lane: as the profile given, else the one its project's setting names, else the folder's default unless that's a
        * Lead (then none). A Lead never starts another of itself: one named that is, or extends, a Lead is refused.
-       * Without the thread tools, always.
        *
        * For a Lead running on an external vendor agent (Claude Agent, Antigravity): always start the child on the same
        * installed agent, model and thinking as the parent (no profile override, no folder-default or project-setting
-       * pinned profile override, no fallback to another provider), without thread-tools (no recursive delegation).
+       * pinned profile override, no fallback to another provider).
        */
       async function prepareLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
@@ -683,7 +682,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             throw new Error(`No folder ${cwd}`)
           }
           return (id?: string) => superego.threads.start({
-            ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id, without: ['thread-tools'],
+            ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id,
             model, ...(leadThread.chosen?.thinking ? { thinking: leadThread.chosen.thinking } : {}), noProfile: true,
             ...(worktree !== undefined ? { options: { worktrees: worktree } } : {}),
           })
@@ -697,7 +696,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
         const as = named ? { profile: named } : (await superego.profiles.defaultFor(cwd))?.mine ? { noProfile: true } : {}
         return (id?: string) => superego.threads.start({
-          ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id, without: ['thread-tools'], ...as,
+          ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id, ...as,
           ...(worktree !== undefined ? { options: { worktrees: worktree } } : {}),
         })
       }
@@ -1032,8 +1031,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const prompt = `${args.prompt.trim()}\n\n${landingFooter(main.ref, superego.machine.name)}`
         const start = (id: string) => remoteCall<ThreadInfo>(link.id, 'thread.start', {
           prompt: `${prompt}\n\n${marker(id)}`, cwd: there, ...(args.title ? { title: args.title } : {}), ...as,
-          // Without the thread tools, as lanes here, where that machine has them.
-          ...(link.extensions?.some((e) => e.name === 'thread-tools') ? { without: ['thread-tools'] } : {}),
           parentAt: { machine: superego.machine.id, thread: leadThread.id },
           // The full ref: a branch there of the same short name would win over it.
           options: { worktrees: { base: main.ref } },
@@ -1882,11 +1879,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           defineTool({
             name: 'lane_start',
             description: 'Start a lane: a child thread working on its brief (`prompt`), in a worktree of its own with `worktree: true`. ' +
-              'Beyond the lane cap it queues, and answers a queue id to name it by in board_plan. Lanes go without thread tools: ' +
-              "they can't message each other. `profile`: what it runs as, if not the usual. `machine`: another machine this one " +
-              "reaches (its name), to run it there, in the project's checkout there, always in a worktree (`worktree: false` is " +
-              "refused there) that starts from this machine's main, mirrored there; lane_land lands its work here. " +
-              'Without it, the machine the project names for lanes ' +
+              'Beyond the lane cap it queues, and answers a queue id to name it by in board_plan. Lanes have the thread tools; ' +
+              'brief them to start no threads of their own unless the work calls for it. `profile`: what it runs as, if ' +
+              "not the usual. `machine`: another machine this one reaches (its name), to run it there, in the project's " +
+              "checkout there, always in a worktree (`worktree: false` is refused there) that starts from this machine's " +
+              'main, mirrored there; lane_land lands its work here. Without it, the machine the project names for lanes ' +
               '(Project settings), else this one; "here" for this one. The cap is each machine\'s.',
             executionMode: 'sequential',
             parameters: obj({

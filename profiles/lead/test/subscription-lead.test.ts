@@ -189,7 +189,7 @@ async function startHarness(repo: string, { parallel = 1 }: { parallel?: number 
 }
 
 describe('subscription-backed Lead coordination e2e', () => {
-  it('runs a supervised local Claude Agent child lane with cap 1, board decision, proof landing, and no recursive delegation or profile override', async () => {
+  it('runs a supervised local Claude Agent child lane with cap 1, board decision, proof landing, and no profile override', async () => {
     const repo = makeRepo()
     // Decoy pinned profile and project setting to prove subscription-backed Lead never overrides child runtime.
     mkdirSync(join(repo, '.superego', 'profiles', 'pinned'), { recursive: true })
@@ -238,7 +238,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     // Wait for Lead to settle idle.
     await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'lead idle')
 
-    // Verify independent sessions, MCP tool inventory, instructions, and no recursive delegation.
+    // Verify independent sessions, MCP tool inventory and instructions.
     const sessions = h.readSessions<{
       sessionId: string; cwd: string; appendSystemPrompt?: string; mcpTools: string[]; calls: { name: string; result: { isError?: boolean } }[]
     }>(h.claudeDir)
@@ -250,22 +250,22 @@ describe('subscription-backed Lead coordination e2e', () => {
     // Child ran in its own worktree, not the main checkout.
     expect(childSession!.cwd).not.toBe(repo)
 
-    // Lead has all 12 lane_* / board_* tools and NO thread_* tools.
-    for (const name of LEAD_TOOLS) expect(leadSession!.mcpTools).toContain(name)
-    for (const name of THREAD_TOOLS) expect(leadSession!.mcpTools).not.toContain(name)
+    // Lead has all 12 lane_* / board_* tools and the thread_* tools.
+    for (const name of [...LEAD_TOOLS, ...THREAD_TOOLS]) expect(leadSession!.mcpTools).toContain(name)
     expect(leadSession!.appendSystemPrompt).toContain("You run this project's work.")
 
-    // Child has NO lane_*, NO board_*, NO thread_* (no recursive delegation), and receives <thread_reports>.
-    for (const name of [...LEAD_TOOLS, ...THREAD_TOOLS]) expect(childSession!.mcpTools).not.toContain(name)
+    // Child has NO lane_* or board_*, has the thread_* tools, and receives <thread_reports>.
+    for (const name of LEAD_TOOLS) expect(childSession!.mcpTools).not.toContain(name)
+    for (const name of THREAD_TOOLS) expect(childSession!.mcpTools).toContain(name)
     expect(childSession!.appendSystemPrompt).toContain('<thread_reports>')
 
-    // Verify child thread metadata (archived after landing): same agent/model as parent, without thread-tools.
+    // Verify child thread metadata (archived after landing): same agent/model as parent, with thread-tools.
     const archived = await h.call<ThreadInfo[]>('thread.list', { archived: true })
     const childThread = archived.find((t) => t.parent === lead.id)
     expect(childThread).toBeTruthy()
     expect(childThread!.agent?.kind).toBe('claude-agent')
     expect(childThread!.chosen?.model).toBe('claude-agent/sonnet')
-    expect(childThread!.without).toContain('thread-tools')
+    expect(childThread!.without ?? []).not.toContain('thread-tools')
     expect(childThread!.facts?.worktrees).toBeTruthy()
 
     // Verify strict single concurrent execution slot across parent and child.
@@ -322,12 +322,12 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect(childSession!.cwd).not.toBe(repo)
 
     // Lead instructions and tools reached Antigravity over real ACP _meta + stdio MCP bridge.
-    for (const name of LEAD_TOOLS) expect(leadSession!.mcpTools).toContain(name)
-    for (const name of THREAD_TOOLS) expect(leadSession!.mcpTools).not.toContain(name)
+    for (const name of [...LEAD_TOOLS, ...THREAD_TOOLS]) expect(leadSession!.mcpTools).toContain(name)
     expect(JSON.stringify(leadSession!.meta)).toContain("You run this project's work.")
 
-    // Child has no Lead or thread tools and receives <thread_reports>.
-    for (const name of [...LEAD_TOOLS, ...THREAD_TOOLS]) expect(childSession!.mcpTools).not.toContain(name)
+    // Child has no Lead tools, has the thread tools, and receives <thread_reports>.
+    for (const name of LEAD_TOOLS) expect(childSession!.mcpTools).not.toContain(name)
+    for (const name of THREAD_TOOLS) expect(childSession!.mcpTools).toContain(name)
     expect(JSON.stringify(childSession!.meta)).toContain('<thread_reports>')
 
     const archived = await h.call<ThreadInfo[]>('thread.list', { archived: true })
@@ -335,7 +335,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect(childThread).toBeTruthy()
     expect(childThread!.agent?.kind).toBe('antigravity-agent')
     expect(childThread!.chosen?.model).toBe('antigravity-agent/gemini-4-neon')
-    expect(childThread!.without).toContain('thread-tools')
+    expect(childThread!.without ?? []).not.toContain('thread-tools')
 
     const conc = h.readConcurrency(h.agyDir)
     expect(conc.maxActive).toBe(1)

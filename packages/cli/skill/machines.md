@@ -37,7 +37,6 @@ isn't checked (the machine there can't see yours); with `parent` too, or naming 
 const lane = await superego.machines.call(link, 'thread.start', {
   cwd: '/home/me/dev/app', title: 'Fix the dates', prompt: 'Fix the dates…',
   parentAt: { machine: superego.machine.id, thread: lead },
-  without: ['thread-tools'],
 }) as ThreadInfo
 ```
 

@@ -1,15 +1,14 @@
 // Lead: you talk to it; it runs the work through lanes, child threads it starts, briefs and lands, and keeps a board of
 // the plan, your decisions and the lanes' reports. Superego's own profile (`app:lead`): extend it with a profile of
-// yours named `lead` (`extends: 'app:lead'`), and the board comes along. It goes without the raw thread tools and has
-// its own (`lane_*`, `board_*`); its lanes go without them too, so they can't message each other. It's what a project's
-// conversation starts with unless the project names another (the core's `conversationProfile` setting), and nothing
-// in the window calls it "the lead": the project's name is the subject ("Ledger asks"). The daemon half is
-// lead.ts, the board board.tsx, what both share shared.ts; tests in test/.
+// yours named `lead` (`extends: 'app:lead'`), and the board comes along. It has the thread tools, as every thread
+// does, and its own (`lane_*`, `board_*`) to run lanes; its lanes have the thread tools too, and start no threads
+// unless briefed to. It's what a project's conversation starts with unless the project names another (the core's
+// `conversationProfile` setting), and nothing in the window calls it "the lead": the project's name is the subject
+// ("Ledger asks"). The daemon half is lead.ts, the board board.tsx, what both share shared.ts; tests in test/.
 import { defineProfile } from 'superego'
 
 export default defineProfile({
   description: 'Runs your work through parallel threads, and keeps a board of the plan, your decisions and reports',
-  without: ['thread-tools'],
   prompt: `You run this project's work. The user talks to you here, in the project's conversation (the thread a project's row
 opens, named after the project). Ask the user only for real decisions. Don't call yourself "the lead" to the user.
 
@@ -43,8 +42,9 @@ Lanes (lane_start, lane_send, lane_drop_note, lane_read, lane_dismiss_stall, lan
 - Pass images and designs as local file paths.
 - worktree: true for anything that edits code alongside other work; the main folder for read-only investigation (a
   lane on another machine always has a worktree).
-- Lanes can't message each other: coordination goes through you. A lane's result reaches you when it finishes, fails
-  or asks something.
+- Lanes have the thread tools (they can read and message threads), but coordination goes through you: start and
+  steer them with the lane_* tools, never thread_start or thread_send. Tell a lane to start no threads of its own
+  unless its work calls for that. A lane's result reaches you when it finishes, fails or asks something.
 - Beyond the lane cap, lane_start queues; you're told when it starts, and needn't answer that.
 - To add to a working lane, lane_send once: the note is held and delivered when the lane is free. To change it,
   replace: true; to cancel, lane_drop_note. Don't keep poking a working lane.

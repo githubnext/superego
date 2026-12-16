@@ -1,6 +1,6 @@
 // Lead's lanes, in a real daemon (./harness.ts):
 // - the watchdog and what each lane (and the lead itself) is doing;
-// - lane_start: lanes without the thread tools, never as a Lead; beyond the cap, queued and started as one finishes;
+// - lane_start: lanes with the thread tools, never as a Lead; beyond the cap, queued and started as one finishes;
 // - lane_send: one held note per working lane, delivered when it's free, or dropped on the board;
 // - reports with the lane's worktree changes and merge, kept past the archive until dismissed or cleared.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -118,7 +118,16 @@ it("says on the Now line what the lead itself is at: a check on main, say; not i
   await t.window!.until(() => Boolean(nowMark()?.classList.contains('superego-status--done')), 'Now mark stops spinning when idle')
 }, 20_000)
 
-it("starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or its project's setting", async () => {
+it('gives the lead itself the thread tools', async () => {
+  await up({}, [callTool('thread_list', {}), say('Listed.')])
+  const lead = await t.daemon!.thread('List the threads', { title: 'Lead' })
+  expect(lead.profile?.name).toBe('lead')
+  expect(lead.without ?? []).not.toContain('thread-tools')
+  const [call] = await t.daemon!.toolCalls(lead.id)
+  expect(call).toMatchObject({ name: 'thread_list', result: { isError: false } })
+})
+
+it("starts lanes with the thread tools, and never as a Lead: as the folder default otherwise, or its project's setting", async () => {
   await up({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do A', title: 'A' }), say('Started.'), say('A done.'),
     callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('Started.'), say('B done.'),
@@ -137,14 +146,14 @@ it("starts lanes without the thread tools, and never as a Lead: as the folder de
   await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'A started')
   const [a] = await lanesOf(lead.id)
   expect(a!.profile).toBeUndefined()
-  expect(a!.without).toContain('thread-tools')
+  expect(a!.without ?? []).not.toContain('thread-tools')
 
   await t.daemon!.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'plain' } })
   await t.daemon!.send(lead.id, 'Start B')
   await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 2, 'B started')
   const b = (await lanesOf(lead.id)).find((t) => t.title === 'B')!
   expect(b.profile?.name).toBe('plain')
-  expect(b.without).toContain('thread-tools')
+  expect(b.without ?? []).not.toContain('thread-tools')
 
   // Never as a Lead, named or picked in the setting.
   await t.daemon!.send(lead.id, 'Start C as a Lead')
@@ -184,7 +193,7 @@ it('queues lane_start beyond the cap, and starts the queued as a lane finishes',
   await t.daemon!.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'the lead told of B')
   const [b] = await lanesOf(lead.id)
   expect(b).toMatchObject({ title: 'B', cwd: lead.cwd })
-  expect(b!.without).toContain('thread-tools')
+  expect(b!.without ?? []).not.toContain('thread-tools')
   expect(await t.daemon!.transcript(lead.id)).toContain(`Started [B](thread:${b!.id}) (id ${b!.id}) from the queue.`)
   await watched.until((x) => x.queued.length === 0, 'the queue empty')
 }, 20_000)

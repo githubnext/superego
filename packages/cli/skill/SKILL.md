@@ -80,7 +80,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `lifecycle` | setup and teardown, loading and reloading, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |
 | `machines` | other machines from a daemon half: a thread there for one here (`parentAt`), its activity, git between the checkouts (`machines.git`), testing with two daemons |
 | `profiles` | `profile.ts`: model, prompt, extensions, panes, allowing, `extends`, when changes apply |
-| `thread-tools` | handing work to other threads; a lead profile |
+| `thread-tools` | handing work to other threads; a lead profile of your own |
 | `cli` | the command: threads, actions, `superego mcp` for outside agents, machines, settings, the daemon |
 | `bundled` | working on Superego itself: a bundled extension in `extensions/` |
 | `debugging` | something doesn't load, run or show |

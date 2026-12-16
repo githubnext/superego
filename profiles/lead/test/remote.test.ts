@@ -67,7 +67,7 @@ it("starts a lane there for the lead, in a worktree from mac's main, and wakes t
   const [lane] = await boxLanes()
   expect(lane!.parentAt).toEqual({ machine: await macId(), thread: lead.id })
   expect(lane!.parent).toBeUndefined()
-  expect(lane!.without).toContain('thread-tools')
+  expect(lane!.without ?? []).not.toContain('thread-tools')
   const tree = lane!.facts!.worktrees as Worktree
   expect(tree.base).toBe(unpushed)
   expect(existsSync(join(tree.path, 'unpushed.md'))).toBe(true)
