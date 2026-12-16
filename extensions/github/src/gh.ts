@@ -80,7 +80,9 @@ export function ghRunner(env: () => Promise<NodeJS.ProcessEnv>, timeout = TIMEOU
     const vars = await env()
     const gh = await findGh(vars.PATH)
     if (!gh) throw new GhError({ kind: 'missing', message: "gh isn't installed" })
-    const settings = { ...vars, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_SPINNER_DISABLED: '1', CLICOLOR: '0' }
+    // Nothing forces a terminal or colour (GH_FORCE_TTY, CLICOLOR_FORCE, FORCE_COLOR outrank NO_COLOR): its JSON is read.
+    const { GH_FORCE_TTY: _tty, CLICOLOR_FORCE: _colorForce, FORCE_COLOR: _forceColor, ...plain } = vars
+    const settings = { ...plain, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_SPINNER_DISABLED: '1', CLICOLOR: '0', GH_PAGER: 'cat' }
     if (args[0] === 'api' && args.some(arg => /^repos\/[^/]+\/[^/]+\/actions\/jobs\/\d+\/logs$/.test(arg))) {
       const deadline = AbortSignal.timeout(timeout)
       return streamLog(gh, args, settings, cwd, signal ? AbortSignal.any([signal, deadline]) : deadline)

@@ -68,3 +68,12 @@ it('rejects cancellation and deadline expiry rather than returning a partial log
   await expect(run).rejects.toMatchObject({ name: 'AbortError' })
   await expect(gh(args)).rejects.toMatchObject({ name: 'TimeoutError' })
 })
+
+it("runs gh with no forced terminal or colour from the shell's environment", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gh-env-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(join(dir, 'gh'), `#!${process.execPath}\nconst { GH_FORCE_TTY, CLICOLOR_FORCE, FORCE_COLOR, NO_COLOR, CLICOLOR } = process.env\nconsole.log(JSON.stringify({ GH_FORCE_TTY, CLICOLOR_FORCE, FORCE_COLOR, NO_COLOR, CLICOLOR }))`, { mode: 0o755 })
+  const gh = ghRunner(async () => ({ PATH: dir, GH_FORCE_TTY: '1', CLICOLOR_FORCE: '1', FORCE_COLOR: '1' }))
+  const run = await gh(['pr', 'view', '1', '--json', 'title'])
+  expect(JSON.parse(run.stdout)).toEqual({ NO_COLOR: '1', CLICOLOR: '0' })
+})
