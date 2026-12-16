@@ -263,7 +263,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        */
       const externalAgent = (leadThread: ThreadInfo) => leadThread.agent?.kind
       const laneCapOf = (leadThread: ThreadInfo) => externalAgent(leadThread) ? 1 : capOf()
-      const parentBusy = (leadThread: ThreadInfo) => Boolean(externalAgent(leadThread)) && leadThread.status.state === 'working'
+      /**
+       * External-agent Lead threads currently inside an open turn (`turnStart` seen and `turnEnd` / `archived` not yet
+       * seen). `deriveStatus` reports `blocked` over `working` when an open turn pauses for a vendor permission or
+       * `ask_user`, so checking `status.state === 'working'` alone would drop the shared slot mid-turn, whereas
+       * treating every `blocked` state as busy would deadlock auth waits or non-turn prompts with no open turn.
+       */
+      const openParentTurns = new Set<string>()
+      const parentBusy = (leadThread: ThreadInfo) => Boolean(externalAgent(leadThread)) && (
+        leadThread.status.state === 'working' ||
+        (leadThread.status.state === 'blocked' && leadThread.status.kind !== 'auth' && openParentTurns.has(leadThread.id))
+      )
       /** A lead's project's settings, if it's in one (and it's still here). */
       const projectOf = (leadThread: ThreadInfo) => {
         const id = leadThread.project.id
@@ -436,13 +446,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const out = current?.outbox ?? []
           if (!out.length) return
           const waking = out.some((o) => o.wake)
-          if (waking && await externalSlotBusy(leadId)) return
-          if (waking) slotClaimed.set(leadId, { thread: leadId, beforeActiveAt: leadThread.activeAt, at: Date.now() })
+          const claimed = waking ? await claimParentSlot(leadId) : (await live(leadId) ? 'native' : 'gone')
+          if (claimed === 'busy' || claimed === 'gone') return
           try {
             const woke = await tell(leadId, out.map((o) => o.text).join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed))
-            if (waking && !woke) releaseSlotClaim(leadId, leadId)
+            if (claimed === 'claimed' && !woke) releaseSlotClaim(leadId, leadId)
           } catch (error) {
-            if (waking) releaseSlotClaim(leadId, leadId)
+            if (claimed === 'claimed') releaseSlotClaim(leadId, leadId)
             throw error
           }
           const told = new Set(out.map((o) => o.id))
@@ -465,16 +475,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return
         }
         const queued = await withSlots(leadId, async () => {
-          if ((await state.get(leadId))?.paused || await externalSlotBusy(leadId)) {
+          const claimed = await claimParentSlot(leadId)
+          if (claimed === 'busy') {
             await post(leadId, words, { wake: true })
             return true
           }
-          slotClaimed.set(leadId, { thread: leadId, beforeActiveAt: leadThread.activeAt, at: Date.now() })
+          if (claimed === 'gone') return false
           try {
             await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
             return false
           } catch (error) {
-            releaseSlotClaim(leadId, leadId)
+            if (claimed === 'claimed') releaseSlotClaim(leadId, leadId)
             throw error
           }
         })
@@ -751,11 +762,24 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             return true
           }
         }
-        if (latestLead.status.state === 'working') return true
+        if (parentBusy(latestLead)) return true
         const current = await state.get(leadId)
         if ((current?.queue ?? []).some((q) => !q.args.machine && Boolean(q.launching))) return true
         if (lanes.some((t) => running(t, at))) return true
         return false
+      }
+      /**
+       * Acquire the shared single execution slot for waking an external-agent Lead parent (called inside `withSlots`).
+       * Reads the parent thread fresh inside the lock so `beforeActiveAt` is never stale from before a lock wait.
+       */
+      async function claimParentSlot(leadId: string): Promise<'claimed' | 'busy' | 'native' | 'gone'> {
+        if ((await state.get(leadId))?.paused || await externalSlotBusy(leadId)) return 'busy'
+        const latestLead = await live(leadId)
+        if (!latestLead) return 'gone'
+        if (!externalAgent(latestLead)) return 'native'
+        if (parentBusy(latestLead)) return 'busy'
+        slotClaimed.set(leadId, { thread: leadId, beforeActiveAt: latestLead.activeAt, at: Date.now() })
+        return 'claimed'
       }
 
       // Shared admission methods used by `thread-reports` so child report wakes obey the exact same single-slot rule.
@@ -763,11 +787,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const isMine = (await superego.threads.list({ mine: true })).some((t) => t.id === id)
         if (!isMine) return { admitted: true, external: false }
         return withSlots(id, async () => {
-          const latestLead = await live(id)
-          if (!latestLead || !externalAgent(latestLead)) return { admitted: true, external: false }
-          if ((await state.get(id))?.paused || await externalSlotBusy(id)) return { admitted: false, external: true }
-          slotClaimed.set(id, { thread: id, beforeActiveAt: latestLead.activeAt, at: Date.now() })
-          return { admitted: true, external: true }
+          const claimed = await claimParentSlot(id)
+          if (claimed === 'native' || claimed === 'gone') return { admitted: true, external: false }
+          return { admitted: claimed === 'claimed', external: true }
         })
       }, { params: obj({ id: str() }) })
       superego.method('lead.releaseClaim', ({ id }) => {
@@ -1776,10 +1798,24 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       superego.signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(first) })
       // Promptly as a turn ends, a thread asks or is archived: held notes, reports and the queue move on at once.
       superego.thread({
-        turnStart(thread) { clearSlotClaim(thread) },
-        turnEnd(thread) { clearSlotClaim(thread); void poke() },
-        archived(thread) { clearSlotClaim(thread); void poke() },
-        blocked(thread) { clearSlotClaim(thread); void poke() },
+        turnStart(thread) {
+          if (externalAgent(thread)) openParentTurns.add(thread.id)
+          clearSlotClaim(thread)
+        },
+        turnEnd(thread) {
+          openParentTurns.delete(thread.id)
+          clearSlotClaim(thread)
+          void poke()
+        },
+        archived(thread) {
+          openParentTurns.delete(thread.id)
+          clearSlotClaim(thread)
+          void poke()
+        },
+        blocked(thread) {
+          clearSlotClaim(thread)
+          void poke()
+        },
       })
 
       // Landing, lane_land's and the board's Land's: one lander, so the two take turns. Its scratch worktrees an earlier
@@ -1861,6 +1897,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             }),
             async execute({ machine, ...rest }: Start, api) {
               const leadThread = await superego.threads.get(leadOf(api.conversationId))
+              if (externalAgent(leadThread)) openParentTurns.add(leadThread.id)
               const at = Date.now()
               // Another machine's, checked now and named by its daemon id from here on (queued too).
               const { link, said = '' } = laneMachineFor(leadThread, machine)
@@ -1922,6 +1959,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             async execute({ thread: laneId, text: body, replace, machine }, api) {
               const id = leadOf(api.conversationId)
               const leadThread = await superego.threads.get(id)
+              if (externalAgent(leadThread)) openParentTurns.add(leadThread.id)
               const { key, lane, name, activity } = await laneNow(id, laneId, machine)
               if (lane.archived) throw new Error(`${name} is archived; unarchive it first.`)
 

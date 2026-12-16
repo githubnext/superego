@@ -15,7 +15,7 @@ import threadTools from '@superegotools/thread-tools/daemon'
 import worktrees from '@superegotools/worktrees/daemon'
 import { claudeAgent } from '@superegotools/claude-agent/daemon'
 import { antigravityAgent } from '@superegotools/antigravity-agent/daemon'
-import { AGY, CHECK as AGY_CHECK, type AgyCheck } from '@superegotools/antigravity-agent/shared'
+import { AGY, ANSWER as AGY_ANSWER, CHECK as AGY_CHECK, WAITING as AGY_WAITING, type AgyCheck, type Approval as AgyApproval } from '@superegotools/antigravity-agent/shared'
 import { BOARD, LANES_PROFILE, type Board } from '../shared.ts'
 import { profile as leadProfile } from './harness.ts'
 
@@ -946,5 +946,172 @@ describe('subscription-backed Lead coordination e2e', () => {
     const agyConc = h.readConcurrency(h.agyDir)
     expect(agyConc.maxActive).toBe(1)
     expect(agyConc.active).toBe(0)
+  }, 30_000)
+
+  it('holds the shared slot through an open Antigravity parent permission approval at default parallel=3, drains cleanly on approval, and does not deadlock auth-blocked threads with no open turn', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Approval Lead',
+      prompt: 'Start agy idle lane first',
+    })
+    const idleLane = await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === lead.id && t.title === 'Agy idle lane'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'agy idle lane completed',
+    )
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'approval lead idle')
+
+    // Parent queues a child lane, holds a note for the idle lane, and requests ACP permission for board_plan in the SAME prompt.
+    await h.call('thread.send', { thread: lead.id, text: 'Queue child then request board_plan approval' })
+    const blockedParent = await until(
+      () => h.threadOf(lead.id),
+      (t) => t?.status.state === 'blocked' && t.status.kind === 'permission',
+      'parent blocked on vendor permission approval',
+    )
+    expect(blockedParent!.status.kind).toBe('permission')
+
+    const waitingApprovals = await until(async () => {
+      const { sub, value } = await h.call<{ sub: string; value: AgyApproval[] }>('value.watch', { key: AGY_WAITING, scope: lead.id })
+      await h.call('unwatch', { sub })
+      return value
+    }, (list) => list.length === 1, 'waiting board_plan approval')
+    const approval = waitingApprovals[0]!
+
+    // Shared admission must recognize the open parent turn even though status is `blocked`.
+    expect(await h.call('lead.claimSlot', { id: lead.id })).toEqual({ admitted: false, external: true })
+
+    // Answer the board decision while the parent is held on permission: relay must queue it in outbox, not wake/overlap.
+    const boardBeforeDecide = await h.boardOf(lead.id)
+    const approvalDecision = boardBeforeDecide.decisions[0]!
+    expect(approvalDecision.question).toBe('Ship approved plan?')
+    await h.dispatch('lead.decide', { id: lead.id, decision: approvalDecision.id, text: 'Yes' })
+
+    // Hold the approval across multiple scheduler ticks (tickMs=50ms): queued child and held note must NOT launch.
+    await new Promise((r) => setTimeout(r, 300))
+    const boardWhileHeld = await h.boardOf(lead.id)
+    expect(boardWhileHeld.queued.map((q) => q.title)).toEqual(['Approval queued lane'])
+    expect(boardWhileHeld.held[idleLane!.id]?.text).toBe('Followup after approval')
+    const childrenWhileHeld = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+    expect(childrenWhileHeld).toHaveLength(1)
+    expect(childrenWhileHeld[0]!.status.state).not.toBe('working')
+    const concWhileHeld = h.readConcurrency(h.agyDir)
+    expect(concWhileHeld.active).toBe(1)
+    expect(concWhileHeld.maxActive).toBe(1)
+
+    // Approve the permission: parent finishes board_plan and releases its turn, then queued child, held note, and relayed decision drain serially.
+    await h.dispatch(AGY_ANSWER, { id: approval.id, choice: 'allow' })
+    await until(
+      async () => {
+        const b = await h.boardOf(lead.id)
+        const parent = await h.threadOf(lead.id)
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+        const sessions = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.agyDir)
+        const leadTurns = sessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        const childTurns = sessions.filter((s) => !s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        return b.plan?.title === 'Approved plan' &&
+          b.queued.length === 0 &&
+          Object.keys(b.held).length === 0 &&
+          children.length === 2 &&
+          children.every((c) => c.status.state !== 'working' && c.activeAt > c.createdAt) &&
+          parent?.status.state !== 'working' &&
+          leadTurns.some((t) => t.prompt.includes('Ship approved plan?')) &&
+          childTurns.some((t) => t.prompt.includes('Followup after approval'))
+      },
+      (ok) => ok,
+      'plan saved, queued lane, held note, and relayed decision drained after approval',
+    )
+
+    const concAfterDrain = h.readConcurrency(h.agyDir)
+    expect(concAfterDrain.maxActive).toBe(1)
+    expect(concAfterDrain.active).toBe(0)
+
+    // Contrast: a thread blocked on auth (`kind: 'auth'`) has NO open turn and must NOT deadlock slot admission.
+    await h.call('thread.send', { thread: lead.id, text: 'Test agy auth blocked' })
+    const authBlocked = await until(
+      () => h.threadOf(lead.id),
+      (t) => t?.status.state === 'blocked' && t.status.kind === 'auth',
+      'parent blocked on auth with no open turn',
+    )
+    expect(authBlocked!.status.kind).toBe('auth')
+    expect(await h.call('lead.claimSlot', { id: lead.id })).toEqual({ admitted: true, external: true })
+    await h.call('lead.releaseClaim', { id: lead.id })
+
+    const finalConc = h.readConcurrency(h.agyDir)
+    expect(finalConc.maxActive).toBe(1)
+    expect(finalConc.active).toBe(0)
+  }, 30_000)
+
+  it('acquires fresh activeAt inside withSlots so concurrent lead.decide with finishing parent turn, held notes, and queued child never overlaps, duplicates, or loses work at default parallel=3', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Race Lead',
+      prompt: 'Start agy idle lane first',
+    })
+    const idleLane = await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === lead.id && t.title === 'Agy idle lane'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'agy idle lane completed before race',
+    )
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'race lead idle')
+
+    // Start a parent turn that queues a child, holds a note, asks a board decision, and pauses right before finishing.
+    await h.call('thread.send', { thread: lead.id, text: 'Test agy concurrent relay race' })
+    await until(async () => existsSync(join(h.agyDir, 'race-parent-ready')), (ok) => ok, 'race parent ready')
+    const readyBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => b.decisions.length === 1 && b.queued.length === 1 && Boolean(b.held[idleLane!.id]),
+      'board populated with decision, queued child, and held note',
+    )
+    const decision = readyBoard.decisions[0]!
+
+    // Release the parent turn and concurrently fire lead.decide + lead.sendBack as activeAt advances.
+    writeFileSync(join(h.agyDir, 'release-race-parent'), '')
+    await Promise.all([
+      h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' }),
+      h.dispatch('lead.sendBack', { id: lead.id, lane: idleLane!.id, text: 'Concurrent sendBack', card: 'proof' }),
+    ])
+
+    await until(
+      async () => {
+        const b = await h.boardOf(lead.id)
+        const parent = await h.threadOf(lead.id)
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+        const sessions = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.agyDir)
+        const leadTurns = sessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        const childTurns = sessions.filter((s) => !s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        return b.queued.length === 0 &&
+          Object.keys(b.held).length === 0 &&
+          children.length === 2 &&
+          children.every((c) => c.status.state !== 'working' && c.activeAt > c.createdAt) &&
+          parent?.status.state !== 'working' &&
+          leadTurns.some((t) => t.prompt.includes('Approve concurrent relay?')) &&
+          leadTurns.some((t) => t.prompt.includes('Concurrent sendBack')) &&
+          childTurns.some((t) => t.prompt.includes('Held note during race')) &&
+          childTurns.some((t) => t.prompt.includes('Concurrent sendBack'))
+      },
+      (ok) => ok,
+      'all concurrent race work drained cleanly',
+    )
+
+    const sessions = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.agyDir)
+    const leadTurns = sessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+    const childTurns = sessions.filter((s) => !s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+    // Delivered exactly once — no duplication and no loss.
+    expect(leadTurns.filter((t) => t.prompt.includes('Approve concurrent relay?'))).toHaveLength(1)
+    expect(childTurns.filter((t) => t.prompt.includes('Agy slow serial work'))).toHaveLength(1)
+
+    const conc = h.readConcurrency(h.agyDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
   }, 30_000)
 })

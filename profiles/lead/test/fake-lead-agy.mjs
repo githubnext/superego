@@ -39,7 +39,17 @@ const update = (sessionId, u) => send({ jsonrpc: '2.0', method: 'session/update'
 const sessions = new Map()
 const mcpClients = new Map()
 const cancels = new Map()
+const hostPending = new Map()
 let nextCallId = 1
+let nextHostReqId = 1
+
+function askHost(method, params) {
+  const id = `agy-host-req-${nextHostReqId++}`
+  return new Promise((resolve, reject) => {
+    hostPending.set(id, { resolve, reject })
+    send({ jsonrpc: '2.0', id, method, params })
+  })
+}
 
 function spawnMcpClient(cfg) {
   const env = { ...process.env }
@@ -280,6 +290,78 @@ async function handle(msg) {
           about: [q1],
         })
         answer = 'Queued Agy quota lane 1 and Agy queued lane 2.'
+      } else if (isLead && promptText.includes('Start agy idle lane first')) {
+        await callMcp(rec, 'lane_start', { title: 'Agy idle lane', prompt: 'Agy quick done', worktree: false })
+        answer = 'Queued Agy idle lane.'
+      } else if (isLead && promptText.includes('Queue child then request board_plan approval')) {
+        const listed = textOf(await callMcp(rec, 'lane_list', {}))
+        const idleId = /\(id (\d+)\)/.exec(listed)?.[1]
+        const started = await callMcp(rec, 'lane_start', {
+          title: 'Approval queued lane',
+          prompt: 'Agy slow serial work',
+          worktree: false,
+        })
+        const queuedId = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(started))?.[1] ?? 'Approval queued lane'
+        if (idleId) {
+          await callMcp(rec, 'lane_send', { thread: idleId, text: 'Followup after approval' })
+        }
+        await callMcp(rec, 'board_ask', {
+          question: 'Ship approved plan?',
+          options: ['Yes', 'No'],
+          about: [queuedId],
+        })
+        // Request ACP permission mid-turn (same session/prompt) before calling board_plan.
+        const permCallId = `agy-perm-${nextCallId++}`
+        const permCall = {
+          toolCallId: permCallId,
+          title: 'board_plan',
+          kind: 'other',
+          status: 'pending',
+          rawInput: { server: 'superego', tool: 'board_plan', title: 'Approved plan' },
+        }
+        update(sessionId, { sessionUpdate: 'tool_call', ...permCall, status: 'in_progress' })
+        update(sessionId, { sessionUpdate: 'tool_call_update', ...permCall, status: 'pending' })
+        const outcome = await askHost('session/request_permission', {
+          sessionId,
+          toolCall: { sessionUpdate: 'tool_call', ...permCall },
+          options: [
+            { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ],
+        })
+        const allowed = outcome?.outcome?.outcome === 'selected' && outcome?.outcome?.optionId === 'allow'
+        update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: permCallId, status: allowed ? 'completed' : 'failed' })
+        if (allowed) {
+          await callMcp(rec, 'board_plan', {
+            title: 'Approved plan',
+            summary: 'Planned after vendor approval.',
+            waves: [{ title: 'Wave 1', lanes: [queuedId] }],
+          })
+          answer = 'Approved board_plan and queued lane.'
+        } else {
+          answer = 'Permission denied.'
+        }
+      } else if (isLead && promptText.includes('Test agy auth blocked')) {
+        rmSync(join(stateDir, 'signed-in'), { force: true })
+        return fail(-32000, 'Authentication required: please sign in to Antigravity')
+      } else if (isLead && promptText.includes('Test agy concurrent relay race')) {
+        const listed = textOf(await callMcp(rec, 'lane_list', {}))
+        const idleId = /\(id (\d+)\)/.exec(listed)?.[1]
+        const r1 = await callMcp(rec, 'lane_start', { title: 'Agy race child', prompt: 'Agy slow serial work', worktree: false })
+        const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'Agy race child'
+        await callMcp(rec, 'board_ask', {
+          question: 'Approve concurrent relay?',
+          options: ['Yes', 'No'],
+          about: [q1],
+        })
+        if (idleId) {
+          await callMcp(rec, 'lane_send', { thread: idleId, text: 'Held note during race' })
+        }
+        writeFileSync(join(stateDir, 'race-parent-ready'), sessionId)
+        while (!existsSync(join(stateDir, 'release-race-parent'))) {
+          await new Promise((r) => setTimeout(r, 10))
+        }
+        answer = 'Queued race child, held note, and asked decision.'
       } else if (isLead && promptText.includes('Test agy ordinary error')) {
         await callMcp(rec, 'lane_start', { title: 'Agy ordinary error lane', prompt: 'Agy fail ordinary', worktree: false })
         await callMcp(rec, 'lane_start', { title: 'Agy followup lane', prompt: 'Agy run after resume', worktree: false })
@@ -295,9 +377,11 @@ async function handle(msg) {
         })
       } else if (!isLead && promptText.includes('Agy fail ordinary')) {
         return fail(-32603, 'Internal tool failure: file not found')
-      } else if (!isLead && promptText.includes('Agy slow serial work')) {
+      } else if (!isLead && promptText.includes('Agy quick done')) {
+        answer = 'Agy quick done completed.'
+      } else if (!isLead && (promptText.includes('Agy slow serial work') || promptText.includes('Followup after approval') || promptText.includes('Held note during race') || promptText.includes('Concurrent sendBack'))) {
         await new Promise((r) => setTimeout(r, 140))
-        answer = 'Agy slow serial work completed.'
+        answer = `Agy completed: ${promptText.slice(0, 60)}`
       } else if (!isLead && promptText.includes('Agy run after resume')) {
         answer = 'Agy queued lane 2 completed after resume.'
       } else if (!isLead && promptText.includes('Create agy.txt')) {
@@ -333,7 +417,17 @@ process.stdin.on('data', (chunk) => {
   while ((at = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, at).trim()
     buf = buf.slice(at + 1)
-    if (line) void handle(JSON.parse(line)).catch((err) => { console.error('fake-lead-agy error:', err); process.exit(1) })
+    if (line) {
+      const msg = JSON.parse(line)
+      if (msg.id !== undefined && !msg.method && hostPending.has(msg.id)) {
+        const p = hostPending.get(msg.id)
+        hostPending.delete(msg.id)
+        if (msg.error) p.reject(new Error(msg.error.message))
+        else p.resolve(msg.result)
+      } else {
+        void handle(msg).catch((err) => { console.error('fake-lead-agy error:', err); process.exit(1) })
+      }
+    }
   }
 })
 process.on('exit', () => {

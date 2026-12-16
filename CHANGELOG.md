@@ -32,6 +32,7 @@
 - Claude Agent detects missing or failed Superego tool bridges (showing Tools offline with a safe reconnect) and displays Claude Code’s reported sign-in method and source.
 - Antigravity approval replies keep your draft and show the error if sending the follow-up or denying the approval fails, without sending duplicate follow-ups on retry.
 - Lead handles small, clear edits directly instead of starting a lane.
+- Subscription-backed Lead threads now hold their single execution slot while an open parent turn waits on a vendor permission approval and read fresh parent activity inside the slot lock when waking for outbox flushes or board relays.
 - Lead's decisions show what they're about: screenshots, each option's look and a link to the mockup, on the board and on the decision's card.
 - Clicking a lane on Lead's board opens it read-only beside the board. ⌘-click goes to it.
 - Images in an agent's or extension's UI open full size when clicked, and a Browser pane can show a page from another thread's folder, such as a lane's worktree.
