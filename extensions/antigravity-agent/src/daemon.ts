@@ -87,6 +87,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       const find = executable ?? (() => findAgy(given, superego.loginEnv))
       // What each Antigravity thread keeps: its session, model, context and title as of its last turn.
       const kept = superego.state<Kept>({ publish: { key: KEPT, empty: {} } })
+      superego.facts<Kept>(({ state }) => state?.quota ? { quota: state.quota } as Json : undefined)
       // Internal MCP host-tool bridge health per thread (verified tools/list, errors, reset on reconnect).
       const bridgeHealth = superego.scopedValue<BridgeHealth | null>(BRIDGE_HEALTH, null)
 
@@ -317,11 +318,17 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         else chosen.delete(thread.id)
       })
 
+      const clearQuota = (thread: string) => {
+        const write = kept.update(thread, ({ quota: _, ...rest } = {}) => rest)
+          .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: clearing thread ${thread}'s quota state failed:`, error))
+        pendingWrites.add(write)
+        void write.finally(() => pendingWrites.delete(write))
+      }
       superego.thread<Kept>({
         starting(draft) { if (draft.profile?.spec.agent === about.name) return { state: {} } },
         archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
         // Sent to again (or going on): it no longer waits.
-        turnStart(thread) { stopWaiting(thread.id) },
+        turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
       })
 
       superego.agentKind({
@@ -377,7 +384,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           ran: (thread, facts) => {
             const write = kept.update(thread, (current) => {
               const sameSession = Boolean(current?.sessionId && current.sessionId === facts.sessionId)
-              const base = sameSession ? { ...current, ...facts } : { ...facts }
+              const base = sameSession ? { ...current, ...facts } : { ...facts, ...(current?.quota ? { quota: current.quota } : {}) }
               return signedOut.get(thread) ? { ...base, signedOut: true } : base
             })
               .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: keeping thread ${thread}'s session failed:`, error))
@@ -385,6 +392,14 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
             void write.finally(() => pendingWrites.delete(write))
           },
           signedOut: waitForSignIn,
+          quotaRejected: async (thread, rejection) => {
+            try {
+              await kept.update(thread, (current) => ({ ...current, quota: rejection }))
+              superego.invalidate()
+            } catch (error) {
+              console.error(`Antigravity: keeping thread ${thread}'s quota rejection failed:`, error)
+            }
+          },
           // Antigravity's calls never go through Superego's tool round: told to `toolCalls` from here.
           ended: (record) => {
             try { superego.reportToolCall(record) } catch (error) { console.error(`Antigravity: telling extensions of thread ${record.thread}'s tool call ${record.call.name} failed:`, error) }

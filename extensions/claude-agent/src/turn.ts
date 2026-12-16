@@ -27,7 +27,7 @@ import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './a
 import { explain, missingResumeSession, NOT_INSTALLED, signedOut } from './claude.ts'
 import { assistantMessage, contentOf, partialAnswer, resultText, toolCall, toolResultMessage, type Block, type StreamEvent } from './messages.ts'
 import { ClaudeProcess, type ClaudeProcesses, type Content, type TurnHandlers } from './session.ts'
-import { limitSaid, SERVER, SESSION_RECOVERY_KIND, SETTING_SOURCES, type Answer, type Approval, type ClaudeAgentOptions, type SubagentSteps } from './shared.ts'
+import { limitOf, limitSaid, SERVER, SESSION_RECOVERY_KIND, SETTING_SOURCES, type Answer, type Approval, type ClaudeAgentOptions, type QuotaRejection, type SubagentSteps } from './shared.ts'
 import { appendedPrompt } from './tools.ts'
 
 /**
@@ -95,6 +95,8 @@ export type TurnHost = {
   toolsHealth?(thread: string, health: { status: 'connected' } | { status: 'offline'; reason: string }): void
   /** What Claude Code reported of the plan's limits (`rate_limit_event`): the user's own, on this machine. */
   limit(info: SDKRateLimitInfo): void
+  /** A turn was refused by a vendor usage/rate limit: persisted on the thread before the turn ends as failed. */
+  quotaRejected?(thread: string, rejection: QuotaRejection): Promise<void> | void
   /** A turn failed as Claude Code isn't signed in: the thread waits for it to be. */
   signedOut(thread: string): void
   /**
@@ -556,6 +558,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     let failure: string | undefined
     /** This turn ran into a limit of the plan: what Claude Code said of it. */
     let refused: SDKRateLimitInfo | undefined
+    /** Assistant message explicitly flagged `error: 'rate_limit'`. */
+    let rateLimited = false
     let settled = false
     let notSignedIn = false
     let bridgeOffline = false
@@ -619,6 +623,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           // Claude Code's word on a request that failed (not signed in, a limit): its result says it, as the turn's error.
           if (message.error) {
             if (message.error === 'authentication_failed') notSignedIn = true
+            else if (message.error === 'rate_limit') rateLimited = true
             break
           }
           didWork = true
@@ -791,10 +796,21 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         host.signedOut(thread)
         return fail(runtime, host, failure, context, await openOf(runtime, context))
       }
+      if (refused || rateLimited) {
+        const parsed = refused ? limitOf(refused) : undefined
+        const rejection: QuotaRejection = {
+          reason: failure,
+          at: runtime.now(),
+          ...(parsed?.type ? { type: parsed.type } : rateLimited ? { type: 'rate_limit' } : {}),
+          ...(parsed?.resetsAt !== undefined ? { resetsAt: parsed.resetsAt } : {}),
+        }
+        await host.quotaRejected?.(thread, rejection)
+        return fail(runtime, host, failure, context, await openOf(runtime, context))
+      }
       const detail = claude.stderr.length && !failure.includes(claude.stderr.at(-1)!)
         ? `${failure}\n${claude.stderr.slice(-5).join('\n')}`
         : failure
-      if (!reused && resume && !didWork && !refused && missingResumeSession(detail)) {
+      if (!reused && resume && !didWork && !refused && !rateLimited && missingResumeSession(detail)) {
         console.error(`Claude Agent: resuming thread ${thread}'s session ${resume} failed:`, detail)
         recoveryAttempt++
         let choice: Answer

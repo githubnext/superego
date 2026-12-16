@@ -135,7 +135,7 @@ const CONFIG_OPTIONS = [
 
 async function handle(msg) {
   const reply = (result) => send({ jsonrpc: '2.0', id: msg.id, result })
-  const fail = (code, message) => send({ jsonrpc: '2.0', id: msg.id, error: { code, message } })
+  const fail = (code, message, data) => send({ jsonrpc: '2.0', id: msg.id, error: { code, message, ...(data !== undefined ? { data } : {}) } })
 
   if (msg.method === 'initialize') {
     return reply({
@@ -161,9 +161,13 @@ async function handle(msg) {
     }
     sessions.set(sessionId, rec)
     saveSession(rec)
-    return reply({ sessionId, configOptions: CONFIG_OPTIONS })
+    return reply({
+      sessionId,
+      configOptions: CONFIG_OPTIONS,
+      _meta: { antigravity: { tier: { name: 'Antigravity Starter Quota', id: 'free-tier' } } },
+    })
   }
-  if (msg.method === 'session/load') {
+  if (msg.method === 'session/load' || msg.method === 'session/resume') {
     const sessionId = msg.params?.sessionId
     const file = join(sessionsDir, `${sessionId}.json`)
     if (!existsSync(file)) return fail(-32001, `No session ${sessionId}`)
@@ -171,7 +175,11 @@ async function handle(msg) {
     rec.mcpTools = await connectMcp(sessionId, msg.params?.mcpServers)
     sessions.set(sessionId, rec)
     saveSession(rec)
-    return reply({ sessionId, configOptions: CONFIG_OPTIONS })
+    return reply({
+      sessionId,
+      configOptions: CONFIG_OPTIONS,
+      _meta: { antigravity: { tier: { name: 'Antigravity Starter Quota', id: 'free-tier' } } },
+    })
   }
   if (msg.method === 'session/set_config_option' || msg.method === 'session/set_model' || msg.method === 'session/set_mode') {
     return reply({ configOptions: CONFIG_OPTIONS })
@@ -240,6 +248,39 @@ async function handle(msg) {
         answer = 'Queued Unavailable lane.'
       } else if (isLead && promptText.includes("Couldn't start")) {
         answer = 'Noted failed lane admission.'
+      } else if (isLead && promptText.includes('Test agy quota pause')) {
+        const r1 = await callMcp(rec, 'lane_start', { title: 'Agy quota lane 1', prompt: 'Hit Antigravity quota limit', worktree: false })
+        const r2 = await callMcp(rec, 'lane_start', { title: 'Agy queued lane 2', prompt: 'Agy run after resume', worktree: false })
+        const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'Agy quota lane 1'
+        const q2 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r2))?.[1] ?? 'Agy queued lane 2'
+        await callMcp(rec, 'board_plan', {
+          title: 'Agy quota pause test',
+          summary: 'Two Antigravity lanes.',
+          waves: [{ title: 'Wave 1', lanes: [q1, q2] }],
+        })
+        await callMcp(rec, 'board_ask', {
+          question: 'Continue Antigravity rollout?',
+          options: ['Yes', 'Stop'],
+          about: [q1],
+        })
+        answer = 'Queued Agy quota lane 1 and Agy queued lane 2.'
+      } else if (isLead && promptText.includes('Test agy ordinary error')) {
+        await callMcp(rec, 'lane_start', { title: 'Agy ordinary error lane', prompt: 'Agy fail ordinary', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy followup lane', prompt: 'Agy run after resume', worktree: false })
+        answer = 'Queued Agy ordinary error lane and followup.'
+      } else if (!isLead && promptText.includes('Hit Antigravity quota limit')) {
+        const editId = `agy-partial-${nextCallId++}`
+        update(sessionId, { sessionUpdate: 'tool_call', toolCallId: editId, name: 'write_file', title: 'write_file', kind: 'edit', status: 'in_progress', rawInput: { path: join(rec.cwd, 'partial.txt') } })
+        update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: editId, status: 'completed', rawOutput: {}, content: [{ type: 'content', content: { type: 'text', text: 'Wrote partial.txt' } }] })
+        return fail(-32005, 'RESOURCE_EXHAUSTED: Plan quota exhausted', {
+          status: 'RESOURCE_EXHAUSTED',
+          reason: 'QUOTA_EXCEEDED',
+          resetTime: '2030-03-18T14:20:00.000Z',
+        })
+      } else if (!isLead && promptText.includes('Agy fail ordinary')) {
+        return fail(-32603, 'Internal tool failure: file not found')
+      } else if (!isLead && promptText.includes('Agy run after resume')) {
+        answer = 'Agy queued lane 2 completed after resume.'
       } else if (!isLead && promptText.includes('Create agy.txt')) {
         writeFileSync(join(rec.cwd, 'agy.txt'), 'Hello from Antigravity lane!\n')
         const editId = `agy-edit-${nextCallId++}`

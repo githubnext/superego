@@ -3,7 +3,7 @@
 import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
+import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, METHOD_NOT_FOUND, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
 import { ThreadMcpTransport } from '../src/mcp.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
@@ -296,5 +296,56 @@ describe('AgyProcesses', () => {
     expect(third.process.closed).toBe(true)
 
     await processes.closeAll()
+  })
+})
+
+describe('quotaRejectionOf', () => {
+  it('detects structured ACP quota/rate-limit rejections and extracts only verified reset timestamps', () => {
+    const iso = '2030-03-18T14:20:00.000Z'
+    const fromIso = quotaRejectionOf(new AcpError('Plan quota exhausted', -32005, {
+      status: 'RESOURCE_EXHAUSTED',
+      reason: 'QUOTA_EXCEEDED',
+      resetTime: iso,
+    }), 1000)
+    expect(fromIso).toEqual({
+      reason: 'Plan quota exhausted',
+      at: 1000,
+      type: 'RESOURCE_EXHAUSTED',
+      resetsAt: Date.parse(iso),
+    })
+
+    const fromSeconds = quotaRejectionOf(new AcpError('Rate limit exceeded', -32005, {
+      httpStatus: 429,
+      resetsAt: 1900000000,
+    }), 2000)
+    expect(fromSeconds).toEqual({
+      reason: 'Rate limit exceeded',
+      at: 2000,
+      type: '429',
+      resetsAt: 1900000000 * 1000,
+    })
+
+    const noReset = quotaRejectionOf(new AcpError('RESOURCE_EXHAUSTED: try again later', -32005, {
+      status: 'RESOURCE_EXHAUSTED',
+      resetTime: 'in a few minutes',
+    }), 3000)
+    expect(noReset).toEqual({
+      reason: 'RESOURCE_EXHAUSTED: try again later',
+      at: 3000,
+      type: 'RESOURCE_EXHAUSTED',
+    })
+    expect(noReset?.resetsAt).toBeUndefined()
+  })
+
+  it('never treats tier names, auth errors, transport exits, or ordinary errors as quota rejections', () => {
+    expect(quotaRejectionOf(new AcpError('Antigravity Starter Quota', -32603))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Quota tier: free-tier', -32603))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Internal tool failure: file not found', -32603))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Command failed with exit code 429', -32603))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Authentication required', AUTH_REQUIRED, { status: 'RESOURCE_EXHAUSTED' }))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Antigravity ended (exit code 1)', ENDED))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Timed out', TIMED_OUT))).toBeUndefined()
+    expect(quotaRejectionOf(new AcpError('Method not found', METHOD_NOT_FOUND))).toBeUndefined()
+    expect(quotaRejectionOf(new Error('RESOURCE_EXHAUSTED'))).toBeUndefined()
   })
 })

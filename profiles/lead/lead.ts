@@ -19,7 +19,7 @@ import {
 } from 'superego'
 import {
   about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, LANES_PROFILE, MENTION, PANE, QUESTIONS, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type DecisionOpen, type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
+  type DecisionOpen, type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type LeadPaused, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
@@ -96,6 +96,10 @@ export type State = {
   unreachable?: Record<string, number>
   awayTold?: string[]
   outbox?: Outgoing[]
+  /** Structured pause on an external vendor quota/rate-limit rejection; cleared only by explicit user resume (`lead.resume`). */
+  paused?: LeadPaused
+  /** Quota rejection timestamps (`quota.at`) already resumed past, by thread id, so old failures don't re-pause. */
+  quotaSeen?: Record<string, number>
 }
 
 /** Its lanes whose last run failed, by key, as the board has them. */
@@ -182,6 +186,55 @@ const endedOf = (t: ThreadInfo): Known['ended'] =>
 const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
   const { [key]: _, ...rest } = record ?? {}
   return rest
+}
+
+type ThreadQuota = { reason: string; at: number; type?: string; resetsAt?: number }
+
+/** Structured vendor quota rejection recorded by an external agent adapter on `thread.facts[kind].quota`, if any. */
+function quotaOf(thread: ThreadInfo): ThreadQuota | undefined {
+  const kind = thread.agent?.kind
+  if (!kind) return undefined
+  const fact = thread.facts?.[kind]
+  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return undefined
+  const raw = (fact as { quota?: unknown }).quota
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const { reason, at, type, resetsAt } = raw as Record<string, unknown>
+  if (typeof reason !== 'string' || typeof at !== 'number') return undefined
+  return {
+    reason,
+    at,
+    ...(typeof type === 'string' ? { type } : {}),
+    ...(typeof resetsAt === 'number' ? { resetsAt } : {}),
+  }
+}
+
+/**
+ * Find the newest unseen vendor quota rejection on an external-agent Lead or its local lanes on the same agent kind.
+ * Returns undefined for native Superego Leads or when all rejections were already resumed past (`quotaSeen`).
+ */
+function detectQuotaPause(leadThread: ThreadInfo, lanes: readonly ThreadInfo[], current: State | undefined): LeadPaused | undefined {
+  const kind = leadThread.agent?.kind
+  if (!kind) return undefined
+  const seen = current?.quotaSeen ?? {}
+  let newest: LeadPaused | undefined
+  for (const thread of [leadThread, ...lanes]) {
+    if (thread.agent?.kind !== kind || thread.status.state !== 'error') continue
+    const quota = quotaOf(thread)
+    if (!quota || quota.at <= (seen[thread.id] ?? 0)) continue
+    if (!newest || quota.at > newest.at) {
+      newest = {
+        kind: 'quota',
+        agent: kind,
+        agentTitle: leadThread.agent!.title,
+        reason: quota.reason,
+        at: quota.at,
+        ...(quota.type ? { type: quota.type } : {}),
+        ...(quota.resetsAt !== undefined ? { resetsAt: quota.resetsAt } : {}),
+        source: { thread: thread.id, title: thread.title, role: thread.id === leadThread.id ? 'lead' : 'lane' },
+      }
+    }
+  }
+  return newest
 }
 
 export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE }: LeadOptions = {}) {
@@ -284,6 +337,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         get: async (leadId: string) => tidy(leadId, await stored.get(leadId)),
         update: (leadId: string, edit: (s: State | undefined) => State | undefined) => stored.update(leadId, (s) => edit(tidy(leadId, s))),
       }
+      superego.facts<State>(({ state: s }) => s?.paused ? { paused: s.paused } as Json : undefined)
       /** What each lead's board shows besides what the window knows of threads. */
       const boards = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
       /** Each lead's lanes whose last run failed (here and on other machines), as its last tick found them. */
@@ -295,7 +349,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const waiting = new Map<string, number>()
       const recount = (leadId: string) => {
         const b = boards.get(leadId)
-        const now = Object.keys(b.unconfirmed ?? {}).length + b.decisions.filter((d) => !d.answer).length + Object.keys(b.stalled).length + (failedLanes.get(leadId) ?? 0)
+        const now = (b.paused ? 1 : 0) + Object.keys(b.unconfirmed ?? {}).length + b.decisions.filter((d) => !d.answer).length + Object.keys(b.stalled).length + (failedLanes.get(leadId) ?? 0)
         if ((waiting.get(leadId) ?? 0) === now) return
         if (now) waiting.set(leadId, now)
         else waiting.delete(leadId)
@@ -352,14 +406,25 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * if any of it is), then drop what was told.
        */
       async function flush(leadId: string) {
-        const out = (await state.get(leadId))?.outbox ?? []
+        const current = await state.get(leadId)
+        if (current?.paused) return
+        const out = current?.outbox ?? []
         if (!out.length) return
         await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet), out.some((o) => o.failed))
         const told = new Set(out.map((o) => o.id))
         await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
       }
-      /** The user did something on the board the lead should hear of: their words, as a message. */
-      const relay = (leadId: string, words: string) => superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+      /**
+       * The user did something on the board the lead should hear of: their words, as a message.
+       * When paused on a vendor usage limit, hold it in the outbox instead of waking into the exhausted plan.
+       */
+      const relay = async (leadId: string, words: string) => {
+        if ((await state.get(leadId))?.paused) {
+          await post(leadId, words, { wake: true })
+          return
+        }
+        await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+      }
 
       /** A lane's worktree as it stands (worktrees.status): undefined for one without; rejects when git can't tell. */
       async function worktreeOf(t: ThreadInfo): Promise<WorktreeStatus | undefined> {
@@ -449,6 +514,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         reports: s?.reports ?? [],
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
+        ...(s?.paused ? { paused: s.paused } : {}),
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
         ...reportedOf(s),
         ...remoteReportsOf(s),
@@ -476,7 +542,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (edit) await state.update(leadId, (s) => edit(s ?? {}))
           const next = await state.get(leadId)
           board.update(leadId, (b) => {
-            const { plan: _, ...rest } = b ?? EMPTY_BOARD
+            const { plan: _, paused: _p, ...rest } = b ?? EMPTY_BOARD
             const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
             return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
           })
@@ -502,10 +568,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return cleared
       }
 
-      /** Whether the lead's board currently has no work on it (no plan, decisions, reports, queued starts, or live lanes). */
+      /** Whether the lead's board currently has no work on it (no plan, paused state, decisions, reports, queued starts, or live lanes). */
       async function boardEmpty(leadId: string): Promise<boolean> {
         const s = await state.get(leadId)
-        if (Object.keys(s?.held ?? {}).length || Object.keys(s?.sending ?? {}).length || s?.plan || s?.decisions?.length || s?.reports?.length || s?.queue?.length || Object.keys(s?.remote ?? {}).length) return false
+        if (s?.paused || Object.keys(s?.held ?? {}).length || Object.keys(s?.sending ?? {}).length || s?.plan || s?.decisions?.length || s?.reports?.length || s?.queue?.length || Object.keys(s?.remote ?? {}).length) return false
         return !(await superego.threads.list()).some((t) => t.parent === leadId && !t.archived)
       }
 
@@ -621,7 +687,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const note = next?.held?.[key]
         if (note?.revision !== revision) return 'waiting'
         if (next?.sending?.[key]) return 'blocked'
-        if (lane.status.state === 'working' || lane.status.state === 'blocked') return note
+        if (next?.paused || lane.status.state === 'working' || lane.status.state === 'blocked') return note
         return deliver(lead, key, note)
       }
 
@@ -1159,7 +1225,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               if (now === 'error') failed[key] = { since: lane.activeAt, title: lane.title, ...(lane.status.msg ? { msg: lane.status.msg } : {}) }
               const current = await state.get(leadId)
               const note = current?.held?.[key]
-              if (note && !current.sending?.[key] && now !== 'working' && now !== 'blocked') {
+              if (!current?.paused && note && !current.sending?.[key] && now !== 'working' && now !== 'blocked') {
                 if (await deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
               }
               if (now === 'working') {
@@ -1347,6 +1413,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const stalled: Board['stalled'] = {}
         const stall = stallOf(leadThread)
         const before = await state.get(leadThread.id)
+        const freshPause = detectQuotaPause(leadThread, lanes, before)
+        if (freshPause && (!before?.paused || freshPause.at > before.paused.at || freshPause.source.thread !== before.paused.source.thread)) {
+          await state.update(leadThread.id, (s) => ({ ...s, paused: freshPause }))
+          superego.invalidate()
+        }
+        const isPaused = Boolean(freshPause ?? before?.paused)
         const told = before?.warned ?? {}
         const warned: Record<string, number> = {}
         for (const lane of lanes) {
@@ -1373,10 +1445,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
         const problems: Record<string, string> = {}
         const current = await state.get(leadThread.id)
-        for (const lane of lanes) {
-          const note = current?.held?.[lane.id]
-          if (note && !current.sending?.[lane.id] && lane.status.state !== 'working' && lane.status.state !== 'blocked') {
-            if (await deliver(leadThread, lane.id, note) === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
+        if (!isPaused) {
+          for (const lane of lanes) {
+            const note = current?.held?.[lane.id]
+            if (note && !current.sending?.[lane.id] && lane.status.state !== 'working' && lane.status.state !== 'blocked') {
+              if (await deliver(leadThread, lane.id, note) === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
+            }
           }
         }
 
@@ -1448,6 +1522,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             reserved.set(where, (reserved.get(where) ?? 0) + 1)
             problems[request.id] = await uncertain(leadThread.id, request, reason)
           }
+          if (isPaused) return
           for (const next of queue) {
             if (next.launching) continue
             const where = next.args.machine ?? ''
@@ -1633,16 +1708,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               // nonexistent folders fail right here rather than queuing a doomed request.
               if (!link && externalAgent(leadThread)) await prepareLane(leadThread, args)
               const where = link ? ` on ${link.label}` : ''
-              type Started = { busy: number; parentSlot: number; queued: number; most: number; wasEmpty: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
-              const { busy, parentSlot, queued, most, wasEmpty, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
+              type Started = { busy: number; parentSlot: number; queued: number; most: number; wasEmpty: boolean; paused?: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
+              const { busy, parentSlot, queued, most, wasEmpty, paused, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
                 const wasEmpty = await boardEmpty(leadThread.id)
-                const pending = ((await state.get(leadThread.id))?.queue ?? []).filter((q) => q.args.machine === args.machine)
+                const current = await state.get(leadThread.id)
+                const pending = (current?.queue ?? []).filter((q) => q.args.machine === args.machine)
                 const reserved = pending.filter((q) => q.launching).length
                 const parentSlot = !link && parentBusy(leadThread) ? 1 : 0
                 const busy = reserved + parentSlot + (link ? await remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at))
                 const queued = pending.length - reserved
                 const most = laneCapOf(leadThread)
-                if (busy < most && !pending.length) {
+                if (!current?.paused && busy < most && !pending.length) {
                   if (!link) {
                     const lane = await (await prepareLane(leadThread, args))()
                     return { busy, parentSlot, queued, most, wasEmpty, lane, name: linkTo(lane) }
@@ -1655,13 +1731,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 }
                 const id = `queued-${randomUUID().slice(0, 8)}`
                 await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
-                return { busy, parentSlot, queued, most, wasEmpty, id }
+                return { busy, parentSlot, queued, most, wasEmpty, ...(current?.paused ? { paused: true } : {}), id }
               })
               if (wasEmpty) await showBoard(leadThread.id)
               void poke()
               if (lane) {
                 const from = base ? ` Its worktree starts from ${base}, this machine's main mirrored there; lane_land lands it once it reports.` : ''
                 return text(`Started ${name} (id ${lane.id}).${from} ${busy + 1} of ${most} lanes at work${where}.${said}`)
+              }
+              if (paused) {
+                return text(`Queued as ${id}: lanes are paused on a usage limit until the user resumes on the board. ` +
+                  `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
               }
               if (parentSlot && busy === 1 && !queued) {
                 return text(`Queued as ${id}: waiting for this turn to finish before starting (1 concurrent slot). End your turn so it can start; you'll be told when it reports. ` +
@@ -2046,6 +2126,32 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (context.from) throw new RpcError('forbidden', `A thread can't ${what}`)
         if (context.by) throw new RpcError('forbidden', `An extension (${context.by}) can't ${what}`)
       }
+      superego.action(defineAction({
+        id: 'lead.resume',
+        title: 'Resume a Lead paused on a usage limit',
+        description: 'Clear a usage-limit pause so queued lanes, held notes, and pending notices can proceed. Never automatically resubmits failed or partial turns.',
+        expose: ['ui', 'cli'],
+        params: obj({ id: str() }),
+        async run({ id }, context) {
+          byUser(context, 'resume a paused lead')
+          await ownLead(id)
+          const before = await state.get(id)
+          if (!before?.paused) return { resumed: false }
+          const leadThread = await superego.threads.get(id)
+          const all = await superego.threads.list()
+          const seen: Record<string, number> = { ...(before.quotaSeen ?? {}) }
+          for (const t of [leadThread, ...all.filter((x) => x.parent === id && !x.archived)]) {
+            const q = quotaOf(t)
+            if (q) seen[t.id] = Math.max(seen[t.id] ?? 0, q.at)
+          }
+          seen[before.paused.source.thread] = Math.max(seen[before.paused.source.thread] ?? 0, before.paused.at)
+          await keep(id, ({ paused: _, ...s }) => ({ ...s, quotaSeen: seen }))
+          superego.invalidate()
+          void poke()
+          return { resumed: true }
+        },
+      }))
+
       superego.action(defineAction({
         id: 'lead.releaseSlot', title: 'Release an unconfirmed lane’s slot without stopping or restarting it', expose: ['cli'],
         params: obj({ id: str(), request: str() }),

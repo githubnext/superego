@@ -13,7 +13,7 @@ export function ProjectNotice({ machine, thread }: SlotProps['composer.above']) 
   const [dismissed, setDismissed] = useLocalState<string[]>('claude-agent.dismissed', [], { shared: true })
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
-  if (!project || project.allowed || thread.archived) return null
+  if (!project?.files || project.allowed || thread.archived) return null
   const key = `${machine.id}:${project.cwd}:${project.hash}`
   if (dismissed.includes(key)) return null
   const allow = () => {

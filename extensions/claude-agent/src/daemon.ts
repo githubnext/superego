@@ -120,8 +120,12 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
 
       superego.facts<Kept>(({ state }) => {
         const project = state?.project
-        if (!project) return undefined
-        return { ...project, allowed: allowances.allowed(project), changed: allowances.changed(project) } satisfies ProjectFacts as Json
+        const quota = state?.quota
+        if (!project && !quota) return undefined
+        return {
+          ...(project ? { ...project, allowed: allowances.allowed(project), changed: allowances.changed(project) } satisfies ProjectFacts : {}),
+          ...(quota ? { quota } : {}),
+        } as Json
       })
 
       superego.action(defineAction({
@@ -405,6 +409,10 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         else chosen.delete(thread.id)
       })
 
+      const clearQuota = (thread: string) => {
+        void kept.update(thread, ({ quota: _, ...rest } = {}) => rest)
+          .then(() => superego.invalidate(), (error: unknown) => console.error(`Claude Agent: clearing thread ${thread}'s quota state failed:`, error))
+      }
       superego.thread<Kept>({
         // A Claude Agent thread's folder is looked at once it's made (where it works, a worktree's say), for the window
         // to say before its first turn what that turn would go without.
@@ -412,7 +420,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         async started(thread) { if (await kept.get(thread.id)) await look(thread.id, thread.cwd) },
         archived(thread) { chosen.delete(thread.id); processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
         // Sent to again (or going on): it no longer waits.
-        turnStart(thread) { stopWaiting(thread.id) },
+        turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
       })
 
       superego.agentKind({
@@ -500,6 +508,14 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
             superego.invalidate()
           },
           limit: (info) => limit.set(limitOf(info) as Limit & Json),
+          quotaRejected: async (thread, rejection) => {
+            try {
+              await kept.update(thread, (current) => ({ ...current, quota: rejection }))
+              superego.invalidate()
+            } catch (error) {
+              console.error(`Claude Agent: keeping thread ${thread}'s quota rejection failed:`, error)
+            }
+          },
           signedOut: waitForSignIn,
           // Claude Code's own calls never go through Superego's tool round: told to `toolCalls` from here.
           ended: (record) => {

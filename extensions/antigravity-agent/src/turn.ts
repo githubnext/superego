@@ -18,11 +18,11 @@ import { AssistantEntry, defineDoc, defineTask, LiveDoc, ToolResultEntry, type A
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
 import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
-import { AcpError, AgyProcess, authRequired, ENDED, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
+import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
-import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Kept, type Mode } from './shared.ts'
+import { SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
 import { appendedPrompt as renderAntigravityPrompt, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
@@ -60,6 +60,8 @@ export type TurnHost = {
   ran(thread: string, kept: Kept): void
   /** A turn failed as `agy` isn't signed in: the thread waits for it to be. */
   signedOut(thread: string): void
+  /** A turn was refused by a vendor usage/rate limit: persisted on the thread before the turn ends as failed. */
+  quotaRejected?(thread: string, rejection: QuotaRejection): Promise<void> | void
   /** A tool call of the thread's Antigravity ended, named as the transcript has it: for extensions' `toolCalls`. */
   ended(record: ToolCallRecord): void
   /** Optional per-turn MCP tool provider override (primarily for tests); defaults to Superego's shared host tools. */
@@ -531,7 +533,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           init = await withAbort(agy.ready, runtime.signal)
           found = loaded(await withAbort(agy.client.resumeSession(resume, cwd, mcpServersOf()), runtime.signal), resume)
         } catch (error) {
-          if (authRequired(error)) throw error
+          if (authRequired(error) || quotaRejectionOf(error)) throw error
           if (runtime.signal.aborted) runtime.signal.throwIfAborted()
           // Always retire a wedged/failed process (including on TIMED_OUT) before retrying or starting fresh.
           retireProcess()
@@ -608,6 +610,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     if (authRequired(error)) {
       host.signedOut(thread)
       return fail(runtime, host, SIGN_IN, context)
+    }
+    const quota = quotaRejectionOf(error, runtime.now())
+    if (quota) {
+      await host.quotaRejected?.(thread, quota)
+      return fail(runtime, host, quota.reason, context)
     }
     return fail(runtime, host, `Antigravity couldn't start the turn: ${said(error, agy.stderr)}`, context)
   }
@@ -798,11 +805,13 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let response: PromptResponse | undefined
   let failure: string | undefined
   let notSignedIn = false
+  let quota: QuotaRejection | undefined
   try {
     response = await Promise.race([prompted, stopped.promise.then(() => undefined)])
   } catch (error) {
     notSignedIn = authRequired(error)
-    failure = notSignedIn ? SIGN_IN : said(error, agy.stderr)
+    quota = notSignedIn ? undefined : quotaRejectionOf(error, runtime.now())
+    failure = notSignedIn ? SIGN_IN : quota ? quota.reason : said(error, agy.stderr)
   } finally {
     runtime.signal.removeEventListener('abort', stop)
     // Unbind immediately so no stale MCP tool calls can execute after the turn ends or is stopped.
@@ -846,6 +855,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // An `agy` that failed a turn isn't kept: what failed it is read again as the next one starts.
     agy.close()
     if (notSignedIn) host.signedOut(thread)
+    if (quota) await host.quotaRejected?.(thread, quota)
     return fail(runtime, host, failure, context, await openOf(runtime, context))
   }
   const entryId = answer!

@@ -9,6 +9,7 @@
 // starts another, resuming the session. A daemon restart loses it the same way.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { ThreadMcpTransport } from './mcp.ts'
+import type { QuotaRejection } from './shared.ts'
 
 /** JSON-RPC's and ACP's error codes this client tells apart. */
 export const AUTH_REQUIRED = -32000
@@ -33,6 +34,76 @@ export class AcpError extends Error {
 
 /** Whether `error` is ACP's "Authentication required". */
 export const authRequired = (error: unknown) => error instanceof AcpError && error.code === AUTH_REQUIRED
+
+const QUOTA_REASONS = /^(?:QUOTA_EXCEEDED|RATE_LIMIT_EXCEEDED|MODEL_CAPACITY_EXHAUSTED|USAGE_LIMIT_EXCEEDED|TOO_MANY_REQUESTS|RESOURCE_EXHAUSTED)$/i
+const QUOTA_MESSAGE = /\bRESOURCE_EXHAUSTED\b|\b(?:quota|usage limit|rate limit)\s+(?:exceeded|exhausted|reached|depleted)\b|\b(?:exceeded|exhausted|reached)\b[^.\n]{0,40}\b(?:quota|usage limit|rate limit)\b|\btoo many requests\b|\b(?:http|status(?:\s+code)?)\s*[:=]?\s*429\b/i
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/
+
+/** Parse a verified vendor reset timestamp (epoch seconds/ms or ISO-8601 string). Never guesses from prose. */
+function verifiedResetMs(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value)
+  }
+  if (typeof value === 'string' && ISO_TIMESTAMP.test(value.trim())) {
+    const parsed = Date.parse(value.trim())
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return undefined
+}
+
+/** Collect structured objects from `error.data` (including nested `error` or `details` entries). */
+function dataRecords(data: unknown): Record<string, unknown>[] {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return []
+  const root = data as Record<string, unknown>
+  const out: Record<string, unknown>[] = [root]
+  if (root.error && typeof root.error === 'object' && !Array.isArray(root.error)) out.push(root.error as Record<string, unknown>)
+  if (Array.isArray(root.details)) {
+    for (const item of root.details) if (item && typeof item === 'object' && !Array.isArray(item)) out.push(item as Record<string, unknown>)
+  }
+  return out
+}
+
+/**
+ * Detect an actual vendor quota or rate-limit rejection from an ACP error.
+ * Never treats plan tier names (such as "Antigravity Starter Quota") or ordinary transport/auth/tool errors as quota,
+ * and only records `resetsAt` when the vendor provides an explicit, parseable timestamp.
+ */
+export function quotaRejectionOf(error: unknown, at = Date.now()): QuotaRejection | undefined {
+  if (!(error instanceof AcpError)) return undefined
+  if (error.code === AUTH_REQUIRED || error.code === ENDED || error.code === TIMED_OUT || error.code === METHOD_NOT_FOUND) return undefined
+  let matched = false
+  let type: string | undefined
+  let resetsAt: number | undefined
+  for (const record of dataRecords(error.data)) {
+    if (typeof record.status === 'string' && record.status.toUpperCase() === 'RESOURCE_EXHAUSTED') {
+      matched = true
+      type ??= 'RESOURCE_EXHAUSTED'
+    }
+    if (typeof record.reason === 'string' && QUOTA_REASONS.test(record.reason)) {
+      matched = true
+      type ??= record.reason
+    }
+    if (record.httpStatus === 429 || record.statusCode === 429 || record.code === 429) {
+      matched = true
+      type ??= '429'
+    }
+    if (record.quotaExhausted === true || record.rateLimited === true) {
+      matched = true
+      type ??= record.quotaExhausted === true ? 'quota_exhausted' : 'rate_limited'
+    }
+    for (const key of ['resetsAt', 'resetAt', 'resetTime', 'quotaResetTime'] as const) {
+      if (resetsAt === undefined && record[key] !== undefined) resetsAt = verifiedResetMs(record[key])
+    }
+  }
+  if (!matched && QUOTA_MESSAGE.test(error.message)) matched = true
+  if (!matched) return undefined
+  return {
+    reason: error.message,
+    at,
+    ...(type ? { type } : {}),
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+  }
+}
 
 // ── ACP's messages, as much of them as Superego reads ───────────────────────────────────────────────────────────────
 export type ContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }

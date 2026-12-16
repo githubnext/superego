@@ -34,7 +34,7 @@ import {
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
   about, BOARD, decisionAsk, describe, failedCard, LANES, laneParams, MENTION, PANE, proofCard, QUESTIONS, remoteKey, stalledCard, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
-  type Landed, type Option, type Proof, type Question, type Report,
+  type Landed, type LeadPaused, type Option, type Proof, type Question, type Report,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
@@ -52,6 +52,15 @@ const later: Later = (send, ms) => {
 }
 /** The board's own: when a picked answer goes (`later`: a test's, to say when its time is up). */
 export type BoardOptions = { later?: Later }
+
+/** Format a verified vendor reset timestamp for display on the paused banner. */
+function formatResetTime(resetsAt: number, now: number): string {
+  const time = new Date(resetsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const day = Math.abs(resetsAt - now) > 20 * 3600_000
+    ? `${new Date(resetsAt).toLocaleDateString(undefined, { weekday: 'short' })} `
+    : ''
+  return resetsAt <= now ? `Reset time (${day}${time}) has passed.` : `Resets ${day}${time}.`
+}
 
 /** A stall in a word and how long: one tool call running all along (a long test or build, or one hung), or no progress at all. */
 const stalledWords = (stall: Board['stalled'][string], now: number) => `${stall.activity ? 'running' : 'stalled'} ${ago(now - stall.since)}`
@@ -1111,6 +1120,41 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </>
   }
 
+  const pausedBanner = (paused: LeadPaused) => {
+    const sourceChild = paused.source.role === 'lane' ? childOf.get(paused.source.thread) : undefined
+    const where = paused.source.role === 'lane' ? `Hit in ${paused.source.title}.` : 'Hit in this thread.'
+    const waitingParts = [
+      queued.length ? `${queued.length} queued` : '',
+      Object.keys(held).length ? `${Object.keys(held).length} held` : '',
+    ].filter(Boolean)
+    const waitingText = waitingParts.length
+      ? `${waitingParts.join(' and ')} paused until you resume.`
+      : 'New lane starts and held notes stay paused until you resume.'
+    const showReset = paused.resetsAt !== undefined && (paused.resetsAt <= now || !/\bresets\b/i.test(paused.reason))
+    return (
+      <div className="lead-board__inspect lead-board__paused" role="status" aria-live="polite">
+        <div className="lead-board__pausedhead">
+          <strong>Paused · {paused.agentTitle} usage limit</strong>
+        </div>
+        <div className="lead-board__pausedreason superego-selectable">{paused.reason}</div>
+        <div className="lead-board__pausedmeta superego-selectable">
+          {showReset && <span>{formatResetTime(paused.resetsAt!, now)} </span>}
+          <span>{where} {waitingText} Failed turns are not retried automatically.</span>
+        </div>
+        <div className="lead-board__pausedactions">
+          <button type="button" className="lead-board__inlinebtn is-primary" onClick={() => act('lead.resume', { id: thread.id })}>
+            Resume
+          </button>
+          {sourceChild?.info && (
+            <button type="button" className="lead-board__inlinebtn" onClick={() => open(paused.source.thread, true)}>
+              Open lane
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   // Keep recovery above the graph: following Now scrolls past earlier rows and an orphan has no row.
   const recovery = new Set(Object.keys(mine?.unconfirmed ?? {}))
   for (const lane of Object.keys(held)) {
@@ -1496,6 +1540,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       {watches}
       <PaneHeader>
         <PaneNote>
+          {mine?.paused ? <span className="lead-board__needing">Paused</span> : null}
+          {mine?.paused ? ' · ' : ''}
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
           {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
         </PaneNote>
@@ -1511,6 +1557,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       <div className="lead-board__overview">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
         {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
+        {mine?.paused && pausedBanner(mine.paused)}
         {[...recovery].flatMap(lane => [recoveryNote(lane, mine?.unconfirmed?.[lane], true), recoveryNote(lane, held[lane], false)])}
         {plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
@@ -2167,7 +2214,14 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
         .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
         .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
+        .lead-board__inlinebtn.is-primary { background: var(--superego-accent); color: var(--superego-accent-text); font-weight: 500; padding: 3px 10px; }
+        .lead-board__inlinebtn.is-primary:hover { filter: brightness(1.06); }
         .lead-board__inspect { margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
+        .lead-board__paused { border: 1px solid color-mix(in oklab, var(--superego-status-blocked-text) 35%, var(--superego-border)); background: color-mix(in oklab, var(--superego-status-blocked-text) 8%, var(--superego-bg)); padding: 10px 12px; gap: 5px; }
+        .lead-board__pausedhead { color: var(--superego-status-blocked-text); }
+        .lead-board__pausedreason { color: var(--superego-text); font-weight: 500; }
+        .lead-board__pausedmeta { color: var(--superego-muted); line-height: 1.4; }
+        .lead-board__pausedactions { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
         .lead-board__recovery button + button { margin-left: 6px; }
         .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
         .lead-board__files { display: flex; flex-direction: column; gap: 2px; }

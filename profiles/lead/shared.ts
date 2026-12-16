@@ -154,6 +154,22 @@ export type Known = {
 export type HeldNote = { revision: string; text: string; at: number; count: number }
 
 /**
+ * Structured paused state when an external vendor agent rejects a turn for plan quota or rate limits.
+ * Retained across restarts until the user explicitly resumes (`lead.resume`).
+ */
+export type LeadPaused = {
+  kind: 'quota'
+  agent: string
+  agentTitle: string
+  reason: string
+  at: number
+  type?: string
+  /** Verified reset timestamp in ms since epoch, only when reported by the vendor. */
+  resetsAt?: number
+  source: { thread: string; title: string; role: 'lead' | 'lane' }
+}
+
+/**
  * The tool call a lane is in, as the board has it: its command left out (it can be long: a heredoc), what it's at
  * (`intentOf` its command) in its place.
  */
@@ -194,6 +210,8 @@ export type Board = {
   unreachable?: Record<string, number>
   /** What failed in the lead's last tick, while it fails: the board says it may be behind, and why. */
   failing?: string
+  /** Paused on a verified vendor quota/rate-limit rejection until the user explicitly resumes. */
+  paused?: LeadPaused
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 

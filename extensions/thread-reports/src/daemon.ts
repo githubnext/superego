@@ -82,6 +82,24 @@ export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_0
 /** How a parent checks its lanes here: `{ threads }` → `{ taken, owned }`. An omitted id is unknown, never permission. */
 export const CLAIM = 'thread-reports.claim'
 
+/** Whether a thread's external agent recorded a structured vendor quota/rate-limit rejection. */
+function quotaRejected(thread: ThreadInfo): boolean {
+  const kind = thread.agent?.kind
+  if (!kind) return false
+  const fact = thread.facts?.[kind]
+  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return false
+  const quota = (fact as { quota?: unknown }).quota
+  return Boolean(quota && typeof quota === 'object' && !Array.isArray(quota) && typeof (quota as { reason?: unknown }).reason === 'string')
+}
+
+/** Whether a Lead thread is currently paused on a vendor quota/rate limit. */
+function leadPausedOnQuota(thread: ThreadInfo): boolean {
+  const fact = thread.facts?.lead
+  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return false
+  const paused = (fact as { paused?: unknown }).paused
+  return Boolean(paused && typeof paused === 'object' && !Array.isArray(paused) && (paused as { kind?: unknown }).kind === 'quota')
+}
+
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
 const hears = (parent: ThreadInfo | undefined): parent is ThreadInfo => Boolean(parent && !parent.archived && !parent.without?.includes(reportsAbout.name))
 /** Whether its children are quiet: it hears them, and the user follows it (it's listed, not hidden like the Superego agent's). */
@@ -143,6 +161,12 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       const parent = thread.parent
       // Waiting for sign-in, it hasn't finished: it reports when it goes on and does.
       if (!parent || thread.status.state === 'working' || waitingForSignIn(thread.status)) return
+      // A child rejected by its external vendor's quota/rate limit shouldn't wake a parent on the same exhausted plan;
+      // Lead records the report on its board and holds coordination until the user resumes.
+      if (quotaRejected(thread)) {
+        const to = await host.info(parent)
+        if (to?.agent?.kind && to.agent.kind === thread.agent?.kind) return
+      }
       let batch = batches.get(parent)
       if (!batch) batches.set(parent, batch = { reports: new Map(), first: Date.now() })
       // A later report of the same thread says where it stands now, keeping how the run it reports ended: a stop is
@@ -182,7 +206,7 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const reports = reporter({
       info, answer: (id) => s.threads.lastAnswer(id), read: (thread) => s.threads.parentRead(thread),
       owned: async thread => !thread.without?.includes(reportsAbout.name) && await working.get(thread.id) === true,
-      busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread),
+      busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread) || leadPausedOnQuota(thread) || quotaRejected(thread),
       send: async (id, text, from, failed) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}), ...(failed ? { failed } : {}) }) },
     }, batching)
     // The children whose run answers their parent's thread_send, so their report says "replied".

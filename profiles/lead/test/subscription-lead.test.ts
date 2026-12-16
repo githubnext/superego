@@ -97,39 +97,61 @@ async function startHarness(repo: string) {
   writeFileSync(agyBin, `#!/bin/bash\nexport FAKE_LEAD_AGY_DIR="${agyDir}"\nexec "${process.execPath}" "${FAKE_AGY}" "$@"\n`)
   chmodSync(agyBin, 0o755)
 
-  const daemon = await openDaemon({
-    app: APP,
-    dataDir,
-    defaultCwd: repo,
-    agentsDir: join(dataDir, 'agents'),
-    appProfiles,
-    localServers: [],
-    extensions: [
-      worktrees,
-      agentUi,
-      threadTools,
-      threadReports({ quietMs: 50, maxMs: 100 }),
-      claudeAgent({
-        executable: async () => claudeBin,
-        env: () => ({ PATH: process.env.PATH ?? '', FAKE_LEAD_CLAUDE_DIR: claudeDir }),
-        idleMs: 300,
-      }),
-      antigravityAgent({
-        executable: async () => agyBin,
-        idleMs: 300,
-      }),
-    ],
-  })
-  const sock = join(dataDir, 'superego.sock')
-  const server = await listen(daemon, sock)
-  const { peer, socket } = await connectSocket(sock)
-  cleanups.push(async () => {
+  let daemon!: Awaited<ReturnType<typeof openDaemon>>
+  let server!: Awaited<ReturnType<typeof listen>>
+  let peer!: RpcPeer
+  let socket!: Awaited<ReturnType<typeof connectSocket>>['socket']
+  let closed = true
+
+  const stopInstance = async () => {
+    if (closed) return
+    closed = true
     socket.destroy()
     await new Promise<void>((r) => server.close(() => r()))
     await daemon.close()
-  })
+  }
 
-  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION })
+  const startInstance = async () => {
+    daemon = await openDaemon({
+      app: APP,
+      dataDir,
+      defaultCwd: repo,
+      agentsDir: join(dataDir, 'agents'),
+      appProfiles,
+      localServers: [],
+      extensions: [
+        worktrees,
+        agentUi,
+        threadTools,
+        threadReports({ quietMs: 50, maxMs: 100 }),
+        claudeAgent({
+          executable: async () => claudeBin,
+          env: () => ({ PATH: process.env.PATH ?? '', FAKE_LEAD_CLAUDE_DIR: claudeDir }),
+          idleMs: 300,
+        }),
+        antigravityAgent({
+          executable: async () => agyBin,
+          idleMs: 300,
+        }),
+      ],
+    })
+    const sock = join(dataDir, 'superego.sock')
+    server = await listen(daemon, sock)
+    const conn = await connectSocket(sock)
+    peer = conn.peer as RpcPeer
+    socket = conn.socket
+    closed = false
+    await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION })
+    // Wait for Antigravity initial check to settle.
+    await until(async () => {
+      const { sub, value } = await peer.call('value.watch', { key: AGY }) as { sub: string; value: AgyCheck | null }
+      await peer.call('unwatch', { sub })
+      return value
+    }, (v) => v !== null, 'agy check')
+  }
+
+  cleanups.push(stopInstance)
+  await startInstance()
 
   const call = <T = any>(method: string, params: Record<string, unknown> = {}) =>
     peer.call(method, params) as Promise<T>
@@ -152,18 +174,16 @@ async function startHarness(repo: string) {
   const readConcurrency = (dir: string): ConcurrencyLog =>
     JSON.parse(readFileSync(join(dir, 'concurrency.json'), 'utf8')) as ConcurrencyLog
 
-  // Wait for Antigravity initial check to settle.
-  await until(async () => {
-    const { sub, value } = await call<{ sub: string; value: AgyCheck | null }>('value.watch', { key: AGY })
-    await call('unwatch', { sub })
-    return value
-  }, (v) => v !== null, 'agy check')
-
   // Enforce 1 concurrent vendor turn on both adapters.
   await dispatch('settings.set', { key: 'claude-agent.parallel', value: 1 })
   await dispatch('settings.set', { key: 'antigravity-agent.parallel', value: 1 })
 
-  return { daemon, peer: peer as RpcPeer, call, dispatch, threadOf, boardOf, claudeDir, agyDir, readSessions, readConcurrency }
+  const restart = async () => {
+    await stopInstance()
+    await startInstance()
+  }
+
+  return { call, dispatch, threadOf, boardOf, claudeDir, agyDir, readSessions, readConcurrency, restart }
 }
 
 describe('subscription-backed Lead coordination e2e', () => {
@@ -409,5 +429,238 @@ describe('subscription-backed Lead coordination e2e', () => {
 
     const agyChildren = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === agyLead.id)
     expect(agyChildren).toHaveLength(0)
+  }, 30_000)
+
+  it('pauses Claude Agent Lead on actual rate_limit_event rejection across restart, keeps reports and board decisions safe, and recovers on explicit resume without resubmitting partial work', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo)
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Claude Quota Lead',
+      prompt: 'Test quota pause',
+    })
+
+    // Wait for Quota lane 1 to fail on rate_limit_event(rejected) and Lead to record structured paused state.
+    const pausedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused) && b.reports.some((r) => r.title === 'Quota lane 1' && r.outcome === 'error'),
+      'claude lead paused with failed lane report',
+    )
+    expect(pausedBoard.paused).toMatchObject({
+      kind: 'quota',
+      agent: 'claude-agent',
+      agentTitle: 'Claude Agent',
+      type: 'five_hour',
+      resetsAt: 1900000000 * 1000,
+      source: { title: 'Quota lane 1', role: 'lane' },
+    })
+    expect(pausedBoard.queued).toHaveLength(1)
+    expect(pausedBoard.queued[0]!.title).toBe('Queued lane 2')
+
+    const failedChildId = pausedBoard.paused!.source.thread
+
+    // Queue a held note via lead.sendBack while paused — must stay held and NOT wake or dispatch.
+    await h.dispatch('lead.sendBack', {
+      id: lead.id,
+      lane: failedChildId,
+      text: 'Continue after quota reset',
+      card: 'failed',
+    })
+    const withHeld = await h.boardOf(lead.id)
+    expect(withHeld.held[failedChildId]?.text).toBe('Continue after quota reset')
+
+    // Answer the board decision while paused — recorded on board, must NOT wake exhausted parent.
+    const decision = withHeld.decisions[0]!
+    expect(decision.question).toBe('Proceed after quota resets?')
+    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    const afterDecide = await h.boardOf(lead.id)
+    expect(afterDecide.decisions[0]!.answer?.text).toBe('Yes')
+
+    // Give thread-reports / tick plenty of time to prove no pointless parent wake or queued dispatch occurs.
+    await new Promise((r) => setTimeout(r, 250))
+    const sessionsBeforeRestart = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.claudeDir)
+    const leadSessionsBefore = sessionsBeforeRestart.filter((s) => s.mcpTools.includes('lane_start'))
+    expect(leadSessionsBefore.reduce((n, s) => n + s.turns.length, 0)).toBe(1)
+    const child1SessionsBefore = sessionsBeforeRestart.filter((s) => !s.mcpTools.includes('lane_start'))
+    expect(child1SessionsBefore).toHaveLength(1)
+    expect(child1SessionsBefore[0]!.turns).toHaveLength(1)
+
+    // Restart the daemon on the same dataDir: paused state, verified reset time, queue, held note, and reports survive.
+    await h.restart()
+    const restartedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused),
+      'paused board after daemon restart',
+    )
+    expect(restartedBoard.paused).toEqual(pausedBoard.paused)
+    expect(restartedBoard.queued.map((q) => q.title)).toEqual(['Queued lane 2'])
+    expect(restartedBoard.held[failedChildId]?.text).toBe('Continue after quota reset')
+    expect(restartedBoard.reports.some((r) => r.id === failedChildId && r.outcome === 'error')).toBe(true)
+    expect(restartedBoard.decisions[0]!.answer?.text).toBe('Yes')
+
+    // Even after restart ticks settle, still paused — no queued child started, no parent wake, no auto-retry.
+    await new Promise((r) => setTimeout(r, 250))
+    const childrenAfterRestart = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+    expect(childrenAfterRestart).toHaveLength(1)
+    const sessionsAfterRestart = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.claudeDir)
+    expect(sessionsAfterRestart.filter((s) => s.mcpTools.includes('lane_start')).reduce((n, s) => n + s.turns.length, 0)).toBe(1)
+
+    // Drop the held note on failedChildId before resuming so we can also verify failedChildId is NEVER auto-resubmitted!
+    await h.dispatch('lead.dropNote', { id: lead.id, lane: failedChildId, revision: restartedBoard.held[failedChildId]!.revision })
+
+    // Explicit safe resume: clears paused state, starts Queued lane 2, delivers pending decision to Lead, never resubmits failedChildId.
+    await h.dispatch('lead.resume', { id: lead.id })
+    await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === lead.id && t.title === 'Queued lane 2'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'queued lane 2 completed after resume',
+    )
+    const resumedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => !b.paused && b.queued.length === 0 && b.reports.some((r) => r.title === 'Queued lane 2' && r.outcome === 'done'),
+      'board unpaused and queued lane 2 reported',
+    )
+    expect(resumedBoard.paused).toBeUndefined()
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'lead idle after resume')
+
+    // Failed partial lane was NEVER automatically resubmitted (still 1 turn total for Quota lane 1),
+    // and the board decision answered while paused was delivered to Lead once resumed.
+    const allSessions = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.claudeDir)
+    const quotaLaneTurns = allSessions.flatMap((s) => s.turns).filter((t) => t.prompt.includes('Hit Claude quota limit'))
+    expect(quotaLaneTurns).toHaveLength(1)
+    const leadTurns = allSessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+    expect(leadTurns.some((t) => t.prompt.includes('Proceed after quota resets?') && t.prompt.includes('Yes'))).toBe(true)
+
+    // Strict concurrency cap 1 throughout pause, restart, and recovery.
+    const conc = h.readConcurrency(h.claudeDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
+  }, 30_000)
+
+  it('pauses Antigravity Lead on structured RESOURCE_EXHAUSTED across restart, keeps reports and board decisions safe, and recovers on explicit resume without resubmitting partial work', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo)
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Agy Quota Lead',
+      prompt: 'Test agy quota pause',
+    })
+
+    const pausedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused) && b.reports.some((r) => r.title === 'Agy quota lane 1' && r.outcome === 'error'),
+      'antigravity lead paused with failed lane report',
+    )
+    expect(pausedBoard.paused).toMatchObject({
+      kind: 'quota',
+      agent: 'antigravity-agent',
+      agentTitle: 'Antigravity',
+      type: 'RESOURCE_EXHAUSTED',
+      resetsAt: Date.parse('2030-03-18T14:20:00.000Z'),
+      source: { title: 'Agy quota lane 1', role: 'lane' },
+    })
+    expect(pausedBoard.queued.map((q) => q.title)).toEqual(['Agy queued lane 2'])
+
+    const failedChildId = pausedBoard.paused!.source.thread
+
+    // Queue a held note while paused and answer board decision while paused.
+    await h.dispatch('lead.sendBack', {
+      id: lead.id,
+      lane: failedChildId,
+      text: 'Resume after reset',
+      card: 'failed',
+    })
+    const decision = pausedBoard.decisions[0]!
+    expect(decision.question).toBe('Continue Antigravity rollout?')
+    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+
+    // Verify no pointless parent wake into exhausted plan.
+    await new Promise((r) => setTimeout(r, 250))
+    const sessionsBefore = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.agyDir)
+    expect(sessionsBefore.filter((s) => s.mcpTools.includes('lane_start')).reduce((n, s) => n + s.turns.length, 0)).toBe(1)
+
+    // Real daemon restart preserves paused state, reset time, queue, held note, decision, and reports.
+    await h.restart()
+    const restartedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused),
+      'agy paused board after daemon restart',
+    )
+    expect(restartedBoard.paused).toEqual(pausedBoard.paused)
+    expect(restartedBoard.queued.map((q) => q.title)).toEqual(['Agy queued lane 2'])
+    expect(restartedBoard.held[failedChildId]?.text).toBe('Resume after reset')
+    expect(restartedBoard.reports.some((r) => r.id === failedChildId && r.outcome === 'error')).toBe(true)
+    expect(restartedBoard.decisions[0]!.answer?.text).toBe('Yes')
+
+    // Drop held note on failedChildId so we verify failedChildId is not auto-resubmitted on resume.
+    await h.dispatch('lead.dropNote', { id: lead.id, lane: failedChildId, revision: restartedBoard.held[failedChildId]!.revision })
+
+    // Explicit safe resume starts Agy queued lane 2 and unblocks coordination at cap 1.
+    await h.dispatch('lead.resume', { id: lead.id })
+    await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === lead.id && t.title === 'Agy queued lane 2'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'agy queued lane 2 completed after resume',
+    )
+    const resumedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => !b.paused && b.queued.length === 0 && b.reports.some((r) => r.title === 'Agy queued lane 2' && r.outcome === 'done'),
+      'agy board unpaused and queued lane 2 reported',
+    )
+    expect(resumedBoard.paused).toBeUndefined()
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'agy lead idle after resume')
+
+    const allSessions = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.agyDir)
+    const quotaLaneTurns = allSessions.flatMap((s) => s.turns).filter((t) => t.prompt.includes('Hit Antigravity quota limit'))
+    expect(quotaLaneTurns).toHaveLength(1)
+    const leadTurns = allSessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+    expect(leadTurns.some((t) => t.prompt.includes('Continue Antigravity rollout?') && t.prompt.includes('Yes'))).toBe(true)
+
+    const conc = h.readConcurrency(h.agyDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
+  }, 30_000)
+
+  it('never treats tier names, allowed_warning events, or ordinary lane errors as quota pauses', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo)
+
+    // Antigravity: session returns tier "Antigravity Starter Quota", child 1 fails with ordinary error -> no pause, child 2 runs.
+    const agyLead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Agy Ordinary Lead',
+      prompt: 'Test agy ordinary error',
+    })
+    await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === agyLead.id && t.title === 'Agy followup lane'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'agy followup lane completed despite ordinary error and Starter Quota tier name',
+    )
+    await until(() => h.threadOf(agyLead.id), (t) => t?.status.state !== 'working', 'agy ordinary lead idle')
+    expect((await h.boardOf(agyLead.id)).paused).toBeUndefined()
+
+    // Claude Agent: child 1 receives allowed_warning (not rejected) and fails with ordinary error -> no pause, child 2 runs.
+    const claudeLead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Claude Ordinary Lead',
+      prompt: 'Test non-quota warning and error',
+    })
+    await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === claudeLead.id && t.title === 'Followup lane'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'claude followup lane completed despite allowed_warning and ordinary error',
+    )
+    await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', 'claude ordinary lead idle')
+    expect((await h.boardOf(claudeLead.id)).paused).toBeUndefined()
   }, 30_000)
 })

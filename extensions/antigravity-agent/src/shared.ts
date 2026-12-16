@@ -134,6 +134,17 @@ export function optionsProblem(value: unknown): string | undefined {
  * it ran on, how full its context was, and its title as Antigravity named the session.
  */
 export const KEPT = 'antigravity-agent.kept'
+/**
+ * A verified vendor usage/rate-limit rejection recorded when a turn is refused by the provider's quota or rate limit.
+ * `resetsAt` is set only when the vendor reported a verified reset timestamp (ms since epoch), never guessed.
+ */
+export type QuotaRejection = {
+  reason: string
+  at: number
+  type?: string
+  resetsAt?: number
+}
+
 export type Kept = {
   sessionId?: string
   /** The model its last turn ran on (its base id), and its thinking level. */
@@ -147,6 +158,8 @@ export type Kept = {
   tier?: string
   /** Its last turn failed as `agy` isn't signed in, and it goes on once it is (kept across restarts). */
   signedOut?: true
+  /** Its last turn was refused by a vendor usage/rate limit (kept across restarts until the next turn starts). */
+  quota?: QuotaRejection
 }
 
 /** An Antigravity thread waiting for `agy` to be signed in on its machine: a scoped value by thread (`true`). */

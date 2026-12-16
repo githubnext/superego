@@ -237,6 +237,61 @@ async function handleTurn(userText) {
     } else if (isLead && userText.includes('Start recovery lane')) {
       await callMcp('lane_start', { title: 'Recovery lane', prompt: 'Quick done', worktree: false })
       answer = 'Queued Recovery lane.'
+    } else if (isLead && userText.includes('Test quota pause')) {
+      const r1 = await callMcp('lane_start', { title: 'Quota lane 1', prompt: 'Hit Claude quota limit', worktree: false })
+      const r2 = await callMcp('lane_start', { title: 'Queued lane 2', prompt: 'Run after resume', worktree: false })
+      const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'Quota lane 1'
+      const q2 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r2))?.[1] ?? 'Queued lane 2'
+      await callMcp('board_plan', {
+        title: 'Quota pause test',
+        summary: 'Two sequential lanes.',
+        waves: [{ title: 'Wave 1', lanes: [q1, q2] }],
+      })
+      await callMcp('board_ask', {
+        question: 'Proceed after quota resets?',
+        options: ['Yes', 'Hold'],
+        about: [q1],
+      })
+      answer = 'Queued Quota lane 1 and Queued lane 2.'
+    } else if (isLead && userText.includes('Test non-quota warning and error')) {
+      await callMcp('lane_start', { title: 'Ordinary error lane', prompt: 'Fail with ordinary error', worktree: false })
+      await callMcp('lane_start', { title: 'Followup lane', prompt: 'Run after resume', worktree: false })
+      answer = 'Queued ordinary error lane and followup.'
+    } else if (!isLead && userText.includes('Hit Claude quota limit')) {
+      emitNativeTool('Write', { file_path: join(process.cwd(), 'partial.txt') }, 'Wrote partial.txt')
+      send({
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt: 1900000000 },
+        uuid: `rl_${nextReq++}`,
+        session_id: sessionId,
+      })
+      send({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Rate limit exceeded',
+        session_id: sessionId,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      })
+      return
+    } else if (!isLead && userText.includes('Fail with ordinary error')) {
+      send({
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.8, resetsAt: 1900000000 },
+        uuid: `rl_${nextReq++}`,
+        session_id: sessionId,
+      })
+      send({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Tool execution failed: missing fixture',
+        session_id: sessionId,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      })
+      return
+    } else if (!isLead && userText.includes('Run after resume')) {
+      answer = 'Queued lane 2 completed after resume.'
     } else if (!isLead && userText.includes('Create greeting.txt')) {
       // Real git worktree edit + commit + passing check for Lead's proof gate.
       writeFileSync(join(process.cwd(), 'greeting.txt'), 'Hello from supervised lane!\n')
