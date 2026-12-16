@@ -586,6 +586,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .queued-row__keys { -webkit-user-select: none; user-select: none; }
 .queued-row:not([data-reached]:focus) > .queued-row__keys, .queued-row[data-reached]:focus > .queued-row__when:not(.queued-row__keys) { display: none; }
 .composer__error { color: var(--superego-status-error); display: flex; gap: var(--superego-space-2); align-items: center; font-size: var(--superego-text-ui); margin-bottom: var(--superego-space-2); }
+.composer__errors { display: flex; flex-direction: column; gap: 2px; }
 /* Its profile gone: another picked, in the error's line. */
 .profile-switch { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); align-items: center; }
 .profile-switch .superego-select { width: auto; color: var(--superego-text); }

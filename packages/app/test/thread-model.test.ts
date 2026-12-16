@@ -327,4 +327,53 @@ describe('in-thread composer model controls', () => {
     await ui.setMachine('local', { state: 'connected' })
     await ui.until(() => !$('.composer__error') && !($('.dock__footer [aria-label="Model"]') as HTMLButtonElement | null)?.disabled, 'error cleared and model chip enabled after reconnect')
   })
+
+  it('keeps composer errors visible when a background model catalog refresh fails or recovers', async () => {
+    let failModels = true
+    let resolveModels: ((value: ModelCatalog) => void) | undefined
+    let rejectModels: ((error: Error) => void) | undefined
+    const t = baseThread({ id: 'err-1', title: 'Error isolation', model: 'claude-opus-4-5', provider: 'anthropic' })
+    const fake = fakeMachine({
+      id: 'local',
+      label: 'Local',
+      features: [...FEATURES],
+      threads: [t],
+      methods: {
+        'thread.watch': () => ({ sub: 'w1', value: { entries: [], docs: {} } }),
+        unwatch: () => null,
+        'thread.send': () => { throw new Error('network down') },
+        'agent.models': () => {
+          if (failModels) {
+            return new Promise<ModelCatalog>((resolve, reject) => { resolveModels = resolve; rejectModels = reject })
+          }
+          return sampleCatalog
+        },
+      },
+    })
+
+    ui = await mountUi({ window: true, machines: [fake], select: { machine: 'local', thread: t.id } })
+    await ui.until(() => Boolean(rejectModels), 'catalog request in flight')
+
+    // User triggers a send error before the background catalog request fails.
+    await ui.type('.composer textarea', 'hello')
+    await ui.key('enter')
+    await ui.until(() => Boolean($('.composer__error')?.textContent?.includes('network down')), 'send error shown')
+
+    // Background catalog failure arrives later: must NOT overwrite the composer send error.
+    rejectModels!(new Error('catalog offline'))
+    await ui.until(() => {
+      const text = $('.composer__error')?.textContent ?? ''
+      return text.includes('network down') && text.includes('catalog offline')
+    }, 'both composer send error and catalog error shown')
+
+    // Reconnecting with a working catalog clears only the catalog error, leaving the send error intact.
+    failModels = false
+    void resolveModels
+    await ui.setMachine('local', { state: 'disconnected' })
+    await ui.setMachine('local', { state: 'connected' })
+    await ui.until(() => {
+      const text = $('.composer__error')?.textContent ?? ''
+      return text.includes('network down') && !text.includes('catalog offline')
+    }, 'catalog error cleared while send error remained')
+  })
 })

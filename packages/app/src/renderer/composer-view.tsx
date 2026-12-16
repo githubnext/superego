@@ -192,6 +192,9 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const draft = claim?.draftKey ? `answer.${machine.id}.${claim.draftKey}` : `draft.${machine.id}.${thread.id}`
   const [text, setText] = useLocalState(draft, '', { shared: true })
   const [error, setError] = useState<{ kind?: string; message: string }>()
+  // Kept apart from `error` so background model-catalog refreshes never overwrite or clear send/drop errors.
+  const [modelError, setModelError] = useState<string>()
+  useEffect(() => { setModelError(undefined) }, [machine.id, thread.id])
   const input = useRef<HTMLTextAreaElement>(null)
   /** The box takes the keyboard, the caret at `caret` (else after what it holds), once what was just put in it is drawn. */
   const focusAt = (caret?: number) => requestAnimationFrame(() => {
@@ -301,6 +304,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     if (!claim) setFiles([])
     if (sendingItems.length) setComposerItems(where, [])
     setError(undefined)
+    setModelError(undefined)
     try {
       if (claim) { await claim.submit(value); return }
       if (command?.command === 'clear') {
@@ -409,6 +413,13 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     // Esc otherwise leaves the prompt for the thread above it: to read, and scroll from the keyboard.
     else if (event.key === 'Escape') { event.preventDefault(); transcriptOf(event.currentTarget)?.focus({ preventScroll: true, focusVisible: true }) }
   }
+  const composerError = error && (
+    error.kind === 'no_model' ? <NoModel machine={machine} back={{ machine: machine.id, thread: thread.id }} />
+      // Its profile gone from under it: another picked for it.
+      : error.kind === 'profile_missing' ? <ProfileSwitch machine={machine.id} thread={thread} onSwitched={() => void send()} />
+      : error.kind === 'profile_not_allowed' && thread.profile ? <>{error.message} <Button disabled={reads.pending} onClick={() => void allowAndSend(thread.profile!.name)}>Allow and send</Button></>
+      : error.message
+  )
   return (
     <ClaimContext.Provider value={claimApi}>
     <ComposerContext.Provider value={composer}>
@@ -418,12 +429,10 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
       placeholder={archived ? 'Archived: read only' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
-      error={error && (
-        error.kind === 'no_model' ? <NoModel machine={machine} back={{ machine: machine.id, thread: thread.id }} />
-          // Its profile gone from under it: another picked for it.
-          : error.kind === 'profile_missing' ? <ProfileSwitch machine={machine.id} thread={thread} onSwitched={() => void send()} />
-          : error.kind === 'profile_not_allowed' && thread.profile ? <>{error.message} <Button disabled={reads.pending} onClick={() => void allowAndSend(thread.profile!.name)}>Allow and send</Button></>
-          : error.message
+      error={(composerError || modelError) && (
+        composerError && modelError
+          ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>
+          : (composerError ?? modelError)
       )}
       action={archived
         ? <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
@@ -440,7 +449,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       footer={!archived && {
         start: !claim && (
           <ThreadModelChips machine={machine} thread={thread} busy={busy} disabled={disabled}
-            onError={(message) => setError({ message })} onClearError={() => setError(undefined)} />
+            onError={(message) => setModelError(message)} onClearError={() => setModelError(undefined)} />
         ),
         end: <>
           {busy && !claim && sendable && (
