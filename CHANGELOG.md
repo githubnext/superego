@@ -7,6 +7,7 @@
 - A tool row's verb, its file or command and its details sit on one line, the monospace a touch smaller to match.
 - The GitHub pane reads pull requests again when the shell forces colour (CLICOLOR_FORCE, FORCE_COLOR, GH_FORCE_TTY), instead of failing on escape codes.
 - Project pages, Cards and the deck behind them (Later, Done, History) are gone: questions, permissions and decisions are answered in their thread and on the lead's board, and extensions ask with `superego.asks` (extension API 5.87).
+- What was left of project pages is gone too: a pane's ··· no longer offers Pin to project, and extensions lose `superego.projectPage`, `select({ project })` and the `project.section`, `project.facts` and `sidebar.section` slots (extension API 5.88).
 
 ## 0.20.0
 

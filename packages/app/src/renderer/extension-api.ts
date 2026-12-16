@@ -37,10 +37,6 @@ export type BehaviourSlot =
   | 'thread.menu'
   /** In the sidebar's head, before its ⌕, ··· and +: small buttons (an `IconButton`). The phone's drawer has it too. */
   | 'sidebar.heading'
-  /**
-   * (API ^5.83) In the sidebar, above the projects (under Pinned): a group of rows of your own, drawn while nothing focuses or narrows the list. Draw nothing when there's nothing to show.
-   */
-  | 'sidebar.section'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
   /**
@@ -69,16 +65,6 @@ export type BehaviourSlot =
    */
   | 'home.section'
   /**
-   * (API ^5.82) On a project's page (`superego.projectPage`'s), under its pins: a part of the page, in `order`. Draw a
-   * `ProjectSection` from what the window watches already, or nothing when there's nothing to show.
-   */
-  | 'project.section'
-  /**
-   * (API ^5.82) On a project's page, among what its header says of it after its folder: a few words each (its branch,
-   * worktrees left uncommitted). Draw a `ProjectFact`, or nothing.
-   */
-  | 'project.facts'
-  /**
    * On first-run setup, among what was found on the machine: a `SetupRow` for what yours offers to run models with,
    * and `use` once it's ready (`{ label, detail, model }`: your kind of agent's model, made the machine's default).
    */
@@ -92,14 +78,6 @@ export type BehaviourSlot =
 /** What a slot beside a file editor gets: the file, and a way to show another. */
 export type EditorSlotProps = { machine: MachineEntry; thread: ThreadInfo; path: string; open(path: string, options?: { beside?: boolean }): void }
 
-/**
- * What a project page's slots are drawn with: the project, as the first of its machines the window reaches has it (else
- * as last heard), its pins the newest any machine has; and the machines with a folder of it, this computer first (a
- * machine not reached now among them: its `state` says). (API ^5.83) A profile's are drawn on the page of a project
- * whose conversation runs it, given that conversation (`conversation`: its machine and thread); the app's get none.
- */
-export type ProjectSlotProps = { project: ProjectInfo; machines: MachineEntry[]; conversation?: { machine: MachineEntry; thread: ThreadInfo } }
-
 /** A window-wide page. The count component may subscribe to live data; render null for no badge. */
 export type Destination = {
   id: string
@@ -109,16 +87,12 @@ export type Destination = {
   component: ComponentType<{ close(): void }>
 }
 
-/** (API ^5.83) What a project's page is drawn with (`superego.projectPage`): the project, by its id, the same on every machine. */
-export type ProjectPageProps = { id: string }
-
 /** What each slot's component is drawn with, by slot. */
 export type SlotProps = {
   'header.chips': { machine: MachineEntry; thread: ThreadInfo }
   'thread.badge': { machine: MachineEntry; thread: ThreadInfo }
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
-  'sidebar.section': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
   'draft.below': { machine: MachineEntry; draft: ThreadDraft }
   'thread.lead': { machine: MachineEntry; thread: ThreadInfo; empty: boolean | undefined }
@@ -127,8 +101,6 @@ export type SlotProps = {
   'editor.bar': EditorSlotProps
   'overlay': Record<string, never>
   'home.section': { machines: MachineEntry[] }
-  'project.section': ProjectSlotProps
-  'project.facts': ProjectSlotProps
   'onboarding': { machine: MachineEntry; use(found: SetupFound): Promise<void> }
   'welcome': { machine: MachineEntry }
 }
@@ -592,15 +564,6 @@ export type UiApi = {
    * profile's are of its own threads.
    */
   asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
-  /**
-   * (API ^5.83) Claim a project's page: while this extension is on (on a machine the window reaches, for an optional
-   * one), a project's row in the sidebar (and ⌘1–⌘9, the collapsed column, next and previous project) opens the
-   * project's page, `useSelection().select({ project })`, a place back and forward reach, and the main area draws
-   * `component` for it. One per window, the first set up; none on: a row opens the project's conversation, and a page
-   * asked for shows nothing. A profile's UI can't claim the page: this warns and does nothing. Use the
-   * `project.section` or `project.facts` slot instead.
-   */
-  projectPage(component: ComponentType<ProjectPageProps>): void
   /** (API ^5.84) App extensions only. Adds a sidebar footer row and takes the main area while selected. */
   destination(page: Destination): void
   /**

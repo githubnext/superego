@@ -335,11 +335,16 @@ import type { ExtensionAbout } from './app.ts'
  * major, as 5.73's and 5.83's were: `superego.cards`, `Card`, `CardAction`, `CardOption`, `CardTone`, `useThreadCards`,
  * `useProjectCards`, `useAllCards`, `DeckCard` and `cardVersion` (a card's `version` and `waits`, an action's `ends`),
  * and the protocol's `deck` feature, its `deck.*` actions and `deck` value.
+ * 5.88: projects' pages are gone, without a major, as 5.73's, 5.83's and 5.87's went: `superego.projectPage`
+ * (`ProjectPageProps`), a project's place in the main area (`useSelection().select({ project })`,
+ * `useSelection().project`, `Showable`), the slots `project.section`, `project.facts` and `sidebar.section`
+ * (`ProjectSlotProps`, `ProjectSection`, `ProjectSectionRow`, `ProjectFact`), and panes pinned to a project
+ * (`Project.pins`, `ProjectRecord.pins`, `ProjectPin`, `project.pin`, `project.unpin`, `project.movePin`).
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.87.0'
+export const EXTENSION_API = '5.88.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

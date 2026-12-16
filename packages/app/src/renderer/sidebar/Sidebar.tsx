@@ -6,8 +6,7 @@
 // last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
 // opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
 // there's none, an empty conversation (a draft on the conversation's profile, named after the project) whose first
-// message starts it. With a project's page claimed (`superego.projectPage`), a row opens
-// the page instead, its conversation the page's first line. A project running on several machines (a conversation or a thread on each, not a folder alone)
+// message starts it. A project running on several machines (a conversation or a thread on each, not a folder alone)
 // lists a line per machine under it, named after the machine (this computer first); on one, the row is that
 // machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
 // machines' told apart), its name the tooltip. A project made in this window's New project lands in its empty
@@ -23,7 +22,7 @@
 // The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
-// it is; under it, extensions' groups (`sidebar.section`; not while focused or narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
+// it is. The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
 // project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
@@ -61,7 +60,6 @@ import {
 } from '../state.tsx'
 import { BackMark, SnoozeMenu, snoozable } from '../snooze.tsx'
 import { conversationOn } from './conversation.ts'
-import { useProjectPage } from '../project-page.tsx'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
   ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
@@ -149,7 +147,7 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
 let last: {
-  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; paged: string | undefined; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
+  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
   projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; model: SidebarModel
 } | undefined
 
@@ -184,9 +182,7 @@ export function useSidebarModel(): SidebarModel {
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
   // A destination covers the return place without changing which rows fit through folds and filters.
-  const { selection, draft, project: asked } = useDestinations().previous
-  // A project's page shown: while one's claimed (`superego.projectPage`); asked for with none, it shows nothing.
-  const paged = useProjectPage() ? asked : undefined
+  const { selection, draft } = useDestinations().previous
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
@@ -202,25 +198,23 @@ export function useSidebarModel(): SidebarModel {
   // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
   const projectPins = useProjectPins()
   const focus = focusStore.use()
-  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.paged === paged && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
     && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
   const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({
     machine: machineAuthUrl(machine) ? { ...machine, signIn: true } : machine, projects: projects[machine.id], threads: threads[machine.id],
   })), narrowing, selection)
-  // A project whose page is shown is open, as one whose thread is.
-  const { rows: listed, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
-  const all = paged === undefined ? listed : listed.map((row) => row.id === paged ? { ...row, open: true } : row)
+  const { rows: all, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
   const folded: Folded = new Set(folds)
   const { rows: focusedRows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
   // Focused on a project, it shows whatever it is: no Inactive section.
-  const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id ?? paged)
+  const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id)
   const focused = all.find((row) => row.id === focus)
   const model: SidebarModel = {
     sources, ready: projects.local !== undefined, all, rows, inactive: focus ? 0 : focusedRows.filter(inactive).length,
     pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
     steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
   }
-  last = { machines, projects, threads, selection: picked, draft: drafting, paged, sort, recent, folds, pins, projectPins, focus, narrowing, model }
+  last = { machines, projects, threads, selection: picked, draft: drafting, sort, recent, folds, pins, projectPins, focus, narrowing, model }
   return model
 }
 
@@ -233,27 +227,11 @@ function useProjectPins(): string[] {
 }
 
 /**
- * Open a project as its row does: its conversation (`useOpenConversation`); or, while an extension claims a project's
- * page (`superego.projectPage`, project-page.tsx), its page (`{ project }`). `on` a machine (Open on ▸, a machine's line
- * under it): its conversation there, either way.
+ * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), or `on` a machine, with the
+ * panes its extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open; else its
+ * empty conversation where it runs (on several machines, the first the window reaches).
  */
 export function useOpenProject() {
-  const { select } = useSelection()
-  const page = useProjectPage()
-  const openConversation = useOpenConversation()
-  return async (row: ProjectRow, on?: Seat, drop?: Drop) => {
-    if (on || !page) return openConversation(row, on, drop)
-    if (drop) stage(`project:${row.id}`, drop)
-    select({ project: row.id })
-  }
-}
-
-/**
- * Open a project's conversation: the one last opened of it (`ProjectRow.lead`), or `on` a machine, with the panes its
- * extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open; else its empty
- * conversation where it runs (on several machines, the first the window reaches).
- */
-export function useOpenConversation() {
   const { select } = useSelection()
   const { draftThread } = useShell()
   const registry = useRegistry()
@@ -317,7 +295,6 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       <ProblemNote problem={problem} onDismiss={dismiss} />
       {focusing && <FocusBar row={focus} />}
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
-      {ready && !focusing && !narrowing && <Slot name="sidebar.section" props={{}} />}
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {top.map((row) => (
@@ -481,7 +458,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   // ⌘1–⌘9 go to the first nine, in this order (`project.goto1`…).
   const gotoKeys = useShortcut(index >= 0 && index < 9 ? `project.goto${index + 1}` : '')
   const { select } = useSelection()
-  const { selection, keep, project: paged } = useLit()
+  const { selection, keep } = useLit()
   const narrow = useNarrow()
   const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
@@ -508,7 +485,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
       <List>
         <RowMenu row={row} failed={failed} onLead={(seat) => open(`Opening ${row.name} on ${seat.label}`, seat)}>
           <ListItem {...promptDrop((drop) => openProject(row, undefined, drop))} data-project={row.id} {...shortcutAttributes(gotoKeys)} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''} ${held}`} data-hold={holdKey}
-            selected={Boolean(drafting) || paged === row.id || (!lines && Boolean(lead && lit(lead)))}
+            selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
             onClick={() => open(`Opening ${row.name}`)}>
@@ -599,12 +576,11 @@ export function useDrafted(given: ProjectRow): { row: ProjectRow; drafting: Seat
 }
 
 export function useLit() {
-  const { selection, draft, project: asked } = useSelection()
-  const project = useProjectPage() ? asked : undefined
+  const { selection, draft } = useSelection()
   const settings = useSettingsDialog()
   const narrow = useNarrow()
   const keep = useDestinations().previous.selection
-  return settings.open && !narrow ? { selection: undefined, keep: undefined, draft: undefined, project: undefined } : { selection, keep, draft, project }
+  return settings.open && !narrow ? { selection: undefined, keep: undefined, draft: undefined } : { selection, keep, draft }
 }
 
 /** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */

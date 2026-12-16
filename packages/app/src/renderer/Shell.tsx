@@ -40,7 +40,6 @@ import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
 import { draftId } from './history.ts'
 import { NewProjectDialog } from './NewProject.tsx'
-import { useProjectPage } from './project-page.tsx'
 import { Contained } from './contained.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
@@ -72,12 +71,9 @@ export function Shell() {
   const { projects } = useProjects()
   const [log, setLog] = useState(false)
   const machines = useMachines()
-  const { selection, machine, thread, project } = useSelection()
-  // A project's page, while an extension draws one (`superego.projectPage`); asked for with none on, nothing shows.
+  const { selection, machine, thread } = useSelection()
   const { active, previous: { selection: previous }, close } = useDestinations()
   const back = useThread(active && previous?.machine, active && previous?.thread)
-  const Page = useProjectPage()
-  const paged = Page ? project : undefined
   const inspecting = useInspecting()
   const settings = useSettingsDialog()
   const newThread = useNewThreadDialog()
@@ -85,7 +81,7 @@ export function Shell() {
   const editProject = useEditProjectDialog()
   const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread } = useShell()
   const { draft } = useDraft()
-  useDropDestination(draft ? draftId(draft) : paged ? `project:${paged}` : selection && threadTarget(selection.machine, selection.thread))
+  useDropDestination(draft ? draftId(draft) : selection && threadTarget(selection.machine, selection.thread))
   const allThreads = useAllThreads()
   const history = useHistory()
   // The sidebar's rows, for what walks them (⌘⇧[ ⌘⇧], ⌘1–⌘9) as for the sidebar itself.
@@ -150,7 +146,7 @@ export function Shell() {
     },
     projects, steps: model.steps, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     projectsShown: () => model.rows.map((row) => row.id),
-    projectShown: () => paged ?? model.rows.find((row) => row.open)?.id,
+    projectShown: () => model.rows.find((row) => row.open)?.id,
     openProject: (id) => {
       const row = model.rows.find((r) => r.id === id)
       if (!row) throw new Error(`The sidebar lists no project ${id}`)
@@ -202,7 +198,6 @@ export function Shell() {
             : holding ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{plural(held.length)}</span></span>
             : active ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{active.label}</span></span>
             : draft ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{draftTitle(draft)}</span></span>
-            : paged !== undefined ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{model.all.find((row) => row.id === paged)?.name ?? 'Project'}</span></span>
             : selection && thread && machine && <ThreadTitle machine={machine} thread={thread} />}
           <span className="app__titlebar-end">
             {tab !== 'settings' && active && <Button className="destination-back" onClick={close}>
@@ -233,7 +228,7 @@ export function Shell() {
                     <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{thread.title}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
                   </BaseUI.Drawer.Trigger>
                 )
-                : <span className="app__mobiletitle">{paged !== undefined ? model.all.find((row) => row.id === paged)?.name ?? registry.app.name : registry.app.name}</span>}
+                : <span className="app__mobiletitle">{registry.app.name}</span>}
               <Button className="app__barbutton" onClick={() => openNewThread()} aria-label="New thread"><NotePencilIcon size={20} aria-hidden /></Button>
               {overlay && <AppMenuButton narrow />}
             </div>
@@ -269,7 +264,6 @@ export function Shell() {
             : active ? <div className="sheet sheet--page" data-destination={active.id}>
             <Contained key={active.id} name={active.owner.extension} scope={styleScope(active.owner)}><active.component close={close} /></Contained>
           </div> : draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
-            : Page && paged !== undefined ? <Contained key={paged} name={Page.owner.extension} scope={styleScope(Page.owner)}><Page.component id={paged} /></Contained>
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

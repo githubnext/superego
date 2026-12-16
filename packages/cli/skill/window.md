@@ -244,28 +244,6 @@ nothing when there's nothing to show. Talking to the Superego agent, a section i
 (at the head of the transcript: `{ machine, thread, empty }`, `empty` meaning no conversation yet, undefined while
 loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for the Superego agent's composer from a row's `action`.
 
-## A project's page
-
-By default, a project's row opens its conversation. An app extension can override this with
-`superego.projectPage(Component)` (API ^5.83, one per window). The component receives `ProjectPageProps` (`{ id }`).
-While the extension is active, the row, ⌘1–⌘9 and next/previous project open that component instead. (API ^5.82)
-`select({ project: id })` navigates there, back and forward reach it, and `useSelection().project` gives its id.
-Without a provider, that selection shows nothing and the project slots aren't drawn.
-
-The `project.facts` and `project.section` slots take `{ project, machines }`: the project from the first reachable
-machine that has it, and the machines with a folder for it. The core keeps `Project.pins` across machines:
-`project.pin` `{ id, kind, params?, title? }`, `project.unpin` `{ id, pin }`, `project.movePin` `{ id, pin, to }`.
-
-**Profiles** can't claim a project's page. Calling `superego.projectPage` from a profile's UI logs a console warning
-and registers no page. Use `superego.slot('project.section', Component)` instead, or `project.facts` for a header fact.
-(API ^5.83) A profile's `project.section` and `project.facts` are drawn on the page of a project
-whose conversation runs that profile, with `conversation` too (`{ machine, thread }`, that conversation).
-(API ^5.83) The app's `sidebar.section` slot (`{}`) draws a group above the projects when the sidebar isn't focused
-or narrowed.
-
-A section is a `<ProjectSection title count action>` of `<ProjectSectionRow glyph title badges detail when onClick>`s; a
-fact a `<ProjectFact icon title tone>`; nothing when there's nothing to show.
-
 ## Reading threads
 
 The window follows every connected machine's threads live. A profile's UI sees them all.
@@ -276,7 +254,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
 | `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each |
-| `useSelection()` | `{ selection, select, machine, thread, draft, project }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })`, (API ^5.82) `select({ project })` or `select(undefined)`; `draft`: the [draft](#drafts) shown; `project`: the [project's page](#a-projects-page) shown, by id |
+| `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.87) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
 

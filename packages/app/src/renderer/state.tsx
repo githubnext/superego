@@ -46,14 +46,8 @@ export type ProjectAt = { machine: string; id: string }
 export type NewThreadStart = { machine?: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json> }
 export type { ThreadDraft } from './history.ts'
 
-/**
- * What the main area shows: a thread (with its panes), a thread not started yet (a draft), or a project's page (by its
- * id). Kept as the window was left.
- */
-export type Held = { thread: Selection } | { draft: ThreadDraft } | { project: string }
-
-/** What `select` shows: a thread, or (API ^5.82) a project's page, by the project's id. */
-export type Showable = Selection | { project: string }
+/** What the main area shows: a thread (with its panes), or a thread not started yet (a draft). Kept as the window was left. */
+export type Held = { thread: Selection } | { draft: ThreadDraft }
 
 /**
  * The narrowing of the sidebar's threads in force now (extensions' `superego.sidebarFilter`, each applying to the
@@ -64,7 +58,7 @@ export type Narrowing = { shows(machine: string, thread: ThreadInfo): boolean; b
 type Destinations = {
   pages: Owned<Destination>[]
   active: Owned<Destination> | undefined
-  previous: { selection: Selection | undefined; draft: ThreadDraft | undefined; project: string | undefined }
+  previous: { selection: Selection | undefined; draft: ThreadDraft | undefined }
   open(id: string): void
   close(): void
 }
@@ -77,7 +71,7 @@ type ShellState = {
   /** Each connected machine's providers that rejected its credentials (`auth.rejected`); undefined until it says. */
   rejections: Record<string, ProviderRejection[] | undefined>
   selection: Selection | undefined
-  select(selection: Showable | undefined): void
+  select(selection: Selection | undefined): void
   /** Settings opened or closed; `atTab`: at a page of its own asking (a machine's Providers), not as it was left. */
   openSettings(open?: boolean, atTab?: boolean): void
   /** Going to a page of Settings (its target, see settings/tabs.ts). */
@@ -141,14 +135,12 @@ type SettingsState = { open: boolean; atTab: boolean; target: string; setTarget(
 const SettingsContext = createContext<SettingsState | undefined>(undefined)
 type SelectedThreadState = {
   selection: Selection | undefined
-  /** Show a thread, or a project's page (`{ project }`); undefined: neither. */
-  select(selection: Showable | undefined): void
+  /** Show a thread; undefined: none. */
+  select(selection: Selection | undefined): void
   machine: MachineEntry | undefined
   thread: ThreadInfo | undefined
   hidden: boolean
   draft: ThreadDraft | undefined
-  /** (API ^5.82) The project whose page the main area shows, by its id, if it shows one (then no thread is selected). */
-  project: string | undefined
 }
 const SelectionContext = createContext<SelectedThreadState | undefined>(undefined)
 const SelectionMachineContext = createContext<{ selection: Selection | undefined } | undefined>(undefined)
@@ -295,10 +287,9 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const previous = useMemo(() => ({
     selection: held && 'thread' in held ? held.thread : undefined,
     draft: held && 'draft' in held ? held.draft : undefined,
-    project: held && 'project' in held ? held.project : undefined,
   }), [held])
   const setHeld = useCallback((next: Held | null) => { request(undefined); keep(next) }, [keep])
-  const { selection, draft, project } = active ? {} : previous
+  const { selection, draft } = active ? {} : previous
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
   const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', FIRST)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
@@ -318,10 +309,10 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     },
     close: () => request(undefined),
   }), [pages, active, previous, setSettingsOpen])
-  const select = useCallback((next: Showable | undefined) => {
+  const select = useCallback((next: Selection | undefined) => {
     setSettingsOpen(false)
     setNewThread(undefined)
-    setHeld(!next ? null : 'project' in next ? { project: next.project } : { thread: { machine: next.machine, thread: next.thread } })
+    setHeld(next ? { thread: { machine: next.machine, thread: next.thread } } : null)
   }, [setSettingsOpen, setHeld])
   const [threadSheet, setThreadSheet] = useState<ShellState['threadSheet']>({ open: false })
   const [sidebarKept, setSidebarKept] = useLocalState<SidebarShown>('sidebar', 'open')
@@ -402,8 +393,8 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const selectedThread = selection && (shown ?? (archived?.id === selection.thread ? archived : undefined) ?? own)
   const selectionMachineState = useMemo(() => ({ selection }), [selection])
   const selectionState = useMemo<SelectedThreadState>(() => ({
-    selection, select, machine: selectedMachine, thread: selectedThread, hidden: isHidden, draft, project,
-  }), [selection, select, selectedMachine, selectedThread, isHidden, draft, project])
+    selection, select, machine: selectedMachine, thread: selectedThread, hidden: isHidden, draft,
+  }), [selection, select, selectedMachine, selectedThread, isHidden, draft])
 
   // Fine-grained thread store for `useThread(machine, id)`: holds latest threads/hidden/archived maps in a ref and
   // notifies listeners after commit; `useSyncExternalStore` skips re-renders whenever the selected thread's reference
@@ -449,7 +440,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     shown: shown ?? (archived?.id === selection?.thread ? archived : undefined) ?? hidden?.find((t) => t.id === selection?.thread),
   })
   const [history, setHistory] = useState<History>(emptyHistory)
-  const place: Place | undefined = settingsOpen ? { settings: true } : active ? { destination: active.id } : draft ? { draft } : project ? { project }
+  const place: Place | undefined = settingsOpen ? { settings: true } : active ? { destination: active.id } : draft ? { draft }
     : selection ? { thread: { machine: selection.machine, thread: selection.thread } } : undefined
   // A draft that started its thread: that thread takes its place in history.
   const replacing = useRef(false)
@@ -458,11 +449,9 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     const instead = replacing.current
     replacing.current = false
     setHistory((h) => instead ? replace(h, place) : visit(h, place))
-  }, [settingsOpen, active, selection?.machine, selection?.thread, draft && JSON.stringify(draft), project])
-  // A project's page is there while some machine has the project (or had it, as last heard).
+  }, [settingsOpen, active, selection?.machine, selection?.thread, draft && JSON.stringify(draft)])
   const exists = (p: Place) => 'destination' in p ? pages.some((page) => page.id === p.destination)
-    : 'settings' in p || ('project' in p ? machines.some((m) => (projectLists[m.id] ?? heard[m.id]?.projects)?.some((x) => x.id === p.project))
-    : 'draft' in p ? machines.some((m) => m.id === p.draft.machine)
+    : 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine)
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
     machines, threads, rejections, selection, newThread, newProject, editProject, projects, projectLists, heard, pins, sidebarShown: sidebarShown(sidebarMode, tight), archived, hidden, hiddenAll, snoozedAll, narrowing,

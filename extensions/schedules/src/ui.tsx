@@ -22,7 +22,6 @@ import {
   type EntryProps, type MachineEntry, type SettingsComponentProps, type SentBlock, type SlotProps, type Store, type ThreadInfo, type ToolRowCall, type ViewProps,
 } from '@superegotools/app/ui'
 import { SegmentedControl } from '@superegotools/ui'
-import { ProjectSchedules } from './project.tsx'
 import { ClockFace, PlayGlyph } from './clock.tsx'
 import {
   about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, visibleSchedule, UNDERSTAND_METHOD,
@@ -51,7 +50,6 @@ export default defineUiExtension({
     superego.slot('details.section', (props: SlotProps['details.section']) => <Details {...props} open={open} />)
     superego.slot('overlay', () => <Overlays open={open} />)
     superego.slot('home.section', (props: SlotProps['home.section']) => <NextUp {...props} open={open} />, { order: 30 })
-    superego.slot('project.section', ProjectSchedules, { order: 40 })
     superego.action(defineAction({
       id: ACTIONS.new, title: 'Schedule…', description: 'A wake or a reminder for this thread, at a time or repeating',
       when: (c) => Boolean(c.selection && !c.threadOf(c.selection)?.archived),

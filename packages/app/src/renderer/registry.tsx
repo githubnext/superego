@@ -22,7 +22,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superegotools/ui/themes'
 import type {
-  BehaviourSlot, Destination, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, ProjectPageProps, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
+  BehaviourSlot, Destination, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
 import type { Ask } from './extension-api.ts'
@@ -154,11 +154,6 @@ export type Registry = {
   /** Narrowings of the sidebar's list (`superego.sidebarFilter`): each a hook, drawn by the shell's state. */
   sidebarFilters: Owned<{ use: () => SidebarFilter | undefined }>[]
   destinations: Owned<Destination>[]
-  /**
-   * Projects' pages (`superego.projectPage`): the first whose extension is on draws one (project-page.tsx's
-   * `useProjectPage`).
-   */
-  projectPages: Owned<{ component: ComponentType<ProjectPageProps> }>[]
   /** What extensions wait on the user for in a thread (`superego.asks`): each a hook, drawn per thread watched (asks.tsx). */
   asks: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined }>[]
   /** Panes suggested for a thread with none open (`superego.paneSuggestion`): each a hook, drawn by the mat; by `order`. */
@@ -211,8 +206,8 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
-    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'sidebar.section': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.section': [], 'project.facts': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], projectPages: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
+    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -498,10 +493,6 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
           unique(registry.destinations, 'id', page, 'destination', owner, false)
         })
       },
-      projectPage(component) {
-        if (profile) return console.warn(`Profile extension ${extension.name}: a project's page from a profile's UI isn't supported`)
-        windowWide(() => { add(registry.projectPages, { component }) })
-      },
       asks(use) {
         add(registry.asks, { use })
       },
@@ -686,7 +677,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
 }
 
 /** The slots drawn for the window, for no machine: an installed extension's copies fill them once (`windowWide`). */
-const WINDOW_SLOTS: readonly BehaviourSlot[] = ['overlay', 'sidebar.heading', 'sidebar.section', 'home.section', 'project.section', 'project.facts']
+const WINDOW_SLOTS: readonly BehaviourSlot[] = ['overlay', 'sidebar.heading', 'home.section']
 
 /** A component (a function, or `memo`/`forwardRef`'s object) rather than a `ToolRow`. */
 const isComponent = (view: ComponentType<ToolCallProps> | ToolRow): view is ComponentType<ToolCallProps> =>

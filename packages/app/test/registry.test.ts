@@ -47,20 +47,15 @@ describe('the UI registry', () => {
     expect(settingsView(registry, 'orders', 'local')).toBeUndefined()
   })
 
-  it("refuses a profile's project page and sidebar destination but accepts its project section", () => {
+  it("refuses a profile's sidebar destination", () => {
     const registry = createRegistry(app, [], () => {})
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       registry.installProfile('box', profile, [defineUiExtension({ name: 'orders', setup(superego) {
         superego.destination({ id: 'orders', label: 'Orders', icon: 'O', component: Other })
-        superego.projectPage(Other)
-        superego.slot('project.section', Order)
       } })])
-      expect(warn).toHaveBeenCalledWith("Profile extension orders: a project's page from a profile's UI isn't supported")
       expect(warn).toHaveBeenCalledWith('Profile extension orders: destinations are window-wide')
       expect(registry.destinations).toEqual([])
-      expect(registry.projectPages).toEqual([])
-      expect(registry.slots['project.section']).toMatchObject([{ component: Order, owner: { profile: profileScope('box', profile) } }])
     } finally { warn.mockRestore() }
   })
 
@@ -123,7 +118,7 @@ describe('the UI registry', () => {
   it("refuses an extension that needs an extension API this window isn't, before it runs, and tells machines each one's version", () => {
     let ran = false
     const future = defineUiExtension({ name: 'future', version: '6.0.0', api: '^6', setup() { ran = true } })
-    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.87.0: update Superego')
+    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.88.0: update Superego')
     // A profile's is left out, and the rest of the profile set up.
     const registry = createRegistry(app, [defineUiExtension({ name: 'mine', version: '1.2.0', api: '^5', setup() {} })], () => {})
     const errors = console.error

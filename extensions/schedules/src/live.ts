@@ -1,4 +1,5 @@
-// The project section and the window-wide list share machine watches, status and pause/resume.
+// What the window-wide list (schedules-page) shares: each machine's schedules watched, how each stands, and pausing
+// and resuming one.
 import { useState } from 'react'
 import { useDispatch, useValueState, type MachineEntry } from '@superegotools/app/ui'
 import { ACTIONS, ALL_VALUE, PROBLEM_VALUE, type Schedule } from './shared.ts'

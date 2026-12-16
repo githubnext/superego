@@ -17,25 +17,16 @@ import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type O
 /**
  * Draw every component in `slot` that its thread sees (`seenIn`), with `props`; each in its `frame`, if given, by a key
  * of its own. With a profile's that reach its threads' children (`children`), those too where its thread was started by
- * one of that profile's (`ChildSlot`). `profiles`: a slot drawn for no thread (a project's page) draws these profiles'
- * components too (by their scope, `profileScope`), each with its own props, in order among the rest.
+ * one of that profile's (`ChildSlot`).
  */
-export function Slot<S extends BehaviourSlot>(props: SlotDrawn<S> & { profiles?: readonly { scope: string; props: SlotProps[S] }[] }) {
+export function Slot<S extends BehaviourSlot>(props: SlotDrawn<S>) {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const { thread } = props.props as { thread?: ThreadInfo }
   const list = registry.slots[props.name] as SlotEntry<S>[]
   // Only a child, and only where some profile's reach children: what draws every other slot needn't follow every thread.
   if (thread && (thread.parent || thread.parentAt) && list.some((e) => e.children)) return <ChildSlot {...props} list={list} />
-  const seen = new Set(seenIn(list, whereOf(props.props)))
-  const { profiles } = props
-  if (!profiles?.length) return <Drawn {...props} entries={[...seen]} />
-  const propsOf = new Map<SlotEntry<S>, SlotProps[S]>()
-  for (const entry of list) {
-    const theirs = entry.owner.profile !== undefined && profiles.find((p) => p.scope === entry.owner.profile)
-    if (theirs) propsOf.set(entry, theirs.props)
-  }
-  return <Drawn {...props} entries={list.filter((e) => seen.has(e) || propsOf.has(e))} propsOf={propsOf} />
+  return <Drawn {...props} entries={seenIn(list, whereOf(props.props))} />
 }
 
 type SlotEntry<S extends BehaviourSlot> = Owned<{ component: ComponentType<SlotProps[S]>; children?: true }>
@@ -63,11 +54,11 @@ export function childSees<T extends { children?: true }>(list: Owned<T>[], where
   return list.filter((e) => seen.has(e) || (e.children && parent !== undefined && e.owner.profile === parent && !where.thread.without?.includes(e.owner.extension)))
 }
 
-function Drawn<S extends BehaviourSlot>({ name, props, frame, entries, propsOf }: SlotDrawn<S> & { entries: SlotEntry<S>[]; propsOf?: ReadonlyMap<SlotEntry<S>, SlotProps[S]> }) {
+function Drawn<S extends BehaviourSlot>({ name, props, frame, entries }: SlotDrawn<S> & { entries: SlotEntry<S>[] }) {
   return <>{entries.map((entry, index) => {
     const { component: Component, owner } = entry
     const key = `${owner.profile ?? ''}/${owner.extension}-${index}`
-    const drawn = <Contained key={key} name={owner.extension} scope={styleScope(owner)} inline={name === 'header.chips' || name === 'thread.badge' || name === 'editor.bar'}><Component {...(propsOf?.get(entry) ?? props)} /></Contained>
+    const drawn = <Contained key={key} name={owner.extension} scope={styleScope(owner)} inline={name === 'header.chips' || name === 'thread.badge' || name === 'editor.bar'}><Component {...props} /></Contained>
     return <Inspected key={key} info={() => ({ kind: 'slot', id: name, title: name, owner })}>{frame ? <Fragment key={key}>{frame(key, drawn)}</Fragment> : drawn}</Inspected>
   })}</>
 }

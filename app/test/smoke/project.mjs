@@ -11,7 +11,6 @@ export default async function project(t) {
   // Home, made a project by the threads area.
   const [home] = await t.call('action.run', { id: 'project.list', params: {} })
   if (!home) t.fail('no project to open')
-  const page = `document.querySelector('.project-page[data-project="${home.id}"]')`
   const { extensions } = await t.call('extension.inspect', {})
   const schedules = extensions.find((e) => e.name === 'schedules-page')
   if (schedules?.state !== 'set up') t.fail(`Schedules page not enabled: ${JSON.stringify(schedules)}`)
@@ -31,8 +30,7 @@ export default async function project(t) {
   if (artifacts?.state !== 'set up') t.fail(`Artifacts not enabled: ${JSON.stringify(artifacts)}`)
   await exerciseArtifacts(t)
   await t.run(`document.querySelector('.app__sidebar .psb-row[data-project="${home.id}"]').click()`)
-  await t.until(`!${page} && Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'its row opening its conversation')
-  await t.check(`!document.querySelector('.project-pin--add')`, 'no pins')
+  await t.until(`Boolean(document.querySelector('.app__titlebar .thread__title, .app__main .thread-draft'))`, 'its row opening its conversation')
 }
 
 async function exerciseArtifacts(t) {

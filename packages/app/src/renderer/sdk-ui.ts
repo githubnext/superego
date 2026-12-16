@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  AnsweredFrom, Ask, AskAction, AskOption, AskTone, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, Destination, ProjectPageProps, ProjectSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  AnsweredFrom, Ask, AskAction, AskOption, AskTone, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, Destination, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
@@ -26,7 +26,7 @@ export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@supere
 
 // Reaching machines and the window: calls, live values, threads, the selection, features and versions.
 export { useValue, useMethod, preloadMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
-export { useMachines, useThreads, useAllThreads, useAllProjects, useSelection, useProjects, useShell, type NewProjectStart, type NewThreadStart, type ProjectAt, type Selection, type Showable, type ThreadDraft } from './state.tsx'
+export { useMachines, useThreads, useAllThreads, useAllProjects, useSelection, useProjects, useShell, type NewProjectStart, type NewThreadStart, type ProjectAt, type Selection, type ThreadDraft } from './state.tsx'
 export type { Project } from './projects.ts'
 export { ProjectIcon, type ProjectIconOf, type ProjectIconProps } from './project-icon.tsx'
 export { useDispatch } from './Shell.tsx'
@@ -57,7 +57,6 @@ export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps }
 export type { Driving, OpenAnswer, OpenAsk, PageDialog, PageDialogAnswer, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
 export { HeaderChip, ThreadBadge, Chip, factsOf } from './marks.tsx'
 export { HomeSection, HomeRow, useHomeAsk, type HomeAsk } from './Home.tsx'
-export { ProjectSection, ProjectSectionRow, ProjectFact } from './project-page.tsx'
 export { ThreadMenuItem } from './thread-menu.tsx'
 export { DiffSizeStat, DiffStat } from './diff.tsx'
 export { describeSize, diffKind, diffSize, secondary, type DiffCount, type DiffKind, type DiffSize } from './diffs/files.ts'

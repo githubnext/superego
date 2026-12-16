@@ -4,7 +4,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import git from '../src/ui.tsx'
-import { BRANCH, CHANGES, DIFF, PATCHES, type ChangedFile, type Changes } from '../src/shared.ts'
+import { CHANGES, DIFF, PATCHES, type ChangedFile, type Changes } from '../src/shared.ts'
 
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
@@ -55,14 +55,3 @@ it('shows a plain +N −N, without a breakdown, when every file is the change it
   expect(rows().map(([, open]) => open)).toEqual([true, true])
 })
 
-it("says a project's branch on its page, ahead and behind the one it tracks, from the first of its machines that's connected", async () => {
-  const asked: unknown[] = []
-  const machine = fakeMachine({ extensions: ['git'], methods: { [BRANCH]: (params) => { asked.push(params); return { branch: 'main', upstream: 'origin/main', ahead: 3, behind: 0 } } } })
-  ui = await mountUi({ extensions: [git], machines: [machine] })
-  const project = { id: 'acme', name: 'Acme', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/acme'] }
-  const facts = await ui.render({ slot: 'project.facts', props: { project } })
-  await ui.until(() => Boolean(facts.find('.project-fact')), 'the branch')
-  expect(facts.find('.project-fact')?.textContent).toBe('main↑3 ↓0')
-  expect(asked).toEqual([{ project: 'acme' }])
-  await facts.unmount()
-})

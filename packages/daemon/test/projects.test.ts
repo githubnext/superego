@@ -375,31 +375,24 @@ it("takes each machine's own settings from a project it joins by its remote, tho
   await close()
 })
 
-it('pins panes to a project, in order, kept with its record and taken from a newer one', async () => {
+it('drops the panes an older version pinned to a project, from projects.json and from another machine\'s record', async () => {
   let { peer, close } = await open()
   const made = await run<Project>(peer, 'project.create', { path: repo })
-  const site = await run<Project>(peer, 'project.pin', { id: made.id, kind: 'browser', params: { url: 'https://superego.dev' }, title: 'superego.dev' })
-  expect(site.pins).toEqual([{ id: expect.any(String), kind: 'browser', params: { url: 'https://superego.dev' }, title: 'superego.dev' }])
-  // The same pane again stays one pin, retitled; another kind goes last.
-  await run(peer, 'project.pin', { id: made.id, kind: 'browser', params: { url: 'https://superego.dev' }, title: 'Site' })
-  const board = await run<Project>(peer, 'project.pin', { id: made.id, kind: 'diff' })
-  expect(board.pins!.map((p) => [p.kind, p.title])).toEqual([['browser', 'Site'], ['diff', undefined]])
-  const [first, second] = board.pins!
-  expect((await run<Project>(peer, 'project.movePin', { id: made.id, pin: second!.id, to: 0 })).pins!.map((p) => p.id)).toEqual([second!.id, first!.id])
-  await expect(run(peer, 'project.unpin', { id: made.id, pin: 'nope' })).rejects.toThrow(/no pin nope/)
-  await expect(run(peer, 'project.pin', { id: made.id, kind: 'diff', title: 'two\nlines' })).rejects.toThrow(/a line/)
-  // Kept across a restart, and shared with other machines in its record.
   await close()
+  const path = join(home, 'projects.json')
+  const file = JSON.parse(await readFile(path, 'utf8')) as { projects: Record<string, unknown>[] }
+  file.projects[0]!.pins = [{ id: 'p1', kind: 'terminal', title: 'pnpm dev' }]
+  writeFileSync(path, JSON.stringify(file))
   ;({ peer, close } = await open())
-  const [record] = await run<{ id: string; pins?: unknown[]; updatedAt: number }[]>(peer, 'project.records')
-  expect(record!.pins).toHaveLength(2)
-  // Another machine's newer record says what's pinned; an older one doesn't.
-  const theirs = { ...record!, pins: [{ id: 'p1', kind: 'terminal', title: 'pnpm dev' }], updatedAt: record!.updatedAt + 1 }
-  expect((await run<Project>(peer, 'project.join', { project: theirs })).pins).toEqual([{ id: 'p1', kind: 'terminal', title: 'pnpm dev' }])
-  expect((await run<Project>(peer, 'project.join', { project: { ...theirs, pins: [], updatedAt: 1 } })).pins).toHaveLength(1)
-  await expect(run(peer, 'project.join', { project: { ...theirs, pins: [{ kind: 'x' }] } })).rejects.toThrow(/pin in it/)
-  expect((await run<Project>(peer, 'project.unpin', { id: made.id, pin: 'p1' })).pins).toBeUndefined()
+  const [record] = await run<{ id: string; updatedAt: number }[]>(peer, 'project.records')
+  expect(record).not.toHaveProperty('pins')
+  const theirs = { ...record!, name: 'Theirs', pins: [{ id: 'p2', kind: 'diff' }], updatedAt: record!.updatedAt + 1 }
+  const joined = await run<Project>(peer, 'project.join', { project: theirs })
+  expect(joined).toMatchObject({ id: made.id, name: 'Theirs' })
+  expect(joined).not.toHaveProperty('pins')
+  await run(peer, 'project.update', { id: made.id, name: 'Saved' })
   await close()
+  expect(JSON.parse(await readFile(path, 'utf8')).projects[0]).not.toHaveProperty('pins')
 })
 
 it('keeps a problem an extension reports after its setup, once for the same words, for Settings and `superego extensions`', async () => {

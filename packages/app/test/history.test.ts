@@ -75,15 +75,3 @@ it('takes a draft as a place, and the thread it started in its place', () => {
   expect(h).toEqual({ places: [t('a'), t('started')], at: 1 })
   expect(back(h)!.place).toEqual(t('a'))
 })
-
-it("takes a project's page as a place of its own, one per project", () => {
-  const page = (project: string): Place => ({ project })
-  const h = through(t('a'), page('site'), page('site'), page('tuna'))
-  expect(h.places).toEqual([t('a'), page('site'), page('tuna')])
-  // Not a thread of the same id, nor Settings.
-  expect(samePlace(page('a'), t('a'))).toBe(false)
-  expect(samePlace(page('site'), settings)).toBe(false)
-  expect(back(h)?.place).toEqual(page('site'))
-  // A project gone (removed everywhere) is stepped over.
-  expect(back(h, (p) => !('project' in p && p.project === 'site'))?.place).toEqual(t('a'))
-})
