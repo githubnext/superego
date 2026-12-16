@@ -2,9 +2,10 @@
 // each is drawn (the board says, as the view moves), a picture is read at that size unless one held serves: at least as
 // big as wanted (or the whole of it) and not more than twice it. A sharper one is read as it's zoomed in on and a smaller
 // one as it's zoomed out from, the one shown kept until the next is decoded, so nothing goes blank or blurs on the way;
-// then the others are let go of. Away from the view, a picture keeps at most a small one, to show as it comes back.
-// A few are read at once, the latest wanted first; one no longer wanted by its turn isn't read. One whose reading or
-// decoding doesn't come in time fails, saying which, so it can't hold its place in the few for good and stop the rest.
+// then the others are let go of, keeping one small thumbnail (<= KEEP_AWAY) alongside a larger copy so panning away from
+// the view frees the large copy while never blanking the frame. A few are read at once, the latest wanted first; one no
+// longer wanted by its turn isn't read. One whose reading or decoding doesn't come in time fails, saying which, so it
+// can't hold its place in the few for good and stop the rest.
 import { WHOLE } from './sizes.ts'
 
 /** A picture as read: its bytes, how many pixels along its longest edge, and whether it's the whole of it. */
@@ -118,13 +119,27 @@ export class Pictures {
   #settle(name: string, picture: Picture): boolean {
     const before = picture.shown
     if (!picture.want) {
-      // Away from the view: the smallest it has, if that's small; nothing read for it.
-      const keep = [...picture.held].sort((a, b) => a.edge - b.edge)[0]
-      picture.shown = keep && keep.edge <= KEEP_AWAY ? keep : undefined
-      this.#keepOnly(picture, picture.shown)
+      // Away from the view: switch to a small fallback (<= KEEP_AWAY) and release any larger copy so GPU memory is
+      // freed without blanking the frame. If only a larger copy was ever loaded, keep showing it while fetching a
+      // KEEP_AWAY fallback at low priority so the large copy can be released once it lands.
+      const thumb = smallestThumb(picture.held)
+      if (thumb) {
+        picture.shown = thumb
+        this.#keepOnly(picture, thumb)
+      } else {
+        const smallest = [...picture.held].sort((a, b) => a.edge - b.edge)[0]
+        picture.shown = smallest
+        this.#keepOnly(picture, smallest)
+        if (smallest && !picture.failed && !picture.asked.has(KEEP_AWAY)) {
+          picture.asked.add(KEEP_AWAY)
+          this.#queue.unshift({ name, size: KEEP_AWAY })
+        }
+      }
       return picture.shown !== before
     }
-    const serving = picture.held.filter((h) => serves(h, picture.want, picture.edge)).sort((a, b) => a.edge - b.edge)[0]
+    // Prefer what's already shown if it still serves, avoiding unnecessary img.src swaps and re-fetches on minor zoom-out.
+    const serving = (picture.shown && serves(picture.shown, picture.want, picture.edge) ? picture.shown : undefined)
+      ?? picture.held.filter((h) => serves(h, picture.want, picture.edge)).sort((a, b) => a.edge - b.edge)[0]
     if (serving) {
       picture.shown = serving
       this.#keepOnly(picture, serving)
@@ -140,8 +155,12 @@ export class Pictures {
   }
 
   #keepOnly(picture: Picture, keep: Held | undefined) {
-    for (const held of picture.held) if (held !== keep) this.#letGo(held)
-    picture.held = keep ? [keep] : []
+    // Alongside an active copy larger than KEEP_AWAY, preserve one small (<= KEEP_AWAY) thumbnail so panning away
+    // immediately downgrades without IPC or blanking (at most 2 entries held per picture).
+    const thumb = keep && keep.edge > KEEP_AWAY ? smallestThumb(picture.held, keep) : undefined
+    const kept = thumb ? [thumb, keep!] : keep ? [keep] : []
+    for (const held of picture.held) if (held !== keep && held !== thumb) this.#letGo(held)
+    picture.held = kept
   }
 
   #letGo(held: Held) {
@@ -151,11 +170,12 @@ export class Pictures {
   #pump() {
     const most = this.#options.atOnce ?? 4
     while (this.#running < most && this.#queue.length) {
-      // The latest wanted first: what the view shows now.
+      // The latest wanted first: what the view shows now (away-from-view fallbacks sit at the bottom).
       const { name, size } = this.#queue.pop()!
       const picture = this.#pictures.get(name)
       if (!picture) continue
-      if (picture.want !== size) { picture.asked.delete(size); continue }
+      const wanted = picture.want || (picture.held.length && !smallestThumb(picture.held) ? KEEP_AWAY : 0)
+      if (wanted !== size) { picture.asked.delete(size); continue }
       this.#running++
       const gen = this.#gen
       void this.#read(name, picture, size, gen).finally(() => { this.#running--; this.#pump() })
@@ -186,6 +206,17 @@ export class Pictures {
       this.#options.changed()
     }
   }
+}
+
+/** The smallest held entry suitable as an away-from-view fallback (<= KEEP_AWAY, or read specifically at KEEP_AWAY). */
+function smallestThumb(held: Held[], exclude?: Held): Held | undefined {
+  let best: Held | undefined
+  for (const h of held) {
+    if (h === exclude) continue
+    if (h.edge > KEEP_AWAY && h.size !== KEEP_AWAY) continue
+    if (!best || h.edge < best.edge) best = h
+  }
+  return best
 }
 
 /** Whether `held` serves a picture wanted at `want`: big enough (or what was asked for that), and not too big. */

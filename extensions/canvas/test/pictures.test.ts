@@ -70,7 +70,7 @@ describe('the pane’s pictures', () => {
     expect(p.src('c')).toBeUndefined()
   })
 
-  it('keeps showing the one it has until a sharper one is decoded as it is zoomed in on, then lets the old one go', async () => {
+  it('keeps showing the one it has until a sharper one is decoded as it is zoomed in on, keeping one small fallback alongside a large copy', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
     try {
       const p = setup()
@@ -85,40 +85,129 @@ describe('the pane’s pictures', () => {
       expect(p.src('a')).toBe(small)
       p.decoding.shift()!()
       await vi.waitFor(() => expect(p.src('a')).not.toBe(small))
-      expect(p.live.has(small)).toBe(true)
+      const med = p.src('a')!
       await vi.advanceTimersByTimeAsync(1500)
-      expect(p.live.has(small)).toBe(false)
-      expect([...p.live]).toEqual([p.src('a')])
+      // The <= KEEP_AWAY thumbnail is preserved alongside the 1024 copy.
+      expect(p.live.has(small)).toBe(true)
+      expect([...p.live].sort()).toEqual([small, med].sort())
+      // Zooming further to 2048 lets the intermediate 1024 copy go, still holding at most 2 entries (small + 2048).
+      p.holdDecode(false)
+      p.want({ a: 2048 })
+      await p.answer('a', 2048)
+      const large = p.src('a')!
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(p.live.has(med)).toBe(false)
+      expect([...p.live].sort()).toEqual([small, large].sort())
     } finally { vi.useRealTimers() }
   })
 
-  it('serves a little smaller from what it has, reads smaller when zoomed well out, and keeps only a small one away from the view', async () => {
-    const p = setup()
-    p.want({ a: 1024 })
-    await p.answer('a', 1024)
-    const big = p.src('a')
-    // Twice as big as needed serves.
-    p.want({ a: 512 })
-    expect(p.asked()).toEqual([])
-    expect(p.src('a')).toBe(big)
-    // Four times doesn't: a smaller one, the big one shown until it's here.
-    p.want({ a: 256 })
-    expect(p.asked()).toEqual(['a@256'])
-    expect(p.src('a')).toBe(big)
-    await p.answer('a', 256)
-    const small = p.src('a')
-    expect(small).not.toBe(big)
-    // Away from the view: the small one kept, nothing read.
-    p.want({ a: 0 })
-    expect(p.src('a')).toBe(small)
-    expect(p.asked()).toEqual([])
-    // Back, wanted big: shown small until the big one's here; away again before it is, only the small one kept.
+  it('serves a little smaller from what it has, reads smaller when zoomed well out, and keeps a small fallback away from the view', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
+    try {
+      const p = setup()
+      p.want({ a: 1024 })
+      await p.answer('a', 1024)
+      const big = p.src('a')!
+      // Twice as big as needed serves.
+      p.want({ a: 512 })
+      expect(p.asked()).toEqual([])
+      expect(p.src('a')).toBe(big)
+      // Four times doesn't: a smaller one, the big one shown until it's here.
+      p.want({ a: 256 })
+      expect(p.asked()).toEqual(['a@256'])
+      expect(p.src('a')).toBe(big)
+      await p.answer('a', 256)
+      const small = p.src('a')!
+      expect(small).not.toBe(big)
+      // Away from the view: the small one kept, nothing read.
+      p.want({ a: 0 })
+      expect(p.src('a')).toBe(small)
+      expect(p.asked()).toEqual([])
+      // Back, wanted big: shown small until the big one's here; away again, reverts to small (never undefined) and releases big.
+      p.want({ a: 2048 })
+      expect(p.src('a')).toBe(small)
+      await p.answer('a', 2048)
+      const large = p.src('a')!
+      expect(large).not.toBe(small)
+      p.want({ a: 0 })
+      expect(p.src('a')).toBe(small)
+      expect(p.asked()).toEqual([])
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(p.live.has(large)).toBe(false)
+      expect([...p.live]).toEqual([small])
+      // Panning back immediately has the small thumbnail while upgrading.
+      p.want({ a: 2048 })
+      expect(p.src('a')).toBe(small)
+      expect(p.asked()).toEqual(['a@2048'])
+      expect(KEEP_AWAY).toBe(512)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('never blanks when first loaded past KEEP_AWAY and then panned away, downgrading at low priority', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
+    try {
+      const p = setup({ atOnce: 1 })
+      p.want({ a: 2048 })
+      await p.answer('a', 2048)
+      const large = p.src('a')!
+      // Pan away from a while b enters view: a keeps showing large (never undefined), and b loads before a's fallback.
+      p.want({ a: 0, b: 1024 })
+      expect(p.src('a')).toBe(large)
+      expect(p.asked()).toEqual(['b@1024'])
+      await p.answer('b', 1024)
+      // Once in-view work finishes, a fetches KEEP_AWAY, swaps to it, and releases the 2048 copy.
+      expect(p.asked()).toEqual([`a@${KEEP_AWAY}`])
+      await p.answer('a', KEEP_AWAY)
+      const thumb = p.src('a')!
+      expect(thumb).not.toBe(large)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(p.live.has(large)).toBe(false)
+      expect(p.live.has(thumb)).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('cancels a queued away fallback if the frame pans back into view before it starts', async () => {
+    const p = setup({ atOnce: 1 })
     p.want({ a: 2048 })
     await p.answer('a', 2048)
-    expect(p.src('a')).not.toBe(small)
-    p.want({ a: 0 })
-    expect(p.src('a')).toBeUndefined()
-    expect(KEEP_AWAY).toBe(512)
+    const large = p.src('a')!
+    p.want({ a: 0, b: 1024 })
+    expect(p.asked()).toEqual(['b@1024'])
+    // a comes back into view before its low-priority fallback gets a slot.
+    p.want({ a: 2048, b: 1024 })
+    expect(p.src('a')).toBe(large)
+    await p.answer('b', 1024)
+    expect(p.asked()).toEqual([])
+  })
+
+  it('avoids swap thrashing on minor zoom-out when a small fallback is also held, but downgrades without IPC when zoomed far out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true })
+    try {
+      const p = setup()
+      p.want({ a: 512 })
+      await p.answer('a', 512)
+      const thumb = p.src('a')!
+      p.want({ a: 1024 })
+      await p.answer('a', 1024)
+      const sharp = p.src('a')!
+      const changesBefore = p.changes()
+      // Minor zoom-out to 512: 1024 still serves 512, so keep showing 1024 with zero src swaps or re-fetches.
+      p.want({ a: 512 })
+      expect(p.src('a')).toBe(sharp)
+      expect(p.changes()).toBe(changesBefore)
+      expect(p.asked()).toEqual([])
+      // Oscillate back to 1024: still 1024, zero IPC.
+      p.want({ a: 1024 })
+      expect(p.src('a')).toBe(sharp)
+      expect(p.asked()).toEqual([])
+      // Zoom far out to 256: 1024 is too big, so immediately switch to the held 512 thumb with zero IPC and release 1024.
+      p.want({ a: 256 })
+      expect(p.src('a')).toBe(thumb)
+      expect(p.asked()).toEqual([])
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(p.live.has(sharp)).toBe(false)
+      expect([...p.live]).toEqual([thumb])
+    } finally { vi.useRealTimers() }
   })
 
   it('reads a picture no bigger than asked for once, whole, and that serves every size after', async () => {

@@ -72,7 +72,7 @@ function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
       const shot = await call<{ data: string; mimeType: string; width?: number; height?: number; whole?: boolean }>(machine.id, 'canvas.snapshot', {
         thread, frame, ...(size === WHOLE ? {} : { size }),
       })
-      const blob = new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.mimeType })
+      const blob = new Blob([fromBase64(shot.data)], { type: shot.mimeType })
       return { blob, whole: shot.whole ?? true, ...(shot.width && shot.height ? { edge: Math.max(shot.width, shot.height) } : {}) }
     },
     decode,
@@ -92,6 +92,16 @@ function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
     pictures.want(wanted)
   }, [pictures, canvas])
   return { pictures, onSizes }
+}
+
+/** Decode base64 bytes without a per-byte closure: native `Uint8Array.fromBase64` when available, else a tight loop. */
+function fromBase64(data: string): Uint8Array<ArrayBuffer> {
+  const native = (Uint8Array as Uint8ArrayConstructor & { fromBase64?: (b64: string) => Uint8Array<ArrayBuffer> }).fromBase64
+  if (native) return native.call(Uint8Array, data)
+  const bin = atob(data)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes
 }
 
 /** Once `url` is decoded, so it's swapped in with no gap: its size. */
@@ -135,7 +145,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   /** A frame's picture, read from the daemon as it's kept (PNG, JPEG or WebP). */
   const pictureOf = useCallback(async (frame: Frame) => {
     const shot = await call<{ data: string; mimeType: string }>(machine.id, 'canvas.snapshot', { thread: thread.id, frame: frame.id })
-    return new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.mimeType })
+    return new Blob([fromBase64(shot.data)], { type: shot.mimeType })
   }, [machine.id, thread.id])
   const copy = useCallback((text: string, said: string) => void copyText(text).then(() => setToast(said), fail), [fail])
   const copyImage = useCallback(async (frame: Frame) => {
