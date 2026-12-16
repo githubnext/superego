@@ -52,6 +52,19 @@ await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async
       const label = row.querySelector('.row__label').getBoundingClientRect()
       return chevron.left >= label.right - 1 && row.firstElementChild !== row.querySelector('.row__chevron')
     })`, `${label}: each step's chevron after its label`)
+    // A step's verb (sans), subject (mono) and +N −N on one baseline: where an empty inline-block sits in each (its
+    // bottom is its baseline), the same to the pixel; the row as tall as it was.
+    await check(`[...${TASK}.querySelectorAll('.run__steps summary.row')].filter((row) => row.querySelector(':scope > .row__arg')).every((row) => {
+      const parts = [...row.querySelectorAll(':scope > :is(.row__label, .row__arg, .row__meta)')]
+      const baselines = parts.map((part) => {
+        const probe = part.appendChild(document.createElement('span'))
+        probe.style.display = 'inline-block'
+        const y = probe.getBoundingClientRect().bottom
+        probe.remove()
+        return y
+      })
+      return baselines.every((y) => Math.abs(y - baselines[0]) < 0.5) && row.getBoundingClientRect().height === 26
+    }) && Boolean(${TASK}.querySelector('.run__steps summary.row > .row__arg + .row__chevron + .row__meta'))`, `${label}: each step's words on one baseline, its row 26px`)
     await t.shot(`work-folds-${label}-open`)
   }
 

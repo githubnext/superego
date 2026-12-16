@@ -38,7 +38,7 @@
 .schedules-row__buttons { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 /* The schedule tools' rows: the schedule's name in the text's face, not a path's (cut by .row__arg). */
-.schedules-subject { font-family: var(--superego-font); color: var(--superego-text); }
+.schedules-subject { font-family: var(--superego-font); font-size: inherit; color: var(--superego-text); }
 .schedules-meta { font-variant-numeric: tabular-nums; }
 
 /* The schedule tool's row, opened: what it says, how often, its next times as small chips, its command. */

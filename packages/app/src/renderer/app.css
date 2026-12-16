@@ -363,7 +363,10 @@
 @keyframes superego-revealed { from { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); } to { background: transparent; } }
 .msg__text--narration + .steps { margin-top: -8px; }
 .steps + .msg__text { margin-top: 0; }
-.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: center; height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px; margin: 0 -6px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+/* A row's words, sans and mono, sit on one baseline: each a line as tall as the row, its glyphs centred as a lone line's
+   would be; what isn't words (icons, the chevron, a status) is centred on the row. */
+.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: baseline; height: 26px; line-height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px; margin: 0 -6px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+.row > :is(svg, .superego-status) { align-self: center; }
 .row::-webkit-details-marker { display: none; }
 .row:hover { background: var(--superego-hover); }
 .row__chevron { flex: none; width: 10px; height: 10px; margin-left: -2px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
@@ -376,14 +379,15 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .row__icon, .row > .superego-status { flex: none; width: 13px; text-align: center; color: var(--superego-faint); }
 .row__label { flex: none; color: var(--superego-muted); }
 .row__label--quiet { color: var(--superego-faint); }
-.row__path { font: var(--superego-text-mono) var(--superego-mono); }
-.row__arg { font: var(--superego-text-mono) var(--superego-mono); color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+/* Mono a notch under the row's sans (11.5 to its 13): its wide, open letters look as big as the sans's that way. */
+.row__path, .row__arg { font-family: var(--superego-mono); font-size: calc(11.5px * var(--superego-text-scale)); }
+.row__arg { color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 .row__label + .row__arg { margin-left: -2px; }
 /* A row is one line, never wider than the thread: a run's summary, or a step's argument, ends in … (the whole on hover). */
 .row__summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row { max-width: calc(100% + 12px); }
 .steps, .step, .run__steps { min-width: 0; max-width: 100%; }
-.row__meta { flex: none; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.row__meta { flex: none; font-family: var(--superego-mono); font-size: var(--superego-text-xs); color: var(--superego-faint); }
 /* A tool's own meta (any length) has what the subject leaves: cut first, the line never wrapping. */
 .row__meta--said { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row__failed { flex: none; white-space: nowrap; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
@@ -397,6 +401,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .run__steps { margin: 0 0 var(--superego-space-1) 21px; }
 /* A task an agent reported: how it went, its title, and its outcome on a line of its own under the title. */
 .task__row { height: auto; min-height: 26px; align-items: flex-start; padding-top: 3px; padding-bottom: 3px; }
+.task__row > :is(svg, .superego-status) { align-self: auto; }
 .task__row > .row__icon { margin-top: 3px; }
 .task__row > .superego-status { line-height: 20px; }
 .task__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -1386,7 +1391,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app.is-narrow .step__diff .diff__num { width: 2.1em; }
 .app.is-narrow .step__diff .diff__sign { width: 1.3em; }
 @media (pointer: coarse) {
-  .app.is-narrow .transcript .row { min-height: 36px; height: auto; padding-block: 4px; }
+  .app.is-narrow .transcript .row { min-height: 36px; height: auto; padding-block: 4px; line-height: 28px; }
   .app.is-narrow .transcript .task__row { padding-block: 6px; }
   .app.is-narrow .step__more { min-height: 40px; padding: 8px var(--superego-space-3); }
   .app.is-narrow .ask-option { min-height: 44px; padding: 10px 8px; }
