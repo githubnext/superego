@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { AssistantEntry, defineTask, type EntryId, type EntryRecord } from '@earendil-works/pi-durable'
 import { defineAction, defineApp, MESSAGE_ENTRY, NOTE_ENTRY, obj, PROTOCOL_VERSION, type HandoffDraftResult, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { contentOf } from '../src/attachments.ts'
 import { buildSiblingHandoff } from '../src/handoff.ts'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type ThreadState } from '../src/index.ts'
 import { until } from './until.ts'
@@ -126,6 +127,57 @@ it('buildSiblingHandoff deterministically strips attachments, images, notes, and
   expect(result.prompt).not.toContain('BASE64DATA')
   expect(result.prompt).not.toContain('HIDDEN_AGENT_ONLY_SKILL_CONTEXT')
   expect(result.prompt).not.toContain('System notice')
+})
+
+it('counts real contentOf image attachments once alongside file attachments and inline images without transferring contents', async () => {
+  const realImageData = Buffer.from('FAKE_PNG_BYTES_12345').toString('base64')
+  const fileData = Buffer.from('TOP_SECRET_FILE_CONTENTS_98765').toString('utf8')
+  const content = await contentOf(join(dir, 'attachments'), 'Compare these assets.', [
+    { name: 'screenshot.png', mimeType: 'image/png', data: realImageData },
+    { name: 'notes.txt', mimeType: 'text/plain', data: Buffer.from(fileData).toString('base64') },
+  ])
+  expect(Array.isArray(content)).toBe(true)
+  const blocks = [...(content as { type: string; text?: string; data?: string; mimeType?: string }[]), {
+    type: 'image', data: 'STANDALONE_INLINE_IMAGE_DATA', mimeType: 'image/webp',
+  }]
+  const entries = [{
+    id: 1 as EntryId, kind: MESSAGE_ENTRY, data: {},
+    model: [{ role: 'user', content: blocks }],
+  }] as unknown as EntryRecord[]
+
+  const result = buildSiblingHandoff(entries, { title: 'Asset review', runtime: 'Superego' })
+  // Real contentOf image counts once (not as both attachment and image), plus 1 text file and 1 standalone inline image.
+  expect(result.omitted).toEqual({ attachments: 1, images: 2, truncated: false })
+  expect(result.prompt).toContain('User:\nCompare these assets.')
+  expect(result.prompt).not.toContain('screenshot.png')
+  expect(result.prompt).not.toContain('notes.txt')
+  expect(result.prompt).not.toContain('TOP_SECRET_FILE_CONTENTS_98765')
+  expect(result.prompt).not.toContain(realImageData)
+  expect(result.prompt).not.toContain('STANDALONE_INLINE_IMAGE_DATA')
+})
+
+it('counts real sent image and file attachments accurately end-to-end in thread.handoffDraft', async () => {
+  const { peer, close } = await open()
+  try {
+    const pngBase64 = Buffer.from('REAL_PNG_PAYLOAD').toString('base64')
+    const txtBase64 = Buffer.from('PRIVATE_SPEC_BODY').toString('base64')
+    const source = await peer.call<ThreadInfo>('thread.start', {
+      cwd: dir, title: 'Design check', profile: 'vendor', prompt: 'Inspect attached files',
+      attachments: [
+        { name: 'mock.png', mimeType: 'image/png', data: pngBase64 },
+        { name: 'spec.md', mimeType: 'text/markdown', data: txtBase64 },
+      ],
+    })
+    await idle(peer, source.id)
+
+    const draft = await peer.call<HandoffDraftResult>('thread.handoffDraft', { thread: source.id })
+    expect(draft.omitted).toEqual({ attachments: 1, images: 1, truncated: false })
+    expect(draft.prompt).toContain('Inspect attached files')
+    expect(draft.prompt).not.toContain('PRIVATE_SPEC_BODY')
+    expect(draft.prompt).not.toContain(pngBase64)
+    expect(draft.prompt).not.toContain('mock.png')
+    expect(draft.prompt).not.toContain('spec.md')
+  } finally { await close() }
 })
 
 it('builds an exact editable sibling handoff for an external agent thread without mutating it, transferring state, or calling any model', async () => {

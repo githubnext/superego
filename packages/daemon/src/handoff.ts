@@ -17,7 +17,7 @@ const FALLBACK_CHARS = 24_000
 const SIBLING_HANDOFF_CHARS = 8_000
 /** Maximum touched file paths listed in a sibling handoff draft. */
 const SIBLING_FILES_MAX = 15
-const ATTACHMENT_TAG = /^<attachment name="[^"]*" type="[^"]*" path="[^"]*"/
+const ATTACHMENT_TAG = /^<attachment name="[^"]*" type="([^"]*)" path="[^"]*"/
 
 /** What the model is told to write. */
 export const HANDOFF_PROMPT = [
@@ -97,12 +97,24 @@ export function buildSiblingHandoff(
           ? message.content.slice(0, Math.max(0, message.content.length - contextCount))
           : message.content
         const parts: string[] = []
-        for (const block of visible) {
+        for (let i = 0; i < visible.length; i++) {
+          const block = visible[i]!
           if (block.type === 'image') {
             omitted.images++
           } else if (block.type === 'text') {
-            if (ATTACHMENT_TAG.test(block.text)) omitted.attachments++
-            else if (block.text.trim()) parts.push(block.text.trim())
+            const match = ATTACHMENT_TAG.exec(block.text)
+            if (match) {
+              const next = visible[i + 1]
+              // `contentOf` pairs each image attachment tag with its inline image block; count it once as an image.
+              if (match[1]!.startsWith('image/') && next?.type === 'image') {
+                omitted.images++
+                i++
+              } else {
+                omitted.attachments++
+              }
+            } else if (block.text.trim()) {
+              parts.push(block.text.trim())
+            }
           }
         }
         if (parts.length) turns.push(`User:\n${parts.join('\n')}`)

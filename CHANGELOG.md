@@ -36,6 +36,7 @@
 - First-run setup refreshes an agent's model catalog before applying it, shows pending feedback on Use, and offers Try again if it fails.
 - Switch a thread's model and thinking level from its composer within the same agent kind (Superego, Claude Agent or Antigravity) without changing defaults or losing your draft.
 - Browser site "Don't allow" choices and page takeovers now persist per thread across daemon restarts.
+- Editable sibling handoffs keep their origin machine when moved to another machine, route capability-gap handoffs from remote panes to the right machine, and count attached images once in the omitted summary.
 
 ## 0.19.0
 

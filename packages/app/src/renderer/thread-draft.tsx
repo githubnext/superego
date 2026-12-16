@@ -75,8 +75,13 @@ function useDraftFiles(key: string): [Attachment[], (next: Attachment[] | ((was:
  * its opener's note, which spoke of where it was.
  */
 export function movedDraft(draft: ThreadDraft, to: MachineChoice): ThreadDraft {
-  const { note: _note, cwd: _cwd, ...rest } = draft
-  return { ...rest, machine: to.machine.id, ...(to.cwd ? { cwd: to.cwd } : {}) }
+  const { note: _note, cwd: _cwd, handoff, ...rest } = draft
+  return {
+    ...rest,
+    machine: to.machine.id,
+    ...(to.cwd ? { cwd: to.cwd } : {}),
+    ...(handoff ? { handoff: { ...handoff, machine: handoff.machine ?? draft.machine } } : {}),
+  }
 }
 
 /**
@@ -201,6 +206,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   // An editable sibling handoff keeps its heading and disclosure card even when the user switches destination runtime.
   const own = picks.profile === (draft.profile ?? null)
   const handoff = draft.handoff
+  const handoffMachine = handoff ? (handoff.machine ?? draft.machine) : undefined
   const heading = handoff
     ? `${draft.heading?.trim() || `Handoff from ${handoff.title}`}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
     : `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
@@ -270,7 +276,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
             <span className="thread-draft__handoff-source">
               From{' '}
               <button type="button" className="thread-draft__handoff-link"
-                onClick={() => void dispatch('thread.select', { machine: machine.id, thread: handoff.thread }, { source: 'draft' }).catch((err) => console.error(err))}>
+                onClick={() => void dispatch('thread.select', { machine: handoffMachine!, thread: handoff.thread }, { source: 'draft' }).catch((err) => console.error(err))}>
                 {handoff.title}
               </button>
               {' · '}{handoff.runtime}{handoff.at !== undefined ? ' · up to selected message' : ''}

@@ -9,8 +9,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
-import { FEATURES, type ActionLogEntry, type HandoffDraftResult, type ModelCatalog } from '@superegotools/protocol'
+import { FEATURES, type ActionLogEntry, type HandoffDraftResult, type ModelCatalog, type Project } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
+import threads from '../../../extensions/threads/src/ui.tsx'
+import { draftId, sameDraft, type ThreadDraft } from '../src/renderer/history.ts'
+import { movedDraft } from '../src/renderer/thread-draft.tsx'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -193,4 +196,184 @@ it('offers Hand off from here on external agent transcript messages without pret
   expect(nativeKeys).toContain('Fork & edit')
   expect(nativeKeys).toContain('Fork')
   expect(nativeKeys).not.toContain('Hand off')
+})
+
+it('keeps handoff origin machine separate across colliding IDs when moving a draft, preserves edited text, and stays compatible with old drafts', async () => {
+  const project = (cwd: string): Project => ({ id: 'proj-app', name: 'App', settings: {}, paths: [cwd], createdAt: 1, updatedAt: 1 })
+  const localStarts: Record<string, unknown>[] = []
+  const remoteStarts: Record<string, unknown>[] = []
+  const localDraft: HandoffDraftResult = {
+    title: 'Local billing (handoff)',
+    cwd: '/local/app',
+    prompt: 'Continuing from "Local billing" (previously on Superego).\n\n## Next steps\n',
+    source: { thread: '7', title: 'Local billing', runtime: 'Superego' },
+    omitted: { attachments: 0, images: 0, truncated: false },
+  }
+  const remoteDraft: HandoffDraftResult = {
+    title: 'Remote billing (handoff)',
+    cwd: '/remote/app',
+    prompt: 'Continuing from "Remote billing" (previously on Superego).\n\n## Next steps\n',
+    source: { thread: '7', title: 'Remote billing', runtime: 'Superego' },
+    omitted: { attachments: 0, images: 0, truncated: false },
+  }
+  const local = fakeMachine({
+    id: 'local', label: 'This computer', features: [...FEATURES],
+    values: { projects: [project('/local/app')] as never },
+    threads: [testThread({ id: '7', title: 'Local billing', cwd: '/local/app' })],
+    methods: {
+      'thread.handoffDraft': () => localDraft,
+      'agent.models': () => ({ default: { model: 'anthropic/sonnet' }, models: [{ value: 'anthropic/sonnet', label: 'Sonnet', provider: 'anthropic' }] }),
+      'thread.start': (params) => { localStarts.push(params as Record<string, unknown>); return testThread({ id: '101', title: 'Local billing (handoff)', cwd: '/local/app' }) },
+    },
+  })
+  const workbox = fakeMachine({
+    id: 'workbox', label: 'Workbox', features: [...FEATURES],
+    values: { projects: [project('/remote/app')] as never },
+    threads: [testThread({ id: '7', title: 'Remote billing', cwd: '/remote/app' })],
+    methods: {
+      'thread.handoffDraft': () => remoteDraft,
+      'agent.models': () => ({ default: { model: 'anthropic/sonnet' }, models: [{ value: 'anthropic/sonnet', label: 'Sonnet', provider: 'anthropic' }] }),
+      'thread.start': (params) => { remoteStarts.push(params as Record<string, unknown>); return testThread({ id: '202', title: 'Local billing (handoff)', cwd: '/remote/app' }) },
+    },
+  })
+
+  // Old draft compatibility + colliding ID draft identity safety.
+  const oldUnmoved: ThreadDraft = { machine: 'local', cwd: '/local/app', title: 'Billing (handoff)', handoff: { thread: '7', title: 'Local billing', runtime: 'Superego' } }
+  const newUnmoved: ThreadDraft = { ...oldUnmoved, handoff: { ...oldUnmoved.handoff!, machine: 'local' } }
+  expect(sameDraft(oldUnmoved, newUnmoved)).toBe(true)
+  const movedOld = movedDraft(oldUnmoved, { machine: { id: 'workbox', label: 'Workbox', state: 'connected' } as never, online: true, cwd: '/remote/app' })
+  expect(movedOld.machine).toBe('workbox')
+  expect(movedOld.handoff?.machine).toBe('local')
+  const remoteOrigin: ThreadDraft = { machine: 'workbox', cwd: '/remote/app', title: 'Billing (handoff)', handoff: { machine: 'workbox', thread: '7', title: 'Remote billing', runtime: 'Superego' } }
+  expect(draftId(movedOld)).not.toBe(draftId(remoteOrigin))
+
+  ui = await mountUi({ window: true, machines: [local, workbox] })
+  await ui.dispatch('thread.handoffSibling', { machine: 'local', thread: '7' })
+  await ui.until(() => Boolean($('.thread-draft--handoff')), 'local handoff draft shown')
+
+  // Edit the text, then move the draft to Workbox.
+  const edited = 'Edited cross-machine handoff text.'
+  await ui.type('.thread-draft textarea', edited)
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('Workbox')
+  await ui.until(() => chip('Machine') === 'Workbox', 'moved to Workbox')
+
+  // Edited text is preserved, destination stays Workbox, and nothing auto-sent on either machine.
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe(edited)
+  expect($('.thread-draft__title')?.textContent).toBe('Handoff from Local billing on Workbox')
+  expect(localStarts).toHaveLength(0)
+  expect(remoteStarts).toHaveLength(0)
+
+  // Clicking the source link navigates to the ORIGIN machine (`local` thread 7), NOT Workbox's colliding thread 7!
+  await ui.window!.click('.thread-draft__handoff-link')
+  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Local billing', 'navigated to local thread 7')
+  const selectEntry = [...ui.registry.router.router.log()].reverse().find((e) => e.id === 'thread.select')
+  expect(selectEntry).toMatchObject({ id: 'thread.select', params: { machine: 'local', thread: '7' }, source: 'draft' })
+
+  // Going back restores the moved Workbox draft with edited text intact; sending starts on Workbox only.
+  await ui.dispatch('app.back', {})
+  await ui.until(() => Boolean($('.thread-draft--handoff')) && chip('Machine') === 'Workbox', 'back on Workbox draft')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe(edited)
+  await ui.key('enter')
+  await ui.until(() => remoteStarts.length === 1, 'started on Workbox')
+  expect(localStarts).toHaveLength(0)
+  expect(remoteStarts[0]).toMatchObject({ cwd: '/remote/app', prompt: edited, options: { worktrees: false } })
+})
+
+it('routes Claude and Antigravity fork-gap Hand off to new thread to the actual remote thread even when a local thread with the same ID is selected', async () => {
+  const localHandoffCalls: Record<string, unknown>[] = []
+  const remoteHandoffCalls: Record<string, unknown>[] = []
+  const localThread = testThread({ id: '7', title: 'Local unrelated thread', cwd: '/local/other' })
+  const remoteClaude = testThread({
+    id: '7', title: 'Remote Claude thread', cwd: '/remote/app',
+    agent: {
+      kind: 'claude-agent', title: 'Claude Agent', about: 'runs your Claude Code',
+      capabilities: [{
+        id: 'fork', label: 'Thread fork', status: 'unsupported',
+        reason: "You can't fork a Claude Agent thread.",
+        remedy: 'Hand off to a new thread in the same folder instead.',
+        action: { label: 'Hand off to new thread', kind: 'action', action: 'thread.handoffSibling', params: { thread: '7' } },
+      }],
+    },
+  })
+  const remoteAgy = testThread({
+    id: '7', title: 'Remote Antigravity thread', cwd: '/remote/agy',
+    agent: {
+      kind: 'antigravity-agent', title: 'Antigravity', about: 'runs your Antigravity CLI',
+      capabilities: [{
+        id: 'fork', label: 'Thread fork', status: 'unsupported',
+        reason: "You can't fork an Antigravity thread.",
+        remedy: 'Hand off to a new thread in the same folder instead.',
+        action: { label: 'Hand off to new thread', kind: 'action', action: 'thread.handoffSibling', params: { thread: '7' } },
+      }],
+    },
+  })
+
+  const local = fakeMachine({
+    id: 'local', label: 'This computer', features: [...FEATURES],
+    threads: [localThread],
+    methods: {
+      'thread.watch': () => ({ value: { entries: [], docs: {}, more: false } }),
+      'thread.handoffDraft': (p) => {
+        localHandoffCalls.push(p as Record<string, unknown>)
+        return {
+          title: 'Local unrelated thread (handoff)', cwd: '/local/other',
+          prompt: 'WRONG LOCAL HANDOFF',
+          source: { thread: '7', title: 'Local unrelated thread', runtime: 'Superego' },
+          omitted: { attachments: 0, images: 0, truncated: false },
+        }
+      },
+      'agent.models': () => ({ default: { model: 'anthropic/sonnet' }, models: [] }),
+    },
+  })
+  const workbox = fakeMachine({
+    id: 'workbox', label: 'Workbox', features: [...FEATURES],
+    threads: [remoteClaude],
+    methods: {
+      'thread.watch': () => ({ value: { entries: [], docs: {}, more: false } }),
+      'thread.handoffDraft': (p) => {
+        remoteHandoffCalls.push(p as Record<string, unknown>)
+        return {
+          title: 'Remote Claude thread (handoff)', cwd: '/remote/app',
+          prompt: 'Continuing from "Remote Claude thread" (previously on Claude Agent).\n\n## Next steps\n',
+          source: { thread: '7', title: 'Remote Claude thread', runtime: 'Claude Agent' },
+          omitted: { attachments: 0, images: 0, truncated: false },
+        }
+      },
+      'agent.models': () => ({ default: { model: 'anthropic/sonnet' }, models: [] }),
+    },
+  })
+
+  ui = await mountUi({ window: true, extensions: [threads], machines: [local, workbox] })
+  // Local thread 7 is selected in the main window.
+  await ui.dispatch('thread.select', { machine: 'local', thread: '7' })
+  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Local unrelated thread', 'local thread 7 selected')
+
+  // 1. ModelButton popover rendered for remote Claude thread 7 (as in a remote side pane):
+  const modelDrawn = await ui.render({ view: 'threads.model', place: 'header', machine: 'workbox', thread: remoteClaude })
+  await modelDrawn.click('.threads-model--labeled')
+  await ui.until(() => Boolean($('.threads-model-popover')), 'Claude capability popover opened')
+  const popBtn = [...$$('.threads-model-popover button')].find((b) => b.textContent === 'Hand off to new thread')!
+  popBtn.click()
+  await ui.until(() => remoteHandoffCalls.length === 1, 'workbox handoffDraft called from popover')
+  expect(localHandoffCalls).toHaveLength(0)
+  await ui.until(() => $('.thread-draft__title')?.textContent === 'Handoff from Remote Claude thread on Workbox', 'remote handoff draft opened')
+  await modelDrawn.unmount()
+
+  // 2. DetailsPane rendered for remote Antigravity thread 7 while local thread 7 is selected again:
+  await ui.dispatch('thread.select', { machine: 'local', thread: '7' })
+  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Local unrelated thread', 'local thread 7 re-selected')
+  const detailsDrawn = await ui.render({ view: 'threads.details', place: 'beside', machine: 'workbox', thread: remoteAgy })
+  const detailsBtn = [...detailsDrawn.container.querySelectorAll('button')].find((b) => b.textContent === 'Hand off to new thread')!
+  detailsBtn.click()
+  await ui.until(() => remoteHandoffCalls.length === 2, 'workbox handoffDraft called from details')
+  expect(localHandoffCalls).toHaveLength(0)
+  await detailsDrawn.unmount()
+
+  // 3. Direct dispatch with options.machine only (no params.machine) also routes to workbox, not selected local thread:
+  await ui.dispatch('thread.select', { machine: 'local', thread: '7' })
+  await ui.until(() => $('.app__titlebar .thread__title')?.textContent === 'Local unrelated thread', 'local thread 7 selected again')
+  await ui.registry.router.dispatch('thread.handoffSibling', { thread: '7' }, { machine: 'workbox', source: 'test' })
+  expect(remoteHandoffCalls).toHaveLength(3)
+  expect(localHandoffCalls).toHaveLength(0)
 })

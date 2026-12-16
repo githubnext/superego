@@ -234,3 +234,41 @@ it('distinguishes tools-offline from unsupported and offers custom retry action'
   expect(ui.calls).toContainEqual(expect.objectContaining({ method: 'action.run', params: expect.objectContaining({ id: 'antigravity-agent.retryTools', params: { thread: '8' } }) }))
   await drawn.unmount()
 })
+
+it('passes explicit machine and thread for thread.handoffSibling from both ModelButton popover and DetailsPane', async () => {
+  await ui.unmount()
+  const local = fakeMachine({ id: 'local', label: 'This computer', methods: { 'thread.watch': () => ({ value: { entries: [] } }) } })
+  const remote = fakeMachine({ id: 'workbox', label: 'Workbox', methods: { 'thread.watch': () => ({ value: { entries: [] } }) } })
+  ui = await mountUi({ extensions: [threads], machines: [local, remote] })
+
+  const claude = testThread({
+    id: '7', title: 'Remote task', cwd: '/remote/app',
+    agent: {
+      kind: 'claude-agent', title: 'Claude Agent', about: 'runs your Claude Code',
+      capabilities: [{
+        id: 'fork', label: 'Thread fork', status: 'unsupported',
+        reason: "You can't fork a Claude Agent thread.",
+        remedy: 'Hand off to a new thread in the same folder instead.',
+        action: { label: 'Hand off to new thread', kind: 'action', action: 'thread.handoffSibling', params: { thread: '7' } },
+      }],
+    },
+  })
+  const dispatchSpy = vi.spyOn(ui.registry.router, 'dispatch').mockResolvedValue(null)
+
+  const modelDrawn = await ui.render({ view: 'threads.model', place: 'header', machine: 'workbox', thread: claude })
+  await modelDrawn.click('.threads-model--labeled')
+  await ui.until(() => Boolean(document.querySelector('.threads-model-popover')), 'popover opened')
+  const popBtn = [...document.querySelectorAll<HTMLButtonElement>('.threads-model-popover button')].find((b) => b.textContent === 'Hand off to new thread')!
+  popBtn.click()
+  expect(dispatchSpy).toHaveBeenCalledWith('thread.handoffSibling', { machine: 'workbox', thread: '7' }, expect.objectContaining({ machine: 'workbox', source: 'threads' }))
+  await modelDrawn.unmount()
+
+  dispatchSpy.mockClear()
+  const detailsDrawn = await ui.render({ view: 'threads.details', place: 'beside', machine: 'workbox', thread: claude })
+  const detailsBtn = [...detailsDrawn.container.querySelectorAll('button')].find((b) => b.textContent === 'Hand off to new thread')!
+  detailsBtn.click()
+  expect(dispatchSpy).toHaveBeenCalledWith('thread.handoffSibling', { machine: 'workbox', thread: '7' }, expect.objectContaining({ machine: 'workbox', source: 'details' }))
+  await detailsDrawn.unmount()
+
+  dispatchSpy.mockRestore()
+})

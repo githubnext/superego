@@ -135,7 +135,10 @@ export function createWindowRouter() {
   const dispatch: Dispatch = (id, params = {}, { source = 'ui', machine } = {}) => {
     if (router.has(id)) {
       if (!context) return Promise.reject(new Error('The window is not ready'))
-      return router.dispatch(id, params, context, { source })
+      const filled = machine !== undefined && params.machine === undefined && acceptsMachine(router, id)
+        ? { ...params, machine }
+        : params
+      return router.dispatch(id, filled, context, { source })
     }
     if (machine === APP || remote.get(APP)?.some((a) => a.id === id)) {
       return router.track(id, params, source, () => window.superego.call(APP, id, params), { secret: secretOf(APP, id, params) })
@@ -429,12 +432,16 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()), conversation: opt(bool()),
       prompt: opt(str()),
       handoff: opt(obj({
+        machine: opt(str()),
         thread: str(), title: str(), runtime: str(), at: opt(int()),
         omitted: opt(obj({ attachments: int(), images: int(), truncated: bool() })),
       })),
     }),
     run: (draft, c) => {
-      const next = draft as ThreadDraft
+      const raw = draft as ThreadDraft
+      const next: ThreadDraft = raw.handoff && !raw.handoff.machine
+        ? { ...raw, handoff: { ...raw.handoff, machine: raw.machine } }
+        : raw
       if (next.prompt) {
         const key = `draft.new.${draftId(next)}`
         if (!readLocalState<string>(key, '', { shared: true })) setLocalState(key, next.prompt, '', { shared: true })
@@ -470,6 +477,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
         options: { worktrees: false },
         prompt: built.prompt,
         handoff: {
+          machine: targetMachine,
           thread: built.source.thread,
           title: built.source.title,
           runtime: built.source.runtime,
@@ -596,6 +604,12 @@ async function movePane(c: WindowContext, by: -1 | 1) {
   const move = paneMove(c, by)
   if (!move) return
   await c.dispatch('pane.move', { thread: move.thread, pane: move.pane, to: move.to }, { machine: move.machine, source: 'keys' })
+}
+
+/** Whether a window action's params schema declares a `machine` property (so `options.machine` can fill it). */
+function acceptsMachine(router: Router<WindowContext>, id: string): boolean {
+  const properties = (router.list().find((a) => a.id === id)?.params as { properties?: Record<string, unknown> } | undefined)?.properties
+  return Boolean(properties && 'machine' in properties)
 }
 
 /** Whether an action can run with no parameters (after the selection fills in a thread's): keys and the palette. */

@@ -7,6 +7,8 @@ import type { Json } from '@superegotools/protocol'
 
 /** Source thread metadata for an editable sibling handoff draft (`thread.handoffDraft` → `thread.draft`). */
 export type ThreadDraftHandoff = {
+  /** Machine the source thread lives on; omitted on older drafts, where it's the draft's own machine. */
+  machine?: string
   thread: string
   title: string
   runtime: string
@@ -37,7 +39,7 @@ export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined
 export const draftId = (d: ThreadDraft) => JSON.stringify([
   d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {}),
   ...d.conversation ? ['conversation'] : [],
-  ...d.handoff ? [`handoff:${d.handoff.thread}:${d.handoff.at ?? ''}`] : [],
+  ...d.handoff ? ['handoff', d.handoff.machine ?? d.machine, d.handoff.thread, d.handoff.at ?? ''] : [],
 ])
 
 export type History = { places: Place[]; at: number }

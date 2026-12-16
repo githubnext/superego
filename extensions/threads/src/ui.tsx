@@ -119,6 +119,31 @@ function remedyActions(gaps: readonly AgentCapability[]): AgentCapabilityAction[
   return actions
 }
 
+/** Dispatch a capability remedy action targeting this thread's actual machine and thread. */
+function dispatchCapabilityAction(
+  dispatch: ReturnType<typeof useDispatch>,
+  action: AgentCapabilityAction,
+  machine: MachineEntry | undefined,
+  thread: ThreadInfo,
+  source: string,
+) {
+  if (action.kind === 'new-thread') {
+    void dispatch('thread.draft', { machine: machine?.id ?? 'local', cwd: thread.cwd }, { source })
+      .catch((error) => console.error(error))
+    return
+  }
+  if (action.kind !== 'action') return
+  const params = action.action === 'thread.handoffSibling'
+    ? {
+        ...(action.params ?? {}),
+        ...(machine ? { machine: machine.id } : {}),
+        thread: typeof action.params?.thread === 'string' ? action.params.thread : thread.id,
+      }
+    : (action.params ?? {})
+  void dispatch(action.action, params, { ...(machine ? { machine: machine.id } : {}), source })
+    .catch((error) => console.error(error))
+}
+
 /** The model's row in the title bar's ··· menu, when there's no room for its button. */
 function ModelItem({ thread }: { thread: ThreadInfo }) {
   const label = modelButtonLabel(thread)
@@ -143,13 +168,7 @@ export function ModelButton({ machine, thread }: { machine?: MachineEntry; threa
   const runAction = (action: AgentCapabilityAction) => {
     setOpen(false)
     if (action.kind === 'details') { setOn(); return }
-    if (action.kind === 'new-thread') {
-      void dispatch('thread.draft', { machine: machine?.id ?? 'local', cwd: thread.cwd }, { source: 'threads' })
-        .catch((error) => console.error(error))
-      return
-    }
-    void dispatch(action.action, action.params ?? {}, { ...(machine ? { machine: machine.id } : {}), source: 'threads' })
-      .catch((error) => console.error(error))
+    dispatchCapabilityAction(dispatch, action, machine, thread, 'threads')
   }
 
   if (label && summary.state !== 'healthy') {
@@ -345,15 +364,7 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
   const capabilityActions = remedyActions(capabilitySummary.gaps)
 
   const runCapabilityAction = (action: AgentCapabilityAction) => {
-    if (action.kind === 'new-thread') {
-      void dispatch('thread.draft', { machine: machine.id, cwd: thread.cwd }, { source: 'details' })
-        .catch((error) => console.error(error))
-      return
-    }
-    if (action.kind === 'action') {
-      void dispatch(action.action, action.params ?? {}, { machine: machine.id, source: 'details' })
-        .catch((error) => console.error(error))
-    }
+    dispatchCapabilityAction(dispatch, action, machine, thread, 'details')
   }
 
   const openThread = (ref: RelatedThread, event: MouseEvent) => {
