@@ -2098,7 +2098,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__title.is-link:hover { text-decoration: underline; }
         .lead-board__gap { flex: none; width: 13px; height: 13px; border: 1.5px solid; border-radius: 50%; color: var(--superego-status-blocked-text); text-align: center; font: bold 10px/11px var(--superego-font); }
         .lead-board__totals, .lead-board__age { flex: none; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-        .lead-board__totals { display: grid; grid-template-columns: 35px 33px; gap: 3px; filter: saturate(.58); }
+        .lead-board__totals { display: grid; grid-template-columns: minmax(35px, max-content) minmax(33px, max-content); gap: 3px; white-space: nowrap; filter: saturate(.58); }
         .lead-board__totals .stat--del { grid-column: 2; }
         .lead-board__age { width: 58px; color: var(--superego-faint); }
         .lead-board__gate { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--superego-muted); }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A lane's line counts on Lead's board no longer break onto two lines when they're large.
 - Lead threads on Claude Agent or Antigravity run follow-ups, relays, and child reports one at a time, drain paused reports on resume, and keep idle lanes idle while a note is held.
 - Hand off a thread to an editable draft in the same folder across Superego, Claude Agent, and Antigravity, with no automatic send or hidden state transfer.
 - Home lets subscription-only users start a thread on their installed agent and chosen folder without asking for another provider.
