@@ -203,6 +203,21 @@ it('sends a busy parent one report after its run, however long, and none for a c
   expect(sent).toEqual([])
 })
 
+it('holds reports when admit refuses the slot and drains them once idle admits', async () => {
+  const { h, sent, find } = host()
+  let allowed = false
+  const reports = reporter({ ...h, admit: async () => ({ admitted: allowed }) }, { quietMs: 10, maxMs: 10 })
+  await reports.report(find('2'))
+  await vi.advanceTimersByTimeAsync(20)
+  expect(sent).toEqual([])
+  expect(reports.pending('1')).toEqual(['2'])
+  allowed = true
+  reports.idle('1')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(sent).toEqual([['1', 'Finished.\n\nDates are UTC now.\nAll tests pass.']])
+  expect(reports.pending('1')).toEqual([])
+})
+
 it('holds the reports of a parent stuck on a request too large, and sends them to the thread that continues it', async () => {
   const { h, sent, find, threads } = host()
   const reports = reporter(h, { quietMs: 10, maxMs: 10 })

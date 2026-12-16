@@ -2,7 +2,7 @@
 // Controlled fake Antigravity CLI (`agy`) speaking real ACP v1 NDJSON stdio + spawning the real Superego local stdio
 // MCP bridge (`mcpServers`), for end-to-end tests of subscription-backed Lead coordination on Antigravity.
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const stateDir = process.env.FAKE_LEAD_AGY_DIR
@@ -97,7 +97,10 @@ async function connectMcp(sessionId, mcpServers) {
 }
 
 function saveSession(rec) {
-  writeFileSync(join(sessionsDir, `${rec.sessionId}.json`), JSON.stringify(rec, null, 2))
+  const file = join(sessionsDir, `${rec.sessionId}.json`)
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify(rec, null, 2))
+  renameSync(tmp, file)
 }
 
 async function callMcp(rec, name, args) {
@@ -248,6 +251,19 @@ async function handle(msg) {
         answer = 'Queued Unavailable lane.'
       } else if (isLead && promptText.includes("Couldn't start")) {
         answer = 'Noted failed lane admission.'
+      } else if (isLead && promptText.includes('Test agy parent quota pause')) {
+        const r1 = await callMcp(rec, 'lane_start', { title: 'Agy after parent quota', prompt: 'Agy slow serial work', worktree: false })
+        const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'Agy after parent quota'
+        await callMcp(rec, 'board_ask', {
+          question: 'Resume agy after parent quota?',
+          options: ['Yes', 'Wait'],
+          about: [q1],
+        })
+        return fail(-32005, 'RESOURCE_EXHAUSTED: Parent plan quota exhausted', {
+          status: 'RESOURCE_EXHAUSTED',
+          reason: 'QUOTA_EXCEEDED',
+          resetTime: '2030-03-18T14:20:00.000Z',
+        })
       } else if (isLead && promptText.includes('Test agy quota pause')) {
         const r1 = await callMcp(rec, 'lane_start', { title: 'Agy quota lane 1', prompt: 'Hit Antigravity quota limit', worktree: false })
         const r2 = await callMcp(rec, 'lane_start', { title: 'Agy queued lane 2', prompt: 'Agy run after resume', worktree: false })
@@ -279,6 +295,9 @@ async function handle(msg) {
         })
       } else if (!isLead && promptText.includes('Agy fail ordinary')) {
         return fail(-32603, 'Internal tool failure: file not found')
+      } else if (!isLead && promptText.includes('Agy slow serial work')) {
+        await new Promise((r) => setTimeout(r, 140))
+        answer = 'Agy slow serial work completed.'
       } else if (!isLead && promptText.includes('Agy run after resume')) {
         answer = 'Agy queued lane 2 completed after resume.'
       } else if (!isLead && promptText.includes('Create agy.txt')) {

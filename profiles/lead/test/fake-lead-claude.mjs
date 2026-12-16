@@ -3,7 +3,7 @@
 // for end-to-end tests of subscription-backed Lead coordination (parent + child lanes, real in-process MCP,
 // real git worktree commits + proof checks, concurrency cap 1 tracking, cancellation, and failed admission).
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -57,7 +57,11 @@ const record = {
   turns: [],
   interrupted: false,
 }
-const save = () => writeFileSync(sessionFile, JSON.stringify(record, null, 2))
+const save = () => {
+  const tmp = `${sessionFile}.tmp`
+  writeFileSync(tmp, JSON.stringify(record, null, 2))
+  renameSync(tmp, sessionFile)
+}
 save()
 
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
@@ -237,6 +241,68 @@ async function handleTurn(userText) {
     } else if (isLead && userText.includes('Start recovery lane')) {
       await callMcp('lane_start', { title: 'Recovery lane', prompt: 'Quick done', worktree: false })
       answer = 'Queued Recovery lane.'
+    } else if (isLead && userText.includes('Test serialization')) {
+      const r1 = await callMcp('lane_start', { title: 'Serial lane 1', prompt: 'Slow serial work 1', worktree: false })
+      const r2 = await callMcp('lane_start', { title: 'Serial lane 2', prompt: 'Slow serial work 2', worktree: false })
+      const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'Serial lane 1'
+      await callMcp('board_ask', {
+        question: 'Approve serial rollout?',
+        options: ['Yes', 'No'],
+        about: [q1],
+      })
+      answer = 'Queued Serial lane 1 and Serial lane 2.'
+    } else if (isLead && userText.includes('Send followups to both lanes')) {
+      const listed = textOf(await callMcp('lane_list', {}))
+      const ids = [...listed.matchAll(/\(id (\d+)\)/g)].map((m) => m[1])
+      for (const id of ids) {
+        await callMcp('lane_send', { thread: id, text: `Followup for lane ${id}` })
+      }
+      // Small delay while parent is still in its turn so any overlapping immediate child start would show in maxActive.
+      await new Promise((r) => setTimeout(r, 120))
+      answer = `Queued followups for ${ids.length} lanes.`
+    } else if (isLead && userText.includes('Test parent quota queued only')) {
+      await callMcp('lane_start', { title: 'Only queued child', prompt: 'Slow serial work after parent quota', worktree: false })
+      send({
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt: 1900000000 },
+        uuid: `rl_${nextReq++}`,
+        session_id: sessionId,
+      })
+      send({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Parent rate limit exceeded',
+        session_id: sessionId,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      })
+      return
+    } else if (isLead && userText.includes('Start idle lane first')) {
+      await callMcp('lane_start', { title: 'Existing idle lane', prompt: 'Quick done', worktree: false })
+      answer = 'Queued Existing idle lane.'
+    } else if (isLead && userText.includes('Test parent quota pause')) {
+      const r1 = await callMcp('lane_start', { title: 'After parent quota', prompt: 'Slow serial work after parent quota', worktree: false })
+      const q1 = /Queued as (queued-[a-z0-9-]+)/i.exec(textOf(r1))?.[1] ?? 'After parent quota'
+      await callMcp('board_ask', {
+        question: 'Resume after parent quota?',
+        options: ['Yes', 'Wait'],
+        about: [q1],
+      })
+      send({
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt: 1900000000 },
+        uuid: `rl_${nextReq++}`,
+        session_id: sessionId,
+      })
+      send({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Parent rate limit exceeded',
+        session_id: sessionId,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      })
+      return
     } else if (isLead && userText.includes('Test quota pause')) {
       const r1 = await callMcp('lane_start', { title: 'Quota lane 1', prompt: 'Hit Claude quota limit', worktree: false })
       const r2 = await callMcp('lane_start', { title: 'Queued lane 2', prompt: 'Run after resume', worktree: false })
@@ -290,6 +356,10 @@ async function handleTurn(userText) {
         usage: { input_tokens: 10, output_tokens: 0 },
       })
       return
+    } else if (!isLead && (userText.includes('Slow serial work') || userText.includes('Followup for lane') || userText.includes('Sendback serial'))) {
+      if (userText.includes('Slow serial work 1')) writeFileSync(join(stateDir, 'serial-1-running'), sessionId)
+      await new Promise((r) => setTimeout(r, 140))
+      answer = `Completed: ${userText.slice(0, 60)}`
     } else if (!isLead && userText.includes('Run after resume')) {
       answer = 'Queued lane 2 completed after resume.'
     } else if (!isLead && userText.includes('Create greeting.txt')) {

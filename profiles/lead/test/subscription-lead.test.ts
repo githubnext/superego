@@ -78,7 +78,7 @@ async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what:
   throw new Error(`Timed out waiting for ${what} (last: ${JSON.stringify(last)})`)
 }
 
-async function startHarness(repo: string) {
+async function startHarness(repo: string, { parallel = 1 }: { parallel?: number } = {}) {
   const root = tempDir('lead-sub-daemon-')
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
@@ -174,9 +174,11 @@ async function startHarness(repo: string) {
   const readConcurrency = (dir: string): ConcurrencyLog =>
     JSON.parse(readFileSync(join(dir, 'concurrency.json'), 'utf8')) as ConcurrencyLog
 
-  // Enforce 1 concurrent vendor turn on both adapters.
-  await dispatch('settings.set', { key: 'claude-agent.parallel', value: 1 })
-  await dispatch('settings.set', { key: 'antigravity-agent.parallel', value: 1 })
+  // Enforce vendor parallel cap when requested (default 1 for existing tests; pass undefined to test vendor default 3).
+  if (parallel !== undefined) {
+    await dispatch('settings.set', { key: 'claude-agent.parallel', value: parallel })
+    await dispatch('settings.set', { key: 'antigravity-agent.parallel', value: parallel })
+  }
 
   const restart = async () => {
     await stopInstance()
@@ -662,5 +664,287 @@ describe('subscription-backed Lead coordination e2e', () => {
     )
     await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', 'claude ordinary lead idle')
     expect((await h.boardOf(claudeLead.id)).paused).toBeUndefined()
+  }, 30_000)
+
+  it('enforces single-slot serialization at vendor default parallel=3 across queued starts, lane_send to idle lanes, multiple held notes, lead.sendBack, decision relays, and thread-reports', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Serial Lead',
+      prompt: 'Test serialization',
+    })
+
+    // Wait for Serial lane 1 to be actively running, then answer the board decision while it runs.
+    // The decision relay MUST NOT wake the parent while Serial lane 1 is running.
+    await until(async () => existsSync(join(h.claudeDir, 'serial-1-running')), (ok) => ok, 'serial lane 1 running')
+    const boardWhileRunning = await h.boardOf(lead.id)
+    const decision = boardWhileRunning.decisions[0]!
+    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+
+    // Wait for both Serial lane 1 and Serial lane 2 to finish and Lead to go idle.
+    await until(
+      async () => {
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+        return children.length === 2 && children.every((c) => c.status.state !== 'working' && c.activeAt > c.createdAt)
+      },
+      (ok) => ok,
+      'both serial lanes finished',
+    )
+    await until(
+      () => h.threadOf(lead.id),
+      (t) => t?.status.state !== 'working',
+      'lead idle after both serial lanes',
+    )
+
+    // Now both lanes are idle. Ask Lead to call lane_send on BOTH idle lanes in one turn:
+    // - neither lane may start while parent is working
+    // - lane_send must NOT claim an idle lane "is working"
+    // - on tick, the two held notes must be delivered strictly one at a time, not concurrently
+    await h.call('thread.send', { thread: lead.id, text: 'Send followups to both lanes' })
+    await until(
+      async () => {
+        const b = await h.boardOf(lead.id)
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+        const parent = await h.threadOf(lead.id)
+        const followups = h.readSessions<{ turns: { role: string; prompt: string }[] }>(h.claudeDir)
+          .flatMap((s) => s.turns)
+          .filter((t) => t.role === 'child' && t.prompt.includes('Followup for lane')).length
+        return {
+          held: Object.keys(b.held),
+          sending: Object.keys(b.unconfirmed ?? {}),
+          children: children.map((c) => ({ id: c.id, state: c.status.state })),
+          parent: parent?.status.state,
+          followups,
+        }
+      },
+      (s) => s.held.length === 0 && s.children.every((c) => c.state !== 'working') && s.parent !== 'working' && s.followups === 2,
+      'both held followups delivered and completed',
+      5_000,
+    )
+
+    // Verify lane_send never claimed an idle lane "is working".
+    const sessionsAfterFollowup = h.readSessions<{ calls: { name: string; result: { content: { text?: string }[] } }[] }>(h.claudeDir)
+    const laneSendCalls = sessionsAfterFollowup.flatMap((s) => s.calls).filter((c) => c.name === 'lane_send')
+    expect(laneSendCalls).toHaveLength(2)
+    for (const call of laneSendCalls) {
+      const reply = call.result.content.map((b) => b.text ?? '').join('\n')
+      expect(reply).not.toContain('is working')
+      expect(reply).toContain('slot')
+    }
+
+    // Now test lead.sendBack on an idle lane: child starts AND relay notifies parent without overlapping child!
+    const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+    const targetLane = children[0]!
+    await h.dispatch('lead.sendBack', {
+      id: lead.id,
+      lane: targetLane.id,
+      text: 'Sendback serial check',
+      card: 'proof',
+    })
+    await until(
+      async () => {
+        const turns = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.claudeDir)
+        const childGot = turns.flatMap((s) => s.turns).some((t) => t.prompt.includes('Sendback serial check'))
+        const leadGot = turns.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns).some((t) => t.prompt.includes('Sendback serial check'))
+        const parent = await h.threadOf(lead.id)
+        const lane = await h.threadOf(targetLane.id)
+        return childGot && leadGot && parent?.status.state !== 'working' && lane?.status.state !== 'working'
+      },
+      (ok) => ok,
+      'sendBack delivered to child and relayed to parent',
+    )
+
+    // Verify decision was delivered to parent once (not lost or duplicated).
+    const allSessions = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.claudeDir)
+    const leadTurns = allSessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+    expect(leadTurns.filter((t) => t.prompt.includes('Approve serial rollout?'))).toHaveLength(1)
+
+    // Strict single concurrent slot throughout at vendor default parallel=3!
+    const conc = h.readConcurrency(h.claudeDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
+  }, 30_000)
+
+  it('drains child report and wakes parent after parent-only quota + queued child (no outbox decision) across restart at default parallel=3', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Parent Quota Queued Only',
+      prompt: 'Test parent quota queued only',
+    })
+
+    const pausedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused) && b.queued.length === 1,
+      'paused on parent quota with queued child only',
+    )
+    expect(pausedBoard.paused?.source.role).toBe('lead')
+
+    await h.restart()
+    await until(() => h.boardOf(lead.id), (b) => Boolean(b.paused), 'paused after restart')
+
+    // Resume: NO paused decision in outbox, so parent's facts['claude-agent'].quota is STILL set when the queued
+    // child finishes. thread-reports must NOT block the child's report on stale quota!
+    await h.dispatch('lead.resume', { id: lead.id })
+    await until(
+      async () => {
+        const b = await h.boardOf(lead.id)
+        const parent = await h.threadOf(lead.id)
+        const leadTurns = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.claudeDir)
+          .filter((s) => s.mcpTools.includes('lane_start'))
+          .flatMap((s) => s.turns)
+        return !b.paused && b.queued.length === 0 && parent?.status.state !== 'working' &&
+          leadTurns.some((t) => t.prompt.includes('Only queued child'))
+      },
+      (ok) => ok,
+      'parent woken by thread-reports after parent-only quota resume',
+    )
+
+    const leadTurns = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.claudeDir)
+      .filter((s) => s.mcpTools.includes('lane_start'))
+      .flatMap((s) => s.turns)
+    expect(leadTurns.filter((t) => t.prompt.includes('Test parent quota queued only'))).toHaveLength(1)
+    expect((await h.boardOf(lead.id)).paused).toBeUndefined()
+
+    const conc = h.readConcurrency(h.claudeDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
+  }, 30_000)
+
+  it('recovers from quota rejection on the parent Lead itself with paused decision, held note, and queued child across restart at default parallel=3 without blocking reports or replaying failed turn', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+
+    // 1. Start a Claude Agent Lead with one completed idle child lane, then hit quota on the parent itself
+    //    while queuing a second child and asking a decision.
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Parent Quota Lead',
+      prompt: 'Start idle lane first',
+    })
+    const existingLane = await until(
+      async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === lead.id && t.title === 'Existing idle lane'),
+      (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+      'existing idle lane completed',
+    )
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'lead idle before parent quota turn')
+
+    await h.call('thread.send', { thread: lead.id, text: 'Test parent quota pause' })
+
+    const pausedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused) && b.queued.length === 1 && b.decisions.length === 1,
+      'claude lead paused on parent quota',
+    )
+    expect(pausedBoard.paused).toMatchObject({
+      kind: 'quota',
+      agent: 'claude-agent',
+      source: { thread: lead.id, role: 'lead' },
+    })
+
+    // Queue a held note on the existing idle lane AND answer the board decision while paused.
+    await h.dispatch('lead.sendBack', {
+      id: lead.id,
+      lane: existingLane!.id,
+      text: 'Sendback serial after parent quota',
+      card: 'proof',
+    })
+    const decision = pausedBoard.decisions[0]!
+    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    const turnsBeforeRestart = h.readSessions<{ mcpTools: string[]; turns: unknown[] }>(h.claudeDir)
+      .filter((s) => s.mcpTools.includes('lane_start'))
+      .reduce((n, s) => n + s.turns.length, 0)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(h.readSessions<{ mcpTools: string[]; turns: unknown[] }>(h.claudeDir)
+      .filter((s) => s.mcpTools.includes('lane_start'))
+      .reduce((n, s) => n + s.turns.length, 0)).toBe(turnsBeforeRestart)
+
+    // Restart daemon while paused on parent quota.
+    await h.restart()
+    const restartedBoard = await until(
+      () => h.boardOf(lead.id),
+      (b) => Boolean(b.paused),
+      'parent quota paused board after restart',
+    )
+    expect(restartedBoard.paused?.source.role).toBe('lead')
+    expect(restartedBoard.queued).toHaveLength(1)
+    expect(restartedBoard.held[existingLane!.id]?.text).toBe('Sendback serial after parent quota')
+
+    // Explicit resume: clears paused, delivers held note to existing lane, starts queued child, delivers reports
+    // and paused decision, never replays failed parent turn, never re-pauses, strictly cap 1.
+    await h.dispatch('lead.resume', { id: lead.id })
+    await until(
+      async () => {
+        const b = await h.boardOf(lead.id)
+        const parent = await h.threadOf(lead.id)
+        const sessions = h.readSessions<{ mcpTools: string[]; turns: { role: string; prompt: string }[] }>(h.claudeDir)
+        const leadTurns = sessions.filter((s) => s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        const childTurns = sessions.filter((s) => !s.mcpTools.includes('lane_start')).flatMap((s) => s.turns)
+        const gotReport = leadTurns.some((t) => t.prompt.includes('After parent quota'))
+        const gotDecision = leadTurns.some((t) => t.prompt.includes('Resume after parent quota?') && t.prompt.includes('Yes'))
+        const gotHeld = childTurns.some((t) => t.prompt.includes('Sendback serial after parent quota'))
+        return !b.paused && b.queued.length === 0 && Object.keys(b.held).length === 0 &&
+          parent?.status.state !== 'working' && gotReport && gotDecision && gotHeld
+      },
+      (ok) => ok,
+      'parent woke with child report, held note ran, and paused decision delivered after resume',
+    )
+
+    // Failed parent turn was NEVER replayed.
+    const leadTurns = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.claudeDir)
+      .filter((s) => s.mcpTools.includes('lane_start'))
+      .flatMap((s) => s.turns)
+    expect(leadTurns.filter((t) => t.prompt.includes('Test parent quota pause'))).toHaveLength(1)
+    expect((await h.boardOf(lead.id)).paused).toBeUndefined()
+
+    const conc = h.readConcurrency(h.claudeDir)
+    expect(conc.maxActive).toBe(1)
+    expect(conc.active).toBe(0)
+
+    // 2. Antigravity parent hits RESOURCE_EXHAUSTED after queuing a child and asking a decision.
+    const agyLead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Agy Parent Quota Lead',
+      prompt: 'Test agy parent quota pause',
+    })
+    const agyPaused = await until(
+      () => h.boardOf(agyLead.id),
+      (b) => Boolean(b.paused) && b.queued.length === 1 && b.decisions.length === 1,
+      'agy lead paused on parent quota',
+    )
+    expect(agyPaused.paused?.source.role).toBe('lead')
+    await h.dispatch('lead.decide', { id: agyLead.id, decision: agyPaused.decisions[0]!.id, text: 'Yes' })
+    await h.restart()
+    await until(() => h.boardOf(agyLead.id), (b) => Boolean(b.paused), 'agy paused after restart')
+    await h.dispatch('lead.resume', { id: agyLead.id })
+    await until(
+      async () => {
+        const b = await h.boardOf(agyLead.id)
+        const parent = await h.threadOf(agyLead.id)
+        const turns = h.readSessions<{ mcpTools: string[]; turns: { prompt: string }[] }>(h.agyDir)
+          .filter((s) => s.mcpTools.includes('lane_start'))
+          .flatMap((s) => s.turns)
+        return !b.paused && b.queued.length === 0 && parent?.status.state !== 'working' &&
+          turns.some((t) => t.prompt.includes('Agy after parent quota')) &&
+          turns.some((t) => t.prompt.includes('Resume agy after parent quota?') && t.prompt.includes('Yes'))
+      },
+      (ok) => ok,
+      'agy parent woke with child report and paused decision after resume',
+    )
+    const agyConc = h.readConcurrency(h.agyDir)
+    expect(agyConc.maxActive).toBe(1)
+    expect(agyConc.active).toBe(0)
   }, 30_000)
 })

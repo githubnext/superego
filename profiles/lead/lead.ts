@@ -100,6 +100,8 @@ export type State = {
   paused?: LeadPaused
   /** Quota rejection timestamps (`quota.at`) already resumed past, by thread id, so old failures don't re-pause. */
   quotaSeen?: Record<string, number>
+  /** Local child lanes whose non-quota report arrived while paused (lane id → activeAt), to drain after restart if thread-reports' memory cleared. */
+  pausedReports?: Record<string, number>
 }
 
 /** Its lanes whose last run failed, by key, as the board has them. */
@@ -337,7 +339,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         get: async (leadId: string) => tidy(leadId, await stored.get(leadId)),
         update: (leadId: string, edit: (s: State | undefined) => State | undefined) => stored.update(leadId, (s) => edit(tidy(leadId, s))),
       }
-      superego.facts<State>(({ state: s }) => s?.paused ? { paused: s.paused } as Json : undefined)
+      superego.facts<State>(({ id, state: s }) => {
+        const paused = s?.paused
+        const quotaSeen = s?.quotaSeen?.[id]
+        if (!paused && quotaSeen === undefined) return undefined
+        return {
+          ...(paused ? { paused } : {}),
+          ...(quotaSeen !== undefined ? { quotaSeen } : {}),
+        } as Json
+      })
       /** What each lead's board shows besides what the window knows of threads. */
       const boards = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
       /** Each lead's lanes whose last run failed (here and on other machines), as its last tick found them. */
@@ -388,8 +398,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           failing--
           throw new Error('Telling the lead failed (failTells)')
         }
-        const { held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet && !failed ? { quiet: true } : {}), ...(failed ? { failed: true } : {}) })
+        const { woke, held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet && !failed ? { quiet: true } : {}), ...(failed ? { failed: true } : {}) })
         if (held) console.error(`lead: ${leadId} not woken: ${held}`)
+        return woke
       }
       /**
        * Record what a lead is to be told, in its outbox, with `mark` (what says it's recorded: `reported`, `warned`…) in
@@ -404,26 +415,70 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       /**
        * Tell a lead what its outbox holds, as one message (waking it if any of it wakes; quiet if all of it is; a failure
        * if any of it is), then drop what was told.
+       * For an external-agent Lead, waking the parent shares the single execution slot so it never overlaps a child lane.
        */
       async function flush(leadId: string) {
-        const current = await state.get(leadId)
-        if (current?.paused) return
-        const out = current?.outbox ?? []
-        if (!out.length) return
-        await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet), out.some((o) => o.failed))
-        const told = new Set(out.map((o) => o.id))
-        await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
+        const leadThread = await live(leadId)
+        if (!leadThread) return
+        if (!externalAgent(leadThread)) {
+          const current = await state.get(leadId)
+          if (current?.paused) return
+          const out = current?.outbox ?? []
+          if (!out.length) return
+          await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet), out.some((o) => o.failed))
+          const told = new Set(out.map((o) => o.id))
+          await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
+          return
+        }
+        await withSlots(leadId, async () => {
+          const current = await state.get(leadId)
+          if (current?.paused) return
+          const out = current?.outbox ?? []
+          if (!out.length) return
+          const waking = out.some((o) => o.wake)
+          if (waking && await externalSlotBusy(leadId)) return
+          if (waking) slotClaimed.set(leadId, { thread: leadId, beforeActiveAt: leadThread.activeAt, at: Date.now() })
+          try {
+            const woke = await tell(leadId, out.map((o) => o.text).join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed))
+            if (waking && !woke) releaseSlotClaim(leadId, leadId)
+          } catch (error) {
+            if (waking) releaseSlotClaim(leadId, leadId)
+            throw error
+          }
+          const told = new Set(out.map((o) => o.id))
+          await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
+        })
       }
       /**
        * The user did something on the board the lead should hear of: their words, as a message.
-       * When paused on a vendor usage limit, hold it in the outbox instead of waking into the exhausted plan.
+       * When paused on a vendor usage limit, or when an external-agent Lead's single slot is occupied,
+       * hold it in the outbox instead of waking into an exhausted plan or overlapping a running lane.
        */
       const relay = async (leadId: string, words: string) => {
-        if ((await state.get(leadId))?.paused) {
-          await post(leadId, words, { wake: true })
+        const leadThread = await live(leadId)
+        if (!leadThread || !externalAgent(leadThread)) {
+          if ((await state.get(leadId))?.paused) {
+            await post(leadId, words, { wake: true })
+            return
+          }
+          await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
           return
         }
-        await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+        const queued = await withSlots(leadId, async () => {
+          if ((await state.get(leadId))?.paused || await externalSlotBusy(leadId)) {
+            await post(leadId, words, { wake: true })
+            return true
+          }
+          slotClaimed.set(leadId, { thread: leadId, beforeActiveAt: leadThread.activeAt, at: Date.now() })
+          try {
+            await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+            return false
+          } catch (error) {
+            releaseSlotClaim(leadId, leadId)
+            throw error
+          }
+        })
+        if (queued) void poke()
       }
 
       /** A lane's worktree as it stands (worktrees.status): undefined for one without; rejects when git can't tell. */
@@ -637,14 +692,88 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       /**
-       * A lead's slots, taken one at a time: lane_start and the queue's turn each count what runs and start in it,
-       * so the two never start a lane over the cap together.
+       * A lead's slots, taken one at a time: lane_start, queued starts, held-note deliveries, outbox wakes,
+       * board relays, and thread-reports all serialize through this lock so external-agent Leads never exceed 1 slot.
        */
       const slotLocks = new Map<string, Promise<unknown>>()
       const withSlots = <T>(leadId: string, work: () => Promise<T>) => locked(slotLocks, leadId, work)
       /** How many of a lead's lanes take a slot now. */
       const busyOf = async (leadId: string, at = Date.now()) =>
         (await superego.threads.list()).filter((t) => t.parent === leadId && running(t, at)).length
+
+      const CLAIM_TTL = 10_000
+      /**
+       * For external-agent Leads, a slot claimed by a just-dispatched start/send/wake before `turnStart` flips
+       * `status.state` to `'working'`. Cleared immediately once the target thread is working, gone, or its `activeAt`
+       * advances past `beforeActiveAt` (meaning its turn already ran), or on dispatch error / TTL.
+       */
+      const slotClaimed = new Map<string, { thread?: string; beforeActiveAt?: number; at: number }>()
+      const releaseSlotClaim = (leadId: string, thread?: string) => {
+        const claim = slotClaimed.get(leadId)
+        if (claim && (!thread || !claim.thread || claim.thread === thread)) slotClaimed.delete(leadId)
+      }
+      const clearSlotClaim = (thread: ThreadInfo) => {
+        if (thread.parent) releaseSlotClaim(thread.parent, thread.id)
+        releaseSlotClaim(thread.id, thread.id)
+      }
+      async function checkQuotaPause(leadThread: ThreadInfo, lanes: readonly ThreadInfo[]): Promise<boolean> {
+        const before = await state.get(leadThread.id)
+        const fresh = detectQuotaPause(leadThread, lanes, before)
+        if (fresh && (!before?.paused || fresh.at > before.paused.at || fresh.source.thread !== before.paused.source.thread)) {
+          await state.update(leadThread.id, (s) => ({ ...s, paused: fresh }))
+          superego.invalidate()
+        }
+        return Boolean(fresh ?? before?.paused)
+      }
+      /**
+       * Shared admission predicate for an external-agent Lead's single execution slot (called inside `withSlots`).
+       * True when paused on quota, or when the parent, any local child lane, an unconfirmed local launch, or an
+       * in-flight wake/send holds the slot.
+       */
+      async function externalSlotBusy(leadId: string, at = Date.now()): Promise<boolean> {
+        const all = await superego.threads.list()
+        const latestLead = all.find((t) => t.id === leadId && !t.archived)
+        if (!latestLead || !externalAgent(latestLead)) return false
+        const lanes = all.filter((t) => t.parent === leadId && !t.archived)
+        if (await checkQuotaPause(latestLead, lanes)) return true
+        const claim = slotClaimed.get(leadId)
+        if (claim) {
+          if (at - claim.at >= CLAIM_TTL) {
+            slotClaimed.delete(leadId)
+          } else if (claim.thread) {
+            const target = all.find((t) => t.id === claim.thread && !t.archived)
+            if (!target || target.status.state === 'working' || (claim.beforeActiveAt !== undefined && target.activeAt > claim.beforeActiveAt)) {
+              slotClaimed.delete(leadId)
+            } else {
+              return true
+            }
+          } else {
+            return true
+          }
+        }
+        if (latestLead.status.state === 'working') return true
+        const current = await state.get(leadId)
+        if ((current?.queue ?? []).some((q) => !q.args.machine && Boolean(q.launching))) return true
+        if (lanes.some((t) => running(t, at))) return true
+        return false
+      }
+
+      // Shared admission methods used by `thread-reports` so child report wakes obey the exact same single-slot rule.
+      superego.method('lead.claimSlot', async ({ id }) => {
+        const isMine = (await superego.threads.list({ mine: true })).some((t) => t.id === id)
+        if (!isMine) return { admitted: true, external: false }
+        return withSlots(id, async () => {
+          const latestLead = await live(id)
+          if (!latestLead || !externalAgent(latestLead)) return { admitted: true, external: false }
+          if ((await state.get(id))?.paused || await externalSlotBusy(id)) return { admitted: false, external: true }
+          slotClaimed.set(id, { thread: id, beforeActiveAt: latestLead.activeAt, at: Date.now() })
+          return { admitted: true, external: true }
+        })
+      }, { params: obj({ id: str() }) })
+      superego.method('lead.releaseClaim', ({ id }) => {
+        releaseSlotClaim(id, id)
+        return null
+      }, { params: obj({ id: str() }) })
 
       /** Send a lane a message from its lead (signed as from it). */
       async function sendToLane(leadThread: ThreadInfo, laneId: string, body: string) {
@@ -685,10 +814,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return { ...s, held: { ...s.held, [key]: note } }
         })
         const note = next?.held?.[key]
-        if (note?.revision !== revision) return 'waiting'
-        if (next?.sending?.[key]) return 'blocked'
-        if (next?.paused || lane.status.state === 'working' || lane.status.state === 'blocked') return note
-        return deliver(lead, key, note)
+        if (note?.revision !== revision) return 'waiting' as const
+        if (next?.sending?.[key]) return 'blocked' as const
+        if (next?.paused) return { note, reason: 'paused' as const }
+        if (lane.status.state === 'working' || lane.status.state === 'blocked') return { note, reason: 'lane' as const }
+        const delivered = await deliver(lead, key, note)
+        if (delivered === 'slot') return { note, reason: 'slot' as const }
+        return delivered
       }
 
       // Handoff moves the remote registry, but the lane still names the lead that started it.
@@ -723,45 +855,55 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       // Preflight can be repeated safely. Only the winner of the subsequent compare-and-move can dispatch.
-      async function deliver(lead: ThreadInfo, key: string, note: HeldNote) {
+      async function deliver(lead: ThreadInfo, key: string, note: HeldNote): Promise<'sent' | 'blocked' | 'waiting' | 'slot'> {
         const id = lead.id
-        let destination
-        try {
-          destination = await laneNow(id, key)
-          const { lane, remote } = destination
-          if (destination.key !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return 'waiting'
-          if (remote) {
-            if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread ||
-              lane.parentAt?.machine !== superego.machine.id || !await continues(lead, lane.parentAt.thread)) return 'waiting'
-          } else if (lane.parent !== id) return 'waiting'
-          const ownership = await claimLanes(remote?.link, [lane.id])
-          if (!ownership?.owned?.has(lane.id)) return 'waiting'
-        } catch (error) {
-          console.error(`lead: checking ${key} before sending failed:`, error)
-          return 'waiting'
-        }
-        const revision = randomUUID()
-        activeClaims.add(revision)
-        try {
-          const next = await keep(id, s => {
-            const r = s.remote?.[key]
-            if (isRemoteKey(key) && (!r || r.taken || r.archived)) return s
-            if (s.sending?.[key] || s.held?.[key]?.revision !== note.revision) return s
-            return { ...s, held: withoutKey(s.held, key), sending: { ...s.sending, [key]: { ...note, revision } } }
-          })
-          if (next?.sending?.[key]?.revision !== revision || superego.signal.aborted) return 'waiting'
-          try {
-            await destination.send(lead, note.text)
-            await acknowledge(id, key, revision)
-            return 'sent'
-          } catch (error) {
-            console.error(`lead: delivery to ${key} unconfirmed:`, error)
-            activeClaims.delete(revision)
-            await keep(id)
-            await post(id, `Delivery to ${key} unconfirmed: ${message(error)}. Check the lane transcript and resolve on the board. Don't resend.`, { wake: false })
-            return 'blocked'
+        const serialLocal = !isRemoteKey(key) && Boolean(externalAgent(lead))
+        const run = async (): Promise<'sent' | 'blocked' | 'waiting' | 'slot'> => {
+          if (serialLocal) {
+            if ((await state.get(id))?.paused || await externalSlotBusy(id)) return 'slot'
           }
-        } finally { activeClaims.delete(revision) }
+          let destination
+          try {
+            destination = await laneNow(id, key)
+            const { lane, remote } = destination
+            if (destination.key !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return 'waiting'
+            if (remote) {
+              if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread ||
+                lane.parentAt?.machine !== superego.machine.id || !await continues(lead, lane.parentAt.thread)) return 'waiting'
+            } else if (lane.parent !== id) return 'waiting'
+            const ownership = await claimLanes(remote?.link, [lane.id])
+            if (!ownership?.owned?.has(lane.id)) return 'waiting'
+          } catch (error) {
+            console.error(`lead: checking ${key} before sending failed:`, error)
+            return 'waiting'
+          }
+          const revision = randomUUID()
+          activeClaims.add(revision)
+          try {
+            const next = await keep(id, s => {
+              if (s.paused) return s
+              const r = s.remote?.[key]
+              if (isRemoteKey(key) && (!r || r.taken || r.archived)) return s
+              if (s.sending?.[key] || s.held?.[key]?.revision !== note.revision) return s
+              return { ...s, held: withoutKey(s.held, key), sending: { ...s.sending, [key]: { ...note, revision } } }
+            })
+            if (next?.sending?.[key]?.revision !== revision || superego.signal.aborted) return 'waiting'
+            if (serialLocal) slotClaimed.set(id, { thread: destination.lane.id, beforeActiveAt: destination.lane.activeAt, at: Date.now() })
+            try {
+              await destination.send(lead, note.text)
+              await acknowledge(id, key, revision)
+              return 'sent'
+            } catch (error) {
+              if (serialLocal) releaseSlotClaim(id, destination.lane.id)
+              console.error(`lead: delivery to ${key} unconfirmed:`, error)
+              activeClaims.delete(revision)
+              await keep(id)
+              await post(id, `Delivery to ${key} unconfirmed: ${message(error)}. Check the lane transcript and resolve on the board. Don't resend.`, { wake: false })
+              return 'blocked'
+            }
+          } finally { activeClaims.delete(revision) }
+        }
+        return serialLocal ? withSlots(id, run) : run()
       }
 
       /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
@@ -953,9 +1095,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return { ...s, queue: queue.map((q) => q.id === request.id ? request : q) }
         })
         let lane: ThreadInfo
+        const serialLocal = !request.args.machine && Boolean(externalAgent((await live(leadId)) ?? { agent: undefined } as ThreadInfo))
+        if (serialLocal) slotClaimed.set(leadId, { at: Date.now() })
         try {
           lane = await start(launch.id)
+          if (serialLocal) {
+            if (lane.status.state === 'working') releaseSlotClaim(leadId)
+            else slotClaimed.set(leadId, { thread: lane.id, beforeActiveAt: lane.activeAt, at: Date.now() })
+          }
         } catch (error) {
+          if (serialLocal) releaseSlotClaim(leadId)
           const reason = message(label ? machineError(error, label) : error)
           // No marker (including older machines): a missing reply isn't evidence of refusal.
           if (error instanceof RpcError && error.data?.threadNotCreated === true) {
@@ -1399,7 +1548,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       async function tickLead(leadThread: ThreadInfo, all: ThreadInfo[]) {
         let failed: { error: unknown } | undefined
         try { await tickLeadNow(leadThread, all) } catch (error) { failed = { error } }
-        if (!superego.signal.aborted) await flush(leadThread.id)
+        if (!superego.signal.aborted) {
+          await flush(leadThread.id)
+          if (externalAgent(leadThread) && !(await state.get(leadThread.id))?.paused && !await externalSlotBusy(leadThread.id)) {
+            await superego.call('thread-reports.idle', { thread: leadThread.id }).catch(() => {})
+          }
+        }
         if (failed) throw failed.error
       }
 
@@ -1449,7 +1603,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           for (const lane of lanes) {
             const note = current?.held?.[lane.id]
             if (note && !current.sending?.[lane.id] && lane.status.state !== 'working' && lane.status.state !== 'blocked') {
-              if (await deliver(leadThread, lane.id, note) === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
+              const delivered = await deliver(leadThread, lane.id, note)
+              if (delivered === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
+              if (externalAgent(leadThread) && (delivered === 'sent' || delivered === 'slot')) break
             }
           }
         }
@@ -1465,10 +1621,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             problems[lane.id] = 'Lane ownership unconfirmed.'
             continue
           }
+          const holdReport = isPaused && Boolean(externalAgent(leadThread)) && !quotaOf(lane)
           await state.update(leadThread.id, (s) => ({
             ...s,
             reports: [report, ...(s?.reports ?? []).filter((r) => r.id !== lane.id)],
             reported: Object.fromEntries([...Object.entries(s?.reported ?? {}).filter(([id]) => liveIds.has(id)), [lane.id, lane.activeAt]]),
+            ...(holdReport ? { pausedReports: { ...s?.pausedReports, [lane.id]: lane.activeAt } } : {}),
           }))
         }
 
@@ -1535,14 +1693,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               continue
             }
             if (!free.has(where)) {
-              const busy = link ? await remoteBusy(leadThread.id, link).catch((error: unknown) => {
-                // It waits until they can be: said on its row.
-                console.error(`lead: counting ${leadThread.id}'s lanes on ${link.label} failed:`, error)
-                problems[next.id] = `It waits: its lanes on ${link.label} can't be counted (${message(error)})`
-                return Infinity
-              }) : await busyOf(leadThread.id)
-              const parentSlot = !where && parentBusy(latestLead) ? 1 : 0
-              free.set(where, most - busy - parentSlot - (reserved.get(where) ?? 0))
+              if (!where && externalAgent(latestLead)) {
+                free.set(where, (await externalSlotBusy(leadThread.id, at)) ? 0 : 1)
+              } else {
+                const busy = link ? await remoteBusy(leadThread.id, link).catch((error: unknown) => {
+                  // It waits until they can be: said on its row.
+                  console.error(`lead: counting ${leadThread.id}'s lanes on ${link.label} failed:`, error)
+                  problems[next.id] = `It waits: its lanes on ${link.label} can't be counted (${message(error)})`
+                  return Infinity
+                }) : await busyOf(leadThread.id)
+                free.set(where, most - busy - (reserved.get(where) ?? 0))
+              }
             }
             if (free.get(where)! <= 0) continue
             let prepared: { start: (id: string) => Promise<ThreadInfo>; project?: string }
@@ -1615,9 +1776,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       superego.signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(first) })
       // Promptly as a turn ends, a thread asks or is archived: held notes, reports and the queue move on at once.
       superego.thread({
-        turnEnd() { void poke() },
-        archived() { void poke() },
-        blocked() { void poke() },
+        turnStart(thread) { clearSlotClaim(thread) },
+        turnEnd(thread) { clearSlotClaim(thread); void poke() },
+        archived(thread) { clearSlotClaim(thread); void poke() },
+        blocked(thread) { clearSlotClaim(thread); void poke() },
       })
 
       // Landing, lane_land's and the board's Land's: one lander, so the two take turns. Its scratch worktrees an earlier
@@ -1714,7 +1876,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 const current = await state.get(leadThread.id)
                 const pending = (current?.queue ?? []).filter((q) => q.args.machine === args.machine)
                 const reserved = pending.filter((q) => q.launching).length
-                const parentSlot = !link && parentBusy(leadThread) ? 1 : 0
+                const parentSlot = !link && (parentBusy(leadThread) || Boolean(externalAgent(leadThread) && slotClaimed.has(leadThread.id))) ? 1 : 0
                 const busy = reserved + parentSlot + (link ? await remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at))
                 const queued = pending.length - reserved
                 const most = laneCapOf(leadThread)
@@ -1770,12 +1932,20 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               }
               if (held === 'blocked') return text(`Delivery to ${name} pending or unconfirmed. Check the board. Don't resend.`)
               if (held === 'waiting') return text(`Saved a note for ${name}. Check the board for delivery. Don't resend.`)
+              const noteWords = held.note.count > 1 ? `Added to the held note (${held.note.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
+              if (held.reason === 'paused') {
+                return text(`${name} is paused on a usage limit. ${noteWords}: it goes after the user resumes on the board. ` +
+                  'No need to send again; lane_drop_note cancels it.')
+              }
+              if (held.reason === 'slot') {
+                return text(`${name} is waiting for the single execution slot. ${noteWords}: it goes as one message when the slot is free (end your turn so it can run). ` +
+                  'No need to send again; lane_drop_note cancels it.')
+              }
               const now = Date.now()
               const how = lane.status.state === 'blocked'
                 ? 'is waiting on the user'
                 : `is working (last progress ${minutes(now - lane.activeAt)} ago${doing(await activity())})`
-              const note = held.count > 1 ? `Added to the held note (${held.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
-              return text(`${name} ${how}. ${note}: it goes as one message when the lane is free. ` +
+              return text(`${name} ${how}. ${noteWords}: it goes as one message when the lane is free. ` +
                 'No need to send again; lane_drop_note cancels it.')
             },
           }),
@@ -2139,14 +2309,29 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (!before?.paused) return { resumed: false }
           const leadThread = await superego.threads.get(id)
           const all = await superego.threads.list()
+          const lanes = all.filter((x) => x.parent === id && !x.archived)
           const seen: Record<string, number> = { ...(before.quotaSeen ?? {}) }
-          for (const t of [leadThread, ...all.filter((x) => x.parent === id && !x.archived)]) {
+          for (const t of [leadThread, ...lanes]) {
             const q = quotaOf(t)
             if (q) seen[t.id] = Math.max(seen[t.id] ?? 0, q.at)
           }
           seen[before.paused.source.thread] = Math.max(seen[before.paused.source.thread] ?? 0, before.paused.at)
-          await keep(id, ({ paused: _, ...s }) => ({ ...s, quotaSeen: seen }))
+          const pausedReports = before.pausedReports ?? {}
+          await keep(id, ({ paused: _, pausedReports: _pr, ...s }) => ({ ...s, quotaSeen: seen }))
           superego.invalidate()
+          const idleResult = await superego.call('thread-reports.idle', { thread: id })
+            .catch(() => ({ pending: [] })) as { pending?: string[] } | undefined
+          const pendingInReports = new Set(idleResult?.pending ?? [])
+          for (const [laneId, activeAt] of Object.entries(pausedReports)) {
+            if (pendingInReports.has(laneId)) continue
+            const lane = lanes.find((l) => l.id === laneId)
+            if (!lane || lane.archived || lane.activeAt !== activeAt || quotaOf(lane)) continue
+            if (superego.threads.parentRead(lane)) continue
+            if (!(await claimLanes(undefined, [lane.id]))?.owned?.has(lane.id)) continue
+            const text = (await describeReport(lane, () => answerOf(lane.id), {})).named
+            const failed = lane.status.state === 'error'
+            await post(id, text, { wake: true, quiet: !failed, failed })
+          }
           void poke()
           return { resumed: true }
         },
@@ -2348,7 +2533,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const { key, lane: now, name } = await laneNow(id, lane, there)
           const body = words.trim()
           const result = await enqueue(leadThread, key, now, body)
-          const how = result === 'sent' ? 'sent it' : result === 'blocked' ? 'delivery pending or unconfirmed; check the board, don’t resend' : 'held it for when the lane is free'
+          const how = result === 'sent'
+            ? 'sent it'
+            : result === 'blocked'
+              ? 'delivery pending or unconfirmed; check the board, don’t resend'
+              : typeof result === 'object' && result.reason === 'paused'
+                ? 'held it while paused on a usage limit'
+                : typeof result === 'object' && result.reason === 'slot'
+                  ? 'held it for when a slot is free'
+                  : 'held it for when the lane is free'
           void poke()
           const where = card === 'proof' ? `On ${name}'s Proof card, the user sent it back instead of landing it` : `On ${name}'s ${card === 'stalled' ? 'Stalled' : 'Failed'} card, the user wrote to it`
           // The lane has accepted the reply. A failure to notify the lead must not offer a retry of the card.

@@ -54,6 +54,11 @@ export type ReportsHost = {
   send(id: string, text: string, from?: string, failed?: boolean): Promise<void>
   /** Whether it's in a run, or can't take messages (`stuck`): its reports wait for `idle`. */
   busy(thread: ThreadInfo): boolean
+  /**
+   * Optional shared admission gate (e.g. an external-agent Lead's single execution slot): checked right before
+   * sending when there is at least one report to deliver. Returning `{ admitted: false }` keeps the batch `due`.
+   */
+  admit?(thread: ThreadInfo): Promise<{ admitted: boolean; release?: () => Promise<void> }>
   /** Whether its parent read it as it stands (or later): `threads.parentRead`. */
   read(thread: ThreadInfo): boolean
   /** Still eligible when a batch flushes, after reading the answer. */
@@ -81,15 +86,36 @@ export type LetGo = { afterMs: number; everyMs: number }
 export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_000 }
 /** How a parent checks its lanes here: `{ threads }` → `{ taken, owned }`. An omitted id is unknown, never permission. */
 export const CLAIM = 'thread-reports.claim'
+/** Tell thread-reports a parent is free again (e.g. after `lead.resume`), returning child ids currently queued for it. */
+export const IDLE = 'thread-reports.idle'
+
+/** Timestamp of a structured vendor quota/rate-limit rejection on `thread.facts[kind].quota`, if any. */
+function quotaAt(thread: ThreadInfo): number | undefined {
+  const kind = thread.agent?.kind
+  if (!kind) return undefined
+  const fact = thread.facts?.[kind]
+  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return undefined
+  const quota = (fact as { quota?: unknown }).quota
+  if (!quota || typeof quota !== 'object' || Array.isArray(quota)) return undefined
+  const { reason, at } = quota as { reason?: unknown; at?: unknown }
+  return typeof reason === 'string' && typeof at === 'number' ? at : undefined
+}
 
 /** Whether a thread's external agent recorded a structured vendor quota/rate-limit rejection. */
-function quotaRejected(thread: ThreadInfo): boolean {
-  const kind = thread.agent?.kind
-  if (!kind) return false
-  const fact = thread.facts?.[kind]
-  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return false
-  const quota = (fact as { quota?: unknown }).quota
-  return Boolean(quota && typeof quota === 'object' && !Array.isArray(quota) && typeof (quota as { reason?: unknown }).reason === 'string')
+const quotaRejected = (thread: ThreadInfo) => quotaAt(thread) !== undefined
+
+/** Newest vendor quota rejection timestamp already resumed past by Lead (`thread.facts.lead.quotaSeen`). */
+function leadQuotaSeen(thread: ThreadInfo): number {
+  const fact = thread.facts?.lead
+  if (!fact || typeof fact !== 'object' || Array.isArray(fact)) return 0
+  const seen = (fact as { quotaSeen?: unknown }).quotaSeen
+  return typeof seen === 'number' ? seen : 0
+}
+
+/** Whether a parent thread has an external vendor quota rejection that has not been resumed past by Lead. */
+function unresolvedQuota(thread: ThreadInfo): boolean {
+  const at = quotaAt(thread)
+  return at !== undefined && at > leadQuotaSeen(thread)
 }
 
 /** Whether a Lead thread is currently paused on a vendor quota/rate limit. */
@@ -121,27 +147,53 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
     const batch = batches.get(parent)
     if (!batch || batch.flushing) return
     batch.flushing = true
-    const to = await host.info(parent)
-    batch.flushing = false
-    // Continued in another: they go to that one.
-    if (to?.continuedIn) { moved(parent, to.continuedIn); flushing(to.continuedIn); return }
-    if (!hears(to)) { batches.delete(parent); return }
-    // In a run: it's decided what goes when the run ends, not now.
-    if (host.busy(to)) {
-      batch.due = true
-      if (batch.ended) { batch.ended = false; flushing(parent) }
-      return
+    let retry = false
+    let gate: { admitted: boolean; release?: () => Promise<void> } | undefined
+    let going: Report[] = []
+    try {
+      const to = await host.info(parent)
+      // Continued in another: they go to that one.
+      if (to?.continuedIn) { moved(parent, to.continuedIn); flushing(to.continuedIn); return }
+      if (!hears(to)) { batches.delete(parent); return }
+      // In a run: it's decided what goes when the run ends, not now.
+      if (host.busy(to)) {
+        batch.due = true
+        if (batch.ended) { batch.ended = false; retry = true }
+        return
+      }
+      const snapshot = [...batch.reports.entries()]
+      going = (await Promise.all(snapshot.map(async ([, r]) => {
+        const now = await host.info(r.thread.id)
+        // Archived since, or read since (by waiting on it, say): the parent has no use for it.
+        return now && !now.archived && !host.read(r.thread) && await host.owned(now) ? r : undefined
+      }))).filter((r) => r !== undefined)
+      if (going.length && host.admit) {
+        gate = await host.admit(to)
+        if (!gate.admitted) {
+          batch.due = true
+          if (batch.ended) { batch.ended = false; retry = true }
+          return
+        }
+      }
+      for (const [id, r] of snapshot) {
+        if (batch.reports.get(id) === r) batch.reports.delete(id)
+      }
+      if (batch.reports.size === 0) batches.delete(parent)
+      else batch.due = true
+    } finally {
+      batch.flushing = false
+      if (retry) flushing(parent)
     }
-    batches.delete(parent)
-    const going = (await Promise.all([...batch.reports.values()].map(async (r) => {
-      const now = await host.info(r.thread.id)
-      // Archived since, or read since (by waiting on it, say): the parent has no use for it.
-      return now && !now.archived && !host.read(r.thread) && await host.owned(now) ? r : undefined
-    }))).filter((r) => r !== undefined)
+    if (!going.length) return
     // One child's: from it, as its own thread_send would be (a window says so); several's, from none of them.
     const failed = going.some((r) => r.thread.status.state === 'error')
-    if (going.length === 1) await host.send(parent, going[0]!.text.alone, going[0]!.thread.id, failed)
-    else if (going.length) await host.send(parent, going.map((r) => r.text.named).join('\n\n---\n\n'), undefined, failed)
+    try {
+      if (going.length === 1) await host.send(parent, going[0]!.text.alone, going[0]!.thread.id, failed)
+      else await host.send(parent, going.map((r) => r.text.named).join('\n\n---\n\n'), undefined, failed)
+    } catch (error) {
+      await gate?.release?.()
+      throw error
+    }
   }
   const flushing = (parent: string) => { flush(parent).catch((error) => console.error(`thread-reports: to ${parent}:`, error)) }
   /** What waits for `from` waits for `to` instead, with what waits for it already. */
@@ -187,6 +239,10 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       if (batch?.flushing) batch.ended = true
       else if (batch?.due) flushing(parent)
     },
+    pending(parent: string) {
+      const batch = batches.get(parent)
+      return batch ? [...batch.reports.keys()] : []
+    },
     /** `from` is continued in `to`: what waited for it goes to `to` once its run ends. */
     moved,
     stop() {
@@ -206,7 +262,24 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const reports = reporter({
       info, answer: (id) => s.threads.lastAnswer(id), read: (thread) => s.threads.parentRead(thread),
       owned: async thread => !thread.without?.includes(reportsAbout.name) && await working.get(thread.id) === true,
-      busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread) || leadPausedOnQuota(thread) || quotaRejected(thread),
+      busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread) || leadPausedOnQuota(thread) || unresolvedQuota(thread),
+      admit: async (parent) => {
+        if (!parent.agent?.kind) return { admitted: true }
+        try {
+          const res = await s.call('lead.claimSlot', { id: parent.id }) as { admitted?: boolean; external?: boolean }
+          if (res?.admitted === false) return { admitted: false }
+          if (res?.external) {
+            return {
+              admitted: true,
+              release: () => s.call('lead.releaseClaim', { id: parent.id }).then(() => {}, () => {}),
+            }
+          }
+          return { admitted: true }
+        } catch (error) {
+          if ((error as { kind?: unknown } | null)?.kind === 'not_found' || (error instanceof Error && error.message.startsWith('No method lead.claimSlot'))) return { admitted: true }
+          throw error
+        }
+      },
       send: async (id, text, from, failed) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}), ...(failed ? { failed } : {}) }) },
     }, batching)
     // The children whose run answers their parent's thread_send, so their report says "replied".
@@ -262,12 +335,17 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         reports.idle(thread.id)
         const replied = asked.delete(thread.id)
         await report(thread, { replied })
+        // For an external-agent Lead, a sibling child's report may have waited for this child's slot.
+        if (thread.parent && thread.agent?.kind) reports.idle(thread.parent)
       },
       // What of the parent's it withdrew goes with the report of the run it stopped, told before this or after.
       stopped: (thread, { withdrawn }) => report(thread, { stopped: { withdrawn: withdrawn.filter((origin) => origin.from === thread.parent).length } }),
       blocked: (thread) => report(thread),
       // Told before it shows archived: its children are settled, not checked (they'd find it in use still).
-      archived: async (thread) => { for (const child of await childrenOf(thread.id)) settle(child.id, false) },
+      archived: async (thread) => {
+        for (const child of await childrenOf(thread.id)) settle(child.id, false)
+        if (thread.parent && thread.agent?.kind) reports.idle(thread.parent)
+      },
       unarchived: async (thread) => { await Promise.all([thread, ...await childrenOf(thread.id)].map(check)) },
     })
     // Threads started from another machine: claimed by their parent there as it reads them, let go when it hasn't for
@@ -293,6 +371,11 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const looking = setInterval(() => { lookAway().catch((error) => console.error('thread-reports: letting go of threads unclaimed from another machine failed:', error)) }, letGo.everyMs)
     looking.unref?.()
     lookAway().catch((error) => console.error('thread-reports: letting go of threads unclaimed from another machine failed:', error))
+    s.method(IDLE, ({ thread }) => {
+      const pending = reports.pending(thread)
+      reports.idle(thread)
+      return { pending }
+    }, { params: obj({ thread: str() }) })
     s.method(CLAIM, async ({ threads }) => {
       const taken: string[] = []
       const owned: string[] = []

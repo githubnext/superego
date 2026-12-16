@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Subscription-backed Lead threads now serialize all follow-ups, held notes, board relays, outbox wakes, and child reports through one shared single-slot gate, drain paused reports cleanly when resumed after a parent usage-limit pause (including across restarts), and no longer report idle lanes as working when `lane_send` holds a note for a pause or slot.
 - Hand off any thread to a new editable sibling draft in the same folder, across Superego, Claude Agent, and Antigravity runtimes, with no automatic send, model calls, or hidden state transfer.
 - Home now lets subscription-only users start a regular thread on their selected installed agent and folder without asking for another model provider or billing an unrelated one.
 - New thread, drafts, and project conversations now predict their runner, model, thinking level, and sign-in source through `thread.resolve`, preserve bundled Lead over Claude Agent or Antigravity, and block unavailable choices without losing your draft.
