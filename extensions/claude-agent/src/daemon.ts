@@ -418,7 +418,9 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         // to say before its first turn what that turn would go without.
         starting(draft) { if ((draft.agent ?? draft.profile?.spec.agent) === 'claude-agent') return { state: {} } },
         async started(thread) { if (await kept.get(thread.id)) await look(thread.id, thread.cwd) },
-        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
+        // Release this thread's own warm Claude Code process before worktrees checks/removes the checkout in `archived`.
+        async archiving(thread) { await processes.close(thread.id) },
+        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
         // Sent to again (or going on): it no longer waits.
         turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
       })

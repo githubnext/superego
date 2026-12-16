@@ -326,7 +326,9 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       }
       superego.thread<Kept>({
         starting(draft) { if ((draft.agent ?? draft.profile?.spec.agent) === about.name) return { state: {} } },
-        archived(thread) { chosen.delete(thread.id); processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
+        // Release this thread's own warm `agy` process before worktrees checks/removes the checkout in `archived`.
+        async archiving(thread) { await processes.close(thread.id) },
+        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
         // Sent to again (or going on): it no longer waits.
         turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
       })

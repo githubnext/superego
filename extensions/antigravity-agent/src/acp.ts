@@ -500,15 +500,30 @@ export class AgyProcesses {
   #taking = new Map<string, Promise<void>>()
   #inflight = new Set<Promise<void>>()
   #closing = new Set<Promise<void>>()
+  #closingByThread = new Map<string, Set<Promise<void>>>()
+  #tracked = new WeakMap<AgyProcess, Promise<void>>()
   #closeEpochs = new Map<string, number>()
   #pendingRecycle = new Set<string>()
   #closed = false
 
   #trackCleanup(process: AgyProcess) {
+    const existing = this.#tracked.get(process)
+    if (existing) return existing
+    let byThread = this.#closingByThread.get(process.thread)
+    if (!byThread) {
+      byThread = new Set()
+      this.#closingByThread.set(process.thread, byThread)
+    }
     const cleanup = Promise.all([process.done, process.mcp?.close()]).then(() => {}, () => {}).finally(() => {
       this.#closing.delete(cleanup)
+      byThread.delete(cleanup)
+      if (byThread.size === 0 && this.#closingByThread.get(process.thread) === byThread) {
+        this.#closingByThread.delete(process.thread)
+      }
     })
+    this.#tracked.set(process, cleanup)
     this.#closing.add(cleanup)
+    byThread.add(cleanup)
     return cleanup
   }
 
@@ -570,11 +585,19 @@ export class AgyProcesses {
 
   has(thread: string) { return this.#running.has(thread) }
 
-  /** End `thread`'s `agy`, if it runs (and abort any in-flight spawn for it). */
-  close(thread: string) {
+  /** End `thread`'s `agy`, if it runs (and abort any in-flight spawn for it), and wait until it has exited. */
+  async close(thread: string): Promise<void> {
     this.#pendingRecycle.delete(thread)
     this.#closeEpochs.set(thread, (this.#closeEpochs.get(thread) ?? 0) + 1)
-    this.#running.get(thread)?.close()
+    const running = this.#running.get(thread)
+    if (running) {
+      this.#trackCleanup(running)
+      running.close()
+    }
+    const taking = this.#taking.get(thread)
+    if (taking) await taking
+    const pending = this.#closingByThread.get(thread)
+    if (pending?.size) await Promise.all([...pending])
   }
 
   /** Close `thread`'s `agy` if idle, or right after its current turn finishes so the next turn starts fresh. */

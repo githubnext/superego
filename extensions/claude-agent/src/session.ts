@@ -6,6 +6,7 @@
 //
 // It's only kept while Claude Code is idle between turns: a turn that leaves work going on in the background (a
 // subagent) closes it, as does Claude Code starting a turn of its own, which no Superego turn would mirror.
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { query, type CanUseTool, type McpServerStatus, type Options, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
@@ -86,17 +87,40 @@ export class ClaudeProcess {
     const server = superegoServer(tools, (tool, args, callId, signal) => this.#turn
       ? this.#turn.runTool(tool, args, callId, signal)
       : Promise.resolve({ content: [{ type: 'text', text: 'The turn this was for has ended.' }], isError: true }))
+    const pushStderr = (data: string) => {
+      this.stderr.push(...data.split('\n').filter(Boolean))
+      this.stderr.splice(0, Math.max(0, this.stderr.length - STDERR_LINES))
+    }
+    let exited: Promise<void> = Promise.resolve()
+    const spawnClaudeCodeProcess: Options['spawnClaudeCodeProcess'] = options.spawnClaudeCodeProcess ?? ((spawnOpts) => {
+      const child = spawn(spawnOpts.command, spawnOpts.args, {
+        cwd: spawnOpts.cwd,
+        env: spawnOpts.env,
+        signal: spawnOpts.signal,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', pushStderr)
+      child.stderr.on('error', () => {})
+      exited = new Promise<void>((resolve) => {
+        // Wait for actual OS process close (also fires after spawn failure); never resolve early on AbortError.
+        child.once('close', () => resolve())
+      })
+      return child
+    })
     this.#query = query({
       prompt: this.#input,
       options: {
         ...options,
+        spawnClaudeCodeProcess,
         abortController: this.#abort,
         canUseTool,
         mcpServers: { [SERVER]: server },
-        stderr: (data) => { this.stderr.push(...data.split('\n').filter(Boolean)); this.stderr.splice(0, Math.max(0, this.stderr.length - STDERR_LINES)) },
+        stderr: pushStderr,
       },
     })
-    this.done = this.#pump()
+    this.done = this.#pump().finally(() => exited)
   }
 
   get closed() { return this.#closed }
@@ -200,6 +224,30 @@ export class ClaudeProcess {
 /** Each thread's running Claude Code, at most one. */
 export class ClaudeProcesses {
   #running = new Map<string, ClaudeProcess>()
+  #closing = new Set<Promise<void>>()
+  #closingByThread = new Map<string, Set<Promise<void>>>()
+  #tracked = new WeakMap<ClaudeProcess, Promise<void>>()
+
+  #trackCleanup(process: ClaudeProcess) {
+    const existing = this.#tracked.get(process)
+    if (existing) return existing
+    let byThread = this.#closingByThread.get(process.thread)
+    if (!byThread) {
+      byThread = new Set()
+      this.#closingByThread.set(process.thread, byThread)
+    }
+    const cleanup = process.done.then(() => {}, () => {}).finally(() => {
+      this.#closing.delete(cleanup)
+      byThread.delete(cleanup)
+      if (byThread.size === 0 && this.#closingByThread.get(process.thread) === byThread) {
+        this.#closingByThread.delete(process.thread)
+      }
+    })
+    this.#tracked.set(process, cleanup)
+    this.#closing.add(cleanup)
+    byThread.add(cleanup)
+    return cleanup
+  }
 
   /**
    * `thread`'s Claude Code for a turn: the one running, when it was started as this turn would start it (`key`), else a
@@ -210,8 +258,14 @@ export class ClaudeProcesses {
     // A turn stopped just now may still be letting go of it (its Claude Code ending the turn as asked).
     await running?.free
     if (running && !running.closed && running.key === key && this.#running.get(thread) === running) return { process: running, reused: true }
-    running?.close()
-    const made = make((process) => { if (this.#running.get(process.thread) === process) this.#running.delete(process.thread) })
+    if (running) {
+      this.#trackCleanup(running)
+      running.close()
+    }
+    const made = make((process) => {
+      if (this.#running.get(process.thread) === process) this.#running.delete(process.thread)
+      this.#trackCleanup(process)
+    })
     this.#running.set(thread, made)
     return { process: made, reused: false }
   }
@@ -219,16 +273,29 @@ export class ClaudeProcesses {
   /** Whether `thread` has its Claude Code running. */
   has(thread: string) { return this.#running.has(thread) }
 
-  /** End `thread`'s Claude Code, if it runs. */
-  close(thread: string) { this.#running.get(thread)?.close() }
+  /** End `thread`'s Claude Code, if it runs, and wait until it has exited. */
+  async close(thread: string): Promise<void> {
+    const running = this.#running.get(thread)
+    if (running) {
+      this.#trackCleanup(running)
+      running.close()
+    }
+    const pending = this.#closingByThread.get(thread)
+    if (pending?.size) await Promise.all([...pending])
+  }
 
   /** Close `thread`'s Claude Code if idle, or right after its current turn finishes so the next turn starts fresh. */
   recycle(thread: string) { this.#running.get(thread)?.closeAfterTurn() }
 
   /** End them all, and wait until they're gone. */
   async closeAll() {
-    const all = [...this.#running.values()]
-    for (const process of all) process.close()
-    await Promise.all(all.map((process) => process.done))
+    while (this.#running.size > 0 || this.#closing.size > 0) {
+      const all = [...this.#running.values()]
+      for (const process of all) {
+        this.#trackCleanup(process)
+        process.close()
+      }
+      await Promise.all([...this.#closing])
+    }
   }
 }
