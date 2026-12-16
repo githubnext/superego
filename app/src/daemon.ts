@@ -41,11 +41,6 @@ import browser from '@superegotools/browser/daemon'
 import worktrees from '@superegotools/worktrees/daemon'
 import app from '../superego.config.ts'
 
-const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
-  (await import('@superegotools/cards/shared')).about,
-  (await import('@superegotools/project-pages/shared')).about,
-] : []
-
 // The window's build, for Web access: next to this file once built (out/main → out/renderer); from source, the last build.
 const webRoot = [join(import.meta.dirname, '../renderer'), join(import.meta.dirname, '../out/renderer')].find((dir) => existsSync(join(dir, 'index.html')))
 
@@ -59,7 +54,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
     // After archive vetoes, wait for owned shells to exit before checking the checkout.
-    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, ...experiments, browser,
+    terminal, worktrees, agentUi, claude, antigravityAgent(), superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, threadTools, threadReports, unread, focus, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

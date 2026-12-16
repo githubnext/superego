@@ -82,7 +82,7 @@ Extensions & MCP) or per profile (`without`).
 | `mentions` | `@` in the composer names another thread, a file, or an extension's thing (`composer.mention`) |
 | `skills` | skills from `~/.agents/skills`: in the prompt, `$name` in the composer, a view listing them |
 | `suggestions` | after each answer, what you might send next |
-| `artifacts` | `publish_artifact` adds an item under Artifacts in the thread header. With `project-pages` enabled, also open it from the project’s Cards section. It should appear beside its thread. |
+| `artifacts` | `publish_artifact` adds an item under Artifacts in the thread header. It should appear beside its thread. |
 | `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |
 | `schedules` | wake a thread or remind the user at a time, every so often or on the calendar (`schedule`); the clock in its header and on its row, its form, `/schedule`, every schedule on the machine |
 | `tasks` | `task_start`/`task_finish`, and the transcript folded by task |
@@ -99,23 +99,11 @@ or Run now or Cancel for a missed one-time schedule. Manual pauses and command a
 
 ### Sidebar destinations
 
-App extensions (not profiles) can register destinations with `api: '^5.84'`. Schedules and Cards each register a sidebar row in `setup(api)` with
+App extensions (not profiles) can register destinations with `api: '^5.84'`. Schedules registers a sidebar row in `setup(api)` with
 `api.destination({ id, label, icon: <Icon size={15} aria-hidden />, count: Count, component: Page })`.
 Use a unique id. `Count` is an optional React component (return a number or `null`); `Page` gets `{ close }`.
 The shell provides the sheet, title, back navigation and error boundary. Use `useSelection().select` to open a thread.
-Neither destination needs Project pages. Keep each page’s imports and styles in its own package.
-
-### Source-only experiments
-
-None of these extensions ship in releases. From a source checkout, run `SUPEREGO_EXPERIMENTS=1 pnpm dev --fresh`, then
-turn on the extensions you need in Settings → Extensions & MCP. Released builds have no switch for these experiments.
-
-| Extension | What to test |
-|---|---|
-| `project-pages` | Project pages: the project row opens a page with the conversation, pinned panes, cards and threads. Check the sidebar’s Cards group and waiting cards on Home too. |
-| `cards` | Review open cards across machines, save them for later and browse finished cards in History. |
-
-`SUPEREGO_EXPERIMENTS=1 pnpm smoke project` checks the local test bundle; omit the flag to check exclusion.
+Keep each page’s imports and styles in its own package.
 
 ## Environment
 

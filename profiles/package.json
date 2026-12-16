@@ -15,7 +15,6 @@
     "@superegotools/claude-agent": "workspace:*",
     "@superegotools/daemon": "workspace:*",
     "@superegotools/mentions": "workspace:*",
-    "@superegotools/project-pages": "workspace:*",
     "@superegotools/protocol": "workspace:*",
     "@superegotools/suggestions": "workspace:*",
     "@superegotools/thread-reports": "workspace:*",

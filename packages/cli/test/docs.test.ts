@@ -211,15 +211,13 @@ it("gives docs/blocks.md's limits as BLOCK_LIMITS has them, and names every kind
   expect(kinds.filter((kind) => !new RegExp('`' + kind + '[ `]').test(table)), 'kinds docs/blocks.md leaves out').toEqual([])
 })
 
-it("separates bundled extensions from source-only experiments in docs/development.md", async () => {
+it("lists every bundled extension in docs/development.md", async () => {
   const extensions = (await readdir(join(ROOT, 'extensions'), { withFileTypes: true }))
     .filter((e) => e.isDirectory() && existsSync(join(ROOT, 'extensions', e.name, 'package.json'))).map((e) => e.name).sort()
   const page = await readFile(join(DOCS, 'development.md'), 'utf8')
   const names = (heading: RegExp) => tableAfter(page, heading).slice(1).map(([name]) => /^`([\w-]+)`$/.exec(name!)?.[1]).sort()
   const bundled = names(/^The bundled extensions, in `extensions\/`/)
-  const experiments = names(/^### Source-only experiments/)
-  expect(experiments).toEqual(['cards', 'project-pages'])
-  expect([...bundled, ...experiments].sort()).toEqual(extensions)
+  expect(bundled).toEqual(extensions)
 })
 
 it("lists everything 'superego' exports in profiles.md", async () => {

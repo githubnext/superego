@@ -29,9 +29,4 @@ import browser from '@superegotools/browser/ui'
 import worktrees from '@superegotools/worktrees/ui'
 import app from '../../superego.config.ts'
 
-const experiments = process.env.SUPEREGO_EXPERIMENTS === '1' ? [
-  (await import('@superegotools/cards/ui')).default,
-  (await import('@superegotools/project-pages/ui')).default,
-] : []
-
-mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, terminal, unread, focus, ...experiments, browser] })
+mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, antigravityAgent, superegoAgent, artifacts, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, schedulesPage, skills, canvas, suggestions, tasks, terminal, unread, focus, browser] })

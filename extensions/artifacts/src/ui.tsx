@@ -1,13 +1,12 @@
-// A thread’s published artifacts, independent of card status. The header and project cards share the live
-// list and open each artifact beside its thread, in Browser for a page or the registered pane for a file.
-import { defineUiExtension, Dialog, HeaderChip, ThreadMenuItem, fileKind, urlKind, useDispatch, useRegistry, useSelection, useValue, type Block, type Card, type SlotProps } from '@superegotools/app/ui'
+// A thread’s published artifacts, in its header: each opened beside its thread, in Browser for a page or the registered
+// pane for a file.
+import { defineUiExtension, Dialog, HeaderChip, ThreadMenuItem, fileKind, urlKind, useDispatch, useRegistry, useSelection, useValue, type SlotProps } from '@superegotools/app/ui'
 import { BROWSER } from '@superegotools/browser/shared'
 import { about, ARTIFACTS, TYPE_LABEL, type Artifact } from './shared.ts'
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.cards(useCards)
     // A phone closes the thread sheet before opening the pane. Keep failures visible after it closes.
     const problem = superego.store<string | null>('problem', null)
     superego.slot('overlay', function OpenProblem() {
@@ -17,17 +16,6 @@ export default defineUiExtension({
     superego.slot('header.chips', (props) => <Artifacts {...props} failed={problem.set} />)
   },
 })
-
-/** What an artifact's card shows. */
-export function faceOf(artifact: Artifact): Block[] {
-  const { preview, excerpt } = artifact
-  return [
-    { type: 'markdown', text: artifact.summary },
-    ...(preview ? [{ type: 'image', src: preview.path, alt: `${artifact.title}: a preview` } satisfies Block] : []),
-    ...(!preview && excerpt ? [{ type: 'callout', text: excerpt } satisfies Block] : []),
-    { type: 'kv', items: [{ label: TYPE_LABEL[artifact.type], value: artifact.path ?? artifact.url ?? '' }] },
-  ]
-}
 
 /** The pane an artifact opens in, and with what: a page in Browser; any other file where the thread opens such a file. */
 export function paneFor(artifact: Artifact, kinds: { file(path: string): string | undefined; url(): string | undefined }): { kind: string; title?: string; params: { path: string } | { url: string } } | undefined {
@@ -76,29 +64,5 @@ function useArtifacts({ machine, thread }: Where) {
     if (opened?.id) await dispatch('pane.focus', { thread: thread.id, pane: opened.id }, options)
   }
 
-  return { artifacts, open, dispatch, options }
-}
-
-function useCards(where: Where): Card[] {
-  const { artifacts, open, dispatch, options } = useArtifacts(where)
-  const { thread } = where
-  return artifacts.map((artifact): Card => ({
-    key: artifact.key,
-    version: String(artifact.version),
-    at: artifact.updated,
-    kind: 'Artifact',
-    tone: 'artifact',
-    title: artifact.title,
-    face: faceOf(artifact),
-    reply: {
-      placeholder: 'Reply to the thread…',
-      send: async (text) => {
-        await dispatch('thread.send', { thread: thread.id, text: `About “${artifact.title}” (${artifact.path ?? artifact.url}): ${text}` }, options)
-      },
-    },
-    actions: [
-      { id: 'open', label: 'Open', primary: true, run: () => open(artifact) },
-      { id: 'done', label: 'Done', ends: true, run: async () => {} },
-    ],
-  }))
+  return { artifacts, open }
 }
