@@ -2,13 +2,26 @@
 
 ## Unreleased
 
-- The lead and its lanes have the thread tools, so a lead can read or message a thread you point it at.
-- An extension installed on several machines at different versions styles each machine's panes and rows with that machine's own styles, instead of all with one machine's.
-- A tool row's verb, its file or command and its details sit on one line, the monospace a touch smaller to match.
-- The GitHub pane reads pull requests again when the shell forces colour (CLICOLOR_FORCE, FORCE_COLOR, GH_FORCE_TTY), instead of failing on escape codes.
-- Project pages, Cards and the deck behind them (Later, Done, History) are gone: questions, permissions and decisions are answered in their thread and on the lead's board, and extensions ask with `superego.asks` (extension API 5.87).
-- What was left of project pages is gone too: a pane's ··· no longer offers Pin to project, and extensions lose `superego.projectPage`, `select({ project })` and the `project.section`, `project.facts` and `sidebar.section` slots (extension API 5.88).
-- Canvas panning, zooming, and frame dragging are smoother, and frames no longer flash blank when panning back into view.
+## 0.21.0
+
+Cards, the deck (Later, Done, History) and project pages are gone. Questions, permissions and decisions are answered in their thread, and lanes' on the lead's board. Extensions that used `superego.cards` or `superego.projectPage` need updating (see the API note).
+
+### Core
+
+- Pin to project is gone from a pane's ··· menu, along with pins already made.
+- Tool rows read as one line: the verb, the file or command and its details share a baseline.
+
+### Lead
+
+- The lead and its lanes can read and message other threads, so a lead can read a thread you point it at.
+
+### Extensions
+
+- An extension installed on several machines at different versions styles each machine's panes with that machine's own styles.
+- The GitHub pane reads pull requests again when your shell forces colour.
+- Canvas panning, zooming and frame dragging are smoother, and frames no longer flash blank when panning back into view.
+- Artifacts no longer make preview images or excerpts.
+- **API note:** 5.87 replaces `superego.cards` with `superego.asks`; 5.88 removes `superego.projectPage`, `select({ project })` and the `project.section`, `project.facts` and `sidebar.section` slots.
 
 ## 0.20.0
 
