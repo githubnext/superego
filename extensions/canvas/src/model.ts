@@ -909,7 +909,8 @@ class Grid {
   private along(lines: Line[], f: (a: number, b: number) => void) {
     const { xs, ys, nx } = this
     const lane = (vs: number[], v: number) => {
-      const i = lowerBound(vs, v - 0.5)
+      let i = lowerBound(vs, v - 0.5)
+      if (i < vs.length && vs[i]! === v - 0.5) i++
       return i < vs.length && Math.abs(vs[i]! - v) < 0.5 ? i : -1
     }
     for (const { pts } of lines) {
