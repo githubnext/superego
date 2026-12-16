@@ -6,6 +6,7 @@
 - An extension installed on several machines at different versions styles each machine's panes and rows with that machine's own styles, instead of all with one machine's.
 - A tool row's verb, its file or command and its details sit on one line, the monospace a touch smaller to match.
 - The GitHub pane reads pull requests again when the shell forces colour (CLICOLOR_FORCE, FORCE_COLOR, GH_FORCE_TTY), instead of failing on escape codes.
+- Project pages, Cards and the deck behind them (Later, Done, History) are gone: questions, permissions and decisions are answered in their thread and on the lead's board, and extensions ask with `superego.asks` (extension API 5.87).
 
 ## 0.20.0
 

@@ -101,7 +101,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const where = { machine: machine.id, thread }
   const title = (pane: Pane) => paneTitle(registry, pane, where)
   // Its ··· pins it to the thread's project (or unpins it), in a project, while a project's page shows pins
-  // (`superego.projectPage`: Project pages, while it's on).
+  // (`superego.projectPage`, while one's claimed).
   const paged = useProjectPage() !== undefined
   const pinning = useProjectPinning(machine.id, thread, paged)
   // A pane of a view's kind can move to the other places the view fits, from its tab's ···.

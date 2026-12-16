@@ -76,7 +76,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
 | `composer` | the message box: completions, [`@` mentions](composer.md#mentions) of your things, `/` commands, what a message was sent with |
 | `window` | placing views, [the sidebar](window.md#the-sidebar), [data-only views](window.md#data-only-views) (blocks, no UI code), the pane mat, links, window events |
-| `cards` | (API ^5.82) cards about a thread (a question, a permission, a proof), their face as blocks, Later/Done/History kept by the core; [a project's cards](cards.md#a-threads-cards-a-projects); [cards that wait](cards.md#cards-that-wait): asking the user in a thread (a question, a permission), answered by the composer or a board. (API ^5.83) Asks are gone: cards instead |
+| `asks` | (API ^5.87) asking the user in a thread (a question, a form, a permission), its face as blocks, drawn at its end and answered by the composer; [another thread's](asks.md#another-threads-asks), answered on a board |
 | `lifecycle` | setup and teardown, loading and reloading, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |
 | `machines` | other machines from a daemon half: a thread there for one here (`parentAt`), its activity, git between the checkouts (`machines.git`), testing with two daemons |
 | `profiles` | `profile.ts`: model, prompt, extensions, panes, allowing, `extends`, when changes apply |

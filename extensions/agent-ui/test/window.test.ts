@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-// What the agent waits on, in the window drawn whole over a real daemon: each question (ask_user) and form (ask_ui) a
-// card in full at the end of the transcript, a line above the composer saying which one the composer answers; answered
-// by an option, in words, by keys or a form's submit, from the window or elsewhere (another thread's board, saying
-// where); several in order; one withdrawn gone. Answered, each is kept in the deck's History.
+// What the agent waits on, in the window drawn whole over a real daemon: each question (ask_user) and form (ask_ui) in
+// full at the end of the transcript, a line above the composer saying which one the composer answers; answered by an
+// option, in words, by keys or a form's submit, from the window or elsewhere (another thread's board, saying where);
+// several in order; one withdrawn gone.
 import { afterEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { callTool, callTools, mountUi, say, testDaemon, type TestDaemon, type TestWindow, type Turn } from '@superegotools/sdk/testing'
-import { defineUiExtension, useThreadCards } from '@superegotools/app/ui'
-import { deckScope, type EndedCard, type Json, type ThreadInfo } from '@superegotools/protocol'
+import { defineUiExtension, useThreadAsks } from '@superegotools/app/ui'
+import type { Json, ThreadInfo } from '@superegotools/protocol'
 import agentUiDaemon from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { ANSWER, type QuestionDetails } from '../src/shared.ts'
@@ -35,9 +35,6 @@ async function asking(model: Turn[]) {
   return thread
 }
 
-/** The thread's deck's History, oldest first. */
-const history = async (thread: ThreadInfo) => (await daemon!.call<EndedCard[]>('deck.history', { project: deckScope(thread) })).reverse()
-
 /** What each ask_user call was answered, in order. */
 const answers = async (thread: ThreadInfo) =>
   (JSON.parse(await daemon!.transcript(thread.id)) as { model?: { role?: string; details?: unknown }[] }[])
@@ -48,8 +45,8 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   const thread = await asking([callTool('ask_user', { question, options: ['Danske', { label: 'Nordea', description: 'The bigger one' }] }, 'q'), say('Nordea first.')])
   await ui!.until(() => cards().length === 1, 'the question in the transcript')
   const card = cards()[0]!
-  // A card of agent-ui's: a question, its context the face (Markdown), the question its title.
-  expect(card.dataset.card).toBe(`${thread.id}/agent-ui/q`)
+  // An ask of agent-ui's: a question, its context the face (Markdown), the question its title.
+  expect(card.dataset.ask).toBe('q')
   expect(card.querySelector('.ask__label')!.textContent).toBe('Question')
   expect(card.querySelector('.ask__question')!.textContent).toBe('Which export should the importer read first?')
   expect(card.querySelector('.ask__face')!.textContent).toContain('Paragraph 20 of why it matters')
@@ -75,11 +72,7 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   expect($('.agent-ui-asked')!.textContent).toContain('Paragraph 20 of why it matters')
   expect($('.agent-ui-asked .ask-option.is-picked')!.textContent).toContain('Nordea')
   expect(box().placeholder).not.toBe('Or answer in your own words…')
-  // And in the deck's History, as it was.
-  expect(await history(thread)).toMatchObject([{
-    key: `${thread.id}/agent-ui/q`, how: 'answered', answer: { option: 1, label: 'Nordea' }, kind: 'Question', tone: 'ask',
-    title: 'Which export should the importer read first?', face: [{ type: 'markdown', text: CONTEXT }], options: [{ label: 'Danske' }, { label: 'Nordea', description: 'The bigger one' }],
-  }])
+  expect(await answers(thread)).toEqual(['Nordea'])
 })
 
 it('takes an answer in words, a number for an option, ⌃1–⌃9, and ↑ then ⏎', async () => {
@@ -104,7 +97,6 @@ it('takes an answer in words, a number for an option, ⌃1–⌃9, and ↑ then 
   await ui!.key('enter')
   await ui!.until(() => $('.transcript')!.textContent!.includes('Done.'), 'all answered')
   expect(await answers(thread)).toEqual(['purple, please', 'green', 'blue', 'green'])
-  expect((await history(thread)).map((c) => c.answer)).toEqual([{ text: 'purple, please' }, { text: '2' }, { option: 2, label: 'blue' }, { option: 1, label: 'green' }])
 })
 
 it('stacks several in the order asked, the composer answering the oldest; a form is answered by its submit', async () => {
@@ -121,7 +113,7 @@ it('stacks several in the order asked, the composer answering the oldest; a form
   expect(cards().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 3', '2 of 3', '3 of 3'])
   expect(cards()[0]!.textContent).toContain('First?')
   expect(cards()[1]!.querySelector('.ask__question')!.textContent).toBe('Pick a layout')
-  expect(cards()[1]!.dataset.card).toBe(`${thread.id}/agent-ui/f`)
+  expect(cards()[1]!.dataset.ask).toBe('f')
   expect(line()).toBe('Answering:First?1 of 3')
   // Only the one the composer answers shows its keys; any can be answered by a click.
   expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
@@ -134,7 +126,7 @@ it('stacks several in the order asked, the composer answering the oldest; a form
   await ui!.type('.composer textarea', 'Only on Fridays')
   await ui!.key('enter')
   await ui!.until(() => cards().length === 2 && line() === 'Answering:First?1 of 2', 'the third answered')
-  expect((await history(thread)).find((c) => c.key.endsWith('/c'))?.answer).toEqual({ text: 'Only on Fridays' })
+  await ui!.until(async () => (await answers(thread)).includes('Only on Fridays'), 'its answer with the agent')
   expect(box().value).toBe('yes')
   await ui!.key('enter')
   await ui!.until(() => cards().length === 1 && line() === 'Answering:Pick a layout', 'the form next')
@@ -146,11 +138,6 @@ it('stacks several in the order asked, the composer answering the oldest; a form
   expect(await daemon!.transcript(thread.id)).toContain(JSON.stringify(JSON.stringify({ values: { layout: 'list', name: '' }, button: 'submit' })).slice(1, -1))
   // Answered, the form stays locked on its answer where it was asked.
   expect($('.agent-ui-blocks.is-answered')!.textContent).toContain('Pick a layout')
-  // Kept in History as the agent's form, with what was in it and the button pressed.
-  expect((await history(thread)).find((c) => c.key.endsWith('/f'))).toMatchObject({
-    how: 'answered', title: 'Pick a layout', face: blocks, form: { submit: 'Use it' },
-    answer: { values: { layout: 'list', name: '' }, button: 'submit', label: 'Use it' },
-  })
 })
 
 it('goes when withdrawn, or answered from elsewhere', async () => {
@@ -163,17 +150,15 @@ it('goes when withdrawn, or answered from elsewhere', async () => {
   await daemon!.call('thread.stop', { thread: thread.id })
   await ui!.until(() => !cards().length && !line() && box().placeholder !== 'Your answer…', 'withdrawn: gone')
   await ui!.until(() => $$('.agent-ui-asked').some((el) => el.textContent!.includes('Stopped?') && el.textContent!.includes('aborted')), 'the call says it was stopped')
-  // Neither was answered here: nothing in History.
-  expect(await history(thread)).toEqual([])
 })
 
-/** A board in a pane: another thread's cards (`useThreadCards`), answered there, saying where. */
+/** A board in a pane: another thread's asks (`useThreadAsks`), answered there, saying where. */
 const board = (thread: string) => defineUiExtension({
   name: 'board',
   setup(superego) {
     superego.pane('board', {
       title: 'Board',
-      component: ({ machine }) => createElement('ul', null, useThreadCards(machine.id, thread).map((card) => createElement('li', { key: card.id, 'data-card': card.id },
+      component: ({ machine }) => createElement('ul', null, useThreadAsks(machine.id, thread).map((card) => createElement('li', { key: card.key, 'data-ask': card.key },
         card.title,
         createElement('button', { onClick: () => void card.pick?.(0, { where: 'on [the board](thread:b)' }) }, 'First'),
         createElement('button', { onClick: () => void card.reply?.send('Neither', { where: 'on [the board](thread:b)' }) }, 'Say')))),
@@ -193,10 +178,9 @@ it("is answered from another thread's board, saying where, by an option or in wo
   await pane.click('First')
   await ui.until(() => pane.text().includes('And then?'), 'the next')
   await pane.click('Say')
-  await ui.until(async () => (await history(thread)).length === 2, 'both answered')
+  await ui.until(async () => (await daemon!.transcript(thread.id)).includes('Thanks.'), 'both answered')
   const where = 'on [the board](thread:b)'
-  expect((await history(thread)).map((c) => c.answer)).toEqual([{ option: 0, label: 'Left', from: where }, { text: 'Neither', from: where }])
-  // The agent's calls keep where too.
+  // The agent's calls keep where.
   const details = (JSON.parse(await daemon.transcript(thread.id)) as { model?: { role?: string; details?: unknown }[] }[])
     .map((e) => e.model?.[0]).filter((m) => m?.role === 'toolResult').map((m) => m!.details as QuestionDetails)
   expect(details.map((d) => [d.answer, d.from])).toEqual([['Left', { where }], ['Neither', { where }]])

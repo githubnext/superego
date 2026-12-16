@@ -25,7 +25,7 @@ import type {
   BehaviourSlot, Destination, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, ProjectPageProps, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
-import type { Card } from './extension-api.ts'
+import type { Ask } from './extension-api.ts'
 
 /**
  * Who registered something: an extension, whether it's optional (a thread can go without it), and for a profile's UI,
@@ -159,8 +159,8 @@ export type Registry = {
    * `useProjectPage`).
    */
   projectPages: Owned<{ component: ComponentType<ProjectPageProps> }>[]
-  /** What extensions put before the user about a thread (`superego.cards`): each a hook, drawn per thread watched (cards.tsx). */
-  cards: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined }>[]
+  /** What extensions wait on the user for in a thread (`superego.asks`): each a hook, drawn per thread watched (asks.tsx). */
+  asks: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined }>[]
   /** Panes suggested for a thread with none open (`superego.paneSuggestion`): each a hook, drawn by the mat; by `order`. */
   paneSuggestions: Owned<{ use: (props: { machine: MachineEntry; thread: ThreadInfo }) => PaneSuggestion | undefined; order: number }>[]
   listeners: Owned<{ event: WindowEvent; listener: (event: never) => void }>[]
@@ -212,7 +212,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'sidebar.section': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.section': [], 'project.facts': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], projectPages: [], destinations: [], cards: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], projectPages: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -502,8 +502,8 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         if (profile) return console.warn(`Profile extension ${extension.name}: a project's page from a profile's UI isn't supported`)
         windowWide(() => { add(registry.projectPages, { component }) })
       },
-      cards(use) {
-        add(registry.cards, { use })
+      asks(use) {
+        add(registry.asks, { use })
       },
       paneSuggestion(use, options) {
         add(registry.paneSuggestions, { use, order: options?.order ?? 100 })

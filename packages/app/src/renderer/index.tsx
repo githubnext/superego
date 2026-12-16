@@ -185,10 +185,3 @@ export * from './sdk-unstable.ts'
 export { Blocks, type BlocksHost, type BlocksProps } from './blocks/blocks.tsx'
 // A project's settings form (extensions' project settings), for the bundled extensions that edit a project: not in `superego/ui` (yet).
 export { ProjectSettingsDialog, ProjectSettingsForm } from './project-settings.tsx'
-// The native composer and conversation defaults for the bundled Project pages extension.
-export { usePromptState } from './prompt-state.ts'
-export { ComposerBox, useAttachmentReads } from './composer-box.tsx'
-export { MachineMenu } from './machine-pick.tsx'
-export { startParams } from './NewThread.tsx'
-export { leadDraft } from './sidebar/draft.ts'
-export { conversationOn } from './sidebar/conversation.ts'

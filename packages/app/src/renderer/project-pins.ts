@@ -1,5 +1,5 @@
 // A project's pinned panes (`ProjectRecord.pins`, the same on every machine): read from whichever machine heard of the
-// latest change, pinned from a pane's ··· (Pin to project, while a project's page shows them: Project pages'), and
+// latest change, pinned from a pane's ··· (Pin to project, while a project's page shows them), and
 // opened from that page beside the project's conversation (else its newest thread at the top level on a machine the
 // window reaches), as a pane of their kind with their params. The pins are the core's; the page that shows them isn't.
 import type { Pane, Project, ProjectPin, ThreadInfo } from '@superegotools/protocol'

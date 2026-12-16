@@ -25,7 +25,7 @@ import { ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
-import { WatchedCards } from './cards.tsx'
+import { WatchedAsks } from './asks.tsx'
 import { useSidebarEdge } from './sidebar-edge.tsx'
 import type { SidebarShown } from './sidebar-mode.ts'
 import { SettingsView } from './SettingsView.tsx'
@@ -296,8 +296,8 @@ export function Shell() {
       {navigator && <AllThreads key={`${navigator.archived}/${navigator.snoozed}`} archived={navigator.archived} snoozed={navigator.snoozed} onClose={() => setNavigator(false)} />}
       {panePicker && where && <PanePicker machine={where.machine} thread={where.thread} onClose={() => setPanePicker(false)} />}
       <Slot name="overlay" props={{}} />
-      {/* Other threads' cards, for whatever shows them (useThreadCards, useProjectCards, useAllCards). */}
-      <WatchedCards />
+      {/* Other threads' asks, for whatever shows them (useThreadAsks: a lead's board). */}
+      <WatchedAsks />
       <UnsavedFiles />
       <LayoutViews />
       <LayoutEditor />

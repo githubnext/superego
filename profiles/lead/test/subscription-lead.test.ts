@@ -469,7 +469,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       id: lead.id,
       lane: failedChildId,
       text: 'Continue after quota reset',
-      card: 'failed',
+      flag: 'failed',
     })
     const withHeld = await h.boardOf(lead.id)
     expect(withHeld.held[failedChildId]?.text).toBe('Continue after quota reset')
@@ -576,7 +576,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       id: lead.id,
       lane: failedChildId,
       text: 'Resume after reset',
-      card: 'failed',
+      flag: 'failed',
     })
     const decision = pausedBoard.decisions[0]!
     expect(decision.question).toBe('Continue Antigravity rollout?')
@@ -743,7 +743,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       id: lead.id,
       lane: targetLane.id,
       text: 'Sendback serial check',
-      card: 'proof',
+      flag: 'proof',
     })
     await until(
       async () => {
@@ -857,7 +857,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       id: lead.id,
       lane: existingLane!.id,
       text: 'Sendback serial after parent quota',
-      card: 'proof',
+      flag: 'proof',
     })
     const decision = pausedBoard.decisions[0]!
     await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
@@ -1078,7 +1078,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     writeFileSync(join(h.agyDir, 'release-race-parent'), '')
     await Promise.all([
       h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' }),
-      h.dispatch('lead.sendBack', { id: lead.id, lane: idleLane!.id, text: 'Concurrent sendBack', card: 'proof' }),
+      h.dispatch('lead.sendBack', { id: lead.id, lane: idleLane!.id, text: 'Concurrent sendBack', flag: 'proof' }),
     ])
 
     await until(

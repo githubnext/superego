@@ -15,7 +15,7 @@ import type { Proof } from './shared.ts'
  */
 export type Remote = {
   machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number; archived?: number; taken?: boolean; proof?: Proof
-  /** Its last report: how it ended and what it said (its Proof card's), and whether it's landed here since (`landed`). */
+  /** Its last report: how it ended and what it said (its Proof flag's), and whether it's landed here since (`landed`). */
   outcome?: 'done' | 'error' | 'question'; said?: string; landed?: true
 }
 

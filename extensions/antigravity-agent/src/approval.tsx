@@ -1,12 +1,12 @@
-// What a thread's Antigravity waits on the user for, as the thread's cards (`superego.cards`), each a permission that
+// What a thread's Antigravity waits on the user for, as the thread's asks (`superego.asks`), each a permission that
 // waits: drawn by the window in full at the end of the transcript, oldest first, with a concise actionable preview of
 // what the call would run and a toggle to inspect the full raw input. Above the composer sits a line about the one it
 // answers: Allow, Deny, and "Always allow …" when Antigravity offers to remember it. ⌃1–⌃3 pick them, ↑ from an empty
 // composer highlights Allow (never Always, a deliberate pick). ACP's answer carries no words, so what's typed in the
 // composer denies it and goes to the thread as its next message.
 import { useEffect, useRef, useState } from 'react'
-import { STATUS_WORDS, useDispatch, useValue, type Card, type CardAction, type MachineEntry } from '@superegotools/app/ui'
-import { BLOCK_LIMITS, cardVersion, type Block, type ThreadInfo } from '@superegotools/protocol'
+import { STATUS_WORDS, useDispatch, useValue, type Ask, type AskAction, type MachineEntry } from '@superegotools/app/ui'
+import { BLOCK_LIMITS, type Block, type ThreadInfo } from '@superegotools/protocol'
 import { about, ANSWER, SESSION_RECOVERY_KIND, WAITING, type Approval, type Choice } from './shared.ts'
 
 type Here = { machine: MachineEntry; thread: ThreadInfo }
@@ -160,7 +160,7 @@ export function rawCodeBlocks(
 type Described = {
   title: string
   face: Block[]
-  /** True when the card summarizes structured input and can expand to show the exact raw payload. */
+  /** True when the ask summarizes structured input and can expand to show the exact raw payload. */
   hasDetails: boolean
 }
 
@@ -314,7 +314,7 @@ function describeSuperegoTool(toolName: string, args: Record<string, unknown>, s
   return { title: boundTitle(title), face: blocks, hasDetails: true }
 }
 
-/** Describe an approval into its concise card title, actionable face blocks, and whether raw details exist. */
+/** Describe an approval into its concise title, actionable face blocks, and whether raw details exist. */
 export function describeApproval(approval: Approval): Described {
   if (isRecovery(approval)) {
     const preview = approval.preview
@@ -359,12 +359,12 @@ export function choicesOf(approval: Approval): { label: string; choice: Choice; 
   return [{ label: 'Allow', choice: 'allow' }, { label: 'Deny', choice: 'deny' }, ...approval.always ? [{ label: approval.always, choice: 'always' as const, deliberate: true }] : []]
 }
 
-/** The concise title a card shows for an approval. */
+/** The concise title an ask shows for an approval. */
 export function titleOf(approval: Approval): string {
   return describeApproval(approval).title
 }
 
-/** What a card shows of an approval: a concise actionable preview, plus the complete raw input when expanded. */
+/** What an ask shows of an approval: a concise actionable preview, plus the complete raw input when expanded. */
 export function faceOf(approval: Approval, { expanded = false }: { expanded?: boolean } = {}): Block[] {
   const { face, hasDetails } = describeApproval(approval)
   if (expanded && hasDetails && approval.preview) {
@@ -374,8 +374,8 @@ export function faceOf(approval: Approval, { expanded = false }: { expanded?: bo
   return face
 }
 
-/** The thread's Antigravity's approvals waiting, as cards: none where the daemon half isn't set up. */
-export function useApprovals({ machine, thread }: Here): Card[] {
+/** The thread's Antigravity's approvals waiting, as asks: none where the daemon half isn't set up. */
+export function useApprovals({ machine, thread }: Here): Ask[] {
   const waiting = useValue<Approval[]>(machine, WAITING, { scope: thread.id }) ?? []
   const dispatch = useDispatch()
   const on = { machine: machine.id, source: about.name }
@@ -407,13 +407,13 @@ export function useApprovals({ machine, thread }: Here): Card[] {
     })
   }
 
-  return waiting.map((approval): Card => {
+  return waiting.map((approval): Ask => {
     const recovery = isRecovery(approval)
     const choices = choicesOf(approval)
     const described = describeApproval(approval)
     const expanded = expandedIds.has(approval.id)
     const face = faceOf(approval, { expanded })
-    const actions: CardAction[] = []
+    const actions: AskAction[] = []
     if (described.hasDetails && approval.preview) {
       actions.push({ id: 'details', label: expanded ? 'Hide details' : 'Show details', run: async () => toggleDetails(approval.id) })
     }
@@ -433,8 +433,8 @@ export function useApprovals({ machine, thread }: Here): Card[] {
       })
     }
     return {
-      key: approval.id, version: cardVersion([described.title, described.face, approval.always]), at: approval.at,
-      kind: recovery ? 'Session' : STATUS_WORDS.permission, tone: recovery ? 'problem' : 'permission', waits: true, title: described.title, face,
+      key: approval.id, at: approval.at,
+      kind: recovery ? 'Session' : STATUS_WORDS.permission, tone: recovery ? 'problem' : 'permission', title: described.title, face,
       ...(actions.length ? { actions } : {}),
       // ↑ from an empty composer lands on Allow / Retry: once, never for good or Start fresh.
       options: choices.map(({ label, deliberate }) => ({ label, ...(deliberate ? { deliberate } : {}) })), safe: 0,

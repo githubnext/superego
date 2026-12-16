@@ -329,11 +329,17 @@ import type { ExtensionAbout } from './app.ts'
  * `ThreadInfo.agent.capabilities`, and `AgentKindMenu.capabilities`, plus `AgentKindThread.without`), in-thread model
  * switching (`thread.setModel`, `ThreadInfo.chosen`), and read-only runtime prediction (`thread.resolve`,
  * `ThreadResolution`).
+ * 5.87: cards and the deck that kept them are gone, asks back in their place: `superego.asks` (`Ask`, `AskAction`,
+ * `AskOption`, `AskTone`), each something its thread waits on the user for, drawn at its end and answered as a card that
+ * `waits` was; `useThreadAsks` (`ThreadAsk`), what another thread waits on the user for (a lead's board). Gone without a
+ * major, as 5.73's and 5.83's were: `superego.cards`, `Card`, `CardAction`, `CardOption`, `CardTone`, `useThreadCards`,
+ * `useProjectCards`, `useAllCards`, `DeckCard` and `cardVersion` (a card's `version` and `waits`, an action's `ends`),
+ * and the protocol's `deck` feature, its `deck.*` actions and `deck` value.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.86.0'
+export const EXTENSION_API = '5.87.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

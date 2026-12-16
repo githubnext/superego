@@ -6,7 +6,7 @@
 // last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
 // opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
 // there's none, an empty conversation (a draft on the conversation's profile, named after the project) whose first
-// message starts it. With a project's page claimed (`superego.projectPage`: Project pages, while it's on), a row opens
+// message starts it. With a project's page claimed (`superego.projectPage`), a row opens
 // the page instead, its conversation the page's first line. A project running on several machines (a conversation or a thread on each, not a folder alone)
 // lists a line per machine under it, named after the machine (this computer first); on one, the row is that
 // machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
@@ -23,7 +23,7 @@
 // The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
-// it is; under it, extensions' groups (`sidebar.section`: Project pages' On deck; not while focused or narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
+// it is; under it, extensions' groups (`sidebar.section`; not while focused or narrowed). The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
 // project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its

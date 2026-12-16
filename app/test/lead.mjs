@@ -437,8 +437,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // workbox's lane to land, opened where it's folded past the last track.
   await run(`document.querySelector('.lead-board [data-key="more"]')?.click()`)
   const board = `document.querySelector('.lead-board')`
-  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__card [data-action="land"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
-  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__card [data-action="land"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
+  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__flag [data-action="land"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
+  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__flag [data-action="land"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)
@@ -458,11 +458,11 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`lead-stalled-${theme}`, `${board}.closest('[data-column]')`)
   }
-  // Their cards on their rows: the stall's (It's fine, a reply to the lane) and Sound effects' report as Proof (Land,
-  // Send back), not in the lead's thread (they don't wait). Send back's field opened.
-  const laneCard = (key) => `document.querySelector('.lead-board__card[data-card="${lead.id}/lead/${key}"]')`
-  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')} && ${laneCard('proof:workbox-id/wb9')})`, "the lanes' Stalled and Proof cards on the board")
-  if (await run(`Boolean(document.querySelector('.thread__scroll [data-card*="/lead/proof:"], .thread__scroll [data-card*="/lead/stalled:"]'))`)) t.fail('a Proof or Stalled card in the thread')
+  // Their flags on their rows: the stall's (It's fine, a reply to the lane) and Sound effects' report as Proof (Land,
+  // Send back), not in the lead's thread (they're the board's). Send back's field opened.
+  const laneCard = (key) => `document.querySelector('.lead-board__flag[data-flag="${key}"]')`
+  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')} && ${laneCard('proof:workbox-id/wb9')})`, "the lanes' Stalled and Proof flags on the board")
+  if (await run(`Boolean(document.querySelector('.thread__scroll .lead-board__flag'))`)) t.fail('a Proof or Stalled flag in the thread')
   await run(`${laneCard('proof:workbox-id/wb9')}.querySelector('[data-action="reply"]').click()`)
   await until(`Boolean(${laneCard('proof:workbox-id/wb9')}.querySelector('.lead-board__reply'))`, 'Send back opened')
   for (const [file, key] of [['lead-card-stalled', 'stalled:workbox-id/wb7'], ['lead-card-proof', 'proof:workbox-id/wb9']]) {

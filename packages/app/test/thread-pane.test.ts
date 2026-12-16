@@ -28,8 +28,8 @@ beforeEach(() => {
 
 function registry(): Registry {
   const r = createRegistry(app, [], (core) => {
-    core.cards(() => [{
-      key: 'q', version: '1', at: 1, kind: 'Question', waits: true, title: 'Which colour?', face: [], options: [{ label: 'red' }, { label: 'blue' }],
+    core.asks(() => [{
+      key: 'q', at: 1, kind: 'Question', title: 'Which colour?', face: [], options: [{ label: 'red' }, { label: 'blue' }],
       pick: async (index) => { picked.push(index) }, reply: { placeholder: 'Or say', send: async () => {} },
     }])
   })

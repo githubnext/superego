@@ -7,7 +7,7 @@
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
-import type { AppConfig, Block, CardTone, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, Reply, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
+import type { AppConfig, Block, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, Reply, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection, ThreadDraft } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
@@ -20,7 +20,7 @@ import type { Theme } from '@superegotools/ui/themes'
 
 /**
  * Where an extension can put UI by itself: places whose occupant behaviour decides, so the layout doesn't move them (a
- * question card sits on the composer it asks for).
+ * question sits on the composer it asks for).
  */
 export type BehaviourSlot =
   /** Among the chips that say where a thread works, after the title's: a branch, say. Draw a `header__chip`. */
@@ -38,8 +38,7 @@ export type BehaviourSlot =
   /** In the sidebar's head, before its ⌕, ··· and +: small buttons (an `IconButton`). The phone's drawer has it too. */
   | 'sidebar.heading'
   /**
-   * (API ^5.83) In the sidebar, above the projects (under Pinned): a group of rows of your own (Project pages' On
-   * deck), drawn while nothing focuses or narrows the list. Draw nothing when there's nothing to show.
+   * (API ^5.83) In the sidebar, above the projects (under Pinned): a group of rows of your own, drawn while nothing focuses or narrows the list. Draw nothing when there's nothing to show.
    */
   | 'sidebar.section'
   /** Above the composer: things waiting on the user, suggestions. */
@@ -70,9 +69,8 @@ export type BehaviourSlot =
    */
   | 'home.section'
   /**
-   * (API ^5.82) On a project's page (`superego.projectPage`'s, Project pages' while that's on), under its pins: a part
-   * of the page, as its Threads is (its order 50; one that goes above it, under 50). Draw a `ProjectSection` from what
-   * the window watches already, or nothing when there's nothing to show.
+   * (API ^5.82) On a project's page (`superego.projectPage`'s), under its pins: a part of the page, in `order`. Draw a
+   * `ProjectSection` from what the window watches already, or nothing when there's nothing to show.
    */
   | 'project.section'
   /**
@@ -443,51 +441,47 @@ export type PaneSuggestion = {
 }
 
 /**
- * (API ^5.69) Where a card was answered, when that wasn't in its own thread (its card there, the composer): `where`
- * finishes "Answered …", in Markdown, with a link back where there's one ("on [the board](thread:<id>)"). Its owner
- * keeps it with the answer, so the thread shows where it was answered ("Answered on the board: Hold").
+ * (API ^5.69) Where an ask was answered, when that wasn't in its own thread (a lead's board, say): `where` finishes
+ * "Answered …", in Markdown, with a link back where there's one ("on [the board](thread:<id>)"). Its owner keeps it with
+ * the answer, so the thread shows where it was answered ("Answered on the board: Hold").
  */
 export type AnsweredFrom = { where: string }
 
 /**
- * (API ^5.83, was `AskOption`) An answer a card offers. `deliberate`: one to pick on purpose only (Always allow …), by
- * its ⌃ key or a click: ↑/↓ from the composer pass it by.
+ * (API ^5.87) An answer an ask offers. `deliberate`: one to pick on purpose only (Always allow …), by its ⌃ key or a
+ * click: ↑/↓ from the composer pass it by.
  */
-export type CardOption = { label: string; description?: string; deliberate?: boolean }
+export type AskOption = { label: string; description?: string; deliberate?: boolean }
+
+/** (API ^5.87) What an ask is about, for how it looks: the colour and glyph it leads with. */
+export type AskTone = 'ask' | 'problem' | 'decision' | 'permission'
 
 /**
- * (API ^5.82) Something an extension puts before the user about a thread (`superego.cards`): a question, a proof of
- * work, an artifact, a thread stalled. Its face is data (`Block[]`), so History, a phone and other machines draw it as
- * it was. Its lifecycle is the core's, kept by the daemon of the thread's machine: put off for Later (back once its
- * `version` changes, or at a time), ended (Done, Dismiss, or answered) and kept in History. Only an action that `ends`,
- * or answering one that `waits` (an option picked, words replied), ends it; drawing or opening it never does. One that
- * `waits` is drawn at its thread's end with the others that wait, oldest first: "2 of 3" when more wait, the composer
- * answering the oldest. Above the composer one line says which (taking you to it); meanwhile what's typed there answers
- * it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through them that ⏎ picks. A
- * failed answer (rejecting) is said on its card and the line.
+ * (API ^5.87) Something a thread waits on the user for (`superego.asks`): a question, a form, a permission, a decision.
+ * Its face is data (`Block[]`). It's drawn at its thread's end with the others, oldest first: "2 of 3" when more wait,
+ * the composer answering the oldest. Above the composer one line says which (taking you to it); meanwhile what's typed
+ * there answers it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through them
+ * that ⏎ picks. A failed answer (rejecting) is said on it and the line. It's gone once the extension stops giving it.
  */
-export type Card = {
-  /** Stable across its versions: what Later and Done are kept by (with its thread and extension). */
+export type Ask = {
+  /** Stable while it waits: unique among the extension's asks in the thread. */
   key: string
-  /** Changes whenever what it shows does: a card put off comes back at a new one; one ended shows again at one. */
-  version: string
-  /** When it was made (ms since the epoch): cards stand in this order, oldest first. */
+  /** When it was made (ms since the epoch): asks stand in this order, oldest first. */
   at: number
-  /** The word it leads with: `Question`, `Proof`, `Artifact`, `Stalled`. */
+  /** The word it leads with: `Question`, `Permission`, `Decision`. */
   kind: string
-  tone?: CardTone
+  tone?: AskTone
   /** What it's about, in a line: the question, say. */
   title: string
   /** What it shows: blocks (markdown, code, images, a table, a form). Its buttons run the extension's own actions. */
   face: Block[]
   /**
-   * (API ^5.82) Its face is an agent's form instead (ask_ui's blocks, as the agent gave them): checked and drawn as an
-   * agent's, what's pressed or submitted there answers it with `send` (ending it, answered with the reply); `submit`,
-   * its submit button's label.
+   * Its face is an agent's form instead (ask_ui's blocks, as the agent gave them): checked and drawn as an agent's,
+   * what's pressed or submitted there answers it with `send`; `submit`, its submit button's label.
    */
   form?: { submit?: string; send(reply: Reply, from?: AnsweredFrom): Promise<unknown> }
   /** A question's answers, a button each (⌃1–⌃9 in order). */
-  options?: readonly CardOption[]
+  options?: readonly AskOption[]
   /**
    * The option ↑ from an empty composer lands on: the safe answer (an approval's Allow, once). Unset: the last one ↑/↓
    * reach, nearest the box.
@@ -495,25 +489,20 @@ export type Card = {
   safe?: number
   /**
    * (API ^5.69) Beside the conversation rather than holding it: something the thread asks the user while it goes on (a
-   * lead's decision). Its card answers it, but the composer stays the thread's: what's typed there is a message, and the
-   * line above the composer passes it by.
+   * lead's decision). It answers it, but the composer stays the thread's: what's typed there is a message, and the line
+   * above the composer passes it by.
    */
   aside?: boolean
-  /** It waits on the user: drawn at its thread's end and answered by the composer; a deck's "Needs you". */
-  waits?: boolean
-  /** What can be done about it, a button each. One that `ends` ends the card once its `run` resolves (as Done). */
-  actions?: readonly CardAction[]
-  /** Answer with `options[index]` (`from`, where, when elsewhere): ends the card, answered. Rejects with why it couldn't. */
+  /** What else can be done about it, a button each (Show details). */
+  actions?: readonly AskAction[]
+  /** Answer with `options[index]` (`from`, where, when elsewhere). Rejects with why it couldn't. */
   pick?(index: number, from?: AnsweredFrom): Promise<unknown>
-  /**
-   * An answer in words: the composer's, for one that `waits` (ending it, answered); on a deck, a reply that leaves
-   * it be. Rejects with why it couldn't (what's typed stays).
-   */
+  /** An answer in words: the composer's. Rejects with why it couldn't (what's typed stays). */
   reply?: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
 }
 
-/** (API ^5.82) What a card offers to do: a button. `ends`: the card ends once `run` resolves. */
-export type CardAction = { id: string; label: string; primary?: boolean; ends?: boolean; run(): Promise<unknown> }
+/** (API ^5.87) What an ask offers to do besides answering: a button. */
+export type AskAction = { id: string; label: string; primary?: boolean; run(): Promise<unknown> }
 
 /** What the window tells extensions as it happens (`superego.on`). */
 export type WindowEvents = {
@@ -597,12 +586,12 @@ export type UiApi = {
    */
   paneSuggestion(useSuggestion: (props: { machine: MachineEntry; thread: ThreadInfo }) => PaneSuggestion | undefined, options?: { order?: number }): void
   /**
-   * (API ^5.82) Put cards before the user about a thread (`Card`): `useCards`, a hook drawn for each thread whose
-   * cards are wanted (the thread shown, a project's deck: it may use any other), returns this extension's cards there
-   * now, or none. The core keeps what's done with them (Later, Done, History); one that `waits` is drawn at the thread's
-   * end, the composer answering the oldest. A profile's are of its own threads.
+   * (API ^5.87) Ask the user something in a thread (`Ask`): `useAsks`, a hook drawn for each thread whose asks are
+   * wanted (the thread shown, a lead's board watching its lanes: it may use any other), returns what this extension
+   * waits on the user for there now, or none. Each is drawn at the thread's end, the composer answering the oldest. A
+   * profile's are of its own threads.
    */
-  cards(useCards: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Card[] | undefined): void
+  asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
   /**
    * (API ^5.83) Claim a project's page: while this extension is on (on a machine the window reaches, for an optional
    * one), a project's row in the sidebar (and ⌘1–⌘9, the collapsed column, next and previous project) opens the

@@ -360,7 +360,7 @@ it.each([true, false])('accepts the Proof reply once even if the lead relay fail
   await mac.call('lead.startTestLane', { id })
   await mac.until(async () => (await mac.toolCalls(lane)).length > 0, 'working')
   if (!busy) { work.release(); await mac.idle(lane) }
-  await mac.dispatch('lead.sendBack', { id, lane, card: 'proof', text: 'Add tests first' })
+  await mac.dispatch('lead.sendBack', { id, lane, flag: 'proof', text: 'Add tests first' })
   expect(await mac.transcript(id)).toContain('relay refused')
   if (busy) {
     const { state } = await mac.call<{ state: State }>('lead.notes', { id })

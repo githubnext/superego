@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// What went from the UI extension API with the one sidebar (5.73, 5.75) and with cards (5.83), kept as stubs: a profile's UI importing one
+// What went from the UI extension API with the one sidebar (5.73, 5.75), kept as stubs: a profile's UI importing one
 // still links, and what it calls, draws or reads refuses with a word on what to do instead, never undefined.
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineAction, defineUiExtension, h, useProjects } from '@superegotools/app/ui'
@@ -14,14 +14,13 @@ let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
 
 it('stubs every export that went, none that is still there', () => {
-  expect(Object.keys(goneExports('superego/ui'))).toEqual(['RailButton', 'useRailShortcut', 'useSpaceTitle', 'useThreadAsks'])
+  expect(Object.keys(goneExports('superego/ui'))).toEqual(['RailButton', 'useRailShortcut', 'useSpaceTitle'])
   expect(Object.keys(goneExports('superego/unstable'))).toEqual([
     'useSpace', 'useProjectSpaces', 'SORT', 'GROUP_BY_NAME', 'sortOf', 'useFold', 'fold', 'shownRows', 'NarrowedFooter', 'showProject', 'groupProjects', 'unreadList',
   ])
   expect(() => goneExports('superego/ui').RailButton!()).toThrow('RailButton is gone in 5.73: make it a pane')
   expect(() => goneExports('superego/unstable').useSpace!()).toThrow('useSpace is gone in 5.73: make it a pane')
   expect(() => goneExports('superego/unstable').useFold!()).toThrow('useFold is gone in 5.75: the sidebar folds its own projects')
-  expect(() => goneExports('superego/ui').useThreadAsks!()).toThrow('useThreadAsks is gone in 5.83: use useThreadCards')
   expect(() => goneExports('superego/unstable').showProject!()).toThrow('showProject is gone in 5.75: a window action\'s openProject(id) opens a project as its row does')
   for (const name of Object.keys(GONE_EXPORTS['superego/ui'])) expect(stable).not.toHaveProperty(name)
   for (const name of Object.keys(GONE_EXPORTS['superego/unstable'])) expect(unstable).not.toHaveProperty(name)
@@ -58,19 +57,19 @@ it("refuses useProjects()' and a window action's context's fields that went, wit
   error.mockRestore()
 })
 
-it("refuses superego.asks, and tells each machine what's wrong with its extensions' UI here, for superego extensions", async () => {
+it("refuses superego.space, and tells each machine what's wrong with its extensions' UI here, for superego extensions", async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
   const asker = defineUiExtension({
     name: 'asker',
     setup(superego) {
-      try { (superego as unknown as { asks(use: () => unknown[]): void }).asks(() => []) } catch { /* the test's: it goes on to cards */ }
-      superego.cards(() => [])
+      try { (superego as unknown as { space(id: string): void }).space('x') } catch { /* the test's: it goes on to asks */ }
+      superego.asks(() => [])
     },
   })
-  const said = 'superego.asks is gone in 5.83: use cards'
-  const machine = fakeMachine({ features: [...RELEASED.features, 'deck', 'ui-problems'], extensions: ['asker'], methods: { 'extension.uiProblems': () => null } })
+  const said = 'superego.space is gone in 5.73: make it a pane'
+  const machine = fakeMachine({ features: [...RELEASED.features, 'ui-problems'], extensions: ['asker'], methods: { 'extension.uiProblems': () => null } })
   // One that doesn't run it isn't told; one that's older than the method isn't asked.
-  const other = fakeMachine({ id: 'other', features: [...RELEASED.features, 'deck', 'ui-problems'], methods: { 'extension.uiProblems': () => null } })
+  const other = fakeMachine({ id: 'other', features: [...RELEASED.features, 'ui-problems'], methods: { 'extension.uiProblems': () => null } })
   const old = fakeMachine({ id: 'old', extensions: ['asker'] })
   ui = await mountUi({ machines: [machine, other, old], extensions: [asker] })
   expect(ui.registry.problems.asker).toEqual([said])

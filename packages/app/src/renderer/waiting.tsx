@@ -1,16 +1,16 @@
-// What a thread waits on the user for: its extensions' cards that wait (`Card.waits`: an agent's questions and forms,
-// Claude Agent's approvals, the browser's site and upload asks). Every extension's, oldest first, drawn in full at the
-// end of the thread's transcript, where the agent asked, their context scrolling with the rest (`WaitingList`); and
-// above the composer, one line saying which one the composer answers, by default the oldest, and taking you back to it
-// (`Answering`). The line holds the composer: what's typed there answers (`reply`), ⌃1–⌃9 pick an option, and from an
-// empty box ↑/↓ move a highlight through the options (shown on the card) that ⏎ picks. A thread's body keeps its board
-// of them (`WaitingBoard`), each extension's put there by cards.tsx (`WaitingCards`), read by the cards and the line:
-// their kind the word they lead with, their face (blocks) under their title, their actions as buttons.
+// What a thread waits on the user for: its extensions' asks (`superego.asks`: an agent's questions and forms, Claude
+// Agent's approvals, the browser's site and upload asks, a lead's decisions). Every extension's, oldest first, drawn in
+// full at the end of the thread's transcript, where the agent asked, their context scrolling with the rest
+// (`WaitingList`); and above the composer, one line saying which one the composer answers, by default the oldest, and
+// taking you back to it (`Answering`). The line holds the composer: what's typed there answers (`reply`), ⌃1–⌃9 pick an
+// option, and from an empty box ↑/↓ move a highlight through the options (shown on the ask) that ⏎ picks. A thread's
+// body keeps its board of them (`WaitingBoard`), each extension's put there by asks.tsx (`WaitingAsks`), read by the
+// asks and the line: their kind the word they lead with, their face (blocks) under their title, their actions as buttons.
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import type { Block, CardTone, ThreadInfo } from '@superegotools/protocol'
+import type { Block, ThreadInfo } from '@superegotools/protocol'
 import { Button, Glyph, type GlyphShape } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { AnsweredFrom, Card, CardAction, CardOption } from './extension-api.ts'
+import type { AnsweredFrom, Ask, AskAction, AskOption, AskTone } from './extension-api.ts'
 import { Blocks } from './blocks/blocks.tsx'
 import { runViewAction } from './data-views.tsx'
 import { Contained } from './contained.tsx'
@@ -22,7 +22,7 @@ import { scrollBehavior } from './scroll.ts'
 
 // ── Keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 type Key = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
-/** What a key in the composer does to a card's options: pick one, move the highlight (`undefined`: back to the box), or nothing. */
+/** What a key in the composer does to an ask's options: pick one, move the highlight (`undefined`: back to the box), or nothing. */
 export type KeyMove = { pick: number } | { active: number | undefined } | undefined
 
 /**
@@ -31,7 +31,7 @@ export type KeyMove = { pick: number } | { active: number | undefined } | undefi
  * it, esc drops it. A `deliberate` option (Always allow …) is passed by: it's ⌃ or a click, never ↑⏎ out of the habit
  * of recalling the last message.
  */
-export function keyMove(event: Key, text: string, active: number | undefined, options: readonly Pick<CardOption, 'deliberate'>[], safe?: number): KeyMove {
+export function keyMove(event: Key, text: string, active: number | undefined, options: readonly Pick<AskOption, 'deliberate'>[], safe?: number): KeyMove {
   const count = options.length
   if (!count) return undefined
   const digit = choiceDigit(event)
@@ -53,20 +53,21 @@ export function keyMove(event: Key, text: string, active: number | undefined, op
 /** A Markdown line as plain words, for the line above the composer. */
 export const plainLine = (text: string) => (text.trim().split('\n').find((line) => line.trim()) ?? '').replace(/\*\*|__|`/g, '').replace(/^#+\s*/, '').trim()
 
-/** What the line above the composer says of a card that waits: its title, else what it is. */
-const lineOf = (card: Pick<Waiting, 'line' | 'options'>) => plainLine(card.line) || (card.options?.length ? 'The question above' : 'The form above')
+/** What the line above the composer says of an ask: its title, else what it is. */
+const lineOf = (ask: Pick<Waiting, 'line' | 'options'>) => plainLine(ask.line) || (ask.options?.length ? 'The question above' : 'The form above')
 
 // ── The board: what waits in a thread now ─────────────────────────────────────────────────────────────────────────
 /**
- * A waiting card as it's drawn (cards.tsx's `WaitingCards`): the deck's key for it (`data-card`), the word it leads
- * with, its face, its actions; the machine and thread its face's buttons run in.
+ * An ask as it's drawn (asks.tsx's `WaitingAsks`): the key its draft in the composer is kept by (unique among every
+ * thread's and extension's), the word it leads with, its face, its actions; the machine and thread its face's buttons
+ * run in.
  */
-export type CardShown = {
-  id: string; kind: string; tone?: CardTone; face: Block[]; form?: Card['form']; actions: readonly CardAction[]; extension: string; machine: MachineEntry; thread: ThreadInfo
+export type AskShown = {
+  draft: string; kind: string; tone?: AskTone; face: Block[]; form?: Ask['form']; actions: readonly AskAction[]; extension: string; machine: MachineEntry; thread: ThreadInfo
 }
 
 /**
- * A card that waits, as the board answers it: its own key (`data-ask`, which `thread.select`'s `ask` finds), when it
+ * An ask, as the board answers it: its own key (`data-ask`, which `thread.select`'s `ask` finds), when it
  * was made, its title (`line`, and drawn as `question`), its options and how they're answered; and how it's drawn.
  * One without a reply of its own refuses words, saying so.
  */
@@ -76,23 +77,23 @@ export type Waiting = {
   line: string
   question?: ReactNode
   aside?: boolean
-  options?: readonly CardOption[]
+  options?: readonly AskOption[]
   safe?: number
   pick?(index: number, from?: AnsweredFrom): Promise<unknown>
   reply?: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
-  card: CardShown
+  shown: AskShown
 }
 
-/** A waiting card as the board has it: whose (`owner`), and its key among every extension's. */
+/** An ask as the board has it: whose (`owner`), and its key among every extension's. */
 type Held = Waiting & { key: string; owner: Owner }
 
-/** What waits in a thread, every extension's, and how answering each goes: what its cards and the line above the composer read. */
+/** What waits in a thread, every extension's, and how answering each goes: what its asks and the line above the composer read. */
 export class WaitingBoard {
   private hosts = new Map<string, Held[]>()
   private listeners = new Set<() => void>()
   private selected: string | undefined
   private sorted: Held[] = []
-  /** The option the composer's ↑/↓ highlight, on which card (by its `key`). */
+  /** The option the composer's ↑/↓ highlight, on which ask (by its `key`). */
   highlight: { key: string; index: number } | undefined
   /** Why answering one failed, by its `key` (unique among every extension's, as its id isn't); those being answered. */
   errors = new Map<string, string>()
@@ -107,7 +108,7 @@ export class WaitingBoard {
 
   /** What waits of one extension's now (none: nothing). */
   publish(host: string, owner: Owner, waiting: readonly Waiting[] | undefined) {
-    if (waiting?.length) this.hosts.set(host, waiting.map((card) => ({ ...card, key: `${host}\n${card.id}`, owner })))
+    if (waiting?.length) this.hosts.set(host, waiting.map((ask) => ({ ...ask, key: `${host}\n${ask.id}`, owner })))
     else if (!this.hosts.delete(host)) return
     // Oldest first; made at once, as each extension lists them.
     this.sorted = [...this.hosts.values()].flat().map((held, order) => ({ held, order })).sort((a, b) => a.held.at - b.held.at || a.order - b.order).map(({ held }) => held)
@@ -118,12 +119,12 @@ export class WaitingBoard {
     this.changed()
   }
 
-  /** Every card waiting, oldest first. */
+  /** Every ask waiting, oldest first. */
   get list(): readonly Held[] { return this.sorted }
 
-  /** Other… temporarily targets a specific card, even one that normally leaves the composer alone. */
-  get defaultCard() { return this.sorted.find((held) => !held.aside) }
-  get answered() { return this.sorted.find((held) => held.key === this.selected) ?? this.defaultCard }
+  /** Other… temporarily targets a specific ask, even one that normally leaves the composer alone. */
+  get defaultAsk() { return this.sorted.find((held) => !held.aside) }
+  get answered() { return this.sorted.find((held) => held.key === this.selected) ?? this.defaultAsk }
 
   select(held?: Held) {
     this.selected = held?.key
@@ -137,7 +138,7 @@ export class WaitingBoard {
     this.changed()
   }
 
-  /** Answer `held` by `run`: busy meanwhile; a failure is kept to say on its card and the line, and thrown on. */
+  /** Answer `held` by `run`: busy meanwhile; a failure is kept to say on it and the line, and thrown on. */
   async answer(held: Held, run: () => Promise<unknown>): Promise<unknown> {
     this.errors.delete(held.key)
     this.busy.add(held.key)
@@ -154,10 +155,10 @@ export class WaitingBoard {
     }
   }
 
-  /** Answer with an option, from its card or the composer's keys: a failure is said where it shows, so not thrown on. */
+  /** Answer with an option, from the ask or the composer's keys: a failure is said where it shows, so not thrown on. */
   pick(held: Held, index: number) {
     if (!held.pick || this.busy.has(held.key)) return
-    // Said on its card and the line (`errors`), and logged.
+    // Said on the ask and the line (`errors`), and logged.
     this.answer(held, () => held.pick!(index)).catch(() => {})
   }
 }
@@ -174,7 +175,7 @@ const noSubscribe = () => () => {}
 
 // ── At the end of the transcript ──────────────────────────────────────────────────────────────────────────────────
 /**
- * Each card waiting, in full, in the order made: its kind (and "2 of 3" when more wait), then what it asks.
+ * Each ask waiting, in full, in the order made: its kind (and "2 of 3" when more wait), then what it asks.
  * `keys={false}`: with no composer to answer from (a thread shown read-only), the oldest's options show no ⌃1–⌃9.
  */
 export function WaitingList({ keys = true }: { keys?: boolean } = {}) {
@@ -184,25 +185,25 @@ export function WaitingList({ keys = true }: { keys?: boolean } = {}) {
   return (
     <div className="asks">
       {list.map((held, index) => (
-        <WaitingCard key={held.key} board={board} held={held} composer={keys} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} />
+        <WaitingAsk key={held.key} board={board} held={held} composer={keys} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} />
       ))}
     </div>
   )
 }
 
-/** The glyph a card leads with, by its tone. */
-const toneShape = (tone: CardTone | undefined): GlyphShape => tone === 'problem' ? 'error' : tone === 'permission' ? 'permission' : 'question'
+/** The glyph an ask leads with, by its tone. */
+const toneShape = (tone: AskTone | undefined): GlyphShape => tone === 'problem' ? 'error' : tone === 'permission' ? 'permission' : 'question'
 
-function WaitingCard({ board, held, place, composer }: { composer: boolean; board: WaitingBoard; held: Held; place: string | undefined }) {
+function WaitingAsk({ board, held, place, composer }: { composer: boolean; board: WaitingBoard; held: Held; place: string | undefined }) {
   const answers = composer && board.answered === held
-  const { card } = held
+  const { shown } = held
   const error = board.errors.get(held.key)
   const busy = board.busy.has(held.key)
   return (
-    <section className="ask ask--card" data-ask={held.id} data-card={card.id} data-tone={card.tone} role="group" aria-label={card.kind}>
-      <div className="ask__label"><Glyph shape={toneShape(card.tone)} />{card.kind}{place && <span className="ask__place">{place}</span>}</div>
+    <section className="ask" data-ask={held.id} data-tone={shown.tone} role="group" aria-label={shown.kind}>
+      <div className="ask__label"><Glyph shape={toneShape(shown.tone)} />{shown.kind}{place && <span className="ask__place">{place}</span>}</div>
       <Contained name={held.owner.extension} scope={styleScope(held.owner)}>
-        <QuestionView question={held.question} detail={<CardFace card={card} />} options={held.options}
+        <QuestionView question={held.question} detail={<AskFace shown={shown} />} options={held.options}
           keys={answers} active={answers && board.highlight?.key === held.key ? board.highlight.index : undefined}
           busy={busy} pick={held.pick ? (index) => board.pick(held, index) : undefined} />
       </Contained>
@@ -214,11 +215,11 @@ function WaitingCard({ board, held, place, composer }: { composer: boolean; boar
           }}>{held.options?.length ? 'Other…' : 'Answer…'}</Button>
         </div>
       )}
-      {card.actions.length > 0 && (
+      {shown.actions.length > 0 && (
         <div className="ask-actions">
-          {card.actions.map((action) => (
+          {shown.actions.map((action) => (
             <Button key={action.id} variant={action.primary ? 'primary' : 'default'} disabled={busy} data-action={action.id}
-              // Said on its card (`errors`), and logged.
+              // Said on the ask (`errors`), and logged.
               onClick={() => { board.answer(held, action.run).catch(() => {}) }}>{action.label}</Button>
           ))}
         </div>
@@ -228,17 +229,17 @@ function WaitingCard({ board, held, place, composer }: { composer: boolean; boar
   )
 }
 
-/** A card's face: its blocks, their buttons running its extension's own actions; or an agent's form, answering it. */
-function CardFace({ card }: { card: CardShown }) {
+/** An ask's face: its blocks, their buttons running its extension's own actions; or an agent's form, answering it. */
+function AskFace({ shown }: { shown: AskShown }) {
   const registry = useRegistry()
-  if (!card.face.length) return null
-  const { form } = card
+  if (!shown.face.length) return null
+  const { form } = shown
   return (
     <div className="ask__face">
       {form
-        ? <Blocks machine={card.machine} thread={card.thread} blocks={card.face} host={{ by: 'agent', reply: (reply) => form.send(reply) }} {...(form.submit ? { submitLabel: form.submit } : {})} />
-        : <Blocks machine={card.machine} thread={card.thread} blocks={card.face}
-          host={{ by: 'extension', extension: card.extension, run: (action, params) => runViewAction(registry, card.machine.id, card.extension, action, params) }} />}
+        ? <Blocks machine={shown.machine} thread={shown.thread} blocks={shown.face} host={{ by: 'agent', reply: (reply) => form.send(reply) }} {...(form.submit ? { submitLabel: form.submit } : {})} />
+        : <Blocks machine={shown.machine} thread={shown.thread} blocks={shown.face}
+          host={{ by: 'extension', extension: shown.extension, run: (action, params) => runViewAction(registry, shown.machine.id, shown.extension, action, params) }} />}
     </div>
   )
 }
@@ -248,7 +249,7 @@ export type QuestionProps = {
   context?: ReactNode
   question?: ReactNode
   detail?: ReactNode
-  options?: readonly CardOption[] | undefined
+  options?: readonly AskOption[] | undefined
   /** Answered with this option: it's marked, and none can be pressed. */
   picked?: number | undefined
   /** Under it all: the answer it got in words, say. */
@@ -279,10 +280,10 @@ function QuestionView({ context, question, detail, options, picked, children, ke
 
 /**
  * The answers offered, a button each. The one the composer answers shows its keys (⌃1–⌃9) and the highlight; answered,
- * the one picked is marked and none can be pressed. A project's deck draws a card's with it too.
+ * the one picked is marked and none can be pressed.
  */
-export function Options({ options, keys, active, picked, busy, pick }: {
-  options: readonly CardOption[]; keys: boolean; active: number | undefined; picked: number | undefined; busy: boolean; pick: ((index: number) => void) | undefined
+function Options({ options, keys, active, picked, busy, pick }: {
+  options: readonly AskOption[]; keys: boolean; active: number | undefined; picked: number | undefined; busy: boolean; pick: ((index: number) => void) | undefined
 }) {
   const highlighted = useRef<HTMLButtonElement>(null)
   // Moved to from the composer, it's brought into view: the transcript may be scrolled elsewhere.
@@ -305,14 +306,14 @@ export function Options({ options, keys, active, picked, busy, pick }: {
   )
 }
 
-/** Scroll a waiting card (its `id`) into view, in the thread `from` is in. */
+/** Scroll an ask (its `id`) into view, in the thread `from` is in. */
 function reveal(from: Element | null, id: string) {
-  const card = (from?.closest('.thread') ?? document).querySelector(`[data-ask="${CSS.escape(id)}"]`)
-  card?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+  const ask = (from?.closest('.thread') ?? document).querySelector(`[data-ask="${CSS.escape(id)}"]`)
+  ask?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 
 // ── Above the composer ────────────────────────────────────────────────────────────────────────────────────────────
-/** The composer answers the oldest non-aside card unless another is explicitly selected. */
+/** The composer answers the oldest non-aside ask unless another is explicitly selected. */
 export function Answering() {
   const board = useBoard()
   const held = board?.answered
@@ -321,8 +322,8 @@ export function Answering() {
 }
 
 function AnsweringOne({ board, held }: { board: WaitingBoard; held: Held }) {
-  const selected = held !== board.defaultCard
-  const holding = selected ? board.list : board.list.filter((card) => !card.aside)
+  const selected = held !== board.defaultAsk
+  const holding = selected ? board.list : board.list.filter((ask) => !ask.aside)
   const fallback = held.options?.length ? 'Pick an answer above' : 'Answer it above'
   const line = useRef<HTMLButtonElement>(null)
   const own = board.highlight?.key === held.key ? board.highlight.index : undefined
@@ -333,14 +334,14 @@ function AnsweringOne({ board, held }: { board: WaitingBoard; held: Held }) {
   useEffect(() => { if (own !== undefined && active === undefined) board.setHighlight(held.key, undefined) }, [own, active])
   useEffect(() => () => board.setHighlight(held.key, undefined), [held.key])
   useComposerClaim({
-    draftKey: held.card.id,
+    draftKey: held.shown.draft,
     placeholder: held.reply?.placeholder ?? `${fallback}…`,
     submit: async (typed) => {
       const { held: now } = latest.current
       // One answer at a time: what's typed while one is sent isn't a second, but comes back to the composer, saying so.
       if (board.busy.has(now.key)) throw new Error('Still sending your answer: try again once it’s sent.')
       return await board.answer(now, async () => {
-        if (!now.reply) throw new Error(`${now.card.kind} takes no answer in words: ${fallback.toLowerCase()}.`)
+        if (!now.reply) throw new Error(`${now.shown.kind} takes no answer in words: ${fallback.toLowerCase()}.`)
         return now.reply.send(typed)
       })
     },

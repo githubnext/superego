@@ -159,8 +159,8 @@ it("lands a lane there that's done from the board: Land (or l) fast-forwards mai
 
   await t.window!.until(() => row('ready to land')?.textContent?.includes('A') ?? false, 'to land', 10_000)
   expect(document.body.textContent).toContain('1 to land')
-  // Land is its Proof card's, on its row (the row's own only without one); l lands it as ever.
-  await t.window!.until(() => Boolean(row('ready to land')!.querySelector('.lead-board__card[data-kind="Proof"] [data-action="land"]')), 'its Proof card', 10_000)
+  // Land is its Proof flag's, on its row (the row's own only without one); l lands it as ever.
+  await t.window!.until(() => Boolean(row('ready to land')!.querySelector('.lead-board__flag[data-kind="Proof"] [data-action="land"]')), 'its Proof flag', 10_000)
   expect(row('ready to land')!.querySelector('.lead-board__land')).toBeNull()
   row('ready to land')!.click()
   await t.window!.key('l')

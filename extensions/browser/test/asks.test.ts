@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// The browser's asks in a window, as the thread's cards (permissions): whether the agent may use a site, and files
+// The browser's asks in a window, as the thread's asks (permissions): whether the agent may use a site, and files
 // going into a page there, drawn at the end of the thread with the agent's questions, a line above the composer for the
 // oldest. Allow is where ↑ lands, Always allow a deliberate pick; words typed say no, telling the agent why. Answered,
-// it's gone, kept in the deck's History; the gate of a page the agent opened there answers the same ask.
+// it's gone; the gate of a page the agent opened there answers the same ask.
 import { afterEach, expect, it } from 'vitest'
 import type { Json } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
@@ -45,7 +45,7 @@ const toldApp = () => ui!.calls.filter((c) => c.machine === 'app' && c.method.st
 it('asks whether the agent may use a site at the end of the thread; ↑ lands on Allow, Always only on purpose', async () => {
   const m = await shown({ [ASKS]: { t1: [site] } }, { desktop: true })
   const card = cards()[0]!
-  expect(card.dataset.card).toBe('t1/browser/a1')
+  expect(card.dataset.ask).toBe('a1')
   expect(card.dataset.tone).toBe('permission')
   expect(card.querySelector('.ask__label')!.textContent).toBe('Permission')
   expect(card.querySelector('.ask__question')!.textContent).toBe('Let the agent use github.com?')
@@ -68,11 +68,6 @@ it('asks whether the agent may use a site at the end of the thread; ↑ lands on
   // The app keeps it, for this machine's threads, told by the user's click; the daemon hears the thread's answer.
   expect(toldApp()).toEqual([{ machine: 'app', method: 'app.sites.allowAgent', params: { machine: m.id, site: 'github.com' } }])
   expect(answers(m)).toEqual([{ id: 'a1', answer: 'always' }])
-  await ui!.until(() => m.deck('thread-t1').history.length === 1, 'kept')
-  expect(m.deck('thread-t1').history[0]).toMatchObject({
-    key: 't1/browser/a1', how: 'answered', answer: { option: 2, label: 'Always allow' }, kind: 'Permission', tone: 'permission', title: 'Let the agent use github.com?',
-    face: [{ type: 'markdown', text: 'It would act as you there, with your sign-ins.' }, { type: 'kv', items: [{ label: 'Page', value: site.url }] }],
-  })
   // Answered, it's gone from the thread and the line.
   m.setValue(ASKS, [], 't1')
   await ui!.until(() => !cards().length && !line(), 'gone')
@@ -95,8 +90,6 @@ it('asks before files go into a page on another site: the files in full, Allow o
   await ui!.key('enter')
   await ui!.until(() => answers(m).length === 1, 'the answer')
   expect(answers(m)).toEqual([{ id: 'u1', answer: 'deny', message: 'Only the report, please' }])
-  await ui!.until(() => m.deck('thread-t1').history.length === 1, 'kept')
-  expect(m.deck('thread-t1').history[0]).toMatchObject({ key: 't1/browser/u1', how: 'answered', answer: { text: 'Only the report, please' } })
 })
 
 it("stacks with the agent's questions in the order asked, the composer answering the oldest", async () => {

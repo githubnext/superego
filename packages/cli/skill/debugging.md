@@ -9,7 +9,7 @@
 | a tool threw | the transcript, as the tool call's error result (the model sees it too) |
 | an action threw | its caller: `superego do …` prints it; `superego actions log` keeps the latest, with errors |
 | a profile's UI didn't load or set up | each file that didn't, on the profile's row in Settings → Agents & Profiles and in the window's console; its other files load without it. One the daemon can tell won't load (outside the profile's folder, not there, doesn't compile, imports what it can't) also in `superego extensions`, `superego extension reload` and `superego extension test` |
-| a UI half refused (an API that's gone called: `superego.asks is gone in 5.83: use cards`; a view that fits only places there aren't) | its row in Settings → Extensions & MCP (a profile's own UI, the profile's row in Settings → Agents & Profiles); while a window that set it up is connected, `superego extensions` too |
+| a UI half refused (an API that's gone called: `superego.space is gone in 5.73: make it a pane`; a view that fits only places there aren't) | its row in Settings → Extensions & MCP (a profile's own UI, the profile's row in Settings → Agents & Profiles); while a window that set it up is connected, `superego extensions` too |
 | a component threw | in its place ("<name> failed to draw", with Retry); the error in the window's console (View → Toggle Developer Tools, ⌥⌘I) |
 | the daemon itself | `~/.superego/daemon.log` |
 

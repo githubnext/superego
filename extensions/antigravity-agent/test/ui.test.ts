@@ -1,5 +1,5 @@
-// Antigravity Agent's UI half in a window: what Antigravity waits on, a permission card at the end of the transcript
-// and answered from there, kept in the deck's History; over the composer, the notice while a thread waits for agy to be signed in; Settings → Agents & Profiles → Antigravity over a real
+// Antigravity Agent's UI half in a window: what Antigravity waits on, a permission at the end of the transcript
+// and answered from there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Agents & Profiles → Antigravity over a real
 // daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
 import { afterEach, expect, it } from 'vitest'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
@@ -54,7 +54,7 @@ const sentMessages = (machine: ReturnType<typeof fakeMachine>) => machine.calls.
 it('shows what Antigravity asks at the end of the thread, with Allow, Deny and Always, and answers it', async () => {
   const machine = await shown([run])
   const card = $('.thread .ask')!
-  expect(card.dataset.card).toBe('1/antigravity-agent/call_1')
+  expect(card.dataset.ask).toBe('call_1')
   expect(card.dataset.tone).toBe('permission')
   expect(card.querySelector('.ask__label')!.textContent).toBe('Permission')
   expect(card.querySelector('.ask__question')!.textContent).toBe('cat notes.txt')
@@ -65,11 +65,6 @@ it('shows what Antigravity asks at the end of the thread, with Allow, Deny and A
   option('Allow').click()
   await ui!.until(() => answered(machine).length === 1, 'the answer')
   expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'allow' }])
-  await ui!.until(() => machine.deck('thread-1').history.length === 1, 'kept')
-  expect(machine.deck('thread-1').history[0]).toMatchObject({
-    key: '1/antigravity-agent/call_1', how: 'answered', answer: { option: 0, label: 'Allow' }, kind: 'Permission', tone: 'permission', title: 'cat notes.txt',
-    face: [{ type: 'code', code: 'cat notes.txt\nwc -l notes.txt', language: 'bash' }],
-  })
 })
 
 it('answers Always and Deny as picked, and offers no Always where Antigravity offers none', async () => {
@@ -95,8 +90,6 @@ it('denies with what is typed in the composer, sending it on as the thread\'s ne
   await ui!.until(() => sentMessages(machine).length === 1 && answered(machine).length === 1, 'the message and deny')
   expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }])
   expect(sentMessages(machine)[0]).toMatchObject({ thread: thread.id, text: 'Use rg instead', whenBusy: 'followUp' })
-  await ui!.until(() => machine.deck('thread-1').history.length === 1, 'kept')
-  expect(machine.deck('thread-1').history[0]).toMatchObject({ how: 'answered', answer: { text: 'Use rg instead' } })
 })
 
 it('preserves the approval, draft, and visible error when thread.send fails on a composer reply', async () => {
@@ -122,7 +115,6 @@ it('preserves the approval, draft, and visible error when thread.send fails on a
   expect($('.thread .ask .ask__error')!.textContent).toBe('Thread is offline')
   expect($('.dock .answering__error')!.textContent).toBe('Thread is offline')
   expect($<HTMLTextAreaElement>('.composer textarea')!.value).toBe('Use rg instead')
-  expect(machine.deck('thread-1').history).toEqual([])
 
   // Retry once thread.send recovers: reuses requestId, completes both send and deny, and clears the waiting card.
   failSend = false
@@ -389,13 +381,13 @@ it('shows a session recovery card with Retry and Start fresh when resuming fails
   expect(answered(machine)).toEqual([{ id: recovery.id, choice: 'deny' }])
 })
 
-it("says on the card when an answer couldn't be given", async () => {
-  const machine = await shown([run], () => { throw new Error('That is no longer waiting') })
+it("says on the ask when an answer couldn't be given", async () => {
+  await shown([run], () => { throw new Error('That is no longer waiting') })
   option('Allow').click()
   await ui!.until(() => Boolean($('.thread .ask .ask__error')), 'the failure')
   expect($('.thread .ask .ask__error')!.textContent).toBe('That is no longer waiting')
-  // Not answered: still waiting, nothing in History.
-  expect(machine.deck('thread-1').history).toEqual([])
+  // Not answered: still waiting.
+  expect(document.querySelectorAll('.thread .ask')).toHaveLength(1)
 })
 
 it("says Antigravity isn't signed in, opening agy acp --login beside the thread, and looking again", async () => {

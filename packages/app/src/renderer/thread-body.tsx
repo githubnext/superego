@@ -13,7 +13,7 @@ import { APP, THREAD_DETAIL } from '../shared/app-settings.ts'
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
 import { WaitingBoard, WaitingBoardContext, WaitingList } from './waiting.tsx'
-import { CardBoard, CardHosts, WaitingCards } from './cards.tsx'
+import { AskBoard, AskHosts, WaitingAsks } from './asks.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -195,8 +195,8 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   const links = useLinkPlace(machine, thread, { source: 'thread' })
   const transcriptLinks = useMemo<LinkPlaceValue>(() => ({ ...links, collect: collector(machine.id, thread.id) }), [links])
 
-  // Its extensions' cards; those that wait on the user, every extension's, at the transcript's end and what the composer answers.
-  const cards = useMemo(() => new CardBoard(), [machine.id, thread.id])
+  // What its extensions wait on the user for, every extension's: at the transcript's end, and what the composer answers.
+  const asks = useMemo(() => new AskBoard(), [machine.id, thread.id])
   const waiting = useMemo(() => new WaitingBoard(), [machine.id, thread.id])
 
   // Asked to show a place in it (`thread.select`'s `call` or `ask`): once drawn, scrolled into view and lit. A call not
@@ -257,8 +257,8 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
               {view ? <Transcript detail={detail === 'quiet' || detail === 'detailed' ? detail : 'standard'} machine={machine} thread={thread} view={view} live={live} /> : connected && <div className="transcript__more">Loading…</div>}
             </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
-            <CardHosts board={cards} machine={machine} thread={thread} />
-            <WaitingCards board={cards} waiting={waiting} machine={machine} thread={thread} />
+            <AskHosts board={asks} machine={machine} thread={thread} />
+            <WaitingAsks board={asks} waiting={waiting} machine={machine} thread={thread} />
             <WaitingList keys={!readOnly} />
           </LinkPlace.Provider>
           {!connected && <ThreadConnection machine={machine} />}

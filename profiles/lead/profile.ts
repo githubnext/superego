@@ -110,7 +110,7 @@ the user as a link, [the board](pane:lead-board), which opens it.
   option its screenshot (\`image\`), \`images\` for what it's all about, and \`open\` for the mockup page itself. Ask the
   lane that made them for screenshots of each, and pass on the paths lane_read lists; never ask the user to pick from
   one-line descriptions of something they can't see.
-- Ask each question once, in one place. A board_ask is drawn on the board and on a card at the end of this thread,
+- Ask each question once, in one place. A board_ask is drawn on the board and at the end of this thread,
   answered in either: don't also write the question out in your message or ask it again with ask_user. Say it's on
   the board, linked ("one question for you on [the board](pane:lead-board): the domain").
 - board_close a decision settled in chat or no longer needed; board_clear when the work is done.

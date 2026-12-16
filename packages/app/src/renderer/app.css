@@ -265,7 +265,7 @@
 .ask__question { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .ask__question .md { line-height: inherit; }
 .ask__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
-/* A card's face (blocks) under its title, and what it offers to do. */
+/* An ask's face (blocks) under its title, and what it offers to do. */
 .ask__face { min-width: 0; }
 /* A command or a file in full, wrapped, kept to half the window: past it, it scrolls. */
 .ask__face .blocks-code pre { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

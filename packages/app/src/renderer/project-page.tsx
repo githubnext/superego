@@ -1,5 +1,5 @@
 // A project's page as the core has it: a place of the main area (`useSelection().select({ project })`), drawn by the
-// extension that claims it (`superego.projectPage`: Project pages, off unless the user turns it on), and the parts any
+// extension that claims it (`superego.projectPage`), and the parts any
 // extension draws on it with (`project.section`'s `ProjectSection` and `ProjectSectionRow`, `project.facts`'
 // `ProjectFact`). With no page claimed, a project's row opens its conversation, as it did before there were pages.
 import type { ComponentType, ReactNode } from 'react'

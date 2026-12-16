@@ -559,7 +559,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const reported = Object.fromEntries(Object.entries(s?.remote ?? {}).flatMap(([key, r]) => r.reported === undefined ? [] : [[key, r.reported]]))
         return Object.keys(reported).length ? { reported } : {}
       }
-      /** Its lanes there that reported done, as reports (by key): what their Proof cards show, until landed here. */
+      /** Its lanes there that reported done, as reports (by key): what their Proof flags show, until landed here. */
       const remoteReportsOf = (s: State | undefined) => {
         const reports = Object.entries(s?.remote ?? {}).flatMap(([key, r]): Report[] => r.outcome === 'done' && r.reported !== undefined && !r.archived && !r.taken
           ? [{ id: key, title: r.title, at: r.reported, outcome: 'done', answer: r.said ?? '', work: true, merged: Boolean(r.landed), ...(r.proof ? { proof: r.proof } : {}) }]
@@ -822,7 +822,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         })
       }
 
-      // Free writers and card replies use the same slot as busy writers. Never overwrite an attempt.
+      // Free writers and board replies use the same slot as busy writers. Never overwrite an attempt.
       async function enqueue(lead: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace = false) {
         if (lane.archived || (!isRemoteKey(key) && lane.parent !== lead.id)) throw new Error('Not an active lane of this lead')
         const revision = randomUUID()
@@ -1434,7 +1434,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               if (!(await claimLanes(link, [r.thread]))?.owned?.has(r.thread)) continue
               // Folded in the thread, as a lane's report here is: the lead's turn on it speaks if there's need. One that
               // errored is a failure, as Thread reports says a lane's here is: never folded away.
-              // Kept for its Proof card too (Board.remoteReports): what it said, how it ended; landed again from here once more.
+              // Kept for its Proof flag too (Board.remoteReports): what it said, how it ended; landed again from here once more.
               const said = answer?.trim().slice(0, REPORT_ANSWER)
               await post(leadId, report, {
                 quiet: outcome !== 'error', failed: outcome === 'error',
@@ -1668,7 +1668,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         await tickRemote(leadThread, at, stalled, problems, failed, judged)
         failedLanes.set(leadThread.id, Object.keys(failed).length)
 
-        // A report's branch merged since (landed by lane_land, or by hand): kept so, its Proof card gone with it.
+        // A report's branch merged since (landed by lane_land, or by hand): kept so, its Proof flag gone with it.
         if (((await state.get(leadThread.id))?.reports ?? []).some((r) => r.branch && merged[r.id] !== undefined && r.merged !== merged[r.id])) {
           await state.update(leadThread.id, (s) => ({
             ...s, reports: (s?.reports ?? []).map((r) => r.branch && merged[r.id] !== undefined && r.merged !== merged[r.id] ? { ...r, merged: merged[r.id]! } : r),
@@ -1822,7 +1822,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       // needs them gone (each prunes what's registered of folders that are gone).
       void clearStaleScratch(scratchIn(superego.dir)).catch((error: unknown) => console.error("lead: clearing an earlier daemon's scratch worktrees failed:", error))
       const lands = lander({ superego, laneNow, mirror, poke, proof: proofNow })
-      /** Land a lane (lane_land's, Land's), its report kept as landed at once: its Proof card goes. */
+      /** Land a lane (lane_land's, Land's), its report kept as landed at once: its Proof flag goes. */
       const land: typeof lands = async (leadId, thread, machine, options) => {
         const landed = await lands(leadId, thread, machine, options)
         if (landed.landed) {
@@ -2419,15 +2419,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       // without being woken, so it doesn't bring it up.
       superego.action(defineAction({
         id: 'lead.quietStall', title: "Let a lane's stall be", expose: ['ui'],
-        params: obj({ id: str(), lane: str(), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })), on: opt(union([lit('board'), lit('card')])) }),
-        async run({ id, lane, minutes: snooze, on = 'board' }, context) {
+        params: obj({ id: str(), lane: str(), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })) }),
+        async run({ id, lane, minutes: snooze }, context) {
           byUser(context, "let a lane's stall be for the user")
           await ownLead(id)
           if (!await quietStall(id, lane, snooze)) return null
           const name = await laneName(id, lane)
-          const where = on === 'card' ? "On its Stalled card" : 'On the board'
-          await post(id, snooze ? `${where}, the user put off ${name}'s stall for ${minutes(snooze * MINUTE)}: it's flagged again then if it's still stalled.`
-            : on === 'card' ? `${where}, the user said ${name}'s stall is fine.` : `${where}, the user ignored ${name}'s stall.`, { wake: false, quiet: true })
+          await post(id, snooze ? `On the board, the user put off ${name}'s stall for ${minutes(snooze * MINUTE)}: it's flagged again then if it's still stalled.`
+            : `On the board, the user ignored ${name}'s stall.`, { wake: false, quiet: true })
           void poke()
           return null
         },
@@ -2493,7 +2492,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         },
       }))
 
-      // The user answers a decision, on the board or on its card in the lead's thread (`on`, the board unless said): kept
+      // The user answers a decision, on the board or in the lead's thread (`on`, the board unless said): kept
       // as answered, and the lead told. The window's alone: no thread answers as the user.
       superego.action(defineAction({
         id: 'lead.decide', title: 'Answer a decision on the board', expose: ['ui'],
@@ -2544,24 +2543,25 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       superego.action(defineAction({
         id: 'lead.land', title: "Land a lane's work", expose: ['ui'],
         // `there`: the lane's machine (its daemon id), as `lead.relay`'s.
-        params: obj({ id: str(), lane: str(), there: opt(str()), on: opt(union([lit('board'), lit('lane'), lit('card')])) }),
+        params: obj({ id: str(), lane: str(), there: opt(str()), on: opt(union([lit('board'), lit('lane')])) }),
         async run({ id, lane, there, on = 'board' }, context) {
           byUser(context, on === 'board' ? 'land a lane from the board' : 'land a lane')
           await ownLead(id)
           if (!await ownLane(id, lane, there)) throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${linkOf(there)?.label ?? there}` : ''} isn't one of this lead's lanes`)
           // The user's, having seen where its proof falls short on the board or above Land in the lane: theirs to weigh.
           const landed = await land(id, lane, there, { anyway: true })
-          await relay(id, `${on === 'lane' ? "In the lane's own thread" : on === 'card' ? "On the lane's Proof card" : 'On the board'}, the user pressed Land: ${landed.text}`)
+          await relay(id, `${on === 'lane' ? "In the lane's own thread" : 'On the board'}, the user pressed Land: ${landed.text}`)
           return landed
         },
       }))
 
-      // The user's words to a lane from its card (a Proof card's Send back, a stalled or failed lane's reply): sent to
-      // the lane (held as lane_send holds a note, while it works or asks), and the lead told, so it doesn't land it.
+      // The user's words to a lane from its row on the board (a Proof's Send back, a stalled or failed lane's reply, by
+      // `flag`): sent to the lane (held as lane_send holds a note, while it works or asks), and the lead told, so it
+      // doesn't land it.
       superego.action(defineAction({
-        id: 'lead.sendBack', title: 'Send a lane your words from its card', expose: ['ui'],
-        params: obj({ id: str(), lane: str(), there: opt(str()), text: str({ minLength: 1 }), card: union([lit('proof'), lit('stalled'), lit('failed')]) }),
-        async run({ id, lane, there, text: words, card }, context) {
+        id: 'lead.sendBack', title: 'Send a lane your words from the board', expose: ['ui'],
+        params: obj({ id: str(), lane: str(), there: opt(str()), text: str({ minLength: 1 }), flag: union([lit('proof'), lit('stalled'), lit('failed')]) }),
+        async run({ id, lane, there, text: words, flag }, context) {
           byUser(context, 'write to a lane for the user')
           if (!words.trim()) throw new RpcError('invalid', 'Nothing to send the lane: write what it should do')
           await ownLead(id)
@@ -2580,8 +2580,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                   ? 'held it for when a slot is free'
                   : 'held it for when the lane is free'
           void poke()
-          const where = card === 'proof' ? `On ${name}'s Proof card, the user sent it back instead of landing it` : `On ${name}'s ${card === 'stalled' ? 'Stalled' : 'Failed'} card, the user wrote to it`
-          // The lane has accepted the reply. A failure to notify the lead must not offer a retry of the card.
+          const where = flag === 'proof' ? `On the board, the user sent ${name} back instead of landing it` : `On the board, the user wrote to ${name} about its ${flag === 'stalled' ? 'stall' : 'failure'}`
+          // The lane has accepted the reply. A failure to notify the lead must not offer a retry of it.
           try {
             await relay(id, `${where} (${how}):\n→ ${body}`)
           } catch (error) {
@@ -2690,8 +2690,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             name: 'board_ask',
             description: 'Put a decision to the user on the board, with options they pick by number (or answer in words). ' +
               "It doesn't wait: their answer comes as a message, \"Decision <id>: <question> → <answer>\". `about`: the lanes " +
-              'it concerns (ids or titles). This is the one place it\'s asked: the board draws it, and so does a card at the ' +
-              'end of your thread, one question answered in either. Don\'t write the question out again in your message or ' +
+              'it concerns (ids or titles). This is the one place it\'s asked: the board draws it, and so does the end of ' +
+              'your thread, one question answered in either. Don\'t write the question out again in your message or ' +
               'ask it again with ask_user: say it\'s on the board. A lane waiting on its own question is asked on the board ' +
               'already: don\'t ask it again.\n' +
               'A decision about something visual shows it, so the user needn\'t go looking: `images`, screenshots of what ' +
@@ -2734,7 +2734,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               }
               await keep(leadId, (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
               if (wasEmpty) await showBoard(leadId)
-              return text(`Decision ${id} is on the board, and on its card at the end of this thread. The user's answer comes as a message. ` +
+              return text(`Decision ${id} is on the board, and at the end of this thread. The user's answer comes as a message. ` +
                 "Don't repeat the question in your reply or ask it again: say it's on the board.")
             },
           }),

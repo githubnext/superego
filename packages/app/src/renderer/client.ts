@@ -356,7 +356,7 @@ const KEEP: WatchOptions = { keep: true }
 
 /**
  * `useValue`, but undefined until this watch's own answer: not the last value an earlier watch heard, which may be out
- * of date (for what mustn't show meanwhile what that value has since ruled out: a card the deck ended).
+ * of date (for what mustn't show meanwhile what that value has since ruled out).
  */
 export function useHeardValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
   const state = useValueState<T>(machine, key, { scope })

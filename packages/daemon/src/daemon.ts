@@ -35,7 +35,6 @@ import { context, stateOf, type DaemonContext, type Host } from './host.ts'
 import { createInstalledHost } from './installed.ts'
 import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
-import { Deck, registerDeck } from './deck.ts'
 import { syncProjects } from './project-sync.ts'
 import { Projects } from './projects.ts'
 import { loginEnvReader, withLoginEnv, type LoginEnv } from './login-env.ts'
@@ -309,8 +308,6 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   }))
   const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
   daemonLife.add(registerProjects(host))
-  // Extensions' cards, as the core keeps them per project (deck.ts): written out before the daemon's closed.
-  daemonLife.add(registerDeck(host, await Deck.open(options.dataDir)))
   registerStorage(host.router, settings, {
     dataDir: options.dataDir,
     ...(database ? { database: { file: databaseFile, compact: database.compact } } : {}),

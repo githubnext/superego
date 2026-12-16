@@ -3,7 +3,7 @@ import type { Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'supe
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.82', title: 'Lead',
+  name: 'lead', api: '^5.87', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -86,7 +86,7 @@ export type DecisionOpen = { label: string; kind: string; params?: { [key: strin
  * A decision the lead put on the board (board_ask) for the user: the question, its options, the lanes it's about (ids
  * or titles), what it's about to look at (`images`, screenshots' whole paths on the lead's machine; each option's own;
  * `open`, a pane: the mockup), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on`
- * the board, or on its card in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
+ * the board, or in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
  */
 export type Decision = {
   id: string; question: string; options: Option[]; about: string[]; at: number; call?: string
@@ -94,22 +94,22 @@ export type Decision = {
   answer?: { text: string; at: number; by: 'user' | 'lead'; on?: AnsweredOn }
 }
 
-/** Where the user answered a decision: on the board, or on its card in the lead's thread. */
+/** Where the user answered a decision: on the board, or in the lead's thread. */
 export type AnsweredOn = 'board' | 'thread'
 
 /**
- * An open decision as a card of the lead's thread (`Card.key`): at the end of the thread, beside the
- * conversation (`aside`), the same decision the board draws.
+ * An open decision as an ask of the lead's thread (`Ask.key`): at the end of the thread, beside the conversation
+ * (`aside`), the same decision the board draws.
  */
 export const decisionAsk = (id: string) => `decision:${id}`
 
 /**
- * The lead's cards (`superego.cards`, board.tsx's `useLeadCards`), by key: a lane's report as Proof, a lane stalled or
- * failed. A decision's is `decisionAsk`.
+ * What the lead flags about a lane on the board (board.tsx's `useLaneFlags`), by key: its report as Proof, the lane
+ * stalled or failed.
  */
-export const proofCard = (lane: string) => `proof:${lane}`
-export const stalledCard = (lane: string) => `stalled:${lane}`
-export const failedCard = (lane: string) => `failed:${lane}`
+export const proofFlag = (lane: string) => `proof:${lane}`
+export const stalledFlag = (lane: string) => `stalled:${lane}`
+export const failedFlag = (lane: string) => `failed:${lane}`
 
 /** A lane's key (a thread here by its id; one there by `remoteKey`) as the actions take it: its thread, and `there`, its machine's daemon id. */
 export const laneParams = (key: string): { lane: string; there?: string } => {
@@ -193,7 +193,7 @@ export type Board = {
   /** What went wrong reading a lane (its worktree), by lane: said on its row. */
   problems: Record<string, string>
   reports: Report[]
-  /** Its lanes on other machines that reported done (by key, `merged` once landed here): their Proof cards'. */
+  /** Its lanes on other machines that reported done (by key, `merged` once landed here): their Proof flags'. */
   remoteReports?: Report[]
   plan?: Plan
   /** What the daemon knows of the plan's lanes, by ref. */
