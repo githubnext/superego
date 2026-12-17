@@ -154,37 +154,38 @@ export class SharedWatch<T> {
     clearTimeout(this.#retry)
     this.#retry = undefined
     const client = machine(this.machineId)
-    let sub: string | undefined
-    let stopped = false
-    const early: { method: string; params: any }[] = []
+    // Asking (what's heard meanwhile kept, to fold in after the answer), then watching its subscription, until stopped.
+    let run: { phase: 'asking'; early: { method: string; params: any }[] } | { phase: 'watching'; sub: string } | { phase: 'stopped' } = { phase: 'asking', early: [] }
     const offs = this.events.map((event) => client.on(event, (params: any) => {
-      if (sub === undefined) early.push({ method: event, params })
-      else if (params.sub === sub && this.value !== undefined) this.#heard(this.fold(this.value, event, params))
+      if (run.phase === 'asking') run.early.push({ method: event, params })
+      else if (run.phase === 'watching' && params.sub === run.sub && this.value !== undefined) this.#heard(this.fold(this.value, event, params))
     }))
     offs.push(client.on('watch.end', (params) => {
-      if (sub === undefined || params.sub !== sub || params.reason !== 'stopped' || stopped) return
+      if (run.phase !== 'watching' || params.sub !== run.sub || params.reason !== 'stopped') return
       stop()
       this.#run()
     }))
     const stop = () => {
-      if (stopped) return
-      stopped = true
+      if (run.phase === 'stopped') return
+      const was = run
+      run = { phase: 'stopped' }
       if (this.#stop === stop) this.#stop = undefined
       for (const off of offs) off()
-      if (sub) void client.call('unwatch', { sub }).catch(() => {})
+      if (was.phase === 'watching') void client.call('unwatch', { sub: was.sub }).catch(() => {})
       // A fast reconnect reuses this watch before release. Its last answer belongs to the stopped subscription.
       if (this.options.keep && this.value !== undefined && !this.state.kept) this.#set({ ...this.state, kept: true })
     }
     this.#stop = stop
     ;(client.call as (method: string, params: unknown) => Promise<{ sub: string; value: T }>)(this.method, this.params).then((result) => {
-      if (stopped) { void client.call('unwatch', { sub: result.sub }).catch(() => {}); return }
-      sub = result.sub
+      if (run.phase !== 'asking') { void client.call('unwatch', { sub: result.sub }).catch(() => {}); return }
+      const { early } = run
+      run = { phase: 'watching', sub: result.sub }
       this.#retryIn = RETRY_FIRST
       let next = result.value
-      for (const { method, params } of early) if (params.sub === sub) next = this.fold(next, method, params)
+      for (const { method, params } of early) if (params.sub === result.sub) next = this.fold(next, method, params)
       this.#heard(next)
     }).catch((error: unknown) => {
-      if (stopped) return
+      if (run.phase === 'stopped') return
       // Not watching: tried again a while later (or at the next change: a subscriber, the connection), however it
       // failed, rather than showing what it had for good. What it had stays meanwhile, with why.
       stop()
