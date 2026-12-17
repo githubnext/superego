@@ -94,6 +94,31 @@ it('watches again when the machine is back', async () => {
   expect(watches()).toBe(2)
 })
 
+it("folds in its own notifications heard before the snapshot's answer, after it, not another's", async () => {
+  const w = fresh().watch()
+  w.subscribe(() => {})
+  w.want({}, true)
+  // Heard while the call is on its way (the fake answers on the next turn).
+  emit('value.changed', { sub: 's1', value: 7 })
+  emit('value.changed', { sub: 'other', value: 8 })
+  await settle()
+  expect(w.value).toBe(7)
+})
+
+it("lets go of a subscription answered after it was stopped, and leaves its value alone", async () => {
+  const w = fresh().watch()
+  w.subscribe(() => {})
+  const user = {}
+  w.want(user, true)
+  // Stopped before the answer comes.
+  w.want(user, false)
+  await settle()
+  expect(unwatches()).toEqual(['s1'])
+  expect(w.value).toBeUndefined()
+  emit('value.changed', { sub: 's1', value: 4 })
+  expect(w.value).toBeUndefined()
+})
+
 it('watches again when the daemon ends the watch (stopped)', async () => {
   const w = fresh().watch()
   w.subscribe(() => {})
