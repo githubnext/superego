@@ -4,225 +4,56 @@
 // runs on the far side. An app's bin calls `runCli(app, { appDir, bin })`.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
-import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { renderUnicodeCompact } from 'uqr'
-import { devApp } from './dev-app.ts'
 import { authorTypes, newExtension, testExtension } from './extensions.ts'
 import { setUpProfileTypes, type ProfileTypes } from '@superegotools/client/author-types'
 import { formatReport } from './inspect.ts'
 import { readThread } from './read.ts'
+import { createRuntime, parsePositiveSeconds, PROBE, readLine, readSecret, rejectedOn, stateOf, table, type CliOptions, type CliRuntime, type Machine } from './runtime.ts'
 import { skill } from './skill.ts'
 import { KIND_SAYS, starterKind } from './starter.ts'
 import { commandHelp, commandNames, help } from './usage.ts'
 import { parseWhen } from './when.ts'
-import type { CliCommand, CliContext } from './command.ts'
 import {
-  checkIdentity, collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, MachineStore, masterAlive, openLocal, openMachine, routeOf, runUpdate, UiAllowStore, updateScript, within,
-  type MachineConfig, type Transport,
+  collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, masterAlive, openLocal, routeOf, runUpdate, UiAllowStore, updateScript, within,
+  type MachineConfig,
 } from '@superegotools/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import {
-  appEnv, appImageCommand, withoutInherited, appSocketPath, connectSocket, daemonStarting, dataDirOwner, defaultDataDir, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth, socketPath, startDaemon,
+  appSocketPath, connectSocket, daemonStarting, dataDirOwner, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth,
   startService, takeOver, TAKE_OVER_WAIT, uninstallService, untilExited, type ForeignPart, type ServiceHealth, type ServiceInstall,
 } from '@superegotools/daemon/client'
 import {
-  AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
-  PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
+  compareVersions, INSTALLED_UIS, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, RpcError, unreadThreads, versionOf, statusShape, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type ProviderAuthInfo,
+  PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superegotools/protocol'
 
-export type CliOptions = {
-  /** The app's directory: where its built Electron app (`out/`) and `package.json` are. */
-  appDir: string
-  /** The bin file itself, run with Node to start a daemon from source when the app isn't built. */
-  bin: string
-  /**
-   * The app's daemon entry (its `src/daemon.ts`), run with Node when the app isn't built: the daemon with the app's
-   * extensions and its web build. Without it, `<id> daemon` is the bare core.
-   */
-  daemon?: string
-  /**
-   * The app's own executable, when this CLI is the build inside a packaged app (run on it as Node): it runs the daemon
-   * and opens the app. Without it, the checkout's development bundle (see dev-app.ts).
-   */
-  executable?: string
-  /**
-   * The AppImage this CLI came in (`executable` is in its mount, gone once this CLI exits): what opens the app and runs
-   * the daemon, each mounting it again for as long as they run (see @superegotools/daemon's appimage.ts).
-   */
-  appImage?: string
-  /** The types for profile authors this build carries (a packaged app's out/types); without, built from the checkout. */
-  types?: string
-  /** What `<id> extension test` checks and tests with (a packaged app's out/main/author-test.js); without, the checkout's. */
-  authorTest?: string
-  /** Commands of the app's own (its bundled extensions'), beside the core's: see command.ts. */
-  commands?: CliCommand[]
-}
+export type { CliOptions }
 
-// One CLI run serves one app; `runCli` sets these before anything else runs.
+// One CLI run serves one app; `runCli` sets `rt` before anything else runs.
+let rt: CliRuntime
 let app: AppConfig
 let options: CliOptions
 let dataDir: string
 let socket: string
-let machines: MachineStore
-
-// ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-let json = false
-const print = (value: unknown, human: () => void) => { if (json) console.log(JSON.stringify(value, null, 2)); else human() }
-function table(rows: string[][]) {
-  const widths = rows[0]?.map((_, i) => Math.max(...rows.map((row) => (row[i] ?? '').length))) ?? []
-  for (const row of rows) console.log(row.map((cell, i) => i === row.length - 1 ? cell : cell.padEnd(widths[i]!)).join('  ').trimEnd())
-}
-/** A thread's state as a column of words, as the app says them (Working, Question, Permission, Sign in, Failed, Done); blank when idle. */
-const stateOf = (thread: ThreadInfo) => statusWord(thread.status, thread.quiet)
-
-/** The providers that rejected a machine's credentials. */
-const rejectedOn = (call: <M extends MethodName>(method: M, params: Params<M>) => Promise<Result<M>>) =>
-  call('value.watch', { key: AUTH_REJECTED }).then((r) => (r.value ?? []) as ProviderRejection[])
-
-/** What to say of each rejected provider: what happened, what waits, and how to sign in again. */
-function sayRejected(rejections: ProviderRejection[], machine: Machine) {
-  const on = machine.config ? ` -m ${/\s/.test(machine.label) ? JSON.stringify(machine.label) : machine.label}` : ''
-  for (const r of rejections) {
-    const since = new Date(r.since).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
-    const waiting = r.threads.length === 0 ? 'New turns wait' : `${r.threads.length} thread${r.threads.length === 1 ? ' is' : 's are'} waiting`
-    console.log(`\n${r.summary}${machine.config ? ` on ${machine.label}` : ''} (since ${since}). ${waiting} for sign-in, and go on once it's done.`)
-    console.log(`  Sign in again: ${app.id} providers key ${r.provider}${on}, or in the app's Settings → Models & Providers`)
-    console.log(`  Retry now:     ${app.id} providers retry ${r.provider}${on}`)
-  }
-}
-
-// ── Reaching daemons ────────────────────────────────────────────────────────────────────────────────────────────────
-
-const appDir = () => appEnv(app)('APP') ?? options.appDir
-/** The packaged app's executable this CLI came in, unless `<ID>_APP` points elsewhere. */
-const packaged = () => appEnv(app)('APP') ? undefined : options.executable
-/** The packaged app's AppImage this CLI came in, unless `<ID>_APP` points elsewhere. */
-const appImage = () => appEnv(app)('APP') ? undefined : options.appImage
-/** What runs the app at `appDir()`: the packaged app itself (its AppImage), or the checkout's development bundle. */
-const appExecutable = () => appImage() ?? packaged() ?? devApp(appDir(), app)
-
-/**
- * The daemon code this computer would run: the app's build when there is one (so the app and `superego` agree on what is
- * current, and the app's restart notice means the same as ours), else this checkout's source.
- */
-function installedDaemon(): { dir: string; command: string[]; env: NodeJS.ProcessEnv } {
-  const bundled = resolve(appDir(), 'out/main/daemon.js')
-  if (existsSync(bundled)) {
-    // The app's own (development) bundle, so the daemon is "Superego" in Activity Monitor, not "Electron".
-    const from = appImage()
-    return { dir: resolve(appDir(), 'out/main'), command: from ? appImageCommand(from, 'daemon.js') : [appExecutable(), bundled], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }
-  }
-  const command = options.daemon ? [process.execPath, options.daemon] : [process.execPath, options.bin, 'daemon']
-  return { dir: fileURLToPath(new URL('../../daemon/src/', import.meta.url)), command, env: process.env }
-}
-
-/**
- * Start this computer's daemon in the background: through its service when one is installed, which then names its
- * daemon in the pid file as that claims the data folder, else spawned from this install (see `startDaemon`).
- */
-function startLocal(): () => boolean {
-  const { command, env } = installedDaemon()
-  return startDaemon({ app }, dataDir, command, env)
-}
-
-type Machine = { id: string; label: string; config?: MachineConfig }
-
-function resolveMachine(name: string | undefined): Machine {
-  if (!name || name === 'local' || name === 'this') return { id: 'local', label: 'This computer' }
-  const config = machines.find(name)
-  if (!config) throw new RpcError('not_found', `No machine called ${name}. See: ${app.id} machines`)
-  return { id: config.id, label: config.label, config }
-}
-
-/**
- * The thread whose agent's shell this command runs in (`<ID>_THREAD`, which the daemon sets there): an agent's command
- * line, not the user's. It says so in hello, so the daemon refuses it the user's consent; what only this command line
- * does (allow a machine's profile UI, trust a machine), it refuses itself.
- */
-const agentThread = () => process.env[threadEnv(app)] || undefined
-
-/** Refuse `what` when an agent runs this: it records the user's consent (see `ActionInfo.consent`). */
-function userOnly(what: string) {
-  if (agentThread()) throw consentRefused(what)
-}
-
-/**
- * How long a machine has to answer hello once its transport is open (ssh connecting, and `connect --start` starting a
- * daemon there, included); a check of several machines (the listing, before an update) gives each less.
- */
-const ANSWER = 30_000
-const PROBE = 15_000
-
-type How = {
-  /** Start this computer's daemon if none is running (the default). */
-  start?: boolean
-  /** How long hello may take. In `on`, the work's too: given, that is bounded as well. */
-  deadline?: number
-}
-
-/**
- * Connect to a machine, say hello, and check it is who it should be. One that doesn't answer in time (a peer that
- * accepts and never answers) is closed, its ssh with it, and fails as a `timeout`.
- */
-async function connect(machine: Machine, as: { client: string; label: string } = { client: `${app.id}-cli`, label: hostname() }, { start = true, deadline = ANSWER }: How = {}): Promise<{ transport: Transport; hello: Hello }> {
-  const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined, dataDir)
-  let authUrl: string | undefined
-  const offAuth = transport.onAuthUrl?.((url) => { authUrl = url })
-  try {
-    const from = agentThread()
-    const hello = await within(transport.peer.call<Hello>('hello', { ...as, version: PROTOCOL_VERSION, ...(from ? { from } : {}) }), deadline, () =>
-      authUrl ? new RpcError('tailscale_auth', `Tailscale SSH requires an additional check. Visit: ${authUrl}`) : timedOut(machine, deadline))
-    if (machine.config) checkIdentity(hello, { target: routeOf(machine.config, app), ...(machine.config.daemonId ? { expected: machine.config.daemonId } : {}) }, [])
-    return { transport, hello }
-  } catch (error) {
-    transport.close()
-    if (authUrl && error instanceof RpcError && error.kind === 'tailscale_auth' && !error.message.includes(authUrl)) {
-      throw new RpcError('tailscale_auth', `${error.message} Visit: ${authUrl}`)
-    }
-    throw error
-  } finally {
-    offAuth?.()
-  }
-}
-
-const timedOut = (machine: Machine, ms: number) => new RpcError('timeout', `${machine.label} did not answer in ${ms / 1000}s`)
-
-/** Run `work` with typed calls on a machine, closing the connection after (and when a deadline passes). */
-async function on<T>(machine: Machine, work: (call: <M extends MethodName>(method: M, params: Params<M>) => Promise<Result<M>>, hello: Hello) => Promise<T>, how: How = {}) {
-  const { transport, hello } = await connect(machine, undefined, how)
-  try {
-    const done = work((method, params) => transport.peer.call(method, params), hello)
-    return await (how.deadline ? within(done, how.deadline, () => timedOut(machine, how.deadline!)) : done)
-  } finally {
-    transport.close()
-  }
-}
-
-// ── The app ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * Show a thread in the app, starting the app if it isn't running. The app is single-instance: a second launch hands
- * its arguments to the running one and exits. `<ID>_APP` overrides where the app is.
- */
-function openInApp(machine: string, thread: string) {
-  const dir = appDir()
-  if (!existsSync(resolve(dir, 'out/main/main.js'))) {
-    throw new RpcError('no_app', `The app isn't built in ${dir}`, { hint: 'Build it: pnpm build in the app.' })
-  }
-  // A packaged app is its own app; a development bundle is Electron, told which app to run. Not as Node, as this may be.
-  const args = packaged() ? [] : [dir]
-  const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env
-  // From the AppImage, holding nothing of this command's mount, which would otherwise live as long as the app.
-  const from = appImage()
-  const [file, ...rest] = from ? withoutInherited([from, ...args]) : [appExecutable(), ...args]
-  spawn(file!, [...rest, `--superego-open=${machine}/${thread}`], { detached: true, stdio: 'ignore', env }).unref()
-}
+let machines: CliRuntime['machines']
+const print = (value: unknown, human: () => void) => rt.print(value, human)
+const sayRejected = (rejections: Parameters<CliRuntime['sayRejected']>[0], machine: Machine) => rt.sayRejected(rejections, machine)
+const resolveMachine = (name: string | undefined) => rt.resolveMachine(name)
+const agentThread = () => rt.agentThread()
+const userOnly = (what: string) => rt.userOnly(what)
+const connect: CliRuntime['connect'] = (...args) => rt.connect(...args)
+const on: CliRuntime['on'] = (...args) => rt.on(...args)
+const openInApp = (machine: string, thread: string) => rt.openInApp(machine, thread)
+const appDir = () => rt.appDir()
+const packaged = () => rt.packaged()
+const appImage = () => rt.appImage()
+const installedDaemon = () => rt.installedDaemon()
+const startLocal = () => rt.startLocal()
 
 // ── Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -319,7 +150,7 @@ async function unreadCommand(machineName: string | undefined, countOnly: boolean
   }
   const found = unreadThreads(heard)
   const threads = found.map(({ machine, thread }) => ({ machine, id: thread.id, title: thread.title, state: thread.status.state }))
-  if (countOnly && !json) return void console.log(String(threads.length))
+  if (countOnly && !rt.json) return void console.log(String(threads.length))
   print({ count: threads.length, threads }, () => {
     if (!found.length) return void console.log('Nothing unread')
     const several = new Set(found.map((f) => f.machine)).size > 1
@@ -329,8 +160,7 @@ async function unreadCommand(machineName: string | undefined, countOnly: boolean
 
 /** Each machine, and whether it answers within `seconds` (PROBE's, unless given). */
 async function listMachines(seconds?: string) {
-  const deadline = seconds === undefined ? PROBE : Number(seconds) * 1000
-  if (!(deadline > 0)) throw new RpcError('usage', '--timeout is in seconds: a number above 0')
+  const deadline = (parsePositiveSeconds(seconds) ?? PROBE / 1000) * 1000
   const all: Machine[] = [{ id: 'local', label: 'This computer' }, ...machines.list().map((config) => ({ id: config.id, label: config.label, config }))]
   const rows = await Promise.all(all.map(async (machine) => {
     if (machine.config && !machine.config.enabled) return { ...machine, state: 'disabled' }
@@ -472,7 +302,7 @@ async function settingsCommand(sub: string | undefined, rest: string[], options:
         if (!setting) throw new RpcError('unknown_setting', `No setting ${key}`)
         await call('settings.set', { key, value: next === undefined ? setting.default : next })
       })
-      if (!json) console.log(`${target.label}: ${key} = ${JSON.stringify(next ?? 'default')}`)
+      if (!rt.json) console.log(`${target.label}: ${key} = ${JSON.stringify(next ?? 'default')}`)
     } catch (error) {
       if (!options.all) throw error
       console.error(`${target.label}: ${(error as Error).message}`)
@@ -526,19 +356,6 @@ async function secretsCommand(sub: string | undefined, rest: string[], machineNa
   }
   await on(machine, (call) => call('action.run', { id: 'secrets.set', params: { key, value }, exposure: 'cli' }))
   return print({ key, set: value !== null }, () => console.log(`${machine.label}: ${key} ${value === null ? 'cleared' : 'set'}`))
-}
-
-async function readSecret(prompt: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    let text = ''
-    for await (const chunk of process.stdin) text += chunk
-    return text.trim()
-  }
-  process.stdout.write(prompt)
-  return new Promise((done) => {
-    const rl = createInterface({ input: process.stdin, output: undefined, terminal: true })
-    rl.question('', (answer) => { rl.close(); process.stdout.write('\n'); done(answer.trim()) })
-  })
 }
 
 /** How a provider is signed in, in a few words. */
@@ -612,12 +429,6 @@ async function answer(prompt: AuthPrompt): Promise<string> {
     const picked = prompt.options[Number(await readLine(`${prompt.message} [1-${prompt.options.length}]: `)) - 1]
     if (picked) return picked.id
   }
-}
-
-/** A line typed in the terminal, echoed. */
-function readLine(prompt: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  return new Promise((done) => rl.question(prompt, (line) => { rl.close(); done(line.trim()) }))
 }
 
 async function modelsCommand(sub: string | undefined, rest: string[], machineName?: string) {
@@ -767,7 +578,7 @@ async function daemonCommand(sub: string | undefined, now: boolean, replace = fa
     const theirs = ownership(hello).foreign.filter((part) => part.part !== 'command-line')
     if (theirs.length && !replace) {
       const what = `${theirs.map((part) => part.part === 'service' ? 'service' : 'daemon').join(' and ')} ${theirs.length > 1 ? 'run' : 'runs'} ${homePath(theirs[0]!.install)}`
-      const asked = !json && process.stdin.isTTY && process.stdout.isTTY
+      const asked = !rt.json && process.stdin.isTTY && process.stdout.isTTY
       if (!asked || !/^y(es)?$/i.test(await readLine(`This computer's ${what}. Replace with this install's? [y/N] `))) {
         throw new RpcError('invalid', `This computer's ${what}.`, { hint: `Replace with this install's: ${app.id} daemon install --replace` })
       }
@@ -1241,8 +1052,7 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
   }
   if (sub === 'test') {
     if (resolveMachine(values.machine).config) throw new RpcError('usage', `${app.id} extension test runs here; on another machine, run it there`)
-    const timeout = values.timeout === undefined ? undefined : Number(values.timeout)
-    if (timeout !== undefined && !(timeout > 0)) throw new RpcError('usage', '--timeout is in seconds: a number above 0')
+    const timeout = parsePositiveSeconds(values.timeout)
     // An installed extension's (its folder, a test file in it, or run in it): its tests, typed by its root's tsconfig.
     const installed = !values.profile && !values.user ? installedExtensionAt(rest[0] ? resolve(rest[0]) : process.cwd()) : undefined
     if (installed) {
@@ -1406,7 +1216,7 @@ export function parseDo(argv: string[]): { id?: string; machine?: string; json: 
 
 async function doCommand(argv: string[]) {
   const parsed = parseDo(argv)
-  json = parsed.json
+  rt.json = parsed.json
   if (!parsed.id) throw new RpcError('usage', `${app.id} do <action> [--<param> <value>...]; list them with: ${app.id} actions`)
   const result = await on(resolveMachine(parsed.machine), (call) => call('action.run', { id: parsed.id!, params: parsed.params, exposure: 'cli' }))
   print(result ?? { ok: true }, () => { if (result !== undefined && result !== null) console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2)) })
@@ -1468,7 +1278,7 @@ async function appCommand(sub: string | undefined, values: { machine?: string; s
   const path = appSocketPath(app, dataDir)
   if (!(await isListening(path))) throw new RpcError('no_app', `${app.name} isn't running here, or runs a build from before \`${app.id} app\`: restart it`)
   const { peer, socket } = await connectSocket(path)
-  if (!json) console.error(`Profiling for ${seconds} s…`)
+  if (!rt.json) console.error(`Profiling for ${seconds} s…`)
   let result: RendererProfile
   try {
     result = await peer.call<RendererProfile>('app.profileRenderer', { seconds, ...(values.window ? { window: values.window } : {}), trace: !values['no-trace'] })
@@ -1524,7 +1334,7 @@ async function main() {
   // The arguments after the script's path, by name: run from an AppImage, Node runs the CLI from `-e` (appimage.ts),
   // where parseArgs would take them from one place earlier.
   const { values, positionals } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: Object.assign({}, ...added().map((command) => command.options ?? {}), core) as typeof core })
-  json = Boolean(values.json)
+  rt.json = Boolean(values.json)
   const [first, ...rest] = positionals
   // `<command> --help` and `help <command>`: that command's usage; else all of it.
   if (values.help || first === 'help') {
@@ -1575,24 +1385,13 @@ async function main() {
     case 'mcp': return mcpCommand(values.machine)
   }
   const command = added().find((c) => c.name === first)
-  if (command) return command.run(contextFor(resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
-}
-
-/** What an app's own command works with (command.ts): the machine, and the ways the core's commands reach and print. */
-function contextFor(machine: Machine): CliContext {
-  return {
-    app, machine: { id: machine.id, label: machine.label, remote: Boolean(machine.config) },
-    on: (work) => on(machine, work), connect: () => connect(machine), print, table, readSecret,
-  }
+  if (command) return command.run(rt.contextFor(resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
 }
 
 /** Run the command line for `config`, with `process.argv`. */
 export function runCli(config: AppConfig, cliOptions: CliOptions) {
-  app = config
-  options = cliOptions
-  dataDir = defaultDataDir(app)
-  socket = socketPath(app, dataDir)
-  machines = new MachineStore(dataDir)
+  rt = createRuntime(config, cliOptions)
+  ;({ app, options, dataDir, socket, machines } = rt)
   const core = commandNames([])
   for (const command of added()) if (core.has(command.name) || command.name === 'help') throw new Error(`${command.name} is a command of ${app.id}'s own`)
   COMMANDS = new Set([...commandNames(added()), 'help'])
