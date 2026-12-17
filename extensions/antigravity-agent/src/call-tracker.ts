@@ -205,7 +205,18 @@ export class McpCallTracker {
     return ids
   }
 
-  /** Drain completed MCP runs that ACP never emitted a `tool_call` for (for synthetic transcript rows at turn end). */
+  /** Whether `info` would claim any currently unpaired MCP run (used to avoid flushing before a queued `tool_call` claims it). */
+  couldClaim(info: ToolCallInfo): boolean {
+    if (!this.#unpaired.length) return false
+    const parsed = toolCall(info)
+    return this.#unpaired.some((box) => {
+      if (box.current.state !== 'unpaired') return false
+      const entry = box.current.entry
+      return entry.callId === info.toolCallId || entry.name === parsed.name
+    })
+  }
+
+  /** Drain completed MCP runs that ACP never emitted a `tool_call` for (for synthetic transcript rows). */
   takeUnpairedCompleted(): UnpairedCompletedRun[] {
     const completed: UnpairedCompletedRun[] = []
     const remaining: McpRunBox[] = []

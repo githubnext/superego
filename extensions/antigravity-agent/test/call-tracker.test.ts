@@ -107,6 +107,26 @@ describe('McpCallTracker', () => {
     expect(tracker.takeUnpairedCompleted()).toEqual([])
   })
 
+  it('drains only completed unpaired MCP runs while leaving still-running unpaired runs claimable', () => {
+    const tracker = new McpCallTracker()
+
+    const doneHandle = tracker.startMcp('pane_open', { kind: 'diff' }, 'mcp_done')
+    const runningHandle = tracker.startMcp('ask_user', { question: 'Hold?' }, 'mcp_running')
+    const doneRun = runOf('opened')
+    doneHandle.finish(doneRun)
+
+    // Mid-turn drain emits the completed MCP-only call without disturbing the still-running one.
+    expect(tracker.takeUnpairedCompleted()).toEqual([{ callId: 'mcp_done', name: 'pane_open', args: { kind: 'diff' }, run: doneRun }])
+
+    // Later ACP tool_call still claims the running MCP call.
+    tracker.seeAcp({ toolCallId: 'acp_ask', name: 'mcp_superego_ask_user', args: { question: 'Hold?' } })
+    expect(runningHandle.effectiveCallId()).toBe('acp_ask')
+    const askRun = runOf('Yes')
+    runningHandle.finish(askRun)
+    expect(tracker.endAcp('acp_ask')?.run).toBe(askRun)
+    expect(tracker.takeUnpairedCompleted()).toEqual([])
+  })
+
   it('pairs concurrent calls to the same tool by matching arguments in either arrival order', () => {
     const tracker = new McpCallTracker()
 

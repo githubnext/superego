@@ -298,6 +298,7 @@ async function prompt(sessionId, blocks) {
               content: [{ type: 'content', content: { type: 'text', text: textOut } }],
             })
           }
+          if (typeof step.sayAfter === 'string' && step.sayAfter) say(step.sayAfter)
         } catch (err) {
           clearTimeout(cancelTimer)
           if (stoppedTurn) return { stopReason: 'cancelled' }

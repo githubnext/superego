@@ -412,6 +412,10 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
   })
   let updates: Promise<void> = Promise.resolve()
+  const queuedUpdates: SessionUpdate[] = []
+  const hasQueuedClaim = () => queuedUpdates.some(
+    (u) => (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') && tracker.couldClaim(u as ToolCallInfo),
+  )
 
   /** Execute one of Superego's host tools over MCP, correlating progress/details and rich results with its ACP row. */
   const runHostTool = async (
@@ -605,6 +609,34 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     const text = contentText(result.content)
     host.ended({ thread, call: { id, name: made.call.name, args: made.call.arguments as Json }, result: { isError: result.isError, ...(text ? { text } : {}) } })
   }
+  /** Flush completed MCP runs that ACP didn't claim with a `tool_call`, recording native rows directly. */
+  const flushUnpaired = async () => {
+    const completed = tracker.takeUnpairedCompleted()
+    if (!completed.length) return
+    await flush()
+    for (const unpaired of completed) {
+      const resultMsg = {
+        role: 'toolResult' as const,
+        toolCallId: unpaired.callId,
+        toolName: unpaired.name,
+        content: unpaired.run.content,
+        ...(unpaired.run.details !== undefined ? { details: unpaired.run.details } : {}),
+        isError: unpaired.run.isError,
+        timestamp: runtime.now(),
+      }
+      await write(async (tx) => {
+        const doc = await tx.doc(LiveDoc, conversationId)
+        delete doc.generation
+        await tx.appendEntry(AssistantEntry, conversationId, {
+          model: [assistantMessage([{ type: 'toolCall', id: unpaired.callId, name: unpaired.name, arguments: unpaired.args as ToolCall['arguments'] }], model())],
+        })
+        await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [resultMsg] })
+        return undefined
+      })
+      const text = contentText(unpaired.run.content)
+      host.ended({ thread, call: { id: unpaired.callId, name: unpaired.name, args: unpaired.args as Json }, result: { isError: unpaired.run.isError, ...(text ? { text } : {}) } })
+    }
+  }
 
   // ── What Antigravity says, one update at a time ──────────────────────────────────────────────────────────────────
   let context_: Kept['context']
@@ -616,6 +648,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       case 'agent_thought_chunk': {
         const chunk = (update as { content?: { type?: string; text?: string } }).content
         if (chunk?.type !== 'text' || !chunk.text) break
+        // A later model chunk with no queued matching ACP tool_call behind it means ACP won't claim completed unpaired MCP runs.
+        if (!hasQueuedClaim()) await flushUnpaired()
         // Said after a tool call: a message of its own, after the call's row.
         appendChunk(content, update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking', chunk.text)
         timer ??= setTimeout(publish, PARTIAL_MS)
@@ -629,6 +663,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         break
       }
       case 'usage_update': {
+        if (!hasQueuedClaim()) await flushUnpaired()
         const { used, size } = update as { used?: number; size?: number }
         if (typeof used === 'number' && typeof size === 'number') context_ = { tokens: used, max: size }
         break
@@ -650,7 +685,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
   const update = (said: SessionUpdate) => {
     if (runtime.signal.aborted) return
-    updates = updates.then(() => handle(said)).catch((error: unknown) => {
+    queuedUpdates.push(said)
+    updates = updates.then(async () => {
+      queuedUpdates.shift()
+      await handle(said)
+    }).catch((error: unknown) => {
       if (runtime.signal.aborted) return
       broke ??= error instanceof Error ? error : new Error(String(error))
     })
@@ -729,29 +768,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     })
   }
   const outcome = classifyAntigravityOutcome({ promptError, broke, response, stderr: agy.stderr, now: runtime.now() })
-  // Completed MCP runs that ACP never emitted a `tool_call` for: record native rows before the final answer.
-  for (const unpaired of tracker.takeUnpairedCompleted()) {
-    const resultMsg = {
-      role: 'toolResult' as const,
-      toolCallId: unpaired.callId,
-      toolName: unpaired.name,
-      content: unpaired.run.content,
-      ...(unpaired.run.details !== undefined ? { details: unpaired.run.details } : {}),
-      isError: unpaired.run.isError,
-      timestamp: runtime.now(),
-    }
-    await write(async (tx) => {
-      const doc = await tx.doc(LiveDoc, conversationId)
-      delete doc.generation
-      await tx.appendEntry(AssistantEntry, conversationId, {
-        model: [assistantMessage([{ type: 'toolCall', id: unpaired.callId, name: unpaired.name, arguments: unpaired.args as ToolCall['arguments'] }], model())],
-      })
-      await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [resultMsg] })
-      return undefined
-    })
-    const text = contentText(unpaired.run.content)
-    host.ended({ thread, call: { id: unpaired.callId, name: unpaired.name, args: unpaired.args as Json }, result: { isError: unpaired.run.isError, ...(text ? { text } : {}) } })
-  }
+  // Last-resort flush for any completed MCP runs that had no later ACP update before turn end.
+  await flushUnpaired()
   // What it said is kept, answer or not: the last of it with the turn's usage.
   await flush(outcome.kind === 'completed' ? response?.usage : undefined)
   // Calls it never said ended: closed as they stand.
