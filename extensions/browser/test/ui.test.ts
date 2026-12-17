@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineUiExtension, fileKind, type SitePermission, type WebViewEvent } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import { act } from 'react'
-import browser, { FINISH, SHOW_AFTER } from '../src/ui.tsx'
+import browser from '../src/ui.tsx'
+import { FINISH, SHOW_AFTER } from '../src/toolbar.tsx'
 import { BROWSER } from '../src/shared.ts'
 import { stripCount } from '../src/steps.tsx'
 
@@ -382,8 +383,12 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   await vi.waitFor(() => expect(listener).toBeTruthy())
   act(() => listener!({ type: 'state', state: { url: 'http://localhost:5173/', title: 'Ledger', loading: false, canGoBack: false, canGoForward: false } }))
   expect(pane.text()).not.toContain('Agent is using this page')
+  // An address being typed in is left as the agent takes the page.
+  await pane.click('button.browser-address')
+  await vi.waitFor(() => expect(pane.find('input.browser-address')).toBeTruthy())
   act(() => listener!({ type: 'driving', driving: { by: 'agent' } }))
   await vi.waitFor(() => expect(pane.text()).toContain('Agent is using this page'))
+  await vi.waitFor(() => expect(pane.find('input.browser-address')).toBeFalsy())
   // The address isn't the user's to change meanwhile.
   expect(pane.find('.browser-address')?.getAttribute('aria-disabled')).toBe('true')
   await pane.click('Take over')
