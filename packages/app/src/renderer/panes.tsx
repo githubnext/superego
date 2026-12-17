@@ -75,6 +75,88 @@ function rememberRowScroll(key: string, value: { left: number; view: string }) {
   }
 }
 
+/**
+ * Shown again, the row scrolled as it was left, as soon as its columns are laid out (the row measured): showing what
+ * was in view then, the focused column as it was (even partly scrolled away). Shown for the first time in this
+ * window, or with the focus or the panes changed meanwhile (an agent opened one), the focused column is brought in
+ * (`bringIntoView`), as it is whenever the focus or the panes change. Returns what keeps the row's scroll as it scrolls.
+ */
+function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, rowWidth, stacked, focused, ids, kept, onRestore, bringIntoView }: {
+  threadKey: string; rowWidth: number; stacked: boolean; focused: string | undefined; ids: string[]; kept: boolean
+  onRestore: (left: number) => void; bringIntoView: (id: string | undefined) => void
+}) {
+  const view = [focused, ids.join(), kept].join('|')
+  // The thread whose row has been restored (and so is kept as it scrolls), and whether it came back as it was left.
+  const restored = useRef<string>(undefined)
+  const asLeft = useRef(false)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el || !rowWidth || restored.current === threadKey) return
+    restored.current = threadKey
+    const left = rowScrolls.get(threadKey)
+    if (!left || stacked) return
+    el.scrollLeft = left.left
+    onRestore(el.scrollLeft)
+    asLeft.current = left.view === view
+  }, [rowWidth, threadKey])
+  // Not before the row is measured: its columns aren't laid out yet.
+  useEffect(() => {
+    if (!rowWidth) return
+    if (asLeft.current) asLeft.current = false
+    else bringIntoView(focused)
+  }, [focused, ids.join(), rowWidth, kept])
+  return () => {
+    const el = row.current
+    if (el && restored.current === threadKey) rememberRowScroll(threadKey, { left: el.scrollLeft, view })
+  }
+}
+
+/**
+ * On a phone, the segmented control's thumb follows the row as it scrolls (see thumbAt): under the finger as it swipes,
+ * gliding as a tab tapped scrolls it smoothly. Placed straight on the page, not drawn: as the row scrolls, after each
+ * drawing (tabs come and go, a tab's note changes its width), and as a tab or the row is resized. A swipe that settles
+ * on a column says which (`onSettle`, its index). Wide, nothing.
+ */
+function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWidth, onSettle }: {
+  narrow: boolean; ids: string[]; rowWidth: number; onSettle: (index: number) => void
+}) {
+  const thumb = useRef<HTMLSpanElement>(null)
+  const settled = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const placeThumb = () => {
+    const el = row.current
+    const pill = thumb.current
+    const track = pill?.parentElement
+    if (!el || !pill || !track) return
+    const tabs = [...track.querySelectorAll<HTMLElement>(':scope > .strip__tab:not([data-out])')]
+    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, el.clientWidth)
+    if (!at) return
+    pill.style.width = `${at.width}px`
+    pill.style.transform = `translate3d(${at.left}px, 0, 0)`
+    // With more tabs than fit, the track scrolls to keep it in view.
+    if (at.left < track.scrollLeft) track.scrollLeft = at.left
+    else if (at.left + at.width > track.scrollLeft + track.clientWidth) track.scrollLeft = at.left + at.width - track.clientWidth
+  }
+  useLayoutEffect(() => { if (narrow) placeThumb() })
+  useEffect(() => {
+    const pill = thumb.current
+    if (!narrow || !pill?.parentElement || !row.current) return
+    const observer = new ResizeObserver(() => placeThumb())
+    observer.observe(row.current)
+    for (const tab of pill.parentElement.querySelectorAll(':scope > .strip__tab')) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [narrow, ids.join()])
+  const scrolled = () => {
+    const el = row.current
+    if (!narrow || !el) return
+    placeThumb()
+    clearTimeout(settled.current)
+    settled.current = setTimeout(() => {
+      if (rowWidth) onSettle(Math.round(el.scrollLeft / rowWidth))
+    }, 120)
+  }
+  return { thumb, scrolled }
+}
+
 export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['machine']; thread: ThreadInfo; main: ReactNode }) {
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
@@ -217,36 +299,13 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     const column = columnOf(id)
     if (column) bringColumnIntoView(column, scrollBehavior())
   }
-  // Shown again, the row scrolled as it was left, as soon as its columns are laid out (the row measured): showing what
-  // was in view then, the focused column as it was (even partly scrolled away). Shown for the first time in this
-  // window, or with the focus or the panes changed meanwhile (an agent opened one), the focused column is brought in.
-  const view = [focused, ids.join(), kept].join('|')
-  const restored = useRef<string>(undefined)
-  const asLeft = useRef(false)
-  useLayoutEffect(() => {
-    const el = row.current
-    if (!el || !rowWidth || restored.current === threadKey) return
-    restored.current = threadKey
-    const left = rowScrolls.get(threadKey)
-    if (!left || stacked) return
-    el.scrollLeft = left.left
-    setScrolled(el.scrollLeft)
-    asLeft.current = left.view === view
-  }, [rowWidth, threadKey])
-  // Not before the row is measured: its columns aren't laid out yet.
-  useEffect(() => {
-    if (!rowWidth) return
-    if (asLeft.current) asLeft.current = false
-    else bringIntoView(focused)
-  }, [focused, ids.join(), rowWidth, kept])
+  const rememberScroll = useRowScrollMemory(row, { threadKey, rowWidth, stacked, focused, ids, kept, onRestore: setScrolled, bringIntoView })
   // Opened with a pane focused, that pane takes the keyboard (the thread's prompt does otherwise, see composer-view.tsx).
   useEffect(() => {
     if (!focused) return
     const column = columnOf(focused)
     if (autoFocusOnOpen(column)) focusRegion(column, { visible: false })
   }, [])
-
-  const settled = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const focus = (pane?: string) => { if (pane !== focused) void dispatch('pane.focus', { thread: thread.id, ...(pane ? { pane } : {}) }, { machine: machine.id, source: 'panes' }) }
   // A click on a column's own parts that leaves the focus outside it, or on its title (which a click focuses): the
@@ -292,47 +351,14 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       onPointerDown={drag(index)} onDoubleClick={() => reset(index)} role="separator" aria-orientation="vertical"
       aria-label={`${index === 0 ? 'Thread' : title(panes[index - 1]!)} width`} title="Drag to resize, double-click to reset" />
   )
-  // On a phone, the segmented control's thumb follows the row as it scrolls (see thumbAt): under the finger as it swipes,
-  // gliding as a tab tapped scrolls it smoothly. Placed straight on the page, not drawn: as the row scrolls, after each
-  // drawing (tabs come and go, a tab's note changes its width), and as a tab or the row is resized.
-  const thumb = useRef<HTMLSpanElement>(null)
-  const placeThumb = () => {
-    const el = row.current
-    const pill = thumb.current
-    const track = pill?.parentElement
-    if (!el || !pill || !track) return
-    const tabs = [...track.querySelectorAll<HTMLElement>(':scope > .strip__tab:not([data-out])')]
-    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, el.clientWidth)
-    if (!at) return
-    pill.style.width = `${at.width}px`
-    pill.style.transform = `translate3d(${at.left}px, 0, 0)`
-    // With more tabs than fit, the track scrolls to keep it in view.
-    if (at.left < track.scrollLeft) track.scrollLeft = at.left
-    else if (at.left + at.width > track.scrollLeft + track.clientWidth) track.scrollLeft = at.left + at.width - track.clientWidth
-  }
-  useLayoutEffect(() => { if (narrow) placeThumb() })
-  useEffect(() => {
-    const pill = thumb.current
-    if (!narrow || !pill?.parentElement || !row.current) return
-    const observer = new ResizeObserver(() => placeThumb())
-    observer.observe(row.current)
-    for (const tab of pill.parentElement.querySelectorAll(':scope > .strip__tab')) observer.observe(tab)
-    return () => observer.disconnect()
-  }, [narrow, ids.join()])
+  // On a phone, a swipe that settles on a column gives it the focus.
+  const phone = usePhoneRow(row, { narrow, ids, rowWidth, onSettle: (index) => focus(index === 0 ? undefined : panes[index - 1]?.id) })
   const onScroll = () => {
     const el = row.current
     if (!el) return
-    if (narrow) placeThumb()
+    phone.scrolled()
     setScrolled(el.scrollLeft)
-    if (restored.current === threadKey) rememberRowScroll(threadKey, { left: el.scrollLeft, view })
-    // On a phone, a swipe that settles on a column gives it the focus.
-    if (!narrow) return
-    clearTimeout(settled.current)
-    settled.current = setTimeout(() => {
-      if (!rowWidth) return
-      const index = Math.round(el.scrollLeft / rowWidth)
-      focus(index === 0 ? undefined : panes[index - 1]?.id)
-    }, 120)
+    rememberScroll()
   }
   // A tab in the strip: brings its column into view and gives it the focus.
   const show = (pane?: Pane) => {
@@ -380,7 +406,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
   return (
     <div className={`sheet ${panes.length ? 'has-panes' : ''}`}>
-      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onMaximize={narrow ? undefined : maximize} onShow={show} onClose={close}
+      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={phone.thumb} onMaximize={narrow ? undefined : maximize} onShow={show} onClose={close}
         scroll={{ row, scrolled, rowWidth, maxScroll: rowLength(widths) + tail - rowWidth }}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}
@@ -580,7 +606,6 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     let scroll = startScroll
     let width: number | undefined = savedOf(index)[key]
     let moved = false
-    let frame = 0
     // The width for the pointer where it is and the row scrolled `to`: snapping to where it starts, unless the row's
     // scrolling on (it'd stop it there).
     const widthAt = (to: number, snap: boolean) => {
@@ -595,29 +620,29 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     }
     // A frame of scrolling on, while the pointer's at the edge: the column a step wider (or narrower) and the row
     // scrolled by as much, drawn together. Once the column goes no further, it waits for the pointer to move.
-    const tick = () => {
-      frame = 0
-      const by = edgeScroll(x, startX, left, box.right)
-      if (!by) return
+    const edge = () => edgeScroll(x, startX, left, box.right)
+    const scrollingOn = frameLoop(() => {
+      const by = edge()
+      if (!by) return false
       const before = shown.current[index]
       flushSync(() => show(widthAt(scroll + by, false)))
-      if (shown.current[index] === before) { flushSync(() => show(widthAt(scroll, false))); return }
+      if (shown.current[index] === before) { flushSync(() => show(widthAt(scroll, false))); return false }
       el.scrollLeft = scroll + by
       const asked = scroll + by
       scroll = el.scrollLeft
       if (scroll !== asked) flushSync(() => show(widthAt(scroll, false)))
-      frame = requestAnimationFrame(tick)
-    }
+      return true
+    })
     const move = (e: PointerEvent) => {
       x = e.clientX
-      if (follows && !frame && edgeScroll(x, startX, left, box.right)) frame = requestAnimationFrame(tick)
-      show(widthAt(scroll, !frame))
+      if (follows && edge()) scrollingOn.start()
+      show(widthAt(scroll, !scrollingOn.running()))
     }
     // Scrolled meanwhile (a wheel, a trackpad): the handle still under the pointer.
     const scrolled = () => {
       if (el.scrollLeft === scroll) return
       scroll = el.scrollLeft
-      if (follows) show(widthAt(scroll, !frame))
+      if (follows) show(widthAt(scroll, !scrollingOn.running()))
     }
     const root = document.documentElement
     const up = () => {
@@ -625,7 +650,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       root.classList.remove('is-resizing-columns')
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
       el.removeEventListener('scroll', scrolled)
-      cancelAnimationFrame(frame)
+      scrollingOn.stop()
       const prevHeld = hold.current.phase !== 'idle' && hold.current.scope === scope ? hold.current.held : length
       const token = ++settleToken.current
       hold.current = { phase: 'settling', scope, held: prevHeld, token }
@@ -663,6 +688,23 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   }
   const reset = (index: number) => keep(index, undefined)
   return { mode, rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, problems }
+}
+
+/**
+ * `step` run a frame at a time once started, for as long as it says to go on; stopped, or once it doesn't, it waits
+ * to be started again.
+ */
+function frameLoop(step: () => boolean) {
+  let frame = 0
+  const tick = () => {
+    frame = 0
+    if (step()) frame = requestAnimationFrame(tick)
+  }
+  return {
+    running: () => frame !== 0,
+    start() { if (!frame) frame = requestAnimationFrame(tick) },
+    stop() { cancelAnimationFrame(frame); frame = 0 },
+  }
 }
 
 /** A kind's default width that failed, said once (by pane and what it said): it's worked out each time the row draws. */
