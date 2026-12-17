@@ -20,7 +20,7 @@ import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { envName, lit, obj, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AgyProcesses, IDLE_MS } from './acp.ts'
 import { agyEnv, checkAgy, findAgy, NOT_INSTALLED } from './agy.ts'
-import { Parallel } from './parallel.ts'
+import { Parallel } from '@superegotools/daemon/agent-runner'
 import {
   about, AGY, ANSWER, BRIDGE_HEALTH, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
@@ -295,7 +295,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           },
         ],
       })
-      const parallel = new Parallel(() => superego.settings.get<number>(SETTINGS.parallel), () => superego.invalidate())
+      const parallel = new Parallel(() => superego.settings.get<number>(SETTINGS.parallel), () => superego.invalidate(), 'Antigravity')
       superego.settings.onChange(() => parallel.pump())
       superego.status((thread) => {
         const waits = parallel.waitingFor(thread)

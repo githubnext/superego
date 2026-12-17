@@ -14,10 +14,11 @@
 // - "Authentication required" leaves the thread waiting for `agy` to be signed in (the host's).
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
-import { AssistantEntry, defineDoc, defineTask, LiveDoc, ToolResultEntry, type Agent, type EntryId, type EntryRecord, type LiveState, type TaskRuntime, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
-import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
+import { AssistantEntry, defineDoc, LiveDoc, ToolResultEntry, type Agent, type EntryId, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
+import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
-import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
+import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime, type TranscriptCall } from '@superegotools/daemon/agent-runner'
+import type { Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
@@ -70,19 +71,14 @@ export type TurnHost = {
   bridgeHealth?(thread: string, health: BridgeHealth): void
 }
 
-type Checkpoint = { phase: 'run' }
-type Result = { entryId: EntryId }
-export type TurnRuntime = TaskRuntime<Record<string, never>, Checkpoint, Result, object>
+export type TurnRuntime = ExternalTurnRuntime
 type Runtime = TurnRuntime
-type Tx = Parameters<Parameters<Runtime['commit']>[0]>[0]
-type Call = Pick<ToolCall, 'name' | 'arguments'>
+type Call = TranscriptCall
 
 /** How often the answer as it streams is published. */
 const PARTIAL_MS = 100
 /** How long Stop waits for Antigravity to end its turn as asked, before its process goes. */
 const STOP_MS = 2000
-const INTERRUPTED = 'Interrupted: Superego stopped during this turn. Send again to go on.'
-const STOPPED = 'Stopped'
 
 /**
  * What the user said in this run, as ACP content: its inputs (from its first entry on; a run continued without one,
@@ -90,9 +86,7 @@ const STOPPED = 'Stopped'
  * since its last answer.
  */
 export function inputsOf(entries: readonly { id: EntryId; kind?: string; model?: readonly unknown[] }[], first: EntryId | undefined): ContentBlock[] {
-  const answered = entries.findLastIndex((e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'))
-  const since = entries.slice(answered + 1).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
-  return since.flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) => m.role === 'user' ? contentFor(m.content) : []))
+  return inputsSince(entries, first, contentFor)
 }
 
 /** A user message's content (pi-ai's) as ACP's: its text, and its images. */
@@ -112,82 +106,9 @@ export async function appendedPrompt(runtime: Runtime, agent: Agent, context: Co
   return renderAntigravityPrompt(runtime, agent, tools, context)
 }
 
-/** The tool calls of this run (from its first entry on) that have no result: cut off by a stop or a restart. */
-function openCalls(entries: readonly EntryRecord[], first: EntryId | undefined) {
-  const open = new Map<string, Call>()
-  for (const entry of entries) {
-    if (first !== undefined && entry.id < first) continue
-    for (const message of (entry.model ?? []) as Message[]) {
-      if (message.role === 'assistant') for (const c of message.content) if (c.type === 'toolCall') open.set(c.id, { name: c.name, arguments: c.arguments })
-      if (message.role === 'toolResult') open.delete(message.toolCallId)
-    }
-  }
-  return open
-}
-
-async function openOf(runtime: Runtime, context: Context) {
-  const [view, live] = await Promise.all([runtime.context(runtime.conversationId, context), runtime.snapshot(LiveDoc, runtime.conversationId, context)])
-  return openCalls(view.entries, live?.run?.first)
-}
-
-/** A result for each of `open`'s calls, saying `why` it ended. */
-async function appendClosed(tx: Tx, runtime: Runtime, open: Map<string, Call>, why: string) {
-  for (const [id, { name }] of open) {
-    await tx.appendEntry(ToolResultEntry, runtime.conversationId, {
-      data: { diagnostics: [] }, model: [{ role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: why }], isError: true, timestamp: runtime.now() }],
-    })
-  }
-}
-
-function tellClosed(host: TurnHost, runtime: Runtime, open: Map<string, Call>, why: string) {
-  const thread = host.threadOf(runtime.conversationId)
-  if (!thread) return
-  for (const [id, { name, arguments: args }] of open) host.ended({ thread, call: { id, name, args: args as Json }, result: { isError: true, text: why } })
-}
-
-/** End the turn without an answer, saying why: the run fails with it (its open calls, if given, closed first). */
-async function fail(runtime: Runtime, host: TurnHost, message: string, context: Context, open?: Map<string, Call>) {
-  await runtime.commit(async (tx) => {
-    if (open) await appendClosed(tx, runtime, open, message)
-    return { status: 'terminal', outcome: { status: 'failed', error: { message } } }
-  }, context)
-  if (open) tellClosed(host, runtime, open, message)
-}
-
 /** The turn task: `name` is its kind (pi-durable's agent `runner` names it). */
 export function turnTask(name: string, host: TurnHost) {
-  return defineTask<Record<string, never>, Checkpoint, Result>({
-    name,
-    version: 1,
-    initial: () => ({ phase: 'run' }),
-    phases: {
-      run: async (_task, runtime, context) => {
-        // The daemon stopped during this turn, and its `agy` with it: what it did is kept, the rest isn't replayed.
-        if (await runtime.memo<boolean>('ran', context)) return fail(runtime, host, INTERRUPTED, context, await openOf(runtime, context))
-        const thread = host.threadOf(runtime.conversationId) ?? String(runtime.conversationId)
-        const release = await host.place(thread, runtime.signal)
-        try {
-          await runtime.memo('ran', true, context)
-          const executable = await host.executable().catch((error: Error) => error)
-          if (executable instanceof Error) return fail(runtime, host, executable.message, context)
-          if (!executable) return fail(runtime, host, NOT_INSTALLED, context)
-          await runTurn(runtime, executable, host, context)
-        } finally {
-          release()
-        }
-      },
-    },
-    abort: async (_task, runtime, context) => {
-      // The running invocation asked `agy` to stop; what it streamed is the generation's to keep. Calls it left open
-      // (waiting on an approval, say) end as stopped.
-      const open = await openOf(runtime, context)
-      await runtime.commit(async (tx) => {
-        await appendClosed(tx, runtime, open, STOPPED)
-        return { status: 'terminal', outcome: { status: 'aborted' } }
-      }, context)
-      tellClosed(host, runtime, open, STOPPED)
-    },
-  })
+  return createTurnTask(name, host, NOT_INSTALLED, runTurn)
 }
 
 /** A session as this process has it, from what ACP said of it. */
@@ -275,13 +196,6 @@ function isTransportFailure(error: unknown): boolean {
   return error instanceof AcpError && (error.code === ENDED || error.code === TIMED_OUT)
 }
 
-/** A promise with its resolve. */
-function later() {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
-}
-
 /** Wait for `promise`, rejecting promptly as soon as `signal` aborts. */
 function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
@@ -313,7 +227,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     runtime.agent(context),
   ])
   const prompt = inputsOf(view.entries, live?.run?.first)
-  if (!prompt.length) return fail(runtime, host, 'Nothing to send', context)
+  if (!prompt.length) return failTurn(runtime, host, 'Nothing to send', context)
   const head = view.head?.id ?? null
   const resume = session?.id && session.head === head ? session.id : undefined
   const choices = host.options(thread)
@@ -321,19 +235,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const args = choices.sandbox ? ['--sandbox'] : []
   const tools = offeredTools(agent)
 
-  // Every write in order, one at a time: a published partial never lands after the entry that replaced it.
-  let writes: Promise<unknown> = Promise.resolve()
-  const write = (commit: Parameters<Runtime['commit']>[0], options?: Parameters<Runtime['commit']>[2]) => {
-    const next = writes.then(() => runtime.commit(commit, context, options))
-    // Keep the queue moving; callers handle `next`'s own rejection.
-    writes = next.catch(() => {})
-    return next
-  }
-  /** A write of what's shown live only: deferred, and refused once Stop came (expected: the run is ending). */
-  const show = (change: (live: LiveState) => void) => {
-    void write(async (tx) => { change(await tx.doc(LiveDoc, conversationId)); return undefined }, { persistence: { kind: 'deferred' } })
-      .catch((error: unknown) => { if (!runtime.signal.aborted) runtime.report(error) })
-  }
+  const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
   // ── Tool calls: their rows, live progress/details, and MCP correlation ───────────────────────────────────────────
   /** Tool calls by ACP id: what Antigravity said of each, as the transcript names it, whether it ended, and whether paired with an MCP run. */
@@ -499,7 +401,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
   } catch (error) {
     if (runtime.signal.aborted) runtime.signal.throwIfAborted()
-    return fail(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
+    return failTurn(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
   }
 
   const syncReusedHealth = () => {
@@ -628,14 +530,14 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     agy.close()
     if (authRequired(error)) {
       host.signedOut(thread)
-      return fail(runtime, host, SIGN_IN, context)
+      return failTurn(runtime, host, SIGN_IN, context)
     }
     const quota = quotaRejectionOf(error, runtime.now())
     if (quota) {
       await host.quotaRejected?.(thread, quota)
-      return fail(runtime, host, quota.reason, context)
+      return failTurn(runtime, host, quota.reason, context)
     }
-    return fail(runtime, host, `Antigravity couldn't start the turn: ${said(error, agy.stderr)}`, context)
+    return failTurn(runtime, host, `Antigravity couldn't start the turn: ${said(error, agy.stderr)}`, context)
   }
   const sessionId = open.id
 
@@ -812,7 +714,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   agy.attach(sessionId, { update, permission })
   const prompted = agy.client.prompt(sessionId, prompt)
   // Stop: Antigravity is asked to end its turn; one that doesn't, goes.
-  const stopped = later()
+  const stopped = deferred()
   const stop = () => {
     agy.client.cancel(sessionId)
     stopped.resolve()
@@ -865,7 +767,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       return undefined
     })
   }
-  await writes
+  await drain()
   host.ran(thread, {
     sessionId, model: model(), ...(current(open.options, 'thought_level') ? { effort: current(open.options, 'thought_level')! } : {}),
     ...(context_ ? { context: context_ } : {}), ...(title ? { title } : {}), ...(open.tier ? { tier: open.tier } : {}),
@@ -875,7 +777,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     agy.close()
     if (notSignedIn) host.signedOut(thread)
     if (quota) await host.quotaRejected?.(thread, quota)
-    return fail(runtime, host, failure, context, await openOf(runtime, context))
+    return failTurn(runtime, host, failure, context, await openOf(runtime, context))
   }
   const entryId = answer!
   await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: { entryId } } }), context)

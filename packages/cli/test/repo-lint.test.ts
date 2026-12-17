@@ -39,7 +39,6 @@ it('checks every project with `pnpm typecheck`: the root tsconfig.json reference
 // and harmless (AGENTS.md). These files had them when the check came: fix one (surface the error, or say why
 // not) and lower its count here; a file's count can't go up, nor a new file have any.
 const SILENT_CATCHES: Record<string, number> = {
-  'extensions/claude-agent/src/turn.ts': 1,
   'extensions/mcp-servers/src/config.ts': 1,
   'extensions/mcp-servers/src/connections.ts': 8,
   'extensions/mcp-servers/src/oauth.ts': 2,

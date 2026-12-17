@@ -1,11 +1,11 @@
 // How many Claude Agent turns run at once: the rest wait, oldest first, saying so, and a stopped one stops waiting.
 import { expect, it } from 'vitest'
-import { Parallel } from '../src/parallel.ts'
+import { Parallel } from '@superegotools/daemon/agent-runner'
 
 it('lets as many run as the limit says, the rest waiting their turn, oldest first', async () => {
   let limit = 2
   let changes = 0
-  const parallel = new Parallel(() => limit, () => { changes++ })
+  const parallel = new Parallel(() => limit, () => { changes++ }, 'Claude Agent')
   const started: string[] = []
   const run = (thread: string, signal = new AbortController().signal) => parallel.take(thread, signal).then((release) => { started.push(thread); return release })
   const a = await run('a')
@@ -31,7 +31,7 @@ it('lets as many run as the limit says, the rest waiting their turn, oldest firs
 })
 
 it('stops waiting when its turn is stopped, and says one thread is running in the singular', async () => {
-  const parallel = new Parallel(() => 1, () => {})
+  const parallel = new Parallel(() => 1, () => {}, 'Claude Agent')
   const first = await parallel.take('a', new AbortController().signal)
   const stop = new AbortController()
   const waiting = parallel.take('b', stop.signal)

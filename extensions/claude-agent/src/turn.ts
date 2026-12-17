@@ -19,9 +19,10 @@ import type { CanUseTool, Options, PermissionResult, SDKMessage, SDKRateLimitInf
 import type { JsonValue } from '@earendil-works/chord/json'
 import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
 import type { Context } from '@earendil-works/chord/context'
-import { AssistantEntry, defineDoc, defineTask, InboxDoc, LiveDoc, placeSteers, ToolResultEntry, type EntryId, type EntryRecord, type LiveState, type TaskRuntime, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
-import type { Message, ToolCall } from '@earendil-works/pi-ai'
+import { AssistantEntry, defineDoc, InboxDoc, LiveDoc, placeSteers, ToolResultEntry, type EntryId, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
+import type { ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
+import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
 import { offeredTools, runTool } from '@superegotools/daemon/agent-tools'
 import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './asks.ts'
 import { explain, missingResumeSession, NOT_INSTALLED, signedOut } from './claude.ts'
@@ -106,9 +107,7 @@ export type TurnHost = {
   ended(record: ToolCallRecord): void
 }
 
-type Checkpoint = { phase: 'run' }
-type Result = { entryId: EntryId }
-type Runtime = TaskRuntime<Record<string, never>, Checkpoint, Result, object>
+type Runtime = ExternalTurnRuntime
 
 /** How often the answer as it streams is published. */
 const PARTIAL_MS = 100
@@ -124,9 +123,7 @@ const STEP_TEXT = 2000
  * (`<attachment … path="…">`), for Claude Code to read.
  */
 export function inputsOf(entries: readonly { id: EntryId; kind?: string; model?: readonly unknown[] }[], first: EntryId | undefined): Content {
-  const answered = entries.findLastIndex((e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'))
-  const since = entries.slice(answered + 1).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
-  return since.flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) => m.role === 'user' ? contentFor(m.content) : []))
+  return inputsSince(entries, first, contentFor)
 }
 
 /** A user message's content (pi-ai's) as Messages API blocks: its text, and its images as image blocks. */
@@ -139,104 +136,9 @@ export function contentFor(content: UserInput): Content {
   })
 }
 
-/** A tool call of the transcript's: its name and arguments, as Superego names them where the tool is its own. */
-type Call = Pick<ToolCall, 'name' | 'arguments'>
-
-/** The tool calls of this run (from its first entry on) that have no result: cut off by a stop or a restart. */
-function openCalls(entries: readonly EntryRecord[], first: EntryId | undefined) {
-  const open = new Map<string, Call>()
-  for (const entry of entries) {
-    if (first !== undefined && entry.id < first) continue
-    for (const message of (entry.model ?? []) as Message[]) {
-      if (message.role === 'assistant') for (const c of message.content) if (c.type === 'toolCall') open.set(c.id, { name: c.name, arguments: c.arguments })
-      if (message.role === 'toolResult') open.delete(message.toolCallId)
-    }
-  }
-  return open
-}
-
-/** This run's open calls, to close (`appendClosed`), so none stays drawn as waiting. */
-async function openOf(runtime: Runtime, context: Context) {
-  const conversationId = runtime.conversationId
-  const [view, live] = await Promise.all([runtime.context(conversationId, context), runtime.snapshot(LiveDoc, conversationId, context)])
-  return openCalls(view.entries, live?.run?.first)
-}
-
 /** The turn task: `name` is its kind (pi-durable's agent `runner` names it). */
 export function turnTask(name: string, host: TurnHost) {
-  return defineTask<Record<string, never>, Checkpoint, Result>({
-    name,
-    version: 1,
-    initial: () => ({ phase: 'run' }),
-    phases: {
-      run: async (_task, runtime, context) => {
-        // The daemon stopped during this turn (a crash, or a clean stop), and its `claude` with it: what it did is kept,
-        // the rest isn't replayed. What it was waiting on (an approval, a tool) can't be answered by a new process: it
-        // ends here, saying so. Known by the memo the turn leaves as it starts.
-        if (await runtime.memo<boolean>('ran', context)) return fail(runtime, host, INTERRUPTED, context, await openOf(runtime, context))
-        // Its place among the turns running at once first: a restart while it waits for one just waits again.
-        const thread = host.threadOf(runtime.conversationId) ?? String(runtime.conversationId)
-        const release = await host.place(thread, runtime.signal)
-        try {
-          await runtime.memo('ran', true, context)
-          // Not found, or not looked for: the login shell couldn't be read (findClaude says why).
-          const executable = await host.executable().catch((error: Error) => error)
-          if (executable instanceof Error) return fail(runtime, host, executable.message, context)
-          if (!executable) return fail(runtime, host, NOT_INSTALLED, context)
-          await runTurn(runtime, executable, host, context)
-        } finally {
-          release()
-        }
-      },
-    },
-    abort: async (_task, runtime, context) => {
-      // The running invocation stopped `claude` (its signal); what it streamed is the generation's to keep. Calls it
-      // left open (waiting on an approval, say) end as stopped.
-      const open = await openOf(runtime, context)
-      await runtime.commit(async (tx) => {
-        await appendClosed(tx, runtime, open, STOPPED)
-        return { status: 'terminal', outcome: { status: 'aborted' } }
-      }, context)
-      tellClosed(host, runtime, open, STOPPED)
-    },
-  })
-}
-
-const INTERRUPTED = 'Interrupted: Superego stopped during this turn. Send again to go on.'
-const STOPPED = 'Stopped'
-
-type Tx = Parameters<Parameters<Runtime['commit']>[0]>[0]
-
-/** A result for each of `open`'s calls, saying `why` it ended. */
-async function appendClosed(tx: Tx, runtime: Runtime, open: Map<string, Call>, why: string) {
-  for (const [id, { name }] of open) {
-    await tx.appendEntry(ToolResultEntry, runtime.conversationId, {
-      data: { diagnostics: [] }, model: [{ role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: why }], isError: true, timestamp: runtime.now() }],
-    })
-  }
-}
-
-/** Tell extensions' `toolCalls` of `open`'s calls, closed as errors saying `why`. */
-function tellClosed(host: TurnHost, runtime: Runtime, open: Map<string, Call>, why: string) {
-  const thread = host.threadOf(runtime.conversationId)
-  if (!thread) return
-  for (const [id, { name, arguments: args }] of open) host.ended({ thread, call: { id, name, args: args as Json }, result: { isError: true, text: why } })
-}
-
-/** End the turn without an answer, saying why: the run fails with it (its open calls, if given, closed first). */
-async function fail(runtime: Runtime, host: TurnHost, message: string, context: Context, open?: Map<string, Call>) {
-  await runtime.commit(async (tx) => {
-    if (open) await appendClosed(tx, runtime, open, message)
-    return { status: 'terminal', outcome: { status: 'failed', error: { message } } }
-  }, context)
-  if (open) tellClosed(host, runtime, open, message)
-}
-
-/** A promise with its resolve, to wait on something the loop sees. */
-function later() {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
+  return createTurnTask(name, host, NOT_INSTALLED, runTurn)
 }
 
 /** Aborts when either does. */
@@ -319,7 +221,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     runtime.agent(context),
   ])
   let prompt = inputsOf(view.entries, live?.run?.first)
-  if (!prompt.length) return fail(runtime, host, 'Nothing to send', context)
+  if (!prompt.length) return failTurn(runtime, host, 'Nothing to send', context)
   const head = view.head?.id ?? null
   let resume = session?.id && session.head === head ? session.id : undefined
   const choices = host.options(thread)
@@ -363,18 +265,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let recoveryAttempt = 0
   for (;;) {
     const options = { ...baseOptions, ...(resume ? { resume } : {}) } satisfies Omit<Options, 'abortController' | 'canUseTool' | 'mcpServers' | 'stderr'>
-    // Every write in order, one at a time: a published partial never lands after the entry that replaced it.
-    let writes: Promise<unknown> = Promise.resolve()
-    const write = (commit: Parameters<Runtime['commit']>[0], options?: Parameters<Runtime['commit']>[2]) => {
-      const next = writes.then(() => runtime.commit(commit, context, options))
-      writes = next.catch(() => {})
-      return next
-    }
-    /** A write of what's shown live only: deferred, and refused once Stop came (expected: the run is ending). */
-    const show = (change: (live: LiveState) => void) => {
-      void write(async (tx) => { change(await tx.doc(LiveDoc, conversationId)); return undefined }, { persistence: { kind: 'deferred' } })
-        .catch((error: unknown) => { if (!runtime.signal.aborted) runtime.report(error) })
-    }
+    const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
     // The answer as it streams in, published at most every PARTIAL_MS, deferred like pi's own (PROGRESS_COMMIT).
     const partial = partialAnswer()
@@ -408,8 +299,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       inputs.delete(id)
     }
     /** Each call once its row is there (or it's a subagent's, which has none of its own): what asks about it waits for it. */
-    const rows = new Map<string, ReturnType<typeof later>>()
-    const row = (id: string) => rows.get(id) ?? rows.set(id, later()).get(id)!
+    const rows = new Map<string, ReturnType<typeof deferred>>()
+    const row = (id: string) => rows.get(id) ?? rows.set(id, deferred()).get(id)!
     /** What each call reported for the transcript to draw it with: a Superego tool's details. */
     const details = new Map<string, JsonValue>()
     const report = (id: string, value: JsonValue) => {
@@ -568,7 +459,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     let committedSession = false
     /** What a compaction asked for said: the answer of a turn with none of its own. */
     let compacted: string | undefined
-    const end = later()
+    const end = deferred()
     let broke: Error | undefined
     const checkBridge = (servers: readonly McpServerInfo[]) => {
       const health = hostBridgeHealth(servers, { expected: tools.length > 0 })
@@ -779,7 +670,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       } else claude.detach(host.idleMs)
     }
     runtime.signal.throwIfAborted()
-    await writes
+    await drain()
     // Refused for the plan's limits, said as Claude Code says it; not signed in, the thread waits for it to be.
     if (refused) failure = limitSaid(refused, true)
     if (broke) failure ??= explain(broke.message)
@@ -794,7 +685,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       claude.close()
       if (notSignedIn || signedOut(failure)) {
         host.signedOut(thread)
-        return fail(runtime, host, failure, context, await openOf(runtime, context))
+        return failTurn(runtime, host, failure, context, await openOf(runtime, context))
       }
       if (refused || rateLimited) {
         const parsed = refused ? limitOf(refused) : undefined
@@ -805,7 +696,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           ...(parsed?.resetsAt !== undefined ? { resetsAt: parsed.resetsAt } : {}),
         }
         await host.quotaRejected?.(thread, rejection)
-        return fail(runtime, host, failure, context, await openOf(runtime, context))
+        return failTurn(runtime, host, failure, context, await openOf(runtime, context))
       }
       const detail = claude.stderr.length && !failure.includes(claude.stderr.at(-1)!)
         ? `${failure}\n${claude.stderr.slice(-5).join('\n')}`
@@ -821,7 +712,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
           const err = askError instanceof Error ? askError : new Error(String(askError))
           console.error(`Claude Agent: asking for session recovery on thread ${thread} failed:`, err)
           runtime.report(err)
-          return fail(runtime, host, `Couldn't ask for session recovery: ${err.message}`, context)
+          return failTurn(runtime, host, `Couldn't ask for session recovery: ${err.message}`, context)
         }
         if (choice.choice === 'deny') {
           // User explicitly chose "Start fresh": clear resume so the next iteration starts a new Claude session.
@@ -832,7 +723,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         prompt = inputsOf(latest.entries, live?.run?.first)
         continue
       }
-      return fail(runtime, host, failure, context, await openOf(runtime, context))
+      return failTurn(runtime, host, failure, context, await openOf(runtime, context))
     }
     if (startedSession && !committedSession) {
       await write(async (tx) => { Object.assign(await tx.doc(SessionDoc, conversationId), startedSession); return undefined })

@@ -27,7 +27,7 @@ import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { envName, lit, obj, opt, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AlwaysAllowed } from './always.ts'
 import { checkClaude, claudeEnv, findClaude, NOT_INSTALLED } from './claude.ts'
-import { Parallel } from './parallel.ts'
+import { Parallel } from '@superegotools/daemon/agent-runner'
 import { ClaudeProcesses } from './session.ts'
 import { writePlugin } from './plugin.ts'
 import { projectConfig, ProjectAllowances } from './project.ts'
@@ -364,7 +364,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           },
         ],
       })
-      const parallel = new Parallel(() => superego.settings.get<number>(SETTINGS.parallel), () => superego.invalidate())
+      const parallel = new Parallel(() => superego.settings.get<number>(SETTINGS.parallel), () => superego.invalidate(), 'Claude Agent')
       superego.settings.onChange(() => parallel.pump())
       // A turn waiting for its place works on, saying so.
       superego.status((thread) => {

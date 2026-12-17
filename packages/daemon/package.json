@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./agent-runner": "./src/agent-runner.ts",
     "./agent-tools": "./src/agent-tools.ts",
     "./client": "./src/client.ts",
     "./image-fixtures": "./test/image-fixtures.ts",
