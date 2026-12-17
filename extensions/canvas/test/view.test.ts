@@ -182,7 +182,7 @@ it('draws the agent\'s cards as notes, read in full in a drawer beside the board
   // Not text to select on the board: a drag there moves it or pans.
   expect(note.closest('.superego-selectable')).toBeNull()
   // happy-dom lays nothing out: the note's facts are read from its Markdown.
-  const { noteFacts } = await import('../src/board.tsx')
+  const { noteFacts } = await import('../src/board-pieces.tsx')
   expect(noteFacts(long)).toEqual({ table: true, questions: 2 })
 
   // Pressed and let go: read in the drawer, whole and selectable; Escape closes it.
