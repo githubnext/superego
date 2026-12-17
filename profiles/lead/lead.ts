@@ -13,10 +13,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import {
   defineDaemonExtension, defineExtension, RpcError,
-  type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeStatus,
+  type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, EMPTY_BOARD, hasWork, LANES_PROFILE, PANE, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
+  about, BOARD, EMPTY_BOARD, LANES_PROFILE, PANE, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
   type HeldNote, type Known, type LeadPaused, type Plan, type Proof, type Report,
 } from './shared.ts'
 import { storedPlan } from './graph.ts'
@@ -32,11 +32,10 @@ import { createBoardTools } from './board-tools.ts'
 import { registerActions } from './actions.ts'
 import { registerQueries } from './queries.ts'
 import { keyedLock } from './lock.ts'
-import { createLaneTick, endedOf, onBoard, quieted, type Quiet } from './tick.ts'
+import { createKnown } from './known.ts'
+import { createLaneTick, onBoard, quieted, type Quiet } from './tick.ts'
 
 const MINUTE = 60_000
-/** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
-const REREAD = 10 * MINUTE
 /** How many of a lane's newest transcript entries its proof is read from. */
 const PROOF_ENTRIES = 400
 
@@ -100,13 +99,6 @@ export type LeadOptions = {
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-/** Schedules' list of a thread's schedules (`schedules.list`), as much of each as the board reads. */
-const SCHEDULES = 'schedules.list'
-const SCHEDULES_EXTENSION = 'schedules'
-type Schedule = { id: string; label: string; next: number | null; paused: boolean; ended?: unknown }
-/** A thread's id, as against a title: the plan names lanes by either. */
-const idLike = (ref: string) => /^\d+$/.test(ref)
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
   const { [key]: _, ...rest } = record ?? {}
@@ -557,6 +549,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots,
       })
 
+      const knownOf = createKnown({ superego, live, worktreeOf })
       const laneTick = createLaneTick<State>({
         superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery,
       })
@@ -611,87 +604,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       function reach(found: Extract<Found, { key: string }>) {
         if (found.link?.state !== 'connected') throw new Error(`${found.label} is unreachable now (${found.link?.state ?? 'no longer reached'}): its lane ${named(found.remote, found.label)} can't be reached`)
         return found.link
-      }
-
-      /**
-       * Archived lanes of plans, as last read: read again only once archived anew or said merged elsewhere
-       * (`worktrees.merged`, on its worktree's facts), or every 10 minutes, not on every tick.
-       */
-      const archivedKnown = new Map<string, { key: string; at: number; known: Known }>()
-      /** Plan lanes naming a thread that isn't here, logged once each; leads told schedules is off, once each. */
-      const missing = new Set<string>()
-      const schedulesOff = new Set<string>()
-      /** What's known of an archived thread: how it ended, whether its worktree has work of its own and that's merged. */
-      async function archivedOf(thread: ThreadInfo, at: number): Promise<Known> {
-        const tree = thread.facts?.worktrees as Worktree | undefined
-        const key = `${thread.archivedAt ?? ''}:${tree?.merged ?? ''}`
-        const cached = archivedKnown.get(thread.id)
-        if (cached && cached.key === key && at - cached.at < REREAD) return cached.known
-        const status = await worktreeOf(thread)
-        const ended = endedOf(thread)
-        const known: Known = {
-          ...(ended ? { ended } : {}),
-          work: status ? hasWork(status) : null,
-          ...(status ? { merged: status.merged } : {}),
-        }
-        archivedKnown.set(thread.id, { key, at, known })
-        return known
-      }
-      /**
-       * What the window can't see of the plan's lanes: each thread's title (archived ones too), how an archived one
-       * ended and whether its work is merged (`merged`: the live lanes', this tick's), and a scheduled lane's next check,
-       * from the lead's schedules (or its own thread's), each by its label or id. What can't be read is said on the
-       * lane's row (`problems`).
-       */
-      async function knownOf(leadThread: ThreadInfo, plan: Plan | undefined, inUse: ThreadInfo[], merged: Record<string, boolean>, problems: Record<string, string>) {
-        const known: Record<string, Known> = {}
-        if (!plan) return known
-        const at = Date.now()
-        const schedulesOn = superego.extensions().some((e) => e.name === SCHEDULES_EXTENSION && e.on)
-        const schedulesOf = new Map<string, Promise<Schedule[]>>()
-        const scheduled = (thread: string) => {
-          if (!schedulesOf.has(thread)) schedulesOf.set(thread, superego.call(SCHEDULES, { thread }) as Promise<Schedule[]>)
-          return schedulesOf.get(thread)!
-        }
-        for (const lane of plan.waves.flatMap((w) => w.lanes)) {
-          const { ref } = lane
-          const k: Known = {}
-          try {
-            const thread = inUse.find((t) => t.id === ref) ?? (idLike(ref) ? await live(ref, true) : undefined)
-            if (thread) {
-              k.title = thread.title
-              k.thread = true
-              if (thread.archived) Object.assign(k, { archived: true }, await archivedOf(thread, at))
-              else {
-                archivedKnown.delete(ref)
-                if (merged[ref] !== undefined) k.merged = merged[ref]
-              }
-            } else if (idLike(ref)) {
-              k.missing = true
-              if (!missing.has(ref)) console.error(`lead: ${leadThread.id}'s plan names thread ${ref}, which isn't on this machine`)
-              missing.add(ref)
-            }
-            if (lane.kind === 'scheduled' && !schedulesOn) {
-              k.schedulesOff = true
-              if (!schedulesOff.has(leadThread.id)) console.error(`lead: ${leadThread.id}'s plan has a scheduled lane, but the schedules extension is off`)
-              schedulesOff.add(leadThread.id)
-            } else if (lane.kind === 'scheduled') {
-              schedulesOff.delete(leadThread.id)
-              const match = (list: Schedule[]) => list.find((s) => !s.ended && s.id === ref) ?? list.find((s) => !s.ended && same(s.label, lane.title ?? ref))
-              const s = match(await scheduled(leadThread.id)) ?? (thread ? match(await scheduled(thread.id)) : undefined)
-              if (s) {
-                k.next = s.paused ? null : s.next
-                k.schedule = s.label
-                if (s.id === ref) k.title ??= s.label
-              }
-            }
-          } catch (error) {
-            console.error(`lead: reading ${leadThread.id}'s plan lane ${ref} failed:`, error)
-            problems[ref] = `It can't be read: ${message(error)}`
-          }
-          known[ref] = k
-        }
-        return known
       }
 
       // Only an affirmative per-lane answer permits sending or relaying. Older receivers, skipped

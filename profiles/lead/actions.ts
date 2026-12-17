@@ -5,7 +5,7 @@ import {
   arr, bool, defineAction, describeReport, int, lit, obj, opt, RpcError, str, union,
   type DaemonApi, type MachineEntry, type ThreadInfo,
 } from 'superego'
-import { LANDING, type Decision, type HeldNote, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
+import { LANDING, type Decision, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
 import type { lander, landingOf } from './land.ts'
 import { linkTo, named, remoteKey, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
