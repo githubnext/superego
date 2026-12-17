@@ -5,13 +5,14 @@
 // Processes is switched off; what ended removed after a week.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { archiveCheck, defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
+import { defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
 import { RpcError, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
 import { isAbsolute, resolve } from 'node:path'
+import { archiveAdmission } from './admission.ts'
 import { ProcessIndex } from './index.ts'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
-import { ArchivePending, checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
+import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
   lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessInfo,
@@ -120,38 +121,9 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           fileTrouble = message
         },
       })
-      // The daemon holds admission across *all* hooks, including those after our
-      // drain, and releases it on refusal. Only remember completed folder exits.
-      const archiving = archiveCheck(superego)
-      const archived = new Map<string, string>()
-      function checkThread(thread: ThreadInfo) {
-        if (thread.archived || archived.has(thread.id)) throw new RpcError('archived', `Thread ${thread.id} is archived.`)
-        const released = archiving.thread(thread.id)
-        if (released) throw new ArchivePending(`Thread ${thread.id} is being archived.`, released)
-      }
-      async function usersIn(folder: string) {
-        const all = await Promise.all([false, true].map(hidden => superego.threads.list({ hidden })))
-        return all.flat().filter(t => t.cwd === folder && !archived.has(t.id))
-      }
-      async function checkFolder(folder: string) {
-        // Folder jobs can also exist independently of any thread. Only census
-        // shared users when a thread here is leaving or has left.
-        if (!archiving.inFolder(folder) && ![...archived.values()].includes(folder)) return
-        const pending: Promise<void>[] = []
-        for (const user of await usersIn(folder)) {
-          const released = archiving.thread(user.id)
-          if (!released) return
-          pending.push(released)
-        }
-        if (pending.length) throw new ArchivePending(`The last threads in ${folder} are being archived.`, Promise.race(pending))
-        throw new RpcError('archived', `The last thread in ${folder} is archived.`)
-      }
+      const admission = archiveAdmission(superego)
       async function beforeStart(owner: Owner) {
-        if ('thread' in owner) {
-          let thread = await superego.threads.get(owner.thread)
-          while (thread.continuedIn) thread = await superego.threads.get(thread.continuedIn)
-          checkThread(thread)
-        } else if ('folder' in owner) await checkFolder(owner.folder)
+        await admission.check(owner)
         refuseOff()
       }
       const runner = new Runner(superego.dir, store, {
@@ -276,10 +248,10 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
             : 'restartAction is for an extension restarting its own process: it can\'t be given from the command line or a thread.')
         }
         let base: string
-        if ('folder' in owner) { await checkFolder(owner.folder); base = owner.folder }
+        if ('folder' in owner) { await admission.checkFolder(owner.folder); base = owner.folder }
         else if ('thread' in owner) {
           const thread = await superego.threads.get(owner.thread)
-          checkThread(thread)
+          admission.checkThread(thread)
           base = thread.cwd
         } else base = superego.dataDir
         const cwd = p.cwd ? (isAbsolute(p.cwd) ? p.cwd : resolve(base, p.cwd)) : base
@@ -481,9 +453,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           owners.add(thread.id)
           for (let id = thread.continues; id; id = (await superego.threads.get(id)).continues) owners.add(id)
         }
-        // Another reservation may still be vetoed. Only count confirmed departures
-        // here; the last concurrent archive checks again after vetoes.
-        const last = !(await usersIn(thread.cwd)).some(t => t.id !== thread.id)
+        // The last concurrent archive checks again after vetoes.
+        const last = await admission.lastIn(thread)
         const count = await runner.drain((owner) => 'thread' in owner ? owners.has(owner.thread)
           : 'folder' in owner && last && owner.folder === thread.cwd)
         if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
@@ -495,11 +466,11 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         // Stop before worktree cleanup; recheck shared folders on concurrent exits.
         archiving: drainThread,
         async archived(thread) {
-          archived.set(thread.id, thread.cwd)
+          admission.left(thread)
           index.forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id)
           try { return await drainThread(thread) } catch (error) { fail("couldn't stop its processes", error); throw error }
         },
-        unarchived(thread) { archived.delete(thread.id); index.know(thread); publish([thread.id]) },
+        unarchived(thread) { admission.back(thread); index.know(thread); publish([thread.id]) },
       })
 
       // Switched off on this machine: what runs stops.
