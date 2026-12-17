@@ -312,6 +312,8 @@ export class Runner {
       if (!live(record.state)) await state.finished
       return work(record)
     })
+    // The next change waits for this one however it went: its failure is its caller's, who has `done` (each awaits it or
+    // reports it), not the queue's.
     state.queue = done.catch(() => {})
     return done
   }
@@ -658,7 +660,8 @@ export class Runner {
       const from = record.state === 'starting' ? record.start : await this.logOf(record).end()
       state.runtime = { kind: 'active', group, tail: this.follow(record, from) }
       state.finished = group.exited.then((exit) => this.finish(record, generation, { stopped: exit.stopped, whileAway: false }))
-      if (record.state === 'stopping') void this.queued(record.id, () => this.halt(record))
+      // Stopping as the daemon went: stopped now.
+      if (record.state === 'stopping') void this.queued(record.id, () => this.halt(record)).catch((error) => this.host.error(`couldn't stop ${record.id}`, error))
       return false
     }
     const exit = rebooted ? undefined : await this.exitOf(record)

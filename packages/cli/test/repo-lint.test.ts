@@ -44,7 +44,6 @@ const SILENT_CATCHES: Record<string, number> = {
   'extensions/mcp-servers/src/oauth.ts': 2,
   'extensions/mcp-servers/src/servers.ts': 2,
   'extensions/mcp-servers/src/store.ts': 2,
-  'extensions/processes/src/runner.ts': 1,
   'extensions/worktrees/src/daemon.ts': 3,
   'packages/app/src/dev-packages.ts': 1,
   'packages/app/src/main/ipc.ts': 1,
