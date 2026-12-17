@@ -393,11 +393,17 @@ function sameFiles(actual: ReturnType<typeof snapshot>, root: string, expected: 
 
 /** Which project profiles may run here: the hash each was allowed at (hashProfile). Kept in the daemon's data dir. */
 type Allowed = Record<string, { hash: string }>
+/** A development session's state: ready for loads/writes, saving a verified write, or holding a broken JSX edit awaiting repair. */
+type DevelopmentPhase =
+  | { kind: 'ready' }
+  | { kind: 'writing'; token: object }
+  | { kind: 'pending'; edit: PendingEdit }
+
 export class Allowances {
   #path: string
   #allowed: Promise<Allowed> | undefined
   #saving: Promise<unknown> = Promise.resolve()
-  #session: undefined | { ref: ProfileRef; baseline: ReturnType<typeof snapshot>; expiresAt: number; timer: NodeJS.Timeout; writing?: object; pending?: PendingEdit }
+  #session: undefined | { ref: ProfileRef; baseline: ReturnType<typeof snapshot>; expiresAt: number; timer: NodeJS.Timeout; phase: DevelopmentPhase }
   onDevelopmentChange?: (dir: string) => void
 
   get development() {
@@ -417,7 +423,7 @@ export class Allowances {
     if (this.development) throw new RpcError('busy', 'Stop the current profile development session first')
     const duration = 60 * 60_000
     const timer = setTimeout(() => this.stopDevelopment(), duration).unref()
-    this.#session = { ref, baseline, expiresAt: Date.now() + duration, timer }
+    this.#session = { ref, baseline, expiresAt: Date.now() + duration, timer, phase: { kind: 'ready' } }
     this.onDevelopmentChange?.(ref.dir)
     return this.development
   }
@@ -432,11 +438,11 @@ export class Allowances {
 
   /** Object identity distinguishes even a restart or a save back to the same bytes. */
   revision(dir: string): object | undefined {
-    if (this.development?.dir === dir) {
-      const session = this.#session!
-      return session.writing ?? session.pending ?? session.baseline
-    }
-    return undefined
+    if (this.development?.dir !== dir) return undefined
+    const { phase, baseline } = this.#session!
+    if (phase.kind === 'writing') return phase.token
+    if (phase.kind === 'pending') return phase.edit
+    return baseline
   }
 
   /** Neither state grants permission. While JSX is broken, re-resolve the last good imports
@@ -444,11 +450,11 @@ export class Allowances {
   blocked(dir: string) {
     const active = this.development
     if (active?.dir !== dir) return
-    const { writing, pending, baseline } = this.#session!
-    if (writing) return { hash: active.hash, message: `Saving profile ${active.name}` }
-    if (!pending) return
+    const { phase, baseline } = this.#session!
+    if (phase.kind === 'writing') return { hash: active.hash, message: `Saving profile ${active.name}` }
+    if (phase.kind !== 'pending') return
     try {
-      if (sameFiles(snapshot(dir, true, pending), baseline.root, pending.files)) return { hash: active.hash, message: pending.message }
+      if (sameFiles(snapshot(dir, true, phase.edit), baseline.root, phase.edit.files)) return { hash: active.hash, message: phase.edit.message }
     } catch (error) { console.error(`Checking profile ${active.name}:`, error) }
     this.stopDevelopment()
   }
@@ -460,7 +466,7 @@ export class Allowances {
     if (!session || session.ref.dir !== ref.dir || ref.scope !== 'project') return undefined
     const { baseline } = session
     return (file: string) => {
-      if (!this.development || this.#session !== session || session.writing || session.pending || session.baseline !== baseline ||
+      if (!this.development || this.#session !== session || session.phase.kind !== 'ready' || session.baseline !== baseline ||
         !baseline.files.has(realpathSync(file)) || snapshot(ref.dir, true).hash !== baseline.hash) {
         throw new RpcError('profile_not_allowed', `Profile ${ref.name} changed while loading`)
       }
@@ -474,14 +480,14 @@ export class Allowances {
     const active = this.development
     const session = this.#session
     if (!active || !session || resolve(path) !== path || !within(active.dir, path)) return write()
-    const { baseline, ref } = session
+    const { baseline, ref, phase } = session
     const name = relative(ref.dir, path)
     const file = join(baseline.root, name)
     const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
-    const { pending } = session
+    const pending = phase.kind === 'pending' ? phase.edit : undefined
     const expected = new Map(pending?.files ?? baseline.files)
     const verifyInput = () => {
-      if (session.writing || (pending && pending.file !== file) || name.split(/[\\/]/).some((part) => part.startsWith('.') || part === 'node_modules') ||
+      if (phase.kind === 'writing' || (pending && pending.file !== file) || name.split(/[\\/]/).some((part) => part.startsWith('.') || part === 'node_modules') ||
         expected.get(file) !== (before === null ? undefined : digest(before))) return
       try {
         const now = snapshot(ref.dir, true, pending)
@@ -494,18 +500,17 @@ export class Allowances {
       this.stopDevelopment()
       return write()
     }
-    session.writing = {}
+    session.phase = { kind: 'writing', token: {} }
     expected.set(file, digest(after))
     try {
       const result = await write()
       if (!this.development || this.#session !== session) return result
-      delete session.writing
       let now
       try { now = snapshot(ref.dir, true) }
       catch (error) {
         console.error(`Verifying ${path}:`, error)
         if (error instanceof Uncompilable && error.file === file && /\.[jt]sx$/.test(file)) {
-          session.pending = { file, imports, files: expected, message: `${name} doesn't compile: ${error.reason}` }
+          session.phase = { kind: 'pending', edit: { file, imports, files: expected, message: `${name} doesn't compile: ${error.reason}` } }
           if (this.blocked(ref.dir)) this.onDevelopmentChange?.(ref.dir)
         } else this.stopDevelopment()
         return result
@@ -513,7 +518,7 @@ export class Allowances {
       if (!sameFiles(now, baseline.root, expected)) this.stopDevelopment()
       else {
         session.baseline = now
-        delete session.pending
+        session.phase = { kind: 'ready' }
         this.onDevelopmentChange?.(ref.dir)
       }
       return result

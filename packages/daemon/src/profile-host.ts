@@ -30,6 +30,12 @@ type Shared = { key: string; file: string; profiles: Set<string>; parts: Extensi
 /** Just a profile's ref, of anything carrying one (a loaded profile, a method's params). */
 const refOf = ({ scope, name, dir, source }: ProfileRef): ProfileRef => ({ scope, name, dir, ...(source ? { source } : {}) })
 
+/** A project's `profile` setting as `defaultProfile` takes it: a name, null for none, or undefined when unset. */
+const projectProfilePick = (own: Record<string, Json> | undefined): string | null | undefined => {
+  const setting = own?.[PROJECT_PROFILE_SETTING]
+  return setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
+}
+
 export function createProfileHost(host: Host, extensions: ExtensionHost, later: { threads(): Threads; installed(): InstalledHost }) {
   const { registry, mounted, changed, profileSources, allowances, profileKeys, settings, router, folderOf } = host
   /** The profiles loaded, by folder. */
@@ -299,8 +305,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     const kind = Boolean(host.agent.kindModel())
     // A project file that's wrong leaves the folder as it would be without one: said where it's read (projects.ts).
     const project = await host.projects.of(dir).catch((error: Error) => { console.error(`Projects: ${error.message}`); return undefined })
-    const setting = project?.settings[PROJECT_PROFILE_SETTING]
-    const picked = setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
+    const picked = projectProfilePick(project?.settings)
     const said = ({ name, from }: ReturnType<typeof defaultProfile>) => ({ ...(name ? { profile: name } : {}), from })
     const fallback = said(defaultProfile(dir, roots, { user, kind }))
     const yours = user ?? (!kind && userProfiles(roots).some((p) => p.name === DEFAULT_PROFILE) ? DEFAULT_PROFILE : undefined)
@@ -322,8 +327,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     try {
       const roots = profileSources.roots()
       if (listProfiles(dir, roots).some((p) => p.name === DEFAULT_CONVERSATION_PROFILE)) return DEFAULT_CONVERSATION_PROFILE
-      const setting = own[PROJECT_PROFILE_SETTING]
-      const picked = setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
+      const picked = projectProfilePick(own)
       const user = settings.get<string | null>(DEFAULT_PROFILE_SETTING)
       return defaultProfile(dir, roots, { ...(picked !== undefined ? { project: picked } : {}), user, kind: Boolean(host.agent.kindModel()) }).name
     } catch (error) {
