@@ -2,15 +2,15 @@
 // (*…*). Uses the Markdown syntax tree (with a direct marker check for empty pairs like `**|**`) so bold+italic
 // (`***…***`) and underscore variants (`__…__`, `_…_`) unwrap cleanly without corrupting surrounding marks.
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { EditorSelection, type ChangeSpec, type EditorState, type SelectionRange } from '@codemirror/state'
+import { EditorSelection, type EditorState, type SelectionRange } from '@codemirror/state'
 import type { Command, KeyBinding } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
 
 type FormatKind = 'bold' | 'italic'
 
 const FORMAT = {
-  bold: { marker: '**', node: 'StrongEmphasis', markLength: 2 },
-  italic: { marker: '*', node: 'Emphasis', markLength: 1 },
+  bold: { marker: '**', node: 'StrongEmphasis' },
+  italic: { marker: '*', node: 'Emphasis' },
 } as const
 
 type Bounds = { openFrom: number; openTo: number; closeFrom: number; closeTo: number }
@@ -38,7 +38,7 @@ const ONLY_MARKS = /^[*_]*$/
  *   emphasis marks (e.g. selecting all of `***hello***` and toggling bold or italic).
  */
 function matchingNode(state: EditorState, range: SelectionRange, nodeName: string): Bounds | undefined {
-  const tree = ensureSyntaxTree(state, Math.max(range.to, state.doc.length), 50) ?? syntaxTree(state)
+  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state)
   const probes: [number, -1 | 1][] = range.empty
     ? [[range.from, -1], [range.from, 1]]
     : [[range.from, 1], [Math.floor((range.from + range.to) / 2), 1]]
@@ -82,7 +82,7 @@ function countChar(state: EditorState, pos: number, ch: string, dir: -1 | 1): nu
  * For italic, an even count of `*`/`_` on both sides (`**|**`) is bold, not italic, so we don't unwrap it.
  */
 function emptyPairAround(state: EditorState, pos: number, kind: FormatKind): Bounds | undefined {
-  const len = FORMAT[kind].markLength
+  const len = FORMAT[kind].marker.length
   for (const ch of ['*', '_'] as const) {
     const before = countChar(state, pos, ch, -1)
     const after = countChar(state, pos, ch, 1)
@@ -115,31 +115,16 @@ function toggleFormat(kind: FormatKind): Command {
         ?? (range.empty ? emptyPairAround(state, range.from, kind) : undefined)
 
       if (existing) {
-        const changes: ChangeSpec[] = [
-          { from: existing.openFrom, to: existing.openTo, insert: '' },
-          { from: existing.closeFrom, to: existing.closeTo, insert: '' },
-        ]
         return {
-          changes,
+          changes: [{ from: existing.openFrom, to: existing.openTo }, { from: existing.closeFrom, to: existing.closeTo }],
           range: EditorSelection.range(mapAfterUnwrap(range.anchor, existing), mapAfterUnwrap(range.head, existing)),
         }
       }
 
-      if (range.empty) {
-        const pos = range.from
-        return {
-          changes: { from: pos, to: pos, insert: marker + marker },
-          range: EditorSelection.cursor(pos + marker.length),
-        }
-      }
-
-      const len = marker.length
+      // Around the selection; with none, an empty pair with the cursor between.
       return {
-        changes: [
-          { from: range.from, insert: marker },
-          { from: range.to, insert: marker },
-        ],
-        range: EditorSelection.range(range.anchor + len, range.head + len),
+        changes: [{ from: range.from, insert: marker }, { from: range.to, insert: marker }],
+        range: EditorSelection.range(range.anchor + marker.length, range.head + marker.length),
       }
     })
     view.dispatch(tr)

@@ -121,15 +121,12 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
     if (!el || !scrollKey) return
 
     const saved = restore ? getPaneScroll(scrollKey) : undefined
-    let restoring = saved !== undefined && saved > 0
-    let lastApplied = -1
+    let restoring = saved !== undefined
     let frame = 0
     let confirmFrame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let mutations: MutationObserver | undefined
     let resize: ResizeObserver | undefined
-
-    const onKeyDown = () => stopRestoring()
 
     const stopRestoring = () => {
       if (!restoring) return
@@ -139,13 +136,12 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
       clearTimeout(timer)
       mutations?.disconnect()
       resize?.disconnect()
-      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keydown', stopRestoring, true)
     }
 
     const apply = () => {
       if (!restoring || saved === undefined) return
       el.scrollTop = saved
-      lastApplied = el.scrollTop
       onRestoreRef.current?.(el)
       if (Math.abs(el.scrollTop - saved) <= 1) {
         // Confirm once on the next frame in case CodeMirror / layout shifts on first paint.
@@ -154,7 +150,6 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
           if (!restoring) return
           if (Math.abs(el.scrollTop - saved) > 1) {
             el.scrollTop = saved
-            lastApplied = el.scrollTop
             onRestoreRef.current?.(el)
           }
           if (Math.abs(el.scrollTop - saved) <= 1) stopRestoring()
@@ -171,40 +166,29 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
     if (restoring) {
       apply()
       scheduleApply()
-      if (typeof MutationObserver !== 'undefined') {
-        mutations = new MutationObserver(scheduleApply)
-        mutations.observe(el, { childList: true, subtree: true })
-      }
-      if (typeof ResizeObserver !== 'undefined') {
-        resize = new ResizeObserver(scheduleApply)
-        resize.observe(el)
-      }
-      window.addEventListener('keydown', onKeyDown, true)
+      mutations = new MutationObserver(scheduleApply)
+      mutations.observe(el, { childList: true, subtree: true })
+      resize = new ResizeObserver(scheduleApply)
+      resize.observe(el)
+      window.addEventListener('keydown', stopRestoring, true)
       timer = setTimeout(stopRestoring, RESTORE_TIMEOUT)
     }
 
-    const onScroll = () => {
-      if (restoring) {
-        if (Math.abs(el.scrollTop - lastApplied) <= 1) return
-        return
-      }
-      setPaneScroll(scrollKey, el.scrollTop)
-    }
-
-    const onUserInput = () => stopRestoring()
+    // While restoring, scrolls are ours (or content loading): only what the user scrolls to is kept.
+    const onScroll = () => { if (!restoring) setPaneScroll(scrollKey, el.scrollTop) }
 
     el.addEventListener('scroll', onScroll, { passive: true })
-    el.addEventListener('wheel', onUserInput, { passive: true })
-    el.addEventListener('pointerdown', onUserInput, { passive: true })
-    el.addEventListener('touchstart', onUserInput, { passive: true })
+    el.addEventListener('wheel', stopRestoring, { passive: true })
+    el.addEventListener('pointerdown', stopRestoring, { passive: true })
+    el.addEventListener('touchstart', stopRestoring, { passive: true })
 
     return () => {
       if (!restoring) setPaneScroll(scrollKey, el.scrollTop)
       stopRestoring()
       el.removeEventListener('scroll', onScroll)
-      el.removeEventListener('wheel', onUserInput)
-      el.removeEventListener('pointerdown', onUserInput)
-      el.removeEventListener('touchstart', onUserInput)
+      el.removeEventListener('wheel', stopRestoring)
+      el.removeEventListener('pointerdown', stopRestoring)
+      el.removeEventListener('touchstart', stopRestoring)
       flushPaneScroll()
     }
   }, [node, ref, scrollKey, restore])
