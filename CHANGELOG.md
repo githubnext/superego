@@ -9,6 +9,7 @@
 - Destination pages (like Schedules) now render their title centered in the narrow/mobile top bar instead of squished into a circular button.
 - On Lead's board, a failed or stalled lane that also has an open decision is no longer counted or listed twice in the needs-you bar.
 - Antigravity threads no longer show a duplicate tool row when a fast Superego tool finishes before Antigravity's tool-call update arrives.
+- `testDaemon`'s `daemon.idle(thread)` now also waits out a message still waiting its turn (a handoff's first message, another thread's), instead of returning before its run starts.
 
 ## 0.21.0
 

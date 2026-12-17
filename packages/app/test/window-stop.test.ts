@@ -70,7 +70,7 @@ it("gives the messages you'd queued back to the composer, after what's typed, in
 it('leaves the composer alone when nothing was queued', async () => {
   const thread = await working('keep me')
   $('.composer__stop')!.click()
-  await daemon.until(async () => (await daemon.info(thread)).status.state !== 'working', 'stopped')
+  await daemon.idle(thread)
   await ui.until(() => !$('.composer__stop'), 'shown stopped')
   expect(typed()).toBe('keep me')
   expect(transcript()).not.toContain('Stopped:')

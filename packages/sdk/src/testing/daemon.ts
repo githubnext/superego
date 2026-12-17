@@ -150,9 +150,9 @@ export type TestDaemon = {
   /** Send a thread a message and wait for its run to end. */
   send(thread: ThreadRef, text: string): Promise<ThreadInfo>
   /**
-   * Wait until a thread's run ended (or it's waiting on the user): its info then. A run is given a minute: one that starts
-   * an agent's own program (Claude Code) or a few processes takes that long on a busy machine. The test's own timeout
-   * (20s unless given) still bounds it.
+   * Wait until a thread's run ended and no message waits its turn (or it's waiting on the user): its info then. A run
+   * is given a minute: one that starts an agent's own program (Claude Code) or a few processes takes that long on a busy
+   * machine. The test's own timeout (20s unless given) still bounds it.
    */
   idle(thread: ThreadRef): Promise<ThreadInfo>
   /** A thread as the daemon lists it now (snoozed, archived or hidden too). */
@@ -381,10 +381,23 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     }
     return undefined
   }
+  /**
+   * Whether a thread has a message waiting its turn (`pi.inbox`), as the daemon's own idle check reads it: submitted
+   * (a handoff's first message, another thread's `thread_send`), its run not started yet, its status not working yet.
+   */
+  const queued = async (id: string) => {
+    const { sub, value } = await peer().call<{ sub: string; value: { docs: { 'pi.inbox'?: { items: { mode: string }[] } } } }>('thread.watch', { thread: id })
+    await peer().call('unwatch', { sub })
+    return Boolean(value.docs['pi.inbox']?.items.some((item) => item.mode !== 'write'))
+  }
   const idle = async (thread: ThreadRef) => {
     const id = idOf(thread)
     let info: ThreadInfo | undefined
-    await until(async () => { info = await find(id); return Boolean(info && info.status.state !== 'working') }, `thread ${id} to finish its run`, RUN_LIMIT)
+    await until(async () => {
+      info = await find(id)
+      if (!info || info.status.state === 'working') return false
+      return info.status.state === 'blocked' || !(await queued(id))
+    }, `thread ${id} to finish its run`, RUN_LIMIT)
     return info!
   }
   /** Every entry of a thread's transcript, oldest first: the watch's window, and what's before it. */

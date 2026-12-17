@@ -388,7 +388,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     for (let i = 0; i < WAKES + 1; i++) {
       const p = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: `exit ${i + 1}`, name: `job${i}` })
       await daemon.until(async () => (await daemon.transcript(thread)).includes(`exited with ${i + 1}`), `report ${i + 1}`, 10_000)
-      await daemon.until(async () => (await daemon.info(thread)).status.state !== 'working', 'the run over', 10_000)
+      await daemon.idle(thread)
       expect(p.id).toBeTruthy()
     }
     const transcript = await daemon.transcript(thread)
