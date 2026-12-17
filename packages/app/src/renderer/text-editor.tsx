@@ -19,6 +19,7 @@ import { Images, Markdown, type ImagesIn } from './Markdown.tsx'
 import { follow, LinkPlace } from './links.tsx'
 import { codeHighlight } from './code-highlight.ts'
 import { linkAt, livePreview } from './live-markdown.ts'
+import { markdownFormattingKeymap } from './markdown-commands.ts'
 import { arrivals } from './arrivals.ts'
 import { useAppDark } from './appearance.ts'
 
@@ -173,7 +174,11 @@ export function TextEditor({
       parent: host.current,
       doc: value,
       extensions: [
-        keymap.of([{ key: 'Mod-s', run: () => { latest.current.onSave?.(); return true }, preventDefault: true }, ...EDITING_KEYS]),
+        keymap.of([
+          { key: 'Mod-s', run: () => { latest.current.onSave?.(); return true }, preventDefault: true },
+          ...(isMarkdown ? markdownFormattingKeymap : []),
+          ...EDITING_KEYS,
+        ]),
         highlightSpecialChars(), history(), drawSelection(), syntaxHighlighting(codeHighlight, { fallback: true }),
         EditorView.lineWrapping,
         ...(placeholder ? [placeholderText(placeholder)] : []),

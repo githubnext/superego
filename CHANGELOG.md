@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In Markdown editors, ⌘B / Ctrl+B toggles bold (`**…**`) and ⌘I / Ctrl+I toggles italic (`*…*`).
 - An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.
 
 ## 0.21.0
