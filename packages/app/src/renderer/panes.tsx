@@ -42,7 +42,6 @@ import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, MAP_SCRUB, rowMap, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
-import { effectivePaneLayout, paneLayoutStore } from './pane-layout-store.ts'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -104,8 +103,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const swipeEdgeRef = useContext(SwipeEdgeRef)
   const narrow = useNarrow()
   const [defaultLayout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
-  const localLayouts = paneLayoutStore.use()
-  const layout = effectivePaneLayout(threadKey, thread, machine, defaultLayout, localLayouts)
+  const layout = thread.paneLayout ?? defaultLayout
   // On a phone each column is the screen's width either way.
   const stacked = layout === 'stack' && !narrow && panes.length > 0
   // Scrolled and wide, the thread kept in view while its panes scroll beside it (unless that's turned off).

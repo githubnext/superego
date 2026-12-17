@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-// Stacked vs scrolling pane layout is per thread (kept via `pane.setLayout` on daemons with `pane-layout`, or in the
-// window's own store for older daemons). Threads without their own follow the app setting (`app.panes.layout`), and
+// Stacked vs scrolling pane layout is per thread (kept via `pane.setLayout` on daemons with `pane-layout`; an older
+// daemon's toggle changes the default). Threads without their own follow the app setting (`app.panes.layout`), and
 // `pane.keepThread`'s `when` uses the current thread's effective layout.
 import { afterEach, expect, it, vi } from 'vitest'
 import { FEATURES, type PaneLayout, type ThreadInfo } from '@superegotools/protocol'
-import { paneLayoutStore } from '../src/renderer/pane-layout-store.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -13,7 +12,6 @@ let ui: TestWindow | undefined
 afterEach(async () => {
   await ui?.unmount()
   ui = undefined
-  paneLayoutStore.set({})
   vi.restoreAllMocks()
   localStorage.clear()
 })
@@ -82,23 +80,15 @@ it('toggles pane layout per thread via pane.setLayout, leaving other threads and
   await ui!.until(() => $('.thread__title')?.textContent === 'first' && !$('.panes--stack'), 'first thread remains scroll')
 })
 
-it("falls back to window-local per-thread storage when the daemon doesn't offer pane-layout", async () => {
+it("toggles the default when the daemon doesn't offer pane-layout", async () => {
   const machine = layoutMachine(FEATURES.filter((f) => f !== 'pane-layout'))
   await mountWith(machine)
 
   expect($('.panes--stack')).not.toBeNull()
   await ui!.dispatch('pane.layout', {})
-  await ui!.until(() => !$('.panes--stack'), 'first thread switched to scroll locally')
+  await ui!.until(() => !$('.panes--stack'), 'switched to scroll')
   expect(machine.calls.some((c) => c.params?.id === 'pane.setLayout')).toBe(false)
-  expect(paneLayoutStore.get()).toEqual({ 'local/first': 'scroll' })
   expect(ui!.registry.router.offered('pane.keepThread')).toBe(true)
-
-  // Second thread stays on the default (stack).
   await ui!.select({ thread: 'second' })
-  await ui!.until(() => $('.thread__title')?.textContent === 'second' && Boolean($('.panes--stack')), 'second thread stays stacked')
-  expect(ui!.registry.router.offered('pane.keepThread')).toBe(false)
-
-  // Returning to first thread restores its local scroll layout.
-  await ui!.select({ thread: 'first' })
-  await ui!.until(() => $('.thread__title')?.textContent === 'first' && !$('.panes--stack'), 'first thread still scrolled')
+  await ui!.until(() => $('.thread__title')?.textContent === 'second' && !$('.panes--stack'), 'second thread follows the default')
 })

@@ -28,7 +28,6 @@ import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { toggleHotkeyHints } from './hotkey-hints.tsx'
-import { effectivePaneLayout, paneLayoutStore } from './pane-layout-store.ts'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -239,6 +238,10 @@ function secretSetting(machine: string, key: unknown): boolean {
 declare const __SUPEREGO_DEV_SERVER__: string | undefined
 
 /** The shell's own actions. Extensions add theirs with `superego.action`. */
+/** The selected thread's pane layout: its own, else the app's default. */
+const paneLayoutOf = (c: WindowContext): PaneLayout =>
+  (c.selection && c.threadOf(c.selection)?.paneLayout) || (c.appSetting<PaneLayout>(PANE_LAYOUT) ?? 'stack')
+
 export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'app.palette', title: 'Commands', keys: 'mod+k', run: (_p, c) => c.togglePalette() }),
   defineWindowAction({
@@ -303,34 +306,20 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'pane.layout', title: 'Toggle stacked panes', keys: 'mod+shift+\\',
     params: obj({ layout: opt(union([lit('scroll'), lit('stack')])) }),
-    when: (c) => Boolean(c.selection && c.threadOf(c.selection)),
     run: ({ layout }, c) => {
-      const selection = c.selection
-      const thread = selection && c.threadOf(selection)
-      if (!selection || !thread) throw new Error('No thread selected')
-      const machine = c.machines.find((m) => m.id === selection.machine)
-      const threadKey = `${selection.machine}/${thread.id}`
-      const current = effectivePaneLayout(threadKey, thread, machine, c.appSetting<PaneLayout>(PANE_LAYOUT))
-      const next: PaneLayout = layout ?? (current === 'stack' ? 'scroll' : 'stack')
-      if (offers(machine, 'pane-layout')) {
-        return c.dispatch('pane.setLayout', { thread: thread.id, layout: next }, { machine: selection.machine, source: 'panes' })
-      }
-      paneLayoutStore.set((all) => ({ ...all, [threadKey]: next }))
+      const next: PaneLayout = layout ?? (paneLayoutOf(c) === 'stack' ? 'scroll' : 'stack')
+      const thread = c.selection && c.threadOf(c.selection)
+      // A daemon from before per-thread layouts: the default, for every thread, as then.
+      return thread && offers(c.machines.find((m) => m.id === c.selection!.machine), 'pane-layout')
+        ? c.dispatch('pane.setLayout', { thread: thread.id, layout: next }, { machine: c.selection!.machine, source: 'panes' })
+        : c.dispatch('app.settings.set', { key: PANE_LAYOUT, value: next }, { machine: APP, source: 'panes' })
     },
   }),
   // Scrolled, the thread kept at the left while its panes scroll beside it: `keep`, else the other way.
   defineWindowAction({
     id: 'pane.keepThread', title: 'Keep thread in view',
     params: obj({ keep: opt(bool()) }),
-    when: (c) => {
-      const selection = c.selection
-      const thread = selection && c.threadOf(selection)
-      const machine = selection && c.machines.find((m) => m.id === selection.machine)
-      const layout = selection && thread
-        ? effectivePaneLayout(`${selection.machine}/${thread.id}`, thread, machine, c.appSetting<PaneLayout>(PANE_LAYOUT))
-        : (c.appSetting<PaneLayout>(PANE_LAYOUT) ?? 'stack')
-      return layout !== 'stack'
-    },
+    when: (c) => paneLayoutOf(c) !== 'stack',
     run: ({ keep }, c) => c.dispatch('app.settings.set', {
       key: PANE_KEEP_THREAD, value: keep ?? c.appSetting<boolean>(PANE_KEEP_THREAD) === false,
     }, { machine: APP, source: 'panes' }),
