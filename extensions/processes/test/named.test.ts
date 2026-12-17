@@ -160,7 +160,7 @@ it('keeps shared folder and handed-off jobs until their last thread is archived'
     expect(events).toEqual(['start folder', 'start mine'])
     await daemon.dispatch('processes.restart', { id })
     expect(events.slice(2)).toEqual(['stop mine', 'start mine'])
-    await daemon.idle(next.thread)
+    expect((await daemon.idle(next.thread)).status.state).toBe('done')
     await daemon.dispatch('thread.archive', next)
     expect(events.slice(4).sort()).toEqual(['stop folder', 'stop mine'])
   } finally { await daemon.close() }
