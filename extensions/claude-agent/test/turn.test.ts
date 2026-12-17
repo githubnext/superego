@@ -2,7 +2,66 @@ import { describe, expect, it, vi } from 'vitest'
 import { createModels } from '@earendil-works/pi-ai'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, Harness, MemoryStorage } from '@earendil-works/pi-durable'
-import { hostBridgeHealth, turnTask, type TurnHost } from '../src/turn.ts'
+import { classifyClaudeOutcome, hostBridgeHealth, turnTask, type ClaudeAttemptFacts, type TurnHost } from '../src/turn.ts'
+
+describe('classifyClaudeOutcome', () => {
+  const base = (overrides: Partial<ClaudeAttemptFacts> = {}): ClaudeAttemptFacts => ({
+    answer: undefined,
+    failure: undefined,
+    broke: undefined,
+    settled: true,
+    refused: undefined,
+    rateLimited: false,
+    notSignedIn: false,
+    didWork: false,
+    reused: false,
+    resume: undefined,
+    stderr: [],
+    now: 1_000,
+    ...overrides,
+  })
+
+  it('returns completed when an answer exists without failure', () => {
+    expect(classifyClaudeOutcome(base({ answer: 42 as never }))).toEqual({ kind: 'completed', entryId: 42 })
+  })
+
+  it('classifies missing answer with stderr tail as failed', () => {
+    expect(classifyClaudeOutcome(base({ stderr: ['line 1', 'fatal boom'] }))).toEqual({
+      kind: 'failed',
+      reason: 'Claude Code ended without an answer: fatal boom',
+    })
+  })
+
+  it('classifies authentication failure as signed_out', () => {
+    expect(classifyClaudeOutcome(base({ failure: 'Invalid API key', notSignedIn: true }))).toEqual({
+      kind: 'signed_out',
+      reason: 'Invalid API key',
+    })
+  })
+
+  it('classifies rate-limited assistant error as quota_rejected', () => {
+    expect(classifyClaudeOutcome(base({ failure: 'Too many requests', rateLimited: true }))).toEqual({
+      kind: 'quota_rejected',
+      reason: 'Too many requests',
+      rejection: { reason: 'Too many requests', at: 1_000, type: 'rate_limit' },
+    })
+  })
+
+  it('classifies missing resumed session before work as missing_session, and as failed once work began', () => {
+    const missing = base({
+      resume: 'sess-1',
+      broke: new Error('Claude Code process exited with code 1'),
+      settled: false,
+      stderr: ['No conversation found with session ID: sess-1'],
+    })
+    expect(classifyClaudeOutcome(missing)).toEqual({
+      kind: 'missing_session',
+      reason: 'Claude Code process exited with code 1\nNo conversation found with session ID: sess-1',
+    })
+    expect(classifyClaudeOutcome({ ...missing, didWork: true }).kind).toBe('failed')
+    expect(classifyClaudeOutcome({ ...missing, reused: true }).kind).toBe('failed')
+  })
+})
 
 describe('hostBridgeHealth', () => {
   it('identifies the real SDK host bridge and avoids misidentifying custom servers named "superego"', () => {
