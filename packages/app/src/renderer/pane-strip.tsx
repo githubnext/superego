@@ -252,8 +252,9 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
     }
     const x = Math.min(most, Math.max(least, dx))
     place(tab, x)
-    gesture.to = dropIndex(slots, from, x)
-    tabs.forEach((el, i) => { if (i !== from) place(el, slideOf(i, from, gesture.to, size)) })
+    const to = dropIndex(slots, from, x)
+    gesture.to = to
+    tabs.forEach((el, i) => { if (i !== from) place(el, slideOf(i, from, to, size)) })
   }
   const finish = (commit: boolean) => {
     window.removeEventListener('pointermove', move)
