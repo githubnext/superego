@@ -9,7 +9,7 @@ import { LANDING, type Decision, type HeldNote, type LaneLanding, type LeadPause
 import type { lander, landingOf } from './land.ts'
 import { named, remoteKey, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
-import { retire, type Launching, type Queued } from './delivery.ts'
+import { retire, type EnqueueResult, type Launching, type Queued } from './delivery.ts'
 import type { LaneNow } from './lane-tools.ts'
 
 const MINUTE = 60_000
@@ -48,14 +48,9 @@ export type ActionsDeps<S extends ActionsState> = {
   withSlots<T>(leadId: string, work: () => Promise<T>): Promise<T>
   delivery: {
     findLaunch(leadId: string, request: Launching, link: MachineEntry | undefined): Promise<ThreadInfo | undefined>
-    register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<void>
-    drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<void>
-    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<
-      | { status: 'sent' }
-      | { status: 'blocked' }
-      | { status: 'waiting' }
-      | { status: 'held'; note: HeldNote; reason: 'busy' | 'paused' | 'slot' }
-    >
+    register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<unknown>
+    drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<unknown>
+    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<EnqueueResult>
   }
   land: ReturnType<typeof lander>
   landing: ReturnType<typeof landingOf>

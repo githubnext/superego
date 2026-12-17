@@ -11,7 +11,7 @@ import { describe, type HeldNote, type LaneActivity, type LeadPaused, type Proof
 import { landTool, type lander, type LaneAt } from './land.ts'
 import { named, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
-import { marker, type DeliveryResult, type Launching, type Queued, type Start } from './delivery.ts'
+import { marker, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
 import { noWorktree } from './remote-lanes.ts'
 
 const MINUTE = 60_000
@@ -81,13 +81,8 @@ export type LaneToolsDeps<S extends LaneToolsState> = {
       | { status: 'refused'; problem: string }
       | { status: 'uncertain'; problem: string }
     >
-    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<
-      | { status: 'sent' }
-      | { status: 'blocked' }
-      | { status: 'waiting' }
-      | { status: 'held'; note: HeldNote; reason: 'busy' | 'paused' | 'slot' }
-    >
-    drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<void>
+    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<EnqueueResult>
+    drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<unknown>
   }
   laneNow(leadId: string, thread: string, machine?: string): Promise<LaneNow>
   laneOf(leadId: string, thread: string, machine?: string): Promise<FoundLane>
@@ -297,7 +292,7 @@ export function createLaneTools<S extends LaneToolsState>({
       parameters: obj({}),
       async execute(_, api) {
         const id = leadOf(api.conversationId)
-        const mine = (await state.get(id)) ?? {}
+        const mine: LaneToolsState = (await state.get(id)) ?? {}
         const lines = (await superego.threads.list()).filter((t) => t.parent === id && !t.archived).map((t) => {
           const held = mine.held?.[t.id]
           return `- ${linkTo(t)} (id ${t.id}): ${t.status.state}, ${t.cwd}${held ? ` [${plural(held.count, 'note')} held]` : ''}`

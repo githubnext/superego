@@ -650,7 +650,7 @@ function nodeRowClass(state: Node['state'], asking: boolean, past: boolean, quie
   return ''
 }
 
-type LightboxState = { images: DecisionImage[]; start: number }
+type LightboxState = { images: ReturnType<typeof decisionImages>; start: number }
 
 /**
  * What a decision is about, to look at: its screenshots as thumbnails, each opening the lightbox among all its

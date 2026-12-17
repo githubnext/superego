@@ -27,7 +27,7 @@ export type QueueDeps<S extends QueueState> = {
   }
   delivery: {
     findLaunch(leadId: string, request: Launching, link: MachineEntry | undefined): Promise<ThreadInfo | undefined>
-    register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<void>
+    register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<unknown>
     uncertain(leadId: string, request: Launching, reason: string): Promise<string>
     dispatch(leadId: string, request: Launching, start: (id: string) => Promise<ThreadInfo>, label: string | undefined): Promise<
       | { status: 'started'; lane: ThreadInfo }
