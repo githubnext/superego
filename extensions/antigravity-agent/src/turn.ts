@@ -127,47 +127,55 @@ export function optionFor(options: readonly PermissionOption[], { choice }: Answ
   return of('reject_once') ?? of('reject_always')
 }
 
+function wrappedMcpApproval(
+  call: ToolCallInfo,
+  wrapped: NonNullable<ReturnType<typeof unwrapMcpCall>>,
+  thread: string,
+  at: number,
+  always: PermissionOption | undefined,
+): Approval {
+  const structured = Boolean(wrapped.server || wrapped.tool || wrapped.args !== undefined)
+  const previewObj = structured
+    ? {
+        ...(wrapped.server ? { server: wrapped.server } : {}),
+        ...(wrapped.tool ? { tool: wrapped.tool } : {}),
+        ...(wrapped.args !== undefined ? { arguments: wrapped.args } : {}),
+      }
+    : wrapped.rawInput
+  const preview = Object.keys(previewObj).length ? JSON.stringify(previewObj, null, 2) : undefined
+  const tool = wrapped.superegoTool ?? 'call_mcp_tool'
+  const fallbackTitle = wrapped.server && wrapped.tool ? `${wrapped.server}:${wrapped.tool}` : 'call_mcp_tool'
+  const mcp: ApprovalMcp | undefined = structured
+    ? {
+        ...(wrapped.server ? { server: wrapped.server } : {}),
+        ...(wrapped.tool ? { tool: wrapped.tool } : {}),
+        ...(wrapped.superegoTool ? { superegoTool: wrapped.superegoTool } : {}),
+        ...(wrapped.args !== undefined ? { args: wrapped.args as { [key: string]: Json } } : {}),
+      }
+    : undefined
+  return {
+    id: call.toolCallId, thread, at, tool, title: call.title ?? fallbackTitle,
+    ...(preview ? { preview } : {}), ...(always ? { always: always.name ?? 'Always allow' } : {}),
+    ...(mcp ? { mcp } : {}),
+  }
+}
+
 /** What Antigravity asks, as the user is asked it. */
 export function approvalOf(request: PermissionRequest, thread: string, at: number): Approval {
   const call = request.toolCall
   const always = request.options.find((o) => o.kind === 'allow_always')
   const wrapped = unwrapMcpCall(call)
-  if (wrapped) {
-    const structured = Boolean(wrapped.server || wrapped.tool || wrapped.args !== undefined)
-    const previewObj = structured
-      ? {
-          ...(wrapped.server ? { server: wrapped.server } : {}),
-          ...(wrapped.tool ? { tool: wrapped.tool } : {}),
-          ...(wrapped.args !== undefined ? { arguments: wrapped.args } : {}),
-        }
-      : wrapped.rawInput
-    const preview = Object.keys(previewObj).length ? JSON.stringify(previewObj, null, 2) : undefined
-    const tool = wrapped.superegoTool ?? 'call_mcp_tool'
-    const fallbackTitle = wrapped.server && wrapped.tool ? `${wrapped.server}:${wrapped.tool}` : 'call_mcp_tool'
-    const mcp: ApprovalMcp | undefined = structured
-      ? {
-          ...(wrapped.server ? { server: wrapped.server } : {}),
-          ...(wrapped.tool ? { tool: wrapped.tool } : {}),
-          ...(wrapped.superegoTool ? { superegoTool: wrapped.superegoTool } : {}),
-          ...(wrapped.args !== undefined ? { args: wrapped.args as { [key: string]: Json } } : {}),
-        }
-      : undefined
-    return {
-      id: call.toolCallId, thread, at, tool, title: call.title ?? fallbackTitle,
-      ...(preview ? { preview } : {}), ...(always ? { always: always.name ?? 'Always allow' } : {}),
-      ...(mcp ? { mcp } : {}),
-    }
-  }
+  if (wrapped) return wrappedMcpApproval(call, wrapped, thread, at, always)
   const { name, arguments: args } = toolCall(call)
   const command = name === 'bash' && typeof args.command === 'string' ? args.command : undefined
   const input = call.args ?? call.rawInput
   const preview = command ?? (input && typeof input === 'object' && Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined)
-  const canonical = call.name ? normalizeSuperegoToolName(call.name) : undefined
-  const mcp: ApprovalMcp | undefined = canonical
+  const canonicalName = call.name ? normalizeSuperegoToolName(call.name) : undefined
+  const mcp: ApprovalMcp | undefined = canonicalName
     ? {
-        ...(call.name && call.name !== canonical ? { server: MCP_SERVER_NAME } : {}),
-        tool: call.name ?? canonical,
-        superegoTool: canonical,
+        ...(call.name && call.name !== canonicalName ? { server: MCP_SERVER_NAME } : {}),
+        tool: call.name ?? canonicalName,
+        superegoTool: canonicalName,
         ...(input && typeof input === 'object' && !Array.isArray(input) ? { args: input as { [key: string]: Json } } : {}),
       }
     : undefined
@@ -217,6 +225,181 @@ function said(error: unknown, stderr: readonly string[]) {
   return error instanceof Error ? error.message : String(error)
 }
 
+export type AntigravityTurnOutcome =
+  | { kind: 'completed' }
+  | { kind: 'signed_out'; reason: string }
+  | { kind: 'quota_rejected'; reason: string; rejection: QuotaRejection }
+  | { kind: 'failed'; reason: string }
+
+/** Classify an Antigravity turn's result (prompt error, update error, or stopReason) into one explicit outcome. */
+export function classifyAntigravityOutcome(facts: {
+  promptError?: unknown
+  broke?: Error
+  response?: PromptResponse
+  stderr: readonly string[]
+  now: number
+}): AntigravityTurnOutcome {
+  if (facts.promptError !== undefined) {
+    if (authRequired(facts.promptError)) return { kind: 'signed_out', reason: SIGN_IN }
+    const quota = quotaRejectionOf(facts.promptError, facts.now)
+    if (quota) return { kind: 'quota_rejected', reason: quota.reason, rejection: quota }
+    return { kind: 'failed', reason: said(facts.promptError, facts.stderr) }
+  }
+  if (facts.broke) return { kind: 'failed', reason: facts.broke.message }
+  if (facts.response?.stopReason === 'cancelled') return { kind: 'failed', reason: 'Antigravity cancelled the turn' }
+  if (facts.response?.stopReason === 'refusal') return { kind: 'failed', reason: 'Antigravity refused to go on' }
+  return { kind: 'completed' }
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]))
+  }
+  return value
+}
+
+function sameArgs(a: unknown, b: unknown) {
+  try { return JSON.stringify(canonical(a ?? {})) === JSON.stringify(canonical(b ?? {})) } catch { return false }
+}
+
+type SessionSetupContext = {
+  runtime: Runtime
+  host: TurnHost
+  agent: Agent
+  context: Context
+  thread: string
+  cwd: string
+  head: number | null
+  session: Session | undefined
+  resume: string | undefined
+  choices: AntigravityAgentOptions & { mode: Mode }
+  tools: ReturnType<typeof offeredTools>
+  provider: McpToolProvider | undefined
+  takeProcess: () => Promise<{ process: AgyProcess; reused: boolean }>
+  syncReusedHealth: (agy: AgyProcess, reused: boolean) => void
+  reportHealth: (health: BridgeHealth) => void
+}
+
+/**
+ * Acquire or resume an Antigravity session on a clean process (retrying once automatically on transient transport
+ * failures, then asking the user Retry vs Start fresh), commit `SessionDoc`, and apply model/effort/mode options.
+ */
+async function acquireSession(
+  initial: { agy: AgyProcess; reused: boolean },
+  setup: SessionSetupContext,
+): Promise<{ open: LoadedSession; agy: AgyProcess; mcpBinding: McpTurnBinding | undefined }> {
+  const { runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, provider, takeProcess, syncReusedHealth, reportHealth } = setup
+  const conversationId = runtime.conversationId
+  let agy = initial.agy
+  let reused = initial.reused
+  let mcpBinding: McpTurnBinding | undefined
+  const bindMcp = () => {
+    mcpBinding?.unbind()
+    mcpBinding = provider && agy.mcp ? agy.mcp.bindTurn(provider, runtime.signal) : undefined
+  }
+  const mcpServersOf = (): McpServerConfig[] => agy.mcp ? [agy.mcp.serverConfig] : []
+  const retireProcess = () => {
+    mcpBinding?.unbind()
+    agy.close()
+  }
+  const ensureCleanProcess = async () => {
+    if (!agy.closed) return
+    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
+    syncReusedHealth(agy, reused)
+    bindMcp()
+  }
+
+  try {
+    bindMcp()
+    let init: InitializeResponse | undefined
+    let found = resume ? agy.sessions.get(resume) : undefined
+    if (found) init = await withAbort(agy.ready, runtime.signal)
+    if (!found && resume) {
+      let retriedTransport = false
+      let attempt = 0
+      while (!found) {
+        try {
+          await ensureCleanProcess()
+          init = await withAbort(agy.ready, runtime.signal)
+          found = loaded(await withAbort(agy.client.resumeSession(resume, cwd, mcpServersOf()), runtime.signal), resume)
+        } catch (error) {
+          if (authRequired(error) || quotaRejectionOf(error)) throw error
+          if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+          // Always retire a wedged/failed process (including on TIMED_OUT) before retrying or starting fresh.
+          retireProcess()
+          // Transient transport failure before any prompt was sent: at most one automatic retry on a fresh process.
+          // If that retry fails (including initialize failure), fall through to human recovery.
+          if (isTransportFailure(error) && !retriedTransport) {
+            retriedTransport = true
+            console.error(`Antigravity: resuming thread ${thread}'s session ${resume} hit a transport failure, retrying:`, said(error, agy.stderr))
+            continue
+          }
+          const detail = said(error, agy.stderr)
+          console.error(`Antigravity: resuming thread ${thread}'s session ${resume} failed:`, detail)
+          attempt++
+          let answer: Answer
+          try {
+            answer = await host.ask(recoveryApproval(resume, thread, detail, runtime.now(), attempt), runtime.signal)
+          } catch (askError) {
+            // Withdrawn because the turn was stopped: leave SessionDoc intact and abort cleanly.
+            if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+            const err = askError instanceof Error ? askError : new Error(String(askError))
+            console.error(`Antigravity: asking for session recovery on thread ${thread} failed:`, err)
+            runtime.report(err)
+            throw new Error(`Couldn't ask for session recovery: ${err.message}`)
+          }
+          // User explicitly chose "Start fresh": process was already retired above, so session/new uses a clean one.
+          if (answer.choice === 'deny') break
+        }
+      }
+    }
+    if (!found) {
+      await ensureCleanProcess()
+      init = await withAbort(agy.ready, runtime.signal)
+      const append = supportsPromptAppend(init) ? await withAbort(appendedPrompt(runtime, agent, context, tools), runtime.signal) : undefined
+      found = loaded(await withAbort(agy.client.newSession(cwd, append, mcpServersOf()), runtime.signal))
+    }
+    const open = found
+    agy.sessions.set(open.id, open)
+    // Never commit a stale SessionDoc if Stop arrived during setup.
+    runtime.signal.throwIfAborted()
+    if (open.id !== session?.id || session.head !== head) {
+      const id = open.id
+      await runtime.commit(async (tx) => {
+        runtime.signal.throwIfAborted()
+        Object.assign(await tx.doc(SessionDoc, conversationId), { id, head } satisfies Session)
+        return undefined
+      }, context)
+    }
+    // The model first: the levels it takes are its own.
+    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', choices.mode]] as const) {
+      if (!value || current(open.options, configId) === value) continue
+      const offered = open.options.find((o) => o.id === configId)?.options
+      if (configId === 'thought_level' && offered && !offered.some((o) => o.value === value)) {
+        console.error(`Antigravity: thread ${thread}'s model takes no thinking level ${value} (${offered.map((o) => o.value).join(', ')}): going on with ${current(open.options, configId) ?? 'its own'}`)
+        continue
+      }
+      const changed = await withAbort(agy.client.setConfigOption(open.id, configId, value), runtime.signal)
+      if (changed.configOptions) open.options = changed.configOptions
+    }
+    return { open, agy, mcpBinding }
+  } catch (error) {
+    mcpBinding?.unbind()
+    if (runtime.signal.aborted) {
+      // Close a process aborted mid-setup rather than detaching it back into the pool.
+      agy.close()
+      runtime.signal.throwIfAborted()
+    }
+    if (provider && !agy.mcp?.verified) {
+      reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp?.lastError ?? said(error, agy.stderr), at: runtime.now() })
+    }
+    // An `agy` that couldn't start the turn isn't kept: what failed it (its sign-in, say) is read as it starts.
+    agy.close()
+    throw Object.assign(new Error('setup'), { cause: error, stderr: agy.stderr })
+  }
+}
+
 async function runTurn(runtime: Runtime, executable: string, host: TurnHost, context: Context) {
   const conversationId = runtime.conversationId
   const thread = host.threadOf(conversationId) ?? String(conversationId)
@@ -253,17 +436,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const reportDetails = (id: string, value: JsonValue) => {
     callDetails.set(id, value)
     show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
-  }
-
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical)
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]))
-    }
-    return value
-  }
-  const sameArgs = (a: unknown, b: unknown) => {
-    try { return JSON.stringify(canonical(a ?? {})) === JSON.stringify(canonical(b ?? {})) } catch { return false }
   }
 
   /** Find an open, unpaired ACP call matching an incoming MCP `tools/call`. */
@@ -404,140 +576,42 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     return failTurn(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
   }
 
-  const syncReusedHealth = () => {
-    if (!provider || !agy.mcp) return
-    agy.mcp.setHealthListener(onBridgeEvent)
-    if (reused) {
-      if (agy.mcp.verified) {
-        reportHealth({ state: 'healthy', offered: tools.length || agy.mcp.verified.count, verified: agy.mcp.verified.count, at: agy.mcp.verified.at })
-      } else if (agy.mcp.lastError) {
-        reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp.lastError, at: runtime.now() })
+  const syncReusedHealth = (proc: AgyProcess, isReused: boolean) => {
+    if (!provider || !proc.mcp) return
+    proc.mcp.setHealthListener(onBridgeEvent)
+    if (isReused) {
+      if (proc.mcp.verified) {
+        reportHealth({ state: 'healthy', offered: tools.length || proc.mcp.verified.count, verified: proc.mcp.verified.count, at: proc.mcp.verified.at })
+      } else if (proc.mcp.lastError) {
+        reportHealth({ state: 'unhealthy', offered: tools.length, error: proc.mcp.lastError, at: runtime.now() })
       } else {
         reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
       }
     }
   }
-  syncReusedHealth()
+  syncReusedHealth(agy, reused)
 
-  let mcpBinding: McpTurnBinding | undefined
-  const bindMcp = () => {
-    mcpBinding?.unbind()
-    mcpBinding = provider && agy.mcp ? agy.mcp.bindTurn(provider, runtime.signal) : undefined
-  }
-  const mcpServersOf = (): McpServerConfig[] => agy.mcp ? [agy.mcp.serverConfig] : []
-  const retireProcess = () => {
-    mcpBinding?.unbind()
-    agy.close()
-  }
-  const ensureCleanProcess = async () => {
-    if (!agy.closed) return
-    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
-    syncReusedHealth()
-    bindMcp()
-  }
-
-  // ── Its session, as this turn wants it ───────────────────────────────────────────────────────────────────────────
   let open: LoadedSession
+  let mcpBinding: McpTurnBinding | undefined
   try {
-    bindMcp()
-    let init: InitializeResponse | undefined
-    let found = resume ? agy.sessions.get(resume) : undefined
-    if (found) {
-      init = await withAbort(agy.ready, runtime.signal)
-    }
-    if (!found && resume) {
-      let retriedTransport = false
-      let attempt = 0
-      while (!found) {
-        try {
-          await ensureCleanProcess()
-          init = await withAbort(agy.ready, runtime.signal)
-          found = loaded(await withAbort(agy.client.resumeSession(resume, cwd, mcpServersOf()), runtime.signal), resume)
-        } catch (error) {
-          if (authRequired(error) || quotaRejectionOf(error)) throw error
-          if (runtime.signal.aborted) runtime.signal.throwIfAborted()
-          // Always retire a wedged/failed process (including on TIMED_OUT) before retrying or starting fresh.
-          retireProcess()
-          // Transient transport failure before any prompt was sent: at most one automatic retry on a fresh process.
-          // If that retry fails (including initialize failure), fall through to human recovery.
-          if (isTransportFailure(error) && !retriedTransport) {
-            retriedTransport = true
-            console.error(`Antigravity: resuming thread ${thread}'s session ${resume} hit a transport failure, retrying:`, said(error, agy.stderr))
-            continue
-          }
-          const detail = said(error, agy.stderr)
-          console.error(`Antigravity: resuming thread ${thread}'s session ${resume} failed:`, detail)
-          attempt++
-          let answer: Answer
-          try {
-            answer = await host.ask(recoveryApproval(resume, thread, detail, runtime.now(), attempt), runtime.signal)
-          } catch (askError) {
-            // Withdrawn because the turn was stopped: leave SessionDoc intact and abort cleanly.
-            if (runtime.signal.aborted) runtime.signal.throwIfAborted()
-            const err = askError instanceof Error ? askError : new Error(String(askError))
-            console.error(`Antigravity: asking for session recovery on thread ${thread} failed:`, err)
-            runtime.report(err)
-            throw new Error(`Couldn't ask for session recovery: ${err.message}`)
-          }
-          if (answer.choice === 'deny') {
-            // User explicitly chose "Start fresh": process was already retired above, so session/new uses a clean one.
-            break
-          }
-          // User chose "Retry": process was already retired above, so the next iteration spawns a clean one.
-        }
-      }
-    }
-    if (!found) {
-      await ensureCleanProcess()
-      init = await withAbort(agy.ready, runtime.signal)
-      const append = supportsPromptAppend(init) ? await withAbort(appendedPrompt(runtime, agent, context, tools), runtime.signal) : undefined
-      found = loaded(await withAbort(agy.client.newSession(cwd, append, mcpServersOf()), runtime.signal))
-    }
-    open = found
-    agy.sessions.set(open.id, open)
-    // Never commit a stale SessionDoc if Stop arrived during setup.
-    runtime.signal.throwIfAborted()
-    if (open.id !== session?.id || session.head !== head) {
-      const id = open.id
-      await runtime.commit(async (tx) => {
-        runtime.signal.throwIfAborted()
-        Object.assign(await tx.doc(SessionDoc, conversationId), { id, head } satisfies Session)
-        return undefined
-      }, context)
-    }
-    // The model first: the levels it takes are its own.
-    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', choices.mode]] as const) {
-      if (!value || current(open.options, configId) === value) continue
-      const offered = open.options.find((o) => o.id === configId)?.options
-      if (configId === 'thought_level' && offered && !offered.some((o) => o.value === value)) {
-        console.error(`Antigravity: thread ${thread}'s model takes no thinking level ${value} (${offered.map((o) => o.value).join(', ')}): going on with ${current(open.options, configId) ?? 'its own'}`)
-        continue
-      }
-      const changed = await withAbort(agy.client.setConfigOption(open.id, configId, value), runtime.signal)
-      if (changed.configOptions) open.options = changed.configOptions
-    }
-  } catch (error) {
-    mcpBinding?.unbind()
-    if (runtime.signal.aborted) {
-      // Close a process aborted mid-setup rather than detaching it back into the pool.
-      agy.close()
-      runtime.signal.throwIfAborted()
-    }
-    if (provider && !agy.mcp?.verified) {
-      reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp?.lastError ?? said(error, agy.stderr), at: runtime.now() })
-    }
-    // An `agy` that couldn't start the turn isn't kept: what failed it (its sign-in, say) is read as it starts.
-    agy.close()
-    if (authRequired(error)) {
+    ;({ open, agy, mcpBinding } = await acquireSession({ agy, reused }, {
+      runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, provider,
+      takeProcess, syncReusedHealth, reportHealth,
+    }))
+  } catch (wrapped) {
+    if (runtime.signal.aborted) runtime.signal.throwIfAborted()
+    const setupError = wrapped instanceof Error && 'cause' in wrapped ? wrapped.cause : wrapped
+    const setupStderr = wrapped instanceof Error && 'stderr' in wrapped ? (wrapped as { stderr: readonly string[] }).stderr : agy.stderr
+    if (authRequired(setupError)) {
       host.signedOut(thread)
       return failTurn(runtime, host, SIGN_IN, context)
     }
-    const quota = quotaRejectionOf(error, runtime.now())
+    const quota = quotaRejectionOf(setupError, runtime.now())
     if (quota) {
       await host.quotaRejected?.(thread, quota)
       return failTurn(runtime, host, quota.reason, context)
     }
-    return failTurn(runtime, host, `Antigravity couldn't start the turn: ${said(error, agy.stderr)}`, context)
+    return failTurn(runtime, host, `Antigravity couldn't start the turn: ${said(setupError, setupStderr)}`, context)
   }
   const sessionId = open.id
 
@@ -724,15 +798,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
   runtime.signal.addEventListener('abort', stop, { once: true })
   let response: PromptResponse | undefined
-  let failure: string | undefined
-  let notSignedIn = false
-  let quota: QuotaRejection | undefined
+  let promptError: unknown
   try {
     response = await Promise.race([prompted, stopped.promise.then(() => undefined)])
   } catch (error) {
-    notSignedIn = authRequired(error)
-    quota = notSignedIn ? undefined : quotaRejectionOf(error, runtime.now())
-    failure = notSignedIn ? SIGN_IN : quota ? quota.reason : said(error, agy.stderr)
+    promptError = error
   } finally {
     runtime.signal.removeEventListener('abort', stop)
     // Unbind immediately so no stale MCP tool calls can execute after the turn ends or is stopped.
@@ -753,14 +823,12 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       at: runtime.now(),
     })
   }
-  if (broke) failure ??= broke.message
-  if (response?.stopReason === 'cancelled') failure ??= 'Antigravity cancelled the turn'
-  if (response?.stopReason === 'refusal') failure ??= 'Antigravity refused to go on'
+  const outcome = classifyAntigravityOutcome({ promptError, broke, response, stderr: agy.stderr, now: runtime.now() })
   // What it said is kept, answer or not: the last of it with the turn's usage.
-  await flush(failure === undefined ? response?.usage : undefined)
+  await flush(outcome.kind === 'completed' ? response?.usage : undefined)
   // Calls it never said ended: closed as they stand.
   for (const [id, made] of calls) if (!made.done) await end(id)
-  if (failure === undefined && answer === undefined) {
+  if (outcome.kind === 'completed' && answer === undefined) {
     // It ended on a tool call, or said nothing: an answer of no words, with the turn's usage.
     await write(async (tx) => {
       answer = (await tx.appendEntry(AssistantEntry, conversationId, { model: [assistantMessage([{ type: 'text', text: '' }], model(), response?.usage)] })).id
@@ -772,12 +840,12 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     sessionId, model: model(), ...(current(open.options, 'thought_level') ? { effort: current(open.options, 'thought_level')! } : {}),
     ...(context_ ? { context: context_ } : {}), ...(title ? { title } : {}), ...(open.tier ? { tier: open.tier } : {}),
   })
-  if (failure !== undefined) {
+  if (outcome.kind !== 'completed') {
     // An `agy` that failed a turn isn't kept: what failed it is read again as the next one starts.
     agy.close()
-    if (notSignedIn) host.signedOut(thread)
-    if (quota) await host.quotaRejected?.(thread, quota)
-    return failTurn(runtime, host, failure, context, await openOf(runtime, context))
+    if (outcome.kind === 'signed_out') host.signedOut(thread)
+    if (outcome.kind === 'quota_rejected') await host.quotaRejected?.(thread, outcome.rejection)
+    return failTurn(runtime, host, outcome.reason, context, await openOf(runtime, context))
   }
   const entryId = answer!
   await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: { entryId } } }), context)
