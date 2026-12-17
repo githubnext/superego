@@ -318,6 +318,107 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     })
   }
 
+  type PreparedRun = { round: Round; frames: Frame[]; prompt: PromptNode; inputs: InputImage[]; provider: ImageProvider; auth: ImageAuth; model: string; info: ImageModel }
+
+  /** Validate model, auth, and reference pictures, then add the run's pending frames to the canvas. */
+  async function prepareRun(thread: string, id: string): Promise<PreparedRun> {
+    const before = await read(thread)
+    const found = promptOf(before, id)
+    if (!found) throw new RpcError('not_found', `No prompt ${id} on the canvas.`)
+    try {
+      const model = found.prompt.model || (await setUp()).default
+      if (!model) throw new RpcError('failed', NONE_SET_UP)
+      const { provider, auth } = await authFor(model)
+      // Its provider's models listed (kept a while), so what this one takes is known.
+      await catalog.offered(provider, auth, superego.signal)
+      const info = infoOf(model)
+      // The pictures it's made from: as many as its model takes; read first, one that's missing, or of a kind no provider takes, stops it before any image is begun.
+      const refs = found.prompt.inputs
+      const tooMany = referencesProblem(info, refs.length)
+      if (tooMany) throw new RpcError('invalid_params', tooMany)
+      const inputs = await Promise.all(refs.map(async (ref): Promise<InputImage> => {
+        const frame = frameOf(before, ref)?.frame
+        if (!frame) throw new RpcError('not_found', `No frame ${ref} on the canvas.`)
+        if (!frame.snapshot) throw new RpcError('failed', `${ref} has no picture yet to make an image from.`)
+        const { data, mimeType } = await pictureOf(thread, ref, frame.snapshot)
+        if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${ref} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
+        return { data, mimeType }
+      }))
+      let made: ReturnType<typeof addRun> | undefined
+      await edit(thread, (canvas) => {
+        const now = promptOf(canvas, id)?.prompt
+        // Its references changed while their pictures were read: those read aren't what it says now.
+        if (now && now.inputs.join() !== refs.join()) throw new RpcError('failed', `${id}'s references changed as it started: run it again.`)
+        made = asRpc('invalid_params', () => addRun(canvas, id, model))
+        // Its images this daemon's to make from the moment they're on the canvas.
+        for (const f of made.frames) making.add(slotOf(thread, f.id))
+        return made.canvas
+      })
+      return { round: made!.round, frames: made!.frames, prompt: made!.round.prompt!, inputs, provider, auth, model, info }
+    } catch (error) {
+      const message = (error as Error).message
+      console.error(`canvas: running ${id} in thread ${thread}: ${message}`)
+      if (!superego.signal.aborted) await setPrompt(thread, id, (p) => ({ ...p, error: message }))
+      throw error
+    }
+  }
+
+  /** Each frame's label and prompt: explicit variants, alternatives as written, or fanned out into distinct directions. */
+  async function resolveVariants(thread: string, prompt: PromptNode, frames: Frame[], hasInputs: boolean): Promise<Variant[]> {
+    let variants: Variant[] = frames.map((f) => ({ label: f.label, prompt: f.prompt ?? prompt.text }))
+    if (prompt.variants?.length || frames.length <= 1 || prompt.mode === 'alternatives') return variants
+    try {
+      const fanned = await fanOut({ prompt: prompt.text, n: frames.length, hasInputs, thread }, superego.signal)
+      if (fanned.length === frames.length) variants = fanned
+      else console.warn(`canvas: diversifier returned ${fanned.length} variants for ${frames.length} frames; falling back to original prompt.`)
+    } catch (error) {
+      if (!superego.signal.aborted) console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
+    }
+    // Each frame's label and prompt, as soon as fan-out is done.
+    if (!superego.signal.aborted) {
+      const byId = new Map(frames.map((f, i) => [f.id, variants[i]!]))
+      await editFrames(thread, (f) => {
+        const v = byId.get(f.id)
+        return v ? { ...f, label: v.label, prompt: v.prompt } : undefined
+      })
+    }
+    return variants
+  }
+
+  /** Generate and save one frame's image; returns its error message if it failed. */
+  async function generateFrame(thread: string, frame: Frame, variant: Variant, run: PreparedRun, named: string): Promise<string | undefined> {
+    try {
+      const images = await run.provider.generate({ prompt: variant.prompt, inputs: run.inputs, n: 1, size: run.prompt.size, quality: run.prompt.quality, model: named, caps: run.info.caps, auth: run.auth }, superego.signal)
+      const image = images[0]
+      const kind = image && sniff(image)
+      const invalid = !image ? 'No image came back.'
+        : !kind || !MADE_TYPES.has(kind.mimeType) || !kind.width || !kind.height
+        ? `What came back isn't a PNG, JPEG or WebP picture (${kind?.mimeType ?? `${image.length} bytes`}).`
+        : undefined
+      if (invalid || !kind) {
+        console.error(`canvas: generating ${frame.id} in thread ${thread}: ${invalid}`)
+        if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: invalid }))
+        return `${frame.id}: ${invalid}`
+      }
+      const at = Date.now()
+      const name = `${frame.id}-${at}.${kind.ext}`
+      await save(thread, name, image!)
+      if (!superego.signal.aborted) {
+        await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: { width: kind.width!, height: kind.height! }, error: undefined }))
+      }
+      return undefined
+    } catch (error) {
+      const message = (error as Error).message
+      if (!superego.signal.aborted) {
+        console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
+        await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+      }
+      return message
+    } finally {
+      making.delete(slotOf(thread, frame.id))
+    }
+  }
+
   /**
    * Run a prompt: its images made in the background, after those it made before. It's kept whatever happens: why a run
    * couldn't start (no key, a reference gone) is said on it, and thrown; one that made nothing says so on it too. Its
@@ -328,110 +429,25 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     const slot = slotOf(thread, id)
     if (inFlight.has(slot)) throw new RpcError('failed', `${id} is making images already: wait for them, or duplicate it to run it alongside.`)
     inFlight.add(slot)
-    let run: { round: Round; frames: Frame[]; prompt: PromptNode; inputs: InputImage[]; provider: ImageProvider; auth: ImageAuth; model: string; info: ImageModel }
+    let run: PreparedRun
     try {
-      const before = await read(thread)
-      const found = promptOf(before, id)
-      if (!found) throw new RpcError('not_found', `No prompt ${id} on the canvas.`)
-      try {
-        const model = found.prompt.model || (await setUp()).default
-        if (!model) throw new RpcError('failed', NONE_SET_UP)
-        const { provider, auth } = await authFor(model)
-        // Its provider's models listed (kept a while), so what this one takes is known.
-        await catalog.offered(provider, auth, superego.signal)
-        const info = infoOf(model)
-        // The pictures it's made from: as many as its model takes; read first, one that's missing, or of a kind no provider takes, stops it before any image is begun.
-        const refs = found.prompt.inputs
-        const tooMany = referencesProblem(info, refs.length)
-        if (tooMany) throw new RpcError('invalid_params', tooMany)
-        const inputs = await Promise.all(refs.map(async (ref): Promise<InputImage> => {
-          const frame = frameOf(before, ref)?.frame
-          if (!frame) throw new RpcError('not_found', `No frame ${ref} on the canvas.`)
-          if (!frame.snapshot) throw new RpcError('failed', `${ref} has no picture yet to make an image from.`)
-          const { data, mimeType } = await pictureOf(thread, ref, frame.snapshot)
-          if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${ref} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
-          return { data, mimeType }
-        }))
-        let made: ReturnType<typeof addRun> | undefined
-        await edit(thread, (canvas) => {
-          const now = promptOf(canvas, id)?.prompt
-          // Its references changed while their pictures were read: those read aren't what it says now.
-          if (now && now.inputs.join() !== refs.join()) throw new RpcError('failed', `${id}'s references changed as it started: run it again.`)
-          made = asRpc('invalid_params', () => addRun(canvas, id, model))
-          // Its images this daemon's to make from the moment they're on the canvas.
-          for (const f of made.frames) making.add(slotOf(thread, f.id))
-          return made.canvas
-        })
-        run = { round: made!.round, frames: made!.frames, prompt: made!.round.prompt!, inputs, provider, auth, model, info }
-      } catch (error) {
-        const message = (error as Error).message
-        console.error(`canvas: running ${id} in thread ${thread}: ${message}`)
-        if (!superego.signal.aborted) await setPrompt(thread, id, (p) => ({ ...p, error: message }))
-        throw error
-      }
+      run = await prepareRun(thread, id)
     } catch (error) {
       inFlight.delete(slot)
       throw error
     }
-    const { round, frames, prompt, inputs, provider, auth, model, info } = run
+    const { round, frames, prompt, inputs, provider, auth, model } = run
     const named = modelRef(model)!.model
     const done = (async () => {
       const problems: string[] = []
       try {
-        // Each frame's label and prompt as the run gave it (its variant's, else the prompt's words), several of the
-        // same words fanned out into distinct directions first, unless they're alternatives: the words as written, each.
-        let variants: Variant[] = frames.map((f) => ({ label: f.label, prompt: f.prompt ?? prompt.text }))
-        if (!prompt.variants?.length && frames.length > 1 && prompt.mode !== 'alternatives') {
-          try {
-            const fanned = await fanOut({ prompt: prompt.text, n: frames.length, hasInputs: inputs.length > 0, thread }, superego.signal)
-            if (fanned.length === frames.length) variants = fanned
-            else console.warn(`canvas: diversifier returned ${fanned.length} variants for ${frames.length} frames; falling back to original prompt.`)
-          } catch (error) {
-            if (!superego.signal.aborted) console.error(`canvas: prompt fan-out failed, falling back to original prompt:`, error)
-          }
-          // Each frame's label and prompt, as soon as fan-out is done.
-          if (!superego.signal.aborted) {
-            const byId = new Map(frames.map((f, i) => [f.id, variants[i]!]))
-            await editFrames(thread, (f) => {
-              const v = byId.get(f.id)
-              return v ? { ...f, label: v.label, prompt: v.prompt } : undefined
-            })
-          }
-        }
-
+        const variants = await resolveVariants(thread, prompt, frames, inputs.length > 0)
         if (superego.signal.aborted) return []
         // An image a request, as many at once as its provider takes.
         await runWithConcurrency(frames, provider.concurrency(auth), async (frame, i) => {
           if (superego.signal.aborted) return
-          const variant = variants[i]!
-          try {
-            const images = await provider.generate({ prompt: variant.prompt, inputs, n: 1, size: prompt.size, quality: prompt.quality, model: named, caps: info.caps, auth }, superego.signal)
-            const image = images[0]
-            const kind = image && sniff(image)
-            const message = !image ? 'No image came back.' : !kind || !MADE_TYPES.has(kind.mimeType) || !kind.width || !kind.height
-              ? `What came back isn't a PNG, JPEG or WebP picture (${kind?.mimeType ?? `${image.length} bytes`}).` : undefined
-            if (message || !kind) {
-              problems.push(`${frame.id}: ${message}`)
-              console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
-              if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
-              return
-            }
-            const at = Date.now()
-            const name = `${frame.id}-${at}.${kind.ext}`
-            await save(thread, name, image!)
-            if (!superego.signal.aborted) {
-              await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: { width: kind.width!, height: kind.height! }, error: undefined }))
-            }
-          } catch (error) {
-            const message = (error as Error).message
-            problems.push(message)
-            if (!superego.signal.aborted) {
-              console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
-              await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
-            }
-          } finally {
-            making.delete(slotOf(thread, frame.id))
-          }
+          const problem = await generateFrame(thread, frame, variants[i]!, run, named)
+          if (problem) problems.push(problem)
         })
         return problems
       } finally {
@@ -515,12 +531,11 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   async function add(thread: string, spec: AddSpec): Promise<{ frames: Frame[]; done: string[] }> {
     const done: string[] = []
     let made: Frame[] = []
-    let problem: string | undefined
     await edit(thread, (canvas) => {
       const next = { ...canvas, rounds: [...canvas.rounds] }
       const ids = new Set(next.rounds.flatMap((r) => r.frames.map((f) => f.id)))
-      for (const f of spec.round?.from ?? []) if (!ids.has(f)) { problem = `No frame ${f} to build on (frames: ${[...ids].join(', ') || 'none'}).`; return canvas }
-      for (const p of spec.pick ?? []) if (!ids.has(p.frame)) { problem = `No frame ${p.frame} to pick.`; return canvas }
+      for (const f of spec.round?.from ?? []) if (!ids.has(f)) throw new Error(`No frame ${f} to build on (frames: ${[...ids].join(', ') || 'none'}).`)
+      for (const p of spec.pick ?? []) if (!ids.has(p.frame)) throw new Error(`No frame ${p.frame} to pick.`)
       if (spec.title) { next.title = spec.title; done.push(`titled it “${spec.title}”`) }
       if (spec.brief) {
         const old = next.rounds.find((r) => r.n === 0)
@@ -544,7 +559,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       }
       const card = spec.round?.card ?? spec.card
       const target = next.rounds.at(-1)
-      if ((card || spec.frames?.length) && !target) { problem = 'Start with a brief or a round.'; return canvas }
+      if ((card || spec.frames?.length) && !target) throw new Error('Start with a brief or a round.')
       if (target && card) {
         const i = next.rounds.length - 1
         next.rounds[i] = { ...target, cards: [...target.cards, { id: `${target.id}-${target.cards.length + 1}`, text: card }] }
@@ -579,7 +594,6 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       }
       return next
     })
-    if (problem) throw new Error(problem)
     return { frames: made, done }
   }
 
@@ -1022,6 +1036,18 @@ function describePrompt(p: PromptNode, hasQuality: (model: string) => boolean): 
   return `Prompt ${p.id}: ${said}${p.inputs.length ? ` from ${p.inputs.join(', ')}` : ''}, ${how}, ${p.size.width}x${p.size.height}${quality}${by}${state}`
 }
 
+/** A frame in words, for the agent: what kind it is, its size, and its current state. */
+function describeFrame(f: Frame): string {
+  const size = `${f.viewport.width}x${f.viewport.height}`
+  const [making, failed, what] = f.added
+    ? ['adding', 'not added', `image the user added ${JSON.stringify(f.label)} ${size}`]
+    : f.kind === 'image'
+    ? ['making', 'not made', `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${size}`]
+    : ['capturing', 'not captured', `${JSON.stringify(f.label)} ${f.url} ${size} ${f.scheme}`]
+  const state = f.capturing ? making : f.error ? `${failed}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
+  return `- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`
+}
+
 /**
  * The canvas in words, for the agent. `hasQuality`: whether a model has qualities (a prompt's is said only where it does);
  * `models`: the image models set up, said at the end.
@@ -1035,15 +1061,7 @@ export function describeCanvas(canvas: Canvas, { hasQuality = () => true, models
     if (round.from?.length && !round.prompt) out.push(`Builds on: ${round.from.join(', ')}`)
     if (round.prompt) out.push(describePrompt(round.prompt, hasQuality))
     for (const card of round.cards) out.push(`Card ${card.id}: ${card.text.replace(/\n+/g, ' / ')}`)
-    for (const f of round.frames) {
-      const making = f.added ? 'adding' : f.kind === 'image' ? 'making' : 'capturing'
-      const state = f.capturing ? making : f.error ? `${f.added ? 'not added' : f.kind === 'image' ? 'not made' : 'not captured'}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
-      const what = f.added ? `image the user added ${JSON.stringify(f.label)} ${f.viewport.width}x${f.viewport.height}`
-        : f.kind === 'image'
-        ? `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${f.viewport.width}x${f.viewport.height}`
-        : `${JSON.stringify(f.label)} ${f.url} ${f.viewport.width}x${f.viewport.height} ${f.scheme}`
-      out.push(`- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`)
-    }
+    for (const f of round.frames) out.push(describeFrame(f))
   }
   if (canvas.marks.length) {
     out.push('', 'Marks:')
