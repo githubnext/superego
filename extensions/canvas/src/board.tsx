@@ -23,7 +23,7 @@ import { drawnPx, nearView, WHOLE } from './sizes.ts'
 import { gridLevels } from './snap.ts'
 import { wheelOwner, type WheelGesture } from './wheel.ts'
 
-export { pinchView, type ChoiceComponent, type ChoiceOption, type ChoiceProps, type GenerateMode, type ModelChoiceComponent, type ModelChoiceProps, type PromptOptions, type SendComponent, type Tool, type View }
+export { pinchView, type ChoiceProps, type GenerateMode, type ModelChoiceProps, type View }
 
 export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptions; centre: { x: number; y: number } }
 export type PagesAsk = { prompt: string; inputs: string[]; n: number }

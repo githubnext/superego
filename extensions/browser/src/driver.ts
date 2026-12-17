@@ -17,7 +17,6 @@ import { diffLines, FIELDS, nodeOf, refOf, refsOf, renderTree, SNAPSHOT_CAP, tre
 import { keyPress } from './keys.ts'
 import { OVERLAY_SCRIPT, overlayCall } from './overlay.ts'
 import { DriverLog, LOG_KEPT, READ_CAP, requestKey, type LogLevel } from './driver-log.ts'
-export { LOG_KEPT, READ_CAP }
 
 /** A page session, as the core gives it (`PageSession`): what a Driver uses of it. */
 export type DrivenPage = {

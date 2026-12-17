@@ -1,7 +1,7 @@
 // Pointer and gesture state machine for the canvas board: explicit interaction modes (idle, pan, pinch, marquee, move,
 // resize, ellipse, pen, pin), pure geometry/snap transitions, and the hook that drives pointer events on the board.
 import { useRef, useState, type RefObject } from 'react'
-import { frameHeight, boundsOf, intersects, placeByHand, type Arranged, type Heights, type Item, type Rect } from './model.ts'
+import { boundsOf, intersects, placeByHand, type Arranged, type Heights, type Item, type Rect } from './model.ts'
 import { GRID, snapMove, snapResize, type Guide } from './snap.ts'
 import type { Canvas, Pos, Shape } from './shared.ts'
 
