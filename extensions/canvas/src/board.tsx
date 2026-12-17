@@ -10,7 +10,7 @@ import {
 } from './shared.ts'
 import { edgesOf, type Edge, type Kept } from './edges.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, frameHeight, frameTitle, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, frameHeight, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import {
   besidePin, boardScaled, Focus, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
@@ -19,7 +19,7 @@ import {
 import {
   anchorOf, clampZ, FREE_LABEL, normRect, pinchView, r3, smoothPath, useBoardGestures, type Gesture, type Tool, type View,
 } from './gestures.ts'
-import { drawnPx, nearView, WHOLE } from './sizes.ts'
+import { FrameLabels, GestureShapes, Selection, useDrawnSizes } from './overlay.tsx'
 import { gridLevels } from './snap.ts'
 import { wheelOwner, type WheelGesture } from './wheel.ts'
 
@@ -121,8 +121,6 @@ const NARROW = 600
 /** The reading drawer's width, and the narrowest board it opens beside (narrower, the note covers the board). */
 const DRAWER_W = 480
 const DRAWER_MIN = 800
-/** How often (ms) at most the sizes pictures are drawn at are told, while the view moves. */
-const SIZES_EVERY = 150
 
 /** Where pictures put on the board go: dropped `at` a world point, or pasted in the view's `centre`. */
 export type DropPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } }
@@ -670,37 +668,8 @@ export function Board(props: BoardProps) {
 
   const focusFrame = focus ? frames.find((f) => f.id === focus) : undefined
 
-  // How big each picture is drawn, for the host to read it about that big: as the view moves, every so often.
-  const onSizes = props.onSizes
-  const told = useRef(0)
-  const resizing = gesture.kind === 'resize' ? gesture : undefined
-  useEffect(() => {
-    if (!onSizes) return
-    const tell = () => {
-      told.current = performance.now()
-      const dpr = window.devicePixelRatio || 1
-      // Not laid out (no room yet): what's in view isn't known, and each is read small.
-      const laidOut = size.w > 0 && size.h > 0
-      const sizes = new Map<string, number>()
-      for (const i of a.items) {
-        if (i.kind !== 'frame') continue
-        const r = resizing?.key === i.key ? { ...i.rect, w: resizing.w, h: frameHeight(i.frame.viewport, resizing.w) } : i.rect
-        sizes.set(i.frame.id, !laidOut ? 1 : nearView(r, view, size) ? drawnPx(r, i.frame.viewport, view.z, dpr) : 0)
-      }
-      // Shown small beside the board too (the prompt's inputs, the note's round) and on prompts near the view (their
-      // references, wherever those are): at least the smallest.
-      const small = [...selected].flatMap((k) => k.startsWith('f:') ? [k.slice(2)] : [])
-      const read = reading ? a.items.find((i) => i.kind === 'card' && i.id === reading)?.round.frames.map((f) => f.id) ?? [] : []
-      const refs = a.items.flatMap((i) => i.kind === 'prompt' && (!laidOut || nearView(i.rect, view, size)) ? i.prompt.inputs : [])
-      for (const id of [...small, ...read, ...refs]) if (sizes.has(id)) sizes.set(id, Math.max(sizes.get(id)!, 1))
-      if (focus && sizes.has(focus)) sizes.set(focus, WHOLE)
-      onSizes(sizes)
-    }
-    const wait = SIZES_EVERY - (performance.now() - told.current)
-    if (wait <= 0) { tell(); return }
-    const t = setTimeout(tell, wait)
-    return () => clearTimeout(t)
-  }, [onSizes, a, view, size, focus, reading, selected, resizing])
+  // How big each picture is drawn, for the host to read it about that big.
+  useDrawnSizes(props.onSizes, { a, view, size, focus, reading, selected, resizing: gesture.kind === 'resize' ? gesture : undefined })
 
   return (
     <div ref={box} tabIndex={0}
@@ -750,52 +719,9 @@ export function Board(props: BoardProps) {
 
       {/* Screen-sized things over the world: labels, selection, pins, the marquee. Positioned via translate3d for zero layout reflow on pan/zoom. */}
       <div className="sc__over">
-        {(() => {
-          const cull = size.w > 0 && size.h > 0
-          const labels: ReactNode[] = []
-          for (const f of frames) {
-            const r = liveRects.get(f.key)!
-            const w = r.w * view.z
-            if (w < 48) continue
-            const [x, y] = toScreen(r.x, r.y)
-            if (cull && (x + w < 0 || x > size.w || y < 0 || y - 20 > size.h)) continue
-            const state = selected.has(f.key) ? 'is-selected' : f.frame.pick === 'chosen' ? 'is-chosen' : ''
-            const text = frameTitle(f.frame)
-            labels.push(
-              <div key={f.key} className={`sc-label ${state}`} style={{ transform: `translate3d(${x}px, ${y - 20}px, 0)`, width: w }} title={text}>
-                <span className="sc-label__text">{text}</span>
-                {w > 140 && <span className="sc-label__id">{f.frame.id}</span>}
-              </div>
-            )
-          }
-          return labels
-        })()}
-        {[...selected].map((k) => {
-          const r = liveRects.get(k)
-          if (!r) return null
-          const [x, y] = toScreen(r.x, r.y)
-          const solo = selected.size === 1 && k.startsWith('f:')
-          return (
-            <div key={k} className="sc-sel" style={{ transform: `translate3d(${x}px, ${y}px, 0)`, width: r.w * view.z, height: r.h * view.z }}>
-              {solo && !dragging && <div className="sc-sel__handle" data-sc-resize={k} />}
-            </div>
-          )
-        })}
-        {selected.size > 1 && !dragging && (() => {
-          const b = boundsOf([...selected].map((k) => liveRects.get(k)).filter((r): r is Rect => Boolean(r)))
-          const [x, y] = toScreen(b.x, b.y)
-          return <div className="sc-group" style={{ transform: `translate3d(${x - 6}px, ${y - 6}px, 0)`, width: b.w * view.z + 12, height: b.h * view.z + 12 }} />
-        })()}
-        {(gesture.kind === 'move' && gesture.moved || gesture.kind === 'resize') && gesture.guides.map((g, i) => {
-          const [x, y] = toScreen(g.axis === 'x' ? g.at : g.from, g.axis === 'x' ? g.from : g.at)
-          const long = (g.to - g.from) * view.z
-          return <div key={i} className={`sc-guide is-${g.axis}`} style={g.axis === 'x' ? { transform: `translate3d(${x}px, ${y}px, 0)`, height: long } : { transform: `translate3d(${x}px, ${y}px, 0)`, width: long }} />
-        })}
-        {gesture.kind === 'marquee' && (() => {
-          const r = normRect(gesture)
-          const [x, y] = toScreen(r.x, r.y)
-          return <div className="sc-marquee" style={{ transform: `translate3d(${x}px, ${y}px, 0)`, width: r.w * view.z, height: r.h * view.z }} />
-        })()}
+        <FrameLabels frames={frames} liveRects={liveRects} view={view} size={size} selected={selected} />
+        <Selection selected={selected} liveRects={liveRects} view={view} dragging={dragging} />
+        <GestureShapes gesture={gesture} view={view} />
         {canvas.marks.map((m) => {
           const r = rectOfTarget(m.on)
           if (!r) return null
