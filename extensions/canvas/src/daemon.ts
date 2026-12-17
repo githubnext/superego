@@ -7,8 +7,6 @@
 // The agent adds pages (`canvas_add`), makes images (`canvas_generate`), reads the canvas (`canvas_read`) and resolves
 // the user's marks (`canvas_resolve`); the pane moves things, marks frames, prompts, and sends the marks to the thread
 // (`threads.send`): the words, a picture with the marks drawn on, and the payload for the agent alone.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superegotools/daemon'
@@ -25,7 +23,7 @@ import {
   googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
 } from './images.ts'
 import { imageModels, NONE_SET_UP } from './image-models.ts'
-import { createThumbnails } from './thumbnails.ts'
+import { createSnapshots } from './snapshots.ts'
 import { describeCanvas } from './describe.ts'
 import { createWork, interrupted, interruptedIds, settle } from './work.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
@@ -125,32 +123,13 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     }
   })().catch((error: Error) => { if (!superego.signal.aborted) console.error(`canvas: looking for images left unmade: ${error.message}`) })
 
-  const snapshots = join(superego.dir, 'snapshots')
-  const fileOf = (thread: string, name: string) => join(snapshots, thread, name)
-  // Each picture at the sizes the pane draws it (thumbnails.ts), the larger ones made ahead as they're kept.
-  const sizes = createThumbnails({ dir: join(superego.dir, 'sizes') })
-  const save = async (thread: string, name: string, data: Buffer) => {
-    await mkdir(join(snapshots, thread), { recursive: true })
-    await writeFile(fileOf(thread, name), data)
-    sizes.ahead(fileOf(thread, name))
-  }
-  // A file that's gone already is what removing it wanted.
-  const drop = async (thread: string, name: string) => {
-    await sizes.forget(fileOf(thread, name))
-    await rm(fileOf(thread, name), { force: true })
-  }
+  const pictures = createSnapshots(superego.dir)
 
   /** Change the frames `change` answers for; undefined leaves one as it is. */
   const editFrames = (thread: string, change: (frame: Frame) => Frame | undefined) => edit(thread, (canvas) => ({
     ...canvas, rounds: canvas.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => change(f) ?? f) })),
   }))
   const setFrame = (thread: string, id: string, change: (frame: Frame) => Frame) => editFrames(thread, (f) => f.id === id ? change(f) : undefined)
-  /** A frame's picture as it's kept, and its type by its bytes. */
-  const pictureOf = async (thread: string, id: string, snapshot: string) => {
-    const data = await readFile(fileOf(thread, snapshot)).catch(() => undefined)
-    if (!data) throw new RpcError('not_found', `${id}'s picture is gone: capture, make or add it again.`)
-    return { data, mimeType: sniff(data)?.mimeType ?? 'image/png' }
-  }
 
   // ── Capturing ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -161,10 +140,10 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     const name = `${frame.id}-${at}.png`
     try {
       const still = await superego.pages.capture(thread, { url: frame.url, ...frame.viewport, scheme: frame.scheme, scale: 2 })
-      await save(thread, name, Buffer.from(still.data, 'base64'))
+      await pictures.save(thread, name, Buffer.from(still.data, 'base64'))
       const before = frameOf(await read(thread), frame.id)?.frame.snapshot
       await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, error: undefined }))
-      if (before && before !== name) await drop(thread, before)
+      if (before && before !== name) await pictures.drop(thread, before)
       return undefined
     } catch (error) {
       const message = (error as Error).message
@@ -229,7 +208,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
         const frame = frameOf(before, ref)?.frame
         if (!frame) throw new RpcError('not_found', `No frame ${ref} on the canvas.`)
         if (!frame.snapshot) throw new RpcError('failed', `${ref} has no picture yet to make an image from.`)
-        const { data, mimeType } = await pictureOf(thread, ref, frame.snapshot)
+        const { data, mimeType } = await pictures.whole(thread, ref, frame.snapshot)
         if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${ref} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
         return { data, mimeType }
       }))
@@ -286,7 +265,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       }
       const at = Date.now()
       const name = `${frame.id}-${at}.${made.ext}`
-      await save(thread, name, made.data)
+      await pictures.save(thread, name, made.data)
       if (!superego.signal.aborted) {
         await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: made.viewport, error: undefined }))
       }
@@ -384,7 +363,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     const at = Date.now()
     const names = frames.map((f, i) => `${f.id}-${at}.${checked[i]!.ext}`)
     try {
-      await Promise.all(checked.map((c, i) => save(thread, names[i]!, c.bytes)))
+      await Promise.all(checked.map((c, i) => pictures.save(thread, names[i]!, c.bytes)))
     } catch (error) {
       const message = `Couldn't keep it: ${(error as Error).message}`
       console.error(`canvas: adding images in thread ${thread}: ${message}`)
@@ -430,7 +409,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame or select one first.')
     const round = lastRound(canvas)
     const frames = await Promise.all(box.pictures.map(async (p) => {
-      const { data, mimeType } = await pictureOf(thread, p.frame, p.snapshot)
+      const { data, mimeType } = await pictures.whole(thread, p.frame, p.snapshot)
       return { name: p.name, mimeType, data: data.toString('base64') }
     }))
     const attachments = [...(picture && box.marks.length ? [{ ...picture, name: pictureName(round) }] : []), ...frames]
@@ -458,14 +437,10 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     const found = frameOf(await read(thread), frame)
     if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
     if (!size) {
-      const { data, mimeType } = await pictureOf(thread, frame, found.frame.snapshot)
+      const { data, mimeType } = await pictures.whole(thread, frame, found.frame.snapshot)
       return { data: data.toString('base64'), mimeType, whole: true }
     }
-    const sized = await sizes.read(fileOf(thread, found.frame.snapshot), size).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new RpcError('not_found', `${frame}'s picture is gone: capture, make or add it again.`)
-      throw new RpcError('failed', `${frame}'s picture at ${size}px: ${error.message}`)
-    })
-    const { data, ...rest } = sized
+    const { data, ...rest } = await pictures.sized(thread, frame, found.frame.snapshot, size)
     return { data: data.toString('base64'), ...rest }
   }, { params: obj({ thread, frame: str(), size: opt(int({ minimum: 1 })) }) })
 
@@ -531,7 +506,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
         files = frames.flatMap((id) => frameOf(canvas, id)?.frame.snapshot ?? [])
         return removeItems(canvas, frames)
       })
-      await Promise.all(files.map((f) => drop(thread, f)))
+      await Promise.all(files.map((f) => pictures.drop(thread, f)))
       return null
     },
   }))
