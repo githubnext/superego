@@ -9,6 +9,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { Markdown } from './Markdown.tsx'
+import { usePaneScroll } from './pane-scroll.ts'
 import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, refreshProfileUi, useUnloadedUis, type PendingUi, type UnloadedUi } from './profile-ui.ts'
 import { profileScope, projectOfProfile, useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
@@ -219,10 +220,11 @@ function ProfileUiMarker({ machine, thread }: { machine: MachineEntry; thread: T
 function SourcePane({ machine, pane }: PaneProps) {
   const { dir = '', path = '' } = (pane.params ?? {}) as { dir?: string; path?: string }
   const code = useProfileSource(machine.id, dir, path)
+  const scroll = usePaneScroll<HTMLDivElement>({ sub: path })
   if (code === undefined) return <div className="pane-empty">{path} isn’t loaded in this window.</div>
   const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
   return (
-    <div className="profile-source">
+    <div className="profile-source" ref={scroll}>
       <div className="settings__note">{path}, as {machine.label} serves it to run in this window. Read-only.</div>
       <Markdown text={`${fence}js\n${code}\n${fence}`} />
     </div>

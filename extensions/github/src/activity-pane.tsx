@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Dialog, factsOf, has, Markdown, PaneMessage, useDispatch, useMethod, type EntryProps, type MachineEntry, type PaneProps, type ThreadInfo } from '@superegotools/app/ui'
+import { Dialog, factsOf, has, Markdown, PaneMessage, useDispatch, useMethod, usePaneScroll, type EntryProps, type MachineEntry, type PaneProps, type ThreadInfo } from '@superegotools/app/ui'
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowSquareOutIcon, BellIcon, Button, CaretRightIcon, CircleIcon, GitMergeIcon, GitPullRequestIcon, MagnifyingGlassIcon, PaperclipIcon, Switch } from '@superegotools/ui'
 import { BROWSE, choices, FOLLOW, INSPECT, LOG, type Detail, type Follow, type Item, type Job, type Kind, type Listing, type Step } from './activity.ts'
 import { about, ATTACH, DETACH, type GithubFacts, type PrDetail } from './shared.ts'
@@ -61,13 +61,14 @@ function Browser({ machine, thread, pane }: PaneProps) {
   const [filter, setFilter] = useState('')
   const [refresh, setRefresh] = useState(0)
   const page = pages.at(-1)!
+  const scroll = usePaneScroll<HTMLDivElement>({ sub: page.url ? `${page.url}${page.job ? `#${page.job}` : ''}` : 'list' })
   const open: Open = (item, job) => {
     if (item.kind === 'pr') return showPr(machine.id, thread.id, item.url, 'overview')
     const back = pages.findIndex(p => p.url && sameRef(p.url, item.url) && p.job === job)
     setPages(back < 0 ? [...pages, { url: item.url, job }] : pages.slice(0, back + 1))
   }
   const bySha = (sha: string) => { setFilter(sha.slice(0, 7)); setPages([{}]) }
-  return <div className="github-pane" key={pages.length}><div className="github-pane__body gha">
+  return <div className="github-pane" key={pages.length} ref={scroll}><div className="github-pane__body gha">
     <div className="gha-bar">
       {page.url ? <button onClick={() => setPages(pages.slice(0, -1))}><ArrowLeftIcon size={14} />{pages.length === 2 ? 'Browse GitHub' : 'Back'}</button> :
         <input aria-label="Filter GitHub" placeholder="Filter by title, number or SHA" value={filter} onChange={e => setFilter(e.target.value)} />}

@@ -144,7 +144,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const pick = (next: Base) => update({ base: next }, 'change what the changes are from')
   const show = (next: DiffView) => update({ view: next }, 'change how the changes show')
   const list = changes.files.length
-    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} />
+    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} />
     : footer ?? <PaneMessage>No changes.</PaneMessage>
   return (
     <div className="git-changes">

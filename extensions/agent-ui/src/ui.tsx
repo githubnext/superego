@@ -1,5 +1,5 @@
 // agent-ui, UI half: what the agent waits on, as the thread's asks (waiting.tsx); its UI in the transcript (transcript.tsx); and the `ui` pane, drawing the blocks it keeps for it (see daemon.ts), redrawn as it updates them.
-import { Blocks, defineUiExtension, has, PaneMessage, useValue, type PaneProps } from '@superegotools/app/ui'
+import { Blocks, defineUiExtension, has, PaneMessage, usePaneScroll, useValue, type PaneProps } from '@superegotools/app/ui'
 import { useReplyToThread } from './reply.ts'
 import { about, ASK, ASK_USER, KIND, OPEN, PANES, SHOW, UPDATE, type ThreadPanes } from './shared.ts'
 import { Asked, AskedUi, Opened, Shown } from './transcript.tsx'
@@ -26,12 +26,13 @@ function UiPane({ machine, thread, pane }: PaneProps) {
   // where nobody publishes it (agent-ui off on that machine).
   const specs = useValue<ThreadPanes>(machine, PANES, { scope: thread.id })
   const { id } = (pane.params ?? {}) as { id?: string }
+  const scroll = usePaneScroll<HTMLDivElement>({ ...(id ? { sub: id } : {}) })
   if (!has(machine, `ext:${about.name}`)) return <PaneMessage>{about.title} is off on {machine.label}.</PaneMessage>
   if (!specs) return <PaneMessage>Loading…</PaneMessage>
   const spec = id ? specs[id] : undefined
   if (!spec) return <PaneMessage>This pane's UI is gone.</PaneMessage>
   return (
-    <div className="agent-ui-pane">
+    <div className="agent-ui-pane" ref={scroll}>
       {/* Redrawn whole when the agent updates it: its inputs start again from what it says. */}
       <Blocks key={spec.at} machine={machine} thread={thread} blocks={spec.blocks} host={{ by: 'agent', reply: (r) => reply(spec.blocks, r) }} />
     </div>

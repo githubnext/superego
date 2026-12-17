@@ -10,6 +10,7 @@ import { CaretDownIcon } from '@superegotools/ui'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppDark } from '../appearance.ts'
 import { useAppSetting } from '../client.ts'
+import { usePaneScroll } from '../pane-scroll.ts'
 import { type DiffChange, type FoldReason, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
 import type { DiffFilesViewProps, DiffNote } from './view.tsx'
 import './diffs.css'
@@ -66,13 +67,14 @@ export function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiff
 /** What an item was last made of, so it's given to the list again only as it changes. */
 type Made = { patch?: DiffPatch; diff?: FileDiffMetadata; collapsed: boolean; notes: string; version: number }
 
-export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, className }: DiffFilesViewProps<F, A>) {
+export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, scrollKey, className }: DiffFilesViewProps<F, A>) {
   const dark = useAppDark()
   // Long lines wrapped within the pane (the library's own: each line a grid row as tall as it wraps, its number and
   // gutter at its first line, measured again by the list), or scrolled sideways.
   const [wrap] = useAppSetting<boolean>(DIFF_WRAP)
   const view = useRef<CodeViewHandle<A, undefined>>(null)
   const box = useRef<HTMLDivElement | null>(null)
+  usePaneScroll({ ref: box, sub: scrollKey ?? 'diffs' })
   // Each file's item as last made, by its path.
   const made = useRef(new Map<string, Made>())
 

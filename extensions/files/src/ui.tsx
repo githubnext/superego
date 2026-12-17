@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
-  useFileManager, usePaneMention, useRegistry, useSelection,
+  useFileManager, usePaneMention, usePaneScroll, useRegistry, useSelection,
   type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
 } from '@superegotools/app/ui'
 import type { ThreadInfo } from '@superegotools/protocol'
@@ -101,12 +101,13 @@ function Tree({ machine, thread, path, open }: EditorSlotProps) {
     expanded.set({ ...all, [project]: [...now] })
   }
   const here = useRef<HTMLDivElement>(null)
+  const setTreeRef = usePaneScroll<HTMLDivElement>({ ref: here, sub: 'tree' })
   useEffect(() => { here.current?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' }) }, [path, list])
   if (!shown) return null
   const pick = (file: string, event: MouseEvent) => open(file, { beside: event.metaKey || event.ctrlKey })
 
   return (
-    <div className="files-tree" ref={here} aria-label="Files">
+    <div className="files-tree" ref={setTreeRef} aria-label="Files">
       {!list ? <div className="files-tree__note">Reading…</div> : <FolderRows folder={root} depth={0} isOpen={isOpen} toggle={toggle} pick={pick} current={path} />}
       {list?.truncated && <div className="files-tree__note">Only the first {list.files.length} files.</div>}
     </div>
@@ -196,6 +197,7 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
     setNaming({ in: at, folder })
   }
   const box = useRef<HTMLDivElement>(null)
+  const setBox = usePaneScroll<HTMLDivElement>({ ref: box, sub: path })
   const create = async (name: string) => {
     if (!naming) return
     const target = inside(naming.in, name)
@@ -235,7 +237,7 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
     ...(creates ? { startNaming } : {}),
   }
   return (
-    <div className="files-folder" ref={box} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}>
+    <div className="files-folder" ref={setBox} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}>
       {(creates || files) && (
         <PaneHeader>
           {/* At the header's end (the room before them theirs to give); short of room, they go to its ··· in turn. */}

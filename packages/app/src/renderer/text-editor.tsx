@@ -22,6 +22,7 @@ import { linkAt, livePreview } from './live-markdown.ts'
 import { markdownFormattingKeymap } from './markdown-commands.ts'
 import { arrivals } from './arrivals.ts'
 import { useAppDark } from './appearance.ts'
+import { usePaneScroll } from './pane-scroll.ts'
 
 /** How Markdown shows: read, as a message is; in live preview; or as source. */
 export type TextMode = 'rendered' | 'live' | 'source'
@@ -62,8 +63,8 @@ export type TextEditorProps = {
   children?: ReactNode
 }
 
-/** Where each text was left (scroll and cursor), by `place`, for as long as the window lives. */
-const places = new Map<string, { top: number; anchor: number; head: number }>()
+/** Where each text's cursor was left, by `place`, for as long as the window lives. */
+const cursors = new Map<string, { anchor: number; head: number }>()
 /**
  * The editor's keys: typing's own (moving, selecting, deleting, Enter, select all, macOS's Ctrl ones), undo and redo,
  * and find. Not CodeMirror's other defaults (⌘/ comment, ⌘L select line, ⌘I, ⌘[ ⌘], ⌥↑ ⌥↓, ⌘U ⌘⇧U undo and redo a
@@ -195,12 +196,12 @@ export function TextEditor({
           if (update.transactions.every((t) => t.annotation(fromOutside))) return
           latest.current.onChange?.(now)
         }),
-        // The cursor, kept with the scroll for when it opens again.
+        // The cursor, kept for when it opens again.
         EditorView.updateListener.of((update) => {
           const key = latest.current.place
           if (!update.selectionSet || !key) return
           const { anchor, head } = update.state.selection.main
-          places.set(key, { top: scroller.current?.scrollTop ?? places.get(key)?.top ?? 0, anchor, head })
+          cursors.set(key, { anchor, head })
         }),
         EditorView.domEventHandlers({
           mousedown(event) {
@@ -217,23 +218,19 @@ export function TextEditor({
     if (language) void language.load().then((support) => {
       if (alive && view.current) view.current.dispatch({ effects: languageSlot.current.reconfigure(support) })
     }, (error: Error) => console.error(`Loading the ${language.name} language`, error))
-    // At the line asked for; else back where it was left: the cursor, and the scroll once the text is laid out.
-    const was = place ? places.get(place) : undefined
+    // At the line asked for; else back where the cursor was left (scroll is restored by usePaneScroll).
+    const was = place ? cursors.get(place) : undefined
     if (line) goToLine(editor, line, scroller.current)
     else if (was) {
       const length = editor.state.doc.length
       editor.dispatch({ selection: { anchor: Math.min(was.anchor, length), head: Math.min(was.head, length) } })
-      const restore = () => { if (scroller.current) scroller.current.scrollTop = was.top }
-      restore()
-      requestAnimationFrame(() => { restore(); requestAnimationFrame(restore) })
     }
     return () => {
       alive = false
-      // The scroll as last seen (the container is gone by now), with the cursor.
       const key = latest.current.place
       if (key) {
         const { anchor, head } = editor.state.selection.main
-        places.set(key, { top: places.get(key)?.top ?? 0, anchor, head })
+        cursors.set(key, { anchor, head })
       }
       editor.destroy()
       view.current = undefined
@@ -258,9 +255,19 @@ export function TextEditor({
   useEffect(() => { view.current?.dispatch({ effects: modeSlot.current.reconfigure(modeExtensions(live)) }) }, [live])
 
   // Rendered or the editor, each scrolled as far through the text as the other was. The editor stays as it was, only
-  // hidden: its cursor, undo and search.
+  // hidden: its cursor, undo and search. Skip initial mount so it doesn't clobber restored scroll position.
   const through = useRef(0)
+  const wasRendered = useRef(rendered)
+  const setScroller = usePaneScroll<HTMLDivElement>({
+    ref: scroller,
+    ...(path ? { sub: path } : {}),
+    ...(place ? { key: place } : {}),
+    restore: !line,
+    onRestore: (el) => { through.current = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight) },
+  })
   useLayoutEffect(() => {
+    if (wasRendered.current === rendered) return
+    wasRendered.current = rendered
     const el = scroller.current
     if (!el) return
     const at = through.current
@@ -274,14 +281,10 @@ export function TextEditor({
   }, [rendered])
 
   return (
-    <div className={`file-editor__scroll text-editor text-editor--${rendered ? 'rendered' : live ? 'live' : 'source'}`} ref={scroller}
+    <div className={`file-editor__scroll text-editor text-editor--${rendered ? 'rendered' : live ? 'live' : 'source'}`} ref={setScroller}
       onScroll={(e) => {
         const el = e.currentTarget
         through.current = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
-        const key = latest.current.place
-        if (!key) return
-        const was = places.get(key)
-        places.set(key, { anchor: was?.anchor ?? 0, head: was?.head ?? 0, top: el.scrollTop })
       }}>
       <div className="file-editor__host" ref={host} hidden={rendered} />
       {rendered && (

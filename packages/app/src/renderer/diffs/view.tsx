@@ -31,6 +31,8 @@ export type DiffFilesViewProps<F extends DiffEntry, A = undefined> = {
   renderAnnotation?(data: A): ReactNode
   /** Under the last file, in the same scroll. */
   footer?: ReactNode
+  /** Sub-key for scroll position persistence (e.g. the diff base or tab). */
+  scrollKey?: string
   className?: string
 }
 

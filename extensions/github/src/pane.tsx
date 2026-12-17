@@ -8,7 +8,7 @@
 // thread's summary of it changes.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  factsOf, has, Markdown, PaneAction, PaneHeader, PaneMessage, PaneNote, PaneTabs, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, useSelection, useTabNote,
+  factsOf, has, Markdown, PaneAction, PaneHeader, PaneMessage, PaneNote, PaneTabs, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, usePaneScroll, useSelection, useTabNote,
   type PaneProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superegotools/ui'
@@ -67,6 +67,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const tab = useTab(ref?.url ?? url)
   const pr = data?.pr
   const offer = useArchiveOffer(machine.id, thread, ref?.key ?? '')
+  const overviewScroll = usePaneScroll<HTMLDivElement>({ sub: 'overview' })
   usePaneMention(ref ? { kind: MENTION, id: mentionIdOf(ref), title: `${ref.owner}/${ref.repo}#${ref.number}` } : undefined)
   useTabNote(pr ? <Road pr={pr} small /> : null, pr ? `${pr.state}/${pr.checks}/${pr.review}/${pr.mergeable}` : '')
   if (!ref) return <PaneMessage>Not a pull request's URL: {url || '(none)'}</PaneMessage>
@@ -100,7 +101,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   // The verdict's tint: red while something fails, orange while changes are asked for.
   const tone = live && (pr.checks === 'failing' || conflicting) ? ' is-fail' : live && pr.reviews.some((r) => r.verdict === 'changes') ? ' is-changes' : ''
   return (
-    <div className="github-pane">
+    <div className="github-pane" ref={overviewScroll}>
       {header}
       <div className="github-pane__body superego-selectable">
         <header className="github-pane__head">
