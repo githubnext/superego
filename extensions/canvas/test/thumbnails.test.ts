@@ -45,10 +45,11 @@ describe('sizes made where the picture is kept', () => {
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'canvas-sizes-')) })
   afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
+  const photon = photonPool(1)
+
   /** Photon, the widths of what it's given to make each size from recorded. */
   function counting() {
     const from: [number, number][] = []
-    const photon = photonPool(1)
     const processor: ImageProcessor = {
       prepare(bytes, mimeType, limits) {
         from.push([sniff(bytes)!.width!, limits.maxWidth])
@@ -71,7 +72,8 @@ describe('sizes made where the picture is kept', () => {
     expect(a).toBe(b)
     expect({ ...a, data: undefined }).toEqual({ data: undefined, mimeType: 'image/png', width: 512, height: 341, whole: false })
     expect(sniff(a.data)).toMatchObject({ width: 512, height: 341 })
-    await expect.poll(() => readdir(kept)).toHaveLength(2)
+    await sizes.idle()
+    expect(await readdir(kept)).toHaveLength(2)
     expect(from).toEqual([[3000, 512], [3000, 2048]])
 
     // Again, and again by a new instance (the daemon started again), and by a copy of the file: read from disk.
@@ -89,7 +91,8 @@ describe('sizes made where the picture is kept', () => {
     const red = await sizes.read(big, 1024)
     expect(red.data).not.toEqual(a.data)
     expect(red.width).toBe(1024)
-    await expect.poll(() => readdir(kept)).toHaveLength(2)
+    await sizes.idle()
+    expect(await readdir(kept)).toHaveLength(2)
   })
 
   it('sends a picture whole when it is no bigger than asked, not one it scales (a GIF), or past the largest size', async () => {
@@ -118,7 +121,8 @@ describe('sizes made where the picture is kept', () => {
     await writeFile(small, png(800, 600))
     sizes.ahead(big)
     sizes.ahead(small)
-    await expect.poll(() => readdir(join(dir, 'sizes')).catch(() => [])).toEqual([expect.stringMatching(/-2048\.png$/)])
+    await sizes.idle()
+    expect(await readdir(join(dir, 'sizes'))).toEqual([expect.stringMatching(/-2048\.png$/)])
     expect(from).toEqual([[2400, 2048]])
   })
 })

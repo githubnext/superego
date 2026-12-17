@@ -31,6 +31,8 @@ export type Thumbnails = {
   read(file: string, size: number, soon?: boolean): Promise<Sized>
   /** Make a large picture's largest size ahead of being asked, so the first look at it is quick. */
   ahead(file: string): void
+  /** Wait for background work (`ahead` and opportunistic largest-size builds) to settle. */
+  idle(): Promise<void>
   /** A picture going: its sizes go too. */
   forget(file: string): Promise<void>
 }
@@ -46,6 +48,12 @@ export function createThumbnails({ dir, processor = photonPool(AT_ONCE), atOnce 
   const hashes = new Map<string, { mtimeMs: number; size: number; hash: string }>()
   /** Sizes being made, by where they're kept: asked twice at once, made once. */
   const making = new Map<string, Promise<Sized>>()
+  /** Background work (`ahead` and largest-size builds kicked off by `read`), tracked so callers can wait for it. */
+  const background = new Set<Promise<unknown>>()
+  const track = (work: Promise<unknown>) => {
+    const p = work.finally(() => { background.delete(p) })
+    background.add(p)
+  }
   const queue = gate(atOnce)
 
   async function hashOf(file: string): Promise<string> {
@@ -89,7 +97,7 @@ export function createThumbnails({ dir, processor = photonPool(AT_ONCE), atOnce 
       // decoding the whole. When there isn't, from the whole, so what's drawn now comes first; the largest is made after.
       const big = size < LARGEST && (!kind.width || !kind.height || Math.max(kind.width, kind.height) > LARGEST)
       const largest = big ? await kept(`${hash}-${LARGEST}`) ?? making.get(`${hash}-${LARGEST}`) : undefined
-      if (big && !largest) void read(file, LARGEST, false).catch((error: Error) => console.error(`canvas: making ${file}'s ${LARGEST}px size: ${error.message}`))
+      if (big && !largest) track(read(file, LARGEST, false).catch((error: Error) => console.error(`canvas: making ${file}'s ${LARGEST}px size: ${error.message}`)))
       const from = largest ? await largest : { data: await readFile(file), mimeType: kind.mimeType }
       const bytes = new Uint8Array(from.data.buffer.slice(from.data.byteOffset, from.data.byteOffset + from.data.length))
       const fitted = await queue(soon, () => processor.prepare(bytes, from.mimeType, { maxWidth: size, maxHeight: size, maxBytes: budget(size) }))
@@ -114,10 +122,13 @@ export function createThumbnails({ dir, processor = photonPool(AT_ONCE), atOnce 
   return {
     read,
     ahead(file) {
-      void (async () => {
+      track((async () => {
         const kind = sniff(await head(file))
         if (kind?.width && kind.height && Math.max(kind.width, kind.height) > LARGEST) await read(file, LARGEST, false)
-      })().catch((error: Error) => console.error(`canvas: making ${file}'s sizes ahead: ${error.message}`))
+      })().catch((error: Error) => console.error(`canvas: making ${file}'s sizes ahead: ${error.message}`)))
+    },
+    async idle() {
+      while (background.size) await Promise.all([...background])
     },
     async forget(file) {
       const hash = await hashOf(file).catch(() => undefined)
