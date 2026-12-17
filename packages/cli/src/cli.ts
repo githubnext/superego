@@ -16,7 +16,7 @@ import { readThread } from './read.ts'
 import { createRuntime, parsePositiveSeconds, PROBE, readLine, readSecret, rejectedOn, stateOf, table, type CliOptions, type CliRuntime, type Machine } from './runtime.ts'
 import { skill } from './skill.ts'
 import { KIND_SAYS, starterKind } from './starter.ts'
-import { commandHelp, commandNames, help } from './usage.ts'
+import { ALIASES, commandHelp, commandNames, help } from './usage.ts'
 import { parseWhen } from './when.ts'
 import {
   collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, masterAlive, openLocal, routeOf, runUpdate, UiAllowStore, updateScript, within,
@@ -1309,7 +1309,74 @@ async function appCommand(sub: string | undefined, values: { machine?: string; s
   })
 }
 
+async function openCommand(id: string | undefined, machineName?: string) {
+  if (!id) throw new RpcError('usage', `${app.id} open <thread>`)
+  const machine = resolveMachine(machineName)
+  await on(machine, async (call, hello) => {
+    // A snoozed one too: opening it brings it back (the window marks it seen).
+    const lists = [await call('thread.list', {}), ...hello.features?.includes('thread-snooze') ? [await call('thread.list', { snoozed: true })] : []]
+    if (!lists.flat().some((s) => s.id === id)) throw new RpcError('not_found', `No thread ${id} on ${machine.label}`)
+  })
+  return openInApp(machine.id, id)
+}
+
+async function sendCommand(rest: string[], machineName?: string) {
+  const [id, ...text] = rest
+  if (!id || !text.length) throw new RpcError('usage', `${app.id} send <thread> <text...>`)
+  await on(resolveMachine(machineName), (call) => call('thread.send', { thread: id, text: text.join(' ') }))
+  return print({ ok: true }, () => {})
+}
+
 // ── Dispatch ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const CORE_OPTIONS = {
+  machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
+  user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
+  all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
+  start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
+  wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
+  'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
+} as const
+
+export type ParsedValues = ReturnType<typeof parseArgs<{ options: typeof CORE_OPTIONS; allowPositionals: true }>>['values']
+
+type CoreHandler = (rest: string[], values: ParsedValues) => Promise<void> | void
+
+const CORE_COMMANDS: Record<string, CoreHandler> = {
+  open: (rest, values) => openCommand(rest[0], values.machine),
+  threads: (_rest, values) => threads(values.machine, { archived: Boolean(values.archived), snoozed: Boolean(values.snoozed) }),
+  snooze: (rest, values) => snoozeCommand(rest[0], values.until, values.machine),
+  unsnooze: (rest, values) => unsnoozeCommand(rest[0], values.machine),
+  unread: (_rest, values) => unreadCommand(values.machine, Boolean(values.count)),
+  start: (rest, values) => startThread({ dir: rest[0], machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: false }),
+  profile: (rest, values) => profileCommand(rest[0], rest.slice(1), values),
+  project: (rest, values) => projectCommand(rest[0], rest.slice(1), values),
+  extensions: (_rest, values) => extensionsCommand(values),
+  extension: (rest, values) => extensionCommand(rest[0], rest.slice(1), values),
+  read: (rest, values) => readCommand(rest[0], values),
+  send: (rest, values) => sendCommand(rest, values.machine),
+  machines: (rest, values) => machinesCommand(rest[0], rest.slice(1), values),
+  settings: (rest, values) => settingsCommand(rest[0], rest.slice(1), values),
+  secrets: (rest, values) => secretsCommand(rest[0], rest.slice(1), values.machine),
+  providers: (rest, values) => providersCommand(rest[0], rest.slice(1), values.machine, values),
+  models: (rest, values) => modelsCommand(rest[0], rest.slice(1), values.machine),
+  daemon: (rest, values) => daemonCommand(rest[0], Boolean(values.now), Boolean(values.replace)),
+  connect: (_rest, values) => values.update ? updateHere(Boolean(values.now)) : bridge(Boolean(values.start)),
+  actions: (rest, values) => actionsCommand(rest[0], values),
+  web: (rest, values) => webCommand(rest[0], rest.slice(1), values),
+  layout: () => layoutCommand(),
+  app: (rest, values) => appCommand(rest[0], values),
+  mcp: (_rest, values) => mcpCommand(values.machine),
+}
+
+/** Position of `do` in `argv` when preceded only by global flags (`--json`, `-m <name>`), or -1. */
+function findDoCommand(argv: string[]): number {
+  const at = argv.indexOf('do', 2)
+  if (at < 0) return -1
+  const before = argv.slice(2, at)
+  const valid = before.every((a, i) => a === '--json' || a === '-m' || a === '--machine' || before[i - 1] === '-m' || before[i - 1] === '--machine')
+  return valid ? at : -1
+}
 
 /** The commands by name, the app's own with the core's (and `help`): set up by `runCli`. */
 let COMMANDS: Set<string>
@@ -1317,23 +1384,18 @@ const added = () => options.commands ?? []
 
 async function main() {
   // `do` takes the action's own --params, which parseArgs would refuse.
-  const at = process.argv.indexOf('do', 2)
-  if (at >= 0 && process.argv.slice(2, at).every((a, i, all) => a === '--json' || a === '-m' || a === '--machine' || all[i - 1] === '-m' || all[i - 1] === '--machine')) {
-    if (process.argv.slice(at + 1).some((a) => a === '--help' || a === '-h')) return void process.stdout.write(commandHelp(app, ['do'], added())!)
-    return doCommand([...process.argv.slice(2, at), ...process.argv.slice(at + 1)])
+  const doAt = findDoCommand(process.argv)
+  if (doAt >= 0) {
+    if (process.argv.slice(doAt + 1).some((a) => a === '--help' || a === '-h')) return void process.stdout.write(commandHelp(app, ['do'], added())!)
+    return doCommand([...process.argv.slice(2, doAt), ...process.argv.slice(doAt + 1)])
   }
-  // The core's options, and the app's commands' own (typed as Record: the core's code reads only its own).
-  const core = {
-    machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
-    user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
-    all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
-    start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
-    wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
-    'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
-  } as const
   // The arguments after the script's path, by name: run from an AppImage, Node runs the CLI from `-e` (appimage.ts),
   // where parseArgs would take them from one place earlier.
-  const { values, positionals } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: Object.assign({}, ...added().map((command) => command.options ?? {}), core) as typeof core })
+  const { values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: Object.assign({}, ...added().map((command) => command.options ?? {}), CORE_OPTIONS) as typeof CORE_OPTIONS,
+  })
   rt.json = Boolean(values.json)
   const [first, ...rest] = positionals
   // `<command> --help` and `help <command>`: that command's usage; else all of it.
@@ -1344,46 +1406,8 @@ async function main() {
   if (values.skill) return void process.stdout.write(skill(first))
   // No command, or a directory: start a thread there and open it.
   if (!first || !COMMANDS.has(first)) return startThread({ dir: first, machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: true })
-  switch (first) {
-    case 'open': {
-      if (!rest[0]) throw new RpcError('usage', `${app.id} open <thread>`)
-      const machine = resolveMachine(values.machine)
-      await on(machine, async (call, hello) => {
-        // A snoozed one too: opening it brings it back (the window marks it seen).
-        const lists = [await call('thread.list', {}), ...hello.features?.includes('thread-snooze') ? [await call('thread.list', { snoozed: true })] : []]
-        if (!lists.flat().some((s) => s.id === rest[0])) throw new RpcError('not_found', `No thread ${rest[0]} on ${machine.label}`)
-      })
-      return openInApp(machine.id, rest[0])
-    }
-    case 'threads': case 'ls': return threads(values.machine, { archived: Boolean(values.archived), snoozed: Boolean(values.snoozed) })
-    case 'snooze': return snoozeCommand(rest[0], values.until, values.machine)
-    case 'unsnooze': return unsnoozeCommand(rest[0], values.machine)
-    case 'unread': return unreadCommand(values.machine, Boolean(values.count))
-    case 'new': case 'start': return startThread({ dir: rest[0], machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: false })
-    case 'profile': return profileCommand(rest[0], rest.slice(1), values)
-    case 'project': return projectCommand(rest[0], rest.slice(1), values)
-    case 'extensions': return extensionsCommand(values)
-    case 'extension': return extensionCommand(rest[0], rest.slice(1), values)
-    case 'read': return readCommand(rest[0], values)
-    case 'send': {
-      const [id, ...text] = rest
-      if (!id || !text.length) throw new RpcError('usage', `${app.id} send <thread> <text...>`)
-      await on(resolveMachine(values.machine), (call) => call('thread.send', { thread: id, text: text.join(' ') }))
-      return print({ ok: true }, () => {})
-    }
-    case 'machines': return machinesCommand(rest[0], rest.slice(1), values)
-    case 'settings': return settingsCommand(rest[0], rest.slice(1), values)
-    case 'secrets': return secretsCommand(rest[0], rest.slice(1), values.machine)
-    case 'providers': return providersCommand(rest[0], rest.slice(1), values.machine, values)
-    case 'models': return modelsCommand(rest[0], rest.slice(1), values.machine)
-    case 'daemon': return daemonCommand(rest[0], Boolean(values.now), Boolean(values.replace))
-    case 'connect': return values.update ? updateHere(Boolean(values.now)) : bridge(Boolean(values.start))
-    case 'actions': return actionsCommand(rest[0], values)
-    case 'web': return webCommand(rest[0], rest.slice(1), values)
-    case 'layout': return layoutCommand()
-    case 'app': return appCommand(rest[0], values)
-    case 'mcp': return mcpCommand(values.machine)
-  }
+  const handler = CORE_COMMANDS[ALIASES[first] ?? first]
+  if (handler) return handler(rest, values)
   const command = added().find((c) => c.name === first)
   if (command) return command.run(rt.contextFor(resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
 }

@@ -193,7 +193,7 @@ const wordsOf = (entry: Entry) => {
 }
 
 /** Other names commands go by, as the dispatch takes them. */
-const ALIASES: Record<string, string> = { ls: 'threads', new: 'start' }
+export const ALIASES: Record<string, string> = { ls: 'threads', new: 'start' }
 
 /** The commands the table names, first words: what `superego <word>` runs rather than taking as a folder. */
 export function commandNames(added: CliCommand[]): Set<string> {
