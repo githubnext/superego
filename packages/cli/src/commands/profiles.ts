@@ -271,58 +271,80 @@ async function profileHere(rt: CliRuntime, values: { profile?: string; user?: bo
   return chosen
 }
 
+type Step = () => Chosen | undefined | Promise<Chosen | undefined>
+
+/**
+ * `profileHere`'s choice, as steps tried in turn, the first that finds one deciding: yours (with `--user`, or the one
+ * of yours you're in), then, without `--user`, the one named, else the one you're in, an unlisted one to test, the
+ * folder's default. None: which there are, and how to pick one.
+ */
 async function findProfileHere(rt: CliRuntime, values: { profile?: string; user?: boolean }, command: string, make = false): Promise<Chosen> {
   const here = realPath(process.cwd())
   const local = rt.resolveMachine(undefined)
   const inside = (dir: string) => { const at = relative(realPath(dir), here); return !at.startsWith('..') && !isAbsolute(at) }
+  const innermost = <P extends ProfileRef>(list: P[]) => list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
   const profiles = (params: Record<string, unknown>) => rt.runAction<ProfileInfo[]>(local, 'profile.list', { cwd: process.cwd(), ...params })
-  // Yours, wherever they are (~/.superego/profiles, or a profile source's), those shadowed by another of their name too,
-  // and the app's.
-  const mine = await profiles({ user: true })
   const chosen = (p: ProfileRef, by: Chosen['by']): Chosen => ({ scope: p.scope, name: p.name, dir: p.dir, ...(p.source ? { source: p.source } : {}), by })
-  // Yours of that name (the one used; not the app's), else where a new one of yours goes.
-  const yours = (name: string, by: Chosen['by']): Chosen => {
-    const found = mine.find((p) => p.name === name && p.scope !== 'app')
-    return found ? chosen(found, by) : { scope: 'user', name, dir: join(rt.dataDir, 'profiles', name), by }
-  }
-  // Yours you're in, a project's of that name or not.
-  const yoursHere = mine.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
-  const exists = (p: ProfileRef) => existsSync(join(p.dir, 'profile.ts'))
+  const newProject = (name: string, by: Chosen['by']): Chosen => ({ scope: 'project', name, dir: join(process.cwd(), '.superego', 'profiles', name), by })
   // The folder's default, asked only where it's needed: of a machine without picks (`default-profile`), the one named default.
   const defaults = () => rt.on(local, async (call, hello): Promise<Pick<ProfileDefault, 'yours' | 'profile'>> =>
     offers(hello, 'default-profile') ? await call('action.run', { id: 'profile.default', params: { cwd: process.cwd() }, exposure: 'cli' }) as ProfileDefault : { yours: 'default', profile: 'default' })
-  if (values.user || (yoursHere && !values.profile)) {
-    const picked = values.profile ? yours(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : yours((await defaults()).yours ?? 'default', 'default')
-    if (make || exists(picked)) return picked
-  }
-  const list = await profiles({})
-  if (!values.user) {
-    if (values.profile) {
-      const found = list.find((p) => p.name === values.profile && p.scope === 'project') ?? (make ? undefined : list.find((p) => p.name === values.profile))
-      if (found) return chosen(found, 'name')
-      if (make) return { scope: 'project', name: values.profile, dir: join(process.cwd(), '.superego', 'profiles', values.profile), by: 'name' }
-    } else {
-      // The innermost one you're in.
-      const enclosing = list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
-      if (enclosing) return chosen(enclosing, 'folder')
-      // Testing a profile's folder no source lists (a worktree of a profile source's checkout, a copy): the one you're in,
-      // as its files are, yours. Its tests run on its own files; nothing else here would load it.
-      const unlisted = command === 'test' ? profileFolderAbove(here) : undefined
-      if (unlisted) return { scope: 'user', name: basename(unlisted), dir: unlisted, by: 'folder' }
-      const { profile: named } = await defaults()
-      const fallback = named ? list.find((p) => p.name === named && (!make || p.scope === 'project')) : undefined
-      if (fallback) return chosen(fallback, 'default')
-      if (make) return { scope: 'project', name: 'default', dir: join(process.cwd(), '.superego', 'profiles', 'default'), by: 'default' }
+  // Yours, wherever they are (~/.superego/profiles, or a profile source's), those shadowed by another of their name too,
+  // and the app's.
+  const mine = await profiles({ user: true })
+  // Every one here, asked once a step needs it.
+  let listed: Promise<ProfileInfo[]> | undefined
+  const list = () => listed ??= profiles({})
+
+  // Yours: the one named (not the app's; else where a new one of yours goes), the one you're in (a project's of that
+  // name or not), else your default. Only with `--user`, or in one of yours with none named; and only if it's there,
+  // unless it's to be made.
+  const yours: Step = async () => {
+    const yoursHere = innermost(mine)
+    if (!values.user && !(yoursHere && !values.profile)) return undefined
+    const ofName = (name: string, by: Chosen['by']): Chosen => {
+      const found = mine.find((p) => p.name === name && p.scope !== 'app')
+      return found ? chosen(found, by) : { scope: 'user', name, dir: join(rt.dataDir, 'profiles', name), by }
     }
+    const picked = values.profile ? ofName(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : ofName((await defaults()).yours ?? 'default', 'default')
+    return make || existsSync(join(picked.dir, 'profile.ts')) ? picked : undefined
+  }
+  // The one named: the project's, else (not to make one in) any; to make one in, the project's to be.
+  const named: Step = async () => {
+    const found = (await list()).find((p) => p.name === values.profile && p.scope === 'project') ?? (make ? undefined : (await list()).find((p) => p.name === values.profile))
+    if (found) return chosen(found, 'name')
+    if (make) return newProject(values.profile!, 'name')
+  }
+  // The innermost one you're in.
+  const enclosing: Step = async () => { const found = innermost(await list()); return found && chosen(found, 'folder') }
+  // Testing a profile's folder no source lists (a worktree of a profile source's checkout, a copy): the one you're in,
+  // as its files are, yours. Its tests run on its own files; nothing else here would load it.
+  const unlisted: Step = () => {
+    const dir = command === 'test' ? profileFolderAbove(here) : undefined
+    return dir ? { scope: 'user', name: basename(dir), dir, by: 'folder' } : undefined
+  }
+  // The folder's default (to make one in, the project's), else the project's default to be.
+  const folderDefault: Step = async () => {
+    const { profile: name } = await defaults()
+    const found = name ? (await list()).find((p) => p.name === name && (!make || p.scope === 'project')) : undefined
+    if (found) return chosen(found, 'default')
+    if (make) return newProject('default', 'default')
+  }
+
+  const steps: Step[] = [yours, ...values.user ? [] : values.profile ? [named] : [enclosing, unlisted, folderDefault]]
+  for (const step of steps) {
+    const found = await step()
+    if (found) return found
   }
   // Which, then? The ones there are, and how to pick one.
+  const all = await list()
   const wanted = values.profile ?? 'default'
   const missing = values.user ? `You have no profile ${wanted} (in ${join(rt.dataDir, 'profiles')}, or a profile source)`
     : values.profile ? `No profile ${wanted} here or of yours` : `${here} isn't in a profile's folder, and has no default profile`
-  if (!list.length) throw new RpcError('not_found', `There are no profiles here or of yours.`, { hint: `Make one: ${rt.app.id} extension new <name> --user` })
-  const width = Math.max(...list.map((p) => p.name.length))
-  const listed = list.map((p) => `  ${p.name.padEnd(width)}  ${p.scope === 'project' ? 'project' : p.scope === 'app' ? 'app    ' : 'yours  '}  ${p.dir}`).join('\n')
-  throw new RpcError('not_found', `${missing}. The profiles here:\n${listed}`, {
+  if (!all.length) throw new RpcError('not_found', `There are no profiles here or of yours.`, { hint: `Make one: ${rt.app.id} extension new <name> --user` })
+  const width = Math.max(...all.map((p) => p.name.length))
+  const shown = all.map((p) => `  ${p.name.padEnd(width)}  ${p.scope === 'project' ? 'project' : p.scope === 'app' ? 'app    ' : 'yours  '}  ${p.dir}`).join('\n')
+  throw new RpcError('not_found', `${missing}. The profiles here:\n${shown}`, {
     hint: `Pick one: ${rt.app.id} extension ${command} -P <name> (yours: -P <name> --user), or run it in the profile's folder.`,
   })
 }

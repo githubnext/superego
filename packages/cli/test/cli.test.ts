@@ -198,6 +198,8 @@ describe('superego', () => {
     mkdirSync(join(project, '.superego', 'profiles', 'lab'), { recursive: true })
     writeFileSync(join(project, '.superego', 'profiles', 'lab', 'profile.ts'), `export default {}\n`)
     expect(await superego(['extension', 'reload'], undefined, project)).toMatch(/: the folder's default\. Another: -P <name> --user/)
+    // One named, the project's (not in a project here, so the daemon has none to load).
+    await expect(superego(['extension', 'reload', '-P', 'lab'], undefined, project)).rejects.toThrow(/No profile lab for .*project\/\.superego\/profiles\/lab\n/)
     const error = await superego(['extension', 'reload', '-P', 'nope'], undefined, project).then(() => '', (e: Error) => e.message)
     expect(error).toMatch(/No profile nope here or of yours\. The profiles here:\n {2}lab +project +.*lab\n {2}default +yours +/)
     expect(error).toContain('Pick one: superego extension reload -P <name> (yours: -P <name> --user)')
