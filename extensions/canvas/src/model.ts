@@ -2,7 +2,7 @@
 // pure edits the board makes (move, resize, add a prompt's round); edge routing lives in edges.ts. No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
 import {
-  ADDED_KIND, CANVAS_V, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, qualify, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Viewport,
+  ADDED_KIND, CANVAS_V, DEFAULT_VIEWPORT, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, qualify, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Scheme, type Viewport,
 } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -635,6 +635,102 @@ export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlac
   const next = { ...round, frames: [...round.frames, ...frames] }
   const rounds = round.frames.length ? canvas.rounds.map((r) => r.id === round.id ? next : r) : [...canvas.rounds, next]
   return { canvas: { ...canvas, last: Math.max(canvas.last ?? 0, next.n), rounds }, round: next, frames }
+}
+
+type PageSpec = { url: string; label?: string; width?: number; height?: number; scheme?: Scheme }
+/** What the agent adds (canvas_add): a title, the brief, a round, a card, frames of pages, and which frames go on. */
+export type AddSpec = {
+  title?: string
+  brief?: { ask: string; read?: string }
+  round?: { kind: string; card?: string; from?: string[] }
+  card?: string
+  frames?: PageSpec[]
+  pick?: { frame: string; as: 'chosen' | 'dropped' | 'none' }[]
+}
+
+/** The brief (round 0) set: its ask, and the agent's read as its card; where it was, kept. */
+function setBrief(rounds: Round[], { ask, read }: { ask: string; read?: string }): Round[] {
+  const old = rounds.find((r) => r.n === 0)
+  const brief: Round = {
+    id: 'brief', n: 0, kind: 'The ask', at: old?.at ?? Date.now(), ask,
+    cards: read ? [{ id: 'brief-1', text: read }] : old?.cards ?? [], frames: old?.frames ?? [],
+    ...(old?.askPos ? { askPos: old.askPos } : {}),
+    ...(old?.rowPos ? { rowPos: old.rowPos } : {}),
+  }
+  return [brief, ...rounds.filter((r) => r.n !== 0)]
+}
+
+/** Frames of pages after a round's own, each waiting to be captured (`capturing`). */
+function pageFrames(round: Round, pages: PageSpec[]): Frame[] {
+  return pages.map((f, k): Frame => {
+    const letter = LETTERS[(round.frames.length + k) % LETTERS.length]!
+    return {
+      id: `${round.id === 'brief' ? 'b' : round.id}${letter.toLowerCase()}`, letter, label: f.label ?? '', url: f.url,
+      viewport: { width: f.width ?? DEFAULT_VIEWPORT.width, height: f.height ?? DEFAULT_VIEWPORT.height },
+      scheme: f.scheme ?? 'light', capturing: true,
+    }
+  })
+}
+
+/** Frames picked (chosen, dropped) or unpicked (none). */
+function pickFrames(rounds: Round[], picks: Map<string, 'chosen' | 'dropped' | 'none'>): Round[] {
+  return rounds.map((r) => ({
+    ...r,
+    frames: r.frames.map((f) => {
+      const as = picks.get(f.id)
+      if (!as) return f
+      const { pick: _, ...rest } = f
+      return as === 'none' ? rest : { ...rest, pick: as }
+    }),
+  }))
+}
+
+/**
+ * What the agent asks added, in order: the title, the brief, a new round, a card and frames on the latest round, picks.
+ * The canvas then, the frames made (to capture), and what was done, in words.
+ */
+export function addPages(canvas: Canvas, spec: AddSpec): { canvas: Canvas; frames: Frame[]; done: string[] } {
+  const done: string[] = []
+  const next = { ...canvas, rounds: [...canvas.rounds] }
+  const ids = new Set(next.rounds.flatMap((r) => r.frames.map((f) => f.id)))
+  for (const f of spec.round?.from ?? []) if (!ids.has(f)) throw new Error(`No frame ${f} to build on (frames: ${[...ids].join(', ') || 'none'}).`)
+  for (const p of spec.pick ?? []) if (!ids.has(p.frame)) throw new Error(`No frame ${p.frame} to pick.`)
+  if (spec.title) { next.title = spec.title; done.push(`titled it “${spec.title}”`) }
+  if (spec.brief) {
+    const had = next.rounds.some((r) => r.n === 0)
+    next.rounds = setBrief(next.rounds, spec.brief)
+    done.push(had ? 'changed the brief' : 'added the brief')
+  }
+  if (spec.round) {
+    const n = nextRound(next)
+    next.last = n
+    next.rounds.push({
+      id: `r${n}`, n, kind: spec.round.kind, at: Date.now(), cards: [], frames: [],
+      ...(spec.round.from?.length ? { from: spec.round.from } : {}),
+    })
+    done.push(`added round ${n} (${spec.round.kind})`)
+  }
+  const card = spec.round?.card ?? spec.card
+  const i = next.rounds.length - 1
+  const target = next.rounds[i]
+  if ((card || spec.frames?.length) && !target) throw new Error('Start with a brief or a round.')
+  const where = (r: Round) => r.n ? `round ${r.n}` : 'the brief'
+  if (target && card) {
+    next.rounds[i] = { ...target, cards: [...target.cards, { id: `${target.id}-${target.cards.length + 1}`, text: card }] }
+    done.push(`added a card to ${where(target)}`)
+  }
+  let frames: Frame[] = []
+  if (target && spec.frames?.length) {
+    const round = next.rounds[i]!
+    frames = pageFrames(round, spec.frames)
+    next.rounds[i] = { ...round, frames: [...round.frames, ...frames] }
+    done.push(`added ${frames.length} frame${frames.length === 1 ? '' : 's'} to ${where(round)}: ${frames.map((f) => f.id).join(', ')}`)
+  }
+  if (spec.pick?.length) {
+    next.rounds = pickFrames(next.rounds, new Map(spec.pick.map((p) => [p.frame, p.as])))
+    done.push(spec.pick.map((p) => `${p.frame} ${p.as === 'none' ? 'unpicked' : p.as}`).join(', '))
+  }
+  return { canvas: next, frames, done }
 }
 
 /** A frame's name for its label: its label, else its prompt, else its address, without the scheme. */

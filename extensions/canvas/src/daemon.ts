@@ -14,12 +14,12 @@ import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works
 import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superegotools/daemon'
 import { RpcError, type Json } from '@superegotools/protocol'
 import {
-  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
+  addImages, addPages, type AddSpec, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
 } from './model.ts'
 import {
-  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_VIEWPORT, EMPTY, frameOf,
-  IMAGE_SIZES, type ImageModel, KEY_SETTING, lastRound, modelRef, nextRound, noteOf, outbox, PANE, payloadBlock, pictureName, promptOf, referencesProblem,
-  type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Scheme, type Shape,
+  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, EMPTY, frameOf,
+  IMAGE_SIZES, type ImageModel, KEY_SETTING, lastRound, modelRef, noteOf, outbox, PANE, payloadBlock, pictureName, promptOf, referencesProblem,
+  type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Shape,
 } from './shared.ts'
 import {
   googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
@@ -30,7 +30,6 @@ import { describeCanvas } from './describe.ts'
 import { createWork, interrupted, interruptedIds, settle } from './work.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 export type { GenerateRequest, Generator, ImageAuth, ImageProvider, InputImage, ProviderModel } from './images.ts'
 
@@ -393,84 +392,15 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
 
   // ── Adding pages ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  type FrameSpec = { url: string; label?: string; width?: number; height?: number; scheme?: Scheme }
-  type AddSpec = {
-    title?: string
-    brief?: { ask: string; read?: string }
-    round?: { kind: string; card?: string; from?: string[] }
-    card?: string
-    frames?: FrameSpec[]
-    pick?: { frame: string; as: 'chosen' | 'dropped' | 'none' }[]
-  }
-
   /** Add what's asked; the frames made, to capture, and what was done, in words. */
   async function add(thread: string, spec: AddSpec): Promise<{ frames: Frame[]; done: string[] }> {
-    const done: string[] = []
-    let made: Frame[] = []
+    let made: { frames: Frame[]; done: string[] } = { frames: [], done: [] }
     await edit(thread, (canvas) => {
-      const next = { ...canvas, rounds: [...canvas.rounds] }
-      const ids = new Set(next.rounds.flatMap((r) => r.frames.map((f) => f.id)))
-      for (const f of spec.round?.from ?? []) if (!ids.has(f)) throw new Error(`No frame ${f} to build on (frames: ${[...ids].join(', ') || 'none'}).`)
-      for (const p of spec.pick ?? []) if (!ids.has(p.frame)) throw new Error(`No frame ${p.frame} to pick.`)
-      if (spec.title) { next.title = spec.title; done.push(`titled it “${spec.title}”`) }
-      if (spec.brief) {
-        const old = next.rounds.find((r) => r.n === 0)
-        const brief: Round = {
-          id: 'brief', n: 0, kind: 'The ask', at: old?.at ?? Date.now(), ask: spec.brief.ask,
-          cards: spec.brief.read ? [{ id: 'brief-1', text: spec.brief.read }] : old?.cards ?? [], frames: old?.frames ?? [],
-          ...(old?.askPos ? { askPos: old.askPos } : {}),
-          ...(old?.rowPos ? { rowPos: old.rowPos } : {}),
-        }
-        next.rounds = [brief, ...next.rounds.filter((r) => r.n !== 0)]
-        done.push(old ? 'changed the brief' : 'added the brief')
-      }
-      if (spec.round) {
-        const n = nextRound(next)
-        next.last = n
-        next.rounds.push({
-          id: `r${n}`, n, kind: spec.round.kind, at: Date.now(), cards: [], frames: [],
-          ...(spec.round.from?.length ? { from: spec.round.from } : {}),
-        })
-        done.push(`added round ${n} (${spec.round.kind})`)
-      }
-      const card = spec.round?.card ?? spec.card
-      const target = next.rounds.at(-1)
-      if ((card || spec.frames?.length) && !target) throw new Error('Start with a brief or a round.')
-      if (target && card) {
-        const i = next.rounds.length - 1
-        next.rounds[i] = { ...target, cards: [...target.cards, { id: `${target.id}-${target.cards.length + 1}`, text: card }] }
-        done.push(`added a card to ${target.n ? `round ${target.n}` : 'the brief'}`)
-      }
-      if (target && spec.frames?.length) {
-        const i = next.rounds.length - 1
-        const round = next.rounds[i]!
-        made = spec.frames.map((f, k): Frame => {
-          const letter = LETTERS[(round.frames.length + k) % LETTERS.length]!
-          return {
-            id: `${round.id === 'brief' ? 'b' : round.id}${letter.toLowerCase()}`, letter, label: f.label ?? '', url: f.url,
-            viewport: { width: f.width ?? DEFAULT_VIEWPORT.width, height: f.height ?? DEFAULT_VIEWPORT.height },
-            scheme: f.scheme ?? 'light', capturing: true,
-          }
-        })
-        next.rounds[i] = { ...round, frames: [...round.frames, ...made] }
-        done.push(`added ${made.length} frame${made.length === 1 ? '' : 's'} to ${round.n ? `round ${round.n}` : 'the brief'}: ${made.map((f) => f.id).join(', ')}`)
-      }
-      if (spec.pick?.length) {
-        const picks = new Map(spec.pick.map((p) => [p.frame, p.as]))
-        next.rounds = next.rounds.map((r) => ({
-          ...r,
-          frames: r.frames.map((f) => {
-            const as = picks.get(f.id)
-            if (!as) return f
-            const { pick: _, ...rest } = f
-            return as === 'none' ? rest : { ...rest, pick: as }
-          }),
-        }))
-        done.push(spec.pick.map((p) => `${p.frame} ${p.as === 'none' ? 'unpicked' : p.as}`).join(', '))
-      }
+      const { canvas: next, ...rest } = addPages(canvas, spec)
+      made = rest
       return next
     })
-    return { frames: made, done }
+    return made
   }
 
   /** Open the thread's canvas beside it, unless it's open already. */

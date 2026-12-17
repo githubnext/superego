@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest'
 import { edgesOf } from '../src/edges.ts'
 import {
-  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
+  addImages, addPages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
   type Rect,
 } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame, type Pos } from '../src/shared.ts'
@@ -360,4 +360,27 @@ it("puts added images where they were dropped, in the view's middle past what's 
   expect(pasted.frames[0]!.pos!.y).toBeGreaterThan(r1.y + r1.h)
   // In an empty spot, centred there.
   expect(addImages(canvas, [icon], { centre: { x: -5000, y: -5000 } }).frames[0]!.pos).toEqual({ x: -5100, y: -5050, w: 200 })
+})
+
+it("adds what the agent asks in order, saying what it did: title, brief, round, card, pages, picks", () => {
+  expect(() => addPages(EMPTY, { card: 'Hi' })).toThrow('Start with a brief or a round.')
+  const first = addPages(EMPTY, { title: 'deck', brief: { ask: 'Make it dense', read: 'My read' }, frames: [{ url: 'http://x/a' }] })
+  expect(first.done).toEqual(['titled it “deck”', 'added the brief', 'added 1 frame to the brief: ba'])
+  expect(first.frames[0]).toMatchObject({ id: 'ba', letter: 'A', label: '', viewport: { width: 1280, height: 800 }, scheme: 'light', capturing: true })
+  expect(first.canvas.rounds[0]).toMatchObject({ id: 'brief', n: 0, ask: 'Make it dense', cards: [{ id: 'brief-1', text: 'My read' }] })
+
+  const placed = { ...first.canvas, rounds: [{ ...first.canvas.rounds[0]!, askPos: { x: 1, y: 2, w: 3 } }] }
+  const next = addPages(placed, {
+    brief: { ask: 'Denser' }, round: { kind: 'Directions', card: 'Card', from: ['ba'] },
+    frames: [{ url: 'http://x/b', label: 'B', width: 400, height: 300, scheme: 'dark' }, { url: 'http://x/c' }], pick: [{ frame: 'ba', as: 'chosen' }],
+  })
+  expect(next.done).toEqual(['changed the brief', 'added round 1 (Directions)', 'added a card to round 1', 'added 2 frames to round 1: r1a, r1b', 'ba chosen'])
+  // The brief keeps its card, frames and place.
+  expect(next.canvas.rounds[0]).toMatchObject({ ask: 'Denser', askPos: { x: 1, y: 2, w: 3 }, cards: [{ id: 'brief-1' }], frames: [{ id: 'ba', pick: 'chosen' }] })
+  expect(next.canvas.rounds[1]).toMatchObject({ id: 'r1', n: 1, from: ['ba'], cards: [{ id: 'r1-1', text: 'Card' }], frames: [{ id: 'r1a', scheme: 'dark', viewport: { width: 400, height: 300 } }, { id: 'r1b' }] })
+  expect(next.canvas.last).toBe(1)
+  const unpicked = addPages(next.canvas, { pick: [{ frame: 'ba', as: 'none' }] })
+  expect(unpicked.done).toEqual(['ba unpicked'])
+  expect(unpicked.canvas.rounds[0]!.frames[0]!.pick).toBeUndefined()
+  expect(() => addPages(next.canvas, { pick: [{ frame: 'zz', as: 'none' }] })).toThrow('No frame zz to pick.')
 })
