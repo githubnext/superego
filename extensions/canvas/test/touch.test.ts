@@ -156,17 +156,19 @@ it('pans the board under one finger where a mouse draws a marquee; a tap on it c
   expect(selected()).toBe(0)
 })
 
-it("selects a frame tapped by a finger without moving it for a wobble, and moves it for a drag", () => {
+it("selects a frame tapped by a finger without moving it for a wobble, and moves it for a drag", async () => {
   mount()
   drag(item('f:r1a'), 1, [50, 50], [[54, 53], [55, 54]])
   expect(selected()).toBe(1)
   expect(placed).toEqual([])
   drag(item('f:r1a'), 1, [50, 50], [[60, 50], [80, 50]])
+  await act(async () => {})
   expect(placed).toEqual([new Map([['f:r1a', { x: 300, y: 0, w: 1000 }]])])
 
   // A mouse's slop is smaller: as far as that wobble moves it.
   placed = []
   drag(item('f:r1b'), 1, [250, 50], [[255, 53]], 'mouse')
+  await act(async () => {})
   expect(placed).toEqual([new Map([['f:r1b', { x: 2050, y: 30, w: 1000 }]])])
 })
 
