@@ -8,12 +8,13 @@ import { bool, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-work
 import { archiveCheck, defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superegotools/daemon'
 import { RpcError, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
 import { isAbsolute, resolve } from 'node:path'
+import { ProcessIndex } from './index.ts'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
 import { ArchivePending, checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
-  lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
+  lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessInfo,
 } from './shared.ts'
 
 /** What ended is removed after this long. */
@@ -74,123 +75,10 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       }
 
       // ── The threads, as last listed: whose folder is where, which continues which ─────────────────────────────────
-      const threads = new Map<string, ThreadInfo>()
-      const continues = new Map<string, string>()
-      /** Threads by their working folder (`cwd -> Set<threadId>`), for O(1) lookup when a folder process changes. */
-      const threadsByFolder = new Map<string, Set<string>>()
-      /** Reverse continuation index (`parentId -> Set<childId>`), for finding descendant threads when a thread's process changes. */
-      const continuedBy = new Map<string, Set<string>>()
-      const addIndex = (map: Map<string, Set<string>>, key: string, value: string) => {
-        let set = map.get(key)
-        if (!set) map.set(key, set = new Set())
-        set.add(value)
-      }
-      const removeIndex = (map: Map<string, Set<string>>, key: string, value: string) => {
-        const set = map.get(key)
-        if (!set) return
-        set.delete(value)
-        if (set.size === 0) map.delete(key)
-      }
-      const forgetThread = (id: string) => {
-        const prev = threads.get(id)
-        if (prev) removeIndex(threadsByFolder, prev.cwd, id)
-        threads.delete(id)
-      }
-      const know = (thread: ThreadInfo) => {
-        const prev = threads.get(thread.id)
-        if (prev && prev.cwd !== thread.cwd) removeIndex(threadsByFolder, prev.cwd, thread.id)
-        if (thread.archived) forgetThread(thread.id)
-        else {
-          threads.set(thread.id, thread)
-          addIndex(threadsByFolder, thread.cwd, thread.id)
-        }
-        if (thread.continues) {
-          continues.set(thread.id, thread.continues)
-          addIndex(continuedBy, thread.continues, thread.id)
-        }
-      }
+      const index = new ProcessIndex()
       const relist = async () => {
-        const all = await superego.threads.list()
-        threads.clear()
-        threadsByFolder.clear()
-        for (const thread of all) know(thread)
+        index.replaceThreads(await superego.threads.list())
         publish()
-      }
-      /** A thread and those it continues: their processes are its. */
-      const lineOf = (id: string) => {
-        const ids = [id]
-        for (let at = continues.get(id); at && !ids.includes(at); at = continues.get(at)) ids.push(at)
-        return ids
-      }
-      /** Active threads affected by a change to a process with `owner` (its thread + continuations, or its folder's threads). */
-      function affectedBy(owner: Owner): string[] {
-        if ('folder' in owner) return [...(threadsByFolder.get(owner.folder) ?? [])]
-        if ('thread' in owner) {
-          const result: string[] = []
-          const seen = new Set<string>()
-          const queue = [owner.thread]
-          for (let i = 0; i < queue.length; i++) {
-            const id = queue[i]!
-            if (seen.has(id)) continue
-            seen.add(id)
-            if (threads.has(id)) result.push(id)
-            const children = continuedBy.get(id)
-            if (children) for (const child of children) queue.push(child)
-          }
-          return result
-        }
-        return []
-      }
-      /** Processes indexed by thread owner and folder owner so `listOf` avoids scanning all `runner.records`. */
-      const recordsByThread = new Map<string, Set<ProcessRecord>>()
-      const recordsByFolder = new Map<string, Set<ProcessRecord>>()
-      const indexRecord = (record: ProcessRecord) => {
-        if ('thread' in record.owner) {
-          let set = recordsByThread.get(record.owner.thread)
-          if (!set) recordsByThread.set(record.owner.thread, set = new Set())
-          set.add(record)
-        } else if ('folder' in record.owner) {
-          let set = recordsByFolder.get(record.owner.folder)
-          if (!set) recordsByFolder.set(record.owner.folder, set = new Set())
-          set.add(record)
-        }
-      }
-      const unindexRecord = (record: ProcessRecord) => {
-        if ('thread' in record.owner) {
-          const set = recordsByThread.get(record.owner.thread)
-          if (set) { set.delete(record); if (set.size === 0) recordsByThread.delete(record.owner.thread) }
-        } else if ('folder' in record.owner) {
-          const set = recordsByFolder.get(record.owner.folder)
-          if (set) { set.delete(record); if (set.size === 0) recordsByFolder.delete(record.owner.folder) }
-        }
-      }
-      const rebuildRecordIndex = () => {
-        recordsByThread.clear()
-        recordsByFolder.clear()
-        for (const record of runner.records.values()) indexRecord(record)
-      }
-      /** A thread's processes and its folder's: its own first, then by when each was made. */
-      function listOf(id: string): ProcessRecord[] {
-        const result: ProcessRecord[] = []
-        for (const ancestor of lineOf(id)) {
-          const set = recordsByThread.get(ancestor)
-          if (set) for (const p of set) result.push(p)
-        }
-        const cwd = threads.get(id)?.cwd
-        if (cwd) {
-          const set = recordsByFolder.get(cwd)
-          if (set) for (const p of set) result.push(p)
-        }
-        return result.sort((a, b) => Number('folder' in a.owner) - Number('folder' in b.owner) || a.createdAt - b.createdAt)
-      }
-      const factsOf = (id: string): ProcessFacts | undefined => {
-        const list = listOf(id)
-        const facts = {
-          running: list.filter((p) => p.state === 'running' || p.state === 'stopping').length,
-          starting: list.filter((p) => p.state === 'starting').length,
-          failed: list.filter((p) => p.state === 'failed' && !p.seen).length,
-        }
-        return facts.running || facts.starting || facts.failed ? facts : undefined
       }
 
       // ── Publishing: each thread's list, its facts, each process's output mark ─────────────────────────────────────
@@ -199,19 +87,19 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       function publish(only?: Iterable<string>) {
         if (superego.signal.aborted) return
         let changedFacts = false
-        for (const id of only ?? threads.keys()) {
-          if (!threads.has(id)) continue
-          const records = listOf(id)
+        for (const id of only ?? index.threads.keys()) {
+          if (!index.threads.has(id)) continue
+          const records = index.listOf(id)
           const list = records.map(infoOf)
           const text = JSON.stringify(list)
           if (published.get(id) !== text) { published.set(id, text); lists.set(id, list) }
-          const nextFacts = records.length ? factsOf(id) : undefined
+          const nextFacts = records.length ? index.factsOf(id) : undefined
           const now = nextFacts ? `${nextFacts.running}:${nextFacts.starting}:${nextFacts.failed}` : ''
           if ((facts.get(id) ?? '') !== now) { facts.set(id, now); changedFacts = true }
         }
         if (changedFacts) superego.invalidate()
       }
-      superego.facts(({ id }) => factsOf(id))
+      superego.facts(({ id }) => index.factsOf(id))
 
       const pendingMarks = new Map<string, OutputMark>()
       let markTimer: ReturnType<typeof setTimeout> | undefined
@@ -271,11 +159,11 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         changed: (record, removed) => {
           if (removed) {
             marks.delete(record.id)
-            unindexRecord(record)
+            index.unindexRecord(record)
           } else {
-            indexRecord(record)
+            index.indexRecord(record)
           }
-          const affected = affectedBy(record.owner)
+          const affected = index.affectedBy(record.owner)
           if (affected.length) publish(affected)
         },
         output: (record, mark) => {
@@ -360,7 +248,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       // The records kept, read and taken back before anything acts on them (an action, a read, a tool): a definition
       // put meanwhile would make a second of the same name, and a stop wouldn't find what to stop yet.
       const loaded = runner.load().then(({ rebuilt }) => {
-        rebuildRecordIndex()
+        index.rebuildRecords(runner.records.values())
         if (rebuilt !== undefined) trouble.set(`${fileTrouble ?? "processes.json didn't read."} Found ${rebuilt} process${rebuilt === 1 ? '' : 'es'} again from their folders.`)
       })
       const adopted = loaded.then(() => runner.adopt())
@@ -432,23 +320,27 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         return { text, from: slice.from, end: slice.end, start: record.start, first: slice.first }
       }
 
+      type WaitTarget = { kind: 'ready' } | { kind: 'exit' } | { kind: 'pattern'; test: (text: string) => boolean }
+      const parseWaitTarget = (what: string): WaitTarget =>
+        what === 'ready' ? { kind: 'ready' } : what === 'exit' ? { kind: 'exit' } : { kind: 'pattern', test: matcher(what) }
+
       /** Wait for it: ready, ended, or text in its output (this run's), up to `timeout` seconds. */
       async function wait(record: ProcessRecord, what: string, timeout: number, signal?: AbortSignal): Promise<WaitOutcome> {
-        const test = what === 'ready' || what === 'exit' ? undefined : matcher(what)
+        const target = parseWaitTarget(what)
         const done = (outcome: WaitOutcome['outcome']) => async (): Promise<WaitOutcome> => {
           const slice = await runner.logOf(record).read(record.start)
           if (ended(record.state)) runner.learnt(record.id)
           return { outcome, process: infoOf(record), tail: tail(slice.text, REPORT_LINES) }
         }
         const check = (text?: string): WaitOutcome['outcome'] | undefined => {
-          if (test && text !== undefined && test(text)) return 'matched'
-          if (what === 'ready' && record.state === 'running') return 'ready'
+          if (target.kind === 'pattern' && text !== undefined && target.test(text)) return 'matched'
+          if (target.kind === 'ready' && record.state === 'running') return 'ready'
           if (!live(record.state)) return 'exited'
           return undefined
         }
         // Text already there, in this run's output.
-        let window = test ? (await runner.logOf(record).read(record.start)).text : ''
-        const now = check(test ? window : undefined)
+        let window = target.kind === 'pattern' ? (await runner.logOf(record).read(record.start)).text : ''
+        const now = check(target.kind === 'pattern' ? window : undefined)
         if (now) return done(now)()
         return new Promise<WaitOutcome>((resolve, reject) => {
           const finish = (outcome: WaitOutcome['outcome']) => { off(); clearTimeout(timer); signal?.removeEventListener('abort', aborted); done(outcome)().then(resolve, reject) }
@@ -531,7 +423,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         await fromLoaded
         const record = runner.records.get(id)
         if (!record) return undefined
-        const whose = 'thread' in record.owner ? (lineOf(thread.id).includes(record.owner.thread) ? "this thread's" : `thread ${record.owner.thread}'s`)
+        const whose = 'thread' in record.owner ? (index.lineOf(thread.id).includes(record.owner.thread) ? "this thread's" : `thread ${record.owner.thread}'s`)
           : 'folder' in record.owner ? (record.owner.folder === thread.cwd ? "this thread's folder's" : `the folder ${record.owner.folder}'s`) : "the machine's"
         return `${JSON.stringify(titleOf(record))}, ${whose}, ${record.state}${record.exitCode !== undefined && record.exitCode !== null && ended(record.state) ? ` (exit code ${record.exitCode})` : ''}. `
           + `Read its output with process_logs (id: ${JSON.stringify(record.id)}).`
@@ -540,8 +432,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         await fromLoaded
         if (all) return [...runner.records.values()].map(infoOf)
         if (thread) {
-          if (!threads.has(thread)) know(await superego.threads.get(thread))
-          return listOf(thread).map(infoOf)
+          if (!index.threads.has(thread)) index.know(await superego.threads.get(thread))
+          return index.listOf(thread).map(infoOf)
         }
         if (folder) return [...runner.records.values()].filter((p) => 'folder' in p.owner && p.owner.folder === folder).map(infoOf)
         throw new RpcError('invalid', 'Say whose: `thread`, `folder` or `all`.')
@@ -567,13 +459,13 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           const byId = runner.records.get(ref)
           if (byId) return byId
           // By its name, else by its command as it was given.
-          const mine = listOf(thread)
+          const mine = index.listOf(thread)
           const named = mine.some((p) => p.name === ref) ? mine.filter((p) => p.name === ref) : mine.filter((p) => p.command === ref)
           const found = named.find((p) => live(p.state)) ?? named.at(-1)
           if (!found) throw new Error(`No process ${ref} here: process_list lists them.`)
           return found
         },
-        list: async (thread, all) => (await fromLoaded, all ? [...runner.records.values()] : listOf(thread)),
+        list: async (thread, all) => (await fromLoaded, all ? [...runner.records.values()] : index.listOf(thread)),
         read: (record, options) => read(record, options),
         learnt: (record) => runner.learnt(record.id),
         wait,
@@ -597,17 +489,17 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
       }
       superego.thread({
-        started(thread) { know(thread); publish([thread.id]) },
-        turnStart(thread) { running.set(thread.id, Date.now()); know(thread) },
+        started(thread) { index.know(thread); publish([thread.id]) },
+        turnStart(thread) { running.set(thread.id, Date.now()); index.know(thread) },
         turnEnd(thread) { running.delete(thread.id); reports.idle(thread.id) },
         // Stop before worktree cleanup; recheck shared folders on concurrent exits.
         archiving: drainThread,
         async archived(thread) {
           archived.set(thread.id, thread.cwd)
-          forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id)
+          index.forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id)
           try { return await drainThread(thread) } catch (error) { fail("couldn't stop its processes", error); throw error }
         },
-        unarchived(thread) { archived.delete(thread.id); know(thread); publish([thread.id]) },
+        unarchived(thread) { archived.delete(thread.id); index.know(thread); publish([thread.id]) },
       })
 
       // Switched off on this machine: what runs stops.
