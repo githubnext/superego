@@ -8,6 +8,7 @@ import { intentOf } from './intent.ts'
 import type { EntryLike } from './proof.ts'
 import { externalAgent, quotaOf, running } from './slots.ts'
 import type { DeliveryResult } from './delivery.ts'
+import { linkTo } from './remote.ts'
 
 const MINUTE = 60_000
 /** How much of a lane's answer its report keeps. */
@@ -29,14 +30,14 @@ export function lastStep(activeAt: number, entries: readonly EntryLike[], call: 
   return Math.max(activeAt, call?.since ?? 0, ...times.filter((t): t is number => typeof t === 'number'))
 }
 
-const minutes = (ms: number) => `${Math.max(1, Math.round(ms / MINUTE))} min`
+export const minutes = (ms: number) => `${Math.max(1, Math.round(ms / MINUTE))} min`
 /** A lane's tool call as the board has it: what its command is at, the command itself left out. */
 export const onBoard = ({ command, ...call }: ThreadActivity): LaneActivity => {
   const intent = command ? intentOf(command) : undefined
   return intent ? { ...call, intent } : call
 }
 /** The tool call a lane is in, in words: its tool, and what it's at. */
-const callWords = (activity: LaneActivity) => `${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}`
+export const callWords = (activity: LaneActivity) => `${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}`
 /** A stall, as the lead is told it: one tool call running all along, or no progress at all. */
 export const stalledWords = (name: string, ms: number, activity: LaneActivity | undefined) => activity
   ? `${name} has been in ${callWords(activity)} for ${minutes(ms)}, with no other progress.`
@@ -77,11 +78,10 @@ export type LaneTickDeps<S extends TickState> = {
   proofFor(lane: string, answer: string | undefined, link?: MachineEntry): Promise<Proof | undefined>
   claimLanes(link: MachineEntry | undefined, threads: string[]): Promise<{ taken: Set<string>; owned?: Set<string> } | null>
   delivery: { deliver(lead: ThreadInfo, key: string, note: HeldNote): Promise<DeliveryResult> }
-  linkTo(t: { id: string; title: string }): string
 }
 
 export function createLaneTick<S extends TickState>({
-  superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery, linkTo,
+  superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery,
 }: LaneTickDeps<S>) {
   /**
    * What each working lane is doing, and the watchdog over them: a lane whose last step is older than its lead's

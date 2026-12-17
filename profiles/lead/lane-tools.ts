@@ -9,18 +9,16 @@ import {
 } from 'superego'
 import { describe, type HeldNote, type LaneActivity, type LeadPaused, type Proof, type Report } from './shared.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
-import { named, type Remote } from './remote.ts'
+import { linkTo, named, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
 import { marker, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
 import { noWorktree } from './remote-lanes.ts'
+import { callWords, minutes, onBoard, outcomeOf } from './tick.ts'
 
 const MINUTE = 60_000
 const ANSWER_CLIP = 6_000
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
-const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
-const minutes = (ms: number) => `${Math.max(1, Math.round(ms / MINUTE))} min`
-const callWords = (activity: LaneActivity) => `${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}`
 const doing = (activity: LaneActivity | undefined) => activity ? `, in ${callWords(activity)}` : ''
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const wholePath = (folder: string, path: string) =>
@@ -94,14 +92,12 @@ export type LaneToolsDeps<S extends LaneToolsState> = {
   quietStall(leadId: string, key: string, snooze?: number): Promise<boolean>
   forget(leadId: string, key: string): Promise<unknown>
   land: ReturnType<typeof lander>
-  onBoard(call: ThreadActivity): LaneActivity
-  outcomeOf(t: ThreadInfo, now: number): Report['outcome'] | undefined
 }
 
 export function createLaneTools<S extends LaneToolsState>({
   superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
   slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
-  quietStall, forget, land, onBoard, outcomeOf,
+  quietStall, forget, land,
 }: LaneToolsDeps<S>) {
   return [
     defineTool({

@@ -8,7 +8,7 @@
 //    explicit `threadNotCreated`), or uncertain (holding its slot until `findLaunch` recovers it or the user releases it).
 import { randomUUID } from 'node:crypto'
 import { RpcError, type DaemonApi, type MachineEntry, type ThreadInfo } from 'superego'
-import { isRemoteKey, machineError, named, remoteKey, type Remote } from './remote.ts'
+import { isRemoteKey, linkTo, machineError, named, remoteKey, type Remote } from './remote.ts'
 import type { Decision, HeldNote, LeadPaused, Plan } from './shared.ts'
 import type { EntryLike } from './proof.ts'
 import type { LaneAt } from './land.ts'
@@ -71,7 +71,6 @@ export type DeliveryDeps<S extends DeliveryState> = {
     claim(leadId: string, entry: SlotClaim): void
     releaseClaim(leadId: string, thread?: string): void
   }
-  linkTo(t: { id: string; title: string }): string
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -81,7 +80,7 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 }
 
 export function createDelivery<S extends DeliveryState>({
-  superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots, linkTo,
+  superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots,
 }: DeliveryDeps<S>) {
   // A persisted attempt with no live sender may have reached the lane. Never replay it on restart.
   const activeClaims = new Set<string>()

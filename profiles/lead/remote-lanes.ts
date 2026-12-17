@@ -17,9 +17,8 @@ import {
 import { externalAgent, running } from './slots.ts'
 import { keyedLock } from './lock.ts'
 import type { DeliveryResult, Start } from './delivery.ts'
+import { endedOf, lastStep, onBoard, outcomeOf, quieted, REPORT_ANSWER, STEP_ENTRIES, stalledWords, type Quiet } from './tick.ts'
 
-const REPORT_ANSWER = 4_000
-const STEP_ENTRIES = 5
 /** What lane_start's `machine` may say for this one. */
 const HERE = new Set(['here', 'local', 'this'])
 
@@ -35,7 +34,7 @@ export type RemoteState = {
   held?: Record<string, HeldNote>
   sending?: Record<string, HeldNote>
   reports?: Report[]
-  quiet?: Record<string, { at: number; until?: number }>
+  quiet?: Record<string, Quiet>
   remote?: Record<string, Remote>
   unreachable?: Record<string, number>
   awayTold?: string[]
@@ -64,12 +63,6 @@ export type RemoteLanesDeps<S extends RemoteState> = {
     continues(lead: ThreadInfo, owner: string): Promise<boolean>
     deliver(lead: ThreadInfo, key: string, note: HeldNote): Promise<DeliveryResult>
   }
-  onBoard(call: ThreadActivity): LaneActivity
-  lastStep(activeAt: number, entries: readonly EntryLike[], call: { since: number } | undefined): number
-  stalledWords(name: string, ms: number, activity: LaneActivity | undefined): string
-  quieted(q: { at: number; until?: number } | undefined, since: number, at: number): boolean
-  outcomeOf(t: ThreadInfo, now: number): Report['outcome'] | undefined
-  endedOf(t: ThreadInfo): 'done' | 'error' | undefined
   withRemote(s: S, key: string, change: (r: Remote) => Remote): S
   withoutRemote(s: S, key: string): S
 }
@@ -79,7 +72,7 @@ export const noWorktree = (label: string) =>
 
 export function createRemoteLanes<S extends RemoteState>({
   superego, awayMs, state, keep, post, poke, remoteCall, linkOf, laneProfileOf, stallOf,
-  claimLanes, proofFor, delivery, onBoard, lastStep, stalledWords, quieted, outcomeOf, endedOf,
+  claimLanes, proofFor, delivery,
   withRemote, withoutRemote,
 }: RemoteLanesDeps<S>) {
   /** The "Lanes may run on" setting. */

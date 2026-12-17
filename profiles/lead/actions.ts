@@ -7,13 +7,12 @@ import {
 } from 'superego'
 import { LANDING, type Decision, type HeldNote, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
 import type { lander, landingOf } from './land.ts'
-import { named, remoteKey, type Remote } from './remote.ts'
+import { linkTo, named, remoteKey, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
 import { retire, type EnqueueResult, type Launching, type Queued } from './delivery.ts'
 import type { LaneNow } from './lane-tools.ts'
 
 const MINUTE = 60_000
-const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
 const minutes = (ms: number) => `${Math.max(1, Math.round(ms / MINUTE))} min`
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()

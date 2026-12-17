@@ -22,7 +22,7 @@ import {
 import { storedPlan } from './graph.ts'
 import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
-import { isRemoteKey, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
+import { isRemoteKey, linkTo, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
 import { createSlots, externalAgent, quotaOf, running } from './slots.ts'
 import { createDelivery, marker, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes } from './remote-lanes.ts'
@@ -31,7 +31,7 @@ import { createLaneTools } from './lane-tools.ts'
 import { createBoardTools } from './board-tools.ts'
 import { registerActions } from './actions.ts'
 import { keyedLock } from './lock.ts'
-import { createLaneTick, endedOf, lastStep, onBoard, outcomeOf, quieted, stalledWords, type Quiet } from './tick.ts'
+import { createLaneTick, endedOf, onBoard, quieted, type Quiet } from './tick.ts'
 
 const MINUTE = 60_000
 /** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
@@ -97,7 +97,6 @@ export type LeadOptions = {
   minuteMs?: number
 }
 
-const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 /** Schedules' list of a thread's schedules (`schedules.list`), as much of each as the board reads. */
@@ -554,11 +553,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const linkOf = (machine: string) => superego.machines.list().find((m) => m.machine?.id === machine)
 
       const delivery = createDelivery<State>({
-        superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots, linkTo,
+        superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots,
       })
 
       const laneTick = createLaneTick<State>({
-        superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery, linkTo,
+        superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery,
       })
 
       /** A lead's state with its remote lane `key` changed (as it was, where it's gone). */
@@ -573,7 +572,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       const remotes = createRemoteLanes<State>({
         superego, awayMs, state, keep, post, poke: () => poke(), remoteCall, linkOf, laneProfileOf, stallOf,
-        claimLanes, proofFor, delivery, onBoard, lastStep, stalledWords, quieted, outcomeOf, endedOf,
+        claimLanes, proofFor, delivery,
         withRemote, withoutRemote,
       })
 
@@ -862,7 +861,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const laneTools = createLaneTools<State>({
         superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
         slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
-        quietStall, forget, land, onBoard, outcomeOf,
+        quietStall, forget, land,
       })
       const boardTools = createBoardTools<State>({
         superego, leadOf, state, keep, clear, boardEmpty, showBoard, poke, live,

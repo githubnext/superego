@@ -64,6 +64,9 @@ export function machineError(error: unknown, label: string) {
   return error instanceof Error ? error : new Error(String(error))
 }
 
+/** A thread here, as a link the lead reads (a lane there can't be linked: `named`). */
+export const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
+
 /** A lane there, named in words: `"Fix dates" (thread 7 on workbox)`. */
 export const named = (lane: { title: string; thread?: string; id?: string }, label: string) =>
   `"${lane.title.replace(/"/g, "'")}" (thread ${lane.thread ?? lane.id} on ${label})`

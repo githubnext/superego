@@ -12,7 +12,7 @@ import {
   LANE_KINDS, type Decision, type DecisionOpen, type Known, type Plan,
 } from './shared.ts'
 import { planOf, type PlanArgs } from './graph.ts'
-import { named, type Remote } from './remote.ts'
+import { linkTo, named, type Remote } from './remote.ts'
 
 /** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
 const OPTIONS = 8
@@ -20,7 +20,6 @@ const OPTIONS = 8
 const DECISION_IMAGES = 8
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
-const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const listedNames = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
