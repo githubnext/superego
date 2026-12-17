@@ -207,6 +207,58 @@ function read<T>(work: () => T, what?: string): T {
   }
 }
 
+/** Clear the live command-process receipt fields on a pending firing once the command finishes. */
+function clearCommandRun(pending: NonNullable<Schedule['pending']>) {
+  delete pending.process
+  delete pending.run
+  delete pending.timedOut
+  delete pending.deadline
+}
+
+/** Merge a partial update onto an existing schedule into the full input `shape()` validates. */
+function mergeUpdateInput(s: Schedule, change: ScheduleChange, said: string | undefined, repeating: boolean): Omit<NewSchedule, 'thread'> {
+  // Its command as it stands, changed by what's given (`command: ''` takes it away).
+  const run = change.command !== undefined ? change.command.trim() : s.command?.run
+  const wakeIf = run ? (change.wakeIf ?? s.command?.wakeIf) : change.wakeIf
+  const needsPattern = wakeIf === 'appears' || wakeIf === 'disappears'
+  const pattern = !run ? change.pattern : needsPattern ? (change.pattern ?? s.command?.pattern) : (change.pattern || undefined)
+  const timeout = run ? (change.timeout ?? s.command?.timeout) : change.timeout
+  // A new message names it anew, unless it had a name of its own.
+  const label = change.label ?? (change.message !== undefined && s.label === labelOf(s.message) ? '' : s.label)
+  const until = repeating ? (change.until ?? s.until ?? '') : change.until
+  return {
+    when: said ?? s.said,
+    message: change.message ?? s.message,
+    action: change.action ?? s.action,
+    label,
+    ...(until !== undefined ? { until } : {}),
+    ...(change.maxRuns !== undefined ? { maxRuns: change.maxRuns } : {}),
+    ...(change.ends ? { ends: change.ends } : {}),
+    ...(run ? { command: run } : {}),
+    ...(wakeIf ? { wakeIf } : {}),
+    ...(pattern ? { pattern } : {}),
+    ...(timeout !== undefined ? { timeout } : {}),
+  }
+}
+
+/**
+ * Whether an update rewrote the command text (`rewritten`) or broadened how/when an existing command acts (`reshaped`),
+ * which requires the user's OK again when changed by someone other than the user.
+ */
+function commandChanged(s: Schedule, command: Omit<Command, 'by'> | undefined, shaped: Pick<Schedule, 'maxRuns' | 'ends'>, retimed: boolean) {
+  const was = s.command
+  const rewritten = Boolean(command && command.run !== was?.run)
+  const reshaped = Boolean(command && was) && (
+    command!.wakeIf !== was!.wakeIf
+    || command!.pattern !== was!.pattern
+    || command!.timeout !== was!.timeout
+    || retimed
+    || shaped.maxRuns > s.maxRuns
+    || (shaped.ends ?? Infinity) > (s.ends ?? Infinity)
+  )
+  return { rewritten, reshaped }
+}
+
 export function scheduler(host: SchedulerHost) {
   const all = new Map<string, Schedule>()
   // One change at a time: a tick, an action and a hook never interleave their reads and writes.
@@ -564,10 +616,7 @@ export function scheduler(host: SchedulerHost) {
     run.matched = !outcome.stopped && matched(s.command, run, outcome.output, s.last)
     s.last = run
     const pending = s.pending
-    delete pending.process
-    delete pending.run
-    delete pending.timedOut
-    delete pending.deadline
+    clearCommandRun(pending)
     delete s.error
     touch(s)
     if (!run.matched) {
@@ -709,28 +758,13 @@ export function scheduler(host: SchedulerHost) {
       const said = change.when?.trim()
       const retimed = said !== undefined && said !== s.said
       const repeating = retimed ? repeats(read(() => parseWhen(said, now, tz()))) : repeats(s.when)
-      // Its command as it stands, changed by what's given (`command: ''` takes it away).
-      const run = change.command !== undefined ? change.command.trim() : s.command?.run
-      const wakeIf = run ? change.wakeIf ?? s.command?.wakeIf : change.wakeIf
-      const pattern = !run ? change.pattern : wakeIf === 'appears' || wakeIf === 'disappears' ? change.pattern ?? s.command?.pattern : change.pattern || undefined
-      const timeout = run ? change.timeout ?? s.command?.timeout : change.timeout
-      const input: Omit<NewSchedule, 'thread'> = {
-        when: said ?? s.said, message: change.message ?? s.message, action: change.action ?? s.action,
-        // A new message names it anew, unless it had a name of its own.
-        label: change.label ?? (change.message !== undefined && s.label === labelOf(s.message) ? '' : s.label),
-        ...(repeating ? { until: change.until ?? s.until ?? '' } : change.until ? { until: change.until } : {}),
-        ...(change.maxRuns !== undefined ? { maxRuns: change.maxRuns } : {}),
-        ...(change.ends ? { ends: change.ends } : {}),
-        ...(run ? { command: run } : {}), ...(wakeIf ? { wakeIf } : {}), ...(pattern ? { pattern } : {}), ...(timeout !== undefined ? { timeout } : {}),
-      }
+      const input = mergeUpdateInput(s, change, said, repeating)
       const { command, ...shaped } = shape(input, now, { ...(retimed ? {} : { kept: { when: s.when, next: s.next } }), ...(repeating ? { was: s } : {}) })
       // A command written anew is its writer's, and runs as their shell would; one kept keeps whose it was, and its OK,
       // unless someone other than the user changes what it runs, when, or when it acts: the user allowed the command as
       // it was, so where its shell asks first, that needs their OK again (once → every minute, say).
       const was = s.command
-      const rewritten = Boolean(command && command.run !== was?.run)
-      const reshaped = Boolean(command && was) && (command!.wakeIf !== was!.wakeIf || command!.pattern !== was!.pattern || command!.timeout !== was!.timeout
-        || retimed || shaped.maxRuns > s.maxRuns || (shaped.ends ?? Infinity) > (s.ends ?? Infinity))
+      const { rewritten, reshaped } = commandChanged(s, command, shaped, retimed)
       const fresh = rewritten || (reshaped && who !== 'user')
       // Kept words a thread's agent may not run (its shell gone) pause as they're due, as they would unchanged.
       const asks = fresh ? await allowed(s.thread, who, { lenient: !rewritten }) : Boolean(was?.asks)
