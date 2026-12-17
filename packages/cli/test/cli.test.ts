@@ -70,6 +70,12 @@ describe('superego', () => {
     expect((await superegoJson(['providers'])).find((p: any) => p.id === 'anthropic')).toMatchObject({ stored: true, auth: { type: 'api_key' } })
     await superego(['providers', 'sign-out', 'anthropic'])
     expect((await superegoJson(['providers'])).find((p: any) => p.id === 'anthropic').stored).toBe(false)
+
+    // Secrets: listed by whether each is set, never their values; one no extension declares isn't asked for.
+    const secrets = await superegoJson<{ key: string; set: boolean }[]>(['secrets'])
+    expect(secrets.every((s) => typeof s.key === 'string' && typeof s.set === 'boolean')).toBe(true)
+    await expect(superego(['secrets', 'set', 'no.such'], 'x\n')).rejects.toThrow(/No secret no\.such on This computer/)
+    expect(await superegoJson(['secrets', 'clear', 'no.such'])).toEqual({ key: 'no.such', set: false })
   })
 
   it('lists every provider, signed-in first; adds an OpenAI-compatible one; stars models', async () => {

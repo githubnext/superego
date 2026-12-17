@@ -62,18 +62,18 @@ export async function secretsCommand(rt: CliRuntime, sub: string | undefined, re
   const key = rest[0]
   if (sub !== undefined && ((sub !== 'set' && sub !== 'clear') || !key)) throw new RpcError('usage', `${rt.app.id} secrets [set|clear] <key>`)
   if (sub) rt.userOnly('Set a secret')
-  const snapshot = await rt.on(machine, async (call, hello) => {
+  const { snapshot, kept } = await rt.on(machine, async (call, hello) => {
     // A daemon from before secrets has none to list or set: said as what to do, not as an unknown action.
     if (!offers(hello, 'secrets')) throw new RpcError('not_supported', `${machine.label} runs a Superego without secrets`, { hint: `Update it: ${rt.app.id} machines update ${machine.label}` })
-    return (await call('settings.watch', {})).value
+    const snapshot = (await call('settings.watch', {})).value
+    // To list: those set that no extension asks for now, kept until cleared.
+    return { snapshot, kept: sub ? [] : (await call('extension.inspect', {})).secrets ?? [] }
   })
   const settings = snapshot.sections.flatMap((section) => section.settings.map((setting) => ({ setting, section })))
   if (!sub) {
     const secrets = settings.filter(({ setting }) => setting.type === 'secret')
       .map(({ setting, section }) => ({ key: setting.key, title: setting.title, section: section.title, set: snapshot.values[setting.key] === true, ...(setting.problem ? { problem: setting.problem } : {}) }))
-    // Set, and no extension asks for them now: kept until cleared.
-    const report = await rt.on(machine, (call) => call('extension.inspect', {}))
-    const leftover = (report.secrets ?? []).map((key) => ({ key, set: true, leftover: true as const }))
+    const leftover = kept.map((key) => ({ key, set: true, leftover: true as const }))
     return rt.print([...secrets, ...leftover], () => {
       if (!secrets.length) console.log(`No extension on ${machine.label} asks for a secret now.`)
       else table(secrets.map((s) => [s.key, s.set ? 'set' : 'not set', `${s.section}: ${s.title}`]))
