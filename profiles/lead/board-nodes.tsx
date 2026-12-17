@@ -11,7 +11,7 @@ import type { Worktree, WorktreeChanges } from 'superego'
 import { describe, proofFlag, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
-import type { Mark, Node, Row } from './graph.ts'
+import type { LiveState, Mark, Node, Row } from './graph.ts'
 import { RING } from './metro.ts'
 
 /** A stall in a word and how long: one tool call running all along (a long test or build, or one hung), or no progress at all. */
@@ -39,6 +39,14 @@ export const listed = (names: string[]) => names.length < 2 ? names.join('') : `
  * machine this window doesn't reach or hasn't heard from); `remote`, where it runs when that's another machine.
  */
 export type Child = { key: string; id: string; title: string; on?: MachineEntry; info?: ThreadInfo; remote?: There }
+/** How a lane stands on the board, the first that holds: out of reach (or not seen), asking, stalled, failed, at work, else ready. */
+export function liveState(c: Child, asks: boolean, stalled: boolean): LiveState {
+  if (c.remote?.away || !c.info) return 'away'
+  if (asks) return 'asks'
+  if (stalled) return 'stalled'
+  if (c.info.status.state === 'error') return 'failed'
+  return working(c.info) ? 'working' : 'ready'
+}
 /**
  * Another machine a lane runs on: its daemon id, its name and colour, and whether it's out of reach (`away`: from here
  * or from the lead's machine), since when the lead's machine found so (`since`).

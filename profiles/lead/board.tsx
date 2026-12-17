@@ -42,7 +42,7 @@ import {
   ago, answeredWhere, Changed, Doing, firstLine, lineOf, listed, NodeMark,
   ProofGap, same, SendingStatus, settled, short, Shot, working,
   type Asking, type Child, type Item, type LaneFlag, type Pending, type Waiting,
-  landable, nodeRows,
+  landable, liveState, nodeRows,
 } from './board-nodes.tsx'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
@@ -475,6 +475,17 @@ function BoardItem({
   return null
 }
 
+/**
+ * What needs the user, in words: the lead's own question or a decision on no lane, a lane (or a gate) asking, one
+ * failed, else one stalled (running long, where one tool call ran all along).
+ */
+function needWords(node: Node | undefined, project: string, stall: Board['stalled'][string] | undefined) {
+  if (!node) return `${project} asks`
+  if (node.mark === 'asks') return `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
+  if (node.state === 'failed') return `${node.title} failed`
+  return `${node.title} ${stall?.activity ? 'running long' : 'stalled'}`
+}
+
 function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
@@ -605,7 +616,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   // A lane archived there with its work not landed is drawn by its kept report, not as a lane at work.
   const live: LiveLane[] = children.filter((c) => !c.remote?.archived).map((c) => ({
     id: c.key, title: c.title,
-    state: c.remote?.away || !c.info ? 'away' : waits[c.key] ? 'asks' : mine?.stalled[c.key] ? 'stalled' : c.info.status.state === 'error' ? 'failed' : working(c.info) ? 'working' : 'ready',
+    state: liveState(c, Boolean(waits[c.key]), Boolean(mine?.stalled[c.key])),
     work: lanes[c.key]?.work ?? reportOf.get(c.key)?.work ?? null,
     merged: lanes[c.key]?.merged ?? reportOf.get(c.key)?.merged ?? null,
   }))
@@ -1037,10 +1048,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   /** What needs the user, in a line: each a jump to its row (opening the lanes folded past the last track for one there). */
   const needsLine = [...needs, ...stalls].map(({ key, node }) => {
-    const words = !node ? `${project} asks`
-      : node.mark === 'asks' ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
-      : node.state === 'failed' ? `${node.title} failed`
-      : `${node.title} ${mine?.stalled[node.ref]?.activity ? 'running long' : 'stalled'}`
+    const words = needWords(node, project, node && mine?.stalled[node.ref])
     const jump = () => {
       if (!items.some((i) => i.key === key)) setFolded((f) => ({ ...f, more: false }))
       setCursor(key)
