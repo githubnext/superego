@@ -19,7 +19,7 @@ import threadTools from '@superegotools/thread-tools/daemon'
 import { threadReports } from '@superegotools/thread-reports/daemon'
 import { claudeEnv } from '../src/claude.ts'
 import { claudeAgent } from '../src/daemon.ts'
-import { ANSWER, WAITING, type Approval } from '../src/shared.ts'
+import { ANSWER, CLAUDE, WAITING, type Approval, type ClaudeCheck } from '../src/shared.ts'
 import { mockAnthropic, type MockAnthropic } from './mock-anthropic.ts'
 
 /** This checkout's `superego` command line. */
@@ -109,6 +109,13 @@ export async function start({ signedIn = true, profile = profileOf(), cli = fals
     extensions: [extension, agentUi, threadTools, threadReports({ quietMs: 50, maxMs: 200 }), ...extensions], profile,
     ...(cli ? { appId: 'superego' } : {}),
   } as Parameters<typeof testDaemon>[0])
+  // Wait for the startup probe of the real `claude` binary so thread creation doesn't race the 3s menu limit under load.
+  const looked = await made.watch<ClaudeCheck | null>(CLAUDE)
+  try {
+    await made.until(() => looked.value !== null, 'claude looked at', 20_000)
+  } finally {
+    await looked.stop()
+  }
   return daemon
 }
 /** A folder of the test's own to work in: what one thread allows "always" stays out of the others'. */
