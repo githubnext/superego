@@ -101,3 +101,20 @@ it('keeps an empty conversation’s project visible under folded Inactive withou
   await ui.until(() => Boolean($('.destination-back')), 'Review')
   expect($('.psb-row[data-project="work"]')?.classList.contains('is-selected')).toBe(false)
 })
+
+it('renders the narrow destination header as a mobile title button and returns to the previous thread on click', async () => {
+  const threads = [testThread({ id: 'a', title: 'Alpha' })]
+  const machine = fakeMachine({ extensions: ['sample'], threads, methods: { 'thread.watch': () => new Promise(() => {}) } })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [sample], select: { thread: 'a' }, narrow: true })
+  await ui.until(() => $('.app.is-narrow .app__mobiletitle-text')?.textContent === 'Alpha', 'narrow thread')
+  $('.app__mobilebar [aria-label="Projects"]')!.click()
+  await ui.until(() => Boolean($('.psb-destination[data-destination="review"]')), 'drawer open')
+  $('.psb-destination[data-destination="review"]')!.click()
+  await ui.until(() => $('.app__mobilebar .app__mobiletitle-text')?.textContent === 'Review', 'destination title')
+  const titleBtn = $('.app__mobilebar button.app__mobiletitle')!
+  expect(titleBtn.classList.contains('superego-button')).toBe(false)
+  expect(titleBtn.classList.contains('app__barbutton')).toBe(false)
+  expect(document.querySelectorAll('.app__mobilebar .app__barbutton')).toHaveLength(2)
+  titleBtn.click()
+  await ui.until(() => $('.app__mobilebar .app__mobiletitle-text')?.textContent === 'Alpha', 'returned to Alpha')
+})

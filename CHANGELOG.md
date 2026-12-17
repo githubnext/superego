@@ -6,6 +6,7 @@
 - Scrollable panes (file and Markdown editors, folder trees, diffs, and text panes) remember their scroll position across tab and thread switches, pane moves, and window reloads.
 - In Markdown editors, ⌘B / Ctrl+B toggles bold (`**…**`) and ⌘I / Ctrl+I toggles italic (`*…*`).
 - An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.
+- Destination pages (like Schedules) now render their title centered in the narrow/mobile top bar instead of squished into a circular button.
 
 ## 0.21.0
 

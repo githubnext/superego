@@ -1241,10 +1241,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* Bar buttons: raised circles a finger wide, an icon in the text's colour; pressed, they swell a little and brighten.
    No backdrop-filter here: the bar carries an opaque ground (`--superego-bg`), so blurring behind them is wasted GPU
    work and avoids extra backdrop layers inside the fixed top bar. */
-.app__mobilebar .superego-button { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--superego-text);
+.app__mobilebar .app__barbutton { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--superego-text);
   background: var(--superego-glass);
   box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background-color .2s; }
-.app__mobilebar .superego-button:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
+.app__mobilebar .app__barbutton:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
 /* A phone's thread sheet: the title bar's and what's beside the thread, up from the foot over the thread. */
 /* The thread's sheet (Base UI's Drawer, see Shell.tsx): up from the foot over a scrim. Under a finger it follows the
    swipe down (`--drawer-swipe-movement-y`, the scrim `--drawer-swipe-progress`); let go, it slides the rest of the way,

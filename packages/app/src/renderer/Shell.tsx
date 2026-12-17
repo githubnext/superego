@@ -222,7 +222,11 @@ export function Shell() {
                 over the drawer's edge. */}
             <div className={`app__mobilebar ${drawer ? 'is-covered' : ''}`}>
               <BaseUI.Drawer.Trigger render={<Button className="app__barbutton" aria-label="Projects" />}><ListIcon size={20} aria-hidden /></BaseUI.Drawer.Trigger>
-              {active ? <Button onClick={close}><ArrowLeftIcon size={14} aria-hidden />{active.label}</Button> : thread && machine
+              {active ? (
+                <button type="button" className="app__mobiletitle" onClick={close} aria-label={previous ? `Back to thread${back ? ` · ${back.title}` : ''}` : `Close ${active.label}`}>
+                  <ArrowLeftIcon size={14} aria-hidden /><span className="app__mobiletitle-text">{active.label}</span>
+                </button>
+              ) : thread && machine
                 ? (
                   <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${thread.title}: the thread's tools`}>
                     <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{thread.title}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
