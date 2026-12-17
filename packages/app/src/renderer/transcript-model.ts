@@ -348,6 +348,96 @@ export function batched(items: Item[], { opening, shown, results, blocked, parts
   return out
 }
 
+export type BatchItem = Extract<Item, { type: 'batch' }>
+export type WorkItem = Extract<Item, { type: 'work' }>
+
+export type QuietOptions = {
+  opening: string | number | undefined
+  results: Results
+  custom(entry: EntryRecord): boolean
+  parts(blocks: Block[], active: boolean, answered?: boolean): WorkPart[]
+}
+
+/**
+ * How the streaming tail attaches to the end of committed history:
+ * - `append`: committed history renders as-is; `visible` items follow it.
+ * - `extend-batch`: quiet mode's trailing committed batch absorbs live quiet work (`batch` replaces it, active while
+ *   nothing has surfaced past it); `visible` items follow it.
+ * - `stream-batch`: standard mode's trailing committed batch stays active and receives any leading live `work` run as
+ *   its `partial`; `visible` items follow it.
+ */
+export type StreamingTail =
+  | { kind: 'append'; visible: Item[] }
+  | { kind: 'extend-batch'; batch: BatchItem; active: boolean; visible: Item[] }
+  | { kind: 'stream-batch'; partial: WorkItem | undefined; visible: Item[] }
+
+/** Build the streaming tail (merged trailing work, live partial message, pending boundaries and Working row) and how it joins committed history. */
+export function streamingTail({
+  quiet,
+  liveRun,
+  working,
+  waiting,
+  since,
+  previous,
+  mergedWork,
+  boundaries,
+  turn,
+  partial,
+  partialBlocks,
+  options,
+  prominent,
+}: {
+  quiet: boolean
+  liveRun: boolean
+  working: boolean
+  waiting: string | undefined
+  since: number | undefined
+  previous: Item | undefined
+  mergedWork: WorkItem | undefined
+  boundaries: Item[]
+  turn: Block[]
+  partial: Message | undefined
+  partialBlocks: Block[]
+  options: QuietOptions
+  prominent: (name: string) => boolean
+}): StreamingTail {
+  const items: Item[] = []
+  if (mergedWork) items.push({ type: 'work', key: mergedWork.key, blocks: [...mergedWork.blocks] })
+  let pendingBoundaries = [...boundaries]
+  const pass = () => { if (pendingBoundaries.length) { items.push(...pendingBoundaries); pendingBoundaries = [] } }
+  if (partial) {
+    pass()
+    appendAssistant(items, partial, 'live', true)
+  }
+  const trailingBatch = (working || Boolean(partial)) && !boundaries.length && previous?.type === 'batch' ? previous : undefined
+  if (quiet) {
+    pass()
+    // Only reclassify the streaming tail. Extend the last disclosure rather than adding one per generation.
+    const visible = quietItems(items, options, prominent, liveRun, previous?.key)
+    if (trailingBatch) {
+      const first = visible[0]
+      const batch = first?.type === 'batch'
+        ? { ...trailingBatch, items: [...trailingBatch.items, ...first.items], steps: trailingBatch.steps + first.steps, updates: trailingBatch.updates + first.updates }
+        : trailingBatch
+      if (first?.type === 'batch') visible.shift()
+      return { kind: 'extend-batch', batch, active: !visible.length, visible }
+    }
+    if (working && !visible.length) visible.push({ type: 'working', key: 'working', blocks: [], since, waiting })
+    return { kind: 'append', visible }
+  }
+  if (trailingBatch) {
+    pass()
+    const partialWork = items[0]?.type === 'work' ? items[0] : undefined
+    return { kind: 'stream-batch', partial: partialWork, visible: partialWork ? items.slice(1) : items }
+  }
+  if (working) {
+    pass()
+    items.push({ type: 'working', key: 'working', blocks: [...turn, ...partialBlocks], since, waiting })
+  }
+  pass()
+  return { kind: 'append', visible: items }
+}
+
 const sameBlocks = (a: Block[], b: Block[]) => a.length === b.length && a.every((block, i) => block === b[i])
 
 const samePart = (a: WorkPart | undefined, b: WorkPart | undefined) =>

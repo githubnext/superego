@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY } from '@superegotools/protocol'
-import { appendAssistant, batched, compactionSummary, contextOf, flattenEntries, foldedLine, hasRunningCall, quietItems, sameItem, type Item } from '../src/renderer/transcript-model.ts'
+import { appendAssistant, batched, compactionSummary, contextOf, flattenEntries, foldedLine, hasRunningCall, quietItems, sameItem, streamingTail, type BatchItem, type Item } from '../src/renderer/transcript-model.ts'
 
 const entry = (id: number, kind: string, model?: unknown[], data?: unknown): EntryRecord =>
   ({ id, kind, model, data } as unknown as EntryRecord)
@@ -146,5 +146,67 @@ describe('transcript-model', () => {
     appendAssistant(items, { role: 'assistant', content: [{ type: 'text', text: 'Let me check' }, call('c1')] }, 'live', true)
     expect(items.map((i) => i.type)).toEqual(['work'])
     expect(foldedLine('---\n- [See plan](https://example.com) now\nsecond line')).toBe('See plan now')
+  })
+
+  it('merges the streaming tail as a discriminated union across quiet and standard modes', () => {
+    const options = {
+      opening: undefined,
+      results: new Map(),
+      custom: () => false,
+      parts: (blocks: { type: string; id?: string; name?: string }[]) => [{ blocks }],
+    }
+    const prevBatch: BatchItem = { type: 'batch', quiet: true, key: 'quiet:1', items: [], updates: 1, steps: 2, title: undefined }
+    const partialCall = call('c2', 'read')
+    const prominentCall = call('c3', 'ask_user')
+
+    // Quiet mode: merges leading quiet work into the trailing batch; stays active when nothing surfaces past it.
+    const quietMerged = streamingTail({
+      quiet: true, liveRun: true, working: true, waiting: undefined, since: 100,
+      previous: prevBatch, mergedWork: undefined, boundaries: [], turn: [],
+      partial: { role: 'assistant', content: [partialCall] }, partialBlocks: [partialCall],
+      options, prominent: (name) => name === 'ask_user',
+    })
+    expect(quietMerged.kind).toBe('extend-batch')
+    if (quietMerged.kind === 'extend-batch') {
+      expect(quietMerged.active).toBe(true)
+      expect(quietMerged.batch.steps).toBe(3)
+      expect(quietMerged.visible).toEqual([])
+    }
+
+    // Quiet mode: when a prominent call surfaces past the batch, the batch is no longer active.
+    const quietSurfaced = streamingTail({
+      quiet: true, liveRun: true, working: true, waiting: undefined, since: 100,
+      previous: prevBatch, mergedWork: undefined, boundaries: [], turn: [],
+      partial: { role: 'assistant', content: [partialCall, prominentCall] }, partialBlocks: [partialCall, prominentCall],
+      options, prominent: (name) => name === 'ask_user',
+    })
+    expect(quietSurfaced.kind).toBe('extend-batch')
+    if (quietSurfaced.kind === 'extend-batch') {
+      expect(quietSurfaced.active).toBe(false)
+      expect(quietSurfaced.visible.map((i) => i.type)).toEqual(['work'])
+    }
+
+    // Standard mode with trailing batch: hands leading work as `partial` and keeps remaining items visible.
+    const standardBatch = streamingTail({
+      quiet: false, liveRun: true, working: true, waiting: undefined, since: 100,
+      previous: { ...prevBatch, quiet: false }, mergedWork: undefined, boundaries: [], turn: [],
+      partial: { role: 'assistant', content: [partialCall] }, partialBlocks: [partialCall],
+      options, prominent: () => false,
+    })
+    expect(standardBatch.kind).toBe('stream-batch')
+    if (standardBatch.kind === 'stream-batch') {
+      expect(standardBatch.partial?.type).toBe('work')
+      expect(standardBatch.visible).toEqual([])
+    }
+
+    // Standard mode without trailing batch: appends streaming items and a Working row.
+    const standardAppend = streamingTail({
+      quiet: false, liveRun: true, working: true, waiting: 'Running', since: 100,
+      previous: undefined, mergedWork: undefined, boundaries: [], turn: [],
+      partial: { role: 'assistant', content: [partialCall] }, partialBlocks: [partialCall],
+      options, prominent: () => false,
+    })
+    expect(standardAppend.kind).toBe('append')
+    expect(standardAppend.visible.map((i) => i.type)).toEqual(['work', 'working'])
   })
 })

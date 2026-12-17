@@ -26,7 +26,7 @@ import { has } from './client.ts'
 import { copyText } from './copy-text.ts'
 import { writeInComposer } from './composer-items.ts'
 import { composerOf, isReached, navStop, reach, stopKey } from './message-nav.ts'
-import { appendAssistant, batched, blocks, compactionSummary, contextOf, flattenEntries, foldedLine, hasRunningCall, imageIn, quietItems, sameItem, toolResults, type Item, type Message, type NewContextOf, type Results, type Slots, type ToolResult } from './transcript-model.ts'
+import { batched, blocks, compactionSummary, contextOf, flattenEntries, foldedLine, hasRunningCall, imageIn, quietItems, sameItem, streamingTail, toolResults, type Item, type Message, type NewContextOf, type Results, type Slots, type ToolResult, type WorkItem } from './transcript-model.ts'
 
 export { compactionSummary, foldedLine, toolResults, type Message }
 
@@ -123,47 +123,21 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
 
   // If `partial` appends work blocks onto a trailing committed `work` item, keep that single trailing item in the live
   // tail instead of mutating or re-rendering the committed history prefix.
-  const batchTail = (working || hasPartial) && !committed.boundaries.length && committed.items.at(-1)?.type === 'batch'
   const mergeLastWork = Boolean(!quiet && partial && partialIsWork && committed.boundaries.length === 0 && committed.items.at(-1)?.type === 'work')
   const historyItems = useMemo(
     () => mergeLastWork ? committed.items.slice(0, -1) : committed.items,
     [committed.items, mergeLastWork],
   )
-  const mergedWork = mergeLastWork ? committed.items.at(-1) as Extract<Item, { type: 'work' }> : committed.extending
+  const mergedWork = mergeLastWork ? committed.items.at(-1) as WorkItem : committed.extending
   const historyHasActiveWork = liveRun && !partial && historyItems.at(-1)?.type === 'work'
   // The streaming tail: the last run of work while more streams onto it, what's streaming, and Working.
   const waiting = thread.status.msg
-  const tailItems = useMemo(() => {
-    const items: Item[] = []
-    if (mergedWork) items.push({ type: 'work', key: mergedWork.key, blocks: [...mergedWork.blocks] })
-    let pendingBoundaries: Item[] = [...committed.boundaries]
-    const pass = () => { if (pendingBoundaries.length) { items.push(...pendingBoundaries); pendingBoundaries = [] } }
-    if (partial) {
-      pass()
-      appendAssistant(items, partial, 'live', true)
-    }
-    if (quiet) {
-      pass()
-      // Only reclassify the streaming tail. Extend the last disclosure rather than adding one per generation.
-      const previous = committed.items.at(-1)
-      const tail = quietItems(items, committed.options, prominent, liveRun, previous?.key)
-      const first = tail[0]
-      let extended
-      if (batchTail && previous?.type === 'batch' && first?.type === 'batch') {
-        extended = { ...previous, items: [...previous.items, ...first.items], steps: previous.steps + first.steps, updates: previous.updates + first.updates }
-        tail.shift()
-      }
-      if (working && !batchTail && !tail.length) tail.push({ type: 'working', key: 'working', blocks: [], since: committed.since, waiting })
-      return { extended, visible: tail }
-    }
-    if (working && !batchTail) {
-      pass()
-      items.push({ type: 'working', key: 'working', blocks: [...committed.turn, ...partialBlocks], since: committed.since, waiting })
-    }
-    pass()
-    const work = batchTail && items[0]?.type === 'work' ? items[0] : undefined
-    return { work, visible: work ? items.slice(1) : items }
-  }, [quiet, liveRun, prominent, mergedWork, committed, partial, partialBlocks, working, waiting, batchTail])
+  const tail = useMemo(() => streamingTail({
+    quiet, liveRun, working, waiting, since: committed.since,
+    previous: committed.items.at(-1), mergedWork,
+    boundaries: committed.boundaries, turn: committed.turn,
+    partial, partialBlocks, options: committed.options, prominent,
+  }), [quiet, liveRun, prominent, mergedWork, committed, partial, partialBlocks, working, waiting])
 
   return (
     <Detailed.Provider value={detail === 'detailed'}>
@@ -175,18 +149,18 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
       {[
         ...historyItems.map((item, index) => {
           const last = index === historyItems.length - 1
-          if (last && tailItems.extended) item = tailItems.extended
-          const hasSlots = quiet ? hasRunningCall(item, running) : last && (batchTail || historyHasActiveWork)
+          const current = last && tail.kind === 'extend-batch' ? tail.batch : item
+          const batchActive = last && (tail.kind === 'extend-batch' ? tail.active : tail.kind === 'stream-batch')
+          const batchPartial = last && tail.kind === 'stream-batch' ? tail.partial : undefined
+          const hasSlots = quiet ? hasRunningCall(current, running) : last && (tail.kind !== 'append' || historyHasActiveWork)
           const slots = hasSlots ? running : NO_SLOTS
-          const active = last && batchTail && !(quiet && tailItems.visible.length)
-          if (item.type === 'batch') return <Batch key={item.key} batch={item} results={results} opening={opening}
-            active={active} waiting={active ? waiting : undefined} running={slots}
-            partial={last ? tailItems.work : undefined} />
-          return <TranscriptItem key={item.key} item={item} last={last} liveRun={last && historyHasActiveWork} results={results} running={slots} opening={opening} />
+          if (current.type === 'batch') return <Batch key={current.key} batch={current} results={results} opening={opening}
+            active={batchActive} waiting={batchActive ? waiting : undefined} running={slots} partial={batchPartial} />
+          return <TranscriptItem key={current.key} item={current} last={last} liveRun={last && historyHasActiveWork} results={results} running={slots} opening={opening} />
         }),
-        ...tailItems.visible.map((item, index) => item.type === 'batch'
-          ? <Batch key={item.key} batch={item} results={results} opening={opening} active={working && index === tailItems.visible.length - 1} waiting={waiting} running={running} partial={undefined} /> : (
-          <TranscriptItem key={item.key} item={item} last={index === tailItems.visible.length - 1} liveRun={liveRun} results={results} running={running} opening={opening} />
+        ...tail.visible.map((item, index) => item.type === 'batch'
+          ? <Batch key={item.key} batch={item} results={results} opening={opening} active={working && index === tail.visible.length - 1} waiting={waiting} running={running} partial={undefined} /> : (
+          <TranscriptItem key={item.key} item={item} last={index === tail.visible.length - 1} liveRun={liveRun} results={results} running={running} opening={opening} />
         )),
       ]}
       {waitingForSignIn(thread.status) ? <WaitingForSignIn machine={machine} thread={thread} /> : live?.runFailure && !live.run && live.runFailure.reason !== 'aborted' && (
