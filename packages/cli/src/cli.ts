@@ -2,33 +2,25 @@
 // directory and opens it in the app. Everything else (threads, machines, settings, sign-in, the daemon itself) works on
 // this computer or, with `-m <machine>`, on any machine the app knows. `<id> connect` is what `ssh <host> <id> connect`
 // runs on the far side. An app's bin calls `runCli(app, { appDir, bin })`.
-import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { createConnection } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { renderUnicodeCompact } from 'uqr'
+import { bridge, daemonCommand } from './commands/daemon.ts'
+import { machinesCommand, updateHere } from './commands/machines.ts'
 import { authorTypes, newExtension, testExtension } from './extensions.ts'
 import { setUpProfileTypes, type ProfileTypes } from '@superegotools/client/author-types'
 import { formatReport } from './inspect.ts'
 import { readThread } from './read.ts'
-import { createRuntime, parsePositiveSeconds, PROBE, readLine, readSecret, rejectedOn, stateOf, table, type CliOptions, type CliRuntime, type Machine } from './runtime.ts'
+import { createRuntime, parsePositiveSeconds, readLine, readSecret, rejectedOn, stateOf, table, type CliOptions, type CliRuntime, type Machine } from './runtime.ts'
 import { skill } from './skill.ts'
 import { KIND_SAYS, starterKind } from './starter.ts'
 import { ALIASES, commandHelp, commandNames, help } from './usage.ts'
 import { parseWhen } from './when.ts'
+import { collectProfileUi, filesOf, hashProfileUi, UiAllowStore, within } from '@superegotools/client'
+import { appSocketPath, connectSocket, isListening } from '@superegotools/daemon/client'
 import {
-  collectProfileUi, controlPath, filesOf, hashProfileUi, loginArgs, machineHub, masterAlive, openLocal, routeOf, runUpdate, UiAllowStore, updateScript, within,
-  type MachineConfig,
-} from '@superegotools/client'
-// The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import {
-  appSocketPath, connectSocket, daemonStarting, dataDirOwner, foreignParts, homePath, installOf, installService, isListening, ownerName, readBuild, serviceHealth,
-  startService, takeOver, TAKE_OVER_WAIT, uninstallService, untilExited, type ForeignPart, type ServiceHealth, type ServiceInstall,
-} from '@superegotools/daemon/client'
-import {
-  compareVersions, INSTALLED_UIS, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, RpcError, unreadThreads, versionOf, statusShape, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type ProviderAuthInfo,
+  INSTALLED_UIS, DEFAULT_PROFILE_SETTING, offers, RpcError, unreadThreads, statusShape, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type ProviderAuthInfo,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superegotools/protocol'
 
@@ -49,11 +41,6 @@ const userOnly = (what: string) => rt.userOnly(what)
 const connect: CliRuntime['connect'] = (...args) => rt.connect(...args)
 const on: CliRuntime['on'] = (...args) => rt.on(...args)
 const openInApp = (machine: string, thread: string) => rt.openInApp(machine, thread)
-const appDir = () => rt.appDir()
-const packaged = () => rt.packaged()
-const appImage = () => rt.appImage()
-const installedDaemon = () => rt.installedDaemon()
-const startLocal = () => rt.startLocal()
 
 // ── Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -156,121 +143,6 @@ async function unreadCommand(machineName: string | undefined, countOnly: boolean
     const several = new Set(found.map((f) => f.machine)).size > 1
     table(found.map(({ label, thread }) => [thread.id, stateOf(thread), thread.title, ...(several ? [label] : [])]))
   })
-}
-
-/** Each machine, and whether it answers within `seconds` (PROBE's, unless given). */
-async function listMachines(seconds?: string) {
-  const deadline = (parsePositiveSeconds(seconds) ?? PROBE / 1000) * 1000
-  const all: Machine[] = [{ id: 'local', label: 'This computer' }, ...machines.list().map((config) => ({ id: config.id, label: config.label, config }))]
-  const rows = await Promise.all(all.map(async (machine) => {
-    if (machine.config && !machine.config.enabled) return { ...machine, state: 'disabled' }
-    try {
-      const { transport, hello } = await connect(machine, undefined, { deadline })
-      transport.close()
-      return { ...machine, state: 'answers', hostname: hello.machine.hostname, features: hello.features, version: versionOf(hello), keepsRunning: hello.machine.keepsRunning }
-    } catch (error) {
-      const kind = error instanceof RpcError ? error.kind : 'error'
-      const state = kind === 'needs_login' || kind === 'tailscale_auth' ? 'needs login' : kind.startsWith('host_key') ? 'host key' : kind === 'timeout' ? 'not answering' : 'error'
-      return { ...machine, state, error: error instanceof Error ? error.message : String(error), kind }
-    }
-  }))
-  // Each machine's Superego next to this computer's.
-  const here = rows[0] && 'version' in rows[0] ? rows[0].version : undefined
-  const described = rows.map((row) => {
-    const drift = row.config && 'version' in row ? compareVersions(here, row.version) : undefined
-    return { ...row, ...(drift ? { drift } : {}) }
-  })
-  print(described, () => table(described.map((row) => [
-    row.id === 'local' ? 'local' : row.id.slice(0, 8), row.label, row.config ? routeOf(row.config, app) : 'this computer',
-    ((row as { kind?: string }).kind === 'needs_login' ? `needs login: ${app.id} machines login ${row.label}`
-      : (row as { kind?: string }).kind === 'timeout' ? 'not answering (timed out connecting)'
-      : 'error' in row ? `${row.state === 'error' ? 'error' : row.state}: ${row.error}`
-      : 'hostname' in row ? `${row.state} (${row.hostname})${row.config && stopsEarly(row.keepsRunning) ? ` - stops at logout or reboot: run ${app.id} daemon install there` : ''}` : row.state)
-      + ('drift' in row && driftPhrase(row.drift, app.name) ? ` · runs ${driftPhrase(row.drift, app.name)}` : ''),
-  ])))
-}
-
-/** Whether a daemon's `keepsRunning` says it will go away. Unknown (a launchd agent) is not a warning. */
-const stopsEarly = (keeps: Hello['machine']['keepsRunning']) => keeps.service === null || keeps.afterLogout === false
-
-/** Run ssh in this terminal, so it can ask, and leave a master behind that links and commands ride. */
-async function loginCommand(machine: Machine) {
-  const config = machine.config!
-  if (config.via) throw new RpcError('invalid', `${machine.label} is reached with a command, not ssh: there is no login`)
-  const control = controlPath(dataDir, config.target)
-  if (!(await masterAlive(control, config.target))) {
-    mkdirSync(dirname(control), { recursive: true, mode: 0o700 })
-    const result = spawnSync('ssh', [...loginArgs(control), '--', config.target], { stdio: 'inherit' })
-    if (result.status !== 0) throw new RpcError('login_failed', `ssh did not log in to ${config.target}`)
-  }
-  // The master is what they ride now: check it gets to a daemon.
-  try {
-    const { transport, hello } = await connect(machine)
-    transport.close()
-    if (!config.daemonId) await machines.update(config.id, { daemonId: hello.machine.id })
-    return print({ ok: true, hostname: hello.machine.hostname }, () => console.log(`Logged in to ${machine.label} (${hello.machine.hostname}).`))
-  } catch (error) {
-    return print({ ok: true, answers: false }, () => console.log(`Logged in to ${machine.label}, but ${app.name} doesn't answer there yet: ${(error as Error).message}`))
-  }
-}
-
-async function machinesCommand(sub: string | undefined, rest: string[], options: { name?: string; command?: string; via?: string; now?: boolean; timeout?: string }) {
-  if (!sub) return listMachines(options.timeout)
-  if (sub === 'add') {
-    // One reached by a command runs it here: the user's to add, not an agent's.
-    const consent = machineConsent(options)
-    if (consent) userOnly(consent)
-    const added = await machines.add({ target: rest[0], label: options.name, command: options.command, via: options.via })
-    // Learn who answers there now, so a different machine later is refused.
-    try {
-      const { transport, hello } = await connect({ id: added.id, label: added.label, config: added }, undefined, { deadline: PROBE })
-      transport.close()
-      await machines.update(added.id, { daemonId: hello.machine.id })
-      return print(added, () => console.log(`Added ${added.label} (${hello.machine.hostname}).`))
-    } catch (error) {
-      return print(added, () => console.log(`Added ${added.label}, but it doesn't answer yet: ${(error as Error).message}`))
-    }
-  }
-  const machine = resolveMachine(rest[0])
-  if (sub === 'update' && rest[0] && !machine.config) {
-    throw new RpcError('invalid', `This computer's ${app.name} is updated by hand: pull its checkout, then ${app.id} daemon restart.`)
-  }
-  if (!machine.config) throw new RpcError('invalid', rest[0] ? 'This computer is always there.' : `Which machine? ${app.id} machines ${sub} <machine>`)
-  if (sub === 'login') return loginCommand(machine)
-  if (sub === 'update') return updateMachine(machine as Machine & { config: MachineConfig }, Boolean(options.now))
-  // Its profiles' UI allowed here goes with it: a machine added again is asked again.
-  if (sub === 'rm') { await machines.remove(machine.id); await new UiAllowStore(dataDir).revoke(machine.id) }
-  else if (sub === 'enable' || sub === 'disable') await machines.update(machine.id, { enabled: sub === 'enable' })
-  else if (sub === 'trust') { userOnly(`Trust whoever answers at ${machine.label}`); await machines.forgetIdentity(machine.id) }
-  else throw new RpcError('usage', `Unknown: ${app.id} machines ${sub}`)
-  print({ ok: true }, () => console.log(`${sub === 'rm' ? 'Removed' : sub === 'trust' ? 'Will trust whoever answers at' : `${sub[0]!.toUpperCase()}${sub.slice(1)}d`} ${machine.label}.`))
-}
-
-/**
- * Update the Superego on a machine: its own install script, reached as the machine is, its output passed on as it
- * goes. The script restarts the daemon there, which interrupts agents at work: only with `now`.
- */
-async function updateMachine(machine: Machine & { config: MachineConfig }, now: boolean) {
-  // One that doesn't answer may still update (a daemon that won't start, say): then there's no work to interrupt.
-  const before = await on(machine, async (call, hello) => ({ hello, threads: await call('thread.list', {}) }), { deadline: PROBE }).catch(() => undefined)
-  const working = before?.threads.filter((t) => t.status.state === 'working') ?? []
-  if (working.length && !now) {
-    throw new RpcError('busy', `${working.length === 1 ? 'An agent is' : `${working.length} agents are`} working on ${machine.label}, and updating restarts its daemon.`, {
-      hint: `Wait for them, or: ${app.id} machines update ${machine.label} --now (they resume after the restart).`,
-    })
-  }
-  await runUpdate(machine.config, app, { dataDir, now, onOutput: (text) => process.stderr.write(text) })
-  const after = await on(machine, async (_call, hello) => hello)
-  const short = (commit?: string) => commit?.slice(0, 7) ?? 'unknown'
-  print({ updated: true, from: before && versionOf(before.hello), to: versionOf(after) }, () =>
-    console.log(`Updated ${machine.label}: ${short(before?.hello.machine.commit)} → ${short(after.machine.commit)}, daemon ${after.machine.pid}.`))
-}
-
-/** Run this checkout's install script, as `<id> machines update` asks through a machine's `via` command. */
-function updateHere(now: boolean) {
-  if (options.executable || options.appImage) throw new RpcError('invalid', `Update ${app.name} from the app on that machine.`)
-  const child = spawn('/bin/sh', ['-c', updateScript({ dir: resolve(options.appDir, '..') }, now)], { stdio: 'inherit' })
-  child.once('close', (code) => process.exit(code ?? 1))
 }
 
 /** A value from the command line: JSON when it parses, else the text itself. */
@@ -455,195 +327,6 @@ async function modelsCommand(sub: string | undefined, rest: string[], machineNam
   const next = sub === 'favourite' ? [...values.filter((v) => v !== model), model] : values.filter((v) => v !== model)
   await on(machine, (call) => call('settings.set', { key: 'agent.favourites', value: next }))
   return print({ favourites: next }, () => console.log(sub === 'favourite' ? `Starred ${model} on ${machine.label}.` : `Unstarred ${model} on ${machine.label}.`))
-}
-
-/** A part of this computer's Superego another install has, with the command that makes it this install's. */
-type Foreign = ForeignPart & { fix: string }
-
-/**
- * Who has this computer's daemon, its service and its command line, against this install (the one this command runs
- * from): the parts another install has (see owner.ts), and how the service has done.
- */
-function ownership(hello?: Hello): { install: string | undefined; foreign: Foreign[]; service?: ServiceHealth & { fix?: string } } {
-  const ours = installedDaemon().command
-  const parts = foreignParts({ app }, { ours, ...(hello?.machine.command ? { running: hello.machine.command } : {}) })
-  const replace = `${app.id} daemon install --replace`
-  const fixOf = (part: ForeignPart): string => {
-    if (part.part === 'command-line') {
-      return packaged() || appImage() ? `${app.name} → Settings → App & CLI → Command line → Install` : `${resolve(appDir(), '..')}/scripts/install-machine.sh --checkout`
-    }
-    // A daemon another install runs on demand too: stopped alone, that install's next client would start it again.
-    return replace
-  }
-  // The command line first: until it's this install's, `<id>` runs the other's.
-  const foreign = [...parts].sort((a, b) => Number(b.part === 'command-line') - Number(a.part === 'command-line')).map((part) => ({ ...part, fix: fixOf(part) }))
-  const health = serviceHealth({ app }, hello?.machine.pid)
-  const service = health && { ...health, ...(health.failing ? { fix: `${app.id} daemon install` } : {}) }
-  return { install: installOf(ours), foreign, ...(service ? { service } : {}) }
-}
-
-/** `daemon status`'s lines on who has what, and the service failing: each with its fix. */
-function sayOwnership({ install, foreign, service }: ReturnType<typeof ownership>) {
-  const mine = install ? ` (${homePath(install)})` : ''
-  for (const part of foreign) {
-    const name = part.part === 'command-line' ? homePath(part.file) : part.part === 'daemon' ? 'The daemon' : 'The service'
-    console.log(`${name} runs ${homePath(part.install)}, not this install${mine}. Switch: ${part.fix}`)
-  }
-  if (service?.failing && !foreign.some((part) => part.part === 'service')) {
-    console.log(`The service's last run failed${service.lastExit ? ` (exit ${service.lastExit})` : ''}. See ${homePath(join(dataDir, 'daemon.log'))}; reinstall it: ${service.fix}`)
-  }
-}
-
-async function restartDaemon(local: Machine, now: boolean) {
-  const before = await on(local, async (call, hello) => {
-    // This shell's environment goes along, as it would to a daemon this started: keys from `box run`, say. Only what is
-    // set, so a restart adds and never takes away.
-    const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => Boolean(e[1])))
-    const result = await call('daemon.restart', { build: hello.machine.build, interrupt: now, env })
-    if (!result.restarted) {
-      throw new RpcError('busy', 'Agents are working, so the daemon was not restarted.', { hint: `Wait for them, or: ${app.id} daemon restart --now (they resume after the restart).` })
-    }
-    return hello
-  })
-  await gone(before.machine.pid)
-  const after = await on(local, async (_call, hello) => hello)
-  return { before, after }
-}
-
-function handoverOf(installed: ServiceInstall, { machine }: Hello, command: string[], replacing = false) {
-  const running = machine.command && installOf(machine.command)
-  if (running ? running !== installOf(command) : replacing) {
-    const reason = running ? `Daemon ${machine.pid} runs ${homePath(running)}, not this install.` : `Could not verify daemon ${machine.pid}'s install.`
-    throw new Error(`Takeover incomplete. ${reason} Check ${app.id} daemon status.`)
-  }
-  return machine.keepsRunning.service === installed.kind
-    ? `Daemon ${machine.pid} runs under ${installed.kind}.`
-    : `Daemon ${machine.pid} is not running under ${installed.kind}. Check ${homePath(join(dataDir, 'daemon.log'))}, then run ${app.id} daemon restart.`
-}
-
-async function daemonCommand(sub: string | undefined, now: boolean, replace = false) {
-  // The app's own daemon entry (Superego's sets up its bundled extensions); without one, a plain daemon: the core only,
-  // as this package knows no app's extensions.
-  if (!sub) return options.daemon ? void await import(pathToFileURL(options.daemon).href) : (await import('@superegotools/daemon')).serveDaemon({ app, dataDir, socket, reach: (dir, self) => machineHub({ app, dataDir: dir, self }) })
-  if (sub === 'uninstall') {
-    const removed = uninstallService({ app })
-    return print({ removed }, () => console.log(removed ? 'Removed the service.' : 'No service file to remove.'))
-  }
-  const local: Machine = { id: 'local', label: 'This computer' }
-  const running = await isListening(socket)
-  if (sub === 'status') {
-    const installed = readBuild(installedDaemon().dir)
-    if (!running) {
-      const owners = ownership()
-      // A daemon holding the data folder without listening: starting, or stuck stopping.
-      const holder = dataDirOwner(dataDir)
-      return print({ running: false, installed, ...(holder ? { holder } : {}), ...owners }, () => {
-        console.log(holder ? `Not running: ${ownerName(holder)} holds ${homePath(dataDir)} but isn't listening.` : 'Not running.')
-        sayOwnership(owners)
-      })
-    }
-    const hello = await on(local, async (_call, hello) => hello)
-    const owners = ownership(hello)
-    // Another install's daemon runs its own code: this one's build says nothing of it.
-    const theirs = owners.foreign.some((part) => part.part === 'daemon')
-    const current = hello.machine.build === installed
-    return print({ running: true, ...hello.machine, installed, current, ...owners }, () => {
-      console.log(`Running: pid ${hello.machine.pid}, build ${hello.machine.build}, ${socket}`)
-      if (!current && !theirs) console.log(`An update is installed (build ${installed}). Restart with: ${app.id} daemon restart`)
-      sayOwnership(owners)
-    })
-  }
-  if (sub === 'stop') {
-    // One on its way (starting, or a restart's successor) is stopped once it listens, not left to start after this.
-    if (!running && !(await startedByThen())) return print({ stopped: false }, () => console.log('Not running.'))
-    const { pid } = (await on(local, async (_call, hello) => hello)).machine
-    process.kill(pid, 'SIGTERM')
-    await gone(pid)
-    return print({ stopped: true, pid }, () => console.log(`Stopped daemon ${pid}. Running agents stop with it.`))
-  }
-  if (sub === 'restart') {
-    if (!running) {
-      // Connecting starts it.
-      const hello = await on(local, async (_call, hello) => hello)
-      return print({ restarted: true, build: hello.machine.build }, () => console.log(`Started daemon ${hello.machine.pid}, build ${hello.machine.build}.`))
-    }
-    const { before, after } = await restartDaemon(local, now)
-    return print({ restarted: true, from: before.machine.build, build: after.machine.build }, () =>
-      console.log(`Restarted: build ${before.machine.build} → ${after.machine.build}, pid ${after.machine.pid}.`))
-  }
-  if (sub === 'install') {
-    const { command, env } = installedDaemon()
-    // Another install's service or daemon is only replaced when asked: two installs fight over one daemon.
-    const hello = running ? await on(local, async (_call, hello) => hello) : undefined
-    const theirs = ownership(hello).foreign.filter((part) => part.part !== 'command-line')
-    if (theirs.length && !replace) {
-      const what = `${theirs.map((part) => part.part === 'service' ? 'service' : 'daemon').join(' and ')} ${theirs.length > 1 ? 'run' : 'runs'} ${homePath(theirs[0]!.install)}`
-      const asked = !rt.json && process.stdin.isTTY && process.stdout.isTTY
-      if (!asked || !/^y(es)?$/i.test(await readLine(`This computer's ${what}. Replace with this install's? [y/N] `))) {
-        throw new RpcError('invalid', `This computer's ${what}.`, { hint: `Replace with this install's: ${app.id} daemon install --replace` })
-      }
-    }
-    const service = { command, log: join(dataDir, 'daemon.log'), ...(env.ELECTRON_RUN_AS_NODE ? { env: { ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE } } : {}) }
-    let installed: ServiceInstall
-    let handover: string
-    let replaced = ''
-    if (theirs.length) {
-      // This install's service written over theirs, their daemon stopped and waited on, ours started (takeOver).
-      const working = hello ? (await on(local, (call) => call('thread.list', {}))).filter((t) => t.status.state === 'working').length : 0
-      installed = (await takeOver({ app }, {
-        dataDir, service, working, now, ...(hello ? { pid: hello.machine.pid } : {}),
-        hint: `Wait for them, or: ${app.id} daemon install --replace --now (they resume after).`,
-      })).installed!
-      const after = await on(local, async (_call, hello) => hello)
-      const what = theirs.some((part) => part.part === 'service') ? 'service' : 'daemon'
-      replaced = ` Replaced ${homePath(theirs[0]!.install)}'s ${what}.`
-      handover = handoverOf(installed, after, command, true)
-    } else {
-      installed = installService({ app }, service)
-      // A daemon already running (started on demand) is handed over to the service, unless agents are working in it.
-      if (running) {
-        try {
-          const { after } = await restartDaemon(local, false)
-          handover = handoverOf(installed, after, command)
-        } catch (error) {
-          if (!(error instanceof RpcError && error.kind === 'busy')) throw error
-          handover = `Agents are working. Restart when they finish: ${app.id} daemon restart`
-        }
-      } else handover = startService({ app }) ? `Asked ${installed.kind} to start the daemon.` : `Could not start it now. Retry with ${app.id} connect --start.`
-    }
-    return print({ ...installed, handover, ...(theirs.length ? { replaced: theirs[0]!.install } : {}) }, () => {
-      console.log(`Installed the ${installed.kind} service ${installed.file}.${replaced} ${handover}`)
-      if (installed.lingering === true) console.log('Lingering is on: it starts at boot and keeps running after you log out.')
-      for (const note of installed.notes) console.log(note)
-    })
-  }
-  throw new RpcError('usage', `Unknown: ${app.id} daemon ${sub}`)
-}
-
-/** Whether the daemon on its way (see `daemonStarting`), if one is, listens by the time it's started or given up on. */
-async function startedByThen() {
-  while (daemonStarting(dataDir)) {
-    if (await isListening(socket)) return true
-    await new Promise((done) => setTimeout(done, 100))
-  }
-  return isListening(socket)
-}
-
-/** Until the daemon `pid` has exited: one still running after a minute fails the command. */
-async function gone(pid: number) {
-  if ((await untilExited([pid], TAKE_OVER_WAIT)).length) {
-    throw new RpcError('timeout', `Daemon ${pid} is still running after a minute.`, { hint: `See ${homePath(join(dataDir, 'daemon.log'))}` })
-  }
-}
-
-/** Splice stdio to this computer's daemon without parsing anything: the transport stays dumb, ssh does auth. */
-async function bridge(start: boolean) {
-  if (start && !(await isListening(socket))) await openLocal(socket, startLocal, dataDir).then((t) => t.close())
-  const conn = createConnection(socket)
-  conn.on('error', (error) => { console.error(`${app.id} connect: ${error.message}`); process.exit(1) })
-  process.stdin.pipe(conn)
-  conn.pipe(process.stdout)
-  conn.on('close', () => process.exit(0))
 }
 
 // ── Profiles ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1355,13 +1038,13 @@ const CORE_COMMANDS: Record<string, CoreHandler> = {
   extension: (rest, values) => extensionCommand(rest[0], rest.slice(1), values),
   read: (rest, values) => readCommand(rest[0], values),
   send: (rest, values) => sendCommand(rest, values.machine),
-  machines: (rest, values) => machinesCommand(rest[0], rest.slice(1), values),
+  machines: (rest, values) => machinesCommand(rt, rest[0], rest.slice(1), values),
   settings: (rest, values) => settingsCommand(rest[0], rest.slice(1), values),
   secrets: (rest, values) => secretsCommand(rest[0], rest.slice(1), values.machine),
   providers: (rest, values) => providersCommand(rest[0], rest.slice(1), values.machine, values),
   models: (rest, values) => modelsCommand(rest[0], rest.slice(1), values.machine),
-  daemon: (rest, values) => daemonCommand(rest[0], Boolean(values.now), Boolean(values.replace)),
-  connect: (_rest, values) => values.update ? updateHere(Boolean(values.now)) : bridge(Boolean(values.start)),
+  daemon: (rest, values) => daemonCommand(rt, rest[0], Boolean(values.now), Boolean(values.replace)),
+  connect: (_rest, values) => values.update ? updateHere(rt, Boolean(values.now)) : bridge(rt, Boolean(values.start)),
   actions: (rest, values) => actionsCommand(rest[0], values),
   web: (rest, values) => webCommand(rest[0], rest.slice(1), values),
   layout: () => layoutCommand(),
