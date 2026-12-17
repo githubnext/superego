@@ -267,6 +267,19 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     },
   }))
   router.register(defineAction({
+    id: 'pane.setLayout', title: "Set the thread's pane layout", expose: ['ui', 'cli'], ...thread,
+    description: "Set how panes are laid out beside the thread (`scroll` or `stack`). No `layout`: follow the app's default.",
+    params: obj({ thread: str(), layout: opt(union([lit('scroll'), lit('stack')])) }),
+    async run({ thread: id, layout }) {
+      await threads.get(id)
+      await threads.updateMeta(id, (meta) => {
+        if (layout === undefined) delete meta.paneLayout
+        else meta.paneLayout = layout
+      })
+      return null
+    },
+  }))
+  router.register(defineAction({
     id: 'pane.focus', title: 'Bring a pane to the front', expose: ['ui', 'cli'], ...thread,
     params: obj({ thread: str(), pane: opt(str()) }),
     async run({ thread: id, pane }) {

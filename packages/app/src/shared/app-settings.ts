@@ -1,11 +1,13 @@
 // The app's own settings, the ones about this client rather than any machine: how it looks, its shortcuts and layout,
 // and on the desktop, how it sits there. Declared here once, for the desktop's main process (main/start.ts) and a
 // browser's page (renderer/web-bridge.ts) alike; the window's extensions declare theirs beside them. They are served under the reserved machine id `APP` with the same settings methods a daemon answers.
-import type { AppConfig, Json } from '@superegotools/protocol'
+import type { AppConfig, Json, PaneLayout } from '@superegotools/protocol'
 import type { SettingSpec, SettingsRegistry } from '@superegotools/settings'
 import { NOTIFICATION_SETTINGS } from './notifications.ts'
 import { keyLabel } from './shortcuts.ts'
 import { THEME_SETTINGS, type ImportedThemes, type ThemeStore } from './themes.ts'
+
+export type { PaneLayout }
 
 /** The machine id the app's own endpoint answers under: its settings, its actions, the desktop's methods. */
 export const APP = 'app'
@@ -20,11 +22,10 @@ export type ThreadDetail = 'quiet' | 'standard' | 'detailed'
 /** Where the window's views go, as the user changed it; see shared/layout.ts. */
 export const LAYOUT = 'app.layout'
 /**
- * How a thread's panes are laid out beside it (see renderer/panes.tsx): `scroll`, a column each, the row scrolling past
- * the window's edge; `stack`, one column they share, one shown at a time. The pane strip's switch and an action change it.
+ * Default pane layout for threads that haven't set their own (see renderer/panes.tsx): `scroll`, a column each, the row
+ * scrolling past the window's edge; `stack`, one column they share, one shown at a time.
  */
 export const PANE_LAYOUT = 'app.panes.layout'
-export type PaneLayout = 'scroll' | 'stack'
 /** Scrolled, whether the thread's column stays at the left while its panes scroll beside it; on unless turned off. */
 export const PANE_KEEP_THREAD = 'app.panes.keepThread'
 /** Whether the room beside a thread with no pane open shows as a mat, where a pane would open (renderer/pane-mat.tsx); on unless turned off. */
@@ -65,7 +66,7 @@ export const LAYOUT_SETTING = {
 } as const satisfies SettingSpec
 
 export const PANE_LAYOUT_SETTING: SettingSpec = {
-  key: PANE_LAYOUT, title: 'Panes', default: 'stack',
+  key: PANE_LAYOUT, title: 'Default pane layout', default: 'stack',
   type: { type: 'choice', options: [
     { value: 'scroll', label: 'Scroll', description: 'Panes sit side by side and scroll horizontally.' },
     { value: 'stack', label: 'Stack', description: 'Panes share one column with tabs at the top.' },
@@ -138,7 +139,8 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
       PANE_LAYOUT_SETTING,
       {
         key: PANE_KEEP_THREAD, title: 'Keep thread in view', default: true,
-        type: { type: 'boolean' }, hidden: () => settings.get(PANE_LAYOUT) === 'stack',
+        description: 'When scrolling panes.',
+        type: { type: 'boolean' },
       },
       { key: PANE_MAT, title: 'Mat beside a thread', default: true, description: 'Where panes open, while none is.', type: { type: 'boolean' } },
       { key: DIFF_WRAP, title: 'Wrap lines in diffs', default: false, type: { type: 'boolean' } },

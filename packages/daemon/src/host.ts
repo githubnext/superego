@@ -4,7 +4,7 @@
 import { homedir } from 'node:os'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { type Conversation, type createRegistry, defineDoc, type LiveState } from '@earendil-works/pi-durable'
-import type { Exposure, Json, Pane, Router, SnoozeWoke, ThreadAt } from '@superegotools/protocol'
+import type { Exposure, Json, Pane, PaneLayout, Router, SnoozeWoke, ThreadAt } from '@superegotools/protocol'
 import type { SettingsRegistry } from '@superegotools/settings'
 import type { AgentSettings } from './agent-settings.ts'
 import type { AuthFlows } from './auth-flows.ts'
@@ -73,6 +73,8 @@ export type ThreadMeta = {
   pane?: string
   /** Its own column's width, a factor of the window's: beside its panes, and with none (see ThreadInfo's). */
   width?: number; lastWidth?: number
+  /** How its panes are laid out beside it (`pane.setLayout`): `scroll` or `stack`; unset follows the app default. */
+  paneLayout?: PaneLayout
   /** Its project: the folder it belongs to (a repository's main checkout, or where it started). */
   root?: string
   /** In no list: an extension's own thread, opened by id. */

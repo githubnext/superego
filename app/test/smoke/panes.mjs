@@ -89,15 +89,18 @@ export default async function panes(t, s) {
   await t.until(`window.innerWidth < ${contentWidth + 50} && Math.abs(${threadShare} - ${dragged}) < 0.004`, 'and back')
   t.contents().reload()
   await t.until(`document.querySelector('.thread__title')?.textContent === 'panes' && document.querySelectorAll('.panes > [data-column]').length === 4 && Math.abs(${threadShare} - ${dragged}) < 0.004`, 'the width kept across a reload')
-  // Each thread has its own: another, with a pane of its own, starts at the default, and this one's is back as it's shown again.
+  // Each thread has its own: another, with a pane of its own, starts at the default (width and stacked layout), and
+  // this one's are back as it's shown again.
   const elsewhere = (await t.call('thread.start', { cwd: repo, title: 'widths elsewhere' })).id
   const opened = await t.call('pane.open', { thread: elsewhere, kind: 'editor', params: { path: 'notes.md' } })
   await openRow(t, 'widths elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'widths elsewhere' && document.querySelectorAll('.panes > [data-column]').length === 2`, 'another thread, with a pane')
+  await t.check(`!!document.querySelector('.panes--stack')`, "another thread took this one's scroll layout instead of the default")
   await t.check(`Math.abs(${columns}[0] - ${threadBefore + 60}) > 20`, "another thread took this one's width")
   if (await keptWidth(elsewhere) !== undefined || opened.width !== undefined) t.fail('a new thread or pane had a width kept')
+  if ((await t.call('thread.list')).find((x) => x.id === elsewhere).paneLayout !== undefined) t.fail('a new thread had a pane layout kept')
   await openRow(t, 'panes')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'panes' && Math.abs(${threadShare} - ${dragged}) < 0.004`, "the thread's own width, shown again")
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'panes' && !document.querySelector('.panes--stack') && Math.abs(${threadShare} - ${dragged}) < 0.004`, "the thread's own width and scroll layout, shown again")
   await t.call('thread.archive', { thread: elsewhere })
   // A double click on the handle puts it back as it was, and keeps that.
   await t.run(`document.querySelector('.panes__gap').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)

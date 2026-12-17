@@ -1110,6 +1110,28 @@
     ],
     "additionalProperties": false
   },
+  "pane.setLayout": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "layout": {
+        "anyOf": [
+          {
+            "const": "scroll"
+          },
+          {
+            "const": "stack"
+          }
+        ]
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
   "thread.compact": {
     "type": "object",
     "properties": {

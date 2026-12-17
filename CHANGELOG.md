@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Stacked vs scrolling pane layout is now remembered per thread; the Settings option sets the default for threads without their own.
 - Scrollable panes (file and Markdown editors, folder trees, diffs, and text panes) remember their scroll position across tab and thread switches, pane moves, and window reloads.
 - In Markdown editors, ⌘B / Ctrl+B toggles bold (`**…**`) and ⌘I / Ctrl+I toggles italic (`*…*`).
 - An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.

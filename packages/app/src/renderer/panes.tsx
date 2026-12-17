@@ -1,6 +1,6 @@
-// Panes: views beside a thread. A thread keeps which are open and which has focus (pane.open, pane.focus, pane.close),
-// so they follow it to every client; the agent opens them too (pane_open). Wide, they're laid out one of two ways (the
-// app setting `app.panes.layout`, switched from the strip):
+// Panes: views beside a thread. A thread keeps which are open, which has focus (pane.open, pane.focus, pane.close) and
+// its layout (pane.setLayout), so they follow it to every client; the agent opens them too (pane_open). Wide, they're
+// laid out one of two ways (kept per thread, defaulting to the app setting `app.panes.layout`, switched from the strip):
 // - Scroll: the thread and its panes are a row of columns with room between, scrolled as Dinky's (and niri's)
 //   scrolling layout is. Each column has its own width: to start, the thread and a pane half the row (no wider than
 //   760, no narrower than 640 where there's room), or as a pane's kind says (`defaultWidth`); the room after a column
@@ -42,6 +42,7 @@ import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, MAP_SCRUB, rowMap, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { effectivePaneLayout, paneLayoutStore } from './pane-layout-store.ts'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -102,7 +103,9 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const isView = (pane: Pane) => registry.views.some((v) => v.id === pane.kind && v.fits.includes('pane'))
   const swipeEdgeRef = useContext(SwipeEdgeRef)
   const narrow = useNarrow()
-  const [layout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
+  const [defaultLayout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
+  const localLayouts = paneLayoutStore.use()
+  const layout = effectivePaneLayout(threadKey, thread, machine, defaultLayout, localLayouts)
   // On a phone each column is the screen's width either way.
   const stacked = layout === 'stack' && !narrow && panes.length > 0
   // Scrolled and wide, the thread kept in view while its panes scroll beside it (unless that's turned off).

@@ -473,6 +473,32 @@ describe('record and replay', () => {
     await close()
   })
 
+  it('keeps each thread’s pane layout on the thread across reloads and clears back to default', async () => {
+    const first = await open()
+    const a = await first.peer.call<ThreadInfo>('thread.start', { cwd: dir, title: 'a' })
+    const b = await first.peer.call<ThreadInfo>('thread.start', { cwd: dir, title: 'b' })
+    expect(a.paneLayout).toBeUndefined()
+    expect(b.paneLayout).toBeUndefined()
+    await first.peer.call('pane.setLayout', { thread: a.id, layout: 'scroll' })
+    const list1 = await threads(first.peer)
+    expect(list1.find((t) => t.id === a.id)?.paneLayout).toBe('scroll')
+    expect(list1.find((t) => t.id === b.id)?.paneLayout).toBeUndefined()
+    await expect(first.peer.call('pane.setLayout', { thread: a.id, layout: 'grid' })).rejects.toBeDefined()
+    await first.close()
+
+    // Persists across daemon restart, and unmounted archived threads retain it too.
+    const second = await open()
+    const list2 = await threads(second.peer)
+    expect(list2.find((t) => t.id === a.id)?.paneLayout).toBe('scroll')
+    expect(list2.find((t) => t.id === b.id)?.paneLayout).toBeUndefined()
+    await second.peer.call('pane.setLayout', { thread: a.id, layout: 'stack' })
+    expect((await threads(second.peer)).find((t) => t.id === a.id)?.paneLayout).toBe('stack')
+    // Clearing returns the thread to following the app default.
+    await second.peer.call('pane.setLayout', { thread: a.id })
+    expect((await threads(second.peer)).find((t) => t.id === a.id)?.paneLayout).toBeUndefined()
+    await second.close()
+  })
+
   it("drops a pane's width kept apart while it was last, which older daemons kept: nothing reads it now", () => {
     const meta = { title: '', cwd: dir, createdAt: 0, lastWidth: 0.6, panes: [{ id: 'a', kind: 'diff', width: 0.3, lastWidth: 0.5 }, { id: 'b', kind: 'folder' }] } as ThreadMeta
     expect(dropStale(meta)).toBe(true)
