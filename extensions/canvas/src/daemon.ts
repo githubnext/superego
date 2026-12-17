@@ -7,6 +7,8 @@
 // The agent adds pages (`canvas_add`), makes images (`canvas_generate`), reads the canvas (`canvas_read`) and resolves
 // the user's marks (`canvas_resolve`); the pane moves things, marks frames, prompts, and sends the marks to the thread
 // (`threads.send`): the words, a picture with the marks drawn on, and the payload for the agent alone.
+// Apart from here: the image models set up (image-models.ts), what this daemon is making and what was interrupted
+// (work.ts), the pictures' files (snapshots.ts), the canvas's pure edits (model.ts) and the canvas in words (describe.ts).
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superegotools/daemon'
