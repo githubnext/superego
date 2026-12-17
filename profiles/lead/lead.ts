@@ -29,6 +29,7 @@ import {
   isRemoteKey, landingFooter, laneMachine, machineError, machineNamed, mayRunOn, named, onMain, remoteKey, git, type Remote,
 } from './remote.ts'
 import { createSlots, externalAgent, quotaOf, running } from './slots.ts'
+import { createDelivery, marker, retire, type Launching, type Queued, type Start } from './delivery.ts'
 
 const MINUTE = 60_000
 /** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
@@ -57,14 +58,6 @@ async function fileAt(path: string): Promise<{ real: string } | { problem: strin
 /** `path` relative to `folder` when it's inside it (both real paths), else undefined. */
 const inside = (folder: string, path: string) => path.startsWith(folder === sep ? folder : folder + sep) ? relative(folder, path) : undefined
 
-/** A lane to start; `machine`, another machine's (once checked, by its daemon id). */
-type Start = { prompt: string; title?: string; cwd?: string; profile?: string; worktree?: boolean; machine?: string }
-/** A start waiting for a slot, by its id (named in the plan's lanes until it starts). */
-type Launch = { id: string; project?: string; immediate?: boolean; warned?: boolean }
-type Queued = { args: Start; at: number; id: string; launching?: Launch }
-type Launching = Queued & { launching: Launch }
-const marker = (id: string) => `Lane request: ${id}`
-const retire = (s: State, request: Queued) => ({ ...s, queue: (s.queue ?? []).filter((q) => q.id !== request.id) })
 /**
  * What the lead is to be told, kept until it has been (`State.outbox`); `wake`: it wakes the lead, else it's read on its
  * next turn; `quiet`: routine (a lane started from the queue, a machine back, a lane's report the lead acts on), so it
@@ -496,17 +489,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           : [])
         return reports.length ? { remoteReports: reports } : {}
       }
-      // A persisted attempt with no live sender may have reached the lane. Never replay it on restart.
-      const activeClaims = new Set<string>()
       /** What the board shows straight from a lead's state: the queue, held notes, reports, plan and decisions, when its lanes there were reported. */
       const kept = (s: State | undefined) => ({
         queued: queuedOf(s),
         held: s?.held ?? {},
-        unconfirmed: Object.fromEntries(Object.entries(s?.sending ?? {}).filter(([, n]) => !activeClaims.has(n.revision))),
-        unavailable: Object.keys(s?.held ?? {}).filter(key => {
-          const r = s?.remote?.[key]
-          return isRemoteKey(key) && (!r || r.taken || r.archived || s?.unreachable?.[r.machine])
-        }),
+        unconfirmed: delivery.unconfirmedOf(s),
+        unavailable: delivery.unavailableOf(s),
         reports: s?.reports ?? [],
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
@@ -661,119 +649,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'followUp' })
       }
 
-      function drop(id: string, lane: string, revision: string, field: 'held' | 'sending') {
-        return keep(id, s => {
-          if (s[field]?.[lane]?.revision !== revision || activeClaims.has(revision)) {
-            throw new RpcError('invalid', 'The note changed. Check the board again.')
-          }
-          return { ...s, [field]: withoutKey(s[field], lane) }
-        })
-      }
-
-      // Free writers and board replies use the same slot as busy writers. Never overwrite an attempt.
-      async function enqueue(lead: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace = false) {
-        if (lane.archived || (!isRemoteKey(key) && lane.parent !== lead.id)) throw new Error('Not an active lane of this lead')
-        const revision = randomUUID()
-        const next = await keep(lead.id, s => {
-          const r = s.remote?.[key]
-          if (isRemoteKey(key) && (!r || r.taken || r.archived)) throw new Error('This lane no longer belongs to the lead')
-          const before = !replace && s.held?.[key]
-          const note = { revision, at: Date.now(), count: before ? before.count + 1 : 1,
-            text: before ? `${before.text}\n\n---\n\n${body.trim()}` : body.trim() }
-          return { ...s, held: { ...s.held, [key]: note } }
-        })
-        const note = next?.held?.[key]
-        if (note?.revision !== revision) return 'waiting' as const
-        if (next?.sending?.[key]) return 'blocked' as const
-        if (next?.paused) return { note, reason: 'paused' as const }
-        if (lane.status.state === 'working' || lane.status.state === 'blocked') return { note, reason: 'lane' as const }
-        const delivered = await deliver(lead, key, note)
-        if (delivered === 'slot') return { note, reason: 'slot' as const }
-        return delivered
-      }
-
-      // Handoff moves the remote registry, but the lane still names the lead that started it.
-      // Follow only reciprocal handoff links, never a fork or another thread on this machine.
-      async function continues(lead: ThreadInfo, owner: string) {
-        const seen = new Set<string>()
-        while (lead.id !== owner) {
-          if (!lead.continues || seen.has(lead.id)) return false
-          seen.add(lead.id)
-          const previous = await superego.threads.get(lead.continues)
-          if (previous.continuedIn !== lead.id) return false
-          lead = previous
-        }
-        return true
-      }
-
-      // A handoff can move an active claim while its receipt is in flight. Match the attempt, not
-      // the lane alone, in the same edit that consumes it. The move is atomic with respect to edits.
-      async function acknowledge(id: string, key: string, revision: string) {
-        for (;;) {
-          let matched = false
-          await keep(id, s => {
-            if (s.sending?.[key]?.revision !== revision) return s
-            matched = true
-            return { ...s, sending: withoutKey(s.sending, key) }
-          })
-          if (matched) return
-          const next = (await superego.threads.get(id)).continuedIn
-          if (!next) return
-          id = next
-        }
-      }
-
-      // Preflight can be repeated safely. Only the winner of the subsequent compare-and-move can dispatch.
-      async function deliver(lead: ThreadInfo, key: string, note: HeldNote): Promise<'sent' | 'blocked' | 'waiting' | 'slot'> {
-        const id = lead.id
-        const serialLocal = !isRemoteKey(key) && Boolean(externalAgent(lead))
-        const run = async (): Promise<'sent' | 'blocked' | 'waiting' | 'slot'> => {
-          if (serialLocal) {
-            if ((await state.get(id))?.paused || await slots.externalSlotBusy(id)) return 'slot'
-          }
-          let destination
-          try {
-            destination = await laneNow(id, key)
-            const { lane, remote } = destination
-            if (destination.key !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return 'waiting'
-            if (remote) {
-              if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread ||
-                lane.parentAt?.machine !== superego.machine.id || !await continues(lead, lane.parentAt.thread)) return 'waiting'
-            } else if (lane.parent !== id) return 'waiting'
-            const ownership = await claimLanes(remote?.link, [lane.id])
-            if (!ownership?.owned?.has(lane.id)) return 'waiting'
-          } catch (error) {
-            console.error(`lead: checking ${key} before sending failed:`, error)
-            return 'waiting'
-          }
-          const revision = randomUUID()
-          activeClaims.add(revision)
-          try {
-            const next = await keep(id, s => {
-              if (s.paused) return s
-              const r = s.remote?.[key]
-              if (isRemoteKey(key) && (!r || r.taken || r.archived)) return s
-              if (s.sending?.[key] || s.held?.[key]?.revision !== note.revision) return s
-              return { ...s, held: withoutKey(s.held, key), sending: { ...s.sending, [key]: { ...note, revision } } }
-            })
-            if (next?.sending?.[key]?.revision !== revision || superego.signal.aborted) return 'waiting'
-            if (serialLocal) slots.claim(id, { thread: destination.lane.id, beforeActiveAt: destination.lane.activeAt, at: Date.now() })
-            try {
-              await destination.send(lead, note.text)
-              await acknowledge(id, key, revision)
-              return 'sent'
-            } catch (error) {
-              if (serialLocal) slots.releaseClaim(id, destination.lane.id)
-              console.error(`lead: delivery to ${key} unconfirmed:`, error)
-              activeClaims.delete(revision)
-              await keep(id)
-              await post(id, `Delivery to ${key} unconfirmed: ${message(error)}. Check the lane transcript and resolve on the board. Don't resend.`, { wake: false })
-              return 'blocked'
-            }
-          } finally { activeClaims.delete(revision) }
-        }
-        return serialLocal ? withSlots(id, run) : run()
-      }
+      const delivery = createDelivery({
+        superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots, linkTo,
+      })
 
       /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
       const mirrored = new Map<string, string>()
@@ -884,111 +762,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           options: { worktrees: { base: main.ref } },
         })
         return { start, project, base: main.ref }
-      }
-
-      // The first message is durable on both old and new destinations. Only the opening input of a
-      // child of this lead counts, never its title, a later mention or an answer quoting another brief.
-      type Input = EntryLike & { kind?: string }
-      async function opening(thread: string, link?: MachineEntry) {
-        if (!link) {
-          // Local entries are newest first and have no cursor. Don't mistake a later input for the first.
-          for (let limit = 100; ; limit *= 2) {
-            const entries = await superego.threads.entries(thread, limit)
-            if (entries.length < limit) return entries.findLast((e) => e.kind === 'superego.message')
-          }
-        }
-        let before = Number.MAX_SAFE_INTEGER
-        let first: Input | undefined
-        for (;;) {
-          const page = await remoteCall<{ entries: Input[]; more: boolean }>(link.id, 'thread.history', { thread, before, limit: 200 })
-          first = page.entries.find((e) => e.kind === 'superego.message') ?? first
-          if (!page.more || !page.entries.length) return first
-          before = Number(page.entries[0]!.id)
-        }
-      }
-
-      async function findLaunch(leadId: string, request: Launching, link?: MachineEntry) {
-        const suffix = `\n\n${marker(request.launching.id)}`
-        const known = link ? (await state.get(leadId))?.remote : undefined
-        for (const archived of [false, true]) {
-          const threads = link ? await remoteCall<ThreadInfo[]>(link.id, 'thread.list', { archived }) : await superego.threads.list({ archived })
-          for (const t of threads) {
-            if (link ? t.parentAt?.machine !== superego.machine.id || t.parentAt.thread !== leadId : t.parent !== leadId) continue
-            if (link ? known?.[remoteKey(request.args.machine!, t.id)] : t.createdAt < request.at) continue
-            const input = await opening(t.id, link)
-            const user = input?.model?.[0] as { role?: string; content?: string | { text?: string }[] } | undefined
-            if (user?.role !== 'user') continue
-            const words = typeof user.content === 'string' ? [user.content] : user.content?.map((block) => block.text)
-            if (words?.some((word) => word?.endsWith(suffix))) return t
-          }
-        }
-      }
-
-      // Register, rename plan references, retire the reservation and (for queued or recovered
-      // starts) enqueue its notice in one write. A stopped write leaves only observation to retry.
-      async function register(leadId: string, request: Launching, lane: ThreadInfo, label?: string, recovered = false) {
-        const launch = request.launching
-        const machine = request.args.machine
-        const renamed = (ref: string) => ref === request.id ? (machine ? lane.title : lane.id) : ref
-        const mark = (s: State): State => ({
-          ...retire(s, request),
-          ...(machine ? { remote: { ...s.remote, [remoteKey(machine, lane.id)]: {
-            machine, thread: lane.id, title: lane.title, project: launch.project!, at: Date.now(),
-          } } } : {}),
-          ...(s.plan ? { plan: { ...s.plan, waves: s.plan.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => ({ ...l, ref: renamed(l.ref), ...(l.after ? { after: l.after.map(renamed) } : {}) })) })) } } : {}),
-          ...(s.decisions ? { decisions: s.decisions.map((d) => ({ ...d, about: d.about.map(renamed) })) } : {}),
-        })
-        if (launch.immediate && !recovered) return keep(leadId, mark)
-        const source = launch.immediate ? '' : ' from the queue'
-        await post(leadId, `Started ${label ? named(lane, label) : linkTo(lane)} (id ${lane.id})${source}.`, { wake: false, quiet: true, mark })
-      }
-
-      async function uncertain(leadId: string, request: Launching, reason: string) {
-        const words = `Can't confirm whether "${request.args.title ?? request.id}" started: ${reason}. Holding its slot while I check. Don’t restart it. Only if you’ve verified it isn’t running, release the slot with \`superego do lead.releaseSlot --id ${leadId} --request ${request.id}\`.`
-        if (!request.launching.warned) {
-          console.error(`lead: ${leadId}: ${words}`)
-          await post(leadId, words, { failed: true, wake: false, mark: (s) => ({ ...s, queue: s.queue?.map((q) =>
-            q.id === request.id && q.launching ? { ...q, launching: { ...q.launching, warned: true } } : q) ?? [] }) })
-        }
-        return words
-      }
-
-      async function dispatch(leadId: string, request: Launching, start: (id: string) => Promise<ThreadInfo>, label?: string) {
-        const launch = request.launching
-        await state.update(leadId, (s) => {
-          const queue = s?.queue ?? []
-          if (launch.immediate) return { ...s, queue: [...queue, request] }
-          if (!queue.some((q) => q.id === request.id && !q.launching)) throw new Error(`${request.id} is no longer waiting`)
-          return { ...s, queue: queue.map((q) => q.id === request.id ? request : q) }
-        })
-        let lane: ThreadInfo
-        const serialLocal = !request.args.machine && Boolean(externalAgent((await live(leadId)) ?? { agent: undefined } as ThreadInfo))
-        if (serialLocal) slots.claim(leadId, { at: Date.now() })
-        try {
-          lane = await start(launch.id)
-          if (serialLocal) {
-            if (lane.status.state === 'working') slots.releaseClaim(leadId)
-            else slots.claim(leadId, { thread: lane.id, beforeActiveAt: lane.activeAt, at: Date.now() })
-          }
-        } catch (error) {
-          if (serialLocal) slots.releaseClaim(leadId)
-          const reason = message(label ? machineError(error, label) : error)
-          // No marker (including older machines): a missing reply isn't evidence of refusal.
-          if (error instanceof RpcError && error.data?.threadNotCreated === true) {
-            const problem = `Couldn't start "${request.args.title ?? request.id}": ${reason}`
-            console.error(`lead: ${leadId}: ${problem}`)
-            if (launch.immediate) await keep(leadId, (s) => retire(s, request))
-            else await post(leadId, problem, { failed: true, mark: (s) => retire(s, request) })
-            return { refused: true, problem }
-          }
-          return { problem: await uncertain(leadId, request, reason) }
-        }
-        try {
-          await register(leadId, request, lane, label)
-          return { lane }
-        } catch (error) {
-          return { problem: await uncertain(leadId, request, message(error)) }
-        }
       }
 
       /** The machines a project's lanes may be set to run on (Project settings → Lanes run on). */
@@ -1233,7 +1006,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 }
                 continue
               }
-              if (!ownership.owned?.has(r.thread) || lane.parentAt?.machine !== superego.machine.id || !await continues(leadThread, lane.parentAt.thread)) {
+              if (!ownership.owned?.has(r.thread) || lane.parentAt?.machine !== superego.machine.id || !await delivery.continues(leadThread, lane.parentAt.thread)) {
                 problems[key] = ownership.owned ? 'Lane ownership unconfirmed.' : `Update Superego on ${label} to confirm lane ownership.`
                 continue
               }
@@ -1242,7 +1015,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const current = await state.get(leadId)
               const note = current?.held?.[key]
               if (!current?.paused && note && !current.sending?.[key] && now !== 'working' && now !== 'blocked') {
-                if (await deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
+                if (await delivery.deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
               }
               if (now === 'working') {
                 if (at - lane.activeAt < stall) continue
@@ -1467,7 +1240,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           for (const lane of lanes) {
             const note = current?.held?.[lane.id]
             if (note && !current.sending?.[lane.id] && lane.status.state !== 'working' && lane.status.state !== 'blocked') {
-              const delivered = await deliver(leadThread, lane.id, note)
+              const delivered = await delivery.deliver(leadThread, lane.id, note)
               if (delivered === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
               if (externalAgent(leadThread) && (delivered === 'sent' || delivered === 'slot')) break
             }
@@ -1534,15 +1307,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             try {
               if (where && link?.state !== 'connected') reason = `${where} is unreachable`
               else {
-                const lane = await findLaunch(leadThread.id, request, link)
+                const lane = await delivery.findLaunch(leadThread.id, request, link)
                 if (lane) {
-                  await register(leadThread.id, request, lane, link?.label, true)
+                  await delivery.register(leadThread.id, request, lane, link?.label, true)
                   continue
                 }
               }
             } catch (error) { reason = message(error) }
             reserved.set(where, (reserved.get(where) ?? 0) + 1)
-            problems[request.id] = await uncertain(leadThread.id, request, reason)
+            problems[request.id] = await delivery.uncertain(leadThread.id, request, reason)
           }
           if (isPaused) return
           for (const next of queue) {
@@ -1581,10 +1354,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               continue
             }
             const launching = { id: randomUUID(), ...(prepared.project ? { project: prepared.project } : {}) }
-            const result = await dispatch(leadThread.id, { ...next, launching }, prepared.start, link?.label)
-            if (result.refused) continue
+            const result = await delivery.dispatch(leadThread.id, { ...next, launching }, prepared.start, link?.label)
+            if (result.status === 'refused') continue
             free.set(where, free.get(where)! - 1)
-            if (result.problem) problems[next.id] = result.problem
+            if (result.status === 'uncertain') problems[next.id] = result.problem
           }
         })
 
@@ -1752,9 +1525,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                   }
                   const { start, project, base } = await prepareRemote(leadThread, args, link)
                   const id = randomUUID()
-                  const { lane, problem } = await dispatch(leadThread.id, { id, args, at, launching: { id, project, immediate: true } }, start, link.label)
-                  if (!lane) throw new Error(problem)
-                  return { busy, parentSlot, queued, most, wasEmpty, lane, name: named(lane, link.label), base }
+                  const started = await delivery.dispatch(leadThread.id, { id, args, at, launching: { id, project, immediate: true } }, start, link.label)
+                  if (started.status !== 'started') throw new Error(started.problem)
+                  return { busy, parentSlot, queued, most, wasEmpty, lane: started.lane, name: named(started.lane, link.label), base }
                 }
                 const id = `queued-${randomUUID().slice(0, 8)}`
                 await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
@@ -1791,19 +1564,19 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const { key, lane, name, activity } = await laneNow(id, laneId, machine)
               if (lane.archived) throw new Error(`${name} is archived; unarchive it first.`)
 
-              const held = await enqueue(leadThread, key, lane, body, replace)
-              if (held === 'sent') {
+              const result = await delivery.enqueue(leadThread, key, lane, body, replace)
+              if (result.status === 'sent') {
                 void poke()
                 return text(`Sent to ${name}.`)
               }
-              if (held === 'blocked') return text(`Delivery to ${name} pending or unconfirmed. Check the board. Don't resend.`)
-              if (held === 'waiting') return text(`Saved a note for ${name}. Check the board for delivery. Don't resend.`)
-              const noteWords = held.note.count > 1 ? `Added to the held note (${held.note.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
-              if (held.reason === 'paused') {
+              if (result.status === 'blocked') return text(`Delivery to ${name} pending or unconfirmed. Check the board. Don't resend.`)
+              if (result.status === 'waiting') return text(`Saved a note for ${name}. Check the board for delivery. Don't resend.`)
+              const noteWords = result.note.count > 1 ? `Added to the held note (${result.note.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
+              if (result.reason === 'paused') {
                 return text(`${name} is paused on a usage limit. ${noteWords}: it goes after the user resumes on the board. ` +
                   'No need to send again; lane_drop_note cancels it.')
               }
-              if (held.reason === 'slot') {
+              if (result.reason === 'slot') {
                 return text(`${name} is waiting for the single execution slot. ${noteWords}: it goes as one message when the slot is free (end your turn so it can run). ` +
                   'No need to send again; lane_drop_note cancels it.')
               }
@@ -1825,7 +1598,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               // Its key without reaching it: a note for a lane whose machine is away can be dropped too.
               const key = !machine && held[laneId] ? laneId : await laneOf(id, laneId, machine).then((f) => f.local ? f.local.id : f.key)
               if (!held[key]) return text(`No note held for ${laneId}.`)
-              await drop(id, key, held[key].revision, 'held')
+              await delivery.drop(id, key, held[key].revision, 'held')
               return text(`Dropped the note held for ${laneId}.`)
             },
           }),
@@ -2217,11 +1990,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             let warning = ''
             if (!where || link?.state === 'connected') {
               // Only the user's explicit release can stand in for a failed lookup, never for registration.
-              const lane = await findLaunch(id, held, link).catch((error: unknown) => {
+              const lane = await delivery.findLaunch(id, held, link).catch((error: unknown) => {
                 warning = ` Couldn't verify the start: ${message(error)}`
                 console.error(`lead: ${id}: ${request}:${warning}`)
               })
-              if (lane) return register(id, held, lane, link?.label, true)
+              if (lane) return delivery.register(id, held, lane, link?.label, true)
             }
             await post(id, `Released the slot for "${held.args.title ?? request}" at your request.${warning}`, {
               wake: false, mark: (s) => retire(s, held),
@@ -2238,7 +2011,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         async run({ id, lane, revision, unconfirmed }, context) {
           byUser(context, "drop a lane's note from the board")
           await ownLead(id)
-          await drop(id, lane, revision, unconfirmed ? 'sending' : 'held')
+          await delivery.drop(id, lane, revision, unconfirmed ? 'sending' : 'held')
           if (unconfirmed) void poke()
           return null
         },
@@ -2398,14 +2171,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const leadThread = await superego.threads.get(id)
           const { key, lane: now, name } = await laneNow(id, lane, there)
           const body = words.trim()
-          const result = await enqueue(leadThread, key, now, body)
-          const how = result === 'sent'
+          const result = await delivery.enqueue(leadThread, key, now, body)
+          const how = result.status === 'sent'
             ? 'sent it'
-            : result === 'blocked'
+            : result.status === 'blocked'
               ? 'delivery pending or unconfirmed; check the board, don’t resend'
-              : typeof result === 'object' && result.reason === 'paused'
+              : result.status === 'held' && result.reason === 'paused'
                 ? 'held it while paused on a usage limit'
-                : typeof result === 'object' && result.reason === 'slot'
+                : result.status === 'held' && result.reason === 'slot'
                   ? 'held it for when a slot is free'
                   : 'held it for when the lane is free'
           void poke()
