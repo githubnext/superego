@@ -4,57 +4,14 @@
 // runs on the far side. An app's bin calls `runCli(app, { appDir, bin })`.
 import { parseArgs } from 'node:util'
 import { RpcError, type AppConfig } from '@superegotools/protocol'
-import { modelsCommand, providersCommand, secretsCommand, settingsCommand } from './commands/config.ts'
-import { bridge, daemonCommand } from './commands/daemon.ts'
-import { machinesCommand, updateHere } from './commands/machines.ts'
-import { actionsCommand, appCommand, doCommand, layoutCommand, mcpCommand, parseDo, webCommand } from './commands/misc.ts'
-import { extensionCommand, extensionsCommand, profileCommand } from './commands/profiles.ts'
-import { projectCommand } from './commands/projects.ts'
-import { openCommand, readCommand, sendCommand, snoozeCommand, startThread, threadsCommand, unreadCommand, unsnoozeCommand } from './commands/threads.ts'
+import { doCommand, parseDo } from './commands/misc.ts'
+import { startThread } from './commands/threads.ts'
+import { CORE_OPTIONS, coreCommands } from './core.ts'
 import { createRuntime, type CliOptions, type CliRuntime } from './runtime.ts'
 import { skill } from './skill.ts'
-import { ALIASES, commandHelp, commandNames, help } from './usage.ts'
+import { commandHelp, commandNames, help } from './usage.ts'
 
 export { parseDo, type CliOptions }
-
-const CORE_OPTIONS = {
-  machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
-  user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
-  all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
-  start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
-  wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
-  'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
-} as const
-
-type ParsedValues = ReturnType<typeof parseArgs<{ options: typeof CORE_OPTIONS; allowPositionals: true }>>['values']
-type CoreHandler = (rt: CliRuntime, rest: string[], values: ParsedValues) => Promise<void> | void
-
-const CORE_COMMANDS: Record<string, CoreHandler> = {
-  open: (rt, rest, values) => openCommand(rt, rest[0], values.machine),
-  threads: (rt, _rest, values) => threadsCommand(rt, values.machine, { archived: Boolean(values.archived), snoozed: Boolean(values.snoozed) }),
-  snooze: (rt, rest, values) => snoozeCommand(rt, rest[0], values.until, values.machine),
-  unsnooze: (rt, rest, values) => unsnoozeCommand(rt, rest[0], values.machine),
-  unread: (rt, _rest, values) => unreadCommand(rt, values.machine, Boolean(values.count)),
-  start: (rt, rest, values) => startThread(rt, { dir: rest[0], machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: false }),
-  profile: (rt, rest, values) => profileCommand(rt, rest[0], rest.slice(1), values),
-  project: (rt, rest, values) => projectCommand(rt, rest[0], rest.slice(1), values),
-  extensions: (rt, _rest, values) => extensionsCommand(rt, values),
-  extension: (rt, rest, values) => extensionCommand(rt, rest[0], rest.slice(1), values),
-  read: (rt, rest, values) => readCommand(rt, rest[0], values),
-  send: (rt, rest, values) => sendCommand(rt, rest, values.machine),
-  machines: (rt, rest, values) => machinesCommand(rt, rest[0], rest.slice(1), values),
-  settings: (rt, rest, values) => settingsCommand(rt, rest[0], rest.slice(1), values),
-  secrets: (rt, rest, values) => secretsCommand(rt, rest[0], rest.slice(1), values.machine),
-  providers: (rt, rest, values) => providersCommand(rt, rest[0], rest.slice(1), values.machine, values),
-  models: (rt, rest, values) => modelsCommand(rt, rest[0], rest.slice(1), values.machine),
-  daemon: (rt, rest, values) => daemonCommand(rt, rest[0], Boolean(values.now), Boolean(values.replace)),
-  connect: (rt, _rest, values) => values.update ? updateHere(rt, Boolean(values.now)) : bridge(rt, Boolean(values.start)),
-  actions: (rt, rest, values) => actionsCommand(rt, rest[0], values),
-  web: (rt, rest, values) => webCommand(rt, rest[0], rest.slice(1), values),
-  layout: (rt) => layoutCommand(rt),
-  app: (rt, rest, values) => appCommand(rt, rest[0], values),
-  mcp: (rt, _rest, values) => mcpCommand(rt, values.machine),
-}
 
 /** Position of `do` in `argv` when preceded only by global flags (`--json`, `-m <name>`), or -1. */
 function findDoCommand(argv: string[]): number {
@@ -90,8 +47,8 @@ async function main(rt: CliRuntime, commands: Set<string>) {
   if (values.skill) return void process.stdout.write(skill(first))
   // No command, or a directory: start a thread there and open it.
   if (!first || !commands.has(first)) return startThread(rt, { dir: first, machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: true })
-  const handler = CORE_COMMANDS[ALIASES[first] ?? first]
-  if (handler) return handler(rt, rest, values)
+  const core = coreCommands().get(first)
+  if (core?.run) return core.run(rt, rest, values)
   const command = added.find((c) => c.name === first)
   if (command) return command.run(rt.contextFor(rt.resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
 }
