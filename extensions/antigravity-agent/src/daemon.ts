@@ -15,16 +15,15 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { envName, lit, obj, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AgyProcesses, IDLE_MS } from './acp.ts'
 import { agyEnv, checkAgy, findAgy, NOT_INSTALLED } from './agy.ts'
-import { Parallel } from '@superegotools/daemon/agent-runner'
+import { createApprovalQueue, createAuthWait, createQuotaTracker, Parallel } from '@superegotools/daemon/agent-runner'
 import {
   about, AGY, ANSWER, BRIDGE_HEALTH, CHECK, DEFAULT_MODES, EFFORTS, KEPT, MAKE_PROFILE, modelLabel, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
-  type AgyCheck, type AgyModel, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Effort, type Kept, type Mode,
+  type AgyCheck, type AgyModel, type AntigravityAgentOptions, type Answer, type Approval, type BridgeHealth, type Effort, type Kept, type Mode, type QuotaRejection,
 } from './shared.ts'
 import { turnTask, type TurnHost } from './turn.ts'
 
@@ -34,8 +33,6 @@ const CHECK_STALE_MS = 60_000
 const FRESH_WAIT_MS = 2_000
 /** The terminal extension's action that runs a program in a terminal pane. */
 const TERMINAL_RUN = 'terminal.run'
-/** How often `agy` is looked at again while threads wait for it to be signed in. */
-const SIGN_IN_POLL_MS = 30_000
 
 export type AntigravityAgentSetup = {
   /** For tests: the `agy` to run (otherwise the user's: `<APPID>_AGY` when set, else `~/.local/bin/agy`, else on PATH). */
@@ -92,33 +89,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       const bridgeHealth = superego.scopedValue<BridgeHealth | null>(BRIDGE_HEALTH, null)
 
       // ── What Antigravity waits on the user for ──────────────────────────────────────────────────────────────────
-      const waiting = superego.scopedValue<Approval[]>(WAITING, [])
-      const answers = new Map<string, (answer: Answer) => void>()
-
-      /** Publish `approval` as waiting until it's answered, or withdrawn (`signal`): the answer. */
-      async function ask(approval: Approval, signal: AbortSignal): Promise<Answer> {
-        signal.throwIfAborted()
-        const answered = new Promise<Answer>((resolve, reject) => {
-          answers.set(approval.id, resolve)
-          signal.addEventListener('abort', () => reject(new Error('Withdrawn: the turn stopped')), { once: true })
-        })
-        waiting.update(approval.thread, (list) => [...list.filter((a) => a.id !== approval.id), approval as Approval & Json])
-        superego.invalidate()
-        try {
-          return await answered
-        } finally {
-          answers.delete(approval.id)
-          const left = waiting.get(approval.thread).filter((a) => a.id !== approval.id)
-          if (left.length) waiting.set(approval.thread, left)
-          else waiting.delete(approval.thread)
-          superego.invalidate()
-        }
-      }
-
-      superego.status((thread) => {
-        const first = waiting.get(thread)[0]
-        return first ? { kind: 'permission', msg: first.title } : undefined
-      })
+      const approvals = createApprovalQueue<Approval & Json, Answer>(superego, { key: WAITING, vendor: 'Antigravity' })
 
       superego.action(defineAction({
         id: ANSWER, title: 'Answer what Antigravity asks', runs: 'machine', expose: ['ui', 'cli'],
@@ -126,16 +97,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         consent: true,
         description: 'Allow what an Antigravity thread waits on (once, or always, when Antigravity offers it), or deny it.',
         params: obj({ id: str(), choice: union([lit('allow'), lit('always'), lit('deny')]) }),
-        run({ id, choice }) {
-          const answer = answers.get(id)
-          if (!answer) throw new RpcError('not_found', 'That is no longer waiting')
-          const approval = waiting.scopes().flatMap((scope) => waiting.get(scope)).find((a) => a.id === id)
-          if (choice === 'always' && !approval?.always) throw new RpcError('invalid', 'Antigravity offers no "always" for this')
-          // Taken now, so a second answer at the same moment (another window) is told it's no longer waiting.
-          answers.delete(id)
-          answer({ choice })
-          return null
-        },
+        run: ({ id, choice }) => approvals.answer(id, { choice }),
       }))
 
       // ── `agy` here: whether it's installed and signed in, and its models ─────────────────────────────────────────
@@ -155,7 +117,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           checked = Date.now()
           if (!superego.signal.aborted) {
             agy.set(now as AgyCheck & Json)
-            if (now.installed && now.loggedIn) void signedIn()
+            if (now.installed && now.loggedIn) void authWait.resumeAll()
           }
           return now
         } finally {
@@ -167,68 +129,14 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       const models = (): AgyModel[] => { const now = agy.get(); return now?.installed ? now.models : [] }
 
       // ── Threads waiting for `agy` to be signed in ───────────────────────────────────────────────────────────────
-      // A turn that failed as `agy` isn't signed in leaves its thread waiting for it (`kind: 'auth'`), with the way to
-      // sign in above its composer. Once a look finds it signed in (Settings, the card's "Check again", or every half
-      // minute while threads wait), each goes on where it failed. Kept with the thread too (its `signedOut`), so after
-      // a restart it waits again, and goes on once signed in.
-      const signedOut = superego.scopedValue<boolean>(SIGNED_OUT, false)
       const pendingWrites = new Set<Promise<void>>()
-      const keepWaiting = (thread: string, waits: boolean) => {
-        const write = kept.update(thread, ({ signedOut: _, ...rest } = {}) => waits ? { ...rest, signedOut: true } : rest)
-          .catch((error: unknown) => console.error(`Antigravity: keeping whether thread ${thread} waits for agy to be signed in failed:`, error))
-        pendingWrites.add(write)
-        void write.finally(() => pendingWrites.delete(write))
-      }
-      let polling: ReturnType<typeof setInterval> | undefined
-      const poll = () => {
-        if (signedOut.scopes().length && !polling) {
-          polling = setInterval(() => void check().catch(looked), SIGN_IN_POLL_MS)
-          polling.unref?.()
-        } else if (!signedOut.scopes().length && polling) { clearInterval(polling); polling = undefined }
-      }
-      const waitForSignIn = (thread: string) => {
-        signedOut.set(thread, true)
-        keepWaiting(thread, true)
-        superego.invalidate()
-        poll()
-      }
-      const stopWaiting = (thread: string) => {
-        if (!signedOut.get(thread)) return
-        signedOut.delete(thread)
-        keepWaiting(thread, false)
-        superego.invalidate()
-        poll()
-      }
-      /** `agy` is signed in now: the threads waiting for it go on. */
-      async function signedIn() {
-        for (const thread of signedOut.scopes()) {
-          // Sent to meanwhile (or archived), while the one before it was going on: it doesn't wait any more.
-          if (!signedOut.get(thread)) continue
-          stopWaiting(thread)
-          try {
-            await (await superego.threads.conversation(thread)).submit({ type: 'continue' }, BACKGROUND_CONTEXT)
-          } catch (error) {
-            console.error(`Antigravity: going on with thread ${thread} once agy was signed in failed:`, error)
-          }
-        }
-      }
-      superego.status((thread) => signedOut.get(thread) ? { kind: 'auth', msg: SIGN_IN } : undefined)
-      /**
-       * The threads that waited before the daemon last stopped wait again: those still showing the turn's error (not
-       * archived, nor sent to since). Any other's mark is stale, and goes.
-       */
-      async function waitAgain() {
-        for (const thread of await superego.threads.list()) {
-          if (signedOut.get(thread.id) || !(await kept.get(thread.id))?.signedOut) continue
-          if (thread.status.state === 'error') signedOut.set(thread.id, true)
-          else keepWaiting(thread.id, false)
-        }
-        superego.invalidate()
-        poll()
-      }
+      const authWait = createAuthWait<Kept>(superego, kept, {
+        key: SIGNED_OUT, label: 'Antigravity', cli: 'agy', signInMessage: SIGN_IN, check, onCheckError: looked,
+      })
+      const quota = createQuotaTracker<Kept, QuotaRejection>(superego, kept, 'Antigravity')
       // Looked at as the daemon starts, so the model menus have it, and the threads waiting since before go on if it's
       // signed in now.
-      void waitAgain().catch((error: unknown) => console.error('Antigravity: finding the threads that waited for agy to be signed in failed:', error))
+      void authWait.restore().catch((error: unknown) => console.error('Antigravity: finding the threads that waited for agy to be signed in failed:', error))
         .then(() => check()).catch(looked)
 
       const processes = new AgyProcesses()
@@ -318,19 +226,13 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         else chosen.delete(thread.id)
       })
 
-      const clearQuota = (thread: string) => {
-        const write = kept.update(thread, ({ quota: _, ...rest } = {}) => rest)
-          .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: clearing thread ${thread}'s quota state failed:`, error))
-        pendingWrites.add(write)
-        void write.finally(() => pendingWrites.delete(write))
-      }
       superego.thread<Kept>({
         starting(draft) { if ((draft.agent ?? draft.profile?.spec.agent) === about.name) return { state: {} } },
         // Release this thread's own warm `agy` process before worktrees checks/removes the checkout in `archived`.
         async archiving(thread) { await processes.close(thread.id) },
-        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); stopWaiting(thread.id); bridgeHealth.delete(thread.id) },
+        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); authWait.clear(thread.id); bridgeHealth.delete(thread.id) },
         // Sent to again (or going on): it no longer waits.
-        turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
+        turnStart(thread) { authWait.clear(thread.id); quota.clear(thread.id) },
       })
 
       superego.agentKind({
@@ -378,7 +280,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           threadOf: (conversationId) => superego.threads.of(conversationId),
           // The machine's mode, unless the profile picks one.
           options: (thread) => ({ mode: superego.settings.get<Mode>(SETTINGS.mode), ...chosen.get(thread) }),
-          ask,
+          ask: (approval, signal) => approvals.ask(approval as Approval & Json, signal),
           place: (thread, signal) => parallel.take(thread, signal),
           processes,
           idleMs,
@@ -387,21 +289,14 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
             const write = kept.update(thread, (current) => {
               const sameSession = Boolean(current?.sessionId && current.sessionId === facts.sessionId)
               const base = sameSession ? { ...current, ...facts } : { ...facts, ...(current?.quota ? { quota: current.quota } : {}) }
-              return signedOut.get(thread) ? { ...base, signedOut: true } : base
+              return authWait.isWaiting(thread) ? { ...base, signedOut: true } : base
             })
               .then(() => superego.invalidate(), (error: unknown) => console.error(`Antigravity: keeping thread ${thread}'s session failed:`, error))
             pendingWrites.add(write)
             void write.finally(() => pendingWrites.delete(write))
           },
-          signedOut: waitForSignIn,
-          quotaRejected: async (thread, rejection) => {
-            try {
-              await kept.update(thread, (current) => ({ ...current, quota: rejection }))
-              superego.invalidate()
-            } catch (error) {
-              console.error(`Antigravity: keeping thread ${thread}'s quota rejection failed:`, error)
-            }
-          },
+          signedOut: authWait.wait,
+          quotaRejected: quota.record,
           // Antigravity's calls never go through Superego's tool round: told to `toolCalls` from here.
           ended: (record) => {
             try { superego.reportToolCall(record) } catch (error) { console.error(`Antigravity: telling extensions of thread ${record.thread}'s tool call ${record.call.name} failed:`, error) }
@@ -414,8 +309,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         }),
       })
       return async () => {
-        if (polling) clearInterval(polling)
-        await Promise.all([...pendingWrites, processes.closeAll()])
+        await Promise.all([authWait.close(), quota.drain(), ...pendingWrites, processes.closeAll()])
       }
     },
   })

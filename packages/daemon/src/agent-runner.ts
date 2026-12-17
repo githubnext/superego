@@ -1,7 +1,7 @@
 // Shared runtime helpers for external agent runners (Claude Code, Antigravity, …): turn concurrency (`Parallel`),
 // durable turn task shell (interrupted-on-restart detection, concurrency slot, executable check, abort cleanup),
 // serialized LiveDoc/transcript writes, and run-input extraction.
-import type { Context } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context'
 import type { Message, ToolCall } from '@earendil-works/pi-ai'
 import {
   defineTask,
@@ -13,7 +13,8 @@ import {
   type TaskRuntime,
   type UserInput,
 } from '@earendil-works/pi-durable'
-import { NOTE_ENTRY, type Json } from '@superegotools/protocol'
+import { NOTE_ENTRY, RpcError, type Json } from '@superegotools/protocol'
+import type { DaemonApi, ThreadState } from './extension.ts'
 import type { ToolCallRecord } from './index.ts'
 
 export type ExternalTurnCheckpoint = { phase: 'run' }
@@ -269,4 +270,201 @@ export function createTurnTask<Host extends ExternalTurnHostBase>(
       tellClosed(host, runtime, open, STOPPED)
     },
   })
+}
+
+export type PendingApproval = {
+  id: string
+  thread: string
+  title: string
+  always?: unknown
+}
+
+export type ApprovalAnswer = {
+  choice: 'allow' | 'always' | 'deny'
+}
+
+/**
+ * Per-thread approval queue for external agent permissions: publishes waiting approvals in a scoped value,
+ * contributes `{ kind: 'permission', msg }` status, and validates/resolves user answers.
+ */
+export function createApprovalQueue<Approval extends PendingApproval & Json, Answer extends ApprovalAnswer>(
+  superego: Pick<DaemonApi, 'scopedValue' | 'status' | 'invalidate'>,
+  options: { key: string; vendor: string },
+) {
+  const waiting = superego.scopedValue<Approval[]>(options.key, [])
+  const answers = new Map<string, (answer: Answer) => void>()
+
+  superego.status((thread) => {
+    const first = waiting.get(thread)[0]
+    return first ? { kind: 'permission', msg: first.title } : undefined
+  })
+
+  /** Publish `approval` as waiting until it's answered, or withdrawn (`signal`): the answer. */
+  async function ask(approval: Approval, signal: AbortSignal): Promise<Answer> {
+    signal.throwIfAborted()
+    const answered = new Promise<Answer>((resolve, reject) => {
+      answers.set(approval.id, resolve)
+      signal.addEventListener('abort', () => reject(new Error('Withdrawn: the turn stopped')), { once: true })
+    })
+    waiting.update(approval.thread, (list) => [...list.filter((a) => a.id !== approval.id), approval])
+    superego.invalidate()
+    try {
+      return await answered
+    } finally {
+      answers.delete(approval.id)
+      const left = waiting.get(approval.thread).filter((a) => a.id !== approval.id)
+      if (left.length) waiting.set(approval.thread, left)
+      else waiting.delete(approval.thread)
+      superego.invalidate()
+    }
+  }
+
+  function answer(id: string, response: Answer): null {
+    const resolve = answers.get(id)
+    if (!resolve) throw new RpcError('not_found', 'That is no longer waiting')
+    const approval = waiting.scopes().flatMap((scope) => waiting.get(scope)).find((a) => a.id === id)
+    if (response.choice === 'always' && !approval?.always) {
+      throw new RpcError('invalid', `${options.vendor} offers no "always" for this`)
+    }
+    // Taken now, so a second answer at the same moment (another window) is told it's no longer waiting.
+    answers.delete(id)
+    resolve(response)
+    return null
+  }
+
+  return { ask, answer }
+}
+
+/** How often an external CLI is re-checked while threads wait for it to be signed in. */
+const SIGN_IN_POLL_MS = 30_000
+
+/**
+ * Tracks threads waiting for an external CLI to be signed in: persists `signedOut` in thread state across daemon
+ * restarts, contributes `{ kind: 'auth', msg }` status, polls `check` while any thread waits, and resumes waiting
+ * threads once signed in.
+ */
+export function createAuthWait<Kept extends { signedOut?: boolean } & Json>(
+  superego: Pick<DaemonApi, 'scopedValue' | 'status' | 'invalidate' | 'threads'>,
+  kept: ThreadState<Kept>,
+  options: {
+    key: string
+    label: string
+    cli: string
+    signInMessage: string
+    check(): Promise<unknown>
+    onCheckError(error: unknown): void
+  },
+) {
+  const signedOut = superego.scopedValue<boolean>(options.key, false)
+  const pendingWrites = new Set<Promise<void>>()
+  let polling: ReturnType<typeof setInterval> | undefined
+
+  const keepWaiting = (thread: string, waits: boolean) => {
+    const write = kept.update(thread, (current) => {
+      const { signedOut: _, ...rest } = (current ?? {}) as Kept
+      return (waits ? { ...rest, signedOut: true } : rest) as Kept
+    }).catch((error: unknown) => {
+      console.error(`${options.label}: keeping whether thread ${thread} waits for ${options.cli} to be signed in failed:`, error)
+    })
+    pendingWrites.add(write)
+    void write.finally(() => pendingWrites.delete(write))
+  }
+
+  const poll = () => {
+    if (signedOut.scopes().length && !polling) {
+      polling = setInterval(() => void options.check().catch(options.onCheckError), SIGN_IN_POLL_MS)
+      polling.unref?.()
+    } else if (!signedOut.scopes().length && polling) {
+      clearInterval(polling)
+      polling = undefined
+    }
+  }
+
+  const wait = (thread: string) => {
+    signedOut.set(thread, true)
+    keepWaiting(thread, true)
+    superego.invalidate()
+    poll()
+  }
+
+  const clear = (thread: string) => {
+    if (!signedOut.get(thread)) return
+    signedOut.delete(thread)
+    keepWaiting(thread, false)
+    superego.invalidate()
+    poll()
+  }
+
+  const isWaiting = (thread: string) => Boolean(signedOut.get(thread))
+
+  /** The CLI is signed in now: the threads waiting for it go on. */
+  async function resumeAll() {
+    for (const thread of signedOut.scopes()) {
+      // Sent to meanwhile (or archived), while the one before it was going on: it doesn't wait any more.
+      if (!signedOut.get(thread)) continue
+      clear(thread)
+      try {
+        await (await superego.threads.conversation(thread)).submit({ type: 'continue' }, BACKGROUND_CONTEXT)
+      } catch (error) {
+        console.error(`${options.label}: going on with thread ${thread} once ${options.cli} was signed in failed:`, error)
+      }
+    }
+  }
+
+  /**
+   * The threads that waited before the daemon last stopped wait again: those still showing the turn's error (not
+   * archived, nor sent to since). Any other's mark is stale, and goes.
+   */
+  async function restore() {
+    for (const thread of await superego.threads.list()) {
+      if (signedOut.get(thread.id) || !(await kept.get(thread.id))?.signedOut) continue
+      if (thread.status.state === 'error') signedOut.set(thread.id, true)
+      else keepWaiting(thread.id, false)
+    }
+    superego.invalidate()
+    poll()
+  }
+
+  superego.status((thread) => (signedOut.get(thread) ? { kind: 'auth', msg: options.signInMessage } : undefined))
+
+  async function close() {
+    if (polling) { clearInterval(polling); polling = undefined }
+    await Promise.all(pendingWrites)
+  }
+
+  return { wait, clear, isWaiting, resumeAll, restore, close }
+}
+
+/** Persists and clears vendor quota rejections on a thread's state, invalidating thread facts on each change. */
+export function createQuotaTracker<Kept extends { quota?: Quota } & Json, Quota>(
+  superego: Pick<DaemonApi, 'invalidate'>,
+  kept: ThreadState<Kept>,
+  label: string,
+) {
+  const pendingWrites = new Set<Promise<void>>()
+
+  async function record(thread: string, rejection: Quota) {
+    try {
+      await kept.update(thread, (current) => ({ ...(current ?? {}), quota: rejection }) as Kept)
+      superego.invalidate()
+    } catch (error) {
+      console.error(`${label}: keeping thread ${thread}'s quota rejection failed:`, error)
+    }
+  }
+
+  function clear(thread: string) {
+    const write = kept.update(thread, (current) => {
+      const { quota: _, ...rest } = (current ?? {}) as Kept
+      return rest as Kept
+    }).then(
+      () => superego.invalidate(),
+      (error: unknown) => console.error(`${label}: clearing thread ${thread}'s quota state failed:`, error),
+    )
+    pendingWrites.add(write)
+    void write.finally(() => pendingWrites.delete(write))
+  }
+
+  const drain = () => Promise.all(pendingWrites).then(() => {})
+
+  return { record, clear, drain }
 }

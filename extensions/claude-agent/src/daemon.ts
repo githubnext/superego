@@ -22,19 +22,18 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { envName, lit, obj, opt, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
 import { AlwaysAllowed } from './always.ts'
 import { checkClaude, claudeEnv, findClaude, NOT_INSTALLED } from './claude.ts'
-import { Parallel } from '@superegotools/daemon/agent-runner'
+import { createApprovalQueue, createAuthWait, createQuotaTracker, Parallel } from '@superegotools/daemon/agent-runner'
 import { ClaudeProcesses } from './session.ts'
 import { writePlugin } from './plugin.ts'
 import { projectConfig, ProjectAllowances } from './project.ts'
 import {
   about, ALLOW, ANSWER, authDetail, CHECK, CLAUDE, modelLabel, DEFAULT_MODES, EFFORTS, KEPT, LIMIT, limitOf, MAKE_PROFILE, MODELS, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
-  type Answer, type ClaudeCheck, type Approval, type ClaudeAgentOptions, type Effort, type Kept, type Limit, type PermissionMode, type ProjectFacts, type SubagentSteps, type ToolsHealth,
+  type Answer, type ClaudeCheck, type Approval, type ClaudeAgentOptions, type Effort, type Kept, type Limit, type PermissionMode, type ProjectFacts, type QuotaRejection, type SubagentSteps, type ToolsHealth,
 } from './shared.ts'
 import { turnTask, type TurnHost } from './turn.ts'
 
@@ -50,8 +49,6 @@ const FRESH_WAIT_MS = 2_000
 const TERMINAL_RUN = 'terminal.run'
 /** How long a thread's Claude Code waits for its next turn before it goes. */
 const IDLE_MS = 5 * 60_000
-/** How often Claude Code is looked at again while threads wait for it to be signed in. */
-const SIGN_IN_POLL_MS = 30_000
 
 export type ClaudeAgentSetup = {
   /** Skill folders (each with a SKILL.md) Claude Code gets in every thread: the app's own `superego` skill. */
@@ -155,33 +152,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // ── What Claude Code waits on the user for ──────────────────────────────────────────────────────────────────
       const always = new AlwaysAllowed(join(superego.dataDir, 'claude-agent', 'always-allowed.json'))
       await always.load()
-      const waiting = superego.scopedValue<Approval[]>(WAITING, [])
-      const answers = new Map<string, (answer: Answer) => void>()
-
-      /** Publish `approval` as waiting until it's answered, or withdrawn (`signal`): the answer. */
-      async function ask(approval: Approval, signal: AbortSignal): Promise<Answer> {
-        signal.throwIfAborted()
-        const answered = new Promise<Answer>((resolve, reject) => {
-          answers.set(approval.id, resolve)
-          signal.addEventListener('abort', () => reject(new Error('Withdrawn: the turn stopped')), { once: true })
-        })
-        waiting.update(approval.thread, (list) => [...list.filter((a) => a.id !== approval.id), approval as Approval & Json])
-        superego.invalidate()
-        try {
-          return await answered
-        } finally {
-          answers.delete(approval.id)
-          const left = waiting.get(approval.thread).filter((a) => a.id !== approval.id)
-          if (left.length) waiting.set(approval.thread, left)
-          else waiting.delete(approval.thread)
-          superego.invalidate()
-        }
-      }
-
-      superego.status((thread) => {
-        const first = waiting.get(thread)[0]
-        return first ? { kind: 'permission', msg: first.title } : undefined
-      })
+      const approvals = createApprovalQueue<Approval & Json, Answer>(superego, { key: WAITING, vendor: 'Claude Code' })
 
       superego.action(defineAction({
         id: ANSWER, title: 'Answer what Claude Code asks', runs: 'machine', expose: ['ui', 'cli'],
@@ -191,16 +162,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         consent: true,
         description: 'Allow what a Claude Agent thread waits on (once, or always, as Claude Code offers), or deny it, saying why or what to do instead.',
         params: obj({ id: str(), choice: union([lit('allow'), lit('always'), lit('deny')]), message: opt(str()) }),
-        run({ id, choice, message }) {
-          const answer = answers.get(id)
-          if (!answer) throw new RpcError('not_found', 'That is no longer waiting')
-          const approval = waiting.scopes().flatMap((scope) => waiting.get(scope)).find((a) => a.id === id)
-          if (choice === 'always' && !approval?.always) throw new RpcError('invalid', 'Claude Code offers no "always" for this')
-          // Taken now, so a second answer at the same moment (another window) is told it's no longer waiting.
-          answers.delete(id)
-          answer({ choice, ...(message?.trim() ? { message: message.trim() } : {}) })
-          return null
-        },
+        run: ({ id, choice, message }) => approvals.answer(id, { choice, ...(message?.trim() ? { message: message.trim() } : {}) }),
       }))
 
       // ── Claude Code here: whether it's installed and signed in, for setup, Settings and the model menus ────────────
@@ -227,7 +189,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           // Gone meanwhile (the daemon stopping): nobody to tell.
           if (!superego.signal.aborted) {
             claude.set(now as ClaudeCheck & Json)
-            if (now.installed && now.loggedIn) void signedIn()
+            if (now.installed && now.loggedIn) void authWait.resumeAll()
           }
           return now
         } finally {
@@ -236,64 +198,15 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       })()
 
       // ── Threads waiting for Claude Code to be signed in ─────────────────────────────────────────────────────────
-      // A turn that failed as Claude Code isn't signed in leaves its thread waiting for it (`kind: 'auth'`), with the
-      // way to sign in above its composer. Once a look finds it signed in (Settings, the card's "Check again", or every
-      // half minute while threads wait), each goes on where it failed. Kept with the thread too (its `signedOut`), so
-      // after a restart it waits again, and goes on once signed in.
-      const signedOut = superego.scopedValue<boolean>(SIGNED_OUT, false)
-      const keepWaiting = (thread: string, waits: boolean) => void kept.update(thread, ({ signedOut: _, ...rest } = {}) => waits ? { ...rest, signedOut: true } : rest)
-        .catch((error: unknown) => console.error(`Claude Agent: keeping whether thread ${thread} waits for Claude Code to be signed in failed:`, error))
-      let polling: ReturnType<typeof setInterval> | undefined
-      const poll = () => {
-        if (signedOut.scopes().length && !polling) {
-          polling = setInterval(() => void check().catch((error: unknown) => console.error('Claude Agent: looking at Claude Code here failed:', error)), SIGN_IN_POLL_MS)
-          polling.unref?.()
-        } else if (!signedOut.scopes().length && polling) { clearInterval(polling); polling = undefined }
-      }
-      const waitForSignIn = (thread: string) => {
-        signedOut.set(thread, true)
-        keepWaiting(thread, true)
-        superego.invalidate()
-        poll()
-      }
-      const stopWaiting = (thread: string) => {
-        if (!signedOut.get(thread)) return
-        signedOut.delete(thread)
-        keepWaiting(thread, false)
-        superego.invalidate()
-        poll()
-      }
-      /** Claude Code is signed in now: the threads waiting for it go on. */
-      async function signedIn() {
-        for (const thread of signedOut.scopes()) {
-          // Sent to meanwhile (or archived), while the one before it was going on: it doesn't wait any more.
-          if (!signedOut.get(thread)) continue
-          stopWaiting(thread)
-          try {
-            await (await superego.threads.conversation(thread)).submit({ type: 'continue' }, BACKGROUND_CONTEXT)
-          } catch (error) {
-            console.error(`Claude Agent: going on with thread ${thread} once Claude Code was signed in failed:`, error)
-          }
-        }
-      }
-      superego.status((thread) => signedOut.get(thread) ? { kind: 'auth', msg: SIGN_IN } : undefined)
-      /**
-       * The threads that waited before the daemon last stopped wait again: those still showing the turn's error (not
-       * archived, nor sent to since). Any other's mark is stale, and goes.
-       */
-      async function waitAgain() {
-        for (const thread of await superego.threads.list()) {
-          if (signedOut.get(thread.id) || !(await kept.get(thread.id))?.signedOut) continue
-          if (thread.status.state === 'error') signedOut.set(thread.id, true)
-          else keepWaiting(thread.id, false)
-        }
-        superego.invalidate()
-        poll()
-      }
+      const looked = (error: unknown) => console.error('Claude Agent: looking at Claude Code here failed:', error)
+      const authWait = createAuthWait<Kept>(superego, kept, {
+        key: SIGNED_OUT, label: 'Claude Agent', cli: 'Claude Code', signInMessage: SIGN_IN, check, onCheckError: looked,
+      })
+      const quota = createQuotaTracker<Kept, QuotaRejection>(superego, kept, 'Claude Agent')
       // Looked at as the daemon starts, so the model menus have it, and the threads waiting since before go on if it's
       // signed in now.
-      void waitAgain().catch((error: unknown) => console.error('Claude Agent: finding the threads that waited for Claude Code to be signed in failed:', error))
-        .then(() => check()).catch((error: unknown) => console.error('Claude Agent: looking at Claude Code here failed:', error))
+      void authWait.restore().catch((error: unknown) => console.error('Claude Agent: finding the threads that waited for Claude Code to be signed in failed:', error))
+        .then(() => check()).catch(looked)
 
       // ── The plan's limits, as the user's Claude Code reports them ────────────────────────────────────────────────
       const limit = superego.value<Limit | null>(LIMIT, null)
@@ -409,10 +322,6 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         else chosen.delete(thread.id)
       })
 
-      const clearQuota = (thread: string) => {
-        void kept.update(thread, ({ quota: _, ...rest } = {}) => rest)
-          .then(() => superego.invalidate(), (error: unknown) => console.error(`Claude Agent: clearing thread ${thread}'s quota state failed:`, error))
-      }
       superego.thread<Kept>({
         // A Claude Agent thread's folder is looked at once it's made (where it works, a worktree's say), for the window
         // to say before its first turn what that turn would go without.
@@ -420,9 +329,9 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         async started(thread) { if (await kept.get(thread.id)) await look(thread.id, thread.cwd) },
         // Release this thread's own warm Claude Code process before worktrees checks/removes the checkout in `archived`.
         async archiving(thread) { await processes.close(thread.id) },
-        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); toolsHealth.delete(thread.id); stopWaiting(thread.id) },
+        async archived(thread) { chosen.delete(thread.id); await processes.close(thread.id); toolsHealth.delete(thread.id); authWait.clear(thread.id) },
         // Sent to again (or going on): it no longer waits.
-        turnStart(thread) { stopWaiting(thread.id); clearQuota(thread.id) },
+        turnStart(thread) { authWait.clear(thread.id); quota.clear(thread.id) },
       })
 
       superego.agentKind({
@@ -485,7 +394,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           place: (thread, signal) => parallel.take(thread, signal),
           rules: (cwd) => always.rules(cwd),
           remember: (cwd, rules) => always.remember(cwd, rules),
-          ask,
+          ask: (approval, signal) => approvals.ask(approval as Approval & Json, signal),
           subagent,
           processes,
           idleMs,
@@ -510,15 +419,8 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
             superego.invalidate()
           },
           limit: (info) => limit.set(limitOf(info) as Limit & Json),
-          quotaRejected: async (thread, rejection) => {
-            try {
-              await kept.update(thread, (current) => ({ ...current, quota: rejection }))
-              superego.invalidate()
-            } catch (error) {
-              console.error(`Claude Agent: keeping thread ${thread}'s quota rejection failed:`, error)
-            }
-          },
-          signedOut: waitForSignIn,
+          quotaRejected: quota.record,
+          signedOut: authWait.wait,
           // Claude Code's own calls never go through Superego's tool round: told to `toolCalls` from here.
           ended: (record) => {
             try { superego.reportToolCall(record) } catch (error) { console.error(`Claude Agent: telling extensions of thread ${record.thread}'s tool call ${record.call.name} failed:`, error) }
@@ -528,8 +430,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // What's still to be saved is, before the daemon goes.
       return async () => {
         if (timer) clearTimeout(timer)
-        if (polling) clearInterval(polling)
-        await Promise.all([save(), processes.closeAll()])
+        await Promise.all([save(), authWait.close(), quota.drain(), processes.closeAll()])
       }
     },
   })
