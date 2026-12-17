@@ -17,16 +17,16 @@ import {
   addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
 } from './model.ts'
 import {
-  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf,
-  IMAGE_PROVIDERS, IMAGE_SETTINGS, IMAGE_SIZES, type ImageCatalog, type ImageModel, type ImageModelEntry, type ImageProviderId, type ImagesState, KEY_SETTING, lastRound, modelRef, MODEL_SETTING, MODELS_SETTING,
-  nextRound, noteOf, outbox, PANE, payloadBlock, pending, pictureName, promptOf, qualify, type Readiness, referencesProblem, SECTION,
+  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_VIEWPORT, EMPTY, frameOf,
+  IMAGE_SIZES, type ImageModel, KEY_SETTING, lastRound, modelRef, nextRound, noteOf, outbox, PANE, payloadBlock, pictureName, promptOf, referencesProblem,
   type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Scheme, type Shape,
 } from './shared.ts'
 import {
-  checkReplicateModel, googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
+  googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
 } from './images.ts'
-import { createCatalog, type Offered } from './catalog.ts'
+import { imageModels, NONE_SET_UP } from './image-models.ts'
 import { createThumbnails } from './thumbnails.ts'
+import { describeCanvas } from './describe.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -94,40 +94,7 @@ export default canvasExtension()
 
 function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: Diversifier) {
   const providers = new Map(providerList.map((p) => [p.id, p]))
-  const catalog = createCatalog({ providers, file: join(superego.dir, 'image-models.json') })
-  /** The image models' settings as they're kept: the list (null: the recommended), the default (null: automatic). */
-  const imageSettings = () => ({ list: superego.settings.get<string[] | null>(MODELS_SETTING), chosen: superego.settings.get<string | null>(MODEL_SETTING) })
-
-  // Settings → Models & Providers → Image models, drawn by the UI half (its settings are kept here, shown there).
-  superego.settings.register({
-    id: SECTION, title: 'Image models', order: 12, ui: SECTION,
-    description: "The models Canvas makes images with, to pick from on each prompt. Their providers' keys are in Providers.",
-    settings: [
-      { key: MODELS_SETTING, title: 'Image models', default: null, type: { type: 'models' }, hidden: () => true },
-      // One of the models known (each provider's, those set up), or null: the first set up that can be used.
-      {
-        key: MODEL_SETTING, title: 'Default image model', default: null, hidden: () => true,
-        type: () => ({ type: 'choice', nullable: true, options: [...new Set([...superego.settings.get<string[] | null>(MODELS_SETTING) ?? [], ...catalog.all()])].map((value) => ({ value, label: value })) }),
-      },
-      { key: KEY_SETTING, title: 'OpenAI API key (Canvas)', type: { type: 'secret' }, hidden: () => true },
-    ],
-    data: imageSettings,
-  })
-  // The image models' settings, as they change: for the pane to ask again what's set up.
-  const published = superego.value<Json>(IMAGE_SETTINGS, imageSettings())
-  superego.settings.onChange(() => {
-    const now = imageSettings()
-    if (JSON.stringify(now) !== JSON.stringify(published.get())) published.set(now)
-  })
-  // The default as it was kept before models named their provider (`gpt-image-2`): kept as `provider/model` now, or
-  // let go (the first set up, then) for one no provider is known to have.
-  const before = superego.settings.get<string | null>(MODEL_SETTING)
-  if (before && !modelRef(before)) {
-    const now = catalog.all().includes(qualify(before)) ? qualify(before) : null
-    if (!now) console.warn(`canvas: the default image model ${before} isn't one Canvas knows: the first set up is the default now.`)
-    void superego.dispatch('settings.set', { key: MODEL_SETTING, value: now })
-      .catch((error: Error) => console.error(`canvas: keeping the default image model as ${now ?? 'automatic'}: ${error.message}`))
-  }
+  const { catalog, setUp, infoOf, modelFor, authFor } = imageModels(superego, providers)
   const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
   const settle = ({ capturing: _, ...rest }: Frame): Frame => rest
 
@@ -220,71 +187,6 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   }
 
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-  /** What each provider's images are made with now, or why they can't be. */
-  const found = async () => new Map(await Promise.all([...providers.values()].map(async (p) => [p.id, await p.auth()] as const)))
-  type Found = Awaited<ReturnType<typeof found>>
-  const readinessOf = (f: Found, id: ImageProviderId): Readiness => {
-    const got = f.get(id)
-    return !got ? { ready: false, why: `Canvas on this machine makes no images with ${IMAGE_PROVIDERS[id].name}.` } : 'auth' in got ? { ready: true } : { ready: false, why: got.why }
-  }
-
-  /**
-   * The image models set up, and the default: Settings' list, else (until it's set) those recommended for each signed-in
-   * provider, in providers' order (so OpenAI's leads where it's signed in, as it did); the default Settings', where it's
-   * in the list, else the first whose provider is signed in.
-   */
-  async function setUp(f?: Found) {
-    await catalog.loaded
-    const now = f ?? await found()
-    const offered = new Map<ImageProviderId, Offered>()
-    await Promise.all([...providers.values()].map(async (p) => {
-      const got = now.get(p.id)
-      if (got && 'auth' in got) offered.set(p.id, await catalog.offered(p, got.auth, superego.signal))
-    }))
-    const set = superego.settings.get<string[] | null>(MODELS_SETTING)
-    const list = set ?? [...providers.values()].flatMap((p) => {
-      const has = offered.get(p.id)?.models
-      return has ? p.recommended.filter((m) => has.some((o) => o.model === m)).map((m) => `${p.id}/${m}`) : []
-    })
-    const chosen = superego.settings.get<string | null>(MODEL_SETTING)
-    const ready = (id: string) => { const ref = modelRef(id); return Boolean(ref && readinessOf(now, ref.provider).ready) }
-    const dflt = chosen && list.includes(qualify(chosen)) ? qualify(chosen) : list.find(ready) ?? list[0]
-    return { found: now, offered, list, recommended: !set, chosen: chosen ? qualify(chosen) : null, default: dflt }
-  }
-
-  /** A model as last known (its name, what it takes), or as its provider guesses for one it never listed. */
-  const infoOf = (id: string): ImageModel => catalog.info(id) ?? { id, label: id, caps: { ratios: [], qualities: [], references: { min: 0, max: 0 } } }
-
-  /** Why images can't be made at all, with none set up: what to do. */
-  const NONE_SET_UP = 'No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers, then pick models in Settings → Models & Providers → Image models.'
-  const setUpWords = (list: string[]) => list.map((id) => `${id} (${infoOf(id).label})`).join(', ')
-
-  /**
-   * The model set up that `given` names: as `provider/model`, else by its id at its provider (`gpt-image-2`, as models
-   * were named before) where that's one of them. `keep`: one that may stay, set up or not (a prompt's own). Not one:
-   * refused, naming those that are.
-   */
-  async function modelFor(given: string, keep?: string): Promise<string> {
-    const id = given.trim()
-    if (keep && (id === keep || qualify(id) === keep)) return keep
-    const { list } = await setUp()
-    if (list.includes(id)) return id
-    const named = list.filter((m) => m === qualify(id) || modelRef(m)?.model === id)
-    if (named.length === 1) return named[0]!
-    if (!list.length) throw new RpcError('invalid_params', `${id}: ${NONE_SET_UP}`)
-    throw new RpcError('invalid_params', `${id} isn't an image model set up here. Set up: ${setUpWords(list)}. Others are added in Settings → Models & Providers → Image models.`)
-  }
-
-  /** Who makes a model's images, and with what; why they can't be, thrown. */
-  async function authFor(model: string): Promise<{ provider: ImageProvider; auth: ImageAuth }> {
-    const ref = modelRef(model)
-    const provider = ref && providers.get(ref.provider)
-    if (!provider) throw new RpcError('failed', `Canvas makes no images with ${model}: name a model as provider/model (openai/…, google/…, openrouter/…).`)
-    const got = await provider.auth()
-    if ('auth' in got) return { provider, auth: got.auth }
-    throw new RpcError('failed', got.why)
-  }
 
   type GenerateSpec = {
     prompt: string
@@ -656,49 +558,6 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     return { data: data.toString('base64'), ...rest }
   }, { params: obj({ thread, frame: str(), size: opt(int({ minimum: 1 })) }) })
 
-  // The image models set up, in order, with what each takes and whether its images can be made here (and why not), then
-  // those asked about (`also`: the canvas's prompts' own) that aren't; the default; each provider's readiness.
-  superego.method('canvas.images', async ({ also = [] }: { also?: string[] }): Promise<ImagesState> => {
-    const now = await setUp()
-    const entry = (id: string, listed: boolean): ImageModelEntry[] => {
-      const ref = modelRef(id)
-      return ref ? [{ ...infoOf(id), provider: ref.provider, listed, ...readinessOf(now.found, ref.provider) }] : []
-    }
-    const others = [...new Set(also.map(qualify))].filter((id) => !now.list.includes(id))
-    return {
-      models: [...now.list.flatMap((id) => entry(id, true)), ...others.flatMap((id) => entry(id, false))],
-      ...(now.default ? { default: now.default } : {}),
-      providers: Object.fromEntries([...providers.keys()].map((id) => [id, readinessOf(now.found, id)])) as ImagesState['providers'],
-    }
-  }, { params: obj({ also: opt(arr(str(), { maxItems: 200 })) }) })
-
-  // For Settings: a Replicate model to set up by its `owner/name`, checked to be there; asked of it as its prompt alone,
-  // unless Canvas knows its inputs. Its id, to add to the list.
-  superego.method('canvas.replicateModel', async ({ model }: { model: string }) => {
-    const provider = providers.get('replicate')
-    const got = provider && await provider.auth()
-    if (!got || !('auth' in got) || !('key' in got.auth)) throw new RpcError('failed', got && 'why' in got ? got.why : 'Canvas on this machine makes no images with Replicate.')
-    const name = model.trim().replace(/^replicate\//, '').replace(/^https:\/\/replicate\.com\//, '')
-    await checkReplicateModel(name, got.auth.key, superego.signal).catch((error: Error) => { throw new RpcError('invalid_params', error.message) })
-    return { id: `replicate/${name}` }
-  }, { params: obj({ model: str({ minLength: 1 }) }) })
-
-  // For Settings: each provider, with the models it offers where it's signed in (or why it isn't); the list and default.
-  superego.method('canvas.imageCatalog', async (): Promise<ImageCatalog> => {
-    const now = await setUp()
-    return {
-      providers: [...providers.values()].map((p) => {
-        const offered = now.offered.get(p.id)
-        return {
-          id: p.id, name: IMAGE_PROVIDERS[p.id].name, ...readinessOf(now.found, p.id),
-          models: (offered?.models ?? []).map((m) => ({ id: `${p.id}/${m.model}`, label: m.label, caps: m.caps })),
-          ...(offered?.error ? { error: offered.error } : {}),
-        }
-      }),
-      list: now.list, recommended: now.recommended, chosen: now.chosen, ...(now.default ? { default: now.default } : {}),
-    }
-  })
-
   superego.action(defineAction({
     id: 'canvas.mark', title: 'Mark a frame or a note', expose: ['ui', 'cli'],
     params: obj({ thread, on: str({ description: "a frame's id (r2a), or one of the agent's notes' (r2-1)" }), shape, text: opt(str()), quote: opt(str()) }),
@@ -1023,52 +882,4 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them; its prompt stays on the canvas, for you or the user to change and run again (its `rerun`). Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))
-}
-
-/** A prompt in words, for the agent: what it says, from what, how, and how its last run went. */
-function describePrompt(p: PromptNode, hasQuality: (model: string) => boolean): string {
-  const said = p.text ? JSON.stringify(p.text) : '(its words not kept)'
-  const how = p.variants?.length ? `${p.variants.length} variants: ${p.variants.map((v) => JSON.stringify(v.label || v.prompt)).join(', ')}`
-    : `${p.n} image${p.n === 1 ? '' : 's'}${p.n > 1 ? `, ${p.mode === 'alternatives' ? 'alternatives (as written)' : 'variants (fanned out)'}` : ''}`
-  const state = p.running ? ', making images' : p.error ? `, last run: ${p.error}` : ''
-  const by = p.model ? `, ${p.model}` : ''
-  const quality = !p.model || hasQuality(p.model) ? `, ${p.quality}` : ''
-  return `Prompt ${p.id}: ${said}${p.inputs.length ? ` from ${p.inputs.join(', ')}` : ''}, ${how}, ${p.size.width}x${p.size.height}${quality}${by}${state}`
-}
-
-/** A frame in words, for the agent: what kind it is, its size, and its current state. */
-function describeFrame(f: Frame): string {
-  const size = `${f.viewport.width}x${f.viewport.height}`
-  const [making, failed, what] = f.added
-    ? ['adding', 'not added', `image the user added ${JSON.stringify(f.label)} ${size}`]
-    : f.kind === 'image'
-    ? ['making', 'not made', `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${size}`]
-    : ['capturing', 'not captured', `${JSON.stringify(f.label)} ${f.url} ${size} ${f.scheme}`]
-  const state = f.capturing ? making : f.error ? `${failed}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
-  return `- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`
-}
-
-/**
- * The canvas in words, for the agent. `hasQuality`: whether a model has qualities (a prompt's is said only where it does);
- * `models`: the image models set up, said at the end.
- */
-export function describeCanvas(canvas: Canvas, { hasQuality = () => true, models }: { hasQuality?: (model: string) => boolean; models?: string } = {}): string {
-  if (!canvas.rounds.length) return ['The canvas is empty. Start it with canvas_add (a brief, then a round with frames of pages) or canvas_generate (images from a prompt).', ...(models ? ['', models] : [])].join('\n')
-  const out: string[] = [`Canvas: ${canvas.title || '(untitled)'}`]
-  for (const round of canvas.rounds) {
-    out.push('', round.n ? `Round ${round.n}: ${round.kind}` : 'Brief')
-    if (round.ask) out.push(`Ask: ${round.ask}`)
-    if (round.from?.length && !round.prompt) out.push(`Builds on: ${round.from.join(', ')}`)
-    if (round.prompt) out.push(describePrompt(round.prompt, hasQuality))
-    for (const card of round.cards) out.push(`Card ${card.id}: ${card.text.replace(/\n+/g, ' / ')}`)
-    for (const f of round.frames) out.push(describeFrame(f))
-  }
-  if (canvas.marks.length) {
-    out.push('', 'Marks:')
-    for (const m of canvas.marks) out.push(`- ${m.id} [${m.status}] ${describeMark(canvas, m)}${m.note ? ` → ${m.note}` : ''}`)
-  }
-  const waiting = pending(canvas).length
-  if (waiting) out.push('', `${waiting} not sent yet.`)
-  if (models) out.push('', models)
-  return out.join('\n')
 }
