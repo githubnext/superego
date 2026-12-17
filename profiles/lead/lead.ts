@@ -29,6 +29,7 @@ import { isRemoteKey, laneMachine, machineError, machineNamed, named, remoteKey,
 import { createSlots, externalAgent, quotaOf, running } from './slots.ts'
 import { createDelivery, marker, retire, type Launching, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes, noWorktree } from './remote-lanes.ts'
+import { createQueueAdmitter } from './queue.ts'
 import { keyedLock } from './lock.ts'
 
 const MINUTE = 60_000
@@ -650,6 +651,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         withRemote, withoutRemote,
       })
 
+      const admitQueue = createQueueAdmitter<State>({
+        superego, state, live, linkOf, post, busyOf, prepareLane, withSlots, slots, delivery, remotes,
+      })
+
       /** A lane of the lead's, here or there, by its id (and machine, where ids could be either's). */
       type Found =
         | { local: ThreadInfo; remote?: undefined }
@@ -918,75 +923,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           }))
         }
 
-        // Queued starts, as slots free up: each machine's own (the cap is each machine's).
-        // For an external-agent Lead, the parent itself holds the single execution slot while working, so queued local
-        // lanes wait until the parent ends its turn and releases the slot.
-        await withSlots(leadThread.id, async () => {
-          const latestLead = externalAgent(leadThread) ? (await live(leadThread.id)) ?? leadThread : leadThread
-          const most = slots.laneCapOf(latestLead)
-          const free = new Map<string, number>()
-          const reserved = new Map<string, number>()
-          const queue = (await state.get(leadThread.id))?.queue ?? []
-          for (const request of queue.filter((q): q is Launching => Boolean(q.launching))) {
-            const where = request.args.machine ?? ''
-            const link = where ? linkOf(where) : undefined
-            let reason = 'no matching lane yet'
-            try {
-              if (where && link?.state !== 'connected') reason = `${where} is unreachable`
-              else {
-                const lane = await delivery.findLaunch(leadThread.id, request, link)
-                if (lane) {
-                  await delivery.register(leadThread.id, request, lane, link?.label, true)
-                  continue
-                }
-              }
-            } catch (error) { reason = message(error) }
-            reserved.set(where, (reserved.get(where) ?? 0) + 1)
-            problems[request.id] = await delivery.uncertain(leadThread.id, request, reason)
-          }
-          if (isPaused) return
-          for (const next of queue) {
-            if (next.launching) continue
-            const where = next.args.machine ?? ''
-            const link = where ? linkOf(where) : undefined
-            if (where && link?.state !== 'connected') {
-              // Away for now: it waits for its machine. One no longer reached never starts.
-              if (link || reserved.has(where)) continue
-              await post(leadThread.id, `Dropped the queued "${next.args.title ?? next.id}": its machine (${where}) is no longer reached.`,
-                { mark: (s) => ({ ...s, queue: (s.queue ?? []).filter((q) => q.id !== next.id) }) })
-              continue
-            }
-            if (!free.has(where)) {
-              if (!where && externalAgent(latestLead)) {
-                free.set(where, (await slots.externalSlotBusy(leadThread.id, at)) ? 0 : 1)
-              } else {
-                const busy = link ? await remotes.remoteBusy(leadThread.id, link).catch((error: unknown) => {
-                  // It waits until they can be: said on its row.
-                  console.error(`lead: counting ${leadThread.id}'s lanes on ${link.label} failed:`, error)
-                  problems[next.id] = `It waits: its lanes on ${link.label} can't be counted (${message(error)})`
-                  return Infinity
-                }) : await busyOf(leadThread.id)
-                free.set(where, most - busy - (reserved.get(where) ?? 0))
-              }
-            }
-            if (free.get(where)! <= 0) continue
-            let prepared: { start: (id: string) => Promise<ThreadInfo>; project?: string }
-            try {
-              prepared = link
-                ? await remotes.prepareRemote(latestLead, next.args, laneMachine(superego.machines.list(), where, remotes.allowedOn()), marker)
-                : { start: await prepareLane(latestLead, next.args) }
-            } catch (error) {
-              console.error(`lead: preparing ${next.id} failed:`, error)
-              await post(leadThread.id, `Couldn't start the queued "${next.args.title ?? next.id}": ${message(error)}`, { mark: (s) => retire(s, next) })
-              continue
-            }
-            const launching = { id: randomUUID(), ...(prepared.project ? { project: prepared.project } : {}) }
-            const result = await delivery.dispatch(leadThread.id, { ...next, launching }, prepared.start, link?.label)
-            if (result.status === 'refused') continue
-            free.set(where, free.get(where)! - 1)
-            if (result.status === 'uncertain') problems[next.id] = result.problem
-          }
-        })
+        await admitQueue(leadThread, at, isPaused, problems)
 
         // What the lead itself is at, when it's a check, a build, a push…: the Now line says so.
         const ownCall = leadThread.status.state === 'working' ? await activityOf(leadThread.id) : undefined
