@@ -178,6 +178,7 @@ patchedDependencies:
   '@base-ui/react@1.9.0': ec1221bddf19669c1cd9088ce3d8f6c82b27911a68f118ba96d0a6d53ae3d568
   '@earendil-works/pi-durable@1.10.0': 3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae
   ghostty-web@0.4.0: f56a5b05d601f38a7a8196dc404debafe6fab09ce8c2055200ef7520242dc523
+  happy-dom@21.0.4: 073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907
 
 importers:
 
@@ -188,13 +189,13 @@ importers:
         version: 24.19.2
       happy-dom:
         specifier: ^21.0.4
-        version: 21.0.4
+        version: 21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907)
       typescript:
         specifier: ^7
         version: 7.0.2
       vitest:
         specifier: ^5
-        version: 5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2))
+        version: 5.1.1(@types/node@24.19.2)(happy-dom@21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907))(vite@8.3.8(@types/node@24.19.2))
 
   app:
     dependencies:
@@ -1445,7 +1446,7 @@ importers:
         version: 6.0.2
       happy-dom:
         specifier: ^21.0.4
-        version: 21.0.4
+        version: 21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907)
       sucrase:
         specifier: ^3.35.1
         version: 3.35.1
@@ -1454,7 +1455,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5
-        version: 5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2))
+        version: 5.1.1(@types/node@24.19.2)(happy-dom@21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907))(vite@8.3.8(@types/node@24.19.2))
     devDependencies:
       '@types/react':
         specifier: ^19
@@ -5838,7 +5839,7 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  happy-dom@21.0.4:
+  happy-dom@21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907):
     dependencies:
       '@types/node': 24.19.2
       '@types/whatwg-mimetype': 3.0.2
@@ -7108,7 +7109,7 @@ snapshots:
       '@types/node': 24.19.2
       fsevents: 2.3.3
 
-  vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)):
+  vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907))(vite@8.3.8(@types/node@24.19.2)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.1(vite@8.3.8(@types/node@24.19.2))
@@ -7126,7 +7127,7 @@ snapshots:
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@types/node': 24.19.2
-      happy-dom: 21.0.4
+      happy-dom: 21.0.4(patch_hash=073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907)
     transitivePeerDependencies:
       - msw
 

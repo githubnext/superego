@@ -209,31 +209,21 @@ describe('editor pane precedence over app shortcuts', () => {
 
   it('lets Cmd/Ctrl+B and Cmd/Ctrl+I win in a focused Markdown editor without firing Mod-i app actions', async () => {
     const { view, detailsToggled } = await mountEditor('notes.md', 'hello')
-    // happy-dom fires `selectionchange` synchronously inside `Selection.setBaseAndExtent`, re-entering
-    // CodeMirror's `EditorView.update` while an update is in progress (real browsers queue it asynchronously).
-    const guardSelectionChange = (event: Event) => {
-      if ((view as unknown as { updateState: number }).updateState !== 0) event.stopImmediatePropagation()
-    }
-    document.addEventListener('selectionchange', guardSelectionChange, true)
-    try {
-      view.focus()
-      view.dispatch({ selection: EditorSelection.range(0, 5) })
+    view.focus()
+    view.dispatch({ selection: EditorSelection.range(0, 5) })
 
-      await ui!.key('mod+b')
-      expect(view.state.doc.toString()).toBe('**hello**')
+    await ui!.key('mod+b')
+    expect(view.state.doc.toString()).toBe('**hello**')
 
-      await ui!.key('mod+i')
-      expect(view.state.doc.toString()).toBe('***hello***')
-      expect(detailsToggled()).toBe(0)
+    await ui!.key('mod+i')
+    expect(view.state.doc.toString()).toBe('***hello***')
+    expect(detailsToggled()).toBe(0)
 
-      // Unfocus the editor: Mod-i still triggers the app action.
-      view.contentDOM.blur()
-      ;(document.body as HTMLElement).focus()
-      await ui!.key('mod+i')
-      expect(detailsToggled()).toBe(1)
-    } finally {
-      document.removeEventListener('selectionchange', guardSelectionChange, true)
-    }
+    // Unfocus the editor: Mod-i still triggers the app action.
+    view.contentDOM.blur()
+    ;(document.body as HTMLElement).focus()
+    await ui!.key('mod+i')
+    expect(detailsToggled()).toBe(1)
   })
 
   it('leaves Mod-i to the app shortcut in non-Markdown files', async () => {
