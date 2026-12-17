@@ -278,34 +278,27 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       async function flush(leadId: string) {
         const leadThread = await live(leadId)
         if (!leadThread) return
-        if (!externalAgent(leadThread)) {
-          const current = await state.get(leadId)
-          if (current?.paused) return
-          const out = current?.outbox ?? []
-          if (!out.length) return
-          await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet), out.some((o) => o.failed))
-          const told = new Set(out.map((o) => o.id))
-          await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
-          return
+        if (!externalAgent(leadThread)) await tellOutbox(leadId, false)
+        else await withSlots(leadId, () => tellOutbox(leadId, true))
+      }
+      /** `flush`'s telling; `oneSlot`: an external-agent lead's, a wake taking its parent slot (none: not now). */
+      async function tellOutbox(leadId: string, oneSlot: boolean) {
+        const current = await state.get(leadId)
+        if (current?.paused) return
+        const out = current?.outbox ?? []
+        if (!out.length) return
+        const waking = out.some((o) => o.wake)
+        const claimed = !oneSlot ? 'native' : waking ? await slots.claimParentSlot(leadId) : (await live(leadId) ? 'native' : 'gone')
+        if (claimed === 'busy' || claimed === 'gone') return
+        try {
+          const woke = await tell(leadId, out.map((o) => o.text).join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed))
+          if (claimed === 'claimed' && !woke) slots.releaseClaim(leadId, leadId)
+        } catch (error) {
+          if (claimed === 'claimed') slots.releaseClaim(leadId, leadId)
+          throw error
         }
-        await withSlots(leadId, async () => {
-          const current = await state.get(leadId)
-          if (current?.paused) return
-          const out = current?.outbox ?? []
-          if (!out.length) return
-          const waking = out.some((o) => o.wake)
-          const claimed = waking ? await slots.claimParentSlot(leadId) : (await live(leadId) ? 'native' : 'gone')
-          if (claimed === 'busy' || claimed === 'gone') return
-          try {
-            const woke = await tell(leadId, out.map((o) => o.text).join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed))
-            if (claimed === 'claimed' && !woke) slots.releaseClaim(leadId, leadId)
-          } catch (error) {
-            if (claimed === 'claimed') slots.releaseClaim(leadId, leadId)
-            throw error
-          }
-          const told = new Set(out.map((o) => o.id))
-          await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
-        })
+        const told = new Set(out.map((o) => o.id))
+        await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
       }
       /**
        * The user did something on the board the lead should hear of: their words, as a message.
