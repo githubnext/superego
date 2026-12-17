@@ -4,49 +4,81 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { CLI, home, starting, superego, superegoJson, until, useHome } from './harness.ts'
 
 describe('superego', () => {
   useHome({ machines: ['second', 'third'] })
 
+  const secondVia = () => `SUPEREGO_HOME='${join(home, 'second')}' SUPEREGO_MODEL=faux '${process.execPath}' '${CLI}' connect --start`
+  const notesDir = () => join(home, 'second', 'user-extensions', 'notes')
+  beforeAll(() => {
+    // An extension installed there with a UI half (INSTALLED_UIS): present before `second`'s daemon starts.
+    mkdirSync(notesDir(), { recursive: true })
+    writeFileSync(join(notesDir(), 'ui.tsx'), `export default { name: 'notes', setup() {} }\n`)
+  })
+
   it('manages machines and works on them with -m', async () => {
     // A thread of this computer's, unread.
     const here = await superegoJson(['start', home, '-p', 'over here'])
-    await until(async () => (await superegoJson(['threads'])).find((t: any) => t.id === here.id)?.status.state === 'done')
-    // An extension installed there with a UI half (INSTALLED_UIS): its UI waits for this computer's say too.
-    const notes = join(home, 'second', 'user-extensions', 'notes')
-    mkdirSync(notes, { recursive: true })
-    writeFileSync(join(notes, 'ui.tsx'), `export default { name: 'notes', setup() {} }\n`)
-    const via = `SUPEREGO_HOME='${join(home, 'second')}' SUPEREGO_MODEL=faux '${process.execPath}' '${CLI}' connect --start`
-    expect(await superego(['machines', 'add', '--via', via, '--name', 'Second'])).toMatch(/Added Second \(/)
-    // Gone however this ends (a timeout too), so the tests after it see only their own machines.
-    onTestFinished(() => superego(['machines', 'rm', 'Second']).then(() => {}, () => {}))
+    let removed = false
+    onTestFinished(() => removed ? undefined : superego(['machines', 'rm', 'Second']).then(() => {}, () => {}))
+    const [hereRead, added] = await Promise.all([
+      superegoJson(['read', here.id, '--wait']),
+      superego(['machines', 'add', '--via', secondVia(), '--name', 'Second']),
+    ])
+    expect(hereRead).toMatchObject({ thread: { id: here.id, state: 'done' } })
+    expect(added).toMatch(/Added Second \(/)
     const list = await superegoJson(['machines'])
     expect(list.map((m: any) => [m.label, m.state])).toEqual([['This computer', 'answers'], ['Second', 'answers']])
 
     const remote = await superegoJson(['start', '-m', 'second', '-p', 'over there'])
     expect(remote.machine).not.toBe('local')
-    await until(async () => (await superegoJson(['threads', '-m', 'Second']))[0]?.status.state === 'done')
-    expect((await superegoJson(['threads'])).some((s: any) => s.id === remote.id && s.title === 'over there')).toBe(false)
+    const [remoteRead, localThreads] = await Promise.all([
+      superegoJson(['read', remote.id, '-m', 'Second', '--wait']),
+      superegoJson(['threads']),
+    ])
+    expect(remoteRead).toMatchObject({ thread: { id: remote.id, state: 'done' } })
+    expect(localThreads.some((s: any) => s.id === remote.id && s.title === 'over there')).toBe(false)
     // Unread: this computer's, and the other machine's through this computer's daemon.
-    await until(async () => (await superegoJson(['unread'])).threads.some((t: any) => t.id === remote.id))
-    const unread = await superegoJson(['unread'])
+    let unread: any
+    await until(async () => { unread = await superegoJson(['unread']); return unread.threads.some((t: any) => t.id === remote.id) })
     expect(unread.threads).toContainEqual({ machine: expect.not.stringMatching(/^local$/), id: remote.id, title: 'over there', state: 'done' })
     expect(unread.threads.some((t: any) => t.machine === 'local')).toBe(true)
     expect(await superego(['unread', '--count'])).toBe(`${unread.count}\n`)
     expect(unread.count).toBe(unread.threads.length)
 
     await superego(['settings', 'set', 'agent.model', 'faux/faux-1', '--all'])
-    expect((await superegoJson(['settings', '-m', 'Second'])).values['agent.model']).toBe('faux/faux-1')
-    expect((await superegoJson(['settings'])).values['agent.model']).toBe('faux/faux-1')
+    const [remoteSettings, localSettings] = await Promise.all([
+      superegoJson(['settings', '-m', 'Second']),
+      superegoJson(['settings']),
+    ])
+    expect(remoteSettings.values['agent.model']).toBe('faux/faux-1')
+    expect(localSettings.values['agent.model']).toBe('faux/faux-1')
 
+    await superego(['machines', 'disable', 'Second'])
+    expect((await superegoJson(['machines']))[1].state).toBe('disabled')
+    await superego(['machines', 'rm', 'Second'])
+    removed = true
+    const [remaining] = await Promise.all([
+      superegoJson(['machines']),
+      expect(superego(['threads', '-m', 'Second'])).rejects.toThrow(/No machine called Second/),
+    ])
+    expect(remaining).toHaveLength(1)
+  }, starting(2))
+
+  it("allows and revokes a remote machine's profile and installed extension UI", async () => {
+    const notes = notesDir()
     // Its profile's UI runs in this computer's window only once allowed here, for exactly what it is now.
     const ui = join(home, 'second', 'profiles', 'default', 'ui')
     mkdirSync(ui, { recursive: true })
     writeFileSync(join(home, 'second', 'profiles', 'default', 'profile.ts'), `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./ui/badge.ts'] })\n`)
     writeFileSync(join(ui, 'badge.ts'), `import { label } from './label.ts'\nexport default { name: 'badge', setup() { console.log(label) } }\n`)
     writeFileSync(join(ui, 'label.ts'), `export const label: string = 'one'\n`)
+    await superego(['machines', 'add', '--via', secondVia(), '--name', 'Second'])
+    let removed = false
+    onTestFinished(() => removed ? undefined : superego(['machines', 'rm', 'Second']).then(() => {}, () => {}))
+
     await expect(superego(['profile', 'allow-ui', 'default'])).rejects.toThrow(/-m <machine>/)
     const allowed = await superegoJson(['profile', 'allow-ui', 'default', '-m', 'Second'])
     expect(allowed).toMatchObject({ profile: { name: 'default', scope: 'user' }, files: [{ path: 'ui/badge.ts' }, { path: 'ui/label.ts' }] })
@@ -67,12 +99,9 @@ describe('superego', () => {
     expect((await superegoJson(['profile', 'allow-ui', notes, '-m', 'Second'])).hash).toBe(ext.hash)
     await expect(superego(['profile', 'allow-ui', 'nothing', '-m', 'Second'])).rejects.toThrow(/No profile or installed extension nothing on Second/)
 
-    await superego(['machines', 'disable', 'Second'])
-    expect((await superegoJson(['machines']))[1].state).toBe('disabled')
     await superego(['machines', 'rm', 'Second'])
-    expect(await superegoJson(['machines'])).toHaveLength(1)
+    removed = true
     expect(await kept()).toEqual([])
-    await expect(superego(['threads', '-m', 'Second'])).rejects.toThrow(/No machine called Second/)
   }, starting(1))
 
   it('says which Superego each machine runs, and updates one through its own command', async () => {
