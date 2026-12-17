@@ -9,7 +9,6 @@ import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
 import type { ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadActivity } from './extension.ts'
-import { usingFolder } from './checkout-use.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type CatalogEntry, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
@@ -21,7 +20,8 @@ import { failureKind } from './request-budget.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
-import { busyError, createThreadGate } from './thread-gate.ts'
+import { createThreadArchive } from './thread-archive.ts'
+import { createThreadGate } from './thread-gate.ts'
 import { createThreadHooks } from './thread-hooks.ts'
 import { createThreadListWatch } from './thread-list-watch.ts'
 import { createThreadNotices, noticeForAgent } from './thread-notice.ts'
@@ -650,7 +650,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   const hooks = createThreadHooks({ host, extensions, profiles, get, info, updateMeta, note, rootOf })
-  const { hooksOf, withProfile, rebound, letGoOf, profileFor, ask, abandonUnarchive, tell, tellPaneClosed, tellLater, heedStatus } = hooks
+  const { hooksOf, rebound, letGoOf, profileFor, tell, tellPaneClosed, tellLater, heedStatus } = hooks
 
   /** The tool call a thread is in now (`threads.activity`): the first of its round running, and what it's on. */
   async function activity(id: string): Promise<ThreadActivity | undefined> {
@@ -1007,92 +1007,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     for (const stop of transcriptWatches.get(id) ?? []) void stop()
     await tellPaneClosed(id, closed)
   })
-  /**
-   * Put a thread away, unless an extension's `archiving` refuses; then its `archived` hooks clean up (a worktree, say).
-   * Says what the extensions did, each in a line of its own (`notes`). Once archived, the thread is unmounted so its
-   * live watch and conversation state aren't retained in memory.
-   */
-  const archive = (thread: string) => reserved(thread, putAway)
-  // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
-  // return the new thread too: its prompt has already been sent and must not be offered again.
-  const replace = (thread: string, start: ThreadStart) => reserved(thread, async (id, archived) => {
-    if (archived) throw new RpcError('archived', 'This thread is archived')
-    const created = await startThread(start, { replacement: true })
-    try {
-      const { notes } = await putAway(id, false)
-      const said = Object.values(notes)
-      if (said.length) await note(created.id, `Archived the previous thread. ${said.join(' ')}`)
-      return { created, notes }
-    } catch (error) {
-      console.error(`Couldn't archive thread ${id}:`, error)
-      return { created, archiveError: error instanceof Error ? error.message : String(error) }
-    }
-  })
-  async function putAway(id: string, archived: boolean): Promise<{ notes: ArchiveNotes }> {
-    const notes: ArchiveNotes = {}
-    if (!archived) {
-      await withProfile(id)
-      await ask('archiving', id, notes)
-      // Cleaned up before clients see it archived: never shown put away with its worktree still there.
-      await tell('archived', id, { archived: true }, notes)
-      const snap = info(id, await get(id))
-      const finalStatus = snap.status.state === 'error' || snap.status.state === 'done'
-        ? { state: snap.status.state, ...(snap.status.msg ? { msg: snap.status.msg } : {}) }
-        : undefined
-      await updateMeta(id, (m) => {
-        m.archived = true
-        m.archivedAt = Date.now()
-        m.archivedActiveAt = snap.activeAt
-        if (finalStatus) m.archivedStatus = finalStatus
-        else delete m.archivedStatus
-        delete m.archiveWhenDone
-        // Archived, it's put away for good: no longer snoozed, nor back from a snooze.
-        delete m.snoozed
-        delete m.unsnoozed
-      })
-      await unmount(id)
-    }
-    return { notes }
-  }
-  /** Bring a thread back, unless an extension's `unarchiving` refuses (or can't put back its worktree). */
-  const unarchive = input(async (id: string) => {
-    const { meta } = await get(id)
-    if (meta.archived) await usingFolder(meta.cwd, () => restore(id))
-  })
-  async function restore(id: string) {
-    await withProfile(id)
-    const asked = await ask('unarchiving', id)
-    try {
-      await updateMeta(id, (m) => { delete m.archived; delete m.archivedAt; delete m.archivedActiveAt; delete m.archivedStatus; delete m.archiveWhenDone })
-    } catch (error) {
-      await abandonUnarchive(id, asked)
-      throw error
-    }
-    await tell('unarchived', id)
-  }
-  /**
-   * Archive a thread once its run ends: how a thread archives itself, mid-turn, without its worktree going from under
-   * the turn or the turn being cut short. Kept in its metadata, so a restart in between still archives it.
-   */
-  async function archiveWhenDone(id: string) {
-    await updateMeta(id, (m) => { m.archiveWhenDone = true })
-    archiveIfDone(id, await get(id))
-  }
-  function archiveIfDone(id: string, m: Mounted) {
-    if (m.meta.archiveWhenDone) gate.markProgress(id)
-    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || gate.isHeld(id)) return
-    // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
-    // the agent said it would be archived. Its turn is over, so there's no one else to tell.
-    const admission = busyError()
-    void reserved(id, putAway, { refused: admission, onBusyWithProgress: () => archiveIfDone(id, m) }).then(async ({ notes }) => {
-      const said = Object.values(notes)
-      if (said.length) await note(id, `Archived. ${said.join(' ')}`)
-    }, async (error) => {
-      if (error === admission) return
-      await updateMeta(id, (meta) => { delete meta.archiveWhenDone })
-      await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
-    }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))
-  }
+  const { archive, replace, unarchive, archiveWhenDone, archiveIfDone } = createThreadArchive({ gate, hooks, get, info, updateMeta, unmount, note, startThread })
   const snoozes = createThreadSnooze({ mounted, get, metaOf, info, updateMeta, onChanged: host.onChanged, input })
 
   /**
