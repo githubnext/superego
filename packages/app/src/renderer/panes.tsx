@@ -445,6 +445,17 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
  * again), shown so until `saved` has it (or saving fails). `scope` names the thread: a drag shows only on its own.
  */
+/**
+ * Whether the row is holding slack past the last column so it never shrinks under a dragged handle:
+ * - `idle`: no slack held.
+ * - `dragging`: a handle in `scope` is being dragged; `held` is the longest row length seen so far.
+ * - `settling`: the drag ended and the row is easing back to its end; only the matching `token` releases the slack.
+ */
+type HoldState =
+  | { phase: 'idle' }
+  | { phase: 'dragging'; scope: string; held: number }
+  | { phase: 'settling'; scope: string; held: number; token: number }
+
 function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, saved, own, layout, keepThread, narrow, matOn, save }: {
   scope: string; keys: string[]; saved: SavedWidth[]; layout: PaneLayout | undefined; keepThread: boolean; narrow: boolean; matOn: boolean
   /** Each pane's kind's own default width (`PaneKind.defaultWidth`), if it says. */
@@ -473,7 +484,11 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
 
   // The width being dragged, or dragged and on its way to the thread: by column, and whether it's the thread's alone.
   const [draft, setDraft] = useState<{ scope: string; column: string; last: boolean; width: number | undefined }>()
-  const dragging = useRef(false)
+  // While a column is dragged, the row never gets shorter (see tailWidth): the room past the end holds what it's lost
+  // since it was longest, until the drag ends and the row eases back to its end.
+  const [holding, setHolding] = useState<string>()
+  const hold = useRef<HoldState>({ phase: 'idle' })
+  const settleToken = useRef(0)
   const live = draft?.scope === scope ? draft : undefined
   const savedOf = (index: number): SavedWidth => {
     const column = saved[index] ?? {}
@@ -483,7 +498,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   const served = live && saved[keys.indexOf(live.column)]
   const arrived = served && served[live.last ? 'lastWidth' : 'width'] === live.width
   useEffect(() => {
-    if (draft && !dragging.current && (!live || !keys.includes(live.column) || arrived)) setDraft(undefined)
+    if (draft && hold.current.phase !== 'dragging' && (!live || !keys.includes(live.column) || arrived)) setDraft(undefined)
   }, [draft, live, arrived, keys.join()])
 
   // The room the columns' defaults reckon with, and each one's default: a pane's kind may say its own, and one that
@@ -514,16 +529,15 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   const widths = widthsFor(px)
   const [threadWidth, stackWidth] = stacked ? [widths[0]!, widths[1] ?? 0] : [widths[0]!, 0]
 
-  // While a column is dragged, the row never gets shorter (see tailWidth): the room past the end holds what it's lost
-  // since it was longest, until the drag ends and the row eases back to its end.
-  const [holding, setHolding] = useState<string>()
-  const held = useRef(0)
-  // The latest drag's settling: only it lets the room go.
-  const settling = useRef(0)
   const length = rowLength(widths)
   const holds = holding === scope && mode !== 'stack' && mode !== 'narrow'
-  const tail = tailWidth(rowWidth, length, holds ? held.current : undefined)
-  useLayoutEffect(() => { if (holds) held.current = Math.max(held.current, length) })
+  const heldLength = holds && hold.current.phase !== 'idle' && hold.current.scope === scope ? hold.current.held : undefined
+  const tail = tailWidth(rowWidth, length, heldLength)
+  useLayoutEffect(() => {
+    if (holds && hold.current.phase !== 'idle' && hold.current.scope === scope) {
+      hold.current.held = Math.max(hold.current.held, length)
+    }
+  })
   // What's shown, for a drag to see what its last step did; and the room past the end held for it (see settle).
   const shown = useRef(widths)
   shown.current = widths
@@ -612,16 +626,21 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
       el.removeEventListener('scroll', scrolled)
       cancelAnimationFrame(frame)
-      dragging.current = false
+      const prevHeld = hold.current.phase !== 'idle' && hold.current.scope === scope ? hold.current.held : length
+      const token = ++settleToken.current
+      hold.current = { phase: 'settling', scope, held: prevHeld, token }
       // Drawn before the row settles, which measures it: let go within SNAP of where it starts, it does again.
       if (moved) flushSync(() => { show(widthAt(scroll, true)); keep(index, width) })
-      settle()
+      settle(token)
     }
     // Let go, the room held past the end goes; in view, the row eases back to its end first.
-    const settle = () => {
+    const settle = (token: number) => {
       const to = settledScroll(el.scrollLeft, el.scrollWidth, el.clientWidth, Math.max(0, slack.current))
-      const mine = ++settling.current
-      const done = () => { if (!dragging.current && settling.current === mine) setHolding((now) => now === scope ? undefined : now) }
+      const done = () => {
+        if (hold.current.phase !== 'settling' || hold.current.token !== token) return
+        hold.current = { phase: 'idle' }
+        setHolding((now) => now === scope ? undefined : now)
+      }
       if (to >= el.scrollLeft - 0.5) return done()
       el.addEventListener('scrollend', done, { once: true })
       // Should the easing not end (taken over, or never begun), the room goes anyway.
@@ -629,10 +648,10 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       el.scrollTo({ left: to, behavior: scrollBehavior() })
     }
     // Pressed again as the row eases back from the last: it stops where it is, holding the room it has still.
-    if (holding === scope) el.scrollTo({ left: el.scrollLeft, behavior: 'instant' })
-    else held.current = length
+    const continuing = hold.current.phase !== 'idle' && hold.current.scope === scope
+    if (continuing) el.scrollTo({ left: el.scrollLeft, behavior: 'instant' })
+    hold.current = { phase: 'dragging', scope, held: continuing && hold.current.phase !== 'idle' ? hold.current.held : length }
     setHolding(scope)
-    dragging.current = true
     root.classList.add('is-resizing-columns')
     try { handle.setPointerCapture?.(pointerId) } catch { /* synthetic events */ }
     window.addEventListener('pointermove', move)
