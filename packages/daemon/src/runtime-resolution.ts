@@ -4,7 +4,8 @@
 // Antigravity selected explicitly or by machine default without a separate model provider or silent provider fallback.
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { DEFAULT_CONVERSATION_PROFILE, RpcError, type ProfileDefault, type Project, type ThreadResolution } from '@superegotools/protocol'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
+import { DEFAULT_CONVERSATION_PROFILE, nearestThinking, RpcError, type ProfileDefault, type Project, type ThreadResolution } from '@superegotools/protocol'
 import type { AgentSettings } from './agent-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ThreadMeta } from './host.ts'
@@ -68,6 +69,24 @@ export type ResolvedThreadRuntime = {
   flexibleRole: boolean
 }
 
+/** Extract the external agent kind prefix from a `<kind>/<model>` value. */
+const kindPrefix = (model: string) => model.slice(0, model.indexOf('/'))
+
+/** Resolve a kind's own profile: creating it on start, or returning a pending placeholder for read-only predictions. */
+async function resolveKindProfile(
+  own: { name: string; make(): Promise<unknown> },
+  dir: string,
+  roots: UserRoot[],
+  createKindProfile: boolean,
+): Promise<{ ref?: ProfileRef; pending?: { name: string; scope: 'user' } }> {
+  if (createKindProfile) {
+    await own.make()
+    return { ref: findProfile(dir, roots, own.name) }
+  }
+  const existing = listProfiles(dir, roots).find((p) => p.name === own.name)
+  return existing ? { ref: existing } : { pending: { name: own.name, scope: 'user' } }
+}
+
 /**
  * Resolve a new thread's profile, runtime kind, and model. Throws `RpcError` when the inputs are invalid, a profile is
  * missing or not allowed, or the selected/default vendor agent is unavailable — never silently falling back to another
@@ -113,7 +132,7 @@ export async function resolveThreadRuntime(
   // Another kind of agent's model (Claude Agent's, Antigravity's): check its kind and availability upfront in one probe.
   let givenKind: string | undefined
   if (given && deps.extensions.kindModel(given)) {
-    const prefix = given.slice(0, given.indexOf('/'))
+    const prefix = kindPrefix(given)
     const offer = await offerOf(prefix)
     const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : undefined
     if (unavailable) {
@@ -140,14 +159,9 @@ export async function resolveThreadRuntime(
   } else if (named) {
     const own = givenKind ? deps.extensions.kindProfile(givenKind) : undefined
     if (own && named === own.name) {
-      if (createKindProfile) {
-        await own.make()
-        ref = findProfile(dir, roots, named)
-      } else {
-        const existing = listProfiles(dir, roots).find((p) => p.name === named)
-        if (existing) ref = existing
-        else pendingKindProfile = { name: own.name, scope: 'user' }
-      }
+      const resolved = await resolveKindProfile(own, dir, roots, createKindProfile)
+      ref = resolved.ref
+      pendingKindProfile = resolved.pending
     } else {
       ref = findProfile(dir, roots, named)
     }
@@ -175,7 +189,7 @@ export async function resolveThreadRuntime(
   const modelKind = given
     ? givenKind
     : kindDefault?.model
-      ? kindDefault.model.slice(0, kindDefault.model.indexOf('/'))
+      ? kindPrefix(kindDefault.model)
       : undefined
   if (ownModel && !modelKind && !deps.agent.catalog().models.some((m) => m.value === ownModel)) {
     throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
@@ -190,18 +204,12 @@ export async function resolveThreadRuntime(
   if (!finalRef && !pendingKindProfile && !hidden && !noProfile && modelKind) {
     const own = deps.extensions.kindProfile(modelKind)
     if (own) {
-      if (createKindProfile) {
-        await own.make()
-        finalRef = findProfile(dir, roots, own.name)
-        finalLoaded = await deps.profiles.profileOf(finalRef)
+      const resolved = await resolveKindProfile(own, dir, roots, createKindProfile)
+      if (resolved.ref) {
+        finalRef = resolved.ref
+        finalLoaded = await deps.profiles.profileOf(resolved.ref)
       } else {
-        const existing = listProfiles(dir, roots).find((p) => p.name === own.name)
-        if (existing) {
-          finalRef = existing
-          finalLoaded = await deps.profiles.profileOf(existing)
-        } else {
-          pendingKindProfile = { name: own.name, scope: 'user' }
-        }
+        pendingKindProfile = resolved.pending
       }
       profileFrom = 'kind'
     }
@@ -340,4 +348,146 @@ export async function predictThreadRuntime(
     ...(native.thinkingLevel ? { thinking: native.thinkingLevel } : {}),
     available: true,
   }
+}
+
+export type ModelChangeDeps = {
+  extensions: Pick<ExtensionHost, 'withoutFor' | 'agentMenus' | 'runnerOf' | 'kindTitle' | 'kindModel' | 'kindUnavailable' | 'modelChoiceOf'>
+  agent: Pick<AgentSettings, 'catalog' | 'models'>
+}
+
+function assertThinkingSupported(label: string, supported: readonly string[], level: string) {
+  if (!supported.length) throw new RpcError('invalid', `${label} doesn't support thinking levels`)
+  if (!supported.includes(level)) {
+    throw new RpcError('invalid', `${label} doesn't support thinking level "${level}" (supported: ${supported.join(', ')})`)
+  }
+}
+
+function reconcileThinking(current: string | undefined, supported: readonly string[]): string | undefined {
+  if (!current || !supported.length) return undefined
+  return supported.includes(current) ? current : nearestThinking(current, supported)
+}
+
+function kindOfModelInput(
+  modelInput: string,
+  menus: Awaited<ReturnType<ModelChangeDeps['extensions']['agentMenus']>>,
+  extensions: Pick<ExtensionHost, 'kindModel'>,
+): string | undefined {
+  return menus.find((item) => item.models.some((x) => x.value === modelInput))?.kind
+    ?? (extensions.kindModel(modelInput) ? kindPrefix(modelInput) : undefined)
+}
+
+async function resolveKindModelChange(
+  kind: string,
+  without: Set<string>,
+  menus: Awaited<ReturnType<ModelChangeDeps['extensions']['agentMenus']>>,
+  modelInput: string | null | undefined,
+  thinkingInput: string | null | undefined,
+  nextModel: string | undefined,
+  nextThinking: string | undefined,
+  { extensions, agent }: ModelChangeDeps,
+): Promise<{ model: string | undefined; thinking: string | undefined }> {
+  if (!extensions.runnerOf(kind, without)) {
+    throw new RpcError('invalid', `${extensions.kindTitle(kind)} isn't available here`, { hint: 'Turn on its extension in Settings.' })
+  }
+  const menu = menus.find((item) => item.kind === kind)
+  if (modelInput !== undefined && modelInput !== null) {
+    const foundKind = kindOfModelInput(modelInput, menus, extensions)
+    if (foundKind && foundKind !== kind) {
+      throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(kind)}, not ${extensions.kindTitle(foundKind)}: ${modelInput} isn't one of its models`)
+    }
+    if (!foundKind && agent.catalog().models.some((x) => x.value === modelInput)) {
+      throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(kind)}, not ${extensions.kindTitle(undefined)}: ${modelInput} isn't one of its models`)
+    }
+    if (!menu) {
+      const why = await extensions.kindUnavailable(`${kind}/_`)
+      throw new RpcError('model_unavailable', why ?? `${extensions.kindTitle(kind)} isn't available here`)
+    }
+    if (menu.unavailable) throw new RpcError('model_unavailable', menu.unavailable)
+    if (!menu.models.some((x) => x.value === modelInput)) {
+      throw new RpcError('invalid', `${menu.title} doesn't offer ${modelInput} here`)
+    }
+  }
+  const entry = nextModel ? menu?.models.find((x) => x.value === nextModel) : undefined
+  if (thinkingInput !== undefined && thinkingInput !== null) {
+    if (!nextModel) {
+      throw new RpcError('invalid', `Pick a ${extensions.kindTitle(kind)} model before setting thinking`)
+    }
+    if (!menu) {
+      const why = await extensions.kindUnavailable(nextModel)
+      throw new RpcError('model_unavailable', why ?? `${extensions.kindTitle(kind)} isn't available here`)
+    }
+    if (menu.unavailable) throw new RpcError('model_unavailable', menu.unavailable)
+    if (!entry) throw new RpcError('invalid', `${menu.title} doesn't offer ${nextModel} here`)
+    assertThinkingSupported(entry.label, entry.thinking, thinkingInput)
+    return { model: nextModel, thinking: nextThinking }
+  }
+  if (modelInput !== undefined && thinkingInput === undefined) {
+    return { model: nextModel, thinking: modelInput === null ? undefined : reconcileThinking(nextThinking, entry?.thinking ?? []) }
+  }
+  return { model: nextModel, thinking: nextThinking }
+}
+
+async function resolveNativeModelChange(
+  id: string,
+  meta: ThreadMeta,
+  menus: Awaited<ReturnType<ModelChangeDeps['extensions']['agentMenus']>>,
+  modelInput: string | null | undefined,
+  thinkingInput: string | null | undefined,
+  nextModel: string | undefined,
+  nextThinking: string | undefined,
+  { extensions, agent }: ModelChangeDeps,
+): Promise<{ model: string | undefined; thinking: string | undefined }> {
+  const catalog = agent.catalog()
+  if (modelInput !== undefined && modelInput !== null) {
+    const foundKind = kindOfModelInput(modelInput, menus, extensions)
+    if (foundKind) {
+      throw new RpcError('invalid', `This thread runs on ${extensions.kindTitle(undefined)}, not ${extensions.kindTitle(foundKind)}: ${modelInput} isn't one of its models`)
+    }
+    if (!catalog.models.some((x) => x.value === modelInput)) {
+      throw new RpcError('invalid', `No model ${modelInput} is available here; sign in to its provider first`)
+    }
+  }
+  const candidateMeta: ThreadMeta = { ...meta }
+  if (nextModel) candidateMeta.model = nextModel; else delete candidateMeta.model
+  delete candidateMeta.thinking
+  const resolved = await extensions.modelChoiceOf(id, candidateMeta)
+  const ref = resolved.model
+  const catalogEntry = ref ? catalog.models.find((x) => x.value === `${ref.provider}/${ref.modelId}`) : undefined
+  const piModel = ref ? agent.models.getModel(ref.provider, ref.modelId) : undefined
+  const supported = catalogEntry?.thinking ?? (piModel?.reasoning ? getSupportedThinkingLevels(piModel) : [])
+  if (thinkingInput !== undefined && thinkingInput !== null) {
+    if (!ref) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+    assertThinkingSupported(piModel?.name ?? ref.modelId, supported, thinkingInput)
+    return { model: nextModel, thinking: nextThinking }
+  }
+  if (modelInput !== undefined && thinkingInput === undefined) {
+    return { model: nextModel, thinking: reconcileThinking(nextThinking, supported) }
+  }
+  return { model: nextModel, thinking: nextThinking }
+}
+
+/**
+ * Validate and resolve a thread's model/thinking override change (`thread.setModel`) within its current agent kind.
+ * `null` clears the thread's own override; `undefined` leaves it unchanged.
+ */
+export async function resolveThreadModelChange(
+  id: string,
+  meta: ThreadMeta,
+  change: { model?: string | null; thinking?: string | null },
+  deps: ModelChangeDeps,
+): Promise<{ model: string | undefined; thinking: string | undefined }> {
+  const modelInput = change.model === undefined ? undefined : change.model === null ? null : change.model.trim()
+  const thinkingInput = change.thinking === undefined ? undefined : change.thinking === null ? null : change.thinking.trim()
+  if (modelInput === '') throw new RpcError('invalid', 'Model cannot be empty')
+  if (thinkingInput === '') throw new RpcError('invalid', 'Thinking level cannot be empty')
+
+  const menus = await deps.extensions.agentMenus()
+  const nextModel = modelInput === undefined ? meta.model : modelInput ?? undefined
+  const nextThinking = thinkingInput === undefined ? meta.thinking : thinkingInput ?? undefined
+
+  if (meta.agent) {
+    const without = deps.extensions.withoutFor(id, meta)
+    return resolveKindModelChange(meta.agent, without, menus, modelInput, thinkingInput, nextModel, nextThinking, deps)
+  }
+  return resolveNativeModelChange(id, meta, menus, modelInput, thinkingInput, nextModel, nextThinking, deps)
 }
