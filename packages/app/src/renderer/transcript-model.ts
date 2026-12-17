@@ -350,14 +350,18 @@ export function batched(items: Item[], { opening, shown, results, blocked, parts
 
 const sameBlocks = (a: Block[], b: Block[]) => a.length === b.length && a.every((block, i) => block === b[i])
 
+const samePart = (a: WorkPart | undefined, b: WorkPart | undefined) =>
+  a === b || (a !== undefined && b !== undefined && a.title === b.title && a.status === b.status && a.outcome === b.outcome && sameBlocks(a.blocks, b.blocks))
+
 /** Whether two items draw the same: the same entry, text or blocks (each the same object). */
 export function sameItem(a: Item, b: Item): boolean {
+  if (a === b) return true
   if (a.type !== b.type) return false
   switch (a.type) {
     case 'batch': {
       const t = b as typeof a
       return a.quiet === t.quiet && a.steps === t.steps && a.title === t.title && a.updates === t.updates &&
-        a.items.length === t.items.length && a.items.every((item, i) => item === t.items[i])
+        a.items.length === t.items.length && a.items.every((item, i) => sameItem(item, t.items[i]!))
     }
     case 'error': return a.text === (b as typeof a).text
     case 'entry': return a.entry === (b as typeof a).entry
@@ -367,11 +371,11 @@ export function sameItem(a: Item, b: Item): boolean {
     }
     case 'work': {
       const t = b as typeof a
-      return a.answered === t.answered && sameBlocks(a.blocks, t.blocks)
+      return a.answered === t.answered && sameBlocks(a.blocks, t.blocks) && samePart(a.part, t.part)
     }
     case 'working': {
       const t = b as typeof a
-      return a.since === t.since && sameBlocks(a.blocks, t.blocks)
+      return a.since === t.since && a.waiting === t.waiting && sameBlocks(a.blocks, t.blocks)
     }
     case 'end': return sameBlocks(a.blocks, (b as typeof a).blocks)
   }

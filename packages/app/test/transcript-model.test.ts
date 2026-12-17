@@ -106,13 +106,35 @@ describe('transcript-model', () => {
     expect((out[3] as Extract<Item, { type: 'error' }>).text).toBe('Could not finish')
   })
 
-  it('checks item equality and running call presence', () => {
+  it('checks item equality including work part and batch children, and running call presence', () => {
     const block = call('c1')
     const a: Item = { type: 'work', key: 'w1', blocks: [block], answered: false }
     const b: Item = { type: 'work', key: 'w1', blocks: [block], answered: false }
     const c: Item = { type: 'work', key: 'w1', blocks: [block], answered: true }
     expect(sameItem(a, b)).toBe(true)
     expect(sameItem(a, c)).toBe(false)
+
+    // Quiet mode attaches a WorkPart whose status/title/outcome can change without blocks changing.
+    const running: Item = { type: 'work', key: 'w1', blocks: [block], part: { title: 'Building', status: 'running', blocks: [block] } }
+    const sameRunning: Item = { type: 'work', key: 'w1', blocks: [block], part: { title: 'Building', status: 'running', blocks: [block] } }
+    const interrupted: Item = { type: 'work', key: 'w1', blocks: [block], part: { title: 'Building', status: 'interrupted', blocks: [block] } }
+    const withOutcome: Item = { type: 'work', key: 'w1', blocks: [block], part: { title: 'Building', status: 'running', outcome: 'Halfway', blocks: [block] } }
+    expect(sameItem(running, sameRunning)).toBe(true)
+    expect(sameItem(running, interrupted)).toBe(false)
+    expect(sameItem(running, withOutcome)).toBe(false)
+    expect(sameItem(running, a)).toBe(false)
+
+    const batchA: Item = { type: 'batch', quiet: true, key: 'q', items: [running], updates: 0, steps: 1, title: undefined }
+    const batchSame: Item = { type: 'batch', quiet: true, key: 'q', items: [sameRunning], updates: 0, steps: 1, title: undefined }
+    const batchChanged: Item = { type: 'batch', quiet: true, key: 'q', items: [interrupted], updates: 0, steps: 1, title: undefined }
+    expect(sameItem(batchA, batchSame)).toBe(true)
+    expect(sameItem(batchA, batchChanged)).toBe(false)
+
+    expect(sameItem(
+      { type: 'working', key: 'working', blocks: [block], since: 100, waiting: 'Waiting' },
+      { type: 'working', key: 'working', blocks: [block], since: 100, waiting: 'Still waiting' },
+    )).toBe(false)
+
     const slots = new Map([['c1', { callId: 'c1', name: 'bash', status: 'running' as const }]])
     expect(hasRunningCall(a, slots)).toBe(true)
     expect(hasRunningCall({ type: 'batch', key: 'b', items: [a], updates: 1, steps: 1, title: undefined }, slots)).toBe(true)
