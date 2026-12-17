@@ -2,7 +2,7 @@
 // row, its threads' agents told it's left out) and tried again (`extensions.retry`, or its switch turned on); and the
 // switches Settings → Extensions & MCP lists for them all (`registerSwitches`, `extensions.preset`).
 import { lit, obj, RpcError, str, union, type ExtensionAbout, type ExtensionReport } from '@superegotools/protocol'
-import { aboutOf } from './extension-about.ts'
+import { aboutOf } from './extension-records.ts'
 import { pickPreset, registerExtensionSettings, type ExtensionKey } from './extension-settings.ts'
 import { defineAction, type DaemonExtension } from './extension.ts'
 import type { Host } from './host.ts'

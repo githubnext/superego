@@ -1,19 +1,20 @@
 // The extension host: every daemon half set up here (the core's, the bundled ones, profiles'), and the extensions
 // windows declare, in one registry; what each registered about threads, and for which; and the API a daemon half's
 // setup is given (`DaemonApi`), everything it registers going through its lifetime, undone together at teardown.
-import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineExtension, type Extension, hook, ToolTask } from '@earendil-works/pi-durable'
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
-  type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
-  parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReport, type ExtensionsReport, type Json,
+  type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
+  parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReport, type Json,
   type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
-import { aboutOf } from './extension-about.ts'
+import { aboutOf, isAppExtension, isOptionalApp, isReady, type DaemonRecord, type ExtensionRecord, type Source } from './extension-records.ts'
 import { createExtensionBuiltins } from './extension-builtins.ts'
 import { createExtensionKinds } from './extension-kinds.ts'
+import { createExtensionReports } from './extension-reports.ts'
 import { createExtensionProviderKeys, type ProviderKeyRecord } from './extension-provider-keys.ts'
 import type { AgentChoice, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
@@ -47,38 +48,6 @@ export const RESERVED = new Set([
 /** An agent part as set up: as installed, how to take it away, and how to put another (of its name) in its place. */
 export type Installed = { installed: Extension; undo(): void; replace(next: Extension): Extension }
 
-/**
- * Where a daemon half is from: the core's own, the app's bundled ones, one the user installed (installed.ts, by its
- * file: set up as a bundled one is), or a profile's (by its file). A profile's is the
- * user's (`scope: 'user'`) when it's one of their own profiles' or the app's (see ProfileHost's `share`): its `window` data views
- * may then be sidebars.
- */
-export type Source = { source: 'core' | 'bundled' | 'installed' | 'profile'; file?: string; scope?: 'user' | 'project' }
-
-/**
- * An extension known here: a daemon half being set up (`loading`) or set up (`ready`) for the daemon's life or a
- * profile's, or one a window declared (no daemon half, always ready). Its name is claimed while it's here: everything
- * it registers is `<name>.<…>`, so a second of that name is refused rather than mixed in.
- */
-type DaemonRecord = {
-  kind: 'daemon'
-  status: 'loading' | 'ready'
-  about: ExtensionAbout
-  source: Source['source']
-  file?: string
-  /** A profile's: the folders of the profiles that have it (changing as profiles share it). */
-  profiles?: Set<string>
-  /** What it registered, for the inspector. */
-  registered: Map<string, string[]>
-  /** The other providers whose keys it reads (`providerKeys`). */
-  keys?: string[]
-}
-type WindowRecord = { kind: 'window'; about: ExtensionAbout }
-type ExtensionRecord = DaemonRecord | WindowRecord
-
-const isReady = (record: ExtensionRecord) => record.kind === 'window' || record.status === 'ready'
-const isAppExtension = (record: ExtensionRecord) => isReady(record) && (record.kind === 'window' || record.source !== 'profile')
-const isOptionalApp = (record: ExtensionRecord) => isAppExtension(record) && !record.about.required
 
 /**
  * Something an extension registered about threads, in the order they were set up: whose, and (a profile's) for which
@@ -1308,97 +1277,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     changed()
   }
 
-  /**
-   * The extensions here a thread doesn't have, and why, in words for the user and its agent: switched off on this
-   * machine, left out by its profile (by the one that says so, of those it extends), as it started, or by the extension
-   * that chose its agent; or another profile's, not its own.
-   */
-  function leftOut(id: string, meta: ThreadMeta, profile: LoadedProfile | undefined): { extension: string; why: string }[] {
-    const { choice } = choiceAndWithout(id, meta, profile)
-    const named = (dir: string) => later.profiles().all().find((p) => p.dir === dir)
-    const left: { extension: string; why: string }[] = []
-    for (const { name, required } of switchable()) {
-      if (required) continue
-      if (settings.get(`extensions.${name}`) === false) left.push({ extension: name, why: 'switched off on this machine (Settings → Extensions & MCP)' })
-      else if (profile?.spec.without?.includes(name)) left.push({ extension: name, why: `left out by the profile ${profile.withoutFrom ?? `${profile.scope}:${profile.name}`} (its without)` })
-      else if (meta.without?.includes(name)) left.push({ extension: name, why: 'left out as this thread started' })
-      else if (choice?.without?.includes(name)) left.push({ extension: name, why: `${choice.by} chose an agent without it` })
-    }
-    for (const { name, failed } of failedAbouts()) {
-      if (isOn(name)) left.push({ extension: name, why: `it failed to start on this machine (${failed}); the user can try it again in Settings → Extensions & MCP, on its row` })
-    }
-    for (const [name, record] of records) {
-      if (record.kind !== 'daemon' || !record.profiles || (meta.profile && record.profiles.has(meta.profile.dir))) continue
-      const owners = [...record.profiles].map((dir) => { const p = named(dir); return p ? `${p.scope}:${p.name}` : dir })
-      left.push({ extension: name, why: `comes with the profile ${owners.join(', ')}; this thread's is ${meta.profile ? `${meta.profile.scope}:${meta.profile.name}` : 'none'}` })
-    }
-    return left
-  }
-  /** What a mounted thread doesn't have, and why (`leftOut`), as its agent is told; nothing for one not mounted. */
-  function leftOutOf(id: string) {
-    const meta = host.mounted.get(id)?.meta
-    return meta ? leftOut(id, meta, later.profiles().loaded(meta)) : []
-  }
-
-  /** What each extension here is and does, and (given a thread) which don't take part in it and why: `extension.inspect`. */
-  async function inspect(threadId?: string): Promise<ExtensionsReport> {
-    const profiles = later.profiles()
-    const off = switchedOff()
-    const dirName = new Map(profiles.all().map((p) => [p.dir, `${p.scope}:${p.name}`]))
-    const reports: ExtensionReport[] = []
-    // The daemon halves, then those the windows declared.
-    const ordered = [...records.values()].sort((a, b) => Number(a.kind === 'window') - Number(b.kind === 'window'))
-    for (const record of ordered) {
-      const { about } = record
-      const name = about.name
-      const said = [...problems.get(name) ?? [], ...fromWindows('extensions', name)]
-      if (record.kind === 'window') {
-        reports.push({
-          ...manifestOf(about), ...(about.title ? { title: about.title } : {}), source: 'window', state: off.has(name) ? 'off' : 'set up', registered: {}, watches: [],
-          ...(said.length ? { problems: said } : {}),
-        })
-        continue
-      }
-      const { source, file, profiles: dirs, registered } = record
-      reports.push({
-        ...manifestOf(about), ...(about.title ? { title: about.title } : {}), ...(about.required ? { required: true } : {}),
-        source, ...(file ? { file } : {}), ...(dirs ? { profiles: [...dirs].map((dir) => dirName.get(dir) ?? dir) } : {}),
-        state: off.has(name) ? 'off' : 'set up', registered: Object.fromEntries(registered), watches: values.watchedUnder(name),
-        ...(said.length ? { problems: said } : {}),
-        ...(existsSync(extensionDir(name)) ? { dir: extensionDir(name) } : {}),
-      })
-    }
-    reports.push(...failures.values())
-    // Folders of extensions not set up here now: a profile's not loaded yet, or one gone. The user's to delete.
-    let names: string[] = []
-    try { names = readdirSync(join(options.dataDir, 'extensions'), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    const folders = names.filter((name) => { const r = records.get(name); return !r || !isReady(r) }).sort().map((name) => ({ name, dir: extensionDir(name) }))
-    const leftover = settings.leftoverSecrets()
-    const report: ExtensionsReport = {
-      api: EXTENSION_API,
-      extensions: reports,
-      profiles: [
-        ...profiles.all().map((p) => {
-          const said = [...p.problems, ...fromWindows('profiles', p.dir)]
-          return { name: p.name, scope: p.scope, dir: p.dir, state: 'loaded' as const, ...(said.length ? { problems: said } : {}) }
-        }),
-        ...profiles.errors().map(({ ref, error }) => ({ name: ref.name, scope: ref.scope, dir: ref.dir, state: 'failed' as const, error })),
-      ],
-      ...(folders.length ? { folders } : {}),
-      ...(leftover.length ? { secrets: leftover } : {}),
-    }
-    if (threadId === undefined) return report
-    const { meta } = await later.threads().get(threadId)
-    const profile = meta.profile ? await profiles.profileOf(meta.profile).catch(() => undefined) : undefined
-    const without = leftOut(threadId, meta, profile)
-    if (meta.profile && !profile) {
-      const why = profiles.error(meta.profile.dir) ?? "it isn't loaded"
-      without.push({ extension: `profile ${meta.profile.name}`, why: `none of its extensions: ${why}` })
-    }
-    return { ...report, thread: { id: threadId, ...(meta.profile ? { profile: `${meta.profile.scope}:${meta.profile.name}` } : {}), without } }
-  }
+  const { leftOutOf, inspect } = createExtensionReports(host, later, {
+    records, failures, problems, fromWindows, extensionDir, switchable, failedAbouts, isOn, switchedOff,
+    choiceOf: (id, meta, profile) => choiceAndWithout(id, meta, profile).choice,
+  })
 
   return {
     setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, offered: isOffered,
