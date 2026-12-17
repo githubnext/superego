@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { createReadTool } from '@earendil-works/pi-durable/tools'
-import { listTool, readTool, type ThreadsHost } from '@superegotools/thread-tools/tools'
+import { listTool, MODEL, readTool, THINKING, type ThreadsHost } from '@superegotools/thread-tools/tools'
 import { SECRET_FILES, type DaemonApi } from '@superegotools/daemon'
 import { bool, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import { linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
@@ -37,7 +37,7 @@ const CORE_SECRETS = ['auth.json', ...SECRET_FILES]
  */
 export type AgentThreads = Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'idle' | 'read' | 'hostname' | 'machines' | 'remote'> & {
   /** A new, ordinary thread, the agent's child (`parent`, its thread): it reports to the agent, and shows top-level in its project. */
-  start(params: { prompt: string; cwd: string; parent: string; title?: string; profile?: string; options?: Record<string, Json> }): Promise<ThreadInfo>
+  start(params: { prompt: string; cwd: string; parent: string; title?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }): Promise<ThreadInfo>
 }
 
 /** What the agent is told, before the tools' own descriptions. */
@@ -240,7 +240,8 @@ export function agentTools({ dir, secrets = () => [], dispatch, actions, snapsho
       parameters: obj({
         prompt: str({ minLength: 1, description: 'Its first message: everything it needs (it sees nothing of this conversation): what to do, where, and how to check it.' }),
         cwd: str({ minLength: 1, description: 'Where it works: the project the work belongs to (~ is home).' }),
-        title: opt(str()), profile: opt(str()), worktree: opt(bool({ description: 'Work in a git worktree of its own.' })),
+        title: opt(str()), profile: opt(str()), model: MODEL, thinking: THINKING,
+        worktree: opt(bool({ description: 'Work in a git worktree of its own.' })),
       }),
       async execute({ cwd, worktree, ...args }, api) {
         const refused = await refuseStart?.(Number(api.conversationId), api.callId)

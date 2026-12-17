@@ -10,7 +10,7 @@ import { bool, obj, opt, str } from '@earendil-works/pi-schema'
 import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
-type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; options?: Record<string, Json> }
+type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }
 
 /** What the tools need of the daemon. Threads are named by id, as strings. */
 export type ThreadsHost = {
@@ -66,6 +66,10 @@ type Place = {
   start?(params: NewChild): Promise<ThreadInfo>
   read?(id: string, wait: boolean): Promise<{ thread: ThreadInfo; answer: string | null }>
 }
+
+/** A thread's own model and thinking, for thread_start: what it runs on, not its profile's or the machine's default. */
+export const MODEL = opt(str({ description: 'The model it runs on, as `provider/model` (`superego models` lists them); unset, its profile\'s or this machine\'s default.' }))
+export const THINKING = opt(str({ description: 'How hard its model thinks (`low`, `high`, …, or `off`); unset, its profile\'s or the default.' }))
 
 const MACHINE = opt(str({ description: 'Another machine this one reaches, by name or id (thread_machines lists them). Unset: this machine.' }))
 
@@ -180,7 +184,8 @@ export function threadTools(host: ThreadsHost) {
         parameters: obj({
           prompt: str({ minLength: 1, description: 'Its first message: everything it needs, since it sees nothing of this thread.' }),
           title: opt(str()), cwd: opt(str({ description: 'Its folder, if not this thread\'s (on another machine: a folder there).' })),
-          profile: opt(str()), worktree: opt(bool({ description: 'Work in a git worktree of its own.' })),
+          profile: opt(str()), model: MODEL, thinking: THINKING,
+          worktree: opt(bool({ description: 'Work in a git worktree of its own.' })),
           machine: MACHINE,
         }),
         async execute({ machine, worktree, ...rest }, api) {

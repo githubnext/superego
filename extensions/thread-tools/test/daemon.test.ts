@@ -28,6 +28,16 @@ it('lets an agent start a thread of its own: a child, listed with its parent', a
   await daemon.close()
 })
 
+it('starts a thread on the model and thinking asked for, without a profile for it', async () => {
+  const daemon = await testDaemon({ extensions: [threadTools], model: [callTool('thread_start', { prompt: 'Go', title: 'Pinned', model: 'replay/replay', thinking: 'high' }), say('Done.')] })
+  const parent = await daemon.thread('start one', { title: 'Parent' })
+  await daemon.until(async () => (await list(daemon)).length === 2, 'the child')
+  const child = (await list(daemon)).find((t) => t.id !== parent.id)!
+  expect(child).toMatchObject({ title: 'Pinned', parent: parent.id, chosen: { model: 'replay/replay', thinking: 'high' }, modelFrom: 'thread' })
+  expect(child.profile).toBeUndefined()
+  await daemon.close()
+})
+
 it('waits on a thread with thread_read until its run ends, and reads its answer', async () => {
   // The child's run holds in a tool until the test lets it go.
   let release!: () => void

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.
+
 ## 0.21.0
 
 Cards, the deck (Later, Done, History) and project pages are gone. Questions, permissions and decisions are answered in their thread, and lanes' on the lead's board. Extensions that used `superego.cards` or `superego.projectPage` need updating (see the API note).
