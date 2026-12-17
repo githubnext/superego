@@ -88,14 +88,10 @@ const AT_REST = `(async () => {
   await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 200))])
   return true
 })()`
-/** The commands that act in the page or take it somewhere: the page asked into the user's sight first. */
-const IN_SIGHT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.navigateToHistoryEntry', 'DOM.setFileInputFiles'])
 /** How long the user's yes to an upload holds, for the step to try it again. */
 const UPLOAD_GRANT_MS = 60_000
 /** The key events that do something (an up only ends one). */
 const KEY_DOWNS = new Set(['keyDown', 'rawKeyDown', 'char'])
-/** The commands that go to the page itself, never a frame run apart: input lands in frames from a point in the page. */
-const PAGE_ONLY = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.captureScreenshot'])
 /** How the page's frames run apart are attached to: flat sessions on its one attachment, frames only, running on. */
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }] }
 
@@ -218,6 +214,33 @@ type Control =
   | { kind: 'idle' }
   | { kind: 'user' }
   | { kind: 'agent'; session: Session; unseen: boolean; unrevealed: boolean; pressed?: Pressed; offMessage: () => void }
+
+type Params = Record<string, unknown> | undefined
+
+/**
+ * A session's command on its way to the page (or to its frame run apart `frame`): what it sent, what's sent instead
+ * (`args`), and what's learned checking it (where a mouse event lands, the page's view and each frame's it's followed
+ * into; how many frames not to drive a screenshot's page had).
+ */
+type Call = { session: Session; entry: Entry; method: string; params: Params; frame?: string; args: Params; points: { x: number; y: number }[]; foreign: number }
+
+/** What a command keeps to beyond the rules every one does, in the order `send` asks. */
+type CommandRule = {
+  /** It goes to the page itself, never a frame run apart: input lands in frames from a point in the page. */
+  pageOnly?: true
+  /** Where it takes the page checked, instead of the page being one to drive. */
+  goes?(call: Call): Promise<void> | void
+  /** Its arguments checked, and what's sent instead of them (`call.args`). */
+  args?(call: Call): Promise<void> | void
+  /** It acts in the page or takes it somewhere: the page asked into the user's sight first. */
+  inSight?: true
+  /** Where it lands checked, the page in sight: a point, the focus, a screenshot's area. */
+  lands?(call: Call): Promise<void>
+  /** As it's sent: what's to do once it's answered. */
+  sending?(call: Call): (() => void) | undefined
+  /** What the session is given of its answer (none: `answerOf`). */
+  answer?(call: Call, result: Record<string, unknown> | undefined): unknown
+}
 
 type Entry = HostedPage & {
   control: Control
@@ -544,25 +567,17 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
 
   /** A command from `session` (to the page, or to its frame run apart `frame`), checked against the rules, then sent. */
-  async function send(session: Session, method: string, params: Record<string, unknown> | undefined, frame?: string): Promise<unknown> {
+  async function send(session: Session, method: string, params: Params, frame?: string): Promise<unknown> {
     const entry = session.page
     if (entry.control.kind === 'user') throw takenOver()
     if (!PAGE_COMMANDS.has(method)) throw new RpcError('not_allowed', `${method} isn't a command the app passes on.`)
+    const rule = COMMAND_RULES[method] ?? {}
     const target = frame === undefined ? undefined : entry.targets.get(frame)
     if (frame !== undefined && !target) throw new RpcError('command_failed', `${method}: no frame of the page's run apart is ${frame} now (it went, or loads in the page's own process): read the page again.`)
-    if (target && PAGE_ONLY.has(method)) throw new RpcError('not_allowed', `${method} goes to the page, not a frame in it: a point in the page lands in the frame there.`)
-    const url = here(entry)
-    let args = params
-    if (method === 'Page.navigate') {
-      const to = String(params?.url ?? '')
-      if (!drivable(entry, to)) throw notLocal(to, entry)
-      // The page itself, nowhere else (a frame of it is reached by its own links).
-      args = { url: to }
-    } else if (method === 'Page.navigateToHistoryEntry') {
-      const { entries } = await command(entry, 'Page.getNavigationHistory', {}) as { entries: { id: number; url: string }[] }
-      const to = entries.find((e) => e.id === params?.entryId)?.url
-      if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page', entry)
-    } else if (method !== 'Page.getNavigationHistory' && !drivable(entry, url)) throw notLocal(url, entry)
+    if (target && rule.pageOnly) throw new RpcError('not_allowed', `${method} goes to the page, not a frame in it: a point in the page lands in the frame there.`)
+    const call: Call = { session, entry, method, params, frame, args: params, points: [], foreign: 0 }
+    if (rule.goes) await rule.goes(call)
+    else if (!drivable(entry, here(entry))) throw notLocal(here(entry), entry)
     // A frame run apart: one of a site the agent may use, as the page must be.
     if (target && !targetOk(entry, target)) throw refusal(target.url || undefined, 'That frame is')
     let pageWorld = false
@@ -570,69 +585,154 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       const world = await checkWorld(session, method, params, frame)
       pageWorld = world === 'page'
       // The page's own world: the script and how to wait for it, answered by value.
-      if (world === 'page') args = { ...Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => PAGE_WORLD_PARAMS.has(key))), returnByValue: true }
+      if (pageWorld) call.args = { ...Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => PAGE_WORLD_PARAMS.has(key))), returnByValue: true }
     }
-    if (method === 'DOM.setFileInputFiles') {
-      args = await checkFiles(entry, params, frame)
-      checkUpload(entry, args.files as string[])
-    }
-    if (method === 'Network.getResponseBody') {
-      const to = session.requests.get(keyIn(frame, String(params?.requestId ?? '')))
-      if (!to) throw new RpcError('not_allowed', 'No request of the page\'s by that id (or it was another site\'s).')
-      if (!frameOk(entry, to, true)) throw refusal(to, 'That request went to')
-      args = { requestId: params?.requestId }
-    }
-    // Loaded again as it is: no script of the session's in the page's own world (`scriptToEvaluateOnLoad`).
-    if (method === 'Page.reload') args = params?.ignoreCache === true ? { ignoreCache: true } : {}
-    if (method === 'Page.createIsolatedWorld') {
-      // A world of its own, never one with the page's powers beyond its origin, nor the app's, in a frame to drive.
-      const { grantUniveralAccess: _no, ...rest } = params ?? {}
-      args = rest
-      if (rest.worldName === APP_WORLD) throw new RpcError('not_allowed', `The world ${APP_WORLD} is the app's.`)
-      await checkFrame(entry, rest.frameId, frame, 'That world would be in')
-    }
-    // Its context is the one checked, not another named some other way.
-    if (method === 'Runtime.evaluate' && args) { const { uniqueContextId: _other, ...rest } = args; args = rest }
-    if (method === 'Accessibility.getFullAXTree' && params?.frameId !== undefined) await checkFrame(entry, params.frameId, frame, 'That tree is in')
-    if (method === 'Input.dispatchKeyEvent') checkKey(params)
-    if (IN_SIGHT.has(method)) await inSight(entry)
-    const mouse = method === 'Input.dispatchMouseEvent'
-    let points: { x: number; y: number }[] = []
-    if (mouse) {
-      const x = Number(params?.x), y = Number(params?.y)
-      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RpcError('invalid_params', 'A mouse event needs its x and y.')
-      // A middle click pastes the selection there.
-      if (platform === 'linux' && params?.button === 'middle' && params?.type === 'mousePressed') throw new RpcError('not_allowed', 'A middle click pastes the user\'s selection here, so it isn\'t sent.')
-      points = await checkPoint(framed(entry), x, y)
-    }
-    if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && KEY_DOWNS.has(String(params?.type)))) await checkFocus(framed(entry))
-    if (method === 'Page.captureScreenshot') await checkShot(framed(entry), params)
-    const before = method === 'Page.captureScreenshot' ? foreignFrames(entry).length : 0
-    const press = mouse && params?.type === 'mousePressed'
-    if (press && entry.control.kind === 'agent') {
-      const point = { x: Number(params?.x), y: Number(params?.y) }
-      const prev = entry.control.pressed
-      entry.control.pressed = prev && prev.x === point.x && prev.y === point.y ? { ...prev, pending: prev.pending + 1 } : { ...point, points, pending: 1, at: 0 }
-    }
+    await rule.args?.(call)
+    if (rule.inSight) await inSight(entry)
+    await rule.lands?.(call)
+    const answered = rule.sending?.(call)
     try {
-      const result = await command(entry, method, args, frame) as Record<string, unknown> | undefined
-      // What it did, it did on the page as it was: one that went elsewhere meanwhile (a click just sent, a redirect)
-      // isn't answered for.
-      if ((method.startsWith('Input.') || method === 'Page.captureScreenshot') && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
-      if (method === 'Page.captureScreenshot' && foreignFrames(entry).length > before) throw notLocalFrame(undefined, 'The screenshot may show', entry)
-      if (method === 'Page.createIsolatedWorld' && typeof result?.executionContextId === 'number') session.worlds.add(keyIn(frame, result.executionContextId))
-      const object = (method === 'DOM.resolveNode' ? result?.object : method.startsWith('Runtime.') ? result?.result : undefined) as { objectId?: string } | undefined
+      const result = await command(entry, method, call.args, frame) as Record<string, unknown> | undefined
+      const object = (method === 'DOM.resolveNode' ? result?.object : PAGE_SCRIPT_COMMANDS.has(method) ? result?.result : undefined) as { objectId?: string } | undefined
       // An object of the page's own world is never the session's to call on.
       if (object?.objectId && !pageWorld) session.objects.add(keyIn(frame, object.objectId))
-      if (method === 'Network.getResponseBody') return capBody(result)
-      // The page's own answers that say where it's been (its history, its frames): beyond the local pages, an origin.
-      return result ? method.startsWith('Page.') ? redact(entry, result) : result : null
-    } finally {
-      if (press && entry.control.kind === 'agent' && entry.control.pressed) {
-        entry.control.pressed.pending = Math.max(0, entry.control.pressed.pending - 1)
-        entry.control.pressed.at = Date.now()
-      }
-    }
+      return (rule.answer ?? answerOf)(call, result)
+    } finally { answered?.() }
+  }
+
+  /** What the session is given of a command's answer: the page's own answers that say where it's been (its history, its frames) redacted. */
+  const answerOf = (call: Call, result: Record<string, unknown> | undefined) => result ? call.method.startsWith('Page.') ? redact(call.entry, result) : result : null
+
+  /**
+   * What it did, it did on the page as it was: one that went elsewhere meanwhile (a click just sent, a redirect) isn't
+   * answered for.
+   */
+  const stillThere = (call: Call) => { if (!drivable(call.entry, here(call.entry))) throw notLocal(here(call.entry), call.entry) }
+
+  /** Input: the page's still one to drive once it's done; its answer as any. */
+  const inputAnswer = (call: Call, result: Record<string, unknown> | undefined) => { stillThere(call); return answerOf(call, result) }
+
+  /**
+   * What each command keeps to beyond the rules every one does (`send`: the page the agent's, a command passed on, a
+   * frame run apart sent only its own, the page and the frame of a site to drive, script only in the session's worlds).
+   */
+  const COMMAND_RULES: Partial<Record<string, CommandRule>> = {
+    'Input.dispatchMouseEvent': {
+      pageOnly: true,
+      inSight: true,
+      async lands(call) {
+        const { params } = call
+        const x = Number(params?.x), y = Number(params?.y)
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RpcError('invalid_params', 'A mouse event needs its x and y.')
+        // A middle click pastes the selection there.
+        if (platform === 'linux' && params?.button === 'middle' && params?.type === 'mousePressed') throw new RpcError('not_allowed', 'A middle click pastes the user\'s selection here, so it isn\'t sent.')
+        call.points = await checkPoint(framed(call.entry), x, y)
+      },
+      // A press is the session's own until it's answered: its echo isn't the user's.
+      sending({ entry, params, points }) {
+        if (params?.type !== 'mousePressed') return undefined
+        if (entry.control.kind === 'agent') {
+          const point = { x: Number(params?.x), y: Number(params?.y) }
+          const prev = entry.control.pressed
+          entry.control.pressed = prev && prev.x === point.x && prev.y === point.y ? { ...prev, pending: prev.pending + 1 } : { ...point, points, pending: 1, at: 0 }
+        }
+        return () => {
+          if (entry.control.kind !== 'agent' || !entry.control.pressed) return
+          entry.control.pressed.pending = Math.max(0, entry.control.pressed.pending - 1)
+          entry.control.pressed.at = Date.now()
+        }
+      },
+      answer: inputAnswer,
+    },
+    'Input.dispatchKeyEvent': {
+      pageOnly: true,
+      inSight: true,
+      args: ({ params }) => checkKey(params),
+      async lands({ entry, params }) { if (KEY_DOWNS.has(String(params?.type))) await checkFocus(framed(entry)) },
+      answer: inputAnswer,
+    },
+    'Input.insertText': {
+      pageOnly: true,
+      inSight: true,
+      lands: ({ entry }) => checkFocus(framed(entry)),
+      answer: inputAnswer,
+    },
+    'Page.navigate': {
+      pageOnly: true,
+      inSight: true,
+      goes({ entry, params }) {
+        const to = String(params?.url ?? '')
+        if (!drivable(entry, to)) throw notLocal(to, entry)
+      },
+      // The page itself, nowhere else (a frame of it is reached by its own links).
+      args(call) { call.args = { url: String(call.params?.url ?? '') } },
+    },
+    'Page.navigateToHistoryEntry': {
+      pageOnly: true,
+      inSight: true,
+      async goes({ entry, params }) {
+        const { entries } = await command(entry, 'Page.getNavigationHistory', {}) as { entries: { id: number; url: string }[] }
+        const to = entries.find((e) => e.id === params?.entryId)?.url
+        if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page', entry)
+      },
+    },
+    // Where it's been, wherever it is now (each beyond the local pages as an origin).
+    'Page.getNavigationHistory': { pageOnly: true, goes() {} },
+    'Page.reload': {
+      pageOnly: true,
+      inSight: true,
+      // Loaded again as it is: no script of the session's in the page's own world (`scriptToEvaluateOnLoad`).
+      args(call) { call.args = call.params?.ignoreCache === true ? { ignoreCache: true } : {} },
+    },
+    'Page.captureScreenshot': {
+      pageOnly: true,
+      async lands(call) {
+        await checkShot(framed(call.entry), call.params)
+        call.foreign = foreignFrames(call.entry).length
+      },
+      answer(call, result) {
+        stillThere(call)
+        if (foreignFrames(call.entry).length > call.foreign) throw notLocalFrame(undefined, 'The screenshot may show', call.entry)
+        return answerOf(call, result)
+      },
+    },
+    'Page.createIsolatedWorld': {
+      // A world of its own, never one with the page's powers beyond its origin, nor the app's, in a frame to drive.
+      async args(call) {
+        const { grantUniveralAccess: _no, ...rest } = call.params ?? {}
+        call.args = rest
+        if (rest.worldName === APP_WORLD) throw new RpcError('not_allowed', `The world ${APP_WORLD} is the app's.`)
+        await checkFrame(call.entry, rest.frameId, call.frame, 'That world would be in')
+      },
+      answer(call, result) {
+        if (typeof result?.executionContextId === 'number') call.session.worlds.add(keyIn(call.frame, result.executionContextId))
+        return answerOf(call, result)
+      },
+    },
+    'Runtime.evaluate': {
+      // Its context is the one checked, not another named some other way.
+      args(call) { if (call.args) { const { uniqueContextId: _other, ...rest } = call.args; call.args = rest } },
+    },
+    'Accessibility.getFullAXTree': {
+      async args({ entry, params, frame }) { if (params?.frameId !== undefined) await checkFrame(entry, params.frameId, frame, 'That tree is in') },
+    },
+    'DOM.setFileInputFiles': {
+      inSight: true,
+      async args(call) {
+        call.args = await checkFiles(call.entry, call.params, call.frame)
+        checkUpload(call.entry, call.args.files as string[])
+      },
+    },
+    'Network.getResponseBody': {
+      args(call) {
+        const { session, entry, params, frame } = call
+        const to = session.requests.get(keyIn(frame, String(params?.requestId ?? '')))
+        if (!to) throw new RpcError('not_allowed', 'No request of the page\'s by that id (or it was another site\'s).')
+        if (!frameOk(entry, to, true)) throw refusal(to, 'That request went to')
+        call.args = { requestId: params?.requestId }
+      },
+      answer: (_call, result) => capBody(result),
+    },
   }
 
   /**
