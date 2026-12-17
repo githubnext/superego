@@ -24,12 +24,23 @@ const source = (file: string) => readFileSync(join(here, '..', file), 'utf8')
 /** Lead's daemon half, for a test's own profile to import. */
 export const LEAD_MODULE = join(here, '..', 'lead.ts')
 
+/** `entry` and every local `./…` module it transitively imports, so temp profile dirs stay in sync with `board.tsx`. */
+function uiSources(entry: string): Record<string, string> {
+  const files: Record<string, string> = {}
+  const walk = (file: string) => {
+    if (file in files) return
+    const text = source(file)
+    files[file] = text
+    for (const [, dep] of text.matchAll(/\bfrom\s+['"]\.\/([^'"]+)['"]/g)) walk(dep!)
+  }
+  walk(entry)
+  return files
+}
+
 /** The profile as it ships, its daemon half on the test's timers. */
 export const profile = (options: LeadOptions) => ({
   'profile.ts': source('profile.ts'),
-  'board.tsx': source('board.tsx'),
-  'shared.ts': source('shared.ts'),
-  'intent.ts': source('intent.ts'),
+  ...uiSources('board.tsx'),
   'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}\nexport default lead(${JSON.stringify(options)})\n`,
 })
 /** Faults at dispatch, reply and registration, with real thread and profile stores. */
