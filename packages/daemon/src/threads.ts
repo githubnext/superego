@@ -38,7 +38,6 @@ export function paneParams(params: unknown): Json {
   try { return JSON.parse(params) as Json } catch { throw new RpcError('invalid', 'params must be an object') }
 }
 
-/** An origin with only what it says: no undefined keys, to keep in an entry. */
 /** How long a message just sent may wait for its run to start before `thread.read`'s wait stops waiting for it. */
 const STARTING = 10_000
 
@@ -52,6 +51,7 @@ export const noticeForAgent = (from: string, text: string) => {
   return `<notice from="${by}">\n${text.replace(/<(?=\s*\/?\s*notice\b)/gi, '&lt;')}\n</notice>\n(A notice ${by} showed the user in this thread, not a message from them.)`
 }
 
+/** An origin with only what it says: no undefined keys, to keep in an entry. */
 const originOf = ({ by, from, exposure }: MessageOrigin): MessageOrigin => ({ ...(by ? { by } : {}), ...(from ? { from } : {}), ...(exposure ? { exposure } : {}) })
 /** Only submitted messages and notices that woke the agent are inputs, queued or already placed.
  * `null`: an input without a known sender. Never attribute it to an earlier message. */
@@ -211,6 +211,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (m) await m.stop().catch((error) => { console.error(`Stopping watch for unmounted thread ${id}:`, error) })
   }
 
+  /** Where a bundled app profile lives in this build, if it moved since `meta` was saved. */
+  const relocatedAppProfile = (profile: ProfileRef | undefined) => {
+    if (profile?.scope !== 'app') return undefined
+    const app = currentRef(profile, profileSources.roots())
+    return app && app.dir !== profile.dir ? app : undefined
+  }
+
   /**
    * Read an archived (unmounted) thread's `ThreadInfo` directly from its durable `ThreadDoc` snapshot without
    * opening a live `conversation.watch`. Falls back to `mounted` if currently mounted.
@@ -221,32 +228,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (m) return info(key, m)
     const meta = await harness.snapshot(ThreadDoc, id, context)
     if (!meta) return undefined
-    const app = meta.profile?.scope === 'app' ? currentRef(meta.profile, profileSources.roots()) : undefined
-    const effective = app && app.dir !== meta.profile!.dir ? { ...meta, profile: app } : meta
-    const without = extensions.withoutFor(key, effective)
-    const root = effective.root ?? effective.cwd
-    return {
-      id: key, title: effective.title || 'New thread', cwd: effective.cwd, createdAt: effective.createdAt,
-      activeAt: Math.max(effective.archivedActiveAt ?? 0, effective.createdAt),
-      ...(effective.model || effective.thinking ? { chosen: { ...(effective.model ? { model: effective.model } : {}), ...(effective.thinking ? { thinking: effective.thinking } : {}) } } : {}),
-      ...(effective.profile ? { profile: effective.profile } : {}),
-      ...extensions.modelFromOf(key, effective),
-      ...(effective.panes?.length ? { panes: effective.panes, ...(effective.pane ? { pane: effective.pane } : {}) } : {}),
-      ...(effective.width !== undefined ? { width: effective.width } : {}), ...(effective.lastWidth !== undefined ? { lastWidth: effective.lastWidth } : {}),
-      ...(effective.paneLayout ? { paneLayout: effective.paneLayout } : {}),
-      project: projectOf(root),
-      ...extensions.factsOf(key, effective, without),
-      ...extensions.quietOf(key, effective, without),
-      ...(effective.archived ? { archived: true, ...(effective.archivedAt ? { archivedAt: effective.archivedAt } : {}) } : {}),
-      ...(effective.hidden ? { hidden: true, ...(effective.owner ? { owner: effective.owner } : {}) } : {}),
-      ...(effective.parent ? { parent: effective.parent } : {}),
-      ...(effective.parentAt ? { parentAt: effective.parentAt } : {}),
-      ...(effective.lean ? { lean: true as const } : {}),
-      ...(effective.continues ? { continues: effective.continues } : {}), ...(effective.continuedIn ? { continuedIn: effective.continuedIn } : {}),
-      ...(without.size ? { without: [...without].sort() } : {}),
-      ...extensions.kindInfoOf(key, effective, without),
-      status: effective.archivedStatus ?? { state: 'idle' },
-    }
+    const app = relocatedAppProfile(meta.profile)
+    const effective = app ? { ...meta, profile: app } : meta
+    return buildThreadInfo(key, effective, extensions.withoutFor(key, effective))
   }
 
   /** Ensure every id in `Catalog` has an entry in `Catalog.index` (backfilling legacy databases once). */
@@ -308,8 +292,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     // The app's own profile where this build has it, as it's read (archived threads' too): an update moves its folder,
     // and sweeps the old one away. Found again by name, said nothing of (see rebound).
-    const app = entry.meta.profile?.scope === 'app' ? currentRef(entry.meta.profile, profileSources.roots()) : undefined
-    if (app && app.dir !== entry.meta.profile!.dir) {
+    if (relocatedAppProfile(entry.meta.profile)) {
       entry.meta = await conversation.commit(async (tx) => {
         const meta = await tx.doc(ThreadDoc, conversation.id)
         if (meta.profile?.scope === 'app') meta.profile = currentRef(meta.profile, profileSources.roots())
@@ -375,40 +358,48 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return entry
   }
 
+  /** Build `ThreadInfo` from durable metadata, plus live runtime fields when `m` is mounted. */
+  function buildThreadInfo(id: string, meta: ThreadMeta, without: Set<string>, m?: Mounted): ThreadInfo {
+    const root = meta.root ?? meta.cwd
+    return {
+      id, title: meta.title || 'New thread', cwd: meta.cwd, createdAt: meta.createdAt,
+      activeAt: Math.max((m ? m.activeAt : meta.archivedActiveAt) ?? 0, meta.createdAt),
+      ...(m?.model ? { model: m.model, ...(m.provider ? { provider: m.provider } : {}), ...(m.thinking ? { thinking: m.thinking } : {}) } : {}),
+      ...(m?.cost ? { cost: m.cost } : {}),
+      ...(meta.model || meta.thinking ? { chosen: { ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}) } } : {}),
+      ...(meta.profile ? { profile: meta.profile } : {}),
+      ...extensions.modelFromOf(id, meta),
+      ...(meta.panes?.length ? { panes: meta.panes, ...(meta.pane ? { pane: meta.pane } : {}) } : {}),
+      ...(meta.width !== undefined ? { width: meta.width } : {}), ...(meta.lastWidth !== undefined ? { lastWidth: meta.lastWidth } : {}),
+      ...(meta.paneLayout ? { paneLayout: meta.paneLayout } : {}),
+      project: projectOf(root),
+      ...extensions.factsOf(id, meta, without),
+      ...extensions.quietOf(id, meta, without),
+      ...(meta.archived ? { archived: true, ...(meta.archivedAt ? { archivedAt: meta.archivedAt } : {}) } : {}),
+      ...(meta.hidden ? { hidden: true, ...(meta.owner ? { owner: meta.owner } : {}) } : {}),
+      ...(m && meta.snoozed ? { snoozed: { at: meta.snoozed.at, ...(meta.snoozed.until !== undefined ? { until: meta.snoozed.until } : {}) } } : {}),
+      ...(m && meta.unsnoozed ? { unsnoozed: { ...meta.unsnoozed } } : {}),
+      ...(meta.parent ? { parent: meta.parent } : {}),
+      ...(meta.parentAt ? { parentAt: meta.parentAt } : {}),
+      ...(m ? failureOf(m) : {}),
+      ...(meta.lean ? { lean: true as const } : {}),
+      ...(meta.continues ? { continues: meta.continues } : {}), ...(meta.continuedIn ? { continuedIn: meta.continuedIn } : {}),
+      ...(without.size ? { without: [...without].sort() } : {}),
+      // A thread of another kind of agent: what it runs on, as its kind says.
+      ...extensions.kindInfoOf(id, meta, without),
+      status: m
+        ? deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: meta.seen, ...extensions.blockedOf(id, without, meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) })
+        : meta.archivedStatus ?? { state: 'idle' },
+    }
+  }
+
   /** What clients see of a thread; cached per mounted thread until `host.changed()` or its own state changes. */
   const info = (id: string, m: Mounted, without?: Set<string>): ThreadInfo => {
     if (!without) {
       const cached = infoCache.get(id)
       if (cached && cached.version === infoCacheVersion) return cached.value
     }
-    const off = without ?? extensions.withoutFor(id, m.meta)
-    const built: ThreadInfo = {
-      id, title: m.meta.title || 'New thread', cwd: m.meta.cwd, createdAt: m.meta.createdAt,
-      activeAt: Math.max(m.activeAt ?? 0, m.meta.createdAt),
-      ...(m.model ? { model: m.model, ...(m.provider ? { provider: m.provider } : {}), ...(m.thinking ? { thinking: m.thinking } : {}) } : {}), ...(m.cost ? { cost: m.cost } : {}),
-      ...(m.meta.model || m.meta.thinking ? { chosen: { ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}) } } : {}),
-      ...(m.meta.profile ? { profile: m.meta.profile } : {}),
-      ...extensions.modelFromOf(id, m.meta),
-      ...(m.meta.panes?.length ? { panes: m.meta.panes, ...(m.meta.pane ? { pane: m.meta.pane } : {}) } : {}),
-      ...(m.meta.width !== undefined ? { width: m.meta.width } : {}), ...(m.meta.lastWidth !== undefined ? { lastWidth: m.meta.lastWidth } : {}),
-      ...(m.meta.paneLayout ? { paneLayout: m.meta.paneLayout } : {}),
-      project: projectOf(rootOf(m)),
-      ...extensions.factsOf(id, m.meta, off),
-      ...extensions.quietOf(id, m.meta, off),
-      ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
-      ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
-      ...(m.meta.snoozed ? { snoozed: { at: m.meta.snoozed.at, ...(m.meta.snoozed.until !== undefined ? { until: m.meta.snoozed.until } : {}) } } : {}),
-      ...(m.meta.unsnoozed ? { unsnoozed: { ...m.meta.unsnoozed } } : {}),
-      ...(m.meta.parent ? { parent: m.meta.parent } : {}),
-      ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
-      ...failureOf(m),
-      ...(m.meta.lean ? { lean: true as const } : {}),
-      ...(m.meta.continues ? { continues: m.meta.continues } : {}), ...(m.meta.continuedIn ? { continuedIn: m.meta.continuedIn } : {}),
-      ...(off.size ? { without: [...off].sort() } : {}),
-      // A thread of another kind of agent: what it runs on, as its kind says.
-      ...extensions.kindInfoOf(id, m.meta, off),
-      status: deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: m.meta.seen, ...extensions.blockedOf(id, off, m.meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) }),
-    }
+    const built = buildThreadInfo(id, m.meta, without ?? extensions.withoutFor(id, m.meta), m)
     if (!without) infoCache.set(id, { version: infoCacheVersion, value: built })
     return built
   }
@@ -1905,11 +1896,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   /**
-   * Run a thread with another profile from its next turn (none: the folder's default, else none). Another kind of agent
-   * (one profile's Claude Agent, the other's Superego's own) only while the thread has no conversation: the two keep
-   * different histories. Its own model goes with its kind.
+   * Run a thread with profile `name` from its next turn: unset, the default where it is; null, none. Another kind of
+   * agent (one profile's Claude Agent, the other's Superego's own) only while the thread has no conversation: the two
+   * keep different histories. Its own model goes with its kind.
    */
-  /** Run a thread with profile `name` from its next turn: unset, the default where it is; null, none. */
   async function setProfile(id: string, name: string | null | undefined) {
     const m = await get(id)
     if (m.meta.owner) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's: it runs as that extension makes it`)
@@ -2161,7 +2151,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   type ListWatch = {
     listeners: Set<(value: ThreadInfo[], json: string) => void>
     lastJson: string
-    lastValue: ThreadInfo[] | undefined
     listing: boolean
     again: boolean
     off?: () => void
@@ -2170,7 +2159,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   /** The thread list's watchers, `hidden` (those in no list) or not, of the snoozed threads or the rest (`snoozed`). */
   async function watchList({ hidden = false, snoozed = false }: { hidden?: boolean; snoozed?: boolean }, listener: (value: ThreadInfo[], json: string) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
     const key = `${hidden}|${snoozed}`
-    const bucket = listWatches.get(key) ?? { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false }
+    const bucket = listWatches.get(key) ?? { listeners: new Set(), lastJson: '', listing: false, again: false }
     listWatches.set(key, bucket)
     const push = async () => {
       if (bucket.listing) { bucket.again = true; return }
@@ -2183,7 +2172,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
           const json = JSON.stringify(value)
           if (json !== bucket.lastJson) {
             bucket.lastJson = json
-            bucket.lastValue = value
             for (const notify of [...bucket.listeners]) {
               if (bucket.listeners.has(notify)) notify(value, json)
             }
@@ -2196,7 +2184,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (!bucket.off) bucket.off = host.onChanged(push)
     const value = await list({ hidden, snoozed })
     bucket.lastJson = JSON.stringify(value)
-    bucket.lastValue = value
     bucket.listeners.add(listener)
     const stop = () => {
       bucket.listeners.delete(listener)
@@ -2204,7 +2191,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         bucket.off()
         bucket.off = undefined
         bucket.lastJson = ''
-        bucket.lastValue = undefined
       }
     }
     return { value, stop }
