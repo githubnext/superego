@@ -133,7 +133,7 @@ it('picks an element in the page, shows it, and sends it with the message as the
   // The composer empties as it sends: the message is the daemon's a moment later, and its run is waited out after that.
   const sentMessage = async () => (JSON.parse(await daemon.transcript(thread.id)) as { kind: string; model?: { content: { type: string; text?: string; mimeType?: string }[] }[] }[])
     .find((e) => e.kind === MESSAGE_ENTRY)
-  await vi.waitFor(async () => expect(await sentMessage()).toBeDefined())
+  await daemon.until(async () => Boolean(await sentMessage()), 'the sent message')
   await daemon.idle(thread.id)
   const sent = (await sentMessage())!.model![0]!.content
   expect(sent.map((block) => block.type)).toEqual(['text', 'text', 'text', 'image'])
