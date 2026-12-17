@@ -75,7 +75,6 @@ const SILENT_CATCHES: Record<string, number> = {
   'packages/daemon/src/write-atomic.ts': 1,
   'packages/protocol/src/channels.ts': 1,
   'packages/settings/src/file-store.ts': 1,
-  'profiles/lead/lead.ts': 1,
 }
 
 it('swallows no error without a comment saying why', () => {

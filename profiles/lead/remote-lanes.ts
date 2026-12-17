@@ -15,6 +15,7 @@ import {
   git, landingFooter, laneMachine, machineError, mayRunOn, named, onMain, type Remote,
 } from './remote.ts'
 import { externalAgent, running } from './slots.ts'
+import { keyedLock } from './lock.ts'
 import type { DeliveryResult, Start } from './delivery.ts'
 
 const REPORT_ANSWER = 4_000
@@ -93,7 +94,7 @@ export function createRemoteLanes<S extends RemoteState>({
   /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
   const mirrored = new Map<string, string>()
   const mirrorKey = (machine: string, project: string) => `${machine}:${project}`
-  const mirroring = new Map<string, Promise<void>>()
+  const lockMirror = keyedLock()
   /** Mirrors that failed, by `machine:project`, each said to its lead once until one works. */
   const mirrorFailed = new Set<string>()
 
@@ -118,16 +119,12 @@ export function createRemoteLanes<S extends RemoteState>({
   async function mirror(link: MachineEntry & { machine: { id: string } }, project: string, from: string): Promise<Mirrored> {
     // One at a time into each checkout there: two pushes of the ref at once would refuse each other.
     const key = mirrorKey(link.machine.id, project)
-    const run = (mirroring.get(key) ?? Promise.resolve()).then(async () => {
+    return lockMirror(key, async () => {
       const { here } = await mainHere(project, from)
       const done = await superego.machines.git.mirror(link.id, { project, here }).catch((error: unknown) => { throw machineError(error, link.label) })
       mirrored.set(key, done.commit)
       return { ...done, here }
     })
-    const settled = run.then(() => {}, () => {})
-    mirroring.set(key, settled)
-    void settled.then(() => { if (mirroring.get(key) === settled) mirroring.delete(key) })
-    return run
   }
 
   /** Mirror again where this machine's main moved since: lanes there rebase onto it. */

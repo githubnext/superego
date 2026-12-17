@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
 import { git, isAncestor, mainCheckout, onMain, someOf, uncommitted, type Remote } from './remote.ts'
+import { keyedLock } from './lock.ts'
 import type { Landed, LaneLanding, Proof } from './shared.ts'
 import { shortOfRead } from './proof.ts'
 
@@ -257,14 +258,9 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
 
   // One at a time for each lead: two lands of one lane would fetch into one ref (and drop it under each other), and two
   // lanes' would race on one checkout.
-  const locks = new Map<string, Promise<unknown>>()
+  const lock = keyedLock()
   return function land(leadId: string, thread: string, machine?: string, options?: LandOptions): Promise<Landed> {
-    const run = (locks.get(leadId) ?? Promise.resolve()).then(() => landNow(leadId, thread, machine, options))
-    // Only for the order: the next land waits on this one whatever it did, which its own caller hears.
-    const settled = run.then(() => {}, () => {})
-    locks.set(leadId, settled)
-    void settled.then(() => { if (locks.get(leadId) === settled) locks.delete(leadId) })
-    return run
+    return lock(leadId, () => landNow(leadId, thread, machine, options))
   }
 }
 

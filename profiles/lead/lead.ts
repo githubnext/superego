@@ -29,6 +29,7 @@ import { isRemoteKey, laneMachine, machineError, machineNamed, named, remoteKey,
 import { createSlots, externalAgent, quotaOf, running } from './slots.ts'
 import { createDelivery, marker, retire, type Launching, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes, noWorktree } from './remote-lanes.ts'
+import { keyedLock } from './lock.ts'
 
 const MINUTE = 60_000
 /** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
@@ -499,19 +500,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         ...reportedOf(s),
         ...remoteReportsOf(s),
       })
-      /** Work for a lead under one of its locks (`locks`), one at a time, in the order asked. */
-      function locked<T>(locks: Map<string, Promise<unknown>>, leadId: string, work: () => Promise<T>): Promise<T> {
-        const run = (locks.get(leadId) ?? Promise.resolve()).then(work)
-        const held = run.catch(() => {}).finally(() => { if (locks.get(leadId) === held) locks.delete(leadId) })
-        locks.set(leadId, held)
-        return run
-      }
       /**
        * A lead's board as its state has it, changed one at a time: what reads the state and changes the board after (the
        * tick, keep, a stall let be) does so in turn, so none sets the board from a state read before another's change.
        */
-      const boardLocks = new Map<string, Promise<unknown>>()
-      const withBoard = <T>(leadId: string, work: () => Promise<T>) => locked(boardLocks, leadId, work)
+      const withBoard = keyedLock()
 
       /**
        * Change a lead's state, and its board with it at once rather than on the next tick; `known`: what's just been
@@ -619,8 +612,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * A lead's slots, taken one at a time: lane_start, queued starts, held-note deliveries, outbox wakes,
        * board relays, and thread-reports all serialize through this lock so external-agent Leads never exceed 1 slot.
        */
-      const slotLocks = new Map<string, Promise<unknown>>()
-      const withSlots = <T>(leadId: string, work: () => Promise<T>) => locked(slotLocks, leadId, work)
+      const withSlots = keyedLock()
       /** How many of a lead's lanes take a slot now. */
       const busyOf = async (leadId: string, at = Date.now()) =>
         (await superego.threads.list()).filter((t) => t.parent === leadId && running(t, at)).length
