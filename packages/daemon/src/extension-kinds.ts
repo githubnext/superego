@@ -168,17 +168,6 @@ export function createExtensionKinds(
     return slash > 0 && runnerOf(model.slice(0, slash), new Set()) !== undefined
   }
 
-  /** The kind whose model `model` is (`<kind>/<model>`), if it's one an extension here offers. */
-  async function kindOfModel(model: string) {
-    const slash = model.indexOf('/')
-    if (slash <= 0) return undefined
-    const kind = model.slice(0, slash)
-    const found = kinds.get(kind)
-    if (!found || !found.menu || !found.profile || !isOffered(found.owner)) return undefined
-    const offer = await probeKind(kind, found)
-    return offer.menu?.models.some((m) => m.value === model) ? kind : undefined
-  }
-
   /**
    * Why another kind (`<kind>`) or its model (`<kind>/<model>`) can't run a thread here now, if it can't: its extension
    * isn't on, its menu doesn't list the model, or its menu says it's unavailable (not installed, not signed in). Kinds
@@ -205,6 +194,6 @@ export function createExtensionKinds(
 
   return {
     register, ownerOf, thinkingOf, kindInfoOf, offers, agentMenus, menusSeen: () => menusSeen,
-    kindOffer, kindModel, kindOfModel, kindUnavailable, kindProfile, kindCompact, kindTitle, runnerOf,
+    kindOffer, kindModel, kindUnavailable, kindProfile, kindCompact, kindTitle, runnerOf,
   }
 }

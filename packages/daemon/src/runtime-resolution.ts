@@ -45,7 +45,7 @@ export type RuntimeResolutionInput = {
 
 export type RuntimeResolutionDeps = {
   roots(): UserRoot[]
-  extensions: Pick<ExtensionHost, 'known' | 'kindOfModel' | 'kindModel' | 'kindOffer' | 'kindUnavailable' | 'kindProfile' | 'runnerOf' | 'kindTitle' | 'agentOf'>
+  extensions: Pick<ExtensionHost, 'known' | 'kindModel' | 'kindOffer' | 'kindUnavailable' | 'kindProfile' | 'runnerOf' | 'kindTitle' | 'agentOf'>
   agent: Pick<AgentSettings, 'kindDefault' | 'kindThinking' | 'catalog'>
   profiles: {
     defaultFor(dir: string): Promise<ProfileDefault>

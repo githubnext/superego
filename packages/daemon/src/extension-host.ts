@@ -1504,7 +1504,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   return {
     setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, offered: isOffered,
     runnerOf: kinds.runnerOf,
-    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus: kinds.agentMenus, menusSeen: kinds.menusSeen, kindModel: kinds.kindModel, kindOffer: kinds.kindOffer, kindUnavailable: kinds.kindUnavailable, kindCompact: kinds.kindCompact, kindInfoOf: kinds.kindInfoOf, kindOfModel: kinds.kindOfModel, kindProfile: kinds.kindProfile, kindTitle: kinds.kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
+    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus: kinds.agentMenus, menusSeen: kinds.menusSeen, kindModel: kinds.kindModel, kindOffer: kinds.kindOffer, kindUnavailable: kinds.kindUnavailable, kindCompact: kinds.kindCompact, kindInfoOf: kinds.kindInfoOf, kindProfile: kinds.kindProfile, kindTitle: kinds.kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */
