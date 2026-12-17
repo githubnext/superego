@@ -200,16 +200,46 @@ const URGENCY: Record<Mark, number> = {
 }
 
 /** What a branch off Now looks like for a lane that stands so. */
-export const branchKind = (node: Node): EdgeKind =>
-  node.state === 'working' ? 'live' : node.state === 'asks' || node.state === 'stalled' || node.decision ? 'ask' : node.state === 'queued' ? 'next' : 'past'
+function branchKind(node: Node): EdgeKind {
+  if (node.state === 'working') return 'live'
+  if (node.state === 'asks' || node.state === 'stalled' || node.decision) return 'ask'
+  return node.state === 'queued' ? 'next' : 'past'
+}
 
 /**
  * A lane gone from the lead's lanes (archived, or reported and gone): landed if its work is merged; dropped if it failed
  * or its work isn't merged; done if it finished with nothing of its own to land (no worktree, or one with no work);
  * else archived (how it ended can't be told). Never landed for being put away.
  */
-const gone = (merged: boolean | undefined, work: boolean | null | undefined, ended: Known['ended']): NodeState =>
-  merged ? 'landed' : ended === 'error' || work ? 'dropped' : ended === 'done' ? 'done' : 'archived'
+function gone(merged: boolean | undefined, work: boolean | null | undefined, ended: Known['ended']): NodeState {
+  if (merged) return 'landed'
+  if (ended === 'error' || work) return 'dropped'
+  return ended === 'done' ? 'done' : 'archived'
+}
+
+/**
+ * What a lane is, the first that holds: landed (the plan says so), as it stands while it's live (landed once ready and
+ * merged), gone (reported, archived, or merged: `gone`), queued, scheduled, else planned.
+ */
+function stateOf(lane: PlanLane, kind: LaneKind, known: Known, merged: boolean | undefined, child?: LiveLane, report?: Report, queue?: unknown): NodeState {
+  if (lane.landed) return 'landed'
+  if (child) return child.state === 'ready' && merged ? 'landed' : child.state
+  if (report || known.archived || known.merged) {
+    // Whether it has work of its own: as last read, else as its report has it (none without a branch).
+    const work = known.work !== undefined ? known.work : report ? (report.branch ? report.work ?? Boolean(report.changes) : null) : undefined
+    const ended = (report ? ({ done: 'done', error: 'error', question: undefined } as const)[report.outcome] : undefined) ?? known.ended
+    return gone(merged, work, ended)
+  }
+  if (queue) return 'queued'
+  return kind === 'scheduled' ? 'scheduled' : 'planned'
+}
+
+/** A node's mark: asking while a decision on it is open; a planned gate not asked yet, or decided once one about it is answered; else its state. */
+function markOf(n: Node): Mark {
+  if (n.decision) return 'asks'
+  if (n.kind !== 'gate' || n.state !== 'planned') return n.state
+  return n.decided ? 'decided' : 'gate'
+}
 
 /** The plan's lanes, and the lanes it doesn't name, as nodes; titles, states and dependencies worked out. */
 export function nodesOf(input: GraphInput): Node[] {
@@ -241,16 +271,7 @@ export function nodesOf(input: GraphInput): Node[] {
     const kind = lane.kind ?? 'lane'
     const title = lane.title ?? child?.title ?? known.title ?? report?.title ?? queue?.title ?? (known.missing ? `Thread ${ref}` : lane.ref)
     const merged = child ? child.merged ?? known.merged : known.merged ?? report?.merged
-    const state: NodeState = lane.landed ? 'landed'
-      : child ? (child.state === 'ready' && merged ? 'landed' : child.state)
-      : report || known.archived || known.merged ? gone(
-        merged,
-        known.work !== undefined ? known.work : report ? (report.branch ? report.work ?? Boolean(report.changes) : null) : undefined,
-        (report ? ({ done: 'done', error: 'error', question: undefined } as const)[report.outcome] : undefined) ?? known.ended,
-      )
-      : queue ? 'queued'
-      : kind === 'scheduled' ? 'scheduled'
-      : 'planned'
+    const state = stateOf(lane, kind, known, merged, child, report, queue)
     const node: Node = {
       key: keyOf(ref), ref, title, kind, state, mark: state, after: [],
       ...(wave !== undefined ? { planned: lane.ref } : {}),
@@ -298,9 +319,7 @@ export function nodesOf(input: GraphInput): Node[] {
     } else if (!node.decision && node.state !== 'asks') node.decision = d
   }
   for (const n of nodes) {
-    // A planned gate: not asked yet, asking (a decision open on it), or decided once one about it is answered.
-    const gate = n.kind === 'gate' && n.state === 'planned'
-    n.mark = n.decision ? 'asks' : gate ? (n.decided ? 'decided' : 'gate') : n.state
+    n.mark = markOf(n)
   }
   return nodes
 }
