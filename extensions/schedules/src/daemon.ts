@@ -15,7 +15,8 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superegotools/protocol'
-import { scheduler, UnknownRun, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
+import { scheduler, UnknownRun, type CommandOutcome } from './scheduler.ts'
+import { upcoming, type Limits, type NewSchedule, type ScheduleChange } from './shape.ts'
 import {
   about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, phaseOf, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,
   type Command, type Schedule, type ScheduleDetails,
