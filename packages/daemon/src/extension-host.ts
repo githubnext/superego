@@ -7,15 +7,15 @@ import { defineExtension, type Extension, hook, ToolTask } from '@earendil-works
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
-  lit, obj, parseVersion, RpcError, str, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
+  parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReport, type ExtensionsReport, type Json,
   type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
+import { aboutOf } from './extension-about.ts'
+import { createExtensionBuiltins } from './extension-builtins.ts'
 import { createExtensionKinds } from './extension-kinds.ts'
 import { createExtensionProviderKeys, type ProviderKeyRecord } from './extension-provider-keys.ts'
-import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
 import type { AgentChoice, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
-import { defineAction } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import { machineGit } from './machine-git.ts'
 import type { ProfileHost } from './profile-host.ts'
@@ -85,23 +85,6 @@ const isOptionalApp = (record: ExtensionRecord) => isAppExtension(record) && !re
  * profiles' threads (their folders).
  */
 type Owned<T> = { value: T; owner: string; profiles?: Set<string> }
-
-/** The groups an extension can be listed under (`ExtensionAbout.group`). */
-const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies ExtensionGroup[])
-
-/** What an extension says of itself, and only that: the fields `ExtensionAbout` has, each of its type (a window's declaration is anyone's JSON). */
-function aboutOf(about: ExtensionAbout): ExtensionAbout {
-  const { name, title, description, required, group, core, experimental, load, version, api, panes, secrets } = about
-  const kinds = panes && typeof panes === 'object' && !Array.isArray(panes) ? Object.entries(panes).filter(([, about]) => typeof about === 'string' && about) : []
-  const files = Array.isArray(secrets) ? secrets.filter((file) => typeof file === 'string' && file && !/[\\/]/.test(file)) : []
-  return {
-    name, ...(typeof title === 'string' && title ? { title } : {}), ...(typeof description === 'string' && description ? { description } : {}), ...(required === true ? { required } : {}),
-    ...(typeof group === 'string' && GROUPS.has(group) ? { group } : {}), ...(core === true ? { core } : {}), ...(experimental === true || experimental === 'off' ? { experimental } : {}),
-    ...(load === 'always' ? { load } : {}),
-    ...(typeof version === 'string' ? { version } : {}), ...(typeof api === 'string' ? { api } : {}), ...(kinds.length ? { panes: Object.fromEntries(kinds) } : {}),
-    ...(files.length ? { secrets: files } : {}),
-  }
-}
 
 // Bundled extensions that own resources need the live admission decision, not
 // the last published ThreadInfo. Keep this daemon-only, off the profile SDK.
@@ -1277,96 +1260,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     failures.set(file, { name, source: 'installed', file, state: 'failed', error, registered: {}, watches: [] })
   }
 
-  /**
-   * The core's and the bundled daemon halves that didn't set up (their setup threw or took too long, or they were
-   * refused), by name: the daemon carries on without them. Each is said on its row in Settings → Extensions & MCP and in
-   * `superego extensions`, its threads' agents are told it's left out, and it's tried again from its row
-   * (`extensions.retry`) or as its switch is turned on; set up then, `keep` holds its teardown for the daemon's life.
-   */
-  const failedBuiltins = new Map<string, { extension: DaemonExtension; source: 'core' | 'bundled'; error: string; on: boolean; keep(teardown: () => Promise<void>): void; trying?: Promise<string | undefined> }>()
-  const isOn = (name: string) => settings.get(`extensions.${name}`) !== false
-  /**
-   * Set up one of the core's or the bundled daemon halves for the daemon's life (`keep` takes its teardown): one that
-   * fails is logged and kept as failed (`failedBuiltins`), the daemon going on without it. What went wrong, or
-   * undefined once it's set up.
-   */
-  async function startBuiltin(extension: DaemonExtension, source: 'core' | 'bundled', keep: (teardown: () => Promise<void>) => void): Promise<string | undefined> {
-    const name = extension.name
-    try {
-      keep(await setUpBuiltin(extension, source))
-    } catch (error) {
-      // What the user reads: its setup's own error (or why it was refused), not the log's wrapping.
-      const said = failures.get(name)?.error ?? (error instanceof Error ? error.message : String(error))
-      console.error(`Extension ${name} didn't set up, so the daemon carries on without it: ${said}`)
-      const was = failedBuiltins.get(name)
-      failedBuiltins.set(name, { extension, source, error: said, on: was?.on ?? isOn(name), keep })
-      if (was?.error !== said) listChanged()
-      return said
-    }
-    if (failedBuiltins.delete(name)) listChanged()
-    return undefined
-  }
-  /** Try a failed half again, once at a time: what went wrong, or undefined once it's set up. */
-  function retry(name: string) {
-    const failed = failedBuiltins.get(name)
-    if (!failed) return Promise.resolve(undefined)
-    return failed.trying ??= startBuiltin(failed.extension, failed.source, failed.keep).finally(() => { failed.trying = undefined })
-  }
-  /** The failed halves not set up meanwhile, as Settings lists them: what each is, and what went wrong. */
-  const failedAbouts = () => [...failedBuiltins.values()].filter(({ extension }) => !records.has(extension.name)).map(({ extension, error }) => ({ ...aboutOf(extension), failed: error }))
-  /** The extensions Settings → Extensions & MCP lists: those set up, and those that failed to. */
-  const listed = () => [...switchable(), ...failedAbouts()]
-  /** The list changed (one failed, or set up after failing): its rows and switches registered again, clients told. */
-  let switchesRegistered = false
-  function listChanged() {
-    if (switchesRegistered) registerSwitches()
-    changed()
-    announce()
-  }
-  router.register(defineAction({
-    id: 'extensions.retry', title: "Try setting up an extension that didn't start again", expose: ['ui', 'cli'],
-    description: "Set up again one of the app's extensions that failed to as the daemon started (its error on its row in Settings → Extensions & MCP), once what stopped it is fixed.",
-    params: obj({ name: str() }),
-    async run({ name }) {
-      const existing = records.get(name)
-      if (!failedBuiltins.has(name)) throw new RpcError('not_found', existing && isReady(existing) ? `Extension ${name} is set up already` : `No extension ${name} failed to set up here`)
-      const error = await retry(name)
-      if (error !== undefined) throw new RpcError('failed', `${failedBuiltins.get(name)?.extension.title ?? name} didn't start: ${error}`)
-      return null
-    },
-  }))
-
-  // Starting from a preset again: it, and none of the user's changes but to experimental extensions', which are apart.
-  router.register(defineAction({
-    id: 'extensions.preset', title: 'Start from a preset of extensions', expose: ['ui', 'cli'],
-    description: 'Turn on the extensions `preset` has (core: the few a newcomer starts with; full: every one but the experimental), and undo every change to them made since. Experimental ones stay as they are.',
-    params: obj({ preset: union([lit('core'), lit('full')]) }),
-    async run({ preset }) { await pickPreset(settings, listed(), preset); return null },
-  }))
-  /** A switch in Settings for each optional extension: set again as windows declare more. */
-  let unregisterSwitches = () => {}
-  const registerSwitches = () => {
-    unregisterSwitches()
-    switchesRegistered = true
-    unregisterSwitches = registerExtensionSettings(settings, listed(), (name) => problems.get(name) ?? [], keysOf)
-  }
-  // Turning one off changes what threads go without, and what this machine offers: clients are told both.
-  let switches = ''
-  const unlisten = settings.onChange(() => {
-    invalidateMachineOff()
-    // A failed one turned on again is tried again: what stopped it may be fixed. Failing again, it's said on its row.
-    for (const [name, failed] of failedBuiltins) {
-      const on = isOn(name)
-      if (on && !failed.on) void retry(name)
-      failed.on = on
-    }
-    const now = JSON.stringify(switchable().map(({ name }) => settings.get(`extensions.${name}`)))
-    if (now === switches) return
-    switches = now
-    changed()
-    announce()
+  const startup = createExtensionBuiltins(host, {
+    setUpBuiltin, failures, switchable, problems, keysOf, invalidateMachineOff, announce,
+    isSetUp: (name) => { const record = records.get(name); return Boolean(record && isReady(record)) },
+    hasRecord: (name) => records.has(name),
   })
-
+  const { startBuiltin, registerSwitches, failedAbouts, isOn } = startup
   /**
    * Extensions a window has whose work is all there (no daemon half): known here as the window declares them, so an
    * optional one has its switch in Settings and a profile can do without it, as with any other. Until a window
@@ -1381,7 +1280,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       const name = about?.name
       if (typeof name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(name) || RESERVED.has(name)) continue
       // A daemon half that failed to set up is still its: listed as failed, and its name kept for it to try again.
-      if (failedBuiltins.has(name)) continue
+      if (startup.failed(name)) continue
       const record = records.get(name)
       if (record && record.kind !== 'window') continue
       const next = aboutOf(about)
@@ -1506,7 +1405,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     runnerOf: kinds.runnerOf,
     publishViews, agentOf, modelChoiceOf, modelOf, agentMenus: kinds.agentMenus, menusSeen: kinds.menusSeen, kindModel: kinds.kindModel, kindOffer: kinds.kindOffer, kindUnavailable: kinds.kindUnavailable, kindCompact: kinds.kindCompact, kindInfoOf: kinds.kindInfoOf, kindProfile: kinds.kindProfile, kindTitle: kinds.kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
     /** The daemon closing: switches turned meanwhile change nothing. */
-    close: () => unlisten(),
+    close: () => startup.close(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */
     async ended() { while (endings.size) await Promise.all(endings) },
     /** The hooks that are for a thread, in order. */
