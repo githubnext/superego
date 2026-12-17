@@ -549,6 +549,107 @@ function useBoardThreads(machine: MachineEntry, thread: ThreadInfo) {
   return { local, seen, machines }
 }
 
+function PausedBanner({ paused, queuedCount, heldCount, now, hasSourceLane, onResume, onOpenLane }: {
+  paused: LeadPaused; queuedCount: number; heldCount: number; now: number; hasSourceLane: boolean; onResume(): void; onOpenLane(): void
+}) {
+  const where = paused.source.role === 'lane' ? `Hit in ${paused.source.title}.` : 'Hit in this thread.'
+  const waitingParts = [
+    queuedCount ? `${queuedCount} queued` : '',
+    heldCount ? `${heldCount} held` : '',
+  ].filter(Boolean)
+  const waitingText = waitingParts.length
+    ? `${waitingParts.join(' and ')}, paused until you resume.`
+    : 'New lane starts and held notes stay paused until you resume.'
+  const showReset = paused.resetsAt !== undefined && (paused.resetsAt <= now || !/\bresets\b/i.test(paused.reason))
+  return (
+    <div className="lead-board__inspect lead-board__paused" role="status" aria-live="polite">
+      <div className="lead-board__pausedhead">
+        <strong>Paused · {paused.agentTitle} usage limit</strong>
+      </div>
+      <div className="lead-board__pausedreason superego-selectable">{paused.reason}</div>
+      <div className="lead-board__pausedmeta superego-selectable">
+        {showReset && <span>{formatResetTime(paused.resetsAt!, now)} </span>}
+        <span>{where} {waitingText} Failed turns won't retry automatically.</span>
+      </div>
+      <div className="lead-board__pausedactions">
+        <button type="button" className="lead-board__inlinebtn is-primary" onClick={onResume}>Resume</button>
+        {hasSourceLane && <button type="button" className="lead-board__inlinebtn" onClick={onOpenLane}>Open lane</button>}
+      </div>
+    </div>
+  )
+}
+
+function RecoveryNote({ lane, child, note, unconfirmed, hasNext, hasUnconfirmed, onOpenLane, onDrop }: {
+  lane: string; child: Child | undefined; note: HeldNote; unconfirmed: boolean; hasNext: boolean; hasUnconfirmed: boolean; onOpenLane(): void; onDrop(): void
+}) {
+  const title = child ? `${child.title} (${child.id}${child.remote ? ` on ${child.remote.label}` : ''})` : lane
+  const status = unconfirmed ? 'Delivery unconfirmed' : hasUnconfirmed ? 'Next note' : 'Lane unavailable'
+  return (
+    <div className="lead-board__inspect lead-board__recovery">
+      <strong>{status} · {title}</strong>
+      <div className="superego-selectable" style={{ whiteSpace: 'pre-wrap' }}>{note.text}</div>
+      {unconfirmed && <div>Check the lane transcript. Clearing won't resend this note.{hasNext && ' The next note can then go.'}</div>}
+      <div>
+        {unconfirmed && child?.info && <button type="button" className="lead-board__inlinebtn" onClick={onOpenLane}>Open lane</button>}
+        <button type="button" className="lead-board__inlinebtn" onClick={onDrop}>
+          {unconfirmed ? 'Clear unconfirmed note' : 'Drop held note'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function HeldBadge({ note, onDrop }: { note: HeldNote; onDrop(): void }) {
+  return (
+    <span className="lead-board__held" title={note.text}>
+      {note.count === 1 ? '1 note held' : `${note.count} notes held`}
+      <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); onDrop() }} title="Drop held note (c)">Drop</button>
+    </span>
+  )
+}
+
+function InspectBlock({ machine, note, changes, said, proven }: {
+  machine: MachineEntry; note?: HeldNote; changes?: WorktreeChanges; said?: string
+  proven?: { proof: Proof; child: Child | undefined; lane: string | undefined }
+}) {
+  if (!note && !changes?.files.length && !said && !proven) return null
+  return (
+    <div className="lead-board__inspect superego-selectable">
+      {said && <Markdown text={said} compact />}
+      {proven && (
+        <ProofBlock proof={proven.proof} machine={proven.child ? proven.child.on : machine} lane={proven.child?.id ?? proven.lane ?? ''} />
+      )}
+      {note && (
+        <div>
+          <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}, sent when the lane is free</div>
+          <Markdown text={note.text} compact />
+        </div>
+      )}
+      {changes?.files.length ? (
+        <div className="lead-board__files">
+          {changes.files.slice(0, 8).map((f) => (
+            <div key={f.path} className="lead-board__file">
+              <span>{f.path}</span>
+              <DiffStat added={f.added} removed={f.removed} />
+            </div>
+          ))}
+          {(changes.more ?? 0) + Math.max(0, changes.files.length - 8) > 0 && (
+            <div className="lead-board__meta">+{(changes.more ?? 0) + Math.max(0, changes.files.length - 8)} more files</div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function nodeRowClass(state: Node['state'], asking: boolean, past: boolean, quiet: boolean): string {
+  if (asking) return 'is-ask'
+  if (state === 'working') return 'is-live'
+  if (past) return 'is-past'
+  if (quiet) return 'is-plan'
+  return ''
+}
+
 function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
@@ -1102,100 +1203,15 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </>
   }
 
-  const pausedBanner = (paused: LeadPaused) => {
-    const sourceChild = paused.source.role === 'lane' ? childOf.get(paused.source.thread) : undefined
-    const where = paused.source.role === 'lane' ? `Hit in ${paused.source.title}.` : 'Hit in this thread.'
-    const waitingParts = [
-      queued.length ? `${queued.length} queued` : '',
-      Object.keys(held).length ? `${Object.keys(held).length} held` : '',
-    ].filter(Boolean)
-    const waitingText = waitingParts.length
-      ? `${waitingParts.join(' and ')}, paused until you resume.`
-      : 'New lane starts and held notes stay paused until you resume.'
-    const showReset = paused.resetsAt !== undefined && (paused.resetsAt <= now || !/\bresets\b/i.test(paused.reason))
-    return (
-      <div className="lead-board__inspect lead-board__paused" role="status" aria-live="polite">
-        <div className="lead-board__pausedhead">
-          <strong>Paused · {paused.agentTitle} usage limit</strong>
-        </div>
-        <div className="lead-board__pausedreason superego-selectable">{paused.reason}</div>
-        <div className="lead-board__pausedmeta superego-selectable">
-          {showReset && <span>{formatResetTime(paused.resetsAt!, now)} </span>}
-          <span>{where} {waitingText} Failed turns won't retry automatically.</span>
-        </div>
-        <div className="lead-board__pausedactions">
-          <button type="button" className="lead-board__inlinebtn is-primary" onClick={() => act('lead.resume', { id: thread.id })}>
-            Resume
-          </button>
-          {sourceChild?.info && (
-            <button type="button" className="lead-board__inlinebtn" onClick={() => open(paused.source.thread, true)}>
-              Open lane
-            </button>
-          )}
-        </div>
-      </div>
-    )
-  }
-
   // Keep recovery above the graph: following Now scrolls past earlier rows and an orphan has no row.
   const recovery = new Set(Object.keys(mine?.unconfirmed ?? {}))
   for (const lane of Object.keys(held)) {
     const child = childOf.get(lane)
     if (!child?.info || child.info.archived || mine?.unavailable?.includes(lane)) recovery.add(lane)
   }
-  const recoveryNote = (lane: string, note: HeldNote | undefined, unconfirmed: boolean) => {
-    if (!note) return null
-    const child = childOf.get(lane)
-    const title = child ? `${child.title} (${child.id}${child.remote ? ` on ${child.remote.label}` : ''})` : lane
-    const status = unconfirmed ? 'Delivery unconfirmed' : mine?.unconfirmed?.[lane] ? 'Next note' : 'Lane unavailable'
-    return (
-      <div className="lead-board__inspect lead-board__recovery" key={note.revision}>
-        <strong>{status} · {title}</strong>
-        <div className="superego-selectable" style={{ whiteSpace: 'pre-wrap' }}>{note.text}</div>
-        {unconfirmed && <div>Check the lane transcript. Clearing won't resend this note.{held[lane] && ' The next note can then go.'}</div>}
-        <div>
-          {unconfirmed && child?.info && <button type="button" className="lead-board__inlinebtn" onClick={() => open(lane, true)}>Open lane</button>}
-          <button type="button" className="lead-board__inlinebtn" onClick={() => act('lead.dropNote', { id: thread.id, lane, revision: note.revision, unconfirmed })}>
-            {unconfirmed ? 'Clear unconfirmed note' : 'Drop held note'}
-          </button>
-        </div>
-      </div>
-    )
-  }
-  const heldBadge = (lane: string, note: HeldNote | undefined) => note && (
-    <span className="lead-board__held" title={note.text}>
-      {note.count === 1 ? '1 note held' : `${note.count} notes held`}
-      <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); dropNote(lane) }} title="Drop held note (c)">Drop</button>
-    </span>
-  )
-
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane: string | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
-    <div className="lead-board__inspect superego-selectable">
-      {said && <Markdown text={said} compact />}
-      {proven && (
-        <ProofBlock proof={proven.proof} machine={proven.child ? proven.child.on : machine} lane={proven.child?.id ?? proven.lane ?? ''} />
-      )}
-      {note && (
-        <div>
-          <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}, sent when the lane is free</div>
-          <Markdown text={note.text} compact />
-        </div>
-      )}
-      {changes?.files.length ? (
-        <div className="lead-board__files">
-          {changes.files.slice(0, 8).map((f) => (
-            <div key={f.path} className="lead-board__file">
-              <span>{f.path}</span>
-              <DiffStat added={f.added} removed={f.removed} />
-            </div>
-          ))}
-          {(changes.more ?? 0) + Math.max(0, changes.files.length - 8) > 0 && (
-            <div className="lead-board__meta">+{(changes.more ?? 0) + Math.max(0, changes.files.length - 8)} more files</div>
-          )}
-        </div>
-      ) : null}
-    </div>
-  )
+  const heldBadge = (lane: string, note: HeldNote | undefined) => note ? <HeldBadge note={note} onDrop={() => dropNote(lane)} /> : null
+  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane: string | undefined }) =>
+    opened[itemKey] ? <InspectBlock machine={machine} note={note} changes={changes} said={said} proven={proven} /> : null
 
   const nowBusy = thread.status.state === 'working' || Boolean(mine?.own)
   const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => {
@@ -1249,6 +1265,147 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </div>
   )
 
+  type NodeContext = {
+    item: Item; row: Extract<Row, { type: 'node' }>; node: Node; child: Child | undefined
+    note: HeldNote | undefined; changes: WorktreeChanges | undefined; cls: string; extra: ReactNode
+  }
+
+  const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext, asking: Asking) => {
+    const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
+    const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>
+      {question(item, asking, aside && `${aside}.`)}
+      {decided(node)}{extra}
+      {inspectBlock(item.key, note, changes)}
+    </>, node.mark)
+  }
+
+  const renderWorkingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
+    const stall = mine?.stalled[node.ref]
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">
+        {titleOf(node)}
+        {stall && (
+          <Menu.Root>
+            <Menu.Trigger render={<button type="button" className="lead-board__chip is-ask lead-board__stall" onClick={(e) => e.stopPropagation()} />}>
+              {stalledWords(stall, now)}<CaretDownIcon size={9} weight="bold" aria-hidden />
+            </Menu.Trigger>
+            <Menu.Popup>
+              <Menu.Item onClick={() => quietStall(node.ref)}>Ignore</Menu.Item>
+              <Menu.Item onClick={() => quietStall(node.ref, 15)}>Remind me in 15 min</Menu.Item>
+              <Menu.Item onClick={() => quietStall(node.ref, 60)}>Remind me in 1 hour</Menu.Item>
+            </Menu.Popup>
+          </Menu.Root>
+        )}
+        {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
+        {changes?.files.length ? <Changed changes={changes} /> : null}
+        {!stall ? <CaretDownIcon className="lead-board__expand" style={{ rotate: opened[item.key] ? '0deg' : '-90deg' }} aria-hidden /> : null}
+      </div>
+      {child?.on && child.info && (
+        <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
+          otherwise={factsOf<Worktree>(child.info, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
+          {heldBadge(child.key, note)}
+          <span className="lead-board__ago" title="Since its last step">{ago(now - (stall?.since ?? callOf(child)?.since ?? child.info.activeAt))}</span>
+        </Doing>
+      )}
+      {laneFlags(node)}
+      {decided(node)}{extra}
+      {inspectBlock(item.key, note, changes)}
+    </>, node.mark)
+  }
+
+  const renderFailedNode = ({ item, row, node, child, cls, extra }: NodeContext) => rowOf(item, row, cls, <>
+    <div className="lead-board__l1">
+      {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
+      <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+    </div>
+    {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
+    {laneFlags(node)}
+    {decided(node)}{extra}
+  </>, node.mark)
+
+  const renderAwayNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
+    const there = child?.remote
+    const since = there?.since ? ` since ${clock(there.since, now)}` : ''
+    return rowOf(item, row, `${cls} is-away`, <>
+      <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
+      <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
+      {decided(node)}{extra}
+      {inspectBlock(item.key, note, changes)}
+    </>, node.mark)
+  }
+
+  const renderReadyNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
+    const said = child ? node.report?.answer ?? lanes[child.key]?.said ?? lanes[child.key]?.answer ?? undefined : undefined
+    const proof = node.report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
+    // Its Proof flag has Land: the row's own only without one.
+    const toLand = landable(node, child) && !flagsByLane.get(node.thread ?? '')?.some((f) => f.key === proofFlag(node.thread!))
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">
+        {titleOf(node)}
+        {toLand && (
+          <button type="button" className="lead-board__inlinebtn lead-board__land" disabled={landing === item.key} title="Land its branch on main here (l)"
+            onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
+        )}
+        <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+      </div>
+      {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
+      <div className="lead-board__l2">
+        <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+      </div>
+      <ProofChips proof={proof} said={said} onClick={inspect(item)} />
+      {sending(item)}
+      {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
+      {laneFlags(node)}
+      {decided(node)}{extra}
+      {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
+    </>, node.mark)
+  }
+
+  const renderPastNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
+    const report = node.report
+    const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
+    const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
+    const status = PAST_WORDS[node.state as keyof typeof PAST_WORDS]
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">
+        {titleOf(node)}
+        {(node.state === 'dropped' || node.state === 'archived') && <span className="lead-board__meta">{status}</span>}
+        <ProofGap gaps={shortOf(proof)} />
+        <span className="lead-board__totals">{changes?.files.length ? <DiffStat added={changes.added} removed={changes.removed} /> : null}</span>
+        <span className="lead-board__age" title={status}>{report && ago(now - report.at)}</span>
+      </div>
+      {opened[item.key] && <>
+        <div className="lead-board__l2">
+          {status}{report && ` · ${ago(now - report.at)}`}
+          {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
+          {changes?.files.length ? <Changed changes={changes} /> : null}
+          {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
+          {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
+        </div>
+        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
+      </>}
+      {decided(node)}{extra}
+      {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
+    </>, node.mark)
+  }
+
+  const renderPlannedNode = ({ item, row, node, cls, extra }: NodeContext) => {
+    const waiting = waitsOn(node)
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">
+        {titleOf(node)}
+        {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
+        {node.mark === 'gate' && <span className="lead-board__gate" title="Waiting on your OK"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3" /></svg>Will ask for your OK</span>}
+      </div>
+      {node.state === 'scheduled' ? (
+        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
+      ) : waiting && opened[item.key] ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
+      {decided(node)}{extra}
+    </>, node.mark)
+  }
+
   const renderNode = (item: Item, row: Extract<Row, { type: 'node' }>): ReactNode => {
     const { node } = row
     const child = childFor(node)
@@ -1258,142 +1415,18 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const problem = mine?.problems[node.ref] ?? (child?.remote ? lanes[child.key]?.remote?.problem : undefined)
     const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
     const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || (past && node.state !== 'landed')
-    const cls = `${asking ? 'is-ask' : node.state === 'working' ? 'is-live' : past ? 'is-past' : quiet ? 'is-plan' : ''}`
-    const extra = problem && <div className="lead-board__failed superego-selectable">{problem}</div>
-
-    if (asking) {
-      const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
-      const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
-      return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>
-        {question(item, asking, aside && `${aside}.`)}
-        {decided(node)}{extra}
-        {inspectBlock(item.key, note, changes)}
-      </>, node.mark)
+    const ctx: NodeContext = {
+      item, row, node, child, note, changes,
+      cls: nodeRowClass(node.state, Boolean(asking), past, quiet),
+      extra: problem && <div className="lead-board__failed superego-selectable">{problem}</div>,
     }
-    if (node.state === 'working' || node.state === 'stalled') {
-      const stall = mine?.stalled[node.ref]
-      return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">
-          {titleOf(node)}
-          {stall && (
-            <Menu.Root>
-              <Menu.Trigger render={<button type="button" className="lead-board__chip is-ask lead-board__stall" onClick={(e) => e.stopPropagation()} />}>
-                {stalledWords(stall, now)}<CaretDownIcon size={9} weight="bold" aria-hidden />
-              </Menu.Trigger>
-              <Menu.Popup>
-                <Menu.Item onClick={() => quietStall(node.ref)}>Ignore</Menu.Item>
-                <Menu.Item onClick={() => quietStall(node.ref, 15)}>Remind me in 15 min</Menu.Item>
-                <Menu.Item onClick={() => quietStall(node.ref, 60)}>Remind me in 1 hour</Menu.Item>
-              </Menu.Popup>
-            </Menu.Root>
-          )}
-          {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
-          {changes?.files.length ? <Changed changes={changes} /> : null}
-          {!stall ? <CaretDownIcon className="lead-board__expand" style={{ rotate: opened[item.key] ? '0deg' : '-90deg' }} aria-hidden /> : null}
-        </div>
-        {child?.on && child.info && (
-          <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
-            otherwise={factsOf<Worktree>(child.info, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
-            {heldBadge(child.key, note)}
-            <span className="lead-board__ago" title="Since its last step">{ago(now - (stall?.since ?? callOf(child)?.since ?? child.info.activeAt))}</span>
-          </Doing>
-        )}
-        {laneFlags(node)}
-        {decided(node)}{extra}
-        {inspectBlock(item.key, note, changes)}
-      </>, node.mark)
-    }
-    if (node.state === 'failed') {
-      return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">
-          {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
-          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-          
-        </div>
-        {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
-        {laneFlags(node)}
-        {decided(node)}{extra}
-      </>, node.mark)
-    }
-    if (node.state === 'away') {
-      const there = child?.remote
-      const since = there?.since ? ` since ${clock(there.since, now)}` : ''
-      return rowOf(item, row, `${cls} is-away`, <>
-        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
-        <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
-        {decided(node)}{extra}
-        {inspectBlock(item.key, note, changes)}
-      </>, node.mark)
-    }
-    if (node.state === 'ready') {
-      const said = child ? node.report?.answer ?? lanes[child.key]?.said ?? lanes[child.key]?.answer ?? undefined : undefined
-      const proof = node.report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
-      // Its Proof flag has Land: the row's own only without one.
-      const toLand = landable(node, child) && !flagsByLane.get(node.thread ?? '')?.some((f) => f.key === proofFlag(node.thread!))
-      return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">
-          {titleOf(node)}
-          {toLand && (
-            <button type="button" className="lead-board__inlinebtn lead-board__land" disabled={landing === item.key} title="Land its branch on main here (l)"
-              onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
-          )}
-          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-          
-        </div>
-        {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
-        <div className="lead-board__l2">
-          <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
-        </div>
-        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
-        {sending(item)}
-        {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
-        {laneFlags(node)}
-        {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
-      </>, node.mark)
-    }
-    if (past) {
-      const report = node.report
-      const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
-      const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
-      const status = PAST_WORDS[node.state as keyof typeof PAST_WORDS]
-      return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">
-          {titleOf(node)}
-          {(node.state === 'dropped' || node.state === 'archived') && <span className="lead-board__meta">{status}</span>}
-          <ProofGap gaps={shortOf(proof)} />
-          <span className="lead-board__totals">{changes?.files.length ? <DiffStat added={changes.added} removed={changes.removed} /> : null}</span>
-          <span className="lead-board__age" title={status}>{report && ago(now - report.at)}</span>
-        </div>
-        {opened[item.key] && <>
-          <div className="lead-board__l2">
-            {status}{report && ` · ${ago(now - report.at)}`}
-            {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
-            {changes?.files.length ? <Changed changes={changes} /> : null}
-            {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
-            {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
-          </div>
-          <ProofChips proof={proof} said={said} onClick={inspect(item)} />
-        </>}
-        {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
-      </>, node.mark)
-    }
-    // Planned, queued or scheduled.
-    const waiting = waitsOn(node)
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">
-        {titleOf(node)}
-        {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
-        {node.mark === 'gate' && <span className="lead-board__gate" title="Waiting on your OK"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3" /></svg>Will ask for your OK</span>}
-        
-      </div>
-      {node.state === 'scheduled' ? (
-        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
-      ) : waiting && opened[item.key] ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
-      {decided(node)}{extra}
-    </>, node.mark)
+    if (asking) return renderAskingNode(ctx, asking)
+    if (node.state === 'working' || node.state === 'stalled') return renderWorkingNode(ctx)
+    if (node.state === 'failed') return renderFailedNode(ctx)
+    if (node.state === 'away') return renderAwayNode(ctx)
+    if (node.state === 'ready') return renderReadyNode(ctx)
+    if (past) return renderPastNode(ctx)
+    return renderPlannedNode(ctx)
   }
 
   const renderItem = (item: Item): ReactNode => {
@@ -1539,8 +1572,32 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       <div className="lead-board__overview">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
         {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
-        {mine?.paused && pausedBanner(mine.paused)}
-        {[...recovery].flatMap(lane => [recoveryNote(lane, mine?.unconfirmed?.[lane], true), recoveryNote(lane, held[lane], false)])}
+        {mine?.paused && (
+          <PausedBanner
+            paused={mine.paused} queuedCount={queued.length} heldCount={Object.keys(held).length} now={now}
+            hasSourceLane={Boolean(mine.paused.source.role === 'lane' && childOf.get(mine.paused.source.thread)?.info)}
+            onResume={() => act('lead.resume', { id: thread.id })}
+            onOpenLane={() => open(mine.paused!.source.thread, true)}
+          />
+        )}
+        {[...recovery].flatMap((lane) => [
+          mine?.unconfirmed?.[lane] && (
+            <RecoveryNote
+              key={mine.unconfirmed[lane].revision} lane={lane} child={childOf.get(lane)} note={mine.unconfirmed[lane]}
+              unconfirmed hasNext={Boolean(held[lane])} hasUnconfirmed
+              onOpenLane={() => open(lane, true)}
+              onDrop={() => act('lead.dropNote', { id: thread.id, lane, revision: mine.unconfirmed![lane]!.revision, unconfirmed: true })}
+            />
+          ),
+          held[lane] && (
+            <RecoveryNote
+              key={held[lane].revision} lane={lane} child={childOf.get(lane)} note={held[lane]}
+              unconfirmed={false} hasNext={false} hasUnconfirmed={Boolean(mine?.unconfirmed?.[lane])}
+              onOpenLane={() => open(lane, true)}
+              onDrop={() => act('lead.dropNote', { id: thread.id, lane, revision: held[lane]!.revision, unconfirmed: false })}
+            />
+          ),
+        ])}
         {plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
             {plan.title && <div className="lead-board__programme">{plan.title}</div>}
