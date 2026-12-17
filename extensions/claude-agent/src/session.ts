@@ -50,6 +50,11 @@ class Input implements AsyncIterable<SDKUserMessage> {
   }
 }
 
+type ClaudeProcessState =
+  | { kind: 'idle'; timer: ReturnType<typeof setTimeout> | undefined }
+  | { kind: 'attached'; turn: TurnHandlers; recycle: boolean }
+  | { kind: 'closed'; ended?: Error }
+
 /** One thread's running Claude Code: `options` are what it was started with; `key`, what a turn may reuse it for. */
 export class ClaudeProcess {
   readonly thread: string
@@ -59,11 +64,7 @@ export class ClaudeProcess {
   #input = new Input()
   #query: Query
   #abort = new AbortController()
-  #turn: TurnHandlers | undefined
-  #closed = false
-  #ended: Error | undefined
-  #recycle = false
-  #idle: ReturnType<typeof setTimeout> | undefined
+  #state: ClaudeProcessState = { kind: 'idle', timer: undefined }
   #onClosed: (process: ClaudeProcess) => void
   /** Settles when no turn is attached (detached, or closed). */
   #free: Promise<void> = Promise.resolve()
@@ -81,11 +82,11 @@ export class ClaudeProcess {
     this.thread = thread
     this.key = key
     this.#onClosed = onClosed
-    const canUseTool: CanUseTool = (name, input, asked): Promise<PermissionResult | null> => this.#turn
-      ? this.#turn.canUseTool(name, input, asked)
+    const canUseTool: CanUseTool = (name, input, asked): Promise<PermissionResult | null> => this.#state.kind === 'attached'
+      ? this.#state.turn.canUseTool(name, input, asked)
       : Promise.resolve({ behavior: 'deny', message: 'The turn this was for has ended.' })
-    const server = superegoServer(tools, (tool, args, callId, signal) => this.#turn
-      ? this.#turn.runTool(tool, args, callId, signal)
+    const server = superegoServer(tools, (tool, args, callId, signal) => this.#state.kind === 'attached'
+      ? this.#state.turn.runTool(tool, args, callId, signal)
       : Promise.resolve({ content: [{ type: 'text', text: 'The turn this was for has ended.' }], isError: true }))
     const pushStderr = (data: string) => {
       this.stderr.push(...data.split('\n').filter(Boolean))
@@ -123,14 +124,14 @@ export class ClaudeProcess {
     this.done = this.#pump().finally(() => exited)
   }
 
-  get closed() { return this.#closed }
+  get closed() { return this.#state.kind === 'closed' }
 
   /** Hand Claude Code's messages to the turn attached, one at a time; what comes between turns is looked at here. */
   async #pump() {
     let failure: Error | undefined
     try {
       for await (const message of this.#query as AsyncIterable<SDKMessage>) {
-        if (this.#turn) await this.#turn.message(message)
+        if (this.#state.kind === 'attached') await this.#state.turn.message(message)
         else this.#between(message)
       }
     } catch (error) {
@@ -138,10 +139,11 @@ export class ClaudeProcess {
     }
     const why = failure ?? new Error('Claude Code ended')
     // Closed on purpose: nothing went wrong.
-    if (!this.#closed) {
-      this.#ended = why
+    if (this.#state.kind !== 'closed') {
       console.error(`Claude Agent: thread ${this.thread}'s Claude Code ended:`, why.message, this.stderr.slice(-5).join('\n'))
-      this.#turn?.ended(why)
+      if (this.#state.kind === 'attached') this.#state.turn.ended(why)
+      this.close(why)
+      return
     }
     this.close()
   }
@@ -155,13 +157,12 @@ export class ClaudeProcess {
 
   /** The turn this process works for, until `detach`. */
   attach(turn: TurnHandlers) {
-    if (this.#idle) clearTimeout(this.#idle)
-    this.#idle = undefined
-    if (this.#closed) {
-      turn.ended(this.#ended ?? new Error('Claude Code ended'))
+    if (this.#state.kind === 'closed') {
+      turn.ended(this.#state.ended ?? new Error('Claude Code ended'))
       return
     }
-    this.#turn = turn
+    if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
+    this.#state = { kind: 'attached', turn, recycle: false }
     this.#free = new Promise((resolve) => { this.#freed = resolve })
   }
 
@@ -170,17 +171,18 @@ export class ClaudeProcess {
 
   /** The turn ended: wait for the next, for `idleMs` at most, then go. */
   detach(idleMs: number) {
-    this.#turn = undefined
+    const recycle = this.#state.kind === 'attached' && this.#state.recycle
     this.#freed()
-    if (this.#closed || this.#recycle) { this.close(); return }
-    this.#idle = setTimeout(() => this.close(), idleMs)
-    this.#idle.unref?.()
+    if (this.#state.kind === 'closed' || recycle) { this.close(); return }
+    const timer = setTimeout(() => this.close(), idleMs)
+    timer.unref?.()
+    this.#state = { kind: 'idle', timer }
   }
 
   /** Close now if idle, or as soon as the current turn detaches so the next turn starts a fresh process. */
   closeAfterTurn() {
-    if (!this.#turn) this.close()
-    else this.#recycle = true
+    if (this.#state.kind === 'attached') this.#state.recycle = true
+    else this.close()
   }
 
   /** Current MCP server statuses reported by this running Claude Code process, when supported. */
@@ -209,10 +211,10 @@ export class ClaudeProcess {
   }
 
   /** End it: Claude Code exits (its process group with it). Again does nothing. */
-  close() {
-    if (this.#closed) return
-    this.#closed = true
-    if (this.#idle) clearTimeout(this.#idle)
+  close(ended?: Error) {
+    if (this.#state.kind === 'closed') return
+    if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
+    this.#state = { kind: 'closed', ...(ended ? { ended } : {}) }
     this.#freed()
     this.#input.end()
     this.#query.close()

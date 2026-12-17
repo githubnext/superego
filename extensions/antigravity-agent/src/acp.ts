@@ -189,6 +189,10 @@ export const REQUEST_MS = 60_000
 const STDERR_LINES = 20
 
 type Pending = { method: string; resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> }
+type ClientState =
+  | { kind: 'open' }
+  | { kind: 'closed'; error: AcpError }
+  | { kind: 'exited'; error: AcpError }
 
 /** A process of `agy acp`, and the client side of its ACP connection. */
 export class AcpClient {
@@ -201,8 +205,7 @@ export class AcpClient {
   #pending = new Map<number, Pending>()
   #next = 0
   #buffer = ''
-  #closed = false
-  #exited: AcpError | undefined
+  #state: ClientState = { kind: 'open' }
 
   constructor({ executable, args = [], cwd, env, handlers = {} }: { executable: string; args?: string[]; cwd?: string; env?: Record<string, string>; handlers?: AcpHandlers }) {
     this.#handlers = handlers
@@ -223,21 +226,25 @@ export class AcpClient {
     })
   }
 
-  get closed() { return this.#closed || this.#exited !== undefined }
+  get closed() { return this.#state.kind !== 'open' }
 
   #err(chunk: string) {
     this.stderr.push(...chunk.split('\n').map((l) => l.trimEnd()).filter(Boolean))
     this.stderr.splice(0, Math.max(0, this.stderr.length - STDERR_LINES))
   }
 
+  #rejectPending(error: AcpError) {
+    for (const [id, pending] of this.#pending) { clearTimeout(pending.timer); pending.reject(error); this.#pending.delete(id) }
+  }
+
   /** The process is gone: every request waiting fails, saying why (with what it last said on stderr). */
   #end(why: string) {
-    if (this.#exited) return
+    if (this.#state.kind !== 'open') return
     const tail = this.stderr.slice(-3).join('\n')
-    const error = new AcpError(this.#closed || !tail ? why : `${why}: ${tail}`, ENDED)
-    this.#exited = error
-    for (const [id, pending] of this.#pending) { clearTimeout(pending.timer); pending.reject(error); this.#pending.delete(id) }
-    if (!this.#closed) this.#handlers.ended?.(error)
+    const error = new AcpError(!tail ? why : `${why}: ${tail}`, ENDED)
+    this.#state = { kind: 'exited', error }
+    this.#rejectPending(error)
+    this.#handlers.ended?.(error)
   }
 
   #read(chunk: string) {
@@ -301,8 +308,7 @@ export class AcpClient {
    * answer (none: waits as long as it takes), or once `signal` aborts (its answer then goes nowhere).
    */
   request<T>(method: string, params: unknown, { signal, timeoutMs = REQUEST_MS }: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
-    if (this.#exited) return Promise.reject(this.#exited)
-    if (this.#closed) return Promise.reject(new AcpError('Antigravity was closed', ENDED))
+    if (this.#state.kind !== 'open') return Promise.reject(this.#state.error)
     if (signal?.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
     const id = ++this.#next
     return new Promise<T>((resolve, reject) => {
@@ -363,9 +369,11 @@ export class AcpClient {
 
   /** End it: `agy` exits. Again does nothing. */
   close() {
-    if (this.#closed) return
-    this.#closed = true
-    this.#end('Antigravity was closed')
+    const prev = this.#state
+    if (prev.kind === 'closed') return
+    const error = prev.kind === 'exited' ? prev.error : new AcpError('Antigravity was closed', ENDED)
+    this.#state = { kind: 'closed', error }
+    if (prev.kind === 'open') this.#rejectPending(error)
     this.#child.stdin.end()
     this.#child.kill('SIGTERM')
     // One that doesn't go when asked, goes.
@@ -385,6 +393,12 @@ export type TurnHandlers = {
 /** A session as this process has it: started or resumed here, with its options as they are now. */
 export type LoadedSession = { id: string; options: ConfigOption[]; tier?: string }
 
+type AgyProcessState =
+  | { kind: 'claimed'; recycle: boolean }
+  | { kind: 'attached'; session: string; handlers: TurnHandlers; recycle: boolean }
+  | { kind: 'idle'; timer: ReturnType<typeof setTimeout> | undefined }
+  | { kind: 'closed' }
+
 /** One thread's running `agy acp`: `key`, what a turn may reuse it for (its executable and flags). */
 export class AgyProcess {
   readonly thread: string
@@ -396,10 +410,7 @@ export class AgyProcess {
   readonly sessions = new Map<string, LoadedSession>()
   /** Optional per-thread MCP transport owned by this process and revoked when it closes. */
   readonly mcp?: ThreadMcpTransport
-  #turn: { session: string; handlers: TurnHandlers } | undefined
-  #active = true
-  #recycle = false
-  #idle: ReturnType<typeof setTimeout> | undefined
+  #state: AgyProcessState = { kind: 'claimed', recycle: false }
   #onClosed: (process: AgyProcess) => void
   #free: Promise<void> = Promise.resolve()
   #freed: () => void = () => {}
@@ -419,13 +430,17 @@ export class AgyProcess {
     this.client = new AcpClient({
       executable, args, ...(cwd ? { cwd } : {}), ...(env ? { env } : {}),
       handlers: {
-        update: ({ sessionId, update }) => { if (this.#turn?.session === sessionId) this.#turn.handlers.update(update) },
+        update: ({ sessionId, update }) => {
+          if (this.#state.kind === 'attached' && this.#state.session === sessionId) this.#state.handlers.update(update)
+        },
         request: async (method, params) => {
           if (method !== 'session/request_permission') throw new AcpError(`${method} isn't something Superego answers`, METHOD_NOT_FOUND)
           const request = params as PermissionRequest
           // Asked with no turn to ask for (it ended): nobody can answer.
-          if (this.#turn?.session !== request.sessionId) return { outcome: { outcome: 'cancelled' } } satisfies PermissionOutcome
-          return this.#turn.handlers.permission(request)
+          if (this.#state.kind !== 'attached' || this.#state.session !== request.sessionId) {
+            return { outcome: { outcome: 'cancelled' } } satisfies PermissionOutcome
+          }
+          return this.#state.handlers.permission(request)
         },
         // A turn waiting on it is told by its prompt, which fails with why.
         ended: (error) => {
@@ -439,21 +454,24 @@ export class AgyProcess {
     this.ready.catch(() => this.close())
   }
 
-  get closed() { return this.client.closed }
+  get closed() { return this.#state.kind === 'closed' || this.client.closed }
   get done() { return this.client.done }
   get stderr() { return this.client.stderr }
 
   /** Claim an idle process for a new turn (clears idle timer and marks it active until `detach`). */
   claim() {
-    if (this.#idle) clearTimeout(this.#idle)
-    this.#idle = undefined
-    this.#active = true
+    if (this.#state.kind === 'closed') return
+    if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
+    const recycle = this.#state.kind === 'claimed' || this.#state.kind === 'attached' ? this.#state.recycle : false
+    this.#state = { kind: 'claimed', recycle }
   }
 
   /** The turn this process works for, on `session`, until `detach`. */
   attach(session: string, handlers: TurnHandlers) {
-    this.claim()
-    this.#turn = { session, handlers }
+    if (this.#state.kind === 'closed') return
+    if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
+    const recycle = this.#state.kind === 'claimed' || this.#state.kind === 'attached' ? this.#state.recycle : false
+    this.#state = { kind: 'attached', session, handlers, recycle }
     this.#free = new Promise((resolve) => { this.#freed = resolve })
   }
 
@@ -462,33 +480,30 @@ export class AgyProcess {
 
   /** The turn ended: wait for the next, for `idleMs` at most, then go. */
   detach(idleMs: number) {
-    this.#turn = undefined
-    this.#active = false
+    const recycle = this.#state.kind === 'claimed' || this.#state.kind === 'attached' ? this.#state.recycle : false
     this.#freed()
-    if (this.closed || this.#recycle) { this.close(); return }
-    this.#idle = setTimeout(() => this.close(), idleMs)
-    this.#idle.unref?.()
+    if (this.closed || recycle) { this.close(); return }
+    const timer = setTimeout(() => this.close(), idleMs)
+    timer.unref?.()
+    this.#state = { kind: 'idle', timer }
   }
 
   /** Close now if idle, or as soon as the current turn detaches so the next turn starts a fresh process. */
   closeAfterTurn() {
-    if (!this.#active) this.close()
-    else this.#recycle = true
+    if (this.#state.kind === 'idle') this.close()
+    else if (this.#state.kind === 'claimed' || this.#state.kind === 'attached') this.#state.recycle = true
   }
 
   /** End it: `agy` exits. Again does nothing. */
   close() {
-    if (this.#closing) return
-    this.#closing = true
-    this.#active = false
-    if (this.#idle) clearTimeout(this.#idle)
-    this.#idle = undefined
+    if (this.#state.kind === 'closed') return
+    if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
+    this.#state = { kind: 'closed' }
     this.#freed()
     void this.mcp?.close()
     this.client.close()
     this.#onClosed(this)
   }
-  #closing = false
 }
 
 /** How long a thread's `agy` waits for its next turn before it goes. */
