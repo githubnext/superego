@@ -113,7 +113,7 @@ describe('transcript-model', () => {
     const c: Item = { type: 'work', key: 'w1', blocks: [block], answered: true }
     expect(sameItem(a, b)).toBe(true)
     expect(sameItem(a, c)).toBe(false)
-    const slots = new Map([['c1', { callId: 'c1', status: 'running' as const }]])
+    const slots = new Map([['c1', { callId: 'c1', name: 'bash', status: 'running' as const }]])
     expect(hasRunningCall(a, slots)).toBe(true)
     expect(hasRunningCall({ type: 'batch', key: 'b', items: [a], updates: 1, steps: 1, title: undefined }, slots)).toBe(true)
     expect(hasRunningCall(a, new Map())).toBe(false)
