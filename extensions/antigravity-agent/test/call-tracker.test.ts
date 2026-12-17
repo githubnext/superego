@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { JsonValue } from '@earendil-works/chord/json'
 import { McpCallTracker } from '../src/call-tracker.ts'
 import type { ToolRun } from '../src/tools.ts'
 
-const runOf = (text: string, details?: Record<string, unknown>, isError = false): ToolRun => ({
+const runOf = (text: string, details?: JsonValue, isError = false): ToolRun => ({
   content: [{ type: 'text', text }],
   ...(details ? { details } : {}),
   isError,

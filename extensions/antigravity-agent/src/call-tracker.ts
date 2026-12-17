@@ -101,10 +101,8 @@ export class McpCallTracker {
       mergeInfo(known.info, info)
       known.call = toolCall(known.info)
       if (known.mcp.state === 'unpaired') {
-        const claimed = this.#claimUnpaired(known)
-        if (claimed && known.mcp.state !== 'unpaired' && known.mcp.details !== undefined) {
-          this.#onDetails(known.id, known.mcp.details)
-        }
+        const claimedDetails = this.#claimUnpaired(known)
+        if (claimedDetails !== undefined) this.#onDetails(known.id, claimedDetails)
       }
       return { isNew: false, call: known }
     }
@@ -240,17 +238,17 @@ export class McpCallTracker {
     return fallback
   }
 
-  #claimUnpaired(acp: AcpCall): boolean {
+  #claimUnpaired(acp: AcpCall): JsonValue | undefined {
     const idx = this.#findUnpairedIndex(acp)
-    if (idx < 0) return false
+    if (idx < 0) return undefined
     const [box] = this.#unpaired.splice(idx, 1)
-    if (!box || box.current.state !== 'unpaired') return false
+    if (!box || box.current.state !== 'unpaired') return undefined
     const entry = box.current.entry
     box.current = { state: 'paired', acpId: acp.id }
     acp.mcp = entry.state === 'completed'
       ? { state: 'completed', run: entry.run, ...(entry.details !== undefined ? { details: entry.details } : {}) }
       : { state: 'running', ...(entry.details !== undefined ? { details: entry.details } : {}) }
-    return true
+    return entry.details
   }
 
   #findUnpairedIndex(acp: AcpCall): number {

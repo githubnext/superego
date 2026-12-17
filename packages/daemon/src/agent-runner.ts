@@ -361,7 +361,7 @@ export function createAuthWait<Kept extends { signedOut?: boolean } & Json>(
 
   const keepWaiting = (thread: string, waits: boolean) => {
     const write = kept.update(thread, (current) => {
-      const { signedOut: _, ...rest } = (current ?? {}) as Kept
+      const { signedOut: _, ...rest } = (current ?? {}) as Record<string, unknown>
       return (waits ? { ...rest, signedOut: true } : rest) as Kept
     }).catch((error: unknown) => {
       console.error(`${options.label}: keeping whether thread ${thread} waits for ${options.cli} to be signed in failed:`, error)
@@ -445,7 +445,7 @@ export function createQuotaTracker<Kept extends { quota?: Quota } & Json, Quota>
 
   async function record(thread: string, rejection: Quota) {
     try {
-      await kept.update(thread, (current) => ({ ...(current ?? {}), quota: rejection }) as Kept)
+      await kept.update(thread, (current) => ({ ...((current ?? {}) as Record<string, unknown>), quota: rejection }) as Kept)
       superego.invalidate()
     } catch (error) {
       console.error(`${label}: keeping thread ${thread}'s quota rejection failed:`, error)
@@ -454,7 +454,7 @@ export function createQuotaTracker<Kept extends { quota?: Quota } & Json, Quota>
 
   function clear(thread: string) {
     const write = kept.update(thread, (current) => {
-      const { quota: _, ...rest } = (current ?? {}) as Kept
+      const { quota: _, ...rest } = (current ?? {}) as Record<string, unknown>
       return rest as Kept
     }).then(
       () => superego.invalidate(),
