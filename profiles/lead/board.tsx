@@ -650,6 +650,181 @@ function nodeRowClass(state: Node['state'], asking: boolean, past: boolean, quie
   return ''
 }
 
+type LightboxState = { images: DecisionImage[]; start: number }
+
+/**
+ * What a decision is about, to look at: its screenshots as thumbnails, each opening the lightbox among all its
+ * images (its options' too), and a link to its pane (the mockup), opened beside the lead.
+ */
+function decisionLook(
+  d: Decision,
+  { machine, threadId, onOpenLightbox, onOpenPane }: {
+    machine: MachineEntry; threadId: string
+    onOpenLightbox(looking: LightboxState): void
+    onOpenPane(opening: NonNullable<Decision['open']>): void
+  },
+) {
+  const images = decisionImages(d)
+  const shot = (path: string, className?: string) => {
+    const i = images.findIndex((image) => image.path === path)
+    return <Shot key={`${path}:${i}`} machine={machine} thread={threadId} image={images[i]!} open={() => onOpenLightbox({ images, start: i })} {...(className ? { className } : {})} />
+  }
+  const opening = d.open
+  return {
+    shots: (d.images?.length || opening) ? (
+      <div className="lead-board__shots is-decision">
+        {d.images?.map((path) => shot(path))}
+        {opening && (
+          <button type="button" className="lead-board__inlinebtn lead-board__open" title={`Open ${opening.kind === 'browser' ? 'the page' : 'it'} beside the lead`}
+            onClick={(e) => { e.stopPropagation(); onOpenPane(opening) }}>
+            {opening.label} ↗
+          </button>
+        )}
+      </div>
+    ) : null,
+    option: (i: number) => d.options[i]?.image ? shot(d.options[i]!.image!, 'is-look') : null,
+  }
+}
+
+function SendingStatus({ itemKey, pending, failed }: { itemKey: string; pending: Pending | undefined; failed: string | undefined }) {
+  if (pending?.key === itemKey) {
+    return <div className="lead-board__sending">Sending “{pending.text}” in {Math.max(1, Math.ceil((pending.until - Date.now()) / 1000))}… <kbd>z</kbd> takes it back</div>
+  }
+  return failed ? <div className="lead-board__failed superego-selectable">{failed}</div> : null
+}
+
+type QuestionBlockProps = {
+  item: Item; asking: Asking; aside?: ReactNode
+  machine: MachineEntry; threadId: string
+  expanded: boolean; replying: boolean; pending: Pending | undefined; failed: string | undefined
+  onToggleExpand(): void; onFocusCursor(): void; onShowContext(): void; onMention(): void
+  onAnswer(text: string, option?: number): void; onStartReply(): void; onCloseReply(): void
+  onOpenLightbox(looking: LightboxState): void; onOpenPane(opening: NonNullable<Decision['open']>): void
+}
+
+/** The question an item asks, its options, and what's being sent. */
+function QuestionBlock({
+  item, asking, aside, machine, threadId, expanded, replying, pending, failed,
+  onToggleExpand, onFocusCursor, onShowContext, onMention, onAnswer, onStartReply, onCloseReply,
+  onOpenLightbox, onOpenPane,
+}: QuestionBlockProps) {
+  const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
+  const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
+  const look = asking.kind === 'decision' ? decisionLook(asking.decision, { machine, threadId, onOpenLightbox, onOpenPane }) : undefined
+  return <>
+    <div className="lead-board__q">
+      <Words text={words} open={expanded} toggle={onToggleExpand}>
+        {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
+        <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
+          onClick={(e) => { e.stopPropagation(); onFocusCursor(); onShowContext() }}>Show context</button>
+        {asking.kind !== 'own' && (
+          <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over in the thread: mention it in the message box (m)"
+            onClick={(e) => { e.stopPropagation(); onFocusCursor(); onMention() }}>Mention</button>
+        )}
+      </Words>
+    </div>
+    {look?.shots}
+    <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => onAnswer(options[i]!.label, i)}
+      other={onStartReply} {...(look ? { look: look.option } : {})} />
+    <SendingStatus itemKey={item.key} pending={pending} failed={failed} />
+    {replying && (
+      <TextField
+        autoFocus className="lead-board__reply" placeholder="Answer in words"
+        onKeyDown={(e) => {
+          const value = e.currentTarget.value.trim()
+          if (e.key === 'Enter' && value) { onAnswer(value); onCloseReply() }
+          if (e.key === 'Escape') onCloseReply()
+          e.stopPropagation()
+        }}
+      />
+    )}
+  </>
+}
+
+type BoardItemProps = {
+  item: Item; isCursor: boolean; project: string; now: number
+  answeredOpen: boolean; answeredCount: number; moreOpen: boolean; opened: boolean
+  renderQuestion(item: Item, asking: Asking, aside?: ReactNode): ReactNode
+  renderNode(item: Item, row: Extract<Row, { type: 'node' }>): ReactNode
+  renderRef(aboutRef: string): ReactNode
+  renderTitle(node: Node): ReactNode
+  renderRow(item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more'): ReactNode
+  onSelect(): void; onToggle(): void; onDismissDecision(id: string): void
+}
+
+function BoardItem({
+  item, isCursor, project, now, answeredOpen, answeredCount, moreOpen, opened,
+  renderQuestion, renderNode, renderRef, renderTitle, renderRow, onSelect, onToggle, onDismissDecision,
+}: BoardItemProps): ReactNode {
+  if (item.kind === 'own') {
+    return (
+      <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${isCursor ? ' is-cursor' : ''}`} onClick={onSelect}>
+        <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{project} asks</span><span className="lead-board__chip is-ask">{ago(now - item.ask.at)}</span></div>
+        {renderQuestion(item, { kind: 'own', ask: item.ask })}
+      </div>
+    )
+  }
+  if (item.kind === 'loose') {
+    const d = item.decision
+    return (
+      <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${isCursor ? ' is-cursor' : ''}`} onClick={onSelect}>
+        <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{d.about.length ? <>{project}, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{renderRef(a)}</span>)}</> : `${project} asks`}</span><span className="lead-board__chip is-ask">{ago(now - d.at)}</span></div>
+        {renderQuestion(item, { kind: 'decision', decision: d })}
+      </div>
+    )
+  }
+  if (item.kind === 'section') {
+    return (
+      <div key={item.key} data-key={item.key} className={`lead-board__row lead-board__sechead${isCursor ? ' is-cursor' : ''}`} onClick={onToggle}>
+        <span className={`lead-board__chev${answeredOpen ? ' is-open' : ''}`}>▸</span>
+        <span className="lead-board__sectitle">Answered</span>
+        <span className="lead-board__meta">{answeredCount}</span>
+      </div>
+    )
+  }
+  if (item.kind === 'answered') {
+    const d = item.decision
+    return (
+      <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${isCursor ? ' is-cursor' : ''}`} onClick={onSelect}>
+        <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
+          <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); onDismissDecision(d.id) }}><XIcon /></IconButton></div>
+        <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ` (closed in ${project})` : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
+      </div>
+    )
+  }
+  const { row } = item
+  if (row.type === 'node') return renderNode(item, row)
+  if (row.type === 'wave') {
+    const shas = row.nodes.map((n) => n.sha).filter((s): s is string => Boolean(s))
+    return renderRow(item, row, 'is-past', <>
+      <div className="lead-board__l1">
+        <span className="lead-board__title">{row.title ?? `Wave ${row.wave + 1}`} · {listed((['landed', 'done'] as const).flatMap((state) => {
+          const n = row.nodes.filter((node) => node.state === state).length
+          return n ? [`${n} ${state}`] : []
+        }))}</span>
+        <ProofGap gaps={row.nodes.flatMap((n) => shortOf(n.report?.proof).map((gap) => `${n.title}: ${gap}`))} />
+        {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
+      </div>
+      {opened && (
+        <div className="lead-board__commits">
+          {row.nodes.map((n) => (
+            <div key={n.key}><Glyph shape="landed" className={`lead-board__mark--${n.state}`} />{renderTitle(n)}<ProofGap gaps={shortOf(n.report?.proof)} />{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
+          ))}
+        </div>
+      )}
+    </>, 'landed')
+  }
+  if (row.type === 'more') {
+    return renderRow(item, row, 'is-plan', <>
+      <div className="lead-board__l1">
+        <span className="lead-board__title">{moreOpen ? `${row.nodes.length} more` : `+${row.nodes.length} more`}{row.wave !== undefined ? ` in wave ${row.wave + 1}` : ''}</span>
+        <span className="lead-board__meta">{moreOpen ? 'space folds them' : 'space shows them'}</span>
+      </div>
+    </>, 'more')
+  }
+  return null
+}
+
 function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
@@ -1079,6 +1254,17 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   const asks = (item: Item) => askingOf(item) !== undefined
 
+  const moveCursor = (delta: 1 | -1) => {
+    const next = items[Math.max(0, Math.min(items.length - 1, items.indexOf(at!) + delta))]
+    if (next) setCursor(next.key)
+  }
+  const jumpAsking = (forward: boolean) => {
+    const asking = items.filter(asks)
+    const i = items.indexOf(at!)
+    const next = forward ? asking.find((o) => items.indexOf(o) > i) ?? asking[0] : asking.findLast((o) => items.indexOf(o) < i) ?? asking.at(-1)
+    if (next) setCursor(next.key)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Not a key pressed in a portal (a lightbox, a menu) drawn from the board, nor in a field.
     if (!e.currentTarget.contains(e.target as globalThis.Node) || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
@@ -1088,44 +1274,52 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const id = threadOf(at)
       if (folds(at)) toggle(at)
       else if (id) open(id, !e.metaKey)
-    } else if (e.metaKey || e.ctrlKey || e.altKey) return
-    else if (help && (k === 'Escape' || k === '?')) setHelp(false)
-    else if (k === 'j' || k === 'ArrowDown' || k === 'k' || k === 'ArrowUp') {
-      const i = items.indexOf(at!)
-      const next = items[Math.max(0, Math.min(items.length - 1, i + (k === 'j' || k === 'ArrowDown' ? 1 : -1)))]
-      if (next) setCursor(next.key)
-    } else if (/^[1-9]$/.test(k)) {
+      e.preventDefault()
+      return
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (help && (k === 'Escape' || k === '?')) { setHelp(false); e.preventDefault(); return }
+    if (/^[1-9]$/.test(k)) {
       const options = optionsOf(at)
       const option = options[Number(k) - 1]
       if (option && at) answer(at, option.label, Number(k) - 1)
       // The number after the options: Other…, an answer in words.
       else if (at && asks(at) && Number(k) === options.length + 1) setReplying(at.key)
-    } else if (k === 'z') { if (pending) setPending(undefined) }
-    else if (k === 'r') { if (at && asks(at)) setReplying(at.key) }
-    else if (k === 'o') showContext(at)
-    else if (k === 'm') mention(at)
-    else if (k === 'n' || k === 'N') {
-      const asking = items.filter(asks)
-      const i = items.indexOf(at!)
-      const next = k === 'n' ? asking.find((o) => items.indexOf(o) > i) ?? asking[0] : asking.findLast((o) => items.indexOf(o) < i) ?? asking.at(-1)
-      if (next) setCursor(next.key)
-    } else if (k === ' ') toggle(at)
-    else if (k === 'c') { if (child) dropNote(child.key) }
-    else if (k === 'l') land(at)
-    else if (k === 's') stopLane(child)
-    else if (k === 'i' && child) quietStall(child.key)
-    else if (k === 'X' || (k === 'x' && e.shiftKey)) clear()
-    else if (k === 'x') clearLanded()
-    else if (k === 'd') dismiss(at)
-    else if (k === 'a') archive(child)
-    else if (k === '?') setHelp(true)
-    else if (k === 'Escape') {
-      dispatch('focus.prompt', {}).catch((error: Error) => {
-        console.error('lead: going back to the message box failed:', error)
-        setTrouble(error.message)
-      })
+      e.preventDefault()
+      return
     }
-    else return
+    const key = k === 'x' && e.shiftKey ? 'X' : k
+    const handlers: Record<string, () => void> = {
+      j: () => moveCursor(1),
+      ArrowDown: () => moveCursor(1),
+      k: () => moveCursor(-1),
+      ArrowUp: () => moveCursor(-1),
+      z: () => { if (pending) setPending(undefined) },
+      r: () => { if (at && asks(at)) setReplying(at.key) },
+      o: () => showContext(at),
+      m: () => mention(at),
+      n: () => jumpAsking(true),
+      N: () => jumpAsking(false),
+      ' ': () => toggle(at),
+      c: () => { if (child) dropNote(child.key) },
+      l: () => land(at),
+      s: () => stopLane(child),
+      ...(child ? { i: () => quietStall(child.key) } : {}),
+      X: () => clear(),
+      x: () => clearLanded(),
+      d: () => dismiss(at),
+      a: () => archive(child),
+      '?': () => setHelp(true),
+      Escape: () => {
+        dispatch('focus.prompt', {}).catch((error: Error) => {
+          console.error('lead: going back to the message box failed:', error)
+          setTrouble(error.message)
+        })
+      },
+    }
+    const handle = handlers[key]
+    if (!handle) return
+    handle()
     e.preventDefault()
   }
 
@@ -1136,72 +1330,22 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const t = reports.find((r) => r.id === aboutRef || same(r.title, aboutRef))
     return t ? <ThreadRef key={aboutRef} machine={machine.id} id={t.id} /> : <span key={aboutRef}>{aboutRef}</span>
   }
-  const reply = (item: Item) => replying === item.key && (
-    <TextField
-      autoFocus className="lead-board__reply" placeholder="Answer in words"
-      onKeyDown={(e) => {
-        const value = e.currentTarget.value.trim()
-        if (e.key === 'Enter' && value) { answer(item, value); setReplying(undefined); root.current?.focus() }
-        if (e.key === 'Escape') { setReplying(undefined); root.current?.focus() }
-        e.stopPropagation()
-      }}
+  const sending = (item: Item) => <SendingStatus itemKey={item.key} pending={pending} failed={failed[item.key]} />
+  const question = (item: Item, asking: Asking, aside?: ReactNode) => (
+    <QuestionBlock
+      item={item} asking={asking} aside={aside} machine={machine} threadId={thread.id}
+      expanded={Boolean(expanded[item.key])} replying={replying === item.key} pending={pending} failed={failed[item.key]}
+      onToggleExpand={() => { setCursor(item.key); setExpanded((x) => ({ ...x, [item.key]: !x[item.key] })) }}
+      onFocusCursor={() => setCursor(item.key)}
+      onShowContext={() => showContext(item)}
+      onMention={() => mention(item)}
+      onAnswer={(text, option) => answer(item, text, option)}
+      onStartReply={() => { setCursor(item.key); setReplying(item.key) }}
+      onCloseReply={() => { setReplying(undefined); root.current?.focus() }}
+      onOpenLightbox={setLooking}
+      onOpenPane={(opening) => act('pane.open', { thread: thread.id, kind: opening.kind, ...(opening.params ? { params: opening.params } : {}) })}
     />
   )
-  const sending = (item: Item) => {
-    if (pending?.key === item.key) {
-      return <div className="lead-board__sending">Sending “{pending.text}” in {Math.max(1, Math.ceil((pending.until - Date.now()) / 1000))}… <kbd>z</kbd> takes it back</div>
-    }
-    return failed[item.key] ? <div className="lead-board__failed superego-selectable">{failed[item.key]}</div> : null
-  }
-  /**
-   * What a decision is about, to look at: its screenshots as thumbnails, each opening the lightbox among all its
-   * images (its options' too), and a link to its pane (the mockup), opened beside the lead.
-   */
-  const lookOf = (d: Decision) => {
-    const images = decisionImages(d)
-    const shot = (path: string, className?: string) => {
-      const i = images.findIndex((image) => image.path === path)
-      return <Shot key={`${path}:${i}`} machine={machine} thread={thread.id} image={images[i]!} open={() => setLooking({ images, start: i })} {...(className ? { className } : {})} />
-    }
-    const opening = d.open
-    return {
-      shots: (d.images?.length || opening) ? (
-        <div className="lead-board__shots is-decision">
-          {d.images?.map((path) => shot(path))}
-          {opening && (
-            <button type="button" className="lead-board__inlinebtn lead-board__open" title={`Open ${opening.kind === 'browser' ? 'the page' : 'it'} beside the lead`}
-              onClick={(e) => { e.stopPropagation(); act('pane.open', { thread: thread.id, kind: opening.kind, ...(opening.params ? { params: opening.params } : {}) }) }}>
-              {opening.label} ↗
-            </button>
-          )}
-        </div>
-      ) : null,
-      option: (i: number) => d.options[i]?.image ? shot(d.options[i]!.image!, 'is-look') : null,
-    }
-  }
-  /** The question an item asks, its options, and what's being sent. */
-  const question = (item: Item, asking: Asking, aside?: ReactNode) => {
-    const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
-    const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
-    const look = asking.kind === 'decision' ? lookOf(asking.decision) : undefined
-    return <>
-      <div className="lead-board__q">
-        <Words text={words} open={Boolean(expanded[item.key])} toggle={() => { setCursor(item.key); setExpanded((x) => ({ ...x, [item.key]: !x[item.key] })) }}>
-          {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
-          <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
-            onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
-          {asking.kind !== 'own' && (
-            <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over in the thread: mention it in the message box (m)"
-              onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
-          )}
-        </Words>
-      </div>
-      {look?.shots}
-      <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)}
-        other={() => { setCursor(item.key); setReplying(item.key) }} {...(look ? { look: look.option } : {})} />
-      {sending(item)}{reply(item)}
-    </>
-  }
 
   // Keep recovery above the graph: following Now scrolls past earlier rows and an orphan has no row.
   const recovery = new Set(Object.keys(mine?.unconfirmed ?? {}))
@@ -1429,78 +1573,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return renderPlannedNode(ctx)
   }
 
-  const renderItem = (item: Item): ReactNode => {
-    if (item.kind === 'own') {
-      return (
-        <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
-          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{project} asks</span><span className="lead-board__chip is-ask">{ago(now - item.ask.at)}</span></div>
-          {question(item, { kind: 'own', ask: item.ask })}
-        </div>
-      )
-    }
-    if (item.kind === 'loose') {
-      const d = item.decision
-      return (
-        <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
-          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{d.about.length ? <>{project}, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{ref(a)}</span>)}</> : `${project} asks`}</span><span className="lead-board__chip is-ask">{ago(now - d.at)}</span></div>
-          {question(item, { kind: 'decision', decision: d })}
-        </div>
-      )
-    }
-    if (item.kind === 'section') {
-      return (
-        <div key={item.key} data-key={item.key} className={`lead-board__row lead-board__sechead${item === at ? ' is-cursor' : ''}`} onClick={() => toggle(item)}>
-          <span className={`lead-board__chev${answeredOpen ? ' is-open' : ''}`}>▸</span>
-          <span className="lead-board__sectitle">Answered</span>
-          <span className="lead-board__meta">{answered.length}</span>
-        </div>
-      )
-    }
-    if (item.kind === 'answered') {
-      const d = item.decision
-      return (
-        <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
-          <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
-            <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); act('lead.dismiss', { id: thread.id, decision: d.id }) }}><XIcon /></IconButton></div>
-          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ` (closed in ${project})` : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
-        </div>
-      )
-    }
-    const { row } = item
-    if (row.type === 'node') return renderNode(item, row)
-    if (row.type === 'wave') {
-      const shas = row.nodes.map((n) => n.sha).filter((s): s is string => Boolean(s))
-      const open = opened[item.key]
-      return rowOf(item, row, 'is-past', <>
-        <div className="lead-board__l1">
-          <span className="lead-board__title">{row.title ?? `Wave ${row.wave + 1}`} · {listed((['landed', 'done'] as const).flatMap((state) => {
-            const n = row.nodes.filter((node) => node.state === state).length
-            return n ? [`${n} ${state}`] : []
-          }))}</span>
-          <ProofGap gaps={row.nodes.flatMap((n) => shortOf(n.report?.proof).map((gap) => `${n.title}: ${gap}`))} />
-          {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
-          
-        </div>
-        {open && (
-          <div className="lead-board__commits">
-            {row.nodes.map((n) => (
-              <div key={n.key}><Glyph shape="landed" className={`lead-board__mark--${n.state}`} />{titleOf(n)}<ProofGap gaps={shortOf(n.report?.proof)} />{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
-            ))}
-          </div>
-        )}
-      </>, 'landed')
-    }
-    if (row.type === 'more') {
-      return rowOf(item, row, 'is-plan', <>
-        <div className="lead-board__l1">
-          <span className="lead-board__title">{moreOpen ? `${row.nodes.length} more` : `+${row.nodes.length} more`}{row.wave !== undefined ? ` in wave ${row.wave + 1}` : ''}</span>
-          <span className="lead-board__meta">{moreOpen ? 'space folds them' : 'space shows them'}</span>
-          
-        </div>
-      </>, 'more')
-    }
-    return null
-  }
+  const renderItem = (item: Item): ReactNode => (
+    <BoardItem
+      key={item.key} item={item} isCursor={item === at} project={project} now={now}
+      answeredOpen={answeredOpen} answeredCount={answered.length} moreOpen={moreOpen} opened={Boolean(opened[item.key])}
+      renderQuestion={question} renderNode={renderNode} renderRef={ref} renderTitle={titleOf} renderRow={rowOf}
+      onSelect={() => setCursor(item.key)}
+      onToggle={() => toggle(item)}
+      onDismissDecision={(id) => act('lead.dismiss', { id: thread.id, decision: id })}
+    />
+  )
 
   // The counts, from every node, drawn or folded away: what needs the user (asking, stalled, failed, and decisions about
   // no lane), what runs (not what waits on the user), what's left to land (work not merged), what's queued.
