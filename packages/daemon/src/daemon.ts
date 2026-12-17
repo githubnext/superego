@@ -306,7 +306,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     named = host.machineName()
     relay.changedHere()
   }))
-  const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
+  const { outsideMayStart } = registerCoreActions(host, { machine, threads, files, relay })
   daemonLife.add(registerProjects(host))
   registerStorage(host.router, settings, {
     dataDir: options.dataDir,

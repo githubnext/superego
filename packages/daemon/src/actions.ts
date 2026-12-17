@@ -1,13 +1,11 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
-import { InboxDoc } from '@earendil-works/pi-durable'
 import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
 import { defineAction } from './extension.ts'
 import type { threadFiles } from './files.ts'
-import { clone, context, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
+import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
 import type { Relay } from './relay.ts'
 import { paneParams, type Threads, type ThreadStart } from './threads.ts'
 
@@ -16,8 +14,8 @@ export const OUTSIDE_THREADS = 'outside.startThreads'
 /** The kinds of setting whose value is text. */
 const TEXT_SETTINGS = new Set(['string', 'secret', 'choice', 'font', 'color', 'theme'])
 
-export function registerCoreActions(host: Host, { harness, machine, threads, files, relay }: {
-  harness: Harness; machine: MachineInfo; threads: Threads; files: ReturnType<typeof threadFiles>; relay: Relay
+export function registerCoreActions(host: Host, { machine, threads, files, relay }: {
+  machine: MachineInfo; threads: Threads; files: ReturnType<typeof threadFiles>; relay: Relay
 }) {
   const { options, settings, router, agent, mounted } = host
   /**
@@ -130,23 +128,7 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     id: 'thread.steer', title: 'Send a waiting message now', expose: ['ui', 'cli'], ...thread,
     description: 'Send a follow-up waiting for the agent to finish now: it becomes a steer, going in after the current step. The agent isn\'t stopped. `status`: `steers`, or what became of it first (`placed`: gone in already; `settled`: taken back or done).',
     params: obj({ thread: str(), submission: str() }),
-    async run({ thread: id, submission }) {
-      const m = await threads.get(id)
-      const sid = Number(submission) as SubmissionId
-      if (!Number.isInteger(sid)) throw new RpcError('invalid', `No message ${submission} in this thread`)
-      // The same item, its place in the queue and all, now a steer: in one commit, so it can't be placed meanwhile.
-      // What isn't in the inbox has gone in, or been taken back, already.
-      const steers = await m.conversation.commit(async (tx) => {
-        const item = (await tx.doc(InboxDoc, m.conversation.id)).items.find((i) => i.id === sid)
-        if (!item || item.mode === 'write') return false
-        item.mode = 'steer'
-        return true
-      }, context)
-      if (steers) return { status: 'steers' as const }
-      const record = await (await harness.submission(sid, context))?.status(context)
-      if (!record || record.conversationId !== m.conversation.id) throw new RpcError('not_found', `No message ${submission} in this thread`)
-      return { status: record.status === 'placed' ? 'placed' as const : 'settled' as const }
-    },
+    run: ({ thread: id, submission }) => threads.steer(id, submission),
   }))
   router.register(defineAction({
     id: 'thread.archive', title: 'Archive the thread', expose: ['ui', 'cli', 'outside'], keys: 'mod+shift+e', ...thread,
@@ -184,7 +166,6 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     id: 'pane.update', title: 'Change what a pane shows', expose: ['ui', 'cli'], ...thread,
     params: obj({ thread: str(), pane: str(), title: opt(str()), params: opt(unknown()) }),
     async run({ thread: id, pane, title, params }) {
-      await threads.get(id)
       let found = false
       await threads.updateMeta(id, (meta) => {
         const target = meta.panes?.find((p) => p.id === pane)
@@ -206,7 +187,6 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     id: 'pane.close', title: 'Close a pane', expose: ['ui', 'cli'], ...thread,
     params: obj({ thread: str(), pane: str() }),
     async run({ thread: id, pane }) {
-      await threads.get(id)
       let closed: Pane | undefined
       await threads.updateMeta(id, (meta) => {
         const index = (meta.panes ?? []).findIndex((p) => p.id === pane)
@@ -228,7 +208,6 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     description: "Move a pane to another place beside the thread: `to` is its place among the thread's panes, 0 first (past the end, last). The thread stays before them all.",
     params: obj({ thread: str(), pane: str(), to: int({ minimum: 0 }) }),
     async run({ thread: id, pane, to }) {
-      await threads.get(id)
       let found = false
       await threads.updateMeta(id, (meta) => {
         const panes = meta.panes ?? []
@@ -271,7 +250,6 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     description: "Set how panes are laid out beside the thread (`scroll` or `stack`). No `layout`: follow the app's default.",
     params: obj({ thread: str(), layout: opt(union([lit('scroll'), lit('stack')])) }),
     async run({ thread: id, layout }) {
-      await threads.get(id)
       await threads.updateMeta(id, (meta) => {
         if (layout === undefined) delete meta.paneLayout
         else meta.paneLayout = layout
@@ -283,7 +261,6 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     id: 'pane.focus', title: 'Bring a pane to the front', expose: ['ui', 'cli'], ...thread,
     params: obj({ thread: str(), pane: opt(str()) }),
     async run({ thread: id, pane }) {
-      await threads.get(id)
       await threads.updateMeta(id, (meta) => { if (pane && meta.panes?.some((p) => p.id === pane)) meta.pane = pane; else delete meta.pane })
       return null
     },
