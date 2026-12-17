@@ -24,6 +24,7 @@ import { buildSiblingHandoff, handoffMessage, HANDOFF_PROMPT, transcriptOf } fro
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, predictThreadRuntime, resolveThreadModelChange, resolveThreadRuntime } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
+import { busyError, createThreadGate } from './thread-gate.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
 type Usage = { cost?: { total?: number } }
@@ -126,27 +127,22 @@ type Made = { replacement?: boolean; profile?: ProfileRef; fork?: { conversation
 
 export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
-  // Shared during input preparation and submission, exclusive from the idle check through archive hooks
-  // and unmount. Never wait behind a hook: it may itself be trying to send to the same thread.
-  const reservations = new Map<string, { purpose: 'archive' | 'handoff'; released: Promise<void> }>()
-  const entering = new Map<string, number>()
-  function input<A extends unknown[], R>(run: (id: string, ...args: A) => Promise<R>) {
-    return async (thread: string, ...args: A) => {
-      const id = String(Number(thread))
-      const reservedFor = reservations.get(id)
-      if (reservedFor) throw new RpcError('busy', reservedFor.purpose === 'archive' ? 'This thread is being archived' : 'This thread is being handed off')
-      entering.set(id, (entering.get(id) ?? 0) + 1)
-      try { return await run(id, ...args) } finally {
-        const left = entering.get(id)! - 1
-        if (left) entering.set(id, left)
-        else {
-          entering.delete(id)
-          const m = mounted.get(id)
-          if (m) archiveIfDone(id, m)
-        }
-      }
-    }
-  }
+  const gate = createThreadGate({
+    isArchived: async (id) => Boolean((await metaOf(id)).archived),
+    // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
+    isWorking: async (id) => {
+      const { conversation } = await get(id)
+      return conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id)
+        return Boolean(live.run || live.compactions?.length || (await tx.doc(InboxDoc, conversation.id)).items.some((i) => i.mode !== 'write'))
+      }, context)
+    },
+    onIdle: (id) => {
+      const m = mounted.get(id)
+      if (m) archiveIfDone(id, m)
+    },
+  })
+  const { input, reserved } = gate
   const resume = input(async (_id, m: Mounted) => m.conversation.submit({ type: 'continue' }, context))
   /** The transcript watches open on each thread, to end when it's cleared (clients then watch again). */
   const transcriptWatches = new Map<string, Set<() => unknown>>()
@@ -1477,32 +1473,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * Says what the extensions did, each in a line of its own (`notes`). Once archived, the thread is unmounted so its
    * live watch and conversation state aren't retained in memory.
    */
-  const busy = () => new RpcError('busy', 'This thread is working. Wait for it to finish or stop it first.')
-  async function reserved<R>(thread: string, run: (id: string, archived: boolean) => Promise<R>, { refused = busy(), purpose = 'archive' }: { refused?: RpcError; purpose?: 'archive' | 'handoff' } = {}) {
-    const id = String(Number(thread))
-    if (reservations.has(id) || entering.has(id)) throw refused
-    let release!: () => void
-    const released = new Promise<void>(resolve => { release = resolve })
-    reservations.set(id, { purpose, released })
-    try {
-      if ((await metaOf(id)).archived) return await run(id, true)
-      // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
-      const { conversation } = await get(id)
-      const working = await conversation.commit(async (tx) => {
-        const live = await tx.doc(LiveDoc, conversation.id)
-        return Boolean(live.run || live.compactions?.length || (await tx.doc(InboxDoc, conversation.id)).items.some(i => i.mode !== 'write'))
-      }, context)
-      if (working) throw refused
-      return await run(id, false)
-    } finally {
-      reservations.delete(id)
-      release()
-      // A handoff can be refused without another watch update. Its release is
-      // progress for a deferred archive, just like the last input leaving.
-      const m = mounted.get(id)
-      if (purpose === 'handoff' && m) archiveIfDone(id, m)
-    }
-  }
   const archive = (thread: string) => reserved(thread, putAway)
   // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
   // return the new thread too: its prompt has already been sent and must not be offered again.
@@ -1569,25 +1539,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     await updateMeta(id, (m) => { m.archiveWhenDone = true })
     archiveIfDone(id, await get(id))
   }
-  // A watch update can arrive during the durable read. Only retry on progress, not on
-  // the busy result itself. A hook refusal (even RpcError busy) remains terminal.
-  const progressed = new WeakSet<Mounted>()
   function archiveIfDone(id: string, m: Mounted) {
-    if (reservations.has(id) && m.meta.archiveWhenDone) progressed.add(m)
-    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || entering.has(id) || reservations.has(id)) return
+    if (m.meta.archiveWhenDone) gate.markProgress(id)
+    if (!m.meta.archiveWhenDone || m.meta.archived || m.live?.run || gate.isHeld(id)) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
-    progressed.delete(m)
-    const admission = busy()
-    void reserved(id, putAway, { refused: admission }).then(async ({ notes }) => {
-      progressed.delete(m)
+    const admission = busyError()
+    void reserved(id, putAway, { refused: admission, onBusyWithProgress: () => archiveIfDone(id, m) }).then(async ({ notes }) => {
       const said = Object.values(notes)
       if (said.length) await note(id, `Archived. ${said.join(' ')}`)
     }, async (error) => {
-      if (error === admission) {
-        if (progressed.delete(m)) archiveIfDone(id, m)
-        return
-      }
+      if (error === admission) return
       await updateMeta(id, (meta) => { delete meta.archiveWhenDone })
       await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
     }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))
@@ -2108,14 +2070,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   return {
     archiving: {
-      thread(id: string) {
-        const reservation = reservations.get(String(Number(id)))
-        return reservation?.purpose === 'archive' ? reservation.released : undefined
-      },
-      inFolder(cwd: string) {
-        for (const [id, { purpose }] of reservations) if (purpose === 'archive' && mounted.get(id)?.meta.cwd === cwd) return true
-        return false
-      },
+      thread: (id: string) => gate.archivingThread(id),
+      inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze, unsnooze: (id: string) => endSnooze(String(Number(id)), 'user'), lookedAt, stopSnoozes,
     list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, startThread, resolveStart, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
