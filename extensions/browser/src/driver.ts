@@ -16,6 +16,7 @@ import { attributesOf, PAGE_EVENTS, RpcError, secretField, siteOf, type Json, ty
 import { diffLines, FIELDS, nodeOf, refOf, refsOf, renderTree, SNAPSHOT_CAP, treeOf, countOf, type AXNode, type FrameRead, type FrameTree, type Line } from './snapshot.ts'
 import { keyPress } from './keys.ts'
 import { OVERLAY_SCRIPT, overlayCall } from './overlay.ts'
+import { DriverFrames } from './driver-frames.ts'
 import { DriverLog, LOG_KEPT, READ_CAP, requestKey, type LogLevel } from './driver-log.ts'
 
 /** A page session, as the core gives it (`PageSession`): what a Driver uses of it. */
@@ -96,18 +97,8 @@ export class Driver {
   #logs = new DriverLog()
   #ready: Promise<void>
   #overlayFailed = false
-  /** The worlds of the agent's own in the page's frames, by frame (the main one's is `#world`). */
-  #frameWorlds = new Map<string, number>()
-  /** The page's frames run apart, as last listed; each one's ref prefix (`f1`, kept for the Driver's life), and back. */
-  #apart = new Map<string, PageFrame>()
-  #prefixes = new Map<string, string>()
-  #byPrefix = new Map<string, string>()
-  /** Which process each of the page's frames is in, as last read: a frame run apart's (by its id), or the page's (none). */
-  #processOf = new Map<string, string | undefined>()
-  /** The frames run apart whose events the Driver hears. */
-  #heard = new Set<string>()
-  /** The frames as the last read had them, by their `<iframe>`'s ref. */
-  #frameReads = new Map<string, FrameRead>()
+  /** The page's frames, across its processes: those run apart, where each is, what each held, the agent's worlds in them. */
+  #frames = new DriverFrames()
   /** The page's main frame, and its own world's execution context (for `evaluate`). */
   #mainFrame: string | undefined
   #pageWorld: number | undefined
@@ -158,14 +149,11 @@ export class Driver {
     page('Page.frameStartedLoading', () => { this.#loading = true })
     page('Page.frameStoppedLoading', () => { this.#loading = false; this.#networkAt = Date.now() })
     // A process's worlds go with its documents: the page's, or a frame's run apart (whose ids are its own).
-    const inProcess = (frame: string, from: string | undefined) => (this.#processOf.has(frame) ? this.#processOf.get(frame) : undefined) === from
     on('Runtime.executionContextsCleared', (_params, from) => {
       if (from === undefined) { this.#world = undefined; this.#pageWorld = undefined }
-      for (const frame of this.#frameWorlds.keys()) if (inProcess(frame, from)) this.#frameWorlds.delete(frame)
+      this.#frames.forgetWorlds(from)
     })
-    on('Runtime.executionContextDestroyed', ({ executionContextId }, from) => {
-      for (const [frame, world] of this.#frameWorlds) if (world === executionContextId && inProcess(frame, from)) this.#frameWorlds.delete(frame)
-    })
+    on('Runtime.executionContextDestroyed', ({ executionContextId }, from) => this.#frames.forgetWorlds(from, executionContextId))
     on('Network.requestWillBeSent', (params, from) => {
       const { requestId, frameId, type } = params
       // Not waited for: what stays open, and a frame's own document (one of another site's finishes in the frame's
@@ -279,9 +267,9 @@ export class Driver {
     let lines = tree
     if (scope) {
       const node = await this.#node(scope)
-      const ref = refOf(node.backend, this.#prefixOf(node.frame))
+      const ref = refOf(node.backend, this.#frames.prefixOf(node.frame))
       // A frame of a site the user hasn't let the agent use, asked for: they're asked (the step, on this refusal).
-      const site = this.#frameReads.get(ref)?.site
+      const site = this.#frames.readOf(ref)?.site
       if (site) throw new RpcError('site_not_allowed', `That frame is on ${site}, which the user hasn't let the agent use in this thread.`, { hint: 'Ask them to allow it.', data: { site } })
       lines = await this.#read(ref)
       if (!lines.length) throw new DriveError(`${scope} has nothing under it to read.`)
@@ -297,21 +285,9 @@ export class Driver {
   async #read(root?: string): Promise<Line[]> {
     const { nodes } = await this.page.send<{ nodes: AXNode[] }>('Accessibility.getFullAXTree', {})
     await this.#refresh()
-    const { owners, groups } = await this.#frames()
+    const { owners, groups } = await this.#readFrames()
     const secrets = await this.#secrets([{ nodes, prefix: '' }, ...groups])
     return treeOf(nodes, { url: this.url, secrets, frames: owners, ...(root !== undefined ? { root } : {}) })
-  }
-
-  /** A frame run apart's ref prefix (`f1`); none for the page's process. */
-  #prefixOf(frame: string | undefined) {
-    if (frame === undefined) return ''
-    let prefix = this.#prefixes.get(frame)
-    if (!prefix) {
-      prefix = `f${this.#prefixes.size + 1}`
-      this.#prefixes.set(frame, prefix)
-      this.#byPrefix.set(prefix, frame)
-    }
-    return prefix
   }
 
   /**
@@ -320,12 +296,8 @@ export class Driver {
    * nodes anew: their refs prefixed), with theirs in turn. One the user hasn't let the agent use is said to be, with its
    * site (to ask them).
    */
-  async #frames(): Promise<{ owners: Map<number, FrameRead>; groups: NodeGroup[] }> {
-    const apart = await this.page.frames()
-    this.#apart = new Map(apart.map((f) => [f.frame, f]))
-    for (const frame of this.#heard) if (!this.#apart.has(frame)) this.#heard.delete(frame)
-    this.#processOf = new Map()
-    this.#frameReads = new Map()
+  async #readFrames(): Promise<{ owners: Map<number, FrameRead>; groups: NodeGroup[] }> {
+    this.#frames.list(await this.page.frames())
     const groups: NodeGroup[] = []
     let left = FRAMES_READ
     const owners = new Map<number, FrameRead>()
@@ -336,10 +308,10 @@ export class Driver {
     const readProcess = async (frame: string | undefined) => {
       const { frameTree } = await this.#send<{ frameTree: FrameTree }>('Page.getFrameTree', {}, frame)
       const children: FrameTree[] = []
-      const walk = (tree: FrameTree) => { this.#processOf.set(tree.frame.id, frame); for (const child of tree.childFrames ?? []) { children.push(child); walk(child) } }
+      const walk = (tree: FrameTree) => { this.#frames.place(tree.frame.id, frame); for (const child of tree.childFrames ?? []) { children.push(child); walk(child) } }
       walk(frameTree)
       const map = ownersIn.get(frame)!
-      const prefix = this.#prefixOf(frame)
+      const prefix = this.#frames.prefixOf(frame)
       const reading = children.slice(0, Math.max(0, left))
       left -= reading.length
       await Promise.all(reading.map(async ({ frame: child }) => {
@@ -357,7 +329,7 @@ export class Driver {
             read = { url: child.url, why: site ? notAllowed(site) : 'not readable from the page', ...(site ? { site } : {}) }
           }
           map.set(backendNodeId, read)
-          this.#frameReads.set(refOf(backendNodeId, prefix), read)
+          this.#frames.keepRead(refOf(backendNodeId, prefix), read)
         } catch (error) {
           fatal(error)
           // Its <iframe> gone meanwhile: nothing to put it under.
@@ -367,15 +339,15 @@ export class Driver {
     await readProcess(undefined)
     // Those run apart, each once its parent's process is read (one may hold another): one inside a frame not read
     // isn't either.
-    let waiting = [...this.#apart.values()]
+    let waiting = this.#frames.allApart()
     while (waiting.length && left > 0) {
-      const ready = waiting.filter((f) => this.#processOf.has(f.parent))
+      const ready = waiting.filter((f) => this.#frames.placed(f.parent))
       if (!ready.length) break
       waiting = waiting.filter((f) => !ready.includes(f))
       await Promise.all(ready.map(async (info) => {
         if (left-- <= 0) return
-        const parent = this.#processOf.get(info.parent)
-        const prefix = this.#prefixOf(info.frame)
+        const parent = this.#frames.processOf(info.parent)
+        const prefix = this.#frames.prefixOf(info.frame)
         try {
           const { backendNodeId } = await this.#send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: info.frame }, parent)
           let read: FrameRead
@@ -388,7 +360,7 @@ export class Driver {
               ownersIn.set(info.frame, mine)
               read = { url: info.url, nodes, prefix, owners: mine }
               groups.push({ nodes, prefix, frame: info.frame })
-              await this.#hear(info.frame)
+              await this.#frames.hear(info.frame, async () => { for (const domain of FRAME_DOMAINS) await this.#send(`${domain}.enable`, {}, info.frame) })
               await readProcess(info.frame)
             } catch (error) {
               fatal(error)
@@ -397,7 +369,7 @@ export class Driver {
             }
           }
           ownersIn.get(parent)?.set(backendNodeId, read)
-          this.#frameReads.set(refOf(backendNodeId, this.#prefixOf(parent)), read)
+          this.#frames.keepRead(refOf(backendNodeId, this.#frames.prefixOf(parent)), read)
         } catch (error) {
           fatal(error)
           // Gone meanwhile (it loads in its parent's process now, or went): the next read has it as it is.
@@ -405,18 +377,6 @@ export class Driver {
       }))
     }
     return { owners, groups }
-  }
-
-  /** Hear frame run apart `frame`'s console and requests (once), as the page's. */
-  async #hear(frame: string) {
-    if (this.#heard.has(frame)) return
-    this.#heard.add(frame)
-    try {
-      for (const domain of FRAME_DOMAINS) await this.#send(`${domain}.enable`, {}, frame)
-    } catch (error) {
-      this.#heard.delete(frame)
-      throw error
-    }
   }
 
   /** The fields holding a secret (a one-time code, a card's number), by ref: their values aren't the agent's to read. */
@@ -462,8 +422,8 @@ export class Driver {
       this.#tree = await this.#read()
       this.#refs = refsOf(this.#tree)
     }
-    const frame = parsed.prefix ? this.#byPrefix.get(parsed.prefix) : undefined
-    if (!this.#refs.has(key) || (parsed.prefix && (!frame || !this.#apart.has(frame)))) {
+    const frame = parsed.prefix ? this.#frames.frameOf(parsed.prefix) : undefined
+    if (!this.#refs.has(key) || (parsed.prefix && (!frame || !this.#frames.apart(frame)))) {
       throw new DriveError(`${ref} isn't on the page now (it changed, or went to another page): read it again with browser_snapshot.`)
     }
     return { backend: parsed.backend, ...(frame !== undefined ? { frame } : {}) }
@@ -484,9 +444,9 @@ export class Driver {
    */
   async #originOf(frame: string | undefined, depth = 0): Promise<{ x: number; y: number }> {
     if (frame === undefined) return { x: 0, y: 0 }
-    const info = this.#apart.get(frame)
-    if (!info || !this.#processOf.has(info.parent) || depth >= NESTED_MAX) throw new DriveError("That frame isn't on the page now (it went, or moved): read it again with browser_snapshot.")
-    const parent = this.#processOf.get(info.parent)
+    const info = this.#frames.apart(frame)
+    if (!info || !this.#frames.placed(info.parent) || depth >= NESTED_MAX) throw new DriveError("That frame isn't on the page now (it went, or moved): read it again with browser_snapshot.")
+    const parent = this.#frames.processOf(info.parent)
     const { backendNodeId } = await this.#send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: frame }, parent)
     const corner = await this.#contentCorner(backendNodeId, parent)
     const above = await this.#originOf(parent, depth + 1)
@@ -533,7 +493,7 @@ export class Driver {
       if (frame === node.frame) break
       // What's there is a frame run apart's <iframe>: what's there in it.
       const { node: there } = await this.#send<{ node: { frameId?: string } }>('DOM.describeNode', { backendNodeId: hit }, frame)
-      if (!there.frameId || !this.#apart.has(there.frameId)) break
+      if (!there.frameId || !this.#frames.apart(there.frameId)) break
       const corner = await this.#contentCorner(hit, frame)
       at = { x: at.x - corner.x, y: at.y - corner.y }
       frame = there.frameId
@@ -557,7 +517,7 @@ export class Driver {
     const { node: dom } = await this.#send<{ node: { localName?: string; nodeName: string; attributes?: string[] } }>('DOM.describeNode', { backendNodeId: cover.backend }, cover.frame)
     const attrs = attributesOf(dom.attributes)
     const what = `<${dom.localName || dom.nodeName.toLowerCase()}${attrs.id ? `#${attrs.id}` : ''}${attrs.class ? `.${attrs.class.trim().split(/\s+/).slice(0, 2).join('.')}` : ''}>`
-    const coverRef = refOf(cover.backend, this.#prefixOf(cover.frame))
+    const coverRef = refOf(cover.backend, this.#frames.prefixOf(cover.frame))
     const named = this.#tree && refsOf(this.#tree).has(coverRef) ? ` (${this.labelOf(coverRef)} [ref=${coverRef}])` : ''
     throw new DriveError(`${ref} is covered by ${what}${named} there: deal with that first (close it, scroll), or click that.`)
   }
@@ -708,7 +668,7 @@ export class Driver {
         const node = until.ref !== undefined ? nodeOf(until.ref) : goneRef
         if (node === undefined) throw new DriveError(`"${until.ref}" isn't a ref: give one from browser_snapshot, as e12.`)
         // In a frame run apart that's gone: not drawn.
-        const frame = node.prefix ? this.#byPrefix.get(node.prefix) ?? node.prefix : undefined
+        const frame = node.prefix ? this.#frames.frameOf(node.prefix) ?? node.prefix : undefined
         const { quads } = await this.#send<{ quads: Quad[] }>('DOM.getContentQuads', { backendNodeId: node.backend }, frame).catch((error: unknown) => {
           if (error instanceof RpcError && error.kind !== 'command_failed') throw error
           return { quads: [] as Quad[] }
@@ -987,9 +947,8 @@ export class Driver {
     const walk = (tree: FrameTree) => { for (const child of tree.childFrames ?? []) { frames.push(child.frame.id); walk(child) } }
     walk(frameTree)
     for (const id of frames.slice(0, FRAMES_READ)) {
-      const world = this.#frameWorlds.get(id) ?? await this.#send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: id, worldName: 'superego-agent' }, frame).then((r) => {
-        this.#processOf.set(id, frame)
-        this.#frameWorlds.set(id, r.executionContextId)
+      const world = this.#frames.worldOf(id) ?? await this.#send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: id, worldName: 'superego-agent' }, frame).then((r) => {
+        this.#frames.keepWorld(id, frame, r.executionContextId)
         return r.executionContextId
       }, (error: unknown) => {
         // A frame the agent may not use: not where it is, for the agent.
@@ -999,7 +958,7 @@ export class Driver {
       const found = world === undefined ? undefined : await tryIn(world)
       if (found) return found
     }
-    throw new DriveError(`${refOf(backend, this.#prefixOf(frame))} isn't on the page now: read it again with browser_snapshot.`)
+    throw new DriveError(`${refOf(backend, this.#frames.prefixOf(frame))} isn't on the page now: read it again with browser_snapshot.`)
   }
 
   async #evaluate(expression: string, byValue = false) {
