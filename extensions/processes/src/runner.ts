@@ -8,7 +8,6 @@ import { randomBytes } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { StringDecoder } from 'node:string_decoder'
 import { adoptGroup, processTable, type JsonFile, type ProcessTable } from '@superegotools/daemon/sdk'
 import { RpcError } from '@superegotools/protocol'
 import { matcher, OutputLog, stripAnsi } from './log.ts'
@@ -121,23 +120,46 @@ const clock = (at: number) => new Date(at).toTimeString().slice(0, 5)
 /** A line of the runner's own in a process's output: dim, so the pane sets it apart; plain text strips it. */
 const line = (text: string) => `\u001b[2m── ${text} ──\u001b[0m\n`
 
-/** What follows a live process: its group, its log's tail, those waiting on it. */
+type ProcessGroup = { stop(): Promise<unknown>; release?(): void }
+
+/** Mutually exclusive runtime handles for a process: running (group + log tail), waiting to retry, or idle. */
+type RuntimeState =
+  | { kind: 'idle' }
+  | { kind: 'active'; group: ProcessGroup; tail: Tail }
+  | { kind: 'retrying'; timer: ReturnType<typeof setTimeout> }
+
+/** What follows a live process: its runtime handle, in-flight exit recording, and serialized mutation queue. */
 type Live = {
   generation: number
-  group?: { stop(): Promise<unknown>; release?(): void }
+  runtime: RuntimeState
   /** Resolves once the run it's for has been recorded as ended. */
   finished?: Promise<void>
-  tail?: Tail
-  /** A restart's backoff timer (`on-failure`). */
-  timer?: ReturnType<typeof setTimeout>
   /** One change at a time: starts, stops and restarts of it queue. */
   queue: Promise<unknown>
+}
+
+/** Clear per-run outcome and live-process fields before starting a new run. */
+function resetForRun(record: ProcessRecord, start: number, boot: string | undefined) {
+  record.start = start
+  delete record.stop
+  for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'url'] as const) {
+    delete record[key]
+  }
+  record.startedAt = Date.now()
+  if (boot) record.boot = boot
+  else delete record.boot
+}
+
+/** Clear fields that only apply while a process is live. */
+function clearLiveFields(record: ProcessRecord) {
+  delete record.pid
+  delete record.pidStart
+  delete record.url
 }
 
 /** A log followed from a position: new output as it comes. */
 class Tail {
   pos: number
-  private readonly decoder = new StringDecoder('utf8')
   private watcher: FSWatcher | undefined
   private timer: ReturnType<typeof setInterval> | undefined
   private busy = false
@@ -277,7 +299,7 @@ export class Runner {
 
   private liveOf(id: string): Live {
     let state = this.lives.get(id)
-    if (!state) this.lives.set(id, state = { generation: 0, queue: Promise.resolve() })
+    if (!state) this.lives.set(id, state = { generation: 0, runtime: { kind: 'idle' }, queue: Promise.resolve() })
     return state
   }
 
@@ -397,8 +419,7 @@ export class Runner {
   async remove(id: string) {
     return this.queued(id, async (record) => {
       if (live(record.state)) throw new Error(`${id} is ${record.state}: stop it first`)
-      clearTimeout(this.lives.get(id)?.timer)
-      delete record.retryAt
+      this.cancelRetry(record)
       this.records.delete(id)
       this.lives.delete(id)
       this.listeners.delete(id)
@@ -440,21 +461,15 @@ export class Runner {
     const log = this.logOf(record)
     const boot = await this.bootNow()
     await this.host.beforeStart(record.owner)
-    clearTimeout(state.timer)
+    this.clearTimer(state)
     const generation = ++state.generation
     record.run++
     if (record.run > 1) await log.note(`\n${line(`run ${record.run} · ${clock(Date.now())}`)}`)
-    record.start = await log.end()
-    delete record.stop
-    for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'url'] as const) delete record[key]
-    record.startedAt = Date.now()
-    if (boot) record.boot = boot
-    else delete record.boot
+    resetForRun(record, await log.end(), boot)
     const group = await startDetached({
       dir: folder, log: log.path, command: record.command, cwd: record.cwd, env: record.env, grace: record.grace,
       ...(this.shell ? { shell: this.shell } : {}),
     })
-    state.group = group
     const pid = group.child.pid
     if (pid !== undefined) {
       record.pid = pid
@@ -462,7 +477,7 @@ export class Runner {
       if (start) record.pidStart = start
     }
     record.state = pid === undefined ? 'failed' : record.ready ? 'starting' : 'running'
-    this.follow(record, record.start)
+    state.runtime = { kind: 'active', group, tail: this.follow(record, record.start) }
     state.finished = group.exited.then(async (exit) => {
       const code = exit.error ? undefined : exit.code
       await this.finish(record, generation, { code, signal: exit.signal, stopped: exit.stopped, ...(exit.error ? { error: exit.error.message } : {}) })
@@ -473,9 +488,9 @@ export class Runner {
   }
 
   /** Follow its log from `pos`: ready text, waiters, the live mark. */
-  private follow(record: ProcessRecord, pos: number) {
+  private follow(record: ProcessRecord, pos: number): Tail {
     const state = this.liveOf(record.id)
-    state.tail?.stop()
+    if (state.runtime.kind === 'active') state.runtime.tail.stop()
     const test = record.ready ? matcher(record.ready) : undefined
     let window = ''
     // The line being written, till it ends: an address is looked for in whole lines (one may come in pieces).
@@ -502,12 +517,18 @@ export class Runner {
         }
       }
     }, () => { record.base = tail.log.base; void this.save() }, (error) => this.host.error(`couldn't read ${record.id}'s output`, error))
-    state.tail = tail
     void tail.pull()
+    return tail
+  }
+
+  private clearTimer(state: Live | undefined) {
+    if (state?.runtime.kind !== 'retrying') return
+    clearTimeout(state.runtime.timer)
+    state.runtime = { kind: 'idle' }
   }
 
   private cancelRetry(record: ProcessRecord) {
-    clearTimeout(this.lives.get(record.id)?.timer)
+    this.clearTimer(this.lives.get(record.id))
     delete record.retryAt // also invalidates a timer callback already in the queue
   }
 
@@ -515,11 +536,11 @@ export class Runner {
   private async halt(record: ProcessRecord) {
     const state = this.liveOf(record.id)
     if (live(record.state)) {
-      if (!state.group) throw new Error(`Cannot stop ${record.id}: no process group`)
+      if (state.runtime.kind !== 'active') throw new Error(`Cannot stop ${record.id}: no process group`)
       record.stopped = true
       record.state = 'stopping'
       this.touch(record)
-      await state.group.stop()
+      await state.runtime.group.stop()
       await state.finished
     }
     // An exit already being recorded may itself have scheduled a retry.
@@ -542,10 +563,11 @@ export class Runner {
       await sleep(SETTLE)
       if (this.closed || state.generation !== generation) return
     }
-    await state.tail?.pull()
-    state.tail?.stop()
-    state.tail = undefined
-    state.group = undefined
+    if (state.runtime.kind === 'active') {
+      await state.runtime.tail.pull()
+      state.runtime.tail.stop()
+      state.runtime = { kind: 'idle' }
+    }
     const failed = !stopped && (how.error !== undefined || code !== 0)
     record.state = failed ? 'failed' : 'exited'
     record.endedAt = Date.now()
@@ -554,10 +576,8 @@ export class Runner {
     if (stopped) record.stopped = true
     if (how.error) record.error = how.error
     if (how.whileAway) record.whileAway = true
-    delete record.pid
-    delete record.pidStart
     // Its server's gone with it.
-    delete record.url
+    clearLiveFields(record)
     record.stop = await this.logOf(record).end()
     await this.logOf(record).note(line(endedHow(record))).catch((error) => this.host.error(`couldn't write ${record.id}'s output`, error))
     this.host.output(record, await this.mark(record))
@@ -586,7 +606,7 @@ export class Runner {
   /** Start it again once its `retryAt` comes. */
   private schedule(record: ProcessRecord) {
     const state = this.liveOf(record.id)
-    clearTimeout(state.timer)
+    this.clearTimer(state)
     const generation = state.generation
     const due = () => {
       if (this.closed || this.records.get(record.id) !== record) return
@@ -598,8 +618,9 @@ export class Runner {
         this.host.error(`couldn't restart ${record.id}`, error)
       })
     }
-    state.timer = setTimeout(due, Math.max(0, (record.retryAt ?? 0) - Date.now()))
-    state.timer.unref()
+    const timer = setTimeout(due, Math.max(0, (record.retryAt ?? 0) - Date.now()))
+    timer.unref()
+    state.runtime = { kind: 'retrying', timer }
   }
 
   /** What its exit file says: the code its last run exited with, if it got to write it, and when it did. */
@@ -619,6 +640,46 @@ export class Runner {
   }
   private async exitCode(record: ProcessRecord) { return (await this.exitOf(record))?.code }
 
+  /** Reconcile one persisted record on daemon startup; returns whether it should be restarted (`keep`). */
+  private async adoptOne(record: ProcessRecord, boot: string | undefined): Promise<boolean> {
+    if (record.state === 'failed' && record.restart === 'on-failure' && record.retryAt !== undefined) {
+      this.schedule(record)
+      return false
+    }
+    if (!live(record.state)) return false
+    const state = this.liveOf(record.id)
+    const generation = ++state.generation
+    const rebooted = Boolean(boot && record.boot && record.boot !== boot)
+    const stillRunning = !rebooted && record.pid !== undefined && record.pidStart !== undefined
+      && (await this.processes.lookup(record.pid))?.start === record.pidStart
+    if (stillRunning) {
+      const group = adoptGroup(record.pid!, { grace: record.grace, start: record.pidStart! })
+      // Starting still: its ready text is looked for from its run's start.
+      const from = record.state === 'starting' ? record.start : await this.logOf(record).end()
+      state.runtime = { kind: 'active', group, tail: this.follow(record, from) }
+      state.finished = group.exited.then((exit) => this.finish(record, generation, { stopped: exit.stopped, whileAway: false }))
+      if (record.state === 'stopping') void this.queued(record.id, () => this.halt(record))
+      return false
+    }
+    const exit = rebooted ? undefined : await this.exitOf(record)
+    // Ended by SIGTERM, SIGHUP or SIGINT while no daemon ran: sent to all as the session ended (a logout), not a failure.
+    if (exit && !sessionEnd(exit.code)) {
+      await this.finish(record, generation, { code: exit.code, stopped: record.state === 'stopping', whileAway: true })
+      return false
+    }
+    await this.markLost(record, rebooted || !exit ? 'stopped by a restart of the machine' : 'stopped as the session ended', exit?.at)
+    return record.keep
+  }
+
+  private async markLost(record: ProcessRecord, error: string, endedAt = Date.now()) {
+    record.state = 'lost'
+    record.endedAt = endedAt
+    record.error = error
+    clearLiveFields(record)
+    await this.logOf(record).note(line('gone with a restart')).catch((err) => this.host.error(`couldn't write ${record.id}'s output`, err))
+    this.touch(record)
+  }
+
   /**
    * Take back what an earlier daemon left live: still running (its pid that same process), it's followed again; ended
    * meanwhile (its exit file), it's recorded so and reported; started before the machine last booted, or ended by
@@ -630,37 +691,7 @@ export class Runner {
     const again: ProcessRecord[] = []
     const boot = await this.bootNow()
     for (const record of this.records.values()) {
-      if (record.state === 'failed' && record.restart === 'on-failure' && record.retryAt !== undefined) { this.schedule(record); continue }
-      if (!live(record.state)) continue
-      const state = this.liveOf(record.id)
-      const generation = ++state.generation
-      const rebooted = Boolean(boot && record.boot && record.boot !== boot)
-      const there = !rebooted && record.pid !== undefined && record.pidStart !== undefined && (await this.processes.lookup(record.pid))?.start === record.pidStart
-      if (there) {
-        const group = adoptGroup(record.pid!, { grace: record.grace, start: record.pidStart! })
-        state.group = group
-        // Starting still: its ready text is looked for from its run's start.
-        this.follow(record, record.state === 'starting' ? record.start : await this.logOf(record).end())
-        state.finished = group.exited.then((exit) => this.finish(record, generation, { stopped: exit.stopped, whileAway: false }))
-        if (record.state === 'stopping') void this.queued(record.id, () => this.halt(record))
-        continue
-      }
-      const exit = rebooted ? undefined : await this.exitOf(record)
-      // Ended by SIGTERM, SIGHUP or SIGINT while no daemon ran: sent to all as the session ended (a logout), not a failure.
-      const withSession = exit && sessionEnd(exit.code)
-      if (exit && !withSession) {
-        await this.finish(record, generation, { code: exit.code, stopped: record.state === 'stopping', whileAway: true })
-        continue
-      }
-      record.state = 'lost'
-      delete record.url
-      record.endedAt = exit?.at ?? Date.now()
-      record.error = rebooted || !exit ? 'stopped by a restart of the machine' : 'stopped as the session ended'
-      delete record.pid
-      delete record.pidStart
-      await this.logOf(record).note(line('gone with a restart')).catch((error) => this.host.error(`couldn't write ${record.id}'s output`, error))
-      this.touch(record)
-      if (record.keep) again.push(record)
+      if (await this.adoptOne(record, boot)) again.push(record)
     }
     for (const record of again) await this.queued(record.id, () => this.begin(record)).catch((error) => this.host.error(`couldn't start ${record.id} again`, error))
     return again
@@ -678,9 +709,13 @@ export class Runner {
   close() {
     this.closed = true
     for (const state of this.lives.values()) {
-      state.tail?.stop()
-      state.group?.release?.()
-      clearTimeout(state.timer)
+      if (state.runtime.kind === 'active') {
+        state.runtime.tail.stop()
+        state.runtime.group.release?.()
+      } else if (state.runtime.kind === 'retrying') {
+        clearTimeout(state.runtime.timer)
+      }
+      state.runtime = { kind: 'idle' }
     }
     return this.store.settled()
   }
