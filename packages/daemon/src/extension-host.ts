@@ -275,23 +275,19 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     }
     return machineOffCache = off
   }
+  /** Add any optional app extensions from `names` to `target` (unknown or required names are ignored). */
+  function addOptionalWithout(target: Set<string>, names: readonly string[] | undefined) {
+    if (!names?.length) return
+    for (const name of names) {
+      const record = records.get(name)
+      if (record && isOptionalApp(record)) target.add(name)
+    }
+  }
   /** The optional extensions turned off on this machine, left out by a profile, or by the thread as it started (`meta.without`). */
   function switchedOff(profile?: LoadedProfile, meta?: Pick<ThreadMeta, 'without'>): Set<string> {
     const without = new Set(machineSwitchedOff())
-    const profileWithout = profile?.spec.without
-    if (profileWithout?.length) {
-      for (const name of profileWithout) {
-        const r = records.get(name)
-        if (r && isOptionalApp(r)) without.add(name)
-      }
-    }
-    const metaWithout = meta?.without
-    if (metaWithout?.length) {
-      for (const name of metaWithout) {
-        const r = records.get(name)
-        if (r && isOptionalApp(r)) without.add(name)
-      }
-    }
+    addOptionalWithout(without, profile?.spec.without)
+    addOptionalWithout(without, meta?.without)
     return without
   }
   /** Choosers that threw once: logged then, not on every thread's info after. */
@@ -318,10 +314,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   function choiceAndWithout(id?: string, meta?: ThreadMeta, profile?: LoadedProfile) {
     const without = switchedOff(profile, meta)
     const choice = meta && choiceOf(id, meta, without)
-    for (const name of choice?.without ?? []) {
-      const about = known(name)
-      if (about && !about.required) without.add(about.name)
-    }
+    addOptionalWithout(without, choice?.without)
     return { choice, without }
   }
   /**
@@ -466,13 +459,25 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return working ? { working } : {}
   }
 
+  /** Resolve parts an extension named in `agentFor` or `agentParts` against those it gave with `always: false`. */
+  function resolveChosenParts(owner: string, parts: readonly Extension[] | undefined, onMissing: (name: string) => void): Extension[] {
+    if (!parts?.length) return []
+    const owned = chosenParts.get(owner)
+    const resolved: Extension[] = []
+    for (const part of parts) {
+      const installed = owned?.get(part.name)
+      if (installed) resolved.push(installed)
+      else onMissing(part.name)
+    }
+    return resolved
+  }
+
   /** What an `agentParts` did wrong, said once (not on every turn of every thread). */
   const adderSaid = new WeakMap<object, Set<string>>()
-  const once = (adder: object, what: string, say: () => void): undefined => {
+  const once = (adder: object, what: string, say: () => void) => {
     const said = adderSaid.get(adder) ?? new Set<string>()
     adderSaid.set(adder, said)
     if (!said.has(what)) { said.add(what); say() }
-    return undefined
   }
   /**
    * What extensions add to a thread's agent at submit (`agentParts`), each in the order they were set up: asked all at
@@ -498,8 +503,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), partsLimit) }),
         ])
         if (parts === 'late') { console.warn(`Extension ${adder.owner}: agentParts took over ${partsLimit / 1000}s; this turn goes without its parts`); return [] }
-        return (parts ?? []).map((part) => chosenParts.get(adder.owner)?.get(part.name) ?? once(adder, `gave ${part.name}`, () => console.warn(`agentParts of ${adder.owner} gave ${part.name}, which it doesn't give with agent(part, { always: false })`)))
-          .filter((part) => part !== undefined)
+        return resolveChosenParts(adder.owner, parts ?? undefined, (name) =>
+          once(adder, `gave ${name}`, () => console.warn(`agentParts of ${adder.owner} gave ${name}, which it doesn't give with agent(part, { always: false })`)))
       } catch (error) {
         once(adder, 'failed', () => console.error(`Extension ${adder.owner}: agentParts failed:`, error))
         return []
@@ -537,9 +542,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const profiles = later.profiles()
     const { profile, choice, without, model, thinkingLevel } = await modelChoiceOf(id, meta)
     // Only parts its own extension gave with `always: false`.
-    const chosen = (choice?.extensions ?? []).map((part) => chosenParts.get(choice!.by)?.get(part.name) ?? console.warn(`agentFor of ${choice!.by} chose ${part.name}, which it doesn't give with agent(part, { always: false })`)).filter((part) => part !== undefined)
+    const chosen = choice
+      ? resolveChosenParts(choice.by, choice.extensions, (name) =>
+        console.warn(`agentFor of ${choice.by} chose ${name}, which it doesn't give with agent(part, { always: false })`))
+      : []
     const added = id === undefined ? [] : await partsAdded(id, meta, without, profile, choice)
-    // Each part once: one a chooser and an adder both give, where the chooser put it.
+    // Each part once, in order: always-on built-ins, chooser's, adders', profile's, and tool-calls observer.
     const extensions = [...new Set([...partsFor(without), ...chosen, ...added, ...(profile ? profiles.partsOf(profile) : []), toolCallsPart])]
     // Always said, never left as it was: instructions a chooser gave go when it no longer answers.
     const instructions = choice?.instructions ?? (profile?.spec.prompt || null)
