@@ -10,14 +10,16 @@ import {
   type Round, type Shape, type Viewport,
 } from './shared.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Edge, type Head, type Heights, type Item, type Kept, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Edge, type Head, type Heights, type Item, type Kept, type PromptChange, type Rect,
 } from './model.ts'
+import {
+  anchorOf, clampZ, FREE_LABEL, normRect, pinchView, r3, smoothPath, useBoardGestures, type Gesture, type Tool, type View,
+} from './gestures.ts'
 import { drawnPx, nearView, WHOLE } from './sizes.ts'
-import { GRID, gridLevels, snapMove, snapResize, type Guide } from './snap.ts'
+import { gridLevels } from './snap.ts'
 import { wheelOwner, type WheelGesture } from './wheel.ts'
 
-export type View = { x: number; y: number; z: number }
-export type Tool = 'select' | 'hand' | 'comment' | 'ellipse' | 'pen'
+export { pinchView, type Tool, type View }
 
 export type PromptOptions = { n: number; size: Viewport; quality: Quality; model?: string; mode?: RunMode }
 export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptions; centre: { x: number; y: number } }
@@ -136,14 +138,10 @@ const NARROW = 600
 /** The reading drawer's width, and the narrowest board it opens beside (narrower, the note covers the board). */
 const DRAWER_W = 480
 const DRAWER_MIN = 800
-const MIN_Z = 0.02
-const MAX_Z = 4
 /** The board's own things (heads, stickies, notes): drawn BOARD_SCALE times their CSS size, from their top left. */
 const boardScaled = { transform: `scale(${BOARD_SCALE})`, transformOrigin: '0 0' } as const
 /** How often (ms) at most the sizes pictures are drawn at are told, while the view moves. */
 const SIZES_EVERY = 150
-const clampZ = (z: number) => Math.min(MAX_Z, Math.max(MIN_Z, z))
-const r3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** The shapes an image is made in, and its qualities: as the prompt box and a prompt on the board offer them. */
 const SHAPES: { label: string; size: Viewport }[] = IMAGE_SIZES.map(({ label, width, height }) => ({ label, size: { width, height } }))
@@ -190,46 +188,8 @@ export type DropPlace = { at: { x: number; y: number } } | { centre: { x: number
 /** Whether a key or a paste is a field's: typed into it, not the board's. */
 const inField = (e: React.SyntheticEvent) => Boolean((e.target as HTMLElement).closest('textarea, input, select, [contenteditable]:not([contenteditable="false"])'))
 
-/** A Mac's ⌃-click is a right-click: the context menu's, not a press on the board. */
-const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent)
-/** Held while dragging or resizing, it goes where it's put, unsnapped: the command key (⌘, Ctrl off macOS). */
-const FREE_KEY = MAC ? 'Meta' : 'Control'
-const FREE_LABEL = MAC ? '⌘' : 'Ctrl'
-const freeHeld = (e: { metaKey: boolean; ctrlKey: boolean }) => MAC ? e.metaKey : e.ctrlKey
-
 /** An item of the right-click menu. */
 type Entry = { label: string; hint?: string; run(): void }
-
-/** How far a press goes before it's a drag rather than a tap: a finger wobbles more than a mouse. */
-const SLOP = { mouse: 3, touch: 8 }
-/** Two taps this close in time (ms) and place (px) are a double tap. */
-const DOUBLE_TAP = { ms: 350, px: 30 }
-
-type Gesture =
-  /** The view dragged by one pointer (`id`), from where it was last (`lx`, `ly`). A finger's on the empty board (`tap`) clears the selection if it's lifted without moving. */
-  | { kind: 'pan'; id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean; tap?: boolean }
-  /** Two fingers: the view zoomed by how far apart they are and moved with the point between them (in the board's box). */
-  | { kind: 'pinch'; mx: number; my: number; dist: number }
-  | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
-  /**
-   * Items moved, once the press has gone past its slop; `before` is the selection the press changed, back if it's
-   * cancelled. `dx`, `dy` as snapped, with the `guides` of what it's lined up with; `cx`, `cy`: where the pointer was last.
-   */
-  | { kind: 'move'; sx: number; sy: number; cx: number; cy: number; dx: number; dy: number; guides: Guide[]; keys: string[]; moved: boolean; tap: string; slop: number; touch: boolean; before: Set<string> }
-  | { kind: 'resize'; key: string; sx: number; cx: number; start: Rect; w: number; guides: Guide[] }
-  | { kind: 'ellipse'; x0: number; y0: number; x1: number; y1: number }
-  | { kind: 'pen'; points: [number, number][] }
-  /** A finger with the comment tool: a pin where it's lifted, unless it moved (then it pans). */
-  | { kind: 'pin'; id: number; sx: number; sy: number; on: string; x: number; y: number }
-
-type Point = { x: number; y: number }
-
-/** Two fingers moved: the view zoomed about where they were by how much further apart they are, and moved with them. */
-export function pinchView(v: View, from: { mx: number; my: number; dist: number }, to: { mx: number; my: number; dist: number }): View {
-  const z = clampZ(v.z * (from.dist > 0 ? to.dist / from.dist : 1))
-  const k = z / v.z
-  return { z, x: to.mx - (from.mx - v.x) * k, y: to.my - (from.my - v.y) * k }
-}
 
 /** Where a popover beside a pin starts (from the pin) and how wide it is, kept inside a board `room` wide. */
 function besidePin(x: number, room: number, gap: number, width: number): { left: number; width: number } {
@@ -404,14 +364,6 @@ export function Board(props: BoardProps) {
   const [space, setSpace] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [markSel, setMarkSel] = useState<string | undefined>()
-  // The gesture under way, and the pointers down on the board: read as events come, before React draws again.
-  const [gesture, setGestureState] = useState<Gesture | undefined>()
-  const live = useRef<Gesture | undefined>(undefined)
-  const setGesture = (next: Gesture | undefined) => { live.current = next; setGestureState(next) }
-  const pointers = useRef(new Map<number, Point>())
-  /** The last pointer's kind (a finger's double tap is the board's own), and the last tap of a finger on an item. */
-  const lastPointer = useRef('mouse')
-  const lastTap = useRef<{ key: string; at: number; x: number; y: number } | undefined>(undefined)
   const [pinDraft, setPinDraft] = useState<{ on: string; x: number; y: number } | undefined>()
   const [openPin, setOpenPin] = useState<string | undefined>()
   const [focus, setFocus] = useState<string | undefined>()
@@ -475,241 +427,16 @@ export function Board(props: BoardProps) {
     return { z, x: cx - (cx - v.x) * (z / v.z), y: cy - (cy - v.y) * (z / v.z) }
   })
 
-  /** The frame under a world point, else the nearest within reach. */
-  const frameAt = (x: number, y: number, reach = 240): Item | undefined => {
-    let best: Item | undefined
-    let bestD = reach / view.z
-    for (const i of a.items) {
-      if (i.kind !== 'frame') continue
-      const r = i.rect
-      const d = Math.hypot(Math.max(r.x - x, 0, x - (r.x + r.w)), Math.max(r.y - y, 0, y - (r.y + r.h)))
-      if (d === 0) return i
-      if (d < bestD) { bestD = d; best = i }
-    }
-    return best
-  }
-
-  const frac = (r: Rect, x: number, y: number): [number, number] => [r3((x - r.x) / r.w), r3((y - r.y) / r.h)]
-
-  /** The first two pointers down: the point between them in the board's box, and how far apart they are. */
-  const pair = () => {
-    const [p, q] = [...pointers.current.values()] as [Point, Point]
-    const r = box.current!.getBoundingClientRect()
-    return { mx: (p.x + q.x) / 2 - r.left, my: (p.y + q.y) / 2 - r.top, dist: Math.hypot(p.x - q.x, p.y - q.y) }
-  }
-
-  /** The gesture under way dropped, leaving nothing behind: no mark, no move, the selection as it was before it. */
-  function abandon() {
-    const g = live.current
-    if (g?.kind === 'marquee') setSelected(g.base)
-    if (g?.kind === 'move' && !g.moved) setSelected(g.before)
-    setGesture(undefined)
-  }
-
-  /** The pointers left after one lifts during a pinch: two still pinch, one pans, none ends it. */
-  function afterPinch() {
-    const left = [...pointers.current]
-    if (left.length >= 2) { setGesture({ kind: 'pinch', ...pair() }); return }
-    const [id, p] = left[0] ?? []
-    setGesture(p && id !== undefined ? { kind: 'pan', id, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: true } : undefined)
-  }
-
   /** Whether an event is the board's own: one from a menu it opened (portalled out of it) still comes to it through React. */
   const ours = (e: React.SyntheticEvent) => Boolean(box.current?.contains(e.target as Node))
 
-  function down(e: React.PointerEvent<HTMLDivElement>) {
-    const target = e.target as HTMLElement
-    if (!ours(e) || target.closest('[data-sc-stop]')) return
-    e.preventDefault()
-    box.current?.focus({ preventScroll: true })
-    setOpenPin(undefined)
-    // A right-click (a Mac's ⌃-click) is the item's menu's alone: no marquee, no move, no pan.
-    if (e.button !== 0 && e.button !== 1) return
-    if (MAC && e.button === 0 && e.ctrlKey && e.pointerType === 'mouse') return
-    const touch = e.pointerType === 'touch'
-    lastPointer.current = e.pointerType
-    const el = e.currentTarget
-    try { el.setPointerCapture(e.pointerId) } catch { /* a synthetic pointer, or one already gone: its events come to the board anyway */ }
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    // A second pointer: whatever the first began is dropped, and the two pinch and pan the view.
-    if (pointers.current.size >= 2) { abandon(); setGesture({ kind: 'pinch', ...pair() }); return }
-    const [wx, wy] = toWorld(e.clientX, e.clientY)
-    const pan = (tap?: boolean): Gesture => ({ kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, tap })
-    if (e.button === 1 || panning) { setGesture(pan()); return }
-    const handle = target.closest<HTMLElement>('[data-sc-resize]')?.dataset.scResize
-    if (handle) {
-      const item = a.byKey.get(handle)
-      if (item) setGesture({ kind: 'resize', key: handle, sx: e.clientX, cx: e.clientX, start: item.rect, w: item.rect.w, guides: [] })
-      return
-    }
-    if (tool === 'comment') {
-      if (target.closest('[data-sc-item^="p:"]')) { setToast('Pins go on a frame or a note, or beside a frame.'); return }
-      // On one of the agent's notes: a pin about it. Else on the frame under it or nearest.
-      const noteKey = target.closest<HTMLElement>('[data-sc-item^="c:"]')?.dataset.scItem
-      const f = noteKey ? a.byKey.get(noteKey) : frameAt(wx, wy)
-      if (!f) { if (touch) setGesture(pan()); else setToast('Pins go on a frame or a note, or beside a frame.'); return }
-      const [fx, fy] = frac(f.rect, wx, wy)
-      // A finger's pin waits for it to lift: it may be the start of a pan, or of a pinch.
-      if (touch) setGesture({ kind: 'pin', id: e.pointerId, sx: e.clientX, sy: e.clientY, on: f.id, x: fx, y: fy })
-      else setPinDraft({ on: f.id, x: fx, y: fy })
-      return
-    }
-    if (tool === 'ellipse') { setGesture({ kind: 'ellipse', x0: wx, y0: wy, x1: wx, y1: wy }); return }
-    if (tool === 'pen') { setGesture({ kind: 'pen', points: [[wx, wy]] }); return }
-    // Select.
-    const markId = target.closest<HTMLElement>('[data-sc-mark]')?.dataset.scMark
-    if (markId) { setMarkSel(markId); setSelected(new Set()); return }
-    setMarkSel(undefined)
-    const key = target.closest<HTMLElement>('[data-sc-item]')?.dataset.scItem
-    if (!key) {
-      // A finger on the empty board pans it (as on any phone's map); a mouse draws a marquee.
-      if (touch) { setGesture(pan(true)); return }
-      const base = e.shiftKey || e.metaKey ? new Set(selected) : new Set<string>()
-      if (!e.shiftKey && !e.metaKey) setSelected(base)
-      setGesture({ kind: 'marquee', x0: wx, y0: wy, x1: wx, y1: wy, base })
-      return
-    }
-    let next = selected
-    if (e.shiftKey || e.metaKey) {
-      next = new Set(selected)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      setSelected(next)
-      if (!next.has(key)) return
-    } else if (!selected.has(key)) {
-      next = new Set([key])
-      setSelected(next)
-    }
-    setGesture({ kind: 'move', sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, dx: 0, dy: 0, guides: [], keys: [...next], moved: false, tap: key, slop: touch ? SLOP.touch : SLOP.mouse, touch, before: selected })
-  }
-
-  function move(e: React.PointerEvent<HTMLDivElement>) {
-    const at = pointers.current.get(e.pointerId)
-    if (!at) return
-    at.x = e.clientX
-    at.y = e.clientY
-    const g = live.current
-    if (!g) return
-    if (g.kind === 'pinch') {
-      const now = pair()
-      setView((v) => pinchView(v, g, now))
-      setGesture({ ...g, ...now })
-      return
-    }
-    if (g.kind === 'pin') {
-      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= SLOP.touch) return
-      setView((v) => ({ ...v, x: v.x + e.clientX - g.sx, y: v.y + e.clientY - g.sy }))
-      setGesture({ kind: 'pan', id: g.id, sx: g.sx, sy: g.sy, lx: e.clientX, ly: e.clientY, moved: true })
-      return
-    }
-    if (g.kind === 'pan') {
-      if (e.pointerId !== g.id) return
-      const dx = e.clientX - g.lx, dy = e.clientY - g.ly
-      setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))
-      setGesture({ ...g, lx: e.clientX, ly: e.clientY, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > SLOP.touch })
-      return
-    }
-    if (g.kind === 'move' || g.kind === 'resize') { setGesture(shaped(g, e.clientX, e.clientY, freeHeld(e))); return }
-    const [wx, wy] = toWorld(e.clientX, e.clientY)
-    if (g.kind === 'marquee') {
-      const next = { ...g, x1: wx, y1: wy }
-      setGesture(next)
-      const r = norm(next)
-      const hit = new Set(g.base)
-      for (const i of a.items) if (intersects(i.rect, r)) hit.add(i.key)
-      setSelected(hit)
-      return
-    }
-    if (g.kind === 'ellipse') { setGesture({ ...g, x1: wx, y1: wy }); return }
-    const last = g.points.at(-1)!
-    if (Math.hypot(wx - last[0], wy - last[1]) * view.z > 2) setGesture({ ...g, points: [...g.points, [wx, wy]] })
-  }
-
-  /**
-   * A move or a resize with the pointer at `cx`, `cy`: snapped, unless `free` (the command key held), to the grid and
-   * lined up with what's near it in view.
-   */
-  function shaped<G extends Extract<Gesture, { kind: 'move' | 'resize' }>>(g: G, cx: number, cy: number, free: boolean): G {
-    const near = (skip: (key: string) => boolean) => {
-      const seen = { x: -view.x / view.z, y: -view.y / view.z, w: size.w / view.z, h: size.h / view.z }
-      // (Not laid out yet, what's in view isn't known: all of it.)
-      return a.items.filter((i) => !skip(i.key) && (!size.w || intersects(i.rect, seen))).map((i) => i.rect)
-    }
-    const on = snap && !free
-    if (g.kind === 'resize') {
-      const w = Math.max(60, g.start.w + (cx - g.sx) / view.z)
-      const item = a.byKey.get(g.key)
-      const ratio = item?.kind === 'frame' ? item.frame.viewport.height / Math.max(item.frame.viewport.width, 1) : undefined
-      const s = on ? snapResize(g.start, w, near((k) => k === g.key), { z: view.z, grid: GRID, ratio, least: 60 }) : { w, guides: [] }
-      return { ...g, cx, w: s.w, guides: s.guides }
-    }
-    const moved = g.moved || Math.hypot(cx - g.sx, cy - g.sy) > g.slop
-    let dx = (cx - g.sx) / view.z, dy = (cy - g.sy) / view.z
-    let guides: Guide[] = []
-    const rects = g.keys.flatMap((k) => a.byKey.get(k)?.rect ?? [])
-    if (on && moved && rects.length) {
-      const b = boundsOf(rects)
-      const keys = new Set(g.keys)
-      const s = snapMove({ ...b, x: b.x + dx, y: b.y + dy }, near((k) => keys.has(k)), { z: view.z, grid: GRID })
-      dx += s.dx
-      dy += s.dy
-      guides = s.guides
-    }
-    return { ...g, cx, cy, dx, dy, guides, moved }
-  }
-
-  /** A pointer gone without being lifted (the browser took it, or its capture was lost): what it was doing is dropped. */
-  function lost(e: React.PointerEvent<HTMLDivElement>) {
-    if (!pointers.current.delete(e.pointerId)) return
-    if (live.current?.kind === 'pinch') afterPinch()
-    else if (!pointers.current.size) abandon()
-  }
-
-  function up(e: React.PointerEvent<HTMLDivElement>) {
-    if (!pointers.current.delete(e.pointerId)) return
-    const g = live.current
-    if (g?.kind === 'pinch') { afterPinch(); return }
-    if (pointers.current.size) return
-    setGesture(undefined)
-    if (!g) return
-    if (g.kind === 'pan' && g.tap && !g.moved) { setSelected(new Set()); return }
-    if (g.kind === 'pin') { setPinDraft({ on: g.on, x: g.x, y: g.y }); return }
-    if (g.kind === 'move' && g.moved) {
-      const want = new Map<string, Pos>()
-      for (const key of g.keys) {
-        const r = a.byKey.get(key)?.rect
-        if (r) want.set(key, { x: Math.round(r.x + g.dx), y: Math.round(r.y + g.dy), w: Math.round(r.w) })
-      }
-      place(placeByHand(canvas, heights, want))
-    }
-    // A note pressed and let go where it was: read it.
-    if (g.kind === 'move' && !g.moved && g.tap.startsWith('c:')) openNote(g.tap.slice(2))
-    // A frame tapped twice by a finger: focused (a mouse's double click is the browser's dblclick).
-    if (g.kind === 'move' && !g.moved && g.touch && g.tap.startsWith('f:')) {
-      const was = lastTap.current
-      const now = { key: g.tap, at: Date.now(), x: e.clientX, y: e.clientY }
-      const twice = was && was.key === now.key && now.at - was.at <= DOUBLE_TAP.ms && Math.hypot(now.x - was.x, now.y - was.y) <= DOUBLE_TAP.px
-      lastTap.current = twice ? undefined : now
-      if (twice) setFocus(g.tap.slice(2))
-    }
-    if (g.kind === 'resize') {
-      place(placeByHand(canvas, heights, new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]])))
-    }
-    if (g.kind === 'ellipse') {
-      const r = norm(g)
-      if (r.w * view.z < 6 || r.h * view.z < 6) return
-      const f = frameAt(r.x + r.w / 2, r.y + r.h / 2)
-      if (!f) { setToast('Marks go on frames.'); return }
-      const [fx, fy] = frac(f.rect, r.x, r.y)
-      void Promise.resolve(props.onMark(f.id, { kind: 'ellipse', x: fx, y: fy, w: r3(r.w / f.rect.w), h: r3(r.h / f.rect.h) })).then((id) => { if (id) { setMarkSel(id); setOpenPin(id) } })
-    }
-    if (g.kind === 'pen') {
-      if (g.points.length < 2) return
-      const f = frameAt(g.points[0]![0], g.points[0]![1])
-      if (!f) { setToast('Marks go on frames.'); return }
-      void Promise.resolve(props.onMark(f.id, { kind: 'pen', points: g.points.map(([x, y]) => frac(f.rect, x, y)) })).then((id) => { if (id) { setMarkSel(id); setOpenPin(id) } })
-    }
-  }
+  const {
+    gesture, lastPointer, reset: resetGesture,
+    onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLost: lost, onFreeKey: freeKey,
+  } = useBoardGestures({
+    box, canvas, a, heights, view, size, tool, panning, snap, selected, ours, toWorld,
+    setView, setSelected, setMarkSel, setPinDraft, setOpenPin, setFocus, setToast, openNote, place, onMark: props.onMark,
+  })
 
   /** Whether a drag carries files (not words or a link from the page), for a board that takes them. */
   const carriesFiles = (e: React.DragEvent) => Boolean(props.onAddImages) && Array.from(e.dataTransfer?.types ?? []).includes('Files')
@@ -772,14 +499,6 @@ export function Board(props: BoardProps) {
   const references = useMemo(() => selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id), [selectedFrames])
   const frameById = useMemo(() => new Map(frames.map((f) => [f.id, f.frame])), [frames])
   const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
-
-  /** The command key pressed or let go mid-drag: what's dragged snaps again, or goes free, where the pointer is. */
-  function freeKey(e: React.KeyboardEvent<HTMLDivElement>) {
-    const g = live.current
-    if (e.key !== FREE_KEY || (g?.kind !== 'move' && g?.kind !== 'resize')) return false
-    setGesture(shaped(g, g.cx, g.kind === 'move' ? g.cy : 0, e.type === 'keydown'))
-    return true
-  }
 
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
     if (!ours(e) || inField(e)) return
@@ -901,13 +620,13 @@ export function Board(props: BoardProps) {
     const ids = item?.kind !== 'frame' ? [] : kept ? selectedFrames.map((f) => f.id) : [item.id]
     if (!key || !item || !menuOf(item, ids).length) { details.cancel(); return }
     // A finger's long press began a move: it's the menu's now.
-    setGesture(undefined)
+    resetGesture()
     setMarkSel(undefined)
     if (!kept) setSelected(new Set([key]))
     setMenuAt({ key, ids })
   }
 
-  const shaping = gesture?.kind === 'move' || gesture?.kind === 'resize' ? gesture : undefined
+  const shaping = gesture.kind === 'move' || gesture.kind === 'resize' ? gesture : undefined
   const liveRects = useMemo(() => {
     const map = new Map<string, Rect>()
     const moveKeys = shaping?.kind === 'move' && shaping.moved ? new Set(shaping.keys) : undefined
@@ -927,7 +646,7 @@ export function Board(props: BoardProps) {
   const rectOfFrame = (id: string) => liveRects.get(keyOf.frame(id))
   /** What a mark is on: a frame, or one of the agent's notes. */
   const rectOfTarget = (id: string) => liveRects.get(keyOf.frame(id)) ?? liveRects.get(keyOf.card(id))
-  const dragging = gesture?.kind === 'move' && gesture.moved
+  const dragging = gesture.kind === 'move' && gesture.moved
 
   const waiting = useMemo(() => pending(canvas), [canvas])
   const number = useMemo(() => new Map(waiting.map((m, i) => [m.id, i + 1])), [waiting])
@@ -967,7 +686,7 @@ export function Board(props: BoardProps) {
     return { edges: out, topCuts: cuts }
   }, [canvas, a, shaping, liveRects, frames])
 
-  const inkDraft = gesture?.kind === 'ellipse' || gesture?.kind === 'pen' ? gesture : undefined
+  const inkDraft = gesture.kind === 'ellipse' || gesture.kind === 'pen' ? gesture : undefined
 
   const propsRef = useRef(props)
   propsRef.current = props
@@ -993,7 +712,7 @@ export function Board(props: BoardProps) {
   // How big each picture is drawn, for the host to read it about that big: as the view moves, every so often.
   const onSizes = props.onSizes
   const told = useRef(0)
-  const resizing = gesture?.kind === 'resize' ? gesture : undefined
+  const resizing = gesture.kind === 'resize' ? gesture : undefined
   useEffect(() => {
     if (!onSizes) return
     const tell = () => {
@@ -1024,7 +743,7 @@ export function Board(props: BoardProps) {
 
   return (
     <div ref={box} tabIndex={0}
-      className={`sc is-${panning ? 'hand' : tool}${gesture?.kind === 'pan' || gesture?.kind === 'pinch' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
+      className={`sc is-${panning ? 'hand' : tool}${gesture.kind === 'pan' || gesture.kind === 'pinch' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
       style={{ '--sc-drawer': `${readingAs === 'drawer' ? DRAWER_W + 12 : 0}px` } as React.CSSProperties}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={lost} onLostPointerCapture={lost}
       {...drag} onPaste={paste}
@@ -1106,13 +825,13 @@ export function Board(props: BoardProps) {
           const [x, y] = toScreen(b.x, b.y)
           return <div className="sc-group" style={{ transform: `translate3d(${x - 6}px, ${y - 6}px, 0)`, width: b.w * view.z + 12, height: b.h * view.z + 12 }} />
         })()}
-        {(gesture?.kind === 'move' && gesture.moved || gesture?.kind === 'resize') && gesture.guides.map((g, i) => {
+        {(gesture.kind === 'move' && gesture.moved || gesture.kind === 'resize') && gesture.guides.map((g, i) => {
           const [x, y] = toScreen(g.axis === 'x' ? g.at : g.from, g.axis === 'x' ? g.from : g.at)
           const long = (g.to - g.from) * view.z
           return <div key={i} className={`sc-guide is-${g.axis}`} style={g.axis === 'x' ? { transform: `translate3d(${x}px, ${y}px, 0)`, height: long } : { transform: `translate3d(${x}px, ${y}px, 0)`, width: long }} />
         })}
-        {gesture?.kind === 'marquee' && (() => {
-          const r = norm(gesture)
+        {gesture.kind === 'marquee' && (() => {
+          const r = normRect(gesture)
           const [x, y] = toScreen(r.x, r.y)
           return <div className="sc-marquee" style={{ transform: `translate3d(${x}px, ${y}px, 0)`, width: r.w * view.z, height: r.h * view.z }} />
         })()}
@@ -1235,8 +954,8 @@ const InkLayer = memo(function InkLayer({ z, ink, liveRects, markSel, draft }: {
         const r = liveRects.get(keyOf.frame(m.on))
         return r ? <InkMark key={m.id} shape={m.shape} r={r} className={`${markSel === m.id ? 'is-selected' : ''} is-${m.status}`} id={m.id} /> : null
       })}
-      {draft?.kind === 'ellipse' && (() => { const r = norm(draft); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
-      {draft?.kind === 'pen' && <path className="is-draft" d={smooth(draft.points)} />}
+      {draft?.kind === 'ellipse' && (() => { const r = normRect(draft); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
+      {draft?.kind === 'pen' && <path className="is-draft" d={smoothPath(draft.points)} />}
     </svg>
   )
 })
@@ -1312,34 +1031,6 @@ const Dots = memo(function Dots({ x, y, z }: { x: number; y: number; z: number }
     </svg>
   )
 })
-
-const norm = (g: { x0: number; y0: number; x1: number; y1: number }): Rect =>
-  ({ x: Math.min(g.x0, g.x1), y: Math.min(g.y0, g.y1), w: Math.abs(g.x1 - g.x0), h: Math.abs(g.y1 - g.y0) })
-
-
-function anchorOf(shape: Shape, r: Rect): [number, number] {
-  // A circle's pin sits on its rim, up and to the right; a stroke's where it ended.
-  if (shape.kind === 'ellipse') return [r.x + (shape.x + shape.w * (0.5 + 0.5 * Math.SQRT1_2)) * r.w, r.y + (shape.y + shape.h * (0.5 - 0.5 * Math.SQRT1_2)) * r.h]
-  if (shape.kind === 'pen') { const p = shape.points.at(-1) ?? [0, 0]; return [r.x + p[0] * r.w, r.y + p[1] * r.h] }
-  return [r.x + shape.x * r.w, r.y + shape.y * r.h]
-}
-
-/** A stroke through its points, smoothed: quadratic curves through the midpoints, after thinning points too close. */
-function smooth(points: [number, number][]): string {
-  const pts: [number, number][] = []
-  for (const p of points) {
-    const last = pts.at(-1)
-    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1.5) pts.push(p)
-  }
-  if (pts.length < 3) return pts.length ? `M${pts.map((p) => p.join(',')).join(' L')}` : ''
-  let d = `M${pts[0]![0]},${pts[0]![1]}`
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x, y] = pts[i]!, [nx, ny] = pts[i + 1]!
-    d += ` Q${x},${y} ${(x + nx) / 2},${(y + ny) / 2}`
-  }
-  const end = pts.at(-1)!
-  return `${d} L${end[0]},${end[1]}`
-}
 
 // ── Pieces ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1657,7 +1348,7 @@ function InkMark({ shape, r, className, id }: { shape: Shape; r: Rect; className
     return <ellipse className={className} data-sc-mark={id} cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} />
   }
   if (shape.kind === 'pen') {
-    return <path className={className} data-sc-mark={id} d={smooth(shape.points.map(([px, py]) => [r.x + px * r.w, r.y + py * r.h]))} />
+    return <path className={className} data-sc-mark={id} d={smoothPath(shape.points.map(([px, py]) => [r.x + px * r.w, r.y + py * r.h]))} />
   }
   return null
 }
