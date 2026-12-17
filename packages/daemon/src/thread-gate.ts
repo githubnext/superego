@@ -86,12 +86,12 @@ export function createThreadGate({
 
   /** Record that a watch update arrived while a reservation was held (for deferred-archive retry). */
   function markProgress(id: string) {
-    const state = states.get(id)
+    const state = states.get(normalizeId(id))
     if (state?.kind === 'reserved') state.progressed = true
   }
 
   /** Whether any input is entering or an exclusive reservation is currently held for `id`. */
-  const isHeld = (id: string) => states.has(id)
+  const isHeld = (id: string) => states.has(normalizeId(id))
 
   return {
     input,
