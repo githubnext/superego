@@ -31,10 +31,6 @@ const PINS_SETTLE = 1000
 /** The thread the window shows: its machine's id and its own. */
 export type Selection = { machine: string; thread: string }
 
-/**
- * Where the New thread dialog starts: a machine and folder, and what else to start with (`options`: its extensions'
- * fields, by extension). Empty, it takes after the thread shown.
- */
 /** What the New project dialog starts with: a folder on a machine (`path`), its name and icon (an emoji or an icon's name). */
 export type NewProjectStart = { machine?: string; path?: string; name?: string; icon?: string }
 /** A project on a machine: what Edit project changes there. */
@@ -267,6 +263,25 @@ export function useShell() {
   }
 }
 
+type ThreadSources = {
+  threads: Record<string, ThreadInfo[] | undefined>
+  hiddenAll: Record<string, ThreadInfo[] | undefined>
+  snoozedAll: Record<string, ThreadInfo[] | undefined>
+  archived: ThreadInfo | undefined
+}
+
+/** Look up a thread across a machine's listed, snoozed, hidden and currently-fetched archived threads. */
+function findThread({ threads, hiddenAll, snoozedAll, archived }: ThreadSources, machine: string, id: string): ThreadInfo | undefined {
+  return threads[machine]?.find((t) => t.id === id)
+    ?? snoozedAll[machine]?.find((t) => t.id === id)
+    ?? hiddenAll[machine]?.find((t) => t.id === id)
+    ?? (archived?.id === id ? archived : undefined)
+}
+
+/** Replace one machine's entry in a per-machine map only when its reference changed. */
+const setByMachine = <T,>(machine: string, list: T) => (all: Record<string, T>) =>
+  all[machine] === list ? all : { ...all, [machine]: list }
+
 export function ShellStateProvider({ children }: { children: ReactNode }) {
   // What each machine said when the window last heard it (heard.ts): who it is, for one offline since it loaded.
   const [heard] = useState(readHeard)
@@ -320,29 +335,19 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const tight = useMedia(TIGHT)
   useEffect(() => { if (!tight) setSidebarOpenTight(false) }, [tight])
   const sidebarMode: SidebarMode = { state: sidebarStateOf(sidebarKept), openTight: sidebarOpenTight }
-  const onThreads = useCallback((machine: string, list: ThreadInfo[] | undefined) => {
-    setThreads((all) => all[machine] === list ? all : { ...all, [machine]: list })
-  }, [])
+  const onThreads = useCallback((machine: string, list: ThreadInfo[] | undefined) => setThreads(setByMachine(machine, list)), [])
   // Every machine's hidden threads (extensions' own, like the Superego agent's), followed live: one is shown while it's selected, and
   // back and forward reach it, on whichever machine it is.
   const [hiddenAll, setHidden] = useState<Record<string, ThreadInfo[] | undefined>>({})
-  const onHidden = useCallback((machine: string, list: ThreadInfo[] | undefined) => {
-    setHidden((all) => all[machine] === list ? all : { ...all, [machine]: list })
-  }, [])
+  const onHidden = useCallback((machine: string, list: ThreadInfo[] | undefined) => setHidden(setByMachine(machine, list)), [])
   // Every machine's snoozed threads, followed live: the Snoozed list, and one shown while it's selected.
   const [snoozedAll, setSnoozed] = useState<Record<string, ThreadInfo[] | undefined>>({})
-  const onSnoozed = useCallback((machine: string, list: ThreadInfo[] | undefined) => {
-    setSnoozed((all) => all[machine] === list ? all : { ...all, [machine]: list })
-  }, [])
+  const onSnoozed = useCallback((machine: string, list: ThreadInfo[] | undefined) => setSnoozed(setByMachine(machine, list)), [])
   const [rejections, setRejections] = useState<Record<string, ProviderRejection[] | undefined>>({})
-  const onRejections = useCallback((machine: string, list: ProviderRejection[] | undefined) => {
-    setRejections((all) => all[machine] === list ? all : { ...all, [machine]: list })
-  }, [])
+  const onRejections = useCallback((machine: string, list: ProviderRejection[] | undefined) => setRejections(setByMachine(machine, list)), [])
   // Every machine's projects (PROJECTS), for what's new among them (`project.created`).
   const [projectLists, setProjectLists] = useState<Record<string, ProjectInfo[] | undefined>>({})
-  const onProjects = useCallback((machine: string, list: ProjectInfo[] | undefined) => {
-    setProjectLists((all) => all[machine] === list ? all : { ...all, [machine]: list })
-  }, [])
+  const onProjects = useCallback((machine: string, list: ProjectInfo[] | undefined) => setProjectLists(setByMachine(machine, list)), [])
   // What each machine said, kept for the next load: its projects and the threads they name as its own, once both are heard.
   const kept = useRef(heard)
   useEffect(() => {
@@ -388,9 +393,9 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const list = selection ? threads[selection.machine] : undefined
   const selectedMachine = machines.find((m) => m.id === selection?.machine)
   const hidden = selection ? hiddenAll[selection.machine] : undefined
-  const own = selection && hidden?.find((t) => t.id === selection.thread)
-  const isHidden = Boolean(own)
-  const selectedThread = selection && (shown ?? (archived?.id === selection.thread ? archived : undefined) ?? own)
+  const isHidden = Boolean(selection && hidden?.find((t) => t.id === selection.thread))
+  const sources: ThreadSources = { threads, hiddenAll, snoozedAll, archived }
+  const selectedThread = selection && findThread(sources, selection.machine, selection.thread)
   const selectionMachineState = useMemo(() => ({ selection }), [selection])
   const selectionState = useMemo<SelectedThreadState>(() => ({
     selection, select, machine: selectedMachine, thread: selectedThread, hidden: isHidden, draft,
@@ -399,14 +404,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // Fine-grained thread store for `useThread(machine, id)`: holds latest threads/hidden/archived maps in a ref and
   // notifies listeners after commit; `useSyncExternalStore` skips re-renders whenever the selected thread's reference
   // is unchanged (preserved by `keepSameById`).
-  const storeData = useRef<{ threads: typeof threads; hiddenAll: typeof hiddenAll; snoozedAll: typeof snoozedAll; archived: typeof archived }>({ threads, hiddenAll, snoozedAll, archived })
-  storeData.current = { threads, hiddenAll, snoozedAll, archived }
+  const storeData = useRef<ThreadSources>(sources)
+  storeData.current = sources
   const storeListeners = useRef(new Set<() => void>())
   const threadStore = useMemo<ThreadStore>(() => ({
-    get(machine, id) {
-      const { threads: t, hiddenAll: h, snoozedAll: z, archived: a } = storeData.current
-      return t[machine]?.find((x) => x.id === id) ?? h[machine]?.find((x) => x.id === id) ?? z[machine]?.find((x) => x.id === id) ?? (a?.id === id ? a : undefined)
-    },
+    get: (machine, id) => findThread(storeData.current, machine, id),
     subscribe(listener) {
       storeListeners.current.add(listener)
       return () => { storeListeners.current.delete(listener) }
@@ -425,8 +427,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // A pane's kept web page (kept-web-views.ts) goes as the pane closes or its thread is archived; on a machine whose
   // threads aren't known (yet, or while it's away), it stays.
   useEffect(() => pruneWebViews(({ machine, thread, pane }) => {
-    const found = threads[machine]?.find((t) => t.id === thread) ?? hiddenAll[machine]?.find((t) => t.id === thread)
-      ?? snoozedAll[machine]?.find((t) => t.id === thread) ?? (archived?.id === thread ? archived : undefined)
+    const found = findThread(sources, machine, thread)
     if (found) return Boolean(found.panes?.some((p) => p.id === pane))
     return threads[machine] && hiddenAll[machine] ? false : undefined
   }), [threads, hiddenAll, snoozedAll, archived])
@@ -437,7 +438,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   useWindowEvents(registry, {
     machines, threads, rejections, selection, projects: projectLists,
     hidden: hiddenAll,
-    shown: shown ?? (archived?.id === selection?.thread ? archived : undefined) ?? hidden?.find((t) => t.id === selection?.thread),
+    shown: selectedThread,
   })
   const [history, setHistory] = useState<History>(emptyHistory)
   const place: Place | undefined = settingsOpen ? { settings: true } : active ? { destination: active.id } : draft ? { draft }
@@ -450,9 +451,13 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     replacing.current = false
     setHistory((h) => instead ? replace(h, place) : visit(h, place))
   }, [settingsOpen, active, selection?.machine, selection?.thread, draft && JSON.stringify(draft)])
-  const exists = (p: Place) => 'destination' in p ? pages.some((page) => page.id === p.destination)
-    : 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine)
-    : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
+  const exists = (p: Place) => {
+    if ('settings' in p) return true
+    if ('destination' in p) return pages.some((page) => page.id === p.destination)
+    if ('draft' in p) return machines.some((m) => m.id === p.draft.machine)
+    return Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread))
+      || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread))
+  }
   const value = useMemo<ShellState>(() => ({
     machines, threads, rejections, selection, newThread, newProject, editProject, projects, projectLists, heard, pins, sidebarShown: sidebarShown(sidebarMode, tight), archived, hidden, hiddenAll, snoozedAll, narrowing,
     canBack: Boolean(step(history, -1, place, exists)),
