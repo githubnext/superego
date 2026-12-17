@@ -683,40 +683,33 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
-   * Set up a daemon half: a bundled one (for the daemon's life), or a profile's (`agent` then adds to the
-   * selection of the profiles that have it, `profiles`: their folders). Everything it registers is its own, and the
-   * returned teardown undoes all of it: its agent parts, actions, values, status, settings, hooks and its name.
-   * `agentExtension` installs an agent part, and gives it to every thread it's for when `always`: the installed part
-   * (a profile's are renamed), how to undo it, and how to put another in its place.
+   * Build the `DaemonApi` (`superego`) handed to `extension.setup`, wiring every registration it makes through `life`
+   * so teardown undoes all of them together and refuses registrations after teardown.
    */
-  async function setUp(extension: DaemonExtension, agentExtension: (extension: Extension, always: boolean) => Installed, profiles?: Set<string>, from: Source = { source: 'bundled' }): Promise<() => Promise<void>> {
-    const report = (state: 'failed' | 'refused' | 'timed out', error: string) => {
-      failures.set(from.file ?? extension.name, { ...manifestOf(extension), ...(extension.title ? { title: extension.title } : {}), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles: [...profiles] } : {}), state, error, registered: {}, watches: [] })
-    }
-    const refuse = (why: string) => { report('refused', why); return new Error(why) }
-    if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw refuse(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
-    if (RESERVED.has(extension.name)) throw refuse(`The name ${extension.name} is the core's own`)
-    if (records.has(extension.name)) throw refuse(`An extension named ${extension.name} is already set up`)
-    // One whose versions don't read, or that needs an extension API this host isn't, is refused before it runs.
-    const problem = contractProblem(extension)
-    if (problem) throw refuse(problem)
-    // What it registers, for the inspector: kept while it's set up.
-    const taken = Object.keys(extension.panes ?? {}).find((kind) => described(kind, profiles))
-    if (taken) throw refuse(`Pane kind ${taken} is already described`)
-    const registered = new Map<string, string[]>()
-    const note = (kind: string, what: string) => { registered.set(kind, [...registered.get(kind) ?? [], what]) }
-    const keys = Array.isArray(extension.providerKeys) ? [...new Set(extension.providerKeys.filter((p): p is string => typeof p === 'string' && p !== ''))] : []
-    const record: DaemonRecord = { kind: 'daemon', status: 'loading', about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), registered, ...(keys.length ? { keys } : {}) }
-    for (const kind of Object.keys(record.about.panes ?? {})) note('pane kinds', kind)
-    records.set(extension.name, record)
-    // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
-    const life = new Lifetime(`Extension ${extension.name}`)
+  function createDaemonApi({
+    extension,
+    agentExtension,
+    profiles,
+    from,
+    keys,
+    life,
+    registered,
+    note,
+  }: {
+    extension: DaemonExtension
+    agentExtension: (extension: Extension, always: boolean) => Installed
+    profiles: Set<string> | undefined
+    from: Source
+    keys: string[]
+    life: Lifetime
+    registered: Map<string, string[]>
+    note: (kind: string, what: string) => void
+  }): DaemonApi {
     const undo = (step: () => unknown, what: string) => life.add(step, what)
     /** Its project settings declared now, by key: how to withdraw each; all withdrawn at teardown. */
     const declaredProjectSettings = new Map<string, () => void>()
     /** Its watches of threads on other machines open now: each ended at teardown, or once its own end is called. */
     const threadWatches = new Set<() => void>()
-    undo(() => { records.delete(extension.name); invalidateMachineOff(); announce() }, 'its name')
     // One step at teardown for each (not one per declaration or watch: a setting declared again and again as its choices
     // change, or watches started and ended as lanes come and go, would pile them up for the extension's life).
     undo(() => {
@@ -724,15 +717,6 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       declaredProjectSettings.clear()
     }, 'its project settings')
     undo(() => { for (const end of [...threadWatches]) end() }, 'its watches of threads on other machines')
-    try {
-      undo(declareSettings(extension, from.file ?? extension.name), 'its declared settings')
-    } catch (error) {
-      await life.dispose()
-      throw refuse((error as Error).message)
-    }
-    for (const section of extension.settings ?? []) note('settings', section.id)
-    for (const provider of extension.providers ?? []) note('providers', provider.id)
-    for (const provider of keys) note('provider keys', provider)
     /** Whether a profile has this half: set up for it now, or listed by it (or what it extends) all the same. */
     const isMine = async (ref: ProfileRef) => Boolean(profiles?.has(ref.dir) || (from.file && await later.profiles().lists(ref, from.file)))
     const ownKey = (key: string) => {
@@ -1144,7 +1128,50 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
     }
     archiveChecks.set(api, threads.archiving)
-    /** Torn down: resolves once everything it undoes has finished (see `ended`). */
+    return api
+  }
+
+  /**
+   * Set up a daemon half: a bundled one (for the daemon's life), or a profile's (`agent` then adds to the
+   * selection of the profiles that have it, `profiles`: their folders). Everything it registers is its own, and the
+   * returned teardown undoes all of it: its agent parts, actions, values, status, settings, hooks and its name.
+   * `agentExtension` installs an agent part, and gives it to every thread it's for when `always`: the installed part
+   * (a profile's are renamed), how to undo it, and how to put another in its place.
+   */
+  async function setUp(extension: DaemonExtension, agentExtension: (extension: Extension, always: boolean) => Installed, profiles?: Set<string>, from: Source = { source: 'bundled' }): Promise<() => Promise<void>> {
+    const report = (state: 'failed' | 'refused' | 'timed out', error: string) => {
+      failures.set(from.file ?? extension.name, { ...manifestOf(extension), ...(extension.title ? { title: extension.title } : {}), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles: [...profiles] } : {}), state, error, registered: {}, watches: [] })
+    }
+    const refuse = (why: string) => { report('refused', why); return new Error(why) }
+    if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw refuse(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
+    if (RESERVED.has(extension.name)) throw refuse(`The name ${extension.name} is the core's own`)
+    if (records.has(extension.name)) throw refuse(`An extension named ${extension.name} is already set up`)
+    // One whose versions don't read, or that needs an extension API this host isn't, is refused before it runs.
+    const problem = contractProblem(extension)
+    if (problem) throw refuse(problem)
+    // What it registers, for the inspector: kept while it's set up.
+    const taken = Object.keys(extension.panes ?? {}).find((kind) => described(kind, profiles))
+    if (taken) throw refuse(`Pane kind ${taken} is already described`)
+    const registered = new Map<string, string[]>()
+    const note = (kind: string, what: string) => { registered.set(kind, [...registered.get(kind) ?? [], what]) }
+    const keys = Array.isArray(extension.providerKeys) ? [...new Set(extension.providerKeys.filter((p): p is string => typeof p === 'string' && p !== ''))] : []
+    const record: DaemonRecord = { kind: 'daemon', status: 'loading', about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), registered, ...(keys.length ? { keys } : {}) }
+    for (const kind of Object.keys(record.about.panes ?? {})) note('pane kinds', kind)
+    records.set(extension.name, record)
+    // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
+    const life = new Lifetime(`Extension ${extension.name}`)
+    const undo = (step: () => unknown, what: string) => life.add(step, what)
+    undo(() => { records.delete(extension.name); invalidateMachineOff(); announce() }, 'its name')
+    try {
+      undo(declareSettings(extension, from.file ?? extension.name), 'its declared settings')
+    } catch (error) {
+      await life.dispose()
+      throw refuse((error as Error).message)
+    }
+    for (const section of extension.settings ?? []) note('settings', section.id)
+    for (const provider of extension.providers ?? []) note('providers', provider.id)
+    for (const provider of keys) note('provider keys', provider)
+    const api = createDaemonApi({ extension, agentExtension, profiles, from, keys, life, registered, note })
     /** Torn down, saying why (`signal.reason`): the daemon stopping, else its profile let go of, unless its setup failed. */
     const teardown = (why: TeardownReason = host.state.closing || host.state.restarting ? 'stopping' : 'reload') => ending(extension.name, life.dispose(new Teardown(why)))
     // Given up on when it takes too long: torn down (its signal aborted, what it registered undone, what it registers
