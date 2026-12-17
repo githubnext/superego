@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto'
 import { RpcError, type ThreadInfo } from '@superegotools/protocol'
 import {
-  CAPS, COMMAND_TIMEOUT, REMINDER, runWords, SCHEDULED, visibleSchedule, WAKE_IFS, wakeIfWords,
+  CAPS, COMMAND_TIMEOUT, phaseOf, REMINDER, runWords, SCHEDULED, visibleSchedule, WAKE_IFS, wakeIfWords,
   type Action, type Command, type CommandRun, type EndedWhy, type Facts, type Reminder, type Schedule, type WakeIf, type When,
 } from './shared.ts'
 import { clockTime, DAY, firstRun, howWords, MINUTE, nextAfter, parseAt, parseWhen, repeats, runsBetween, shortDuration, shortestGap, shortWhen, WhenError } from './when.ts'
@@ -126,15 +126,19 @@ export function patternTest(pattern: string): (text: string) => boolean {
   return (text) => re.test(text)
 }
 
+type WakeIfCheck = (command: Pick<Command, 'run' | 'wakeIf' | 'pattern'>, run: Pick<CommandRun, 'exit' | 'timedOut' | 'hash'>, output: string, last?: Pick<CommandRun, 'hash' | 'of'>) => boolean
+
+const WAKE_IF_MATCHERS: Record<WakeIf, WakeIfCheck> = {
+  nonzero: (_command, run) => Boolean(run.timedOut || run.exit !== 0),
+  zero: (_command, run) => !run.timedOut && run.exit === 0,
+  changed: (command, run, _output, last) => Boolean(last && last.of === command.run && last.hash !== run.hash),
+  appears: (command, _run, output) => patternTest(command.pattern ?? '')(output),
+  disappears: (command, _run, output) => !patternTest(command.pattern ?? '')(output),
+}
+
 /** Whether a run matches its command's condition; `last`, the run before (`changed` compares with it, of the same command). */
 export function matched(command: Pick<Command, 'run' | 'wakeIf' | 'pattern'>, run: Pick<CommandRun, 'exit' | 'timedOut' | 'hash'>, output: string, last?: Pick<CommandRun, 'hash' | 'of'>) {
-  switch (command.wakeIf) {
-    case 'nonzero': return run.timedOut || run.exit !== 0
-    case 'zero': return !run.timedOut && run.exit === 0
-    case 'changed': return Boolean(last && last.of === command.run && last.hash !== run.hash)
-    case 'appears': return patternTest(command.pattern ?? '')(output)
-    case 'disappears': return !patternTest(command.pattern ?? '')(output)
-  }
+  return WAKE_IF_MATCHERS[command.wakeIf](command, run, output, last)
 }
 
 /** Output's last line that says something, cut short. */
@@ -189,7 +193,7 @@ export function factsOf(list: Schedule[]): Facts | undefined {
   const soonest = going.filter((s) => !idle(s) && s.next !== null).sort((a, b) => a.next! - b.next!)[0]
   return {
     next: soonest?.next ?? null, ...(soonest ? { label: soonest.label } : {}), count: going.length,
-    paused: going.filter(idle).length, pending: going.filter((s) => s.pending && !idle(s) && !s.pending.process).length,
+    paused: going.filter(idle).length, pending: going.filter((s) => { const phase = phaseOf(s); return phase === 'due' || phase === 'ready-to-fire' }).length,
   }
 }
 
@@ -574,9 +578,16 @@ export function scheduler(host: SchedulerHost) {
     await deliver(s.thread)
   }
 
+  /** Whether `s` has a pending firing that can proceed now (a paused schedule only when run explicitly with `now`). */
+  function isDeliverable(s: Schedule) {
+    const phase = phaseOf(s)
+    return phase === 'due' || phase === 'ready-to-fire' || phase === 'running-command'
+      || (phase === 'paused' && Boolean(s.pending?.now))
+  }
+
   /** Fire what's pending for a thread: its commands at once, its reminders at once, its wakes if it's free. */
   async function deliver(thread: string) {
-    const waiting = of(thread).filter((s) => s.pending && live(s) && (!idle(s) || s.pending.now) && s.held === undefined)
+    const waiting = of(thread).filter(isDeliverable)
     if (!waiting.length) return
     const info = await host.info(thread)
     if (!info) {
@@ -600,22 +611,30 @@ export function scheduler(host: SchedulerHost) {
   async function due() {
     const now = host.now()
     for (const s of all.values()) {
-      if (s.ended) {
-        if (now - s.ended.at > KEPT_FOR) { all.delete(s.id); touch(s) }
-        continue
+      switch (phaseOf(s)) {
+        case 'ended':
+          if (now - s.ended!.at > KEPT_FOR) { all.delete(s.id); touch(s) }
+          break
+        case 'held':
+          if (now - s.held! > HELD_FOR) end(s, 'archived', 'its thread stayed archived')
+          break
+        case 'scheduled':
+          if (s.next === null || s.next > now) break
+          if (repeats(s.when) && s.ends !== undefined && now >= s.ends) {
+            end(s, 'ends')
+            await tell(s.thread, `${s.label} ended: its end, ${shortWhen(s.ends, now)}, passed ${s.ends < host.started ? "while Superego wasn't running" : 'while this machine was asleep'}.`, { agent: true })
+            break
+          }
+          s.pending = { since: now, due: s.next, missed: runsBetween(s.when, s.next, now) }
+          touch(s)
+          break
+        case 'asking':
+        case 'paused':
+        case 'running-command':
+        case 'ready-to-fire':
+        case 'due':
+          break
       }
-      if (s.held !== undefined) {
-        if (now - s.held > HELD_FOR) end(s, 'archived', 'its thread stayed archived')
-        continue
-      }
-      if (idle(s) || s.pending || s.next === null || s.next > now) continue
-      if (repeats(s.when) && s.ends !== undefined && now >= s.ends) {
-        end(s, 'ends')
-        await tell(s.thread, `${s.label} ended: its end, ${shortWhen(s.ends, now)}, passed ${s.ends < host.started ? "while Superego wasn't running" : 'while this machine was asleep'}.`, { agent: true })
-        continue
-      }
-      s.pending = { since: now, due: s.next, missed: runsBetween(s.when, s.next, now) }
-      touch(s)
     }
     for (const thread of new Set([...all.values()].filter((s) => s.pending).map((s) => s.thread))) {
       // One thread that can't be reached doesn't hold up the rest; it's tried again with the next tick.
@@ -652,7 +671,7 @@ export function scheduler(host: SchedulerHost) {
     /** The soonest a schedule comes due, for the timer. */
     soonest() {
       let soonest: number | undefined
-      for (const s of all.values()) if (live(s) && !idle(s) && s.held === undefined && !s.pending && s.next !== null && (soonest === undefined || s.next < soonest)) soonest = s.next
+      for (const s of all.values()) if (phaseOf(s) === 'scheduled' && s.next !== null && (soonest === undefined || s.next < soonest)) soonest = s.next
       return soonest
     },
     /** What `when` comes to now, as a form shows it while it's typed; throws `invalid` saying what's wrong. */

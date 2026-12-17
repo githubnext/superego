@@ -17,7 +17,7 @@ import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegoto
 import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superegotools/protocol'
 import { scheduler, UnknownRun, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
 import {
-  about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,
+  about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, phaseOf, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,
   type Command, type Schedule, type ScheduleDetails,
 } from './shared.ts'
 import { clockTime, dayWord, FORMS, howWords, localWords, repeats, splitSaid, timezone } from './when.ts'
@@ -50,17 +50,28 @@ export function stableLine(s: Schedule) {
   return `- ${s.id} "${s.label}": ${when}${doesWords(s)}${s.until ? `, until: ${s.until}` : ''}`
 }
 
+/** Where a schedule stands, in a phrase for `schedule_list`. */
+function statusWords(s: Schedule, now: number): string {
+  const phase = phaseOf(s)
+  if (phase === 'ended') return `ended (${s.ended!.why}${s.ended!.reason ? `: ${s.ended!.reason}` : ''})`
+  if (phase === 'asking') return "waiting for the user's OK to run its command"
+  if (s.error) return `${s.paused ? 'paused' : 'retrying'}: ${s.error}`
+  switch (phase) {
+    case 'paused': return 'paused'
+    case 'running-command': return 'its command is running'
+    case 'ready-to-fire':
+    case 'due': return 'due, waiting for this thread to be free'
+    case 'held':
+    case 'scheduled': return s.next !== null ? `next ${dayWord(s.next, now)} ${clockTime(s.next)}` : ''
+  }
+}
+
 /** A schedule as the agent reads it, in a line. */
 function line(s: Schedule, now: number) {
   const when = `${howWords(s.when)}${doesWords(s)}`
-  const next = s.ended ? `ended (${s.ended.why}${s.ended.reason ? `: ${s.ended.reason}` : ''})`
-    : s.command?.asks ? "waiting for the user's OK to run its command"
-    : s.error ? `${s.paused ? 'paused' : 'retrying'}: ${s.error}`
-    : s.paused ? 'paused' : s.pending?.process ? 'its command is running' : s.pending ? 'due, waiting for this thread to be free'
-    : s.next !== null ? `next ${dayWord(s.next, now)} ${clockTime(s.next)}` : ''
   const runs = repeats(s.when) ? `, run ${s.runs} of up to ${s.maxRuns}` : ''
   const last = s.last ? `, last run ${clockTime(s.last.at)}: ${s.last.timedOut ? 'timed out' : s.last.exit === null ? 'killed' : `exit ${s.last.exit}`}${s.last.matched ? '' : ' (quiet)'}` : ''
-  return `- ${s.id} "${s.label}": ${when}, ${next}${runs}${last}${s.until ? `, until: ${s.until}` : ''}`
+  return `- ${s.id} "${s.label}": ${when}, ${statusWords(s, now)}${runs}${last}${s.until ? `, until: ${s.until}` : ''}`
 }
 
 /** A schedule's command's process's name, unique to it among its thread's: the pane shows it. */

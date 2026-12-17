@@ -40,11 +40,16 @@ export type Reminder = { id: string; label: string; message: string; run: number
  */
 export type WakeIf = 'nonzero' | 'zero' | 'changed' | 'appears' | 'disappears'
 export const WAKE_IFS: readonly WakeIf[] = ['nonzero', 'zero', 'changed', 'appears', 'disappears']
+const WAKE_IF_WORDS: Record<WakeIf, (pattern?: string) => string> = {
+  nonzero: () => 'it fails',
+  zero: () => 'it succeeds',
+  changed: () => 'its output changes',
+  appears: (pattern) => `${JSON.stringify(pattern ?? '')} shows`,
+  disappears: (pattern) => `${JSON.stringify(pattern ?? '')} is gone`,
+}
 /** A condition, as a row says it after "when": "it fails", "\"ready\" shows". */
 export function wakeIfWords(wakeIf: WakeIf, pattern?: string) {
-  const p = JSON.stringify(pattern ?? '')
-  return wakeIf === 'nonzero' ? 'it fails' : wakeIf === 'zero' ? 'it succeeds' : wakeIf === 'changed' ? 'its output changes'
-    : wakeIf === 'appears' ? `${p} shows` : `${p} is gone`
+  return WAKE_IF_WORDS[wakeIf](pattern)
 }
 /** The command's timeout, unless it says, and at most (seconds). */
 export const COMMAND_TIMEOUT = { default: 60, most: 600 } as const
@@ -215,3 +220,21 @@ export type ScheduleDetails = {
 
 /** Live lists include paused schedules. Older daemons also send held schedules. */
 export const visibleSchedule = (s: Schedule) => !s.ended && s.held === undefined
+
+/**
+ * A schedule's lifecycle phase, derived from its persisted fields in precedence order:
+ * ended → held (thread archived) → asking (command waits for user OK) → paused →
+ * running-command → ready-to-fire (command matched) → due → scheduled.
+ */
+export type SchedulePhase = 'ended' | 'held' | 'asking' | 'paused' | 'running-command' | 'ready-to-fire' | 'due' | 'scheduled'
+
+export function phaseOf(s: Pick<Schedule, 'ended' | 'held' | 'paused' | 'command' | 'pending'>): SchedulePhase {
+  if (s.ended) return 'ended'
+  if (s.held !== undefined) return 'held'
+  if (s.command?.asks) return 'asking'
+  if (s.paused) return 'paused'
+  if (s.pending?.process) return 'running-command'
+  if (s.pending?.found) return 'ready-to-fire'
+  if (s.pending) return 'due'
+  return 'scheduled'
+}

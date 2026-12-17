@@ -24,7 +24,7 @@ import {
 import { SegmentedControl } from '@superegotools/ui'
 import { ClockFace, PlayGlyph } from './clock.tsx'
 import {
-  about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, visibleSchedule, UNDERSTAND_METHOD,
+  about, ACTION_WORDS, ACTIONS, ALL_VALUE, phaseOf, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, visibleSchedule, UNDERSTAND_METHOD,
   wakeIfWords, type Action, type Facts, type Reminder, type Schedule, type ScheduleDetails, type Understood, type WakeIf,
 } from './shared.ts'
 import { clockTime, dayWord, howWords, relative, repeats, shortWhen, HOUR } from './when.ts'
@@ -225,6 +225,28 @@ function Details({ machine, thread, open }: SlotProps['details.section'] & { ope
 /** How it repeats, said for a row: "Every 30 min", "Every weekday at 09:00". */
 const howOf = (s: Schedule) => capital(howWords(s.when))
 
+/** Where a schedule stands, in a short phrase for its row. */
+function rowState(s: Schedule, thread: Pick<ThreadInfo, 'status'>, now: number, sheet: boolean): string | undefined {
+  switch (phaseOf(s)) {
+    case 'asking': return 'waiting for your OK'
+    case 'paused': return sheet ? undefined : 'paused'
+    case 'running-command': return s.error ? 'waiting for the result' : 'running'
+    case 'ready-to-fire':
+    case 'due': return thread.status.state === 'blocked' ? 'waiting for your answer' : 'waiting for the thread'
+    case 'scheduled': return repeats(s.when) && s.next !== null && !sheet ? `next ${shortWhen(s.next, now)}` : undefined
+    case 'ended':
+    case 'held': return undefined
+  }
+}
+
+/** Prefix for a schedule row's inline error message. */
+function rowErrorPrefix(s: Schedule): string {
+  if (s.pending?.process) return 'Couldn’t read the result: '
+  if (s.paused) return ''
+  if (s.command && !s.pending?.found) return 'Couldn’t run: '
+  return 'Couldn’t send: '
+}
+
 /**
  * What a schedule's row says under its name: when it runs and where it stands (`when`), its runs and who made it
  * (`more`). `sheet`: the time stands at the row's end, so the line leaves it out.
@@ -233,13 +255,10 @@ export function describe(s: Schedule, thread: Pick<ThreadInfo, 'status'>, now: n
   const how = repeats(s.when)
     ? `${howOf(s)}${s.until ? ` until ${s.until}` : ''}`
     : capital(sheet ? dayWord(onceAt(s), now) : `${dayWord(onceAt(s), now)} ${clockTime(onceAt(s))}`)
-  const state = s.command?.asks ? 'waiting for your OK' : s.paused ? 'paused'
-    : s.pending?.process ? s.error ? 'waiting for the result' : 'running'
-    : s.pending ? thread.status.state === 'blocked' ? 'waiting for your answer' : 'waiting for the thread'
-    : repeats(s.when) && s.next !== null && !sheet ? `next ${shortWhen(s.next, now)}` : undefined
+  const state = rowState(s, thread, now, sheet)
   const runs = repeats(s.when) ? s.runs ? `Run ${s.runs} of ${s.maxRuns}` : `Up to ${s.maxRuns} runs` : undefined
   const by = s.by === 'agent' ? 'made by the agent' : s.by !== 'user' ? `made by ${s.by}` : undefined
-  return { when: [how, sheet && s.paused ? undefined : state].filter(Boolean).join(' · '), more: [runs, by].filter(Boolean).join(' · ') }
+  return { when: [how, state].filter(Boolean).join(' · '), more: [runs, by].filter(Boolean).join(' · ') }
 }
 
 /** A command's row under its command line: when it acts, and how its last run went ("When it fails · last 14:30: exit 1"). */
@@ -309,7 +328,7 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
                   <Button variant="primary" onClick={() => act(s.id, ACTIONS.allow, { asked: s.command!.asked })}>Allow</Button>
                 </div>
               )}
-              {s.error && <div className="schedules-row__error">{s.pending?.process ? 'Couldn’t read the result: ' : s.paused ? '' : s.command && !s.pending?.found ? 'Couldn’t run: ' : 'Couldn’t send: '}{s.error}</div>}
+              {s.error && <div className="schedules-row__error">{rowErrorPrefix(s)}{s.error}</div>}
             </div>
             {sheet && <div className="schedules-row__time">{s.paused ? 'Paused' : s.next !== null ? clockTime(s.next) : ''}</div>}
             {sheet && <div className="schedules-row__buttons">{buttons.map((b) => <Button key={b.label} onClick={b.run}>{b.label}</Button>)}</div>}

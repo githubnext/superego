@@ -70,11 +70,6 @@ const format = (tz: string) => {
   return f
 }
 
-/** Whether `tz` is a timezone this machine knows. */
-export function knownZone(tz: string) {
-  try { format(tz); return true } catch { return false }
-}
-
 /** `at` on the wall clock of `tz`: [year, month (1–12), day, hour, minute]. */
 export function wall(at: number, tz: string): [number, number, number, number, number] {
   const parts = Object.fromEntries(format(tz).formatToParts(at).map((p) => [p.type, p.value]))
