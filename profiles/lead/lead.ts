@@ -28,8 +28,9 @@ import { proofOf, type EntryLike } from './proof.ts'
 import { isRemoteKey, laneMachine, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
 import { createSlots, externalAgent, quotaOf, running } from './slots.ts'
 import { createDelivery, marker, retire, type Launching, type Queued, type Start } from './delivery.ts'
-import { createRemoteLanes, noWorktree } from './remote-lanes.ts'
+import { createRemoteLanes } from './remote-lanes.ts'
 import { createQueueAdmitter } from './queue.ts'
+import { createLaneTools } from './lane-tools.ts'
 import { keyedLock } from './lock.ts'
 
 const MINUTE = 60_000
@@ -999,7 +1000,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return landed
       }
       const landing = landingOf({ superego, laneNow, proof: proofNow })
-      superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
+      const laneTools = createLaneTools<State>({
+        superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
+        slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
+        quietStall, forget, land, onBoard, outcomeOf,
+      })
+      superego.agent(defineExtension({ name: 'lead', tools: [...laneTools, ...boardTools()] }))
 
       /** A lane here or there, as the tools read it now: how it's named, its state, and how to reach it. */
       async function laneNow(leadId: string, thread: string, machine?: string) {
@@ -1022,256 +1028,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           })).activity ?? undefined,
           send: async (leadThread: ThreadInfo, body: string): Promise<void> => remotes.sendToRemote(leadThread, link.id, lane.id, body),
         }
-      }
-
-      function laneTools() {
-        return [
-          defineTool({
-            name: 'lane_start',
-            description: 'Start a lane: a child thread working on its brief (`prompt`), in a worktree of its own with `worktree: true`. ' +
-              'Beyond the lane cap it queues, and answers a queue id to name it by in board_plan. Lanes have the thread tools; ' +
-              'brief them to start no threads of their own unless the work calls for it. `profile`: what it runs as, if ' +
-              "not the usual. `machine`: another machine this one reaches (its name), to run it there, in the project's " +
-              "checkout there, always in a worktree (`worktree: false` is refused there) that starts from this machine's " +
-              'main, mirrored there; lane_land lands its work here. Without it, the machine the project names for lanes ' +
-              '(Project settings), else this one; "here" for this one. The cap is each machine\'s.',
-            executionMode: 'sequential',
-            parameters: obj({
-              prompt: str({ minLength: 1 }),
-              title: opt(str()),
-              cwd: opt(str()),
-              worktree: opt(bool()),
-              profile: opt(str()),
-              machine: opt(str()),
-            }),
-            async execute({ machine, ...rest }: Start, api) {
-              const leadThread = await superego.threads.get(leadOf(api.conversationId))
-              slots.markParentActive(leadThread)
-              const at = Date.now()
-              // Another machine's, checked now and named by its daemon id from here on (queued too).
-              const { link, said = '' } = remotes.laneMachineFor(leadThread, machine)
-              if (link && rest.worktree === false) throw noWorktree(link.label)
-              const args: Start = link ? { ...rest, machine: link.machine.id } : rest
-              // Validate admission eagerly for external-agent Leads so invalid profile overrides, missing models, or
-              // nonexistent folders fail right here rather than queuing a doomed request.
-              if (!link && externalAgent(leadThread)) await prepareLane(leadThread, args)
-              const where = link ? ` on ${link.label}` : ''
-              type Started = { busy: number; parentSlot: number; queued: number; most: number; wasEmpty: boolean; paused?: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
-              const { busy, parentSlot, queued, most, wasEmpty, paused, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
-                const wasEmpty = await boardEmpty(leadThread.id)
-                const current = await state.get(leadThread.id)
-                const pending = (current?.queue ?? []).filter((q) => q.args.machine === args.machine)
-                const reserved = pending.filter((q) => q.launching).length
-                const parentSlot = !link && (slots.parentBusy(leadThread) || Boolean(externalAgent(leadThread) && slots.hasClaim(leadThread.id))) ? 1 : 0
-                const busy = reserved + parentSlot + (link ? await remotes.remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at))
-                const queued = pending.length - reserved
-                const most = slots.laneCapOf(leadThread)
-                if (!current?.paused && busy < most && !pending.length) {
-                  if (!link) {
-                    const lane = await (await prepareLane(leadThread, args))()
-                    return { busy, parentSlot, queued, most, wasEmpty, lane, name: linkTo(lane) }
-                  }
-                  const { start, project, base } = await remotes.prepareRemote(leadThread, args, link, marker)
-                  const id = randomUUID()
-                  const started = await delivery.dispatch(leadThread.id, { id, args, at, launching: { id, project, immediate: true } }, start, link.label)
-                  if (started.status !== 'started') throw new Error(started.problem)
-                  return { busy, parentSlot, queued, most, wasEmpty, lane: started.lane, name: named(started.lane, link.label), base }
-                }
-                const id = `queued-${randomUUID().slice(0, 8)}`
-                await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
-                return { busy, parentSlot, queued, most, wasEmpty, ...(current?.paused ? { paused: true } : {}), id }
-              })
-              if (wasEmpty) await showBoard(leadThread.id)
-              void poke()
-              if (lane) {
-                const from = base ? ` Its worktree starts from ${base}, this machine's main mirrored there; lane_land lands it once it reports.` : ''
-                return text(`Started ${name} (id ${lane.id}).${from} ${busy + 1} of ${most} lanes at work${where}.${said}`)
-              }
-              if (paused) {
-                return text(`Queued as ${id}: lanes are paused on a usage limit until the user resumes on the board. ` +
-                  `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
-              }
-              if (parentSlot && busy === 1 && !queued) {
-                return text(`Queued as ${id}: waiting for this turn to finish before starting (1 concurrent slot). End your turn so it can start; you'll be told when it reports. ` +
-                  `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
-              }
-              const lanesBusy = busy - parentSlot
-              return text(`Queued as ${id}: ${lanesBusy} of ${most} lanes at work${where}${queued ? `, ${queued} queued before it` : ''}. It starts when one finishes, and you'll be told. ` +
-                `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
-            },
-          }),
-          defineTool({
-            name: 'lane_send',
-            description: 'Send a lane a follow-up. A lane that is free gets it now. One working or waiting on the user gets it as ' +
-              'one held note, delivered when it is free: more sends add to the note, `replace: true` replaces it.',
-            parameters: obj({ thread: str({ minLength: 1 }), text: str({ minLength: 1 }), replace: opt(bool()), machine: machineParam() }),
-            async execute({ thread: laneId, text: body, replace, machine }, api) {
-              const id = leadOf(api.conversationId)
-              const leadThread = await superego.threads.get(id)
-              slots.markParentActive(leadThread)
-              const { key, lane, name, activity } = await laneNow(id, laneId, machine)
-              if (lane.archived) throw new Error(`${name} is archived; unarchive it first.`)
-
-              const result = await delivery.enqueue(leadThread, key, lane, body, replace)
-              if (result.status === 'sent') {
-                void poke()
-                return text(`Sent to ${name}.`)
-              }
-              if (result.status === 'blocked') return text(`Delivery to ${name} pending or unconfirmed. Check the board. Don't resend.`)
-              if (result.status === 'waiting') return text(`Saved a note for ${name}. Check the board for delivery. Don't resend.`)
-              const noteWords = result.note.count > 1 ? `Added to the held note (${result.note.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
-              if (result.reason === 'paused') {
-                return text(`${name} is paused on a usage limit. ${noteWords}: it goes after the user resumes on the board. ` +
-                  'No need to send again; lane_drop_note cancels it.')
-              }
-              if (result.reason === 'slot') {
-                return text(`${name} is waiting for the single execution slot. ${noteWords}: it goes as one message when the slot is free (end your turn so it can run). ` +
-                  'No need to send again; lane_drop_note cancels it.')
-              }
-              const now = Date.now()
-              const how = lane.status.state === 'blocked'
-                ? 'is waiting on the user'
-                : `is working (last progress ${minutes(now - lane.activeAt)} ago${doing(await activity())})`
-              return text(`${name} ${how}. ${noteWords}: it goes as one message when the lane is free. ` +
-                'No need to send again; lane_drop_note cancels it.')
-            },
-          }),
-          defineTool({
-            name: 'lane_drop_note',
-            description: "Cancel a working lane's held note before it is delivered.",
-            parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
-            async execute({ thread: laneId, machine }, api) {
-              const id = leadOf(api.conversationId)
-              const held = (await state.get(id))?.held ?? {}
-              // Its key without reaching it: a note for a lane whose machine is away can be dropped too.
-              const key = !machine && held[laneId] ? laneId : await laneOf(id, laneId, machine).then((f) => f.local ? f.local.id : f.key)
-              if (!held[key]) return text(`No note held for ${laneId}.`)
-              await delivery.drop(id, key, held[key].revision, 'held')
-              return text(`Dropped the note held for ${laneId}.`)
-            },
-          }),
-          defineTool({
-            name: 'lane_read',
-            description: "Read a lane: its status, folder, the tool call it's in, any held note, the screenshots it showed or looked " +
-              "at (whole paths, to pass on: board_ask's images), and its last answer. Doesn't wait, and needn't: " +
-              "lanes report on their own as they finish, fail or ask, so don't poll them (lane_read again, `sleep`); end your turn.",
-            parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
-            async execute({ thread: laneId, machine }, api) {
-              const id = leadOf(api.conversationId)
-              const { key, lane, name, remote, activity } = await laneNow(id, laneId, machine)
-              let answer: string | undefined
-              if (remote) {
-                if (!(await claimLanes(remote.link, [lane.id]))?.owned?.has(lane.id)) throw new Error('Lane ownership unconfirmed.')
-                answer = remote.answer
-                // Read as it stands: a report of this same state isn't told again.
-                if (outcomeOf(lane, Date.now())) {
-                  await state.update(id, (s) => s?.remote?.[key] && (s.remote[key].reported ?? -1) < lane.activeAt
-                    ? { ...s, remote: { ...s.remote, [key]: { ...s.remote[key], reported: lane.activeAt } } }
-                    : s)
-                }
-              } else {
-                answer = await answerOf(lane.id)
-                if (!(await claimLanes(undefined, [lane.id]))?.owned?.has(lane.id)) throw new Error('Lane ownership unconfirmed.')
-                await superego.threads.noteRead(id, lane)
-              }
-              const now = lane.status.state === 'working' ? await activity() : undefined
-              const notes = await state.get(id)
-              const held = notes?.held?.[key]
-              const claim = notes?.sending?.[key]
-              // Its screenshots as whole paths: here, to pass on (board_ask); there, named as on its machine.
-              const shots = (await proofFor(lane.id, answer, remote?.link))?.shots.map((p) => wholePath(lane.cwd, p)) ?? []
-              return text([
-                `${name} (id ${lane.id}): ${lane.status.state}${lane.status.msg ? `: ${lane.status.msg}` : ''}`,
-                ...(remote ? [`Machine: ${remote.label}`] : []),
-                `Folder: ${lane.cwd}`,
-                ...(now ? [`In: ${describe(onBoard(now))}`] : []),
-                ...(shots.length ? [`Screenshots${remote ? ` (on ${remote.label}, not this machine)` : ''}: ${shots.join(', ')}`] : []),
-                ...(claim ? [`Delivery pending or unconfirmed; don't resend: ${claim.text}`] : []),
-                ...(held ? [`Held note (${held.count}): ${held.text}`] : []),
-                '',
-                answer ? answer.slice(0, ANSWER_CLIP) : '(no answer yet)',
-              ].join('\n'))
-            },
-          }),
-          defineTool({
-            name: 'lane_dismiss_stall',
-            description: "Clear a stalled lane's flag (off the board, and the project no longer needs the user for it) once you've " +
-              'found it fine: a long test or build, say. Until it stalls anew; with `minutes`, flagged again then if it has ' +
-              "made no progress meanwhile (you aren't told again).",
-            parameters: obj({ thread: str({ minLength: 1 }), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })), machine: machineParam() }),
-            async execute({ thread: laneId, minutes: snooze, machine }, api) {
-              const id = leadOf(api.conversationId)
-              const found = await laneOf(id, laneId, machine)
-              const key = found.local ? found.local.id : found.key
-              const name = found.local ? linkTo(found.local) : named(found.remote, found.label)
-              if (!await quietStall(id, key, snooze)) return text(`${name} isn't stalled.`)
-              return text(snooze ? `Cleared ${name}'s stall for ${minutes(snooze * MINUTE)}.` : `Cleared ${name}'s stall until it stalls again.`)
-            },
-          }),
-          defineTool({
-            name: 'lane_list',
-            description: "List this lead's lanes, running and queued, here and on other machines: status, folder and any held note.",
-            parameters: obj({}),
-            async execute(_, api) {
-              const id = leadOf(api.conversationId)
-              const mine = (await state.get(id)) ?? {}
-              const lines = (await superego.threads.list()).filter((t) => t.parent === id && !t.archived).map((t) => {
-                const held = mine.held?.[t.id]
-                return `- ${linkTo(t)} (id ${t.id}): ${t.status.state}, ${t.cwd}${held ? ` [${plural(held.count, 'note')} held]` : ''}`
-              })
-              const remote = Object.entries(mine.remote ?? {})
-              for (const machine of new Set(remote.map(([, r]) => r.machine))) {
-                const link = linkOf(machine)
-                const label = link?.label ?? machine
-                const there = link?.state === 'connected'
-                  ? await remoteCall<ThreadInfo[]>(link.id, 'thread.list', {}).catch((error: unknown) => {
-                    console.error(`lead: listing ${id}'s lanes on ${label} failed:`, error)
-                    return undefined
-                  })
-                  : undefined
-                for (const [key, r] of remote.filter(([, r]) => r.machine === machine)) {
-                  const lane = there?.find((t) => t.id === r.thread)
-                  const held = mine.held?.[key]
-                  const how = !there ? `unknown (${label} is unreachable)` : lane ? `${lane.status.state}, ${lane.cwd}`
-                    : r.archived ? 'archived there, its work not landed here' : 'archived or gone'
-                  lines.push(`- ${named(r, label)} (id ${r.thread}, on ${label}): ${how}${held ? ` [${plural(held.count, 'note')} held]` : ''}`)
-                }
-              }
-              for (const key of Object.keys(mine.sending ?? {})) lines.push(`- ${key}: delivery pending or unconfirmed. Check the board; don't resend.`)
-              for (const q of mine.queue ?? []) {
-                const on = q.args.machine ? ` on ${linkOf(q.args.machine)?.label ?? q.args.machine}` : ''
-                lines.push(`- ${q.args.title ?? q.args.prompt.slice(0, 60)} (${q.id}): ${q.launching ? 'start unconfirmed' : 'queued'}${on}`)
-              }
-              return text(lines.length ? lines.join('\n') : 'No lanes running or queued.')
-            },
-          }),
-          defineTool({
-            name: 'lane_archive',
-            description: "Archive a finished lane (and its worktree, if nothing in it is uncommitted; its branch too, once it's landed). " +
-              "Not one that's working or waiting.",
-            parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
-            async execute({ thread: laneId, machine }, api) {
-              const id = leadOf(api.conversationId)
-              const { key, lane, name, remote } = await laneNow(id, laneId, machine)
-              if (lane.status.state === 'working' || lane.status.state === 'blocked') {
-                throw new Error(`${name} is ${lane.status.state === 'working' ? 'working' : 'waiting on the user'}: it can't be archived now.`)
-              }
-              // Archived there already (you were told, its work not landed): let go of, its branch left there.
-              if (remote && lane.archived) {
-                await forget(id, key)
-                return text(`Let go of ${name}: it was archived on ${remote.label} already, and its branch stays there, not landed.`)
-              }
-              const { notes } = remote
-                ? await remoteCall<{ notes: Record<string, string> }>(remote.link.id, 'thread.archive', { thread: lane.id })
-                : await superego.threads.archive(lane.id)
-              if (remote) await forget(id, key)
-              void poke()
-              const extra = Object.values(notes ?? {}).filter(Boolean).join('; ')
-              return text(`Archived ${name}.${extra ? ` ${extra}` : ''}`)
-            },
-          }),
-          landTool({ leadOf, land }),
-        ]
       }
 
       /**
