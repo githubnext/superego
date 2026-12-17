@@ -10,7 +10,7 @@ import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
 import mentions from '@superegotools/mentions/daemon'
 import { BOARD, PANE, type Board } from '../shared.ts'
-import { initials } from '../board.tsx'
+import { initials } from '../board-nodes.tsx'
 import { daemonId, git, leadTest } from './harness.ts'
 
 const t = leadTest()

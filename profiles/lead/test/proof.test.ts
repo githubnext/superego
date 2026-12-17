@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
 import { checkLabel, editOf, failedFiles, isProse, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
-import { toKnow } from '../board.tsx'
+import { toKnow } from '../board-nodes.tsx'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { git, leadTest } from './harness.ts'
 
