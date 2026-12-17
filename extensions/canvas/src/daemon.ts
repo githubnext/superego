@@ -27,11 +27,10 @@ import {
 import { imageModels, NONE_SET_UP } from './image-models.ts'
 import { createThumbnails } from './thumbnails.ts'
 import { describeCanvas } from './describe.ts'
+import { createWork, interrupted, interruptedIds, settle } from './work.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-/** What a prompt, or an image it was making, says when the daemon stopped before it was done. */
-export const INTERRUPTED = 'Interrupted: Superego stopped before it was made. Run its prompt again.'
 
 export type { GenerateRequest, Generator, ImageAuth, ImageProvider, InputImage, ProviderModel } from './images.ts'
 
@@ -96,32 +95,10 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   const providers = new Map(providerList.map((p) => [p.id, p]))
   const { catalog, setUp, infoOf, modelFor, authFor } = imageModels(superego, providers)
   const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
-  const settle = ({ capturing: _, ...rest }: Frame): Frame => rest
-
-  /** What this daemon is making now, by thread: prompts running (`thread\nr3-p`), and the images their runs make (`thread\nr3a`). */
-  const inFlight = new Set<string>()
-  const making = new Set<string>()
-  const slotOf = (thread: string, id: string) => `${thread}\n${id}`
-  /**
-   * A canvas without what no run of this daemon's is making: a prompt kept as running, or an image as being made, when the
-   * daemon stopped part way (quit, crashed, restarted). Each says it was interrupted, so the prompt can be run again.
-   */
-  const interrupted = (thread: string, canvas: Canvas): Canvas => {
-    let changed = false
-    const rounds = canvas.rounds.map((r) => {
-      const stale = r.prompt?.running && !inFlight.has(slotOf(thread, r.prompt.id))
-      const frames = r.frames.map((f) => !f.capturing || f.kind !== 'image' || f.added || making.has(slotOf(thread, f.id)) ? f : { ...settle(f), error: INTERRUPTED })
-      if (!stale && frames.every((f, i) => f === r.frames[i])) return r
-      changed = true
-      if (!stale) return { ...r, frames }
-      const { running: _, ...prompt } = r.prompt!
-      return { ...r, frames, prompt: { ...prompt, error: INTERRUPTED } }
-    })
-    return changed ? { ...canvas, rounds } : canvas
-  }
-  const read = async (thread: string): Promise<Canvas> => interrupted(thread, migrate((await canvases.get(thread)) ?? EMPTY))
+  const work = createWork()
+  const read = async (thread: string): Promise<Canvas> => interrupted(migrate((await canvases.get(thread)) ?? EMPTY), work.ours(thread))
   // Every change keeps what was interrupted so.
-  const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(interrupted(thread, migrate(c ?? EMPTY))))
+  const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(interrupted(migrate(c ?? EMPTY), work.ours(thread))))
 
   // Started, what the daemon before was making and didn't finish is said to be interrupted, on each thread's canvas.
   void (async () => {
@@ -130,10 +107,9 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       const kept = await canvases.get(id)
       if (!kept) continue
       const now = migrate(kept)
-      const after = interrupted(id, now)
+      const after = interrupted(now, work.ours(id))
       if (after === now) continue
-      const stopped = after.rounds.flatMap((r) => [...(r.prompt?.error === INTERRUPTED ? [r.prompt.id] : []), ...r.frames.filter((f) => f.error === INTERRUPTED).map((f) => f.id)])
-      console.error(`canvas: thread ${id}: interrupted before they were made: ${stopped.join(', ')}`)
+      console.error(`canvas: thread ${id}: interrupted before they were made: ${interruptedIds(after).join(', ')}`)
       await edit(id, (c) => c)
     }
   })().catch((error: Error) => { if (!superego.signal.aborted) console.error(`canvas: looking for images left unmade: ${error.message}`) })
@@ -253,7 +229,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
         if (now && now.inputs.join() !== refs.join()) throw new RpcError('failed', `${id}'s references changed as it started: run it again.`)
         made = asRpc('invalid_params', () => addRun(canvas, id, model))
         // Its images this daemon's to make from the moment they're on the canvas.
-        for (const f of made.frames) making.add(slotOf(thread, f.id))
+        work.claimImages(thread, made.frames.map((f) => f.id))
         return made.canvas
       })
       return { round: made!.round, frames: made!.frames, prompt: made!.round.prompt!, inputs, provider, auth, model, info }
@@ -317,7 +293,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       }
       return message
     } finally {
-      making.delete(slotOf(thread, frame.id))
+      work.releaseImages(thread, [frame.id])
     }
   }
 
@@ -328,14 +304,12 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
    * what went wrong making them.
    */
   async function runPrompt(thread: string, id: string): Promise<{ round: Round; frames: Frame[]; done: Promise<string[]> }> {
-    const slot = slotOf(thread, id)
-    if (inFlight.has(slot)) throw new RpcError('failed', `${id} is making images already: wait for them, or duplicate it to run it alongside.`)
-    inFlight.add(slot)
+    if (!work.claimPrompt(thread, id)) throw new RpcError('failed', `${id} is making images already: wait for them, or duplicate it to run it alongside.`)
     let run: PreparedRun
     try {
       run = await prepareRun(thread, id)
     } catch (error) {
-      inFlight.delete(slot)
+      work.releasePrompt(thread, id)
       throw error
     }
     const { round, frames, prompt, inputs, provider, auth, model } = run
@@ -359,8 +333,8 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
           await setPrompt(thread, id, ({ running: _, error: __, ...p }) => ({ ...p, ...(failed ? { error: failed } : {}) }))
             .catch((error: Error) => console.error(`canvas: settling ${id} in thread ${thread}: ${error.message}`))
         }
-        for (const f of frames) making.delete(slotOf(thread, f.id))
-        inFlight.delete(slot)
+        work.releaseImages(thread, frames.map((f) => f.id))
+        work.releasePrompt(thread, id)
       }
     })()
     return { round, frames, done }
