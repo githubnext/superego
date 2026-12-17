@@ -7,6 +7,7 @@
 - In Markdown editors, ⌘B / Ctrl+B toggles bold (`**…**`) and ⌘I / Ctrl+I toggles italic (`*…*`).
 - An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.
 - Destination pages (like Schedules) now render their title centered in the narrow/mobile top bar instead of squished into a circular button.
+- On Lead's board, a failed or stalled lane that also has an open decision is no longer counted or listed twice in the needs-you bar.
 
 ## 0.21.0
 

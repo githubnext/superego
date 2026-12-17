@@ -141,6 +141,10 @@ it('shows the structured usage-limit pause banner on the board and clears it whe
   expect(banner.textContent).toContain('1 queued, paused until you resume.')
   expect(banner.textContent).toContain("Failed turns won't retry automatically.")
 
+  // A failed lane that also has an open decision appears once in the needs bar (no duplicate key or count).
+  const needsButtons = [...pane.container.querySelectorAll<HTMLButtonElement>('.lead-board__needs button')]
+  expect(needsButtons.map((b) => b.textContent)).toEqual(['Quota lane 1 asks'])
+
   const buttons = [...banner.querySelectorAll<HTMLButtonElement>('button')]
   expect(buttons.map((b) => b.textContent)).toEqual(['Resume', 'Open lane'])
 

@@ -1594,7 +1594,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     ...graph.loose.filter((d) => !placed.has(d.id)).map((decision) => ({ key: `decision:${decision.id}`, decision })),
     ...nodes.filter((n) => n.mark === 'asks').map((node) => ({ key: node.key, node })),
   ]
-  const stalls: Need[] = nodes.filter((n) => n.state === 'stalled' || n.state === 'failed').map((node) => ({ key: node.key, node }))
+  const stalls: Need[] = nodes.filter((n) => n.mark !== 'asks' && (n.state === 'stalled' || n.state === 'failed')).map((node) => ({ key: node.key, node }))
   const runningCount = nodes.filter((n) => n.state === 'working').length
   const toLand = nodes.filter((n) => n.toLand).length
   const queuedCount = nodes.filter((n) => n.state === 'queued').length
