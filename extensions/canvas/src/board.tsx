@@ -9,8 +9,9 @@ import {
   bareName, IMAGE_PROVIDERS, IMAGE_SIZES, modelRef, pending, plural, referencesProblem, RUN_MODES, shapesOf, type ImageModelEntry, type Quality, type RunMode, type Canvas, type Card, type Frame, type Mark, type Pos,
   type Round, type Shape, type Viewport,
 } from './shared.ts'
+import { edgesOf, type Edge, type Kept } from './edges.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Edge, type Head, type Heights, type Item, type Kept, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, frameHeight, frameTitle, keyOf, NOTE_H, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import {
   anchorOf, clampZ, FREE_LABEL, normRect, pinchView, r3, smoothPath, useBoardGestures, type Gesture, type Tool, type View,

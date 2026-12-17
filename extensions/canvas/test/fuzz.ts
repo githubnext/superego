@@ -3,6 +3,7 @@
 // hand), and the layout's score: overlaps, lines through things, crossings, ink, turns, alignment, how full the board
 // is, and how much moved that shouldn't have. Seeded and deterministic. Shared by the fuzz test (its invariants over
 // many seeds) and the contact sheet (contact-sheet.ts: before and after, by eye).
+import type * as EdgesModule from '../src/edges.ts'
 import type * as ModelModule from '../src/model.ts'
 import type { AddedPlace, Arranged, Rect } from '../src/model.ts'
 import { EMPTY, IMAGE_SIZES, type Canvas, type Frame, type PromptNode, type Round, type Viewport } from '../src/shared.ts'
@@ -11,7 +12,7 @@ import { EMPTY, IMAGE_SIZES, type Canvas, type Frame, type PromptNode, type Roun
  * The model's surface the harness drives, in any version: prompts as things on the board (addPromptNode, addRun) where
  * it has them, else a prompt's images alone (addPrompt, before prompts were things).
  */
-export type Model = Pick<typeof ModelModule, 'arrange' | 'edgesOf' | 'spotFor' | 'addImages' | 'placeItems' | 'underAll'> & {
+export type Model = Pick<typeof ModelModule, 'arrange' | 'spotFor' | 'addImages' | 'placeItems' | 'underAll'> & Pick<typeof EdgesModule, 'edgesOf'> & {
   keyOf: Omit<typeof ModelModule.keyOf, 'prompt'> & { prompt?: (id: string) => string }
   addPromptNode?: typeof ModelModule.addPromptNode
   addRun?: typeof ModelModule.addRun
@@ -427,7 +428,7 @@ export type Score = {
  * The lines a model draws, as the board has it draw them: at 100% (versions before lines were the same at any zoom took
  * the room left for a frame's label at the zoom third).
  */
-function linesOf(m: Model, canvas: Canvas, rectOf: (id: string) => Rect | undefined, others: Rect[], keep?: ModelModule.Keep): ReturnType<Model['edgesOf']> {
+function linesOf(m: Model, canvas: Canvas, rectOf: (id: string) => Rect | undefined, others: Rect[], keep?: EdgesModule.Keep): ReturnType<Model['edgesOf']> {
   const zoomed = m.edgesOf as unknown as (...args: unknown[]) => ReturnType<Model['edgesOf']>
   return /\bgap\b/.test(String(m.edgesOf)) ? zoomed(canvas, rectOf, LABEL_ROOM, others, keep) : m.edgesOf(canvas, rectOf, others, keep)
 }
@@ -558,7 +559,7 @@ export function stability(m: Model, played: Played, steps = 40, by: Pt = [12, 5]
   const moving = frames[Math.floor(frames.length / 2)]!
   const others = boxes(a).filter((b) => !/^[fp]:/.test(b.key)).map((b) => b.rect)
   const base = rectIn(m, a)
-  const routes: ModelModule.Kept = new Map()
+  const routes: EdgesModule.Kept = new Map()
   const out: Stability = { othersSteps: 0, twitched: 0, ownSteps: 0, flips: 0, flipsBack: 0 }
   const corners = new Map<string, number[]>()
   let before: ReturnType<Model['edgesOf']> | undefined

@@ -4,7 +4,8 @@
 // note or a head), and a group's lines are one path, running together until they part. A prompt on the board is joined
 // the same way: from its references, and into its images.
 import { expect, it } from 'vitest'
-import { addPromptNode, addRun, arrange, edgesOf, keyOf, placeItems, spotFor, type Kept, type Rect } from '../src/model.ts'
+import { edgesOf, type Kept } from '../src/edges.ts'
+import { addPromptNode, addRun, arrange, keyOf, placeItems, spotFor, type Rect } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 import { along, boxes, enters, points } from './fuzz.ts'
 

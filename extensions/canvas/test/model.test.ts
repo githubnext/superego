@@ -2,8 +2,9 @@
 // beside what they're made from (else under it) and past anything in their way, and the lines between: a group's as
 // one path.
 import { expect, it } from 'vitest'
+import { edgesOf } from '../src/edges.ts'
 import {
-  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, edgesOf, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
+  addImages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
   type Rect,
 } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame, type Pos } from '../src/shared.ts'

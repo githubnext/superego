@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import * as now from '../src/model.ts'
+import * as nowEdges from '../src/edges.ts'
+import * as nowModel from '../src/model.ts'
 import { boxes, headRect, LABEL_ROOM, play, score, story, summary, type Model } from './fuzz.ts'
 
 const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1]! : fallback }
@@ -19,18 +20,31 @@ const scoreN = Number(arg('score', '300'))
 const themes = arg('theme', 'light,dark').split(',')
 mkdirSync(out, { recursive: true })
 
-/** The model at `ref` (a git ref, or a folder with a model.ts and its shared.ts), in a folder of its own beside its shared.ts. */
+/** The model at `ref` (a git ref, or a folder with model.ts, shared.ts, and optionally edges.ts), in a folder of its own. */
 async function modelAt(ref: string): Promise<Model> {
-  if (existsSync(join(ref, 'model.ts'))) return import(pathToFileURL(resolve(ref, 'model.ts')).href) as Promise<Model>
+  if (existsSync(join(ref, 'model.ts'))) {
+    const m = await import(pathToFileURL(resolve(ref, 'model.ts')).href)
+    const e = existsSync(join(ref, 'edges.ts')) ? await import(pathToFileURL(resolve(ref, 'edges.ts')).href) : {}
+    return { ...m, ...e } as Model
+  }
   const dir = join(tmpdir(), `canvas-model-${ref.replace(/\W/g, '_')}-${process.pid}`)
   mkdirSync(dir, { recursive: true })
-  for (const f of ['model.ts', 'shared.ts']) writeFileSync(join(dir, f), execFileSync('git', ['show', `${ref}:extensions/canvas/src/${f}`], { encoding: 'utf8' }))
-  return import(pathToFileURL(join(dir, 'model.ts')).href) as Promise<Model>
+  const show = (f: string) => execFileSync('git', ['show', `${ref}:extensions/canvas/src/${f}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  for (const f of ['model.ts', 'shared.ts']) writeFileSync(join(dir, f), show(f))
+  let hasEdges = false
+  try {
+    writeFileSync(join(dir, 'edges.ts'), show('edges.ts'))
+    hasEdges = true
+  } catch { /* old ref before edges.ts split */ }
+  const m = await import(pathToFileURL(join(dir, 'model.ts')).href)
+  const e = hasEdges ? await import(pathToFileURL(join(dir, 'edges.ts')).href) : {}
+  return { ...m, ...e } as Model
 }
 
 // Before (`--ref`), and after: the model now. `--also a,b` scores other versions too (refs or folders), in the table only.
 const also = arg('also', '').split(',').filter(Boolean)
-const models: [string, Model][] = [[`before (${ref})`, await modelAt(ref)], ['after', now as Model]]
+const now: Model = { ...nowModel, ...nowEdges }
+const models: [string, Model][] = [[`before (${ref})`, await modelAt(ref)], ['after', now]]
 const scored: [string, Model][] = [models[0]!, ...await Promise.all(also.map(async (r) => [r, await modelAt(r)] as [string, Model])), models[1]!]
 
 // ── Scores ───────────────────────────────────────────────────────────────────────────────────────────────────────────

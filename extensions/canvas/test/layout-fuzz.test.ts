@@ -4,8 +4,11 @@
 // the other, which goes where can't be told), nothing there moves when something is added or when something is moved
 // by hand, every link (references → prompt → images too) is drawn, and the same canvas is laid out and drawn the same.
 import { expect, it } from 'vitest'
-import * as model from '../src/model.ts'
+import * as edgesMod from '../src/edges.ts'
+import * as modelMod from '../src/model.ts'
 import { cornerFaults, play, points, score, stability, story, summary } from './fuzz.ts'
+
+const model = { ...modelMod, ...edgesMod }
 
 const SEEDS = 240
 
