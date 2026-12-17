@@ -3,7 +3,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { home, starting, superego, superegoJson, until, useHome } from './harness.ts'
+import { home, starting, superego, superegoJson, useHome } from './harness.ts'
 
 describe('superego', () => {
   useHome({ authorTypes: true })
@@ -25,14 +25,14 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     await superego(['profile', 'allow', 'support'], undefined, project)
     const thread = await superegoJson(['start', project, '-P', 'support', '-p', 'hello'])
     expect(thread.profile).toMatchObject({ name: 'support', scope: 'project' })
-    await until(async () => (await superegoJson(['threads'])).find((s: any) => s.id === thread.id)?.status.state === 'done')
+    expect(await superegoJson(['read', thread.id, '--wait'])).toMatchObject({ thread: { id: thread.id, state: 'done' } })
     // Its types again, as after a fresh clone: still allowed, since only its tsconfig.json was written.
     rmSync(join(made.dir, 'node_modules'))
     rmSync(join(made.dir, 'tsconfig.json'))
     expect(await superegoJson(['profile', 'types'], undefined, project)).toMatchObject([{ name: 'support', written: [join(made.dir, 'node_modules'), join(made.dir, 'tsconfig.json')] }])
     expect(existsSync(join(made.dir, 'tsconfig.json'))).toBe(true)
     expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'support', allowed: true }])
-  })
+  }, starting(1))
 
   it("says and picks the profile new threads start with: this project's, or yours", async () => {
     mkdirSync(join(home, 'shop'), { recursive: true })
