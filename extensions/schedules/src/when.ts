@@ -235,7 +235,7 @@ export function splitSaid(text: string, now: number): { when: string; message: s
   }
   return undefined
 }
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 // ── Said back ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
