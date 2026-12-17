@@ -55,13 +55,31 @@ const extOf = (mimeType: string) => ADDED_TYPES[mimeType as AddedType] ?? 'png'
 const dataUrl = ({ data, mimeType }: InputImage) => `data:${mimeType};base64,${data.toString('base64')}`
 /** Canvas's three qualities, in order. */
 const QUALITIES: Quality[] = ['low', 'medium', 'high']
-/** A provider's API key, else why there's none: the login shell unread (`env`, the variable looked for there), else `none`. */
-async function keyOf(keys: Keys, provider: string, env: string, none: string, add: string): Promise<{ auth: ImageAuth } | { why: string }> {
+/**
+ * A provider's API key, else what `otherwise` finds (a sign-in), else why there's none: the login shell unread (`env`,
+ * the variable looked for there), else `none`.
+ */
+async function keyOf(keys: Keys, provider: string, env: string, none: string, add: string, otherwise?: () => Promise<ImageAuth | undefined>): Promise<{ auth: ImageAuth } | { why: string }> {
   const login = await keys.loginEnv()
   const key = await keys.providerKey(provider)
   if (key) return { auth: { key } }
+  const other = await otherwise?.()
+  if (other) return { auth: other }
   if ('error' in login) return { why: `${login.error}, so ${env} couldn't be looked for there. ${add}, or try again.` }
   return { why: none }
+}
+
+/** A reply read whole: as JSON where it is, else `{}`, with its text (a proxy's page, plain words) to say what it said. */
+async function readReply<T extends object>(res: Response): Promise<{ out: Partial<T>; text: string }> {
+  const text = await res.text()
+  try { return { out: JSON.parse(text), text } } catch { return { out: {}, text } }
+}
+
+/** `n` images made one after another, an image a call. */
+async function oneByOne(n: number, make: () => Promise<Buffer>): Promise<Buffer[]> {
+  const out: Buffer[] = []
+  for (let i = 0; i < n; i++) out.push(await make())
+  return out
 }
 
 // ── OpenAI ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -91,13 +109,10 @@ export function openaiProvider(keys: Keys, keySetting: string, retry?: RetryOpti
     async auth() {
       const set = await keys.secrets.get(keySetting)
       if (set) return { auth: { key: set } }
-      const login = await keys.loginEnv()
-      const key = await keys.providerKey('openai')
-      if (key) return { auth: { key } }
-      const codex = await keys.providerSignIn(CODEX)
-      if (codex) return { auth: { codex } }
-      if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Models & Providers, Sign in with Codex there, or try again.` }
-      return { why: NO_OPENAI }
+      return keyOf(keys, 'openai', 'OPENAI_API_KEY', NO_OPENAI, 'Add an OpenAI API key in Settings → Models & Providers, Sign in with Codex there', async () => {
+        const codex = await keys.providerSignIn(CODEX)
+        return codex ? { codex } : undefined
+      })
     },
     // The ChatGPT plan's route 429s in bursts: 2 at once; an API key takes 4.
     concurrency: (auth) => 'key' in auth ? 4 : 2,
@@ -131,7 +146,7 @@ async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRe
 
 /** The ChatGPT plan's image route, through the Codex sign-in (the daemon adds the token): as the Codex CLI asks it. */
 async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal, retry?: RetryOptions): Promise<Buffer[]> {
-  const images = inputs.map(({ data, mimeType }) => ({ image_url: `data:${mimeType};base64,${data.toString('base64')}` }))
+  const images = inputs.map((i) => ({ image_url: dataUrl(i) }))
   const body = JSON.stringify({ ...(images.length ? { images } : {}), model, prompt, n, size: `${size.width}x${size.height}`, quality })
   const route = inputs.length ? 'images/edits' : 'images/generations'
   const res = await fetchWith429Retry(
@@ -139,10 +154,7 @@ async function codexImages({ prompt, inputs, n, size, quality, model }: Generate
     signal,
     retry,
   )
-  const text = await res.text()
-  let out: { data?: { b64_json?: string }[] } & Record<string, unknown> = {}
-  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
-  try { out = JSON.parse(text) } catch {}
+  const { out, text } = await readReply<{ data?: { b64_json?: string }[] } & Record<string, unknown>>(res)
   if (!res.ok || !Array.isArray(out.data)) throw new Error(routeWords(out, text) ?? `ChatGPT answered ${res.status}.`)
   return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
 }
@@ -196,9 +208,8 @@ export function googleProvider(keys: Keys, retry?: RetryOptions): ImageProvider 
     generate: async (request, signal) => {
       if (!('key' in request.auth)) throw new Error('Nano Banana is made with a Gemini API key, not a sign-in.')
       // An image a call: as many calls as images, one after the other (a run asks for one at a time, side by side).
-      const out: Buffer[] = []
-      for (let i = 0; i < request.n; i++) out.push(await geminiImage(request, request.auth.key, signal, retry))
-      return out
+      const { key } = request.auth
+      return oneByOne(request.n, () => geminiImage(request, key, signal, retry))
     },
   }
 }
@@ -228,10 +239,7 @@ async function geminiImage(request: GenerateRequest, key: string, signal: AbortS
   const res = await fetchWith429Retry(() => fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', signal, headers: { 'x-goog-api-key': key, 'content-type': 'application/json' }, body,
   }), signal, retry)
-  const text = await res.text()
-  let out: GeminiReply = {}
-  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
-  try { out = JSON.parse(text) } catch {}
+  const { out, text } = await readReply<GeminiReply>(res)
   if (!res.ok) throw new Error(out.error?.message?.trim() || routeWords(out as Record<string, unknown>, text) || `Google answered ${res.status}.`)
   const candidate = out.candidates?.[0]
   const parts = candidate?.content?.parts ?? []
@@ -301,9 +309,8 @@ export function openrouterProvider(keys: Keys, retry?: RetryOptions): ImageProvi
     generate: async (request, signal) => {
       if (!('key' in request.auth)) throw new Error("OpenRouter's images are made with its key, not a sign-in.")
       // An image a call, as Canvas asks for them: as many calls as images.
-      const out: Buffer[] = []
-      for (let i = 0; i < request.n; i++) out.push(await openrouterImage(request, request.auth.key, signal, retry))
-      return out
+      const { key } = request.auth
+      return oneByOne(request.n, () => openrouterImage(request, key, signal, retry))
     },
   }
 }
@@ -330,10 +337,7 @@ async function openrouterImage(request: GenerateRequest, key: string, signal: Ab
   const res = await fetchWith429Retry(() => fetch(`${OPENROUTER_API}/images`, {
     method: 'POST', signal, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body,
   }), signal, retry)
-  const text = await res.text()
-  let out: OpenRouterReply = {}
-  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
-  try { out = JSON.parse(text) } catch {}
+  const { out, text } = await readReply<OpenRouterReply>(res)
   if (!res.ok) throw new Error(out.error?.message?.trim() || routeWords(out as Record<string, unknown>, text) || `OpenRouter answered ${res.status}.`)
   const image = out.data?.find((d) => d.b64_json || d.url)
   if (image?.b64_json) return Buffer.from(image.b64_json, 'base64')
@@ -456,10 +460,7 @@ async function startPrediction(model: string, input: Record<string, unknown>, ke
     if (!about.latest_version?.id) throw new Error(`${model} on Replicate has no version to run.`)
     res = await post(`${REPLICATE_API}/predictions`, { version: about.latest_version.id, input })
   }
-  const text = await res.text()
-  let out: Prediction = {}
-  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
-  try { out = JSON.parse(text) } catch {}
+  const { out, text } = await readReply<Prediction>(res)
   if (!res.ok) throw new Error(replicateWords(out) ?? routeWords(out as Record<string, unknown>, text) ?? `Replicate answered ${res.status}.`)
   return out
 }
