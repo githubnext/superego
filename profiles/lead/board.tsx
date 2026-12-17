@@ -25,24 +25,24 @@
 // ? these keys, esc back to the message box.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
-  call, CaretDownIcon, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
+  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, defineUiExtension, GitMergeIcon, Glyph, has, keyLabel,
+  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type AnsweredFrom, type Ask, type Block, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
-import type { Worktree, WorktreeChanges } from 'superego'
 import {
   about, BOARD, decisionAsk, failedFlag, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, remoteKey, stalledFlag, type Board, type Decision, type HeldNote, type Lane,
   type Landed, type LeadPaused, type Option, type Proof, type Question,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
-import { MAIN_X, RING, wiresOf, type Placed } from './metro.ts'
+import { MAIN_X, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
 import {
-  ago, answeredWhere, Changed, clock, Doing, firstLine, HeldBadge, InspectBlock, LaneFlagView, lineOf, listed, MachineChip, NodeMark, nodeRowClass,
-  PAST_WORDS, ProofChips, ProofGap, same, SendingStatus, settled, short, Shot, stalledWords, working, ClockMark,
+  ago, answeredWhere, Changed, Doing, firstLine, lineOf, listed, NodeMark,
+  ProofGap, same, SendingStatus, settled, short, Shot, working,
   type Asking, type Child, type Item, type LaneFlag, type Pending, type Waiting,
+  landable, nodeRows,
 } from './board-nodes.tsx'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
@@ -490,7 +490,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const plan = read.plan
   useEffect(() => { if (read.problem) console.warn(`lead: the board's plan can't be read (${read.problem}): showing none`) }, [read.problem])
   const held = mine?.held ?? {}
-  const activity = mine?.activity ?? {}
   const queued = mine?.queued ?? []
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t) }, [])
@@ -545,11 +544,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const own = useWaiting(machine.id, thread.id, about.name)
   // What it flags about each lane (Proof, Stalled, Failed), by the lane's key: drawn on its row, worked there.
   const flagsByLane = useLaneFlags(machine, thread, mine)
-  /** A lane's flags on its row: none for a node that isn't a lane's. */
-  const laneFlags = (node: Node) => {
-    const flags = node.thread ? flagsByLane.get(node.thread) : undefined
-    return flags?.length ? flags.map((flag) => <LaneFlagView key={flag.key} flag={flag} />) : null
-  }
 
   // What each lane waits on, as its Watch says.
   const [waits, setWaits] = useState<Record<string, Waiting>>({})
@@ -615,9 +609,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     work: lanes[c.key]?.work ?? reportOf.get(c.key)?.work ?? null,
     merged: lanes[c.key]?.merged ?? reportOf.get(c.key)?.merged ?? null,
   }))
-  /** What a lane is doing (its tool call), and what its branch changed: the lead's tick's for a lane here, read there for one there. */
-  const callOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.activity : activity[c.key]
-  const changesOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.changes : mine?.changes[c.key]
   const moreOpen = folded['more'] === false
   const [hidePast, setHidePast] = useState(false)
   const input = { plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }
@@ -867,9 +858,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (child?.info && !child.remote?.away && settled(child.info)) act('thread.archive', { thread: child.id }, onIts(child))
   }
 
-  /** Whether a lane is on another machine, done, with work there to land: Land lands it (lane_land's path). */
-  const landable = (node: Node | undefined, child: Child | undefined) =>
-    Boolean(node?.toLand && child?.remote && !child.remote.away && child.info && settled(child.info))
   const [landing, setLanding] = useState<string>()
   const land = (item: Item | undefined) => {
     const node = nodeOf(item)
@@ -898,8 +886,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (item.kind === 'section' || (item.kind === 'row' && item.row.type === 'more')) setFolded((f) => ({ ...f, [item.key]: !(f[item.key] ?? true) }))
     else setOpened((o) => ({ ...o, [item.key]: !o[item.key] }))
   }
-  /** A click that opens (or closes) a lane's report and proof, as space does. */
-  const inspect = (item: Item) => (e: MouseEvent) => { e.stopPropagation(); toggle(item) }
   const folds = (item: Item | undefined) => item?.kind === 'section' || (item?.kind === 'row' && (item.row.type === 'more' || item.row.type === 'wave'))
 
   const asks = (item: Item) => askingOf(item) !== undefined
@@ -980,7 +966,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const t = reports.find((r) => r.id === aboutRef || same(r.title, aboutRef))
     return t ? <ThreadRef key={aboutRef} machine={machine.id} id={t.id} /> : <span key={aboutRef}>{aboutRef}</span>
   }
-  const sending = (item: Item) => <SendingStatus itemKey={item.key} pending={pending} failed={failed[item.key]} />
   const question = (item: Item, asking: Asking, aside?: ReactNode) => (
     <QuestionBlock
       item={item} asking={asking} aside={aside} machine={machine} threadId={thread.id}
@@ -1003,36 +988,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const child = childOf.get(lane)
     if (!child?.info || child.info.archived || mine?.unavailable?.includes(lane)) recovery.add(lane)
   }
-  const heldBadge = (lane: string, note: HeldNote | undefined) => note ? <HeldBadge note={note} onDrop={() => dropNote(lane)} /> : null
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane: string | undefined }) =>
-    opened[itemKey] ? <InspectBlock machine={machine} note={note} changes={changes} said={said} proven={proven} /> : null
-
   const nowBusy = thread.status.state === 'working' || Boolean(mine?.own)
-  const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => {
-    const r = mark === 'now' && !nowBusy ? RING.ready : RING[mark]
-    return <span className="lead-board__dot" data-node={key} data-ring={r} style={{ left: col(track) - 7, '--r': `${r}px` } as CSSProperties}><NodeMark mark={mark} busy={mark === 'now' ? nowBusy : false} /></span>
-  }
-  /** Its title, a link to its thread (on its machine), and the machine's chip after it for a lane on another. */
-  const titleOf = (node: Node) => {
-    const there = childFor(node)?.remote
-    const href = there ? `thread:${childFor(node)!.key}` : `thread:${node.thread}`
-    const title = node.thread
-      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (${keyLabel('mod+click')}: go to it)`}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, !(e.metaKey || e.ctrlKey)) }}>{node.title}</a>
-      : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
-    return there ? <span className="lead-board__named">{title}<MachineChip there={there} labels={labels} /></span> : title
-  }
-  /** The last answered decision about a lane, in a line under it. */
-  const decided = (node: Node) => node.decided?.answer && (
-    <div className="lead-board__l2 lead-board__decided">
-      <span>✓ {node.decided.answer.by === 'lead' ? 'Settled' : 'You decided'} <b>{node.decided.answer.text}</b>{answeredWhere(node.decided)} · {ago(now - node.decided.answer.at)}</span>
-    </div>
-  )
-  /** What a planned lane still waits on, by name. */
-  const waitsOn = (node: Node) => {
-    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed' && n.state !== 'done').map((n) => n.title)
-    return names.length ? `waits on ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}` : undefined
-  }
 
   // Main can use the whole width again once the last branch has merged into it.
   const lastTrack = graph.rows.findLast((r) => r.track > 0)
@@ -1044,185 +1000,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const lastMerge = graph.rows.findLastIndex((r) => merges.has(r.key))
   const through = new Set(graph.rows.slice(graph.rows.findIndex((r) => r.type === 'now'), Math.max(0, lastMerge)).map((r) => r.key))
   const beforeMerge = tracks > 1 && merges.size ? lastTrack : undefined
-  const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
-    <div key={item.key} data-key={item.key} data-before-merge={row === beforeMerge || undefined} data-main={!row.track && !through.has(row.key) || undefined} data-open={opened[item.key] || undefined}
-      className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
-      onClick={(e) => {
-        // Not a click in a portal (a lightbox, a menu) drawn from it.
-        if (!e.currentTarget.contains(e.target as globalThis.Node)) return
-        if ((e.target as HTMLElement).closest('.lead-board__inspect, .superego-selectable, button, a')) return
-        if (folds(item) || e.currentTarget.matches('.is-past, .is-plan, .is-live')) toggle(item)
-        else setCursor(item.key)
-      }}>
-      {mark && dot(row.key, row.track, mark)}
-      {inner}
-    </div>
-  )
-
-  type NodeContext = {
-    item: Item; row: Extract<Row, { type: 'node' }>; node: Node; child: Child | undefined
-    note: HeldNote | undefined; changes: WorktreeChanges | undefined; cls: string; extra: ReactNode
-  }
-
-  const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext, asking: Asking) => {
-    const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
-    const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>
-      {question(item, asking, aside && `${aside}.`)}
-      {decided(node)}{extra}
-      {inspectBlock(item.key, note, changes)}
-    </>, node.mark)
-  }
-
-  const renderWorkingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
-    const stall = mine?.stalled[node.ref]
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">
-        {titleOf(node)}
-        {stall && (
-          <Menu.Root>
-            <Menu.Trigger render={<button type="button" className="lead-board__chip is-ask lead-board__stall" onClick={(e) => e.stopPropagation()} />}>
-              {stalledWords(stall, now)}<CaretDownIcon size={9} weight="bold" aria-hidden />
-            </Menu.Trigger>
-            <Menu.Popup>
-              <Menu.Item onClick={() => quietStall(node.ref)}>Ignore</Menu.Item>
-              <Menu.Item onClick={() => quietStall(node.ref, 15)}>Remind me in 15 min</Menu.Item>
-              <Menu.Item onClick={() => quietStall(node.ref, 60)}>Remind me in 1 hour</Menu.Item>
-            </Menu.Popup>
-          </Menu.Root>
-        )}
-        {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
-        {changes?.files.length ? <Changed changes={changes} /> : null}
-        {!stall ? <CaretDownIcon className="lead-board__expand" style={{ rotate: opened[item.key] ? '0deg' : '-90deg' }} aria-hidden /> : null}
-      </div>
-      {child?.on && child.info && (
-        <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
-          otherwise={factsOf<Worktree>(child.info, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
-          {heldBadge(child.key, note)}
-          <span className="lead-board__ago" title="Since its last step">{ago(now - (stall?.since ?? callOf(child)?.since ?? child.info.activeAt))}</span>
-        </Doing>
-      )}
-      {laneFlags(node)}
-      {decided(node)}{extra}
-      {inspectBlock(item.key, note, changes)}
-    </>, node.mark)
-  }
-
-  const renderFailedNode = ({ item, row, node, child, cls, extra }: NodeContext) => rowOf(item, row, cls, <>
-    <div className="lead-board__l1">
-      {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
-      <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-    </div>
-    {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
-    {laneFlags(node)}
-    {decided(node)}{extra}
-  </>, node.mark)
-
-  const renderAwayNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
-    const there = child?.remote
-    const since = there?.since ? ` since ${clock(there.since, now)}` : ''
-    return rowOf(item, row, `${cls} is-away`, <>
-      <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
-      <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
-      {decided(node)}{extra}
-      {inspectBlock(item.key, note, changes)}
-    </>, node.mark)
-  }
-
-  const renderReadyNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
-    const said = child ? node.report?.answer ?? lanes[child.key]?.said ?? lanes[child.key]?.answer ?? undefined : undefined
-    const proof = node.report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
-    // Its Proof flag has Land: the row's own only without one.
-    const toLand = landable(node, child) && !flagsByLane.get(node.thread ?? '')?.some((f) => f.key === proofFlag(node.thread!))
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">
-        {titleOf(node)}
-        {toLand && (
-          <button type="button" className="lead-board__inlinebtn lead-board__land" disabled={landing === item.key} title="Land its branch on main here (l)"
-            onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
-        )}
-        <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-      </div>
-      {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
-      <div className="lead-board__l2">
-        <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
-      </div>
-      <ProofChips proof={proof} said={said} onClick={inspect(item)} />
-      {sending(item)}
-      {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
-      {laneFlags(node)}
-      {decided(node)}{extra}
-      {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
-    </>, node.mark)
-  }
-
-  const renderPastNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
-    const report = node.report
-    const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
-    const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
-    const status = PAST_WORDS[node.state as keyof typeof PAST_WORDS]
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">
-        {titleOf(node)}
-        {(node.state === 'dropped' || node.state === 'archived') && <span className="lead-board__meta">{status}</span>}
-        <ProofGap gaps={shortOf(proof)} />
-        <span className="lead-board__totals">{changes?.files.length ? <DiffStat added={changes.added} removed={changes.removed} /> : null}</span>
-        <span className="lead-board__age" title={status}>{report && ago(now - report.at)}</span>
-      </div>
-      {opened[item.key] && <>
-        <div className="lead-board__l2">
-          {status}{report && ` · ${ago(now - report.at)}`}
-          {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
-          {changes?.files.length ? <Changed changes={changes} /> : null}
-          {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
-          {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
-        </div>
-        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
-      </>}
-      {decided(node)}{extra}
-      {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
-    </>, node.mark)
-  }
-
-  const renderPlannedNode = ({ item, row, node, cls, extra }: NodeContext) => {
-    const waiting = waitsOn(node)
-    return rowOf(item, row, cls, <>
-      <div className="lead-board__l1">
-        {titleOf(node)}
-        {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
-        {node.mark === 'gate' && <span className="lead-board__gate" title="Waiting on your OK"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3" /></svg>Will ask for your OK</span>}
-      </div>
-      {node.state === 'scheduled' ? (
-        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
-      ) : waiting && opened[item.key] ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
-      {decided(node)}{extra}
-    </>, node.mark)
-  }
-
-  const renderNode = (item: Item, row: Extract<Row, { type: 'node' }>): ReactNode => {
-    const { node } = row
-    const child = childFor(node)
-    const asking = askingOf(item)
-    const note = child && !recovery.has(child.key) ? held[child.key] : undefined
-    const changes = (child ? changesOf(child) : undefined) ?? node.report?.changes
-    const problem = mine?.problems[node.ref] ?? (child?.remote ? lanes[child.key]?.remote?.problem : undefined)
-    const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
-    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || (past && node.state !== 'landed')
-    const ctx: NodeContext = {
-      item, row, node, child, note, changes,
-      cls: nodeRowClass(node.state, Boolean(asking), past, quiet),
-      extra: problem && <div className="lead-board__failed superego-selectable">{problem}</div>,
-    }
-    if (asking) return renderAskingNode(ctx, asking)
-    if (node.state === 'working' || node.state === 'stalled') return renderWorkingNode(ctx)
-    if (node.state === 'failed') return renderFailedNode(ctx)
-    if (node.state === 'away') return renderAwayNode(ctx)
-    if (node.state === 'ready') return renderReadyNode(ctx)
-    if (past) return renderPastNode(ctx)
-    return renderPlannedNode(ctx)
-  }
-
+  const { rowOf, dot, titleOf, renderNode } = nodeRows({
+    machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
+    cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge, through,
+    childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
+  })
   const renderItem = (item: Item): ReactNode => (
     <BoardItem
       key={item.key} item={item} isCursor={item === at} project={project} now={now}

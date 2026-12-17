@@ -7,7 +7,7 @@ import {
   bool, defineTool, int, obj, opt, str,
   type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo,
 } from 'superego'
-import { describe, type HeldNote, type LaneActivity, type LeadPaused, type Proof, type Report } from './shared.ts'
+import { describe, type HeldNote, type LaneActivity, type LeadPaused, type Proof } from './shared.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
 import { linkTo, named, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'

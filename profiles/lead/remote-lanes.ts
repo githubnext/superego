@@ -7,7 +7,7 @@ import {
   describeReport, type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, hasWork, LANES_MACHINE, SETTINGS, type Board, type HeldNote, type Lane, type LaneActivity, type LeadPaused, type Proof, type Report, type RemoteLane,
+  about, hasWork, LANES_MACHINE, SETTINGS, type Board, type HeldNote, type Lane, type LeadPaused, type Proof, type Report, type RemoteLane,
 } from './shared.ts'
 import type { EntryLike } from './proof.ts'
 import type { Mirrored } from './land.ts'
