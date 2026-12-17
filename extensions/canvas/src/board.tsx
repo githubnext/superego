@@ -10,7 +10,7 @@ import {
 } from './shared.ts'
 import { edgesOf, type Edge, type Kept } from './edges.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, frameHeight, frameTitle, keyOf, placeByHand, placeItems, placedAt, type Head, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, frameHeight, frameTitle, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import {
   besidePin, boardScaled, Focus, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
@@ -132,6 +132,77 @@ const inField = (e: React.SyntheticEvent) => Boolean((e.target as HTMLElement).c
 
 /** An item of the right-click menu. */
 type Entry = { label: string; hint?: string; run(): void }
+
+const when = (on: unknown, entry: Entry): Entry[] => on ? [entry] : []
+
+type MenuContext = {
+  props: BoardProps
+  a: Arranged
+  references: string[]
+  openNote(id: string): void
+  fitTo(r: Rect, most?: number): void
+  clearSelection(): void
+}
+
+/**
+ * What an item's right-click menu offers, in groups: its frame actions take `ids`, the frame itself, or the frames
+ * selected when it's one of them. An item's there only when the host does it.
+ */
+function menuOf(item: Item, ids: string[], { props, a, references, openNote, fitTo, clearSelection }: MenuContext): Entry[][] {
+  const { onCopy, onCopyImage, onSaveImage, onRecapture, onOpenUrl, onSend, onRemove, onRunPrompt, onEditPrompt, onDuplicatePrompt } = props
+  switch (item.kind) {
+    case 'prompt': {
+      const p = item.prompt
+      const refs = references.join()
+      return [
+        [
+          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked?.(p.model), { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
+          ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
+          ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
+        ],
+        [
+          ...when(onCopy && p.text, { label: 'Copy prompt', run: () => onCopy!(p.text, 'Copied the prompt') }),
+          ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(p.id, `Copied ${p.id}`) }),
+        ],
+        when(onRemove, { label: 'Delete prompt', hint: keyLabel('backspace'), run: () => { onRemove!([p.id]); clearSelection() } }),
+      ].filter((g) => g.length)
+    }
+    case 'ask':
+      return [when(onCopy, { label: 'Copy text', run: () => onCopy!(item.ask, 'Copied the brief') })].filter((g) => g.length)
+    case 'card':
+      return [[
+        { label: 'Read full note', run: () => openNote(item.id) },
+        ...when(onCopy, { label: 'Copy markdown', run: () => onCopy!(item.card.text, 'Copied the note') }),
+      ]]
+    case 'frame': {
+      const f = item.frame
+      const page = f.kind !== 'image'
+      const refs = ids.join(', ')
+      return [
+        [
+          ...when(onSend, { label: 'Send to thread', run: () => onSend!(ids) }),
+          ...when(page && f.url && onOpenUrl, { label: 'Open in Browser', run: () => onOpenUrl!(f.url) }),
+          ...when(page && onRecapture, { label: 'Recapture', run: () => onRecapture!(f.id) }),
+          { label: 'Zoom to fit', hint: keyLabel('shift+2'), run: () => {
+            const rs = ids.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
+            if (rs.length) fitTo(boundsOf(rs), 2)
+          } },
+        ],
+        [
+          ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(refs, `Copied ${refs}`) }),
+          ...when(f.prompt && onCopy, { label: 'Copy prompt', run: () => onCopy!(f.prompt!, 'Copied the prompt') }),
+          ...when(page && f.url && onCopy, { label: 'Copy URL', run: () => onCopy!(f.url, 'Copied the URL') }),
+          ...when(f.snapshot && onCopyImage, { label: 'Copy image', run: () => onCopyImage!(f) }),
+          ...when(f.snapshot && onSaveImage, { label: 'Save image…', run: () => onSaveImage!(f) }),
+        ],
+        when(onRemove, { label: 'Remove', hint: keyLabel('backspace'), run: () => { onRemove!(ids); clearSelection() } }),
+      ].filter((g) => g.length)
+    }
+  }
+}
+
+const TOOL_KEYS: Record<string, Tool> = { v: 'select', h: 'hand', c: 'comment', o: 'ellipse', p: 'pen' }
+const NUDGE_KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 /** Heights of cards and brief notes, measured as they render. */
 function useHeights(): [Heights, (key: string) => (el: HTMLElement | null) => void] {
@@ -437,19 +508,24 @@ export function Board(props: BoardProps) {
   const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
 
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (!ours(e) || inField(e)) return
-    if (freeKey(e)) return
+    if (!ours(e) || inField(e) || freeKey(e)) return
     if (e.key === ' ') { setSpace(true); e.preventDefault(); return }
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key === 'a') { setSelected(new Set(a.items.map((i) => i.key))); e.preventDefault(); return }
     if (mod || e.altKey) return
-    const tools: Record<string, Tool> = { v: 'select', h: 'hand', c: 'comment', o: 'ellipse', p: 'pen' }
-    const t = tools[e.key.toLowerCase()]
-    if (t && !e.shiftKey) { setTool(t); e.preventDefault(); return }
-    if (e.key.toLowerCase() === 's' && !e.shiftKey) { setSnap(!snap); e.preventDefault(); return }
-    if (e.key.toLowerCase() === 'g' && !e.shiftKey) { setGrid(!grid); e.preventDefault(); return }
-    if (e.key === 'Escape' && reading) { setReading(undefined); return }
-    if (e.key === 'Escape') { setTool('select'); setSelected(new Set()); setMarkSel(undefined); setPinDraft(undefined); return }
+
+    const lower = e.key.toLowerCase()
+    if (!e.shiftKey) {
+      const t = TOOL_KEYS[lower]
+      if (t) { setTool(t); e.preventDefault(); return }
+      if (lower === 's') { setSnap(!snap); e.preventDefault(); return }
+      if (lower === 'g') { setGrid(!grid); e.preventDefault(); return }
+    }
+    if (e.key === 'Escape') {
+      if (reading) { setReading(undefined); return }
+      setTool('select'); setSelected(new Set()); setMarkSel(undefined); setPinDraft(undefined)
+      return
+    }
     if (e.key === '!' || (e.shiftKey && e.key === '1')) { fit(); e.preventDefault(); return }
     if (e.key === '@' || (e.shiftKey && e.key === '2')) {
       const rs = [...selected].map((k) => a.byKey.get(k)?.rect).filter((r): r is Rect => Boolean(r))
@@ -458,10 +534,13 @@ export function Board(props: BoardProps) {
       return
     }
     if (e.key === '/' && (props.onPrompt || props.onAsk)) { document.querySelector<HTMLTextAreaElement>('.sc-prompt textarea')?.focus(); e.preventDefault(); return }
-    if (e.key === 'Enter' && selectedFrames.length === 1) { setFocus(selectedFrames[0]!.id); e.preventDefault(); return }
-    const note = selected.size === 1 ? [...selected][0]! : ''
-    if (e.key === 'Enter' && note.startsWith('c:')) { openNote(note.slice(2)); e.preventDefault(); return }
-    if (e.key === 'Enter' && note.startsWith('p:')) { promptField(note.slice(2))?.focus(); e.preventDefault(); return }
+    if (e.key === 'Enter') {
+      if (selectedFrames.length === 1) { setFocus(selectedFrames[0]!.id); e.preventDefault(); return }
+      const solo = selected.size === 1 ? [...selected][0]! : ''
+      if (solo.startsWith('c:')) { openNote(solo.slice(2)); e.preventDefault(); return }
+      if (solo.startsWith('p:')) { promptField(solo.slice(2))?.focus(); e.preventDefault(); return }
+      return
+    }
     if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault()
       if (markSel) {
@@ -473,8 +552,7 @@ export function Board(props: BoardProps) {
       if (ids.length && props.onRemove) { props.onRemove(ids); setSelected(new Set()) }
       return
     }
-    const nudge: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-    const n = nudge[e.key]
+    const n = NUDGE_KEYS[e.key]
     if (n && selected.size) {
       const step = e.shiftKey ? 10 : 1
       const want = new Map<string, Pos>()
@@ -487,63 +565,11 @@ export function Board(props: BoardProps) {
     }
   }
 
-  /**
-   * What an item's right-click menu offers, in groups: its frame actions take `ids`, the frame itself, or the frames
-   * selected when it's one of them. An item's there only when the host does it.
-   */
-  const menuOf = (item: Item, ids: string[]): Entry[][] => {
-    const { onCopy, onCopyImage, onSaveImage, onRecapture, onOpenUrl, onSend, onRemove, onRunPrompt, onEditPrompt, onDuplicatePrompt } = props
-    const when = (on: unknown, entry: Entry): Entry[] => on ? [entry] : []
-    if (item.kind === 'prompt') {
-      const p = item.prompt
-      const refs = references.join()
-      return [
-        [
-          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked?.(p.model), { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
-          ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
-          ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
-        ],
-        [
-          ...when(onCopy && p.text, { label: 'Copy prompt', run: () => onCopy!(p.text, 'Copied the prompt') }),
-          ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(p.id, `Copied ${p.id}`) }),
-        ],
-        when(onRemove, { label: 'Delete prompt', hint: keyLabel('backspace'), run: () => { onRemove!([p.id]); setSelected(new Set()) } }),
-      ].filter((g) => g.length)
-    }
-    if (item.kind === 'ask') return [when(onCopy, { label: 'Copy text', run: () => onCopy!(item.ask, 'Copied the brief') })].filter((g) => g.length)
-    if (item.kind === 'card') {
-      return [[
-        { label: 'Read full note', run: () => openNote(item.id) },
-        ...when(onCopy, { label: 'Copy markdown', run: () => onCopy!(item.card.text, 'Copied the note') }),
-      ]]
-    }
-    const f = item.frame
-    const page = f.kind !== 'image'
-    const refs = ids.join(', ')
-    return [
-      [
-        ...when(onSend, { label: 'Send to thread', run: () => onSend!(ids) }),
-        ...when(page && f.url && onOpenUrl, { label: 'Open in Browser', run: () => onOpenUrl!(f.url) }),
-        ...when(page && onRecapture, { label: 'Recapture', run: () => onRecapture!(f.id) }),
-        { label: 'Zoom to fit', hint: keyLabel('shift+2'), run: () => {
-          const rs = ids.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
-          if (rs.length) fitTo(boundsOf(rs), 2)
-        } },
-      ],
-      [
-        ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(refs, `Copied ${refs}`) }),
-        ...when(f.prompt && onCopy, { label: 'Copy prompt', run: () => onCopy!(f.prompt!, 'Copied the prompt') }),
-        ...when(page && f.url && onCopy, { label: 'Copy URL', run: () => onCopy!(f.url, 'Copied the URL') }),
-        ...when(f.snapshot && onCopyImage, { label: 'Copy image', run: () => onCopyImage!(f) }),
-        ...when(f.snapshot && onSaveImage, { label: 'Save image…', run: () => onSaveImage!(f) }),
-      ],
-      when(onRemove, { label: 'Remove', hint: keyLabel('backspace'), run: () => { onRemove!(ids); setSelected(new Set()) } }),
-    ].filter((g) => g.length)
-  }
+  const menuCtx: MenuContext = { props, a, references, openNote, fitTo, clearSelection: () => setSelected(new Set()) }
   // The item right-clicked (or long-pressed), and the frames its frame actions take.
   const [menuAt, setMenuAt] = useState<{ key: string; ids: string[] } | undefined>()
   const menuItem = menuAt && a.byKey.get(menuAt.key)
-  const menu = menuItem ? menuOf(menuItem, menuAt.ids) : []
+  const menu = menuItem ? menuOf(menuItem, menuAt.ids, menuCtx) : []
   /**
    * The menu opening on an item: it's selected, unless it's one of those selected already (they stay so, as in Finder
    * or Figma). Anywhere else on the board (a round's head, a mark), there's no menu.
@@ -554,7 +580,7 @@ export function Board(props: BoardProps) {
     const item = key ? a.byKey.get(key) : undefined
     const kept = Boolean(key && selected.has(key))
     const ids = item?.kind !== 'frame' ? [] : kept ? selectedFrames.map((f) => f.id) : [item.id]
-    if (!key || !item || !menuOf(item, ids).length) { details.cancel(); return }
+    if (!key || !item || !menuOf(item, ids, menuCtx).length) { details.cancel(); return }
     // A finger's long press began a move: it's the menu's now.
     resetGesture()
     setMarkSel(undefined)
