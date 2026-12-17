@@ -92,6 +92,26 @@ type ActiveTurn = {
   inFlight: Map<string, AbortController>
 }
 
+type VerificationState =
+  | { kind: 'unverified' }
+  | { kind: 'verified'; count: number; at: number }
+  | { kind: 'error'; error: string }
+
+type TransportState =
+  | {
+      kind: 'open'
+      token: Buffer
+      tokenHex: string
+      url: string
+      active: ActiveTurn | undefined
+      verification: VerificationState
+    }
+  | {
+      kind: 'closed'
+      closePromise: Promise<void>
+      verification: VerificationState
+    }
+
 /**
  * Self-contained Node.js stdio-to-HTTP JSON-RPC bridge run by `agy` with `ELECTRON_RUN_AS_NODE=1`.
  * Reads NDJSON lines from stdin, forwards each concurrently to `SUPEREGO_MCP_URL` with `SUPEREGO_MCP_TOKEN`,
@@ -223,15 +243,8 @@ export class ThreadMcpTransport {
   readonly name: string
   readonly version: string
   #server: Server
-  #token: Buffer | undefined
-  #tokenHex: string
-  #url: string | undefined
-  #active: ActiveTurn | undefined
+  #state: TransportState
   #nextTurn = 0
-  #closed = false
-  #closePromise: Promise<void> | undefined
-  #verified: { count: number; at: number } | undefined
-  #lastError: string | undefined
   #onHealth: ((event: McpBridgeEvent) => void) | undefined
 
   private constructor(
@@ -247,9 +260,14 @@ export class ThreadMcpTransport {
     this.name = name
     this.version = version
     this.#server = server
-    this.#tokenHex = tokenHex
-    this.#token = Buffer.from(tokenHex, 'utf8')
-    this.#url = url
+    this.#state = {
+      kind: 'open',
+      token: Buffer.from(tokenHex, 'utf8'),
+      tokenHex,
+      url,
+      active: undefined,
+      verification: { kind: 'unverified' },
+    }
     this.#onHealth = onHealth
   }
 
@@ -276,13 +294,19 @@ export class ThreadMcpTransport {
     return transport
   }
 
-  get closed() { return this.#closed }
-  get url() { return this.#url }
-  get activeTurnId() { return this.#active?.id }
+  get closed() { return this.#state.kind === 'closed' }
+  get url() { return this.#state.kind === 'open' ? this.#state.url : undefined }
+  get activeTurnId() { return this.#state.kind === 'open' ? this.#state.active?.id : undefined }
   /** Set once a client completes `tools/list` during an active turn on this transport. */
-  get verified() { return this.#verified }
+  get verified() {
+    const v = this.#state.verification
+    return v.kind === 'verified' ? { count: v.count, at: v.at } : undefined
+  }
   /** Last `tools/list` error observed on this transport, if any. */
-  get lastError() { return this.#lastError }
+  get lastError() {
+    const v = this.#state.verification
+    return v.kind === 'error' ? v.error : undefined
+  }
 
   /** Update the health listener (used across reused turns on the same process). */
   setHealthListener(onHealth: ((event: McpBridgeEvent) => void) | undefined) {
@@ -294,15 +318,15 @@ export class ThreadMcpTransport {
    * Uses `process.execPath` with `ELECTRON_RUN_AS_NODE=1` so it works identically in Node and packaged Electron.
    */
   get serverConfig(): McpStdioServer {
-    if (this.#closed || !this.#url) throw new Error('ThreadMcpTransport is closed')
+    if (this.#state.kind === 'closed') throw new Error('ThreadMcpTransport is closed')
     return {
       name: this.name,
       command: process.execPath,
       args: ['-e', BRIDGE_SCRIPT],
       env: [
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
-        { name: 'SUPEREGO_MCP_URL', value: this.#url },
-        { name: 'SUPEREGO_MCP_TOKEN', value: this.#tokenHex },
+        { name: 'SUPEREGO_MCP_URL', value: this.#state.url },
+        { name: 'SUPEREGO_MCP_TOKEN', value: this.#state.tokenHex },
       ],
     }
   }
@@ -312,7 +336,7 @@ export class ThreadMcpTransport {
    * in-flight calls are aborted first so stale calls can never cross turn boundaries.
    */
   bindTurn(provider: McpToolProvider, signal?: AbortSignal): McpTurnBinding {
-    if (this.#closed) throw new Error('ThreadMcpTransport is closed')
+    if (this.#state.kind === 'closed') throw new Error('ThreadMcpTransport is closed')
     this.#unbindCurrent('Superseded by a new turn')
     const id = ++this.#nextTurn
     const controller = new AbortController()
@@ -326,28 +350,26 @@ export class ThreadMcpTransport {
     } else if (signal) {
       signal.addEventListener('abort', onAbort, { once: true })
     }
-    this.#active = turn
+    this.#state.active = turn
     return {
       turnId: id,
       unbind: () => {
-        if (this.#active?.id === id) this.#unbindCurrent('Turn ended')
+        if (this.#state.kind === 'open' && this.#state.active?.id === id) this.#unbindCurrent('Turn ended')
       },
     }
   }
 
   /** Revoke the bearer token, abort all in-flight calls, and close the local HTTP server. Safe to call repeatedly. */
   close(): Promise<void> {
-    if (this.#closePromise) return this.#closePromise
-    this.#closed = true
-    this.#token = undefined
-    this.#tokenHex = ''
-    this.#url = undefined
+    if (this.#state.kind === 'closed') return this.#state.closePromise
+    const verification = this.#state.verification
     this.#unbindCurrent('MCP transport closed')
-    this.#closePromise = new Promise<void>((resolve) => {
+    const closePromise = new Promise<void>((resolve) => {
       this.#server.closeAllConnections?.()
       this.#server.close(() => resolve())
     })
-    return this.#closePromise
+    this.#state = { kind: 'closed', closePromise, verification }
+    return closePromise
   }
 
   #abortTurn(turn: ActiveTurn, reason: unknown) {
@@ -360,15 +382,19 @@ export class ThreadMcpTransport {
   }
 
   #unbindCurrent(reason: string) {
-    const current = this.#active
-    if (!current) return
-    this.#active = undefined
+    if (this.#state.kind !== 'open' || !this.#state.active) return
+    const current = this.#state.active
+    this.#state.active = undefined
     current.cleanup()
     this.#abortTurn(current, new Error(reason))
   }
 
+  #activeTurn(): ActiveTurn | undefined {
+    return this.#state.kind === 'open' ? this.#state.active : undefined
+  }
+
   async #handleHttp(req: IncomingMessage, res: ServerResponse) {
-    if (this.#closed || !authorized(req.headers.authorization, this.#token)) {
+    if (this.#state.kind !== 'open' || !authorized(req.headers.authorization, this.#state.token)) {
       sendJson(res, 401, { jsonrpc: '2.0', id: null, error: { code: NO_ACTIVE_TURN, message: 'Unauthorized' } })
       return
     }
@@ -417,12 +443,13 @@ export class ThreadMcpTransport {
       const requestId = (params as { requestId?: string | number } | undefined)?.requestId
       if (requestId === undefined || requestId === null) return
       const key = String(requestId)
-      const inFlight = this.#active?.inFlight.get(key)
+      const active = this.#activeTurn()
+      const inFlight = active?.inFlight.get(key)
       if (inFlight && !inFlight.signal.aborted) {
         const reason = (params as { reason?: string } | undefined)?.reason ?? 'Cancelled by client'
         inFlight.abort(new Error(reason))
       }
-      this.#active?.inFlight.delete(key)
+      active?.inFlight.delete(key)
     }
   }
 
@@ -440,21 +467,20 @@ export class ThreadMcpTransport {
       case 'ping':
         return {}
       case 'tools/list': {
-        const turn = this.#active
+        const turn = this.#activeTurn()
         if (!turn || turn.controller.signal.aborted) return { tools: [] }
         let tools: readonly McpToolDefinition[]
         try {
           tools = await turn.provider.list(turn.controller.signal)
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          this.#lastError = message
+          this.#state.verification = { kind: 'error', error: message }
           this.#onHealth?.({ kind: 'error', error: message, at: Date.now() })
           throw error
         }
-        if (this.#active?.id !== turn.id || turn.controller.signal.aborted) return { tools: [] }
+        if (this.#activeTurn()?.id !== turn.id || turn.controller.signal.aborted) return { tools: [] }
         const at = Date.now()
-        this.#verified = { count: tools.length, at }
-        this.#lastError = undefined
+        this.#state.verification = { kind: 'verified', count: tools.length, at }
         this.#onHealth?.({ kind: 'verified', count: tools.length, at })
         return {
           tools: tools.map((t) => ({
@@ -465,7 +491,7 @@ export class ThreadMcpTransport {
         }
       }
       case 'tools/call': {
-        const turn = this.#active
+        const turn = this.#activeTurn()
         if (!turn || turn.controller.signal.aborted) {
           throw new RpcFailure(NO_ACTIVE_TURN, 'No active turn for tool call')
         }
@@ -499,7 +525,7 @@ export class ThreadMcpTransport {
             ...(meta ? { meta } : {}),
           })
           // Discard stale results if the turn ended, was superseded, or this call was cancelled.
-          if (this.#closed || this.#active?.id !== turn.id || callController.signal.aborted) {
+          if (this.#activeTurn()?.id !== turn.id || callController.signal.aborted) {
             throw new RpcFailure(NO_ACTIVE_TURN, 'Tool call cancelled or turn ended')
           }
           return {
