@@ -87,6 +87,185 @@ async function resolveKindProfile(
   return existing ? { ref: existing } : { pending: { name: own.name, scope: 'user' } }
 }
 
+type OfferProber = (kind: string) => ReturnType<RuntimeResolutionDeps['extensions']['kindOffer']>
+
+/** Validate and deduplicate the optional extensions a thread goes without for its life. */
+function validateWithout(
+  raw: readonly string[] | undefined,
+  extensions: Pick<RuntimeResolutionDeps['extensions'], 'known'>,
+): string[] {
+  const without = [...new Set(raw ?? [])].sort()
+  for (const name of without) {
+    const about = extensions.known(name)
+    if (!about) throw new RpcError('invalid', `without: ${name} isn't an extension here`)
+    if (about.required) throw new RpcError('invalid', `without: ${name} is required, and can't be done without`)
+  }
+  return without
+}
+
+/** Check an explicit external-agent `<kind>/<model>` upfront in one probe; returns its kind if offered. */
+async function probeExplicitModelKind(
+  given: string | undefined,
+  hidden: boolean | undefined,
+  offerOf: OfferProber,
+  extensions: Pick<RuntimeResolutionDeps['extensions'], 'kindModel' | 'kindTitle'>,
+): Promise<string | undefined> {
+  if (!given || !extensions.kindModel(given)) return undefined
+  const prefix = kindPrefix(given)
+  const offer = await offerOf(prefix)
+  const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : undefined
+  if (unavailable) {
+    if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${extensions.kindTitle(prefix)}`)
+    throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
+  }
+  if (!offer?.menu?.models.some((m) => m.value === given)) return undefined
+  if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${extensions.kindTitle(prefix)}`)
+  return prefix
+}
+
+/**
+ * Resolve the candidate profile: explicit (or project conversation), else the folder's default (except for hidden
+ * threads or threads started on another kind's model with no profile named).
+ */
+async function resolveProfileRef(
+  {
+    dir,
+    named: initialNamed,
+    noProfile,
+    hidden,
+    forcedProfile,
+    conversation,
+    givenKind,
+    roots,
+    createKindProfile,
+  }: {
+    dir: string
+    named: string | undefined
+    noProfile: boolean | undefined
+    hidden: boolean | undefined
+    forcedProfile: ProfileRef | undefined
+    conversation: boolean | undefined
+    givenKind: string | undefined
+    roots: UserRoot[]
+    createKindProfile: boolean
+  },
+  deps: Pick<RuntimeResolutionDeps, 'extensions' | 'profiles' | 'projects'>,
+): Promise<{
+  named: string | undefined
+  ref: ProfileRef | undefined
+  pendingKindProfile: { name: string; scope: 'user' } | undefined
+  profileFrom: ThreadResolution['profileFrom']
+}> {
+  let named = initialNamed
+  let fromConversation = false
+  if (conversation && !named && !noProfile && !hidden && !forcedProfile) {
+    const project = await deps.projects.of(dir)
+    if (project?.conversationProfile) {
+      named = project.conversationProfile
+      fromConversation = true
+    }
+  }
+
+  if (hidden) return { named, ref: undefined, pendingKindProfile: undefined, profileFrom: 'none' }
+  if (forcedProfile) return { named, ref: forcedProfile, pendingKindProfile: undefined, profileFrom: 'explicit' }
+  if (named) {
+    const own = givenKind ? deps.extensions.kindProfile(givenKind) : undefined
+    if (own && named === own.name) {
+      const resolved = await resolveKindProfile(own, dir, roots, createKindProfile)
+      return { named, ref: resolved.ref, pendingKindProfile: resolved.pending, profileFrom: fromConversation ? 'conversation' : 'explicit' }
+    }
+    return { named, ref: findProfile(dir, roots, named), pendingKindProfile: undefined, profileFrom: fromConversation ? 'conversation' : 'explicit' }
+  }
+  if (!noProfile && !givenKind) {
+    const def = await deps.profiles.defaultFor(dir)
+    const ref = findDefault(dir, roots, { ...(def.profile ? { name: def.profile } : {}), from: def.from })
+    return { named, ref, pendingKindProfile: undefined, profileFrom: ref ? def.from : 'none' }
+  }
+  return { named, ref: undefined, pendingKindProfile: undefined, profileFrom: 'none' }
+}
+
+/**
+ * Determine and validate a thread's agent kind for its whole life: pinned profile's `agent`, else for bundled Lead a
+ * compatible vendor kind, else a pending kind profile or profile-free vendor start (`noProfile: true`), else native.
+ */
+async function resolveAgentKind(
+  {
+    ref,
+    loaded,
+    pendingKindProfile,
+    flexibleRole,
+    noProfile,
+    fork,
+    without,
+    ownModel,
+    modelKind,
+    kindDefault,
+    offerOf,
+  }: {
+    ref: ProfileRef | undefined
+    loaded: LoadedProfile | undefined
+    pendingKindProfile: { name: string; scope: 'user' } | undefined
+    flexibleRole: boolean
+    noProfile: boolean | undefined
+    fork: boolean | undefined
+    without: readonly string[]
+    ownModel: string | undefined
+    modelKind: string | undefined
+    kindDefault: { model: string; unavailable?: string } | undefined
+    offerOf: OfferProber
+  },
+  extensions: Pick<RuntimeResolutionDeps['extensions'], 'runnerOf' | 'kindTitle'>,
+): Promise<string | undefined> {
+  const pinnedKind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
+  let kind: string | undefined
+  if (pinnedKind) {
+    kind = pinnedKind
+  } else if (flexibleRole) {
+    if (modelKind) {
+      if (!LEAD_COMPATIBLE_KINDS.has(modelKind)) {
+        throw new RpcError('invalid', `The ${ref!.name} profile can't run on ${extensions.kindTitle(modelKind)}`, {
+          hint: 'Pick Claude Agent, Antigravity, or a Superego model.',
+        })
+      }
+      kind = modelKind
+    }
+  } else if (pendingKindProfile && modelKind) {
+    kind = modelKind
+  } else if (noProfile && !ref && modelKind) {
+    kind = modelKind
+  }
+
+  const effectiveWithout = new Set([...without, ...(loaded?.spec.without ?? [])])
+  if (kind && !extensions.runnerOf(kind, effectiveWithout)) {
+    const who = ref?.name ?? pendingKindProfile?.name
+    throw new RpcError('invalid', `${who ? `Profile ${who}` : 'This thread'} runs on ${kind}, which isn't here`, {
+      hint: `Turn on the extension that has ${kind} in Settings.`,
+    })
+  }
+  if (kind && fork) {
+    throw new RpcError('invalid', ref
+      ? `Profile ${ref.name} runs on ${extensions.kindTitle(kind)} now: this thread can't be forked with it`
+      : `This thread runs on ${extensions.kindTitle(kind)}: it can't be forked`)
+  }
+  if (ownModel && modelKind !== kind) {
+    const runsOn = ref
+      ? `The ${ref.name} profile runs on ${extensions.kindTitle(kind)}`
+      : `Without a profile, a thread runs on ${extensions.kindTitle(kind)}`
+    throw new RpcError('invalid', `${runsOn}, not ${extensions.kindTitle(modelKind)}: ${ownModel} isn't one of its models`, {
+      hint: modelKind ? `Pick a profile that runs on ${extensions.kindTitle(modelKind)}, or none.` : 'Pick one of its models, or another profile.',
+    })
+  }
+  // Check menu health for the resolved external kind (e.g. a pinned vendor profile started with Default / no explicit
+  // model). Reuses any probe already done for `given`, skips if `kindDefault` already verified this kind, and respects
+  // extensions registered without a menu. Never falls back to native Superego.
+  if (kind && !(kindDefault && modelKind === kind)) {
+    const offer = await offerOf(kind)
+    const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : `${extensions.kindTitle(kind)} isn't on here`
+    if (unavailable) throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
+  }
+  return kind
+}
+
 /**
  * Resolve a new thread's profile, runtime kind, and model. Throws `RpcError` when the inputs are invalid, a profile is
  * missing or not allowed, or the selected/default vendor agent is unavailable — never silently falling back to another
@@ -101,83 +280,30 @@ export async function resolveThreadRuntime(
   if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) {
     throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
   }
-  let named = input.profile?.trim() || undefined
-  if (named && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
+  const initialNamed = input.profile?.trim() || undefined
+  if (initialNamed && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
 
-  // What it goes without for its life: optional extensions here, each once.
-  const without = [...new Set(input.without ?? [])].sort()
-  for (const name of without) {
-    const about = deps.extensions.known(name)
-    if (!about) throw new RpcError('invalid', `without: ${name} isn't an extension here`)
-    if (about.required) throw new RpcError('invalid', `without: ${name} is required, and can't be done without`)
-  }
-
-  let fromConversation = false
-  if (conversation && !named && !noProfile && !hidden && !forcedProfile) {
-    const project = await deps.projects.of(dir)
-    if (project?.conversationProfile) {
-      named = project.conversationProfile
-      fromConversation = true
-    }
-  }
-
+  const without = validateWithout(input.without, deps.extensions)
   const roots = deps.roots()
   // Memoize per-kind menu probes within this resolution so each kind is probed at most once.
   const probed = new Map<string, ReturnType<RuntimeResolutionDeps['extensions']['kindOffer']>>()
-  const offerOf = (k: string) => {
+  const offerOf: OfferProber = (k) => {
     let p = probed.get(k)
     if (!p) probed.set(k, p = deps.extensions.kindOffer(k))
     return p
   }
-  // Another kind of agent's model (Claude Agent's, Antigravity's): check its kind and availability upfront in one probe.
-  let givenKind: string | undefined
-  if (given && deps.extensions.kindModel(given)) {
-    const prefix = kindPrefix(given)
-    const offer = await offerOf(prefix)
-    const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : undefined
-    if (unavailable) {
-      if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(prefix)}`)
-      throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
-    }
-    if (offer?.menu?.models.some((m) => m.value === given)) {
-      givenKind = prefix
-      if (hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${deps.extensions.kindTitle(givenKind)}`)
-    }
-  }
-
-  // Resolve the candidate profile: explicit (or conversation), else the folder's default (except for hidden threads or
-  // threads started on another kind's model with no profile named).
-  let ref: ProfileRef | undefined
-  let pendingKindProfile: { name: string; scope: 'user' } | undefined
-  let profileFrom: ThreadResolution['profileFrom'] = 'none'
-  if (hidden) {
-    ref = undefined
-    profileFrom = 'none'
-  } else if (forcedProfile) {
-    ref = forcedProfile
-    profileFrom = 'explicit'
-  } else if (named) {
-    const own = givenKind ? deps.extensions.kindProfile(givenKind) : undefined
-    if (own && named === own.name) {
-      const resolved = await resolveKindProfile(own, dir, roots, createKindProfile)
-      ref = resolved.ref
-      pendingKindProfile = resolved.pending
-    } else {
-      ref = findProfile(dir, roots, named)
-    }
-    profileFrom = fromConversation ? 'conversation' : 'explicit'
-  } else if (!noProfile && !givenKind) {
-    const def = await deps.profiles.defaultFor(dir)
-    ref = findDefault(dir, roots, { ...(def.profile ? { name: def.profile } : {}), from: def.from })
-    profileFrom = ref ? def.from : 'none'
-  }
-
-  const loaded = ref ? await deps.profiles.profileOf(ref) : undefined
+  const givenKind = await probeExplicitModelKind(given, hidden, offerOf, deps.extensions)
+  const candidate = await resolveProfileRef(
+    { dir, named: initialNamed, noProfile, hidden, forcedProfile, conversation, givenKind, roots, createKindProfile },
+    deps,
+  )
+  let { ref, pendingKindProfile, profileFrom } = candidate
+  let loaded = ref ? await deps.profiles.profileOf(ref) : undefined
   const flexibleRole = isBundledLeadRole(ref, loaded)
 
   // With no explicit model, consult the machine's external agent default when starting without a profile OR with the
   // bundled Lead role. Refused while that kind can't run here, never falling back to another provider.
-  const kindDefault = !given && !hidden && !fork && ((!ref && !named) || flexibleRole)
+  const kindDefault = !given && !hidden && !fork && ((!ref && !candidate.named) || flexibleRole)
     ? await deps.agent.kindDefault()
     : undefined
   if (kindDefault?.unavailable) {
@@ -199,15 +325,13 @@ export async function resolveThreadRuntime(
   }
 
   // Started on another kind's model with no profile named (and not explicitly profile-free): use that kind's own profile (making it on start).
-  let finalRef = ref
-  let finalLoaded = loaded
-  if (!finalRef && !pendingKindProfile && !hidden && !noProfile && modelKind) {
+  if (!ref && !pendingKindProfile && !hidden && !noProfile && modelKind) {
     const own = deps.extensions.kindProfile(modelKind)
     if (own) {
       const resolved = await resolveKindProfile(own, dir, roots, createKindProfile)
       if (resolved.ref) {
-        finalRef = resolved.ref
-        finalLoaded = await deps.profiles.profileOf(resolved.ref)
+        ref = resolved.ref
+        loaded = await deps.profiles.profileOf(resolved.ref)
       } else {
         pendingKindProfile = resolved.pending
       }
@@ -215,68 +339,12 @@ export async function resolveThreadRuntime(
     }
   }
 
-  // Its kind of agent, for its whole life: pinned profile's `agent`, else for bundled Lead a compatible vendor kind,
-  // else a pending kind profile or profile-free vendor start (`noProfile: true`), else native Superego.
-  const pinnedKind = typeof finalLoaded?.spec.agent === 'string' && finalLoaded.spec.agent ? finalLoaded.spec.agent : undefined
-  let kind: string | undefined
-  if (pinnedKind) {
-    kind = pinnedKind
-  } else if (flexibleRole) {
-    if (modelKind) {
-      if (!LEAD_COMPATIBLE_KINDS.has(modelKind)) {
-        throw new RpcError('invalid', `The ${finalRef!.name} profile can't run on ${deps.extensions.kindTitle(modelKind)}`, {
-          hint: 'Pick Claude Agent, Antigravity, or a Superego model.',
-        })
-      }
-      kind = modelKind
-    }
-  } else if (pendingKindProfile && modelKind) {
-    kind = modelKind
-  } else if (noProfile && !finalRef && modelKind) {
-    kind = modelKind
-  }
+  const kind = await resolveAgentKind(
+    { ref, loaded, pendingKindProfile, flexibleRole, noProfile, fork, without, ownModel, modelKind, kindDefault, offerOf },
+    deps.extensions,
+  )
 
-  const effectiveWithout = new Set([...without, ...(finalLoaded?.spec.without ?? [])])
-  if (kind && !deps.extensions.runnerOf(kind, effectiveWithout)) {
-    const who = finalRef?.name ?? pendingKindProfile?.name
-    throw new RpcError('invalid', `${who ? `Profile ${who}` : 'This thread'} runs on ${kind}, which isn't here`, {
-      hint: `Turn on the extension that has ${kind} in Settings.`,
-    })
-  }
-  if (kind && fork) {
-    throw new RpcError('invalid', finalRef
-      ? `Profile ${finalRef.name} runs on ${deps.extensions.kindTitle(kind)} now: this thread can't be forked with it`
-      : `This thread runs on ${deps.extensions.kindTitle(kind)}: it can't be forked`)
-  }
-  if (ownModel && modelKind !== kind) {
-    const runsOn = finalRef
-      ? `The ${finalRef.name} profile runs on ${deps.extensions.kindTitle(kind)}`
-      : `Without a profile, a thread runs on ${deps.extensions.kindTitle(kind)}`
-    throw new RpcError('invalid', `${runsOn}, not ${deps.extensions.kindTitle(modelKind)}: ${ownModel} isn't one of its models`, {
-      hint: modelKind ? `Pick a profile that runs on ${deps.extensions.kindTitle(modelKind)}, or none.` : 'Pick one of its models, or another profile.',
-    })
-  }
-  // Check menu health for the resolved external kind (e.g. a pinned vendor profile started with Default / no explicit
-  // model). Reuses any probe already done for `given`, skips if `kindDefault` already verified this kind, and respects
-  // extensions registered without a menu. Never falls back to native Superego.
-  if (kind && !(kindDefault && modelKind === kind)) {
-    const offer = await offerOf(kind)
-    const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : `${deps.extensions.kindTitle(kind)} isn't on here`
-    if (unavailable) throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
-  }
-
-  return {
-    without,
-    ref: finalRef,
-    loaded: finalLoaded,
-    pendingKindProfile,
-    profileFrom,
-    kind,
-    ownModel,
-    modelKind,
-    kindDefault,
-    flexibleRole,
-  }
+  return { without, ref, loaded, pendingKindProfile, profileFrom, kind, ownModel, modelKind, kindDefault, flexibleRole }
 }
 
 /**
