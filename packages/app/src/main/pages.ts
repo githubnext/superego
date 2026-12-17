@@ -210,23 +210,28 @@ const keyIn = (frame: string | undefined, id: string | number) => `${frame ?? ''
  */
 type FrameTarget = { session: string; frame: string; parent: string; url: string }
 
+/**
+ * The session's last mouse button press: where (in the page's view; `points`, there and in the view of each frame run
+ * apart it lands in, where its echo says it is), whether it's under way, when it last answered. Its echo isn't the
+ * user's.
+ */
+type Pressed = { x: number; y: number; points: { x: number; y: number }[]; pending: number; at: number }
+
+/**
+ * Who controls a hosted page now:
+ * - `idle`: free (neither agent nor user takeover).
+ * - `user`: the user took it over; theirs until they hand it back.
+ * - `agent`: an agent session holds it, with its sight/reveal state, in-flight mouse press echo, and DevTools listener.
+ */
+type Control =
+  | { kind: 'idle' }
+  | { kind: 'user' }
+  | { kind: 'agent'; session: Session; unseen: boolean; unrevealed: boolean; pressed?: Pressed; offMessage: () => void }
+
 type Entry = HostedPage & {
-  session?: Session
-  /** Driven where no window draws it, as last told (the session, and the app's list of such pages). */
-  unseenNow?: boolean
-  /** Asked to come into sight, and it didn't: used out of sight until it comes into sight. */
-  unrevealed?: boolean
-  /** The user took it over: theirs until they hand it back. */
-  taken?: boolean
-  /**
-   * The session's last mouse button press: where (in the page's view; `points`, there and in the view of each frame run
-   * apart it lands in, where its echo says it is), whether it's under way, when it last answered. Its echo isn't the
-   * user's.
-   */
-  pressed?: { x: number; y: number; points: { x: number; y: number }[]; pending: number; at: number }
+  control: Control
   /** Holders of its DevTools attachment: the session, a still being taken. */
   holds: number
-  offMessage?: () => void
   /** Its frames run apart, attached to while a session holds it, by frame id; their attaching under way (those in them). */
   targets: Map<string, FrameTarget>
   attaching: Set<Promise<unknown>>
@@ -320,7 +325,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
 
   const telling = (entry: Entry) => {
-    const driving: Driving | null = entry.taken ? { by: 'user' } : entry.session ? { by: 'agent' } : null
+    const driving: Driving | null = entry.control.kind === 'idle' ? null : { by: entry.control.kind }
     entry.tell({ type: 'driving', driving })
   }
 
@@ -329,24 +334,25 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * bar's list). Driven so, it's drawn for the agent there (`unseen`).
    */
   function sight(entry: Entry) {
-    if (entry.shown()) entry.unrevealed = false
-    const unseen = Boolean(entry.session) && !entry.placed()
+    if (entry.control.kind !== 'agent') return
+    if (entry.shown()) entry.control.unrevealed = false
+    const unseen = !entry.placed()
     if (unseen) entry.unseen(true)
-    if (unseen === Boolean(entry.unseenNow)) return
-    entry.unseenNow = unseen
+    if (unseen === entry.control.unseen) return
+    entry.control.unseen = unseen
     changed?.()
-    const session = entry.session
-    if (session) session.notify({ session: session.id, method: PAGE_EVENTS.seen, params: { unseen } })
+    entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.seen, params: { unseen } })
   }
 
   /** Let go of `entry`'s session: what it drew in the page goes with it (AGENT_MARKS). */
-  function letGo(entry: Entry) {
-    entry.session = undefined
-    sight(entry)
+  function letGo(entry: Entry, next: 'idle' | 'user' = 'idle') {
+    if (entry.control.kind !== 'agent') return
+    const wasUnseen = entry.control.unseen
+    const off = entry.control.offMessage
+    entry.control = { kind: next }
+    if (wasUnseen) changed?.()
     entry.unseen(false)
-    entry.pressed = undefined
-    entry.offMessage?.()
-    entry.offMessage = undefined
+    off()
     entry.targets.clear()
     entry.attaching.clear()
     if (entry.contents.isDestroyed()) return
@@ -366,23 +372,26 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
 
   /** End `entry`'s session, telling its daemon why (`PAGE_EVENTS`). */
-  function end(entry: Entry, method: string, params?: Json) {
-    const session = entry.session
-    if (!session) return
-    letGo(entry)
+  function end(entry: Entry, method: string, params?: Json, next: 'idle' | 'user' = 'idle') {
+    if (entry.control.kind !== 'agent') return
+    const { session } = entry.control
+    letGo(entry, next)
     session.notify({ session: session.id, method, ...(params !== undefined ? { params } : {}) })
     telling(entry)
   }
 
   function take(entry: Entry) {
-    if (entry.taken) return
-    entry.taken = true
-    end(entry, PAGE_EVENTS.takenOver)
+    if (entry.control.kind === 'user') return
+    if (entry.control.kind === 'agent') {
+      end(entry, PAGE_EVENTS.takenOver, undefined, 'user')
+      return
+    }
+    entry.control = { kind: 'user' }
     telling(entry)
   }
   function handBack(entry: Entry) {
-    if (!entry.taken) return
-    entry.taken = false
+    if (entry.control.kind !== 'user') return
+    entry.control = { kind: 'idle' }
     telling(entry)
   }
 
@@ -466,8 +475,10 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       if (!gone) return
       entry.targets.delete(gone.frame)
       // What the session knew of it went with it.
-      const session = entry.session
-      if (session) for (const kept of [session.worlds, session.objects, session.contexts, session.requests]) forget(kept, gone.frame)
+      if (entry.control.kind === 'agent') {
+        const { session } = entry.control
+        for (const kept of [session.worlds, session.objects, session.contexts, session.requests]) forget(kept, gone.frame)
+      }
     } else if (method === 'Target.targetInfoChanged') {
       const info = params.targetInfo as { targetId?: string; url?: string } | undefined
       const target = info?.targetId ? entry.targets.get(info.targetId) : undefined
@@ -702,17 +713,17 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * instead, from where the app says it's used (the thread's header, the menu bar).
    */
   async function inSight(entry: Entry) {
-    if (entry.shown() || entry.unrevealed || !entry.windowed()) return
+    if (entry.control.kind !== 'agent' || entry.shown() || entry.control.unrevealed || !entry.windowed()) return
     entry.tell({ type: 'reveal' })
     const until = Date.now() + revealMs
-    while (!entry.shown() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
-    if (!entry.shown()) entry.unrevealed = true
+    while (entry.control.kind === 'agent' && !entry.shown() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (entry.control.kind === 'agent' && !entry.shown()) entry.control.unrevealed = true
   }
 
   /** A command from `session` (to the page, or to its frame run apart `frame`), checked against the rules, then sent. */
   async function send(session: Session, method: string, params: Record<string, unknown> | undefined, frame?: string): Promise<unknown> {
     const entry = session.page
-    if (entry.taken) throw takenOver()
+    if (entry.control.kind === 'user') throw takenOver()
     if (!PAGE_COMMANDS.has(method)) throw new RpcError('not_allowed', `${method} isn't a command the app passes on.`)
     const target = frame === undefined ? undefined : entry.targets.get(frame)
     if (frame !== undefined && !target) throw new RpcError('command_failed', `${method}: no frame of the page's run apart is ${frame} now (it went, or loads in the page's own process): read the page again.`)
@@ -775,9 +786,10 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     if (method === 'Page.captureScreenshot') await checkShot(entry, params)
     const before = method === 'Page.captureScreenshot' ? foreignFrames(entry).length : 0
     const press = mouse && params?.type === 'mousePressed'
-    if (press) {
+    if (press && entry.control.kind === 'agent') {
       const point = { x: Number(params?.x), y: Number(params?.y) }
-      entry.pressed = entry.pressed && entry.pressed.x === point.x && entry.pressed.y === point.y ? { ...entry.pressed, pending: entry.pressed.pending + 1 } : { ...point, points, pending: 1, at: 0 }
+      const prev = entry.control.pressed
+      entry.control.pressed = prev && prev.x === point.x && prev.y === point.y ? { ...prev, pending: prev.pending + 1 } : { ...point, points, pending: 1, at: 0 }
     }
     try {
       const result = await command(entry, method, args, frame) as Record<string, unknown> | undefined
@@ -793,9 +805,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       // The page's own answers that say where it's been (its history, its frames): beyond the local pages, an origin.
       return result ? method.startsWith('Page.') ? redact(entry, result) : result : null
     } finally {
-      if (press && entry.pressed) {
-        entry.pressed.pending = Math.max(0, entry.pressed.pending - 1)
-        entry.pressed.at = Date.now()
+      if (press && entry.control.kind === 'agent' && entry.control.pressed) {
+        entry.control.pressed.pending = Math.max(0, entry.control.pressed.pending - 1)
+        entry.control.pressed.at = Date.now()
       }
     }
   }
@@ -962,9 +974,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * Forward the page's DevTools events to the session (`heard`), its frames' run apart (each said to be the frame's);
    * keep those frames as they come and go (`track`).
    */
-  function listen(entry: Entry, session: Session) {
+  function listen(entry: Entry, session: Session): () => void {
     const onMessage = (_event: unknown, method: string, params: Record<string, unknown>, from?: string) => {
-      if (entry.session !== session) return
+      if (entry.control.kind !== 'agent' || entry.control.session !== session) return
       if (method.startsWith('Target.')) return track(entry, method, params ?? {}, from || undefined)
       const target = from ? targetOf(entry, from) : undefined
       // Of a target the page doesn't have as a frame now: nothing of the session's.
@@ -979,7 +991,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     const onDetach = (_event: unknown, reason: string) => end(entry, PAGE_EVENTS.detached, { reason: `The page's DevTools connection closed (${reason}).` })
     entry.contents.debugger.on('message', onMessage)
     entry.contents.debugger.on('detach', onDetach)
-    entry.offMessage = () => {
+    return () => {
       entry.contents.debugger.off('message', onMessage)
       entry.contents.debugger.off('detach', onDetach)
     }
@@ -1002,10 +1014,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
   /** Tell the session what the page tried and wasn't let. */
   function blocked(entry: Entry, what: PageBlocked['what'], url: string) {
-    const session = entry.session
-    if (!session) return
+    if (entry.control.kind !== 'agent') return
     const site = what === 'navigation' ? siteOf(url) : undefined
-    session.notify({ session: session.id, method: PAGE_EVENTS.blocked, params: { what, url: said(entry, url), ...(site ? { site } : {}) } satisfies PageBlocked })
+    entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.blocked, params: { what, url: said(entry, url), ...(site ? { site } : {}) } satisfies PageBlocked })
   }
 
   return {
@@ -1014,45 +1025,44 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
     /** A page that can be driven: its pane's page in a window. */
     add(page: HostedPage): PageHandle {
-      const entry: Entry = { ...page, holds: 0, targets: new Map(), attaching: new Set() }
+      const entry: Entry = { ...page, control: { kind: 'idle' }, holds: 0, targets: new Map(), attaching: new Set() }
       pages.add(entry)
       return {
         input(kind, at) {
-          if (!entry.session || entry.taken) return
+          if (entry.control.kind !== 'agent') return
           // The session's own mouse press comes back through the same door, at the point it sent (in the view's
           // pixels: the page's, at its zoom; or the frame run apart's it landed in, in that frame's view): theirs
           // while it's under way, or just was.
-          if (kind === 'mouse' && at && entry.pressed && (entry.pressed.pending > 0 || Date.now() - entry.pressed.at < ECHO_MS)) {
+          const pressed = entry.control.pressed
+          if (kind === 'mouse' && at && pressed && (pressed.pending > 0 || Date.now() - pressed.at < ECHO_MS)) {
             const zoom = entry.contents.getZoomFactor?.() ?? 1
             const near = (px: number, py: number) => Math.abs(at.x - px) <= 1.5 && Math.abs(at.y - py) <= 1.5
-            if ([entry.pressed, ...entry.pressed.points].some((p) => near(p.x, p.y) || near(p.x * zoom, p.y * zoom))) return
+            if ([pressed, ...pressed.points].some((p) => near(p.x, p.y) || near(p.x * zoom, p.y * zoom))) return
           }
           take(entry)
         },
         mayGo(url) {
-          if (!entry.session || entry.taken || drivable(entry, url)) return true
+          if (entry.control.kind !== 'agent' || drivable(entry, url)) return true
           blocked(entry, 'navigation', url)
           return false
         },
         mayOpen(url) {
-          if (!entry.session || entry.taken) return true
+          if (entry.control.kind !== 'agent') return true
           blocked(entry, 'window', url)
           return false
         },
         take: () => take(entry),
         handBack: () => handBack(entry),
         dialogChanged() {
-          const session = entry.session
-          if (session) session.notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: dialogInfo(entry) } as Json })
+          if (entry.control.kind === 'agent') entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.dialog, params: { dialog: dialogInfo(entry) } as Json })
         },
         mayLeave() {
-          const session = entry.session
-          if (!session || entry.taken) return false
-          session.notify({ session: session.id, method: PAGE_EVENTS.left, params: { url: said(entry, entry.contents.getURL()) } })
+          if (entry.control.kind !== 'agent') return false
+          entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.left, params: { url: said(entry, entry.contents.getURL()) } })
           return true
         },
         placedChanged: () => sight(entry),
-        inUse: () => Boolean(entry.session),
+        inUse: () => entry.control.kind === 'agent',
         close() {
           end(entry, PAGE_EVENTS.detached, { reason: 'The page closed.' })
           pages.delete(entry)
@@ -1076,7 +1086,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
     /** The panes whose pages are driven where no window draws them: the menu bar says so, and shows them. */
     unseen(): WebViewPane[] {
-      return [...pages].filter((entry) => entry.unseenNow).map((entry) => entry.pane)
+      return [...pages].filter((entry) => entry.control.kind === 'agent' && entry.control.unseen).map((entry) => entry.pane)
     },
 
     /**
@@ -1147,7 +1157,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         }
       }
       peer.onClose(() => {
-        for (const session of sessions.values()) if (session.page.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
+        for (const session of sessions.values()) {
+          if (session.page.control.kind === 'agent' && session.page.control.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
+        }
         sessions.clear()
         // Unused one-shot upload grants belonged to an in-flight step of that daemon connection: never carried across a restart.
         for (const key of uploads.keys()) if (key.startsWith(`${machine}\n`)) uploads.delete(key)
@@ -1159,6 +1171,13 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           throw error instanceof RpcError ? new RpcError(error.kind, out(error.message), { ...(error.hint ? { hint: out(error.hint) } : {}), ...(error.data ? { data: out(error.data) } : {}) }) : error
         }
       })
+      const requireSession = (id: string) => {
+        const session = sessions.get(id)
+        if (!session || session.page.control.kind !== 'agent' || session.page.control.session !== session) {
+          throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+        }
+        return session
+      }
       async function answer(drive: PageDrive): Promise<PageInfo | PageFound | unknown> {
         switch (drive?.op) {
           case 'find': {
@@ -1168,62 +1187,56 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           case 'attach': {
             const entry = pageOf(drive.thread, drive.pane) ?? (drive.open ? await openUnseen(drive.thread, drive.pane, drive.open) : undefined)
             if (!entry) throw new RpcError('no_page', 'The Browser pane isn\'t open in a window here.', { hint: 'Open the thread in the app to show its page, or open a page (browser_navigate).' })
-            if (entry.taken) throw takenOver()
+            if (entry.control.kind === 'user') throw takenOver()
             const url = entry.contents.getURL()
             if (url && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
             // Another session (the agent's from before its daemon restarted) gives way.
             end(entry, PAGE_EVENTS.detached, { reason: 'Another session took the page.' })
             hold(entry.contents)
             const session: Session = { id: drive.session, page: entry, notify, worlds: new Set(), objects: new Set(), contexts: new Map(), requests: new Map() }
-            entry.session = session
+            const offMessage = listen(entry, session)
+            entry.control = { kind: 'agent', session, unseen: false, unrevealed: false, offMessage }
             sessions.set(session.id, session)
-            listen(entry, session)
             // Drawn for the agent where no window draws it, before anything's asked of it.
-            entry.unrevealed = false
             sight(entry)
             try {
               await attachFrames(entry)
             } catch (error) {
               sessions.delete(session.id)
-              if (entry.session === session) letGo(entry)
+              if (entry.control.kind === 'agent' && entry.control.session === session) letGo(entry)
               throw error
             }
             telling(entry)
             // A dialog already open: the session hears of it at once.
             const open = dialogInfo(entry)
             if (open) notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: open } as Json })
-            return { url, title: entry.contents.getTitle(), ...(entry.unseenNow ? { unseen: true } : {}) } satisfies PageInfo
+            return { url, title: entry.contents.getTitle(), ...(entry.control.kind === 'agent' && entry.control.unseen ? { unseen: true } : {}) } satisfies PageInfo
           }
           case 'send': {
-            const session = sessions.get(drive.session)
-            if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+            const session = requireSession(drive.session)
             let params = drive.params as Record<string, unknown> | undefined
             // Where the machine's agent sends it: its own address, as it loads here.
             if (drive.method === 'Page.navigate' && typeof params?.url === 'string') params = { ...params, url: await inward(params.url) }
             return send(session, drive.method, params, drive.frame)
           }
           case 'frames': {
-            const session = sessions.get(drive.session)
-            if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+            const session = requireSession(drive.session)
             const entry = session.page
-            if (entry.taken) throw takenOver()
             if (!drivable(entry, here(entry))) throw notLocal(here(entry), entry)
             return [...entry.targets.values()].map((t) => ({ frame: t.frame, parent: t.parent, url: said(entry, t.url), allowed: targetOk(entry, t) }) satisfies PageFrame)
           }
           case 'detach': {
             const session = sessions.get(drive.session)
             sessions.delete(drive.session)
-            if (session && session.page.session === session) {
+            if (session && session.page.control.kind === 'agent' && session.page.control.session === session) {
               letGo(session.page)
               telling(session.page)
             }
             return null
           }
           case 'answer': {
-            const session = sessions.get(drive.session)
-            if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+            const session = requireSession(drive.session)
             const entry = session.page
-            if (entry.taken) throw takenOver()
             const shown = entry.dialog()
             if (!shown) throw new RpcError('no_dialog', 'No dialog is open on the page.')
             if (!frameOk(entry, shown.url, true)) throw refusal(shown.url, 'That dialog is from a frame')
