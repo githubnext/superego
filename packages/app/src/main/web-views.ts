@@ -465,6 +465,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
         },
       }),
     }
+    const changed = () => tell(entry, { type: 'state', state: stateOf(entry) })
     view.setVisible(false)
     view.setBackgroundColor('#ffffff')
     held.set(contents.id, entry)
@@ -489,6 +490,16 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
         answerDialog: (dialog, answer) => entry.dialogs.answer(dialog, answer),
       })
     }
+
+    wireViewEvents(entry, changed)
+    load(entry, url)
+    return entry
+  }
+
+  /** Wire navigation guards, keyboard/focus handoff, load progress, and unload dialogs for a new view. */
+  function wireViewEvents(entry: Held, changed: () => void) {
+    const { partition } = entry
+    const contents = entry.view.webContents
 
     // Inspect Element always: what's previewed is most often what's being made.
     attachContextMenu(contents, { dev: true, window: () => hostWindow(entry)?.browser })
@@ -540,7 +551,6 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       if (key === 'reload') reload(entry)
       else go(entry, key === 'back' ? -1 : 1)
     })
-    function changed() { tell(entry, { type: 'state', state: stateOf(entry) }) }
     /** It may look different: once it's been left alone a moment, its page is told (for a still of it). */
     const touched = () => {
       clearTimeout(entry.settling)
@@ -650,8 +660,6 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
         entry.page?.input('mouse', { x: mouse.x, y: mouse.y })
       }
     })
-    load(entry, url)
-    return entry
   }
 
   /** Close `entry` for good: its session ends, its window lets go of it, and any other window's handle on it. */
@@ -917,6 +925,70 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     }
   }
 
+  function handleStubOp(stub: Stub, id: string, op: string, args: unknown[]) {
+    const entry = byPane.get(stub.key)
+    // Where its pane would draw it: the page comes once the window that has it doesn't draw it.
+    if (op === 'place') {
+      stub.rect = args[0] as WebViewRect | null
+      stub.shown = args[1] === true
+      if (entry && stub.rect && !isPlaced(entry)) {
+        give(entry, stub.window, stub.id)
+        placeAt(entry, stub.rect, stub.shown)
+      }
+    } else if (op === 'claim' && entry) {
+      // The user's Show here: the page comes here, from the window that drew it.
+      give(entry, stub.window, stub.id)
+      if (stub.rect) placeAt(entry, stub.rect, Boolean(stub.shown))
+    } else if (op === 'close') stub.window.views.get(id)?.close()
+  }
+
+  function handleViewOp(view: Held, window: AppWindow, id: string, op: string, args: unknown[]) {
+    const contents = view.view.webContents
+    switch (op) {
+      case 'place': placeAt(view, args[0] as WebViewRect | null, args[1] === true); break
+      // Shown here already.
+      case 'claim': break
+      case 'load': load(view, args[0] as string); break
+      // The toolbar's: the user's hand on the page, which takes it from the agent.
+      case 'go': view.page?.input('toolbar'); go(view, args[0] === -1 ? -1 : 1); break
+      case 'reload':
+        // The user's (the toolbar), or the pane's as its file changed (`revision`): only the user's takes the page.
+        if (args[0] === 'user') view.page?.input('toolbar')
+        reload(view)
+        break
+      case 'stop': view.page?.input('toolbar'); contents.stop(); break
+      case 'focus':
+        view.inPage = Boolean(args[0])
+        if (args[0]) {
+          view.restoreFocus = undefined
+          contents.focus()
+        } else if (contents.isFocused()) window.contents.focus()
+        break
+      case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
+      // The user's click in the pane's ask: only a window's page gets here, never an agent.
+      case 'answer': sites.answer(view, args[0] === true); break
+      // The user's click in the pane's bar asking to open a link in an app: theirs alone, as above.
+      case 'answerOpen':
+        if (args[0] === 'open' || args[0] === 'always' || args[0] === 'cancel') apps.answer(view, args[0] satisfies OpenAnswer)
+        else console.error(`Web view answerOpen: no ${String(args[0])}`)
+        break
+      // The user's answer to the page's dialog, in its pane: their hand on the page, which takes it from the agent.
+      case 'answerDialog': {
+        const answer = args[1] as Partial<PageDialogAnswer> | undefined
+        view.page?.input('toolbar')
+        view.dialogs.answer(Number(args[0]), { accept: answer?.accept === true, ...(typeof answer?.value === 'string' ? { value: answer.value } : {}) })
+        break
+      }
+      // The user's Take over and Hand back, in the pane's driving bar.
+      case 'drive':
+        if (args[0] === 'take') view.page?.take()
+        else if (args[0] === 'handBack') view.page?.handBack()
+        break
+      case 'close': window.views.get(id)?.close(); break
+      default: console.error(`Web view: no ${op}`)
+    }
+  }
+
   ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | null, machine: string | null) => {
     const window = windowOf(event.sender)
     if (!window) return
@@ -929,74 +1001,12 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
   ipcMain.on(CHANNEL.view, (event, id: string, op: string, ...args: unknown[]) => {
     const stub = stubOf(event, id)
     if (stub) {
-      const entry = byPane.get(stub.key)
-      try {
-        // Where its pane would draw it: the page comes once the window that has it doesn't draw it.
-        if (op === 'place') {
-          stub.rect = args[0] as WebViewRect | null
-          stub.shown = args[1] === true
-          if (entry && stub.rect && !isPlaced(entry)) {
-            give(entry, stub.window, stub.id)
-            placeAt(entry, stub.rect, stub.shown)
-          }
-        } else if (op === 'claim' && entry) {
-          // The user's Show here: the page comes here, from the window that drew it.
-          give(entry, stub.window, stub.id)
-          if (stub.rect) placeAt(entry, stub.rect, Boolean(stub.shown))
-        } else if (op === 'close') stub.window.views.get(id)?.close()
-      } catch (error) { console.error(`Web view ${op}:`, error) }
+      try { handleStubOp(stub, id, op, args) } catch (error) { console.error(`Web view ${op}:`, error) }
       return
     }
     const view = viewOf(event, id)
     if (!view || view.host.kind !== 'window') return
-    const { window } = view.host
-    const { view: native } = view
-    const contents = native.webContents
-    try {
-      switch (op) {
-        case 'place': placeAt(view, args[0] as WebViewRect | null, args[1] === true); break
-        // Shown here already.
-        case 'claim': break
-        case 'load': load(view, args[0] as string); break
-        // The toolbar's: the user's hand on the page, which takes it from the agent.
-        case 'go': view.page?.input('toolbar'); go(view, args[0] === -1 ? -1 : 1); break
-        case 'reload':
-          // The user's (the toolbar), or the pane's as its file changed (`revision`): only the user's takes the page.
-          if (args[0] === 'user') view.page?.input('toolbar')
-          reload(view)
-          break
-        case 'stop': view.page?.input('toolbar'); contents.stop(); break
-        case 'focus':
-          view.inPage = Boolean(args[0])
-          if (args[0]) {
-            view.restoreFocus = undefined
-            contents.focus()
-          } else if (contents.isFocused()) window.contents.focus()
-          break
-        case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
-        // The user's click in the pane's ask: only a window's page gets here, never an agent.
-        case 'answer': sites.answer(view, args[0] === true); break
-        // The user's click in the pane's bar asking to open a link in an app: theirs alone, as above.
-        case 'answerOpen':
-          if (args[0] === 'open' || args[0] === 'always' || args[0] === 'cancel') apps.answer(view, args[0] satisfies OpenAnswer)
-          else console.error(`Web view answerOpen: no ${String(args[0])}`)
-          break
-        // The user's answer to the page's dialog, in its pane: their hand on the page, which takes it from the agent.
-        case 'answerDialog': {
-          const answer = args[1] as Partial<PageDialogAnswer> | undefined
-          view.page?.input('toolbar')
-          view.dialogs.answer(Number(args[0]), { accept: answer?.accept === true, ...(typeof answer?.value === 'string' ? { value: answer.value } : {}) })
-          break
-        }
-        // The user's Take over and Hand back, in the pane's driving bar.
-        case 'drive':
-          if (args[0] === 'take') view.page?.take()
-          else if (args[0] === 'handBack') view.page?.handBack()
-          break
-        case 'close': window.views.get(id)?.close(); break
-        default: console.error(`Web view: no ${op}`)
-      }
-    } catch (error) { console.error(`Web view ${op}:`, error) }
+    try { handleViewOp(view, view.host.window, id, op, args) } catch (error) { console.error(`Web view ${op}:`, error) }
   })
   /**
    * A page at a set size (`rect.layout`): laid out at that size, so it sees the width it was given, and drawn to fill its
