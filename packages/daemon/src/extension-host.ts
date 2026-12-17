@@ -56,23 +56,29 @@ export type Installed = { installed: Extension; undo(): void; replace(next: Exte
 export type Source = { source: 'core' | 'bundled' | 'installed' | 'profile'; file?: string; scope?: 'user' | 'project' }
 
 /**
- * An extension known here: a daemon half set up (or being set up) for the daemon's life or a profile's, or one a window
- * declared (no daemon half, `source: 'window'`). Its name is claimed while it's here: everything it registers is
- * `<name>.<…>`, so a second of that name is refused rather than mixed in.
+ * An extension known here: a daemon half being set up (`loading`) or set up (`ready`) for the daemon's life or a
+ * profile's, or one a window declared (no daemon half, always ready). Its name is claimed while it's here: everything
+ * it registers is `<name>.<…>`, so a second of that name is refused rather than mixed in.
  */
-type ExtensionRecord = {
+type DaemonRecord = {
+  kind: 'daemon'
+  status: 'loading' | 'ready'
   about: ExtensionAbout
-  source: Source['source'] | 'window'
+  source: Source['source']
   file?: string
   /** A profile's: the folders of the profiles that have it (changing as profiles share it). */
   profiles?: Set<string>
-  /** Set up, and announced (`hello.extensions`); a window's always is. */
-  ready: boolean
   /** What it registered, for the inspector. */
   registered: Map<string, string[]>
   /** The other providers whose keys it reads (`providerKeys`). */
   keys?: string[]
 }
+type WindowRecord = { kind: 'window'; about: ExtensionAbout }
+type ExtensionRecord = DaemonRecord | WindowRecord
+
+const isReady = (record: ExtensionRecord) => record.kind === 'window' || record.status === 'ready'
+const isAppExtension = (record: ExtensionRecord) => isReady(record) && (record.kind === 'window' || record.source !== 'profile')
+const isOptionalApp = (record: ExtensionRecord) => isAppExtension(record) && !record.about.required
 
 /**
  * Something an extension registered about threads, in the order they were set up: whose, and (a profile's) for which
@@ -125,7 +131,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    * profile's. `but`: the extension asking, whose own description doesn't count.
    */
   const described = (kind: string, profiles: Set<string> | undefined, but?: string) =>
-    [...records.values()].some((r) => r.profiles === profiles && r.about.name !== but && r.about.panes?.[kind] !== undefined)
+    [...records.values()].some((r) => (r.kind === 'daemon' ? r.profiles : undefined) === profiles && r.about.name !== but && r.about.panes?.[kind] !== undefined)
     || viewPanes.some((p) => p.value.kind === kind && p.profiles === profiles)
   /** Those that failed to set up, by their file (a profile's) or name, until one sets up in their place. */
   const failures = new Map<string, ExtensionReport>()
@@ -156,13 +162,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   const fromWindows = (of: 'extensions' | 'profiles', key: string) => [...new Set([...windowProblems.values()].flatMap((w) => w[of].get(key) ?? []))]
   /** What went wrong in the extensions of the profile in `dir`, each said with the extension's name. */
   const problemsOfProfile = (dir: string) => [...records.values()]
-    .filter((r) => r.profiles?.has(dir)).flatMap((r) => (problems.get(r.about.name) ?? []).map((p) => `${r.about.name}: ${p}`))
+    .filter((r) => r.kind === 'daemon' && r.profiles?.has(dir)).flatMap((r) => (problems.get(r.about.name) ?? []).map((p) => `${r.about.name}: ${p}`))
+  /** Whether an extension's switch on this machine isn't off (required ones are always on). */
+  const isSwitchedOn = (about: Pick<ExtensionAbout, 'name' | 'required'>) => Boolean(about.required) || settings.get(`extensions.${about.name}`) !== false
   /** The extensions that can be gone without here, by name: the core's, the bundled ones and the windows', once set up. */
   const known = (name: string) => {
     const record = records.get(name)
-    return record && record.ready && record.source !== 'profile' ? record.about : undefined
+    return record && isAppExtension(record) ? record.about : undefined
   }
-  const switchable = () => [...records.values()].filter((r) => r.ready && r.source !== 'profile').map((r) => r.about)
+  const switchable = () => [...records.values()].filter(isAppExtension).map((r) => r.about)
 
   /**
    * The agent parts every thread has unless it goes without the extension that gave them (see `withoutFor`): the core's
@@ -180,7 +188,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** Whether an extension's agent parts are loaded on request. */
   const onRequest = (owner: string) => {
     const record = records.get(owner)
-    return !loadAll && (record?.source === 'bundled' || record?.source === 'installed') && !record.about.core && !record.about.required && record.about.load !== 'always'
+    return !loadAll && record?.kind === 'daemon' && (record.source === 'bundled' || record.source === 'installed') && !record.about.core && !record.about.required && record.about.load !== 'always'
   }
   /** The tools an extension's built-in agent parts give, by name. */
   const toolsOf = (owner: string) => new Set(builtins.filter((b) => b.owner === owner).flatMap((b) => b.part.tools?.map((tool) => tool.name) ?? []))
@@ -263,7 +271,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     if (machineOffCache) return machineOffCache
     const off = new Set<string>()
     for (const r of records.values()) {
-      if (r.ready && r.source !== 'profile' && !r.about.required && settings.get(`extensions.${r.about.name}`) === false) off.add(r.about.name)
+      if (isOptionalApp(r) && !isSwitchedOn(r.about)) off.add(r.about.name)
     }
     return machineOffCache = off
   }
@@ -274,14 +282,14 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     if (profileWithout?.length) {
       for (const name of profileWithout) {
         const r = records.get(name)
-        if (r && r.ready && r.source !== 'profile' && !r.about.required) without.add(name)
+        if (r && isOptionalApp(r)) without.add(name)
       }
     }
     const metaWithout = meta?.without
     if (metaWithout?.length) {
       for (const name of metaWithout) {
         const r = records.get(name)
-        if (r && r.ready && r.source !== 'profile' && !r.about.required) without.add(name)
+        if (r && isOptionalApp(r)) without.add(name)
       }
     }
     return without
@@ -338,8 +346,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const profile = meta && later.profiles().loaded(meta)
     const without = withoutFor(id, meta)
     const described: Owned<{ kind: string; about: string }>[] = [
-      ...[...records.values()].filter((r) => r.ready).flatMap((r) => Object.entries(r.about.panes ?? {})
-        .map(([kind, about]) => ({ value: { kind, about }, owner: r.about.name, ...(r.profiles ? { profiles: r.profiles } : {}) }))),
+      ...[...records.values()].filter(isReady).flatMap((r) => Object.entries(r.about.panes ?? {})
+        .map(([kind, about]) => ({ value: { kind, about }, owner: r.about.name, ...(r.kind === 'daemon' && r.profiles ? { profiles: r.profiles } : {}) }))),
       ...viewPanes,
     ].filter((p) => appliesTo(p, without, meta))
     const kinds = new Map<string, string>()
@@ -371,7 +379,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    */
   function kindInfoOf(id: string, meta: ThreadMeta, without: Set<string>): Pick<ThreadInfo, 'model' | 'provider' | 'thinking' | 'agent' | 'context'> {
     const found = meta.agent ? kinds.get(meta.agent) : undefined
-    if (!meta.agent || !found || without.has(found.owner) || !offered().some((e) => e.name === found.owner)) return {}
+    if (!meta.agent || !found || without.has(found.owner) || !isOffered(found.owner)) return {}
     const agent = { kind: meta.agent, title: found.title }
     const thinking = thinkingOf(meta)
     let said: AgentKindDescription | undefined
@@ -579,7 +587,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    */
   async function kindOffer(kind: string): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string } | undefined> {
     const found = kinds.get(kind)
-    if (!found || !offered().some((e) => e.name === found.owner)) return undefined
+    if (!found || !isOffered(found.owner)) return undefined
     return probeKind(kind, found)
   }
   /**
@@ -587,8 +595,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    * the model menus, or why it isn't offered (its own words, else that it said nothing, failed or took too long).
    */
   async function offers(): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string }[]> {
-    const on = new Set(offered().map((e) => e.name))
-    const listed = await Promise.all([...kinds].filter(([, found]) => on.has(found.owner) && found.menu && found.profile).map(([kind, found]) => probeKind(kind, found)))
+    const listed = await Promise.all([...kinds].filter(([, found]) => isOffered(found.owner) && found.menu && found.profile).map(([kind, found]) => probeKind(kind, found)))
     const menus = listed.flatMap((offer) => offer.menu ?? [])
     // As last listed, for what needs them at once (the Model setting's choices): told again when they change.
     if (JSON.stringify(menus) !== JSON.stringify(menusSeen)) { menusSeen = menus; host.settings.invalidate() }
@@ -608,7 +615,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     if (slash <= 0) return undefined
     const kind = model.slice(0, slash)
     const found = kinds.get(kind)
-    if (!found || !found.menu || !found.profile || !offered().some((e) => e.name === found.owner)) return undefined
+    if (!found || !found.menu || !found.profile || !isOffered(found.owner)) return undefined
     const offer = await probeKind(kind, found)
     return offer.menu?.models.some((m) => m.value === model) ? kind : undefined
   }
@@ -642,7 +649,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    */
   function runnerOf(kind: string, without: ReadonlySet<string>) {
     const found = kinds.get(kind)
-    return found && !without.has(found.owner) && offered().some((e) => e.name === found.owner) ? found.runner : undefined
+    return found && !without.has(found.owner) && isOffered(found.owner) ? found.runner : undefined
   }
 
   /**
@@ -693,8 +700,14 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     setViews(dataViews.filter((v) => !v.profiles || v.profiles.size).map((v) => v.profiles ? { ...v.info, profiles: [...v.profiles] } : v.info))
   }
 
+  /** Whether a daemon extension is set up and switched on here. */
+  const isOffered = (name: string) => {
+    const r = records.get(name)
+    return Boolean(r && r.kind === 'daemon' && r.status === 'ready' && isSwitchedOn(r.about))
+  }
   /** The extensions set up and on: those switched off on this machine aren't offered. */
-  const offered = () => [...records.values()].filter((r) => r.ready && r.source !== 'window' && (r.about.required || settings.get(`extensions.${r.about.name}`) !== false))
+  const offered = () => [...records.values()]
+    .filter((r): r is DaemonRecord => r.kind === 'daemon' && r.status === 'ready' && isSwitchedOn(r.about))
     .map((r) => ({ ...manifestOf(r.about), ...(r.about.title ? { title: r.about.title } : {}) }))
   /**
    * What this daemon offers, as `hello` says and `features.changed` keeps current: the protocol's features, and every
@@ -800,7 +813,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   function readersOf(provider: string): KeyReader[] {
     const readers = new Map<string, KeyReader>()
     for (const record of records.values()) {
-      if (!record.keys?.includes(provider)) continue
+      if (record.kind !== 'daemon' || !record.keys?.includes(provider)) continue
       const always = !record.profiles && (record.source === 'core' || record.source === 'bundled')
       const granted = grants.get(record.about.name, provider)
       readers.set(record.about.name, { extension: record.about.name, title: record.about.title ?? record.about.name, ...(always ? { always: true as const } : granted !== undefined ? { granted } : {}) })
@@ -815,7 +828,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** The keys an extension listed in Settings → Extensions & MCP reads, each with its provider's name and the user's say. */
   const keysOf = (name: string) => {
     const record = records.get(name)
-    if (!record?.keys?.length) return []
+    if (record?.kind !== 'daemon' || !record.keys?.length) return []
     const always = record.source === 'core' || record.source === 'bundled'
     return record.keys.map((provider) => {
       const granted = grants.get(name, provider)
@@ -904,7 +917,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const registered = new Map<string, string[]>()
     const note = (kind: string, what: string) => { registered.set(kind, [...registered.get(kind) ?? [], what]) }
     const keys = Array.isArray(extension.providerKeys) ? [...new Set(extension.providerKeys.filter((p): p is string => typeof p === 'string' && p !== ''))] : []
-    const record: ExtensionRecord = { about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), ready: false, registered, ...(keys.length ? { keys } : {}) }
+    const record: DaemonRecord = { kind: 'daemon', status: 'loading', about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), registered, ...(keys.length ? { keys } : {}) }
     for (const kind of Object.keys(record.about.panes ?? {})) note('pane kinds', kind)
     records.set(extension.name, record)
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
@@ -1293,7 +1306,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       extensions: () => switchable().map((about) => ({
         name: about.name, ...(about.title ? { title: about.title } : {}), ...(about.description ? { description: about.description } : {}),
         ...(about.version !== undefined ? { version: about.version } : {}), optional: !about.required,
-        on: Boolean(about.required) || settings.get(`extensions.${about.name}`) !== false, ...(about.secrets ? { secrets: [...about.secrets] } : {}),
+        on: isSwitchedOn(about), ...(about.secrets ? { secrets: [...about.secrets] } : {}),
       })),
       threads: {
         ...threads.apiFor(extension.name, extension.title),
@@ -1392,7 +1405,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     }
     // Offered once it's set up: a client that sees it in `hello.extensions` finds its methods there, and one that fails never shows.
     failures.delete(from.file ?? extension.name)
-    record.ready = true
+    record.status = 'ready'
     invalidateMachineOff()
     announce()
     return () => teardown()
@@ -1524,7 +1537,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     description: "Set up again one of the app's extensions that failed to as the daemon started (its error on its row in Settings → Extensions & MCP), once what stopped it is fixed.",
     params: obj({ name: str() }),
     async run({ name }) {
-      if (!failedBuiltins.has(name)) throw new RpcError('not_found', records.get(name)?.ready ? `Extension ${name} is set up already` : `No extension ${name} failed to set up here`)
+      const existing = records.get(name)
+      if (!failedBuiltins.has(name)) throw new RpcError('not_found', existing && isReady(existing) ? `Extension ${name} is set up already` : `No extension ${name} failed to set up here`)
       const error = await retry(name)
       if (error !== undefined) throw new RpcError('failed', `${failedBuiltins.get(name)?.extension.title ?? name} didn't start: ${error}`)
       return null
@@ -1578,7 +1592,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       // A daemon half that failed to set up is still its: listed as failed, and its name kept for it to try again.
       if (failedBuiltins.has(name)) continue
       const record = records.get(name)
-      if (record && record.source !== 'window') continue
+      if (record && record.kind !== 'window') continue
       const next = aboutOf(about)
       if (next.version !== undefined && !parseVersion(next.version)) continue
       // A pane kind another extension describes stays its: left out of this one, as a daemon half's would be refused.
@@ -1595,7 +1609,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       // same one stands whatever order the windows connect in.
       if (was && (compareVersion(next.version ?? UNVERSIONED, was.version ?? UNVERSIONED) || (JSON.stringify(next) > JSON.stringify(was) ? 1 : -1)) < 0) continue
       if (record) record.about = next
-      else records.set(name, { about: next, source: 'window', ready: true, registered: new Map() })
+      else records.set(name, { kind: 'window', about: next })
       news = true
     }
     if (!news) return
@@ -1623,9 +1637,9 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     for (const { name, failed } of failedAbouts()) {
       if (isOn(name)) left.push({ extension: name, why: `it failed to start on this machine (${failed}); the user can try it again in Settings → Extensions & MCP, on its row` })
     }
-    for (const [name, { profiles: dirs }] of records) {
-      if (!dirs || (meta.profile && dirs.has(meta.profile.dir))) continue
-      const owners = [...dirs].map((dir) => { const p = named(dir); return p ? `${p.scope}:${p.name}` : dir })
+    for (const [name, record] of records) {
+      if (record.kind !== 'daemon' || !record.profiles || (meta.profile && record.profiles.has(meta.profile.dir))) continue
+      const owners = [...record.profiles].map((dir) => { const p = named(dir); return p ? `${p.scope}:${p.name}` : dir })
       left.push({ extension: name, why: `comes with the profile ${owners.join(', ')}; this thread's is ${meta.profile ? `${meta.profile.scope}:${meta.profile.name}` : 'none'}` })
     }
     return left
@@ -1643,17 +1657,19 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const dirName = new Map(profiles.all().map((p) => [p.dir, `${p.scope}:${p.name}`]))
     const reports: ExtensionReport[] = []
     // The daemon halves, then those the windows declared.
-    const ordered = [...records.values()].sort((a, b) => Number(a.source === 'window') - Number(b.source === 'window'))
-    for (const { about, source, file, profiles: dirs, registered } of ordered) {
+    const ordered = [...records.values()].sort((a, b) => Number(a.kind === 'window') - Number(b.kind === 'window'))
+    for (const record of ordered) {
+      const { about } = record
       const name = about.name
       const said = [...problems.get(name) ?? [], ...fromWindows('extensions', name)]
-      if (source === 'window') {
+      if (record.kind === 'window') {
         reports.push({
-          ...manifestOf(about), ...(about.title ? { title: about.title } : {}), source, state: off.has(name) ? 'off' : 'set up', registered: {}, watches: [],
+          ...manifestOf(about), ...(about.title ? { title: about.title } : {}), source: 'window', state: off.has(name) ? 'off' : 'set up', registered: {}, watches: [],
           ...(said.length ? { problems: said } : {}),
         })
         continue
       }
+      const { source, file, profiles: dirs, registered } = record
       reports.push({
         ...manifestOf(about), ...(about.title ? { title: about.title } : {}), ...(about.required ? { required: true } : {}),
         source, ...(file ? { file } : {}), ...(dirs ? { profiles: [...dirs].map((dir) => dirName.get(dir) ?? dir) } : {}),
@@ -1668,7 +1684,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     try { names = readdirSync(join(options.dataDir, 'extensions'), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    const folders = names.filter((name) => !records.get(name)?.ready).sort().map((name) => ({ name, dir: extensionDir(name) }))
+    const folders = names.filter((name) => { const r = records.get(name); return !r || !isReady(r) }).sort().map((name) => ({ name, dir: extensionDir(name) }))
     const leftover = settings.leftoverSecrets()
     const report: ExtensionsReport = {
       api: EXTENSION_API,
@@ -1695,9 +1711,9 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   return {
-    setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
+    setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, offered: isOffered,
     runnerOf,
-    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindOffer, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf, appliesTo,
+    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindOffer, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */
