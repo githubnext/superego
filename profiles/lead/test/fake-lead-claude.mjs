@@ -44,7 +44,9 @@ function bumpConcurrency(delta, role, note) {
   data.active = Math.max(0, data.active + delta)
   if (data.active > data.maxActive) data.maxActive = data.active
   data.events.push({ sessionId, role, note, active: data.active, at: Date.now() })
-  writeFileSync(concurrencyFile, JSON.stringify(data, null, 2))
+  const tmp = `${concurrencyFile}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, JSON.stringify(data, null, 2))
+  renameSync(tmp, concurrencyFile)
 }
 
 const record = {
@@ -193,6 +195,15 @@ async function handleTurn(userText) {
   bumpConcurrency(1, role, 'start')
 
   let answer = 'Done.'
+  // Decrement concurrency before sending the result frame to stdout so the daemon/test can't observe the turn end
+  // while concurrency.json still shows active=1 under load.
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    bumpConcurrency(-1, role, 'end')
+  }
+  const sendResult = (msg) => { release(); send(msg) }
   try {
     if (isLead && userText.includes('Coordinate greeting')) {
       const started = await callMcp('lane_start', {
@@ -268,7 +279,7 @@ async function handleTurn(userText) {
         uuid: `rl_${nextReq++}`,
         session_id: sessionId,
       })
-      send({
+      sendResult({
         type: 'result',
         subtype: 'success',
         is_error: true,
@@ -294,7 +305,7 @@ async function handleTurn(userText) {
         uuid: `rl_${nextReq++}`,
         session_id: sessionId,
       })
-      send({
+      sendResult({
         type: 'result',
         subtype: 'success',
         is_error: true,
@@ -331,7 +342,7 @@ async function handleTurn(userText) {
         uuid: `rl_${nextReq++}`,
         session_id: sessionId,
       })
-      send({
+      sendResult({
         type: 'result',
         subtype: 'success',
         is_error: true,
@@ -347,7 +358,7 @@ async function handleTurn(userText) {
         uuid: `rl_${nextReq++}`,
         session_id: sessionId,
       })
-      send({
+      sendResult({
         type: 'result',
         subtype: 'success',
         is_error: true,
@@ -393,7 +404,7 @@ async function handleTurn(userText) {
         session_id: sessionId,
       })
     }
-    send({
+    sendResult({
       type: 'result',
       subtype: interrupted ? 'error_during_execution' : 'success',
       is_error: false,
@@ -402,7 +413,7 @@ async function handleTurn(userText) {
       usage: { input_tokens: 10, output_tokens: 5 },
     })
   } finally {
-    bumpConcurrency(-1, role, 'end')
+    release()
   }
 }
 

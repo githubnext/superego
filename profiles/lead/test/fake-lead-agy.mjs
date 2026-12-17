@@ -30,7 +30,9 @@ function bumpConcurrency(delta, sessionId, role, note) {
   data.active = Math.max(0, data.active + delta)
   if (data.active > data.maxActive) data.maxActive = data.active
   data.events.push({ sessionId, role, note, active: data.active, at: Date.now() })
-  writeFileSync(concurrencyFile, JSON.stringify(data, null, 2))
+  const tmp = `${concurrencyFile}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, JSON.stringify(data, null, 2))
+  renameSync(tmp, concurrencyFile)
 }
 
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
@@ -213,6 +215,17 @@ async function handle(msg) {
 
     let cancelled = false
     let answer = 'Done.'
+    // Decrement concurrency before sending the RPC response to stdout so the daemon/test can't observe the turn end
+    // while concurrency.json still shows active=1 under load.
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      cancels.delete(sessionId)
+      bumpConcurrency(-1, sessionId, role, 'end')
+    }
+    const failTurn = (code, message, data) => { release(); return fail(code, message, data) }
+    const replyTurn = (result) => { release(); return reply(result) }
     try {
       if (isLead && promptText.includes('Coordinate agy')) {
         const started = await callMcp(rec, 'lane_start', {
@@ -269,7 +282,7 @@ async function handle(msg) {
           options: ['Yes', 'Wait'],
           about: [q1],
         })
-        return fail(-32005, 'RESOURCE_EXHAUSTED: Parent plan quota exhausted', {
+        return failTurn(-32005, 'RESOURCE_EXHAUSTED: Parent plan quota exhausted', {
           status: 'RESOURCE_EXHAUSTED',
           reason: 'QUOTA_EXCEEDED',
           resetTime: '2030-03-18T14:20:00.000Z',
@@ -343,7 +356,7 @@ async function handle(msg) {
         }
       } else if (isLead && promptText.includes('Test agy auth blocked')) {
         rmSync(join(stateDir, 'signed-in'), { force: true })
-        return fail(-32000, 'Authentication required: please sign in to Antigravity')
+        return failTurn(-32000, 'Authentication required: please sign in to Antigravity')
       } else if (isLead && promptText.includes('Test agy concurrent relay race')) {
         const listed = textOf(await callMcp(rec, 'lane_list', {}))
         const idleId = /\(id (\d+)\)/.exec(listed)?.[1]
@@ -370,13 +383,13 @@ async function handle(msg) {
         const editId = `agy-partial-${nextCallId++}`
         update(sessionId, { sessionUpdate: 'tool_call', toolCallId: editId, name: 'write_file', title: 'write_file', kind: 'edit', status: 'in_progress', rawInput: { path: join(rec.cwd, 'partial.txt') } })
         update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: editId, status: 'completed', rawOutput: {}, content: [{ type: 'content', content: { type: 'text', text: 'Wrote partial.txt' } }] })
-        return fail(-32005, 'RESOURCE_EXHAUSTED: Plan quota exhausted', {
+        return failTurn(-32005, 'RESOURCE_EXHAUSTED: Plan quota exhausted', {
           status: 'RESOURCE_EXHAUSTED',
           reason: 'QUOTA_EXCEEDED',
           resetTime: '2030-03-18T14:20:00.000Z',
         })
       } else if (!isLead && promptText.includes('Agy fail ordinary')) {
-        return fail(-32603, 'Internal tool failure: file not found')
+        return failTurn(-32603, 'Internal tool failure: file not found')
       } else if (!isLead && promptText.includes('Agy quick done')) {
         answer = 'Agy quick done completed.'
       } else if (!isLead && (promptText.includes('Agy slow serial work') || promptText.includes('Followup after approval') || promptText.includes('Held note during race') || promptText.includes('Concurrent sendBack'))) {
@@ -401,10 +414,9 @@ async function handle(msg) {
       if (!cancelled) {
         update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } })
       }
-      reply({ stopReason: cancelled ? 'cancelled' : 'end_turn', usage: { inputTokens: 10, outputTokens: 5 } })
+      replyTurn({ stopReason: cancelled ? 'cancelled' : 'end_turn', usage: { inputTokens: 10, outputTokens: 5 } })
     } finally {
-      cancels.delete(sessionId)
-      bumpConcurrency(-1, sessionId, role, 'end')
+      release()
     }
   }
 }
