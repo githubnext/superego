@@ -13,14 +13,14 @@
 // - Stop asks Antigravity to end its turn (`session/cancel`); what it asked meanwhile is answered cancelled;
 // - "Authentication required" leaves the thread waiting for `agy` to be signed in (the host's).
 import type { Context } from '@earendil-works/chord/context'
-import type { JsonValue } from '@earendil-works/chord/json'
 import { AssistantEntry, defineDoc, LiveDoc, ToolResultEntry, type Agent, type EntryId, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
 import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
-import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime, type TranscriptCall } from '@superegotools/daemon/agent-runner'
+import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
 import type { Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
+import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
@@ -73,7 +73,6 @@ export type TurnHost = {
 
 export type TurnRuntime = ExternalTurnRuntime
 type Runtime = TurnRuntime
-type Call = TranscriptCall
 
 /** How often the answer as it streams is published. */
 const PARTIAL_MS = 100
@@ -251,18 +250,6 @@ export function classifyAntigravityOutcome(facts: {
   return { kind: 'completed' }
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]))
-  }
-  return value
-}
-
-function sameArgs(a: unknown, b: unknown) {
-  try { return JSON.stringify(canonical(a ?? {})) === JSON.stringify(canonical(b ?? {})) } catch { return false }
-}
-
 type SessionSetupContext = {
   runtime: Runtime
   host: TurnHost
@@ -421,35 +408,10 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
   // ── Tool calls: their rows, live progress/details, and MCP correlation ───────────────────────────────────────────
-  /** Tool calls by ACP id: what Antigravity said of each, as the transcript names it, whether it ended, and whether paired with an MCP run. */
-  const calls = new Map<string, { info: ToolCallInfo; call: Call; done: boolean; paired: boolean }>()
-  /** Live and final native renderer details reported by Superego host tools, keyed by ACP `toolCallId`. */
-  const callDetails = new Map<string, JsonValue>()
-  /** Completed Superego host-tool runs (preserving rich content such as images, and details), keyed by ACP `toolCallId`. */
-  const mcpRuns = new Map<string, ToolRun>()
-  /** Active MCP host-tool executions not yet paired with an ACP `tool_call` row. */
-  const inFlightMcp: { name: string; args: Record<string, unknown>; pairedId?: string; latestDetails?: JsonValue }[] = []
-  let updates: Promise<void> = Promise.resolve()
-  let flushPending: ((usage?: PromptResponse['usage']) => Promise<void>) | undefined
-  let currentModel = () => choices.model ?? 'antigravity'
-
-  const reportDetails = (id: string, value: JsonValue) => {
-    callDetails.set(id, value)
+  const tracker = new McpCallTracker((id, value) => {
     show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
-  }
-
-  /** Find an open, unpaired ACP call matching an incoming MCP `tools/call`. */
-  const findOpenAcpCall = (name: string, args: Record<string, unknown>, hintedId: string): string | undefined => {
-    const hinted = calls.get(hintedId)
-    if (hinted && !hinted.done && !hinted.paired) return hintedId
-    let fallback: string | undefined
-    for (const [id, entry] of calls) {
-      if (entry.done || entry.paired || entry.call.name !== name) continue
-      if (sameArgs(entry.call.arguments, args)) return id
-      fallback ??= id
-    }
-    return fallback
-  }
+  })
+  let updates: Promise<void> = Promise.resolve()
 
   /** Execute one of Superego's host tools over MCP, correlating progress/details and rich results with its ACP row. */
   const runHostTool = async (
@@ -460,55 +422,21 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   ): Promise<ToolRun> => {
     const combined = AbortSignal.any([signal, runtime.signal])
     await updates
-    const matchedId = findOpenAcpCall(tool.name, toolArgs, callId)
-    if (matchedId) calls.get(matchedId)!.paired = true
-    const inflight: (typeof inFlightMcp)[number] = { name: tool.name, args: toolArgs, ...(matchedId ? { pairedId: matchedId } : {}) }
-    if (!matchedId) inFlightMcp.push(inflight)
+    const handle = tracker.startMcp(tool.name, toolArgs, callId)
     try {
       const run = await runTool(tool, toolArgs, {
         runtime,
-        callId: inflight.pairedId ?? callId,
+        callId: handle.effectiveCallId(),
         signal: combined,
         context,
         threadLabel: 'an Antigravity thread',
-        details: (value) => {
-          inflight.latestDetails = value
-          if (inflight.pairedId) reportDetails(inflight.pairedId, value)
-        },
+        details: (value) => handle.reportDetails(value),
       })
-      if (!inflight.pairedId) await updates
-      if (inflight.pairedId) {
-        mcpRuns.set(inflight.pairedId, run)
-        if (run.details !== undefined) callDetails.set(inflight.pairedId, run.details)
-      } else if (!runtime.signal.aborted) {
-        // ACP did not emit a `tool_call` update for this MCP call: record one native Superego row directly.
-        await flushPending?.()
-        const syntheticId = callId
-        const resultMsg = {
-          role: 'toolResult' as const,
-          toolCallId: syntheticId,
-          toolName: tool.name,
-          content: run.content,
-          ...(run.details !== undefined ? { details: run.details } : {}),
-          isError: run.isError,
-          timestamp: runtime.now(),
-        }
-        await write(async (tx) => {
-          const doc = await tx.doc(LiveDoc, conversationId)
-          delete doc.generation
-          await tx.appendEntry(AssistantEntry, conversationId, {
-            model: [assistantMessage([{ type: 'toolCall', id: syntheticId, name: tool.name, arguments: toolArgs as ToolCall['arguments'] }], currentModel())],
-          })
-          await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [resultMsg] })
-          return undefined
-        })
-        const text = contentText(run.content)
-        host.ended({ thread, call: { id: syntheticId, name: tool.name, args: toolArgs as Json }, result: { isError: run.isError, ...(text ? { text } : {}) } })
-      }
+      handle.finish(run)
       return run
-    } finally {
-      const idx = inFlightMcp.indexOf(inflight)
-      if (idx >= 0) inFlightMcp.splice(idx, 1)
+    } catch (error) {
+      handle.discard()
+      throw error
     }
   }
 
@@ -616,7 +544,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const sessionId = open.id
 
   const model = () => current(open.options, 'model') ?? choices.model ?? 'antigravity'
-  currentModel = model
   /** What Antigravity has said since its last entry: text and thinking, then the tool calls that end it. */
   let content: AssistantMessage['content'] = []
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -645,7 +572,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         doc.tools = [
           ...doc.tools ?? [],
           ...started.map((c): ToolSlot => {
-            const detail = callDetails.get(c.id)
+            const detail = tracker.detailsOf(c.id)
             return { callId: c.id, name: c.name, status: 'running', ...(detail !== undefined ? { details: detail } : {}) }
           }),
         ]
@@ -653,42 +580,20 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       return undefined
     })
   }
-  flushPending = flush
   /** A call Antigravity made (or asks about before saying it made it): its row. */
-  const pairWithInFlight = (toolCallId: string, made: { call: Call; paired: boolean }) => {
-    if (made.paired) return
-    const pendingMcp = inFlightMcp.find((m) => !m.pairedId && m.name === made.call.name && sameArgs(m.args, made.call.arguments))
-      ?? inFlightMcp.find((m) => !m.pairedId && m.name === made.call.name)
-    if (pendingMcp) {
-      pendingMcp.pairedId = toolCallId
-      made.paired = true
-      if (pendingMcp.latestDetails !== undefined) callDetails.set(toolCallId, pendingMcp.latestDetails)
-    }
-  }
   const see = async (info: ToolCallInfo) => {
-    const known = calls.get(info.toolCallId)
-    if (known) {
-      merge(known.info, info)
-      known.call = toolCall(known.info)
-      pairWithInFlight(info.toolCallId, known)
-      return known
-    }
-    const parsed = toolCall(info)
-    const made = { info: { ...info }, call: parsed, done: false, paired: false }
-    // Pair with an already-running MCP host tool call if it arrived slightly before ACP `tool_call`.
-    pairWithInFlight(info.toolCallId, made)
-    calls.set(info.toolCallId, made)
+    const { isNew, call: made } = tracker.seeAcp(info)
+    if (!isNew) return made
     content.push({ type: 'toolCall', id: info.toolCallId, ...made.call })
     await flush()
     return made
   }
   /** A call ended: its result, its slot gone, and extensions told. */
   const end = async (id: string) => {
-    const made = calls.get(id)
-    if (!made || made.done) return
-    made.done = true
-    const run = mcpRuns.get(id)
-    const result = toolResultMessage(id, made.call.name, made.info, runtime.now(), run, callDetails.get(id))
+    const ended = tracker.endAcp(id)
+    if (!ended) return
+    const { call: made, run, details } = ended
+    const result = toolResultMessage(id, made.call.name, made.info, runtime.now(), run, details)
     await write(async (tx) => {
       await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [result] })
       const doc = await tx.doc(LiveDoc, conversationId)
@@ -766,7 +671,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // Still ask permission even if rendering the preview row failed.
     await seen.catch(() => {})
     try {
-      const merged = calls.get(request.toolCall.toolCallId)?.info ?? request.toolCall
+      const merged = tracker.infoOf(request.toolCall.toolCallId) ?? request.toolCall
       const answer = await host.ask(approvalOf({ ...request, toolCall: merged }, thread, runtime.now()), runtime.signal)
       const option = optionFor(request.options, answer)
       if (!option) console.error(`Antigravity: no option of ${request.options.map((o) => o.kind).join(', ')} answers ${answer.choice}`)
@@ -824,10 +729,33 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     })
   }
   const outcome = classifyAntigravityOutcome({ promptError, broke, response, stderr: agy.stderr, now: runtime.now() })
+  // Completed MCP runs that ACP never emitted a `tool_call` for: record native rows before the final answer.
+  for (const unpaired of tracker.takeUnpairedCompleted()) {
+    const resultMsg = {
+      role: 'toolResult' as const,
+      toolCallId: unpaired.callId,
+      toolName: unpaired.name,
+      content: unpaired.run.content,
+      ...(unpaired.run.details !== undefined ? { details: unpaired.run.details } : {}),
+      isError: unpaired.run.isError,
+      timestamp: runtime.now(),
+    }
+    await write(async (tx) => {
+      const doc = await tx.doc(LiveDoc, conversationId)
+      delete doc.generation
+      await tx.appendEntry(AssistantEntry, conversationId, {
+        model: [assistantMessage([{ type: 'toolCall', id: unpaired.callId, name: unpaired.name, arguments: unpaired.args as ToolCall['arguments'] }], model())],
+      })
+      await tx.appendEntry(ToolResultEntry, conversationId, { data: { diagnostics: [] }, model: [resultMsg] })
+      return undefined
+    })
+    const text = contentText(unpaired.run.content)
+    host.ended({ thread, call: { id: unpaired.callId, name: unpaired.name, args: unpaired.args as Json }, result: { isError: unpaired.run.isError, ...(text ? { text } : {}) } })
+  }
   // What it said is kept, answer or not: the last of it with the turn's usage.
   await flush(outcome.kind === 'completed' ? response?.usage : undefined)
   // Calls it never said ended: closed as they stand.
-  for (const [id, made] of calls) if (!made.done) await end(id)
+  for (const id of tracker.openAcpIds()) await end(id)
   if (outcome.kind === 'completed' && answer === undefined) {
     // It ended on a tool call, or said nothing: an answer of no words, with the turn's usage.
     await write(async (tx) => {
@@ -849,9 +777,4 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
   const entryId = answer!
   await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: { entryId } } }), context)
-}
-
-/** What an update says of a call, over what was known: only what it says. */
-function merge(into: ToolCallInfo, update: ToolCallInfo) {
-  for (const [key, value] of Object.entries(update)) if (value !== undefined && key !== 'sessionUpdate') (into as Record<string, unknown>)[key] = value
 }

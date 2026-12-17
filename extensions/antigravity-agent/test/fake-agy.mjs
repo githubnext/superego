@@ -232,7 +232,7 @@ async function prompt(sessionId, blocks) {
           title: step.title ?? acpName,
           ...(step.acpRawInput !== undefined ? (step.acpRawInput === null ? {} : { rawInput: step.acpRawInput }) : { rawInput: step.arguments ?? {} }),
         }
-        if (step.emitAcp !== false) {
+        if (step.emitAcp !== false && !step.emitAcpAfterMcp) {
           update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
         }
         if (step.lateRawInput) {
@@ -287,6 +287,9 @@ async function prompt(sessionId, blocks) {
           }
           results.push({ id: callId, name: step.name, result: res })
           if (step.emitAcp !== false) {
+            if (step.emitAcpAfterMcp) {
+              update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+            }
             const textOut = (res.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n')
             update(sessionId, {
               sessionUpdate: 'tool_call_update',

@@ -539,4 +539,25 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect(results.find((r) => r.toolCallId === 'par_a')?.toolName).toBe('pane_open')
     expect(results.find((r) => r.toolCallId === 'par_b')?.toolName).toBe('pane_open')
   })
+
+  it('produces one row when MCP finishes before ACP tool_call arrives, and still records MCP-only calls at turn end', async () => {
+    const { daemon, cwd } = await setup()
+    const thread = await daemon.thread(undefined, { cwd })
+
+    const steps = [
+      // MCP tools/call completes before ACP emits tool_call (the race condition under load).
+      { id: 'late_acp_1', name: 'task_start', acpName: 'mcp_superego_task_start', emitAcpAfterMcp: true, arguments: { title: 'Race check' } },
+      // ACP never emits tool_call at all: synthetic row recorded at turn end.
+      { id: 'mcp_only_1', name: 'pane_open', emitAcp: false, arguments: { kind: 'diff' } },
+      { id: 'late_acp_2', name: 'task_finish', acpName: 'mcp_superego_task_finish', emitAcpAfterMcp: true, arguments: { status: 'success', outcome: 'Done' } },
+    ]
+    const done = await daemon.send(thread, `McpSteps ${JSON.stringify(steps)}`)
+    expect(done.status).toMatchObject({ state: 'done', msg: 'Done' })
+
+    const { calls, results } = await transcriptTools(daemon, thread.id)
+    expect(calls.map((c) => c.name).sort()).toEqual(['pane_open', 'task_finish', 'task_start'])
+    expect(results.map((r) => r.toolName).sort()).toEqual(['pane_open', 'task_finish', 'task_start'])
+    expect(calls.filter((c) => c.name === 'task_start')).toHaveLength(1)
+    expect(results.filter((r) => r.toolName === 'task_start')).toHaveLength(1)
+  })
 })
