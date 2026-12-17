@@ -8,12 +8,13 @@ import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   lit, obj, parseVersion, RpcError, str, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
-  type AgentCapability, type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
+  type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
+import { createExtensionKinds } from './extension-kinds.ts'
 import { createExtensionProviderKeys, type ProviderKeyRecord } from './extension-provider-keys.ts'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
-import type { AgentChoice, AgentKind, AgentKindDescription, AgentKindOffer, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
+import type { AgentChoice, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { defineAction } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import { machineGit } from './machine-git.ts'
@@ -120,8 +121,6 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   const mentionLimit = options.mentionLimit ?? 2_000
   /** An extension's own folder (`superego.dir`), by its name: made as it's first read. */
   const extensionDir = (name: string) => join(options.dataDir, 'extensions', name)
-  /** How long an agent kind's group in the model menus may take to say what it is. */
-  const MENU_LIMIT = 3_000
 
   /** Every extension known here, by name, in the order each came. */
   const records = new Map<string, ExtensionRecord>()
@@ -241,8 +240,6 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    * extension, by the name it gave them, to as installed now (replaced, it's the new one).
    */
   const chosenParts = new Map<string, Map<string, Extension>>()
-  /** The kinds of agent extensions run threads' turns with (`agentKind`): the runner task's name, and whose it is. */
-  const kinds = new Map<string, { runner: string; owner: string; title: string; menu?: AgentKind['menu']; profile?: AgentKind['profile']; describe?: AgentKind['describe']; compact?: AgentKind['compact'] }>()
   /**
    * The kinds of pane the agent can open from extensions' data views (a thread view that fits a pane and says what it
    * shows). The others are in what each extension is (`about.panes`).
@@ -349,50 +346,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return [...kinds].map(([kind, about]) => ({ kind, about }))
   }
 
-  /**
-   * The thinking a thread's agent is told of: on another kind's model (Claude Agent's), its own else this machine's,
-   * moved to the nearest level that model has (none: it has none); else its own choice, if it made one.
-   */
-  function thinkingOf(meta: ThreadMeta) {
-    const kind = meta.agent && meta.model ? host.agent.kindThinking(meta.model, meta.thinking) : undefined
-    return kind === undefined ? meta.thinking : kind ?? undefined
-  }
-
-  /** Omit capabilities whose optional extension the user deliberately switched off. */
-  function filterCapabilities(capabilities: readonly AgentCapability[] | undefined, without: ReadonlySet<string>): AgentCapability[] | undefined {
-    if (!capabilities?.length) return undefined
-    const kept = capabilities.filter((cap) => !cap.extension || !without.has(cap.extension))
-    return kept.length ? kept : undefined
-  }
-
-  /**
-   * What a thread of another kind of agent runs on, as its kind says (`describe`): its model, provider and thinking, the
-   * kind, its capabilities, and how full its context is. Nothing for Superego's own threads, or a kind that isn't here for it.
-   */
-  function kindInfoOf(id: string, meta: ThreadMeta, without: Set<string>): Pick<ThreadInfo, 'model' | 'provider' | 'thinking' | 'agent' | 'context'> {
-    const found = meta.agent ? kinds.get(meta.agent) : undefined
-    if (!meta.agent || !found || without.has(found.owner) || !isOffered(found.owner)) return {}
-    const agent = { kind: meta.agent, title: found.title }
-    const thinking = thinkingOf(meta)
-    let said: AgentKindDescription | undefined
-    try {
-      said = found.describe?.({
-        id, ...(meta.model ? { model: meta.model } : {}), ...(thinking ? { thinking } : {}),
-        ...(later.profiles().loaded(meta) ? { profile: later.profiles().loaded(meta)!.spec as Record<string, unknown> } : {}),
-        ...(stateOf(meta, found.owner) !== undefined ? { state: stateOf(meta, found.owner) as Json } : {}),
-        ...(without.size ? { without: [...without].sort() } : {}),
-      })
-    } catch (error) {
-      console.error(`Extension ${found.owner}: describing thread ${id} failed:`, error)
-    }
-    if (!said) return { agent }
-    const capabilities = filterCapabilities(said.capabilities, without)
-    return {
-      agent: { ...agent, ...(said.about ? { about: said.about } : {}), ...(capabilities ? { capabilities } : {}) },
-      model: said.model, ...(said.provider ? { provider: said.provider } : {}), ...(said.thinking ? { thinking: said.thinking } : {}),
-      ...(said.context ? { context: said.context } : {}),
-    }
-  }
+  const kinds = createExtensionKinds(host, {
+    isOffered: (name) => isOffered(name),
+    machineSwitchedOff,
+    loadedProfile: (meta) => later.profiles().loaded(meta),
+  })
 
   /**
    * What extensions say about a thread (`facts`), by extension: those it doesn't go without, as for hooks. With the
@@ -487,8 +445,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const applying = adders.filter((adder) => appliesTo(adder, without, meta))
     if (!applying.length) return []
     // Another kind's thread: its model's levels as its menu lists them, listed first if no one has yet (just started).
-    if (meta.agent && !menusSeen.length) await offers()
-    const thinking = thinkingOf(meta)
+    if (meta.agent && !kinds.menusSeen().length) await kinds.offers()
+    const thinking = kinds.thinkingOf(meta)
     const thread: AgentPartsThread = {
       id, hidden: Boolean(meta.hidden), ...(meta.owner ? { owner: meta.owner } : {}), setup: choice?.setup === true,
       ...(meta.model ? { model: meta.model } : {}), ...(thinking ? { thinking } : {}),
@@ -551,112 +509,6 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     // Always said, never left as it was: instructions a chooser gave go when it no longer answers.
     const instructions = choice?.instructions ?? (profile?.spec.prompt || null)
     return { model, thinkingLevel, extensions, instructions, without }
-  }
-
-  /**
-   * Probe one agent kind's `menu()`, bounded by `MENU_LIMIT`. Returns `{ kind }` with no `menu` or `unavailable` when
-   * the kind has no menu (extensions without menus are treated as available).
-   */
-  async function probeKind(kind: string, found: { owner: string; menu?: () => AgentKindOffer | Promise<AgentKindOffer>; profile?: { name: string; make(): Promise<void> } }): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string }> {
-    if (!found.menu) return { kind }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      const offer = await Promise.race([
-        Promise.resolve().then(() => found.menu!()),
-        new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), MENU_LIMIT) }),
-      ])
-      if (offer === 'late') {
-        console.warn(`Extension ${found.owner}: the model menu of ${kind} took over ${MENU_LIMIT / 1000}s; left out`)
-        return { kind, unavailable: `${kindTitle(kind)} didn't say in ${MENU_LIMIT / 1000}s whether it can run here` }
-      }
-      if (!offer) return { kind, unavailable: `${kindTitle(kind)} isn't available here` }
-      if (!('models' in offer)) return { kind, unavailable: offer.unavailable }
-      const { capabilities: rawCapabilities, ...rest } = offer
-      const capabilities = filterCapabilities(rawCapabilities, machineSwitchedOff())
-      return {
-        kind,
-        menu: {
-          ...rest, kind, profile: found.profile?.name ?? kind,
-          models: offer.models.map((m) => ({ ...m, value: `${kind}/${m.value}` })),
-          ...(capabilities ? { capabilities } : {}),
-        },
-      }
-    } catch (error) {
-      console.error(`Extension ${found.owner}: the model menu of ${kind} failed:`, error)
-      return { kind, unavailable: `${kindTitle(kind)} failed to say whether it can run here: ${(error as Error).message}` }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  /**
-   * Probe a single registered, enabled agent kind's menu (without probing other kinds). Undefined when the kind isn't
-   * registered or its extension is off; `{ kind }` when it has no menu.
-   */
-  async function kindOffer(kind: string): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string } | undefined> {
-    const found = kinds.get(kind)
-    if (!found || !isOffered(found.owner)) return undefined
-    return probeKind(kind, found)
-  }
-  /**
-   * The kinds of agent here (their extension on, with a menu and a profile), each as its menu says now: its group in
-   * the model menus, or why it isn't offered (its own words, else that it said nothing, failed or took too long).
-   */
-  async function offers(): Promise<{ kind: string; menu?: AgentKindMenu; unavailable?: string }[]> {
-    const listed = await Promise.all([...kinds].filter(([, found]) => isOffered(found.owner) && found.menu && found.profile).map(([kind, found]) => probeKind(kind, found)))
-    const menus = listed.flatMap((offer) => offer.menu ?? [])
-    // As last listed, for what needs them at once (the Model setting's choices): told again when they change.
-    if (JSON.stringify(menus) !== JSON.stringify(menusSeen)) { menusSeen = menus; host.settings.invalidate() }
-    return listed
-  }
-  /** The kinds of agent offered here, each with its group in the model menus. */
-  const agentMenus = async () => (await offers()).flatMap((offer) => offer.menu ?? [])
-  let menusSeen: AgentKindMenu[] = []
-  /** Whether `model` is another kind of agent's (`<kind>/<model>`), of a kind offered here. */
-  const kindModel = (model: string) => {
-    const slash = model.indexOf('/')
-    return slash > 0 && runnerOf(model.slice(0, slash), new Set()) !== undefined
-  }
-  /** The kind whose model `model` is (`<kind>/<model>`), if it's one an extension here offers. */
-  async function kindOfModel(model: string) {
-    const slash = model.indexOf('/')
-    if (slash <= 0) return undefined
-    const kind = model.slice(0, slash)
-    const found = kinds.get(kind)
-    if (!found || !found.menu || !found.profile || !isOffered(found.owner)) return undefined
-    const offer = await probeKind(kind, found)
-    return offer.menu?.models.some((m) => m.value === model) ? kind : undefined
-  }
-  /**
-   * Why another kind (`<kind>`) or its model (`<kind>/<model>`) can't run a thread here now, if it can't: its extension
-   * isn't on, its menu doesn't list the model, or its menu says it's unavailable (not installed, not signed in). Kinds
-   * without a menu are respected as available. Probes only the named kind.
-   */
-  async function kindUnavailable(modelOrKind: string): Promise<string | undefined> {
-    const slash = modelOrKind.indexOf('/')
-    const kind = slash > 0 ? modelOrKind.slice(0, slash) : modelOrKind
-    const offer = await kindOffer(kind)
-    if (!offer) return `${kindTitle(kind)} isn't on here`
-    if (!offer.menu) return offer.unavailable
-    if (offer.menu.unavailable) return offer.menu.unavailable
-    if (slash > 0 && !offer.menu.models.some((m) => m.value === modelOrKind)) {
-      return `${offer.menu.title} has no model ${modelOrKind.slice(slash + 1)}`
-    }
-    return undefined
-  }
-  /** The profile a thread started on one of `kind`'s models runs with when it's given none of that kind: its name, and what makes it. */
-  const kindProfile = (kind: string) => kinds.get(kind)?.profile
-  /** How a kind of agent is asked to compact its conversation, if it can be (`AgentKind.compact`). */
-  const kindCompact = (kind: string) => kinds.get(kind)?.compact
-  /** What a kind of agent is called: its extension's title; Superego's own for none. */
-  const kindTitle = (kind: string | undefined) => kind ? kinds.get(kind)?.title ?? kind : `${options.app.name}'s own agent`
-
-  /**
-   * The runner task of agent kind `kind` (`agentKind`), for a thread going `without` these extensions: undefined when no
-   * extension here has it, its extension is off here, or the thread goes without it.
-   */
-  function runnerOf(kind: string, without: ReadonlySet<string>) {
-    const found = kinds.get(kind)
-    return found && !without.has(found.owner) && isOffered(found.owner) ? found.runner : undefined
   }
 
   /**
@@ -992,15 +844,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           remove,
         })
       },
-      agentKind({ name, runner, menu, profile, describe, compact }) {
-        life.live(`the agent kind ${name}`)
-        if (name !== extension.name && !name.startsWith(`${extension.name}.`)) throw new Error(`Extension ${extension.name} must name its agent kinds "${extension.name}" or "${extension.name}.<kind>", not "${name}"`)
-        if (kinds.has(name)) throw new Error(`Agent kind ${name} is already there`)
+      agentKind(kind) {
+        life.live(`the agent kind ${kind.name}`)
+        const unregister = kinds.register(extension.name, extension.title ?? extension.name, kind)
         // Installed as a part no thread is given: its task is in the registry, for the threads whose runner it is.
-        const part = agentExtension(defineExtension({ name: `${name}:runner`, tasks: [runner] }), false)
-        kinds.set(name, { runner: runner.definition.name, owner: extension.name, title: extension.title ?? extension.name, ...(menu ? { menu } : {}), ...(profile ? { profile } : {}), ...(describe ? { describe } : {}), ...(compact ? { compact } : {}) })
-        undo(() => { kinds.delete(name); part.undo() }, 'an agent kind')
-        note('agent kinds', name)
+        let part: Installed
+        try { part = agentExtension(defineExtension({ name: `${kind.name}:runner`, tasks: [kind.runner] }), false) }
+        catch (error) { unregister(); throw error }
+        undo(() => { unregister(); part.undo() }, 'an agent kind')
+        note('agent kinds', kind.name)
       },
       agentParts(add) { own(adders, add as (typeof adders)[number]['value'], 'an agentParts'); note('agentParts', 'an agentParts') },
       auth: {
@@ -1211,7 +1063,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       reportToolCall(record) {
         life.live('a tool call')
         const kind = host.mounted.get(record.thread)?.meta.agent
-        if (!kind || kinds.get(kind)?.owner !== extension.name) throw new Error(`Extension ${extension.name}: thread ${record.thread} isn't run by an agent kind of its own, so it can't report its tool calls`)
+        if (!kind || kinds.ownerOf(kind) !== extension.name) throw new Error(`Extension ${extension.name}: thread ${record.thread} isn't run by an agent kind of its own, so it can't report its tool calls`)
         tellToolCall(record)
       },
       agentFor(choose) { own(choosers, choose as (typeof choosers)[number]['value'], 'an agentFor'); note('agentFor', 'an agentFor'); changed() },
@@ -1624,8 +1476,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
 
   return {
     setUp, setUpBuiltin, startBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, uiProblems, known, offer, problemsOfProfile, offered: isOffered,
-    runnerOf,
-    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindOffer, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
+    runnerOf: kinds.runnerOf,
+    publishViews, agentOf, modelChoiceOf, modelOf, agentMenus: kinds.agentMenus, menusSeen: kinds.menusSeen, kindModel: kinds.kindModel, kindOffer: kinds.kindOffer, kindUnavailable: kinds.kindUnavailable, kindCompact: kinds.kindCompact, kindInfoOf: kinds.kindInfoOf, kindOfModel: kinds.kindOfModel, kindProfile: kinds.kindProfile, kindTitle: kinds.kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, loadsOnRequest: onRequest, panesOf, factsOf, quietOf, blockedOf,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */
