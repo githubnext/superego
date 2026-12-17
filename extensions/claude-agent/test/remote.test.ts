@@ -16,7 +16,7 @@ import threadTools from '@superegotools/thread-tools/daemon'
 import { machineHub, MachineStore } from '../../../packages/client/src/index.ts'
 import { claudeEnv } from '../src/claude.ts'
 import { claudeAgent } from '../src/daemon.ts'
-import { CHECK, type ClaudeCheck } from '../src/shared.ts'
+import { CHECK, CLAUDE, type ClaudeCheck } from '../src/shared.ts'
 import { mockAnthropic, type MockAnthropic } from './mock-anthropic.ts'
 
 const SKILL_DIR = fileURLToPath(new URL('../../../packages/cli/skill/', import.meta.url))
@@ -68,6 +68,18 @@ async function start(app: typeof hubApp, name: string, executable: string, reach
   const socket = join(sockets, `${name}.sock`)
   const server = await listen(daemon, socket)
   cleanups.push(async () => { server.close(); await daemon.close() })
+  // Wait for the startup probe of the real `claude` binary so menu/thread calls don't race the 3s menu limit under load.
+  const probe = await connectSocket(socket)
+  try {
+    await probe.peer.call('hello', { client: 'probe', version: PROTOCOL_VERSION })
+    let seen = (await probe.peer.call<{ sub: string; value: ClaudeCheck | null }>('value.watch', { key: CLAUDE })).value
+    probe.peer.on('value.changed', ({ key, value }: { key: string; value: unknown }) => {
+      if (key === CLAUDE) seen = value as ClaudeCheck | null
+    })
+    await until(() => seen !== null, 20_000)
+  } finally {
+    probe.socket.destroy()
+  }
   return { daemon, dataDir, socket }
 }
 
