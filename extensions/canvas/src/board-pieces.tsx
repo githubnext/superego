@@ -8,7 +8,7 @@ import {
   type Card, type Frame, type ImageModelEntry, type Mark, type Quality, type Round, type RunMode, type Shape, type Viewport,
 } from './shared.ts'
 import { BOARD_SCALE, frameTitle, NOTE_H, type Item, type PromptChange, type Rect } from './model.ts'
-import { r3, smoothPath } from './gestures.ts'
+import { smoothPath } from './gestures.ts'
 
 export type PromptOptions = { n: number; size: Viewport; quality: Quality; model?: string; mode?: RunMode }
 /** What "Generate more" makes: pages, by the agent, or images, by the image model. */

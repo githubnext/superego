@@ -14,7 +14,7 @@ import {
 } from './model.ts'
 import {
   besidePin, boardScaled, Focus, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
-  type ChoiceComponent, type ChoiceOption, type ChoiceProps, type GenerateMode, type ModelChoiceComponent, type ModelChoiceProps, type PromptOptions, type SendComponent,
+  type ChoiceComponent, type ChoiceProps, type GenerateMode, type ModelChoiceComponent, type ModelChoiceProps, type PromptOptions, type SendComponent,
 } from './board-pieces.tsx'
 import {
   anchorOf, clampZ, FREE_LABEL, normRect, pinchView, r3, smoothPath, useBoardGestures, type Gesture, type Tool, type View,

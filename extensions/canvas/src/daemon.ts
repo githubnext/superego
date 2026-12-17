@@ -40,8 +40,20 @@ function asRpc<T>(kind: 'invalid_params' | 'not_found', make: () => T): T {
 
 /** The pictures images are made from, by either provider. */
 const INPUT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+/** canvas_generate's shapes, as IMAGE_SIZES' index. */
+const SHAPES = { square: 0, landscape: 1, portrait: 2 } as const
 /** The kinds of picture an image comes back as. */
 const MADE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+
+/** The image a request gave back, checked to be a picture of a kind it's kept as, its size known; else what's wrong. */
+function checkMade(image: Buffer | undefined): { data: Buffer; ext: string; viewport: { width: number; height: number } } | { problem: string } {
+  if (!image) return { problem: 'No image came back.' }
+  const kind = sniff(image)
+  if (!kind || !MADE_TYPES.has(kind.mimeType) || !kind.width || !kind.height) {
+    return { problem: `What came back isn't a PNG, JPEG or WebP picture (${kind?.mimeType ?? `${image.length} bytes`}).` }
+  }
+  return { data: image, ext: kind.ext, viewport: { width: kind.width, height: kind.height } }
+}
 
 /** A picture the user added, as it came: base64, the type it said it was, its file's name, the size the window measured. */
 export type AddedFile = { data: string; mimeType?: string; name?: string; width?: number; height?: number }
@@ -266,22 +278,17 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   async function generateFrame(thread: string, frame: Frame, variant: Variant, run: PreparedRun, named: string): Promise<string | undefined> {
     try {
       const images = await run.provider.generate({ prompt: variant.prompt, inputs: run.inputs, n: 1, size: run.prompt.size, quality: run.prompt.quality, model: named, caps: run.info.caps, auth: run.auth }, superego.signal)
-      const image = images[0]
-      const kind = image && sniff(image)
-      const invalid = !image ? 'No image came back.'
-        : !kind || !MADE_TYPES.has(kind.mimeType) || !kind.width || !kind.height
-        ? `What came back isn't a PNG, JPEG or WebP picture (${kind?.mimeType ?? `${image.length} bytes`}).`
-        : undefined
-      if (invalid || !kind) {
-        console.error(`canvas: generating ${frame.id} in thread ${thread}: ${invalid}`)
-        if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: invalid }))
-        return `${frame.id}: ${invalid}`
+      const made = checkMade(images[0])
+      if ('problem' in made) {
+        console.error(`canvas: generating ${frame.id} in thread ${thread}: ${made.problem}`)
+        if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: made.problem }))
+        return `${frame.id}: ${made.problem}`
       }
       const at = Date.now()
-      const name = `${frame.id}-${at}.${kind.ext}`
-      await save(thread, name, image!)
+      const name = `${frame.id}-${at}.${made.ext}`
+      await save(thread, name, made.data)
       if (!superego.signal.aborted) {
-        await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: { width: kind.width!, height: kind.height! }, error: undefined }))
+        await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: made.viewport, error: undefined }))
       }
       return undefined
     } catch (error) {
@@ -728,7 +735,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
         }),
         async execute({ rerun, prompt, variants, from, n, shape, quality, model, mode }, api) {
           const id = threadOf(api)
-          const sized = IMAGE_SIZES[shape === 'landscape' ? 1 : shape === 'portrait' ? 2 : 0]
+          const sized = IMAGE_SIZES[SHAPES[shape ?? 'square']]
           const size = { width: sized.width, height: sized.height }
           if (rerun) {
             if (variants) throw new Error('A prompt run again keeps its own variants, or fans its words out: leave `variants` out with `rerun`.')
