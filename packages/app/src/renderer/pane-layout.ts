@@ -1,4 +1,31 @@
 // The pane row's arithmetic (see panes.tsx): how wide each column is, in either layout, and which pane a stack shows.
+import type { PaneLayout } from '../shared/app-settings.ts'
+
+/**
+ * How the pane row lays out its columns:
+ * - `narrow`: phone — every column is the row's width, scrolled one at a time.
+ * - `alone`: wide, no panes, no mat — the thread fills the row and keeps `lastWidth`.
+ * - `mat`: wide, no panes, mat fits and is on — the thread sits beside the mat.
+ * - `stack`: wide, panes stacked — the thread and one shared column for its panes.
+ * - `kept`: wide, panes scrolled with the thread pinned (sticky) at the start.
+ * - `scroll`: wide, panes scrolled with every column scrolling together.
+ */
+export type RowMode = 'narrow' | 'alone' | 'mat' | 'stack' | 'kept' | 'scroll'
+
+/** The pane row's layout mode from the window width, open panes and settings. */
+export function rowMode({ narrow, hasPanes, layout, keepThread, matOn, rowWidth }: {
+  narrow: boolean
+  hasPanes: boolean
+  layout: PaneLayout | undefined
+  keepThread: boolean
+  matOn: boolean
+  rowWidth: number
+}): RowMode {
+  if (narrow) return 'narrow'
+  if (!hasPanes) return matOn && matFits(rowWidth) ? 'mat' : 'alone'
+  if (layout === 'stack') return 'stack'
+  return keepThread ? 'kept' : 'scroll'
+}
 
 /** Wide, the room after each column (the last too): its handle, to drag it wider or narrower. */
 export const GAP = 8
@@ -183,6 +210,67 @@ export function stackWidths(rowWidth: number, kept: number | undefined, unset: n
   const room = roomOf(rowWidth)
   const thread = besideThread(room, kept ?? unset)
   return [thread, room - thread]
+}
+
+/** Each column's width in px for `mode`, from each column's dragged width (`px`, undefined: default) and `defaults`. */
+export function columnWidths(mode: RowMode, rowWidth: number, px: (number | undefined)[], defaults: number[]): number[] {
+  switch (mode) {
+    case 'narrow': return defaults.map(() => rowWidth)
+    case 'stack': {
+      const [thread, stack] = stackWidths(rowWidth, px[0], defaults[0]!)
+      return [thread, ...defaults.slice(1).map(() => stack)]
+    }
+    case 'mat': return [besideThread(roomOf(rowWidth), px[0] ?? defaults[0]!)]
+    case 'kept': return keptWidths(rowWidth, px, defaults)
+    case 'alone':
+    case 'scroll': return scrollWidths(rowWidth, px, defaults)
+  }
+}
+
+/** How much of a column is in view (0–1), and where it sits when mostly out of view: for the strip's tabs. */
+export type ColumnVisibility = { shown: number; away: 'left' | 'right' | 'behind' | undefined }
+
+/**
+ * Each column's visibility in `mode`: maximized, only that column is in view (the rest behind); stacked, the thread
+ * and the front pane are (the rest behind); kept in view, the thread always is and the panes only beside it; scrolled
+ * or narrow, each by how much of it intersects the visible window.
+ */
+export function columnVisibility({ mode, keys, widths, scrolled, rowWidth, front, maximized }: {
+  mode: RowMode
+  keys: string[]
+  widths: number[]
+  scrolled: number
+  rowWidth: number
+  front: string | undefined
+  maximized: string | undefined
+}): ColumnVisibility[] {
+  if (maximized) {
+    return keys.map((key) => key === maximized ? { shown: 1, away: undefined } : { shown: 0, away: 'behind' })
+  }
+  if (mode === 'stack') {
+    return keys.map((key, i) => i === 0 || key === front ? { shown: 1, away: undefined } : { shown: 0, away: 'behind' })
+  }
+  const kept = mode === 'kept'
+  const from = scrolled + (kept ? widths[0]! + GAP : 0)
+  const to = scrolled + rowWidth
+  let start = 0
+  return widths.map((width, i) => {
+    const left = start
+    start += width + GAP
+    if (kept && i === 0) return { shown: 1, away: undefined }
+    const shown = width ? Math.max(0, Math.min(left + width, to) - Math.max(left, from)) / width : 0
+    const away = shown >= 0.5 ? undefined : left < from ? 'left' : 'right'
+    return { shown, away }
+  })
+}
+
+/** What sits past the last column: the full mat (no panes), a bare mat (room left past panes), a tail spacer, or nothing. */
+export type RowTail = 'none' | 'mat' | 'bare-mat' | 'tail'
+
+export function rowTail(mode: RowMode, tail: number, matOn: boolean): RowTail {
+  if (mode === 'narrow' || mode === 'stack' || mode === 'alone') return 'none'
+  if (mode === 'mat') return 'mat'
+  return matOn && tail - MAT_END >= REST_MAT ? 'bare-mat' : 'tail'
 }
 
 /** The pane a stack shows: the one last brought to its front, while it's open; else the focused one; else the last. */

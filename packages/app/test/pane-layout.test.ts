@@ -1,7 +1,7 @@
 // The pane row's arithmetic: where columns start, as dragged, kept in view, scrolled and stacked, and which pane a
 // stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, besideThread, MAP_GAP, MAP_LEAST, MAP_WIDTH, mapBars, rowMap, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
+import { arranged, besideThread, columnVisibility, columnWidths, MAP_GAP, MAP_LEAST, MAP_WIDTH, mapBars, rowMap, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, rowMode, rowTail, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
 
 /**
  * The pane row in a window `width` wide: the window less the side (the rail, 48, and with the sidebar shown its 232)
@@ -443,5 +443,68 @@ describe('the row in small', () => {
 
   it('takes a press on a bar, or the gap beside it, for its column', () => {
     expect([0, 16, 17.9, 18.1, 30, 36.9, 38, 55, 70, -5].map(map.barAt)).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 0])
+  })
+})
+
+describe('row mode, column visibility and tail', () => {
+  it('picks one explicit mode from narrow, panes, layout, keepThread, matOn and rowWidth', () => {
+    const base = { narrow: false, hasPanes: true, layout: 'scroll' as const, keepThread: true, matOn: true, rowWidth: 1400 }
+    expect(rowMode({ ...base, narrow: true })).toBe('narrow')
+    expect(rowMode({ ...base, hasPanes: false })).toBe('mat')
+    expect(rowMode({ ...base, hasPanes: false, matOn: false })).toBe('alone')
+    expect(rowMode({ ...base, hasPanes: false, rowWidth: 900 })).toBe('alone')
+    expect(rowMode({ ...base, layout: 'stack' })).toBe('stack')
+    expect(rowMode(base)).toBe('kept')
+    expect(rowMode({ ...base, keepThread: false })).toBe('scroll')
+    // Undefined layout setting defaults to scrolling.
+    expect(rowMode({ ...base, layout: undefined })).toBe('kept')
+  })
+
+  it('computes column widths for each mode', () => {
+    expect(columnWidths('narrow', 400, [undefined, undefined], [640, 640])).toEqual([400, 400])
+    expect(columnWidths('stack', 1236, [480, undefined, undefined], [640, 640, 640])).toEqual([480, 720, 720])
+    expect(columnWidths('mat', 1436, [undefined], [700])).toEqual([700])
+    expect(columnWidths('alone', 1000, [undefined], [wholeOf(1000)])).toEqual([wholeOf(1000)])
+    expect(columnWidths('kept', 1236, [600, undefined], [640, 640])).toEqual([600, 600])
+    expect(columnWidths('scroll', 1236, [600, undefined], [640, 640])).toEqual([600, 640])
+  })
+
+  it('computes each column visibility for maximized, stacked, kept and scrolling modes', () => {
+    const keys = ['thread', 'a', 'b']
+    const widths = [400, 400, 400]
+    // Maximized: only the maximized column is shown; the rest are behind.
+    expect(columnVisibility({ mode: 'scroll', keys, widths, scrolled: 0, rowWidth: 800, front: 'a', maximized: 'b' })).toEqual([
+      { shown: 0, away: 'behind' },
+      { shown: 0, away: 'behind' },
+      { shown: 1, away: undefined },
+    ])
+    // Stacked: thread and front pane are shown; others behind.
+    expect(columnVisibility({ mode: 'stack', keys, widths, scrolled: 0, rowWidth: 800, front: 'a', maximized: undefined })).toEqual([
+      { shown: 1, away: undefined },
+      { shown: 1, away: undefined },
+      { shown: 0, away: 'behind' },
+    ])
+    // Kept: thread is always shown; a scrolled past the thread is left, b is in view.
+    expect(columnVisibility({ mode: 'kept', keys, widths, scrolled: 408, rowWidth: 808, front: 'a', maximized: undefined })).toEqual([
+      { shown: 1, away: undefined },
+      { shown: 0, away: 'left' },
+      { shown: 1, away: undefined },
+    ])
+    // Scrolled: column 0 is to the left, column 1 is in view, column 2 is to the right.
+    expect(columnVisibility({ mode: 'scroll', keys, widths, scrolled: 408, rowWidth: 400, front: 'a', maximized: undefined })).toEqual([
+      { shown: 0, away: 'left' },
+      { shown: 1, away: undefined },
+      { shown: 0, away: 'right' },
+    ])
+  })
+
+  it('decides what sits past the last column', () => {
+    expect(rowTail('narrow', 200, true)).toBe('none')
+    expect(rowTail('stack', 200, true)).toBe('none')
+    expect(rowTail('alone', 200, true)).toBe('none')
+    expect(rowTail('mat', 200, true)).toBe('mat')
+    expect(rowTail('scroll', REST_MAT + MAT_END, true)).toBe('bare-mat')
+    expect(rowTail('kept', REST_MAT + MAT_END - 1, true)).toBe('tail')
+    expect(rowTail('scroll', REST_MAT + MAT_END + 100, false)).toBe('tail')
   })
 })
