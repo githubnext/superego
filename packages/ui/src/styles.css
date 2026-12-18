@@ -22,7 +22,7 @@
   --superego-card-edge: 0 0 0 .5px var(--superego-border), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .3));
   --superego-surface: light-dark(#f3f3f6, #262628);     /* wells: code, tool output */
   --superego-pane-tab: light-dark(#f9f9fc, #232325);   /* a pane's tab and its bars, a step off the sheet */
-  --superego-bubble: light-dark(#eef4fd, #262c38);      /* your messages */
+  --superego-bubble: light-dark(#edf4ff, #252c3b);      /* your messages */
   --superego-code-chip: light-dark(#2626280e, #e3e4e514);
   --superego-raised: light-dark(#ffffff, #2c2c2e);      /* what stands off its ground: notices, small lists, a chosen segment */
   --superego-border: light-dark(#d1d1d4, #444446);      /* frames: fields, menus */
@@ -31,13 +31,13 @@
   --superego-muted: light-dark(#58595a, #b1b1b2);
   --superego-faint: light-dark(#6d6d6e, #929394);
   /* The accent: the theme's (Superego's blue). In the dark, lifted a little toward white so it carries on dark grounds. */
-  --superego-accent: light-dark(#1453ad, #2f67ba);
+  --superego-accent: light-dark(#0257cf, #2266d4);
   /* Focus rings: around the control that has the keyboard. */
   --superego-ring: var(--superego-accent);
   /* The region holding it: a line in the ring's colour, and a soft band of it outside, following the region's corners. */
   --superego-region-ring: 0 0 0 1px color-mix(in srgb, var(--superego-ring) 80%, transparent), 0 0 0 4px color-mix(in srgb, var(--superego-ring) 22%, transparent);
   --superego-accent-text: light-dark(#ffffff, #ffffff);
-  --superego-link: light-dark(#1453ad, #5993ea);              /* links, and what opens a file or a thread */
+  --superego-link: light-dark(#0257cf, #4e91ff);              /* links, and what opens a file or a thread */
   --superego-selected: light-dark(#26262812, #e3e4e514);
   --superego-hover: light-dark(#2626280a, #e3e4e50d);
   /* Controls: push buttons, pop-ups, fields. */
@@ -48,8 +48,8 @@
   --superego-field-edge: light-dark(#8a8a8c, #757577);
   --superego-track: light-dark(#d8d9db, #48484a);       /* a switch that's off, a slider's track */
   --superego-focus: 0 0 0 3px color-mix(in srgb, var(--superego-accent) 45%, transparent);
-  --superego-status-working: light-dark(#1453ad, #2f67ba);
-  --superego-status-done: light-dark(#1453ad, #2f67ba);
+  --superego-status-working: light-dark(#0257cf, #2266d4);
+  --superego-status-done: light-dark(#0257cf, #2266d4);
   --superego-status-blocked: light-dark(#e47800, #ff9230);
   --superego-status-error: light-dark(#ff383c, #ff4245);
   --superego-status-idle: light-dark(#cbcbce, #4f4f52);

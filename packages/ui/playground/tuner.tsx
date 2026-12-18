@@ -23,7 +23,8 @@ const EMPTY: Saved = { tokens: {}, literals: {}, query: '', changedOnly: false, 
 function load(): Saved {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Saved> | null
-    return { ...EMPTY, ...saved }
+    // What's changed and which groups are folded are kept; a filter isn't, so a reload shows every token again.
+    return { ...EMPTY, ...saved, query: '', changedOnly: false }
   } catch (error) {
     console.error('The tuner\'s saved values couldn\'t be read; starting from the originals', error)
     return EMPTY

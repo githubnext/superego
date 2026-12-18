@@ -12,7 +12,7 @@ import type { Appearance, Theme } from './format.ts'
 export const DEFAULT_THEME = 'superego'
 
 /** Superego's accent: the window's, where a theme has none of its own. */
-export const DEFAULT_ACCENT = 'color(display-p3 0.155 0.319 0.654)'
+export const DEFAULT_ACCENT = '#0257cf'
 
 /** The contrast as it comes: Superego's own measure (0 the floors, 1 the most; Increase contrast is 1). */
 export const DEFAULT_CONTRAST = 0.5

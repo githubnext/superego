@@ -89,7 +89,7 @@ function Fields() {
         <div className="tn-frame"><input className="superego-dialog__search" placeholder="Go to…" aria-label="Go to" /></div>
       </Spec>
       <Spec name="Colour field" from="app">
-        <span className="color-field"><span className="color-field__swatch" style={{ background: 'var(--superego-accent)' }}><input type="color" aria-label="Colour" /></span><input className="superego-field" defaultValue="#1453ad" aria-label="Hex" /></span>
+        <span className="color-field"><span className="color-field__swatch" style={{ background: 'var(--superego-accent)' }}><input type="color" aria-label="Colour" /></span><input className="superego-field" defaultValue="#0257cf" aria-label="Hex" /></span>
       </Spec>
     </>
   )
@@ -129,7 +129,7 @@ function Controls() {
       <Spec name="Setting row" from="app" wide>
         <div>
           <div className="setting"><div className="setting__label">Send with ⌘↩<div className="settings__note">Return makes a new line.</div></div><div className="setting__control"><Switch label="Send with ⌘↩" checked onChange={noop} /></div></div>
-          <div className="setting"><div className="setting__label">Theme</div><div className="setting__control"><span className="theme-swatch"><span className="theme-swatch__side" style={{ background: '#fff' }}><span style={{ background: '#1453ad' }} /><span style={{ background: '#a626a4' }} /></span><span className="theme-swatch__side" style={{ background: '#1d1d1f' }}><span style={{ background: '#2f67ba' }} /><span style={{ background: '#c792ea' }} /></span></span></div></div>
+          <div className="setting"><div className="setting__label">Theme</div><div className="setting__control"><span className="theme-swatch"><span className="theme-swatch__side" style={{ background: '#fff' }}><span style={{ background: '#0257cf' }} /><span style={{ background: '#a626a4' }} /></span><span className="theme-swatch__side" style={{ background: '#1d1d1f' }}><span style={{ background: '#2266d4' }} /><span style={{ background: '#c792ea' }} /></span></span></div></div>
         </div>
       </Spec>
     </>
