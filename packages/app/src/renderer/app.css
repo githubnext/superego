@@ -2230,7 +2230,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .app__strip .strip__tabs { flex: none; overflow: visible; padding: 2px; border-radius: var(--superego-radius); background: var(--superego-fill); }
 .app__strip .strip__tabs--thread { margin-right: 4px; }
 .app__strip .strip__tab { flex: none; padding: 0 9px; color: var(--superego-muted); }
-.app__strip .strip__tab.is-focused { background: var(--superego-raised); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .08)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .3)); }
+.app__strip .strip__tab.is-focused { background: var(--superego-control); color: var(--superego-text); box-shadow: var(--superego-control-edge); }
 .app__strip .strip__tab.is-away { color: var(--superego-faint); }
 .app__strip .strip__tab:not(.is-focused):hover { background: var(--superego-hover); color: var(--superego-text); }
 .strip__layout { margin-left: 2px; }
@@ -2240,7 +2240,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A pane's tab dragged along the strip (dragTab in panes.tsx): it follows the pointer, a little lifted, over the
    others (a flex item, so its z-index counts), which slide aside; let go, it settles into its place. */
 .strip[data-dragging] .strip__tab:not([data-dragged]), .strip__tab[data-settling] { transition: transform var(--superego-duration-fast) cubic-bezier(.2, .8, .3, 1); }
-.strip .strip__tab[data-dragged] { z-index: 1; background: var(--superego-raised); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .1)), 0 3px 10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
+.strip .strip__tab[data-dragged] { z-index: 1; background: var(--superego-control); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .1)), 0 3px 10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
 .strip .strip__tab[data-dragged] svg { color: inherit; }
 .is-dragging-tab, .is-dragging-tab * { cursor: grabbing !important; user-select: none !important; }
 /* A move that didn't take: the tab shakes its head, and says why when pointed at. */
