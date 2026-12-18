@@ -84,10 +84,11 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
     if (history < lights.right) t.fail(`${what}: back and forward under the window's buttons (at ${history})`)
     await t.titleRowAligned(what)
   }
-  // Collapsed, its groups 11 in from the window's edge and 11 from the sheet beside them.
+  // Collapsed, its groups 11 in from the window's edge and 11 from the sheet beside them, the first's top the sheet's.
   const level = async (what) => {
-    const at = await run(`(() => { const g = document.querySelector('.psb-col__group').getBoundingClientRect(); const s = document.querySelector('.panes__column').getBoundingClientRect(); return { left: g.left, gap: s.left - g.right } })()`)
+    const at = await run(`(() => { const g = document.querySelector('.psb-col__group').getBoundingClientRect(); const s = document.querySelector('.panes__column').getBoundingClientRect(); return { left: g.left, gap: s.left - g.right, top: g.top - s.top } })()`)
     if (Math.abs(at.left - 11) > 0.5 || Math.abs(at.gap - 11) > 0.5) t.fail(`${what}: the column's groups ${at.left}px from the window's edge and ${at.gap}px from the sheet, not 11 and 11`)
+    if (Math.abs(at.top) > 0.5) t.fail(`${what}: the column's first group ${at.top}px below the sheet's top, not level with it`)
   }
   const fold = async (folded) => {
     t.key('/')
