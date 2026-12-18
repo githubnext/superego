@@ -83,8 +83,8 @@ const SURFACES: Partial<Record<GeneratedToken, { step: Pair<number>; control?: {
   '--superego-surface': { step: [-0.035, 0.038] },
   '--superego-pane-tab': { step: [-0.017, 0.025] },
   '--superego-raised': { step: [0, 0.062] },
-  '--superego-control': { step: [0, 0.237], control: { darkMost: 0.5 } },
-  '--superego-control-active': { step: [-0.083, 0.308], control: { darkMost: 0.56 } },
+  '--superego-control': { step: [0, 0.122], control: { darkMost: 0.5 } },
+  '--superego-control-active': { step: [-0.059, 0.15], control: { darkMost: 0.56 } },
   '--superego-field-bg': { step: [0, 0.054] },
 }
 const SPREAD: Anchors = [0.75, 1, 1.5]
