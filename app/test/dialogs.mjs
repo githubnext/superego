@@ -1,6 +1,6 @@
 // Screenshots of the input dialogs (run by `test/look.sh <dir> dialogs`): the command palette (⌘K), browsing and with
 // nothing matching; the navigator (⌘L), browsing, with archived threads (⌥A) and searched; the pane picker (⌘⇧P); ⌘N's
-// fields, before any project, then on a project and on any folder; in light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// fields, before any project, then on a project (Advanced shut and open) and on any folder; in light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp, threadRow as row } from './harness.mjs'
@@ -76,13 +76,20 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   t.key('Escape', [])
   await until(`!document.querySelector('.new-thread')`, 'the new thread dialog closed')
 
-  // ⌘N with projects: the thread shown's picked, the machine it's on and its folder under them; then Any folder….
+  // ⌘N with projects: the thread shown's picked, the machine it's on and its folder under them; Advanced opened; then Any
+  // folder….
   await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   await t.call('action.run', { id: 'project.create', params: { path: site, name: 'Site', icon: '🌐' } })
   await until(`document.querySelectorAll('.psb-project').length === 2`, 'the projects listed')
   t.key('n')
   await until(`document.querySelector('.new-thread__project[aria-checked="true"]')?.textContent === '🐹Hamster Farm' && Boolean(document.querySelector('.new-thread__path'))`, 'the new thread dialog, on its project')
   await t.both('new-thread-projects')
+  // Advanced open: the profile and thinking side by side, the worktree's checkbox under them.
+  await run(`document.querySelector('.new-thread__disclosure').click()`)
+  await until(`Boolean(document.querySelector('.new-thread__advanced[data-open] .worktrees-check')) && !document.querySelector('.new-thread [aria-label="Profile"]:disabled')`, 'Advanced open')
+  await t.both('new-thread-advanced')
+  await run(`document.querySelector('.new-thread__disclosure').click()`)
+  await until(`!document.querySelector('.new-thread__advanced[data-open]')`, 'Advanced shut')
   await run(`[...document.querySelectorAll('.new-thread__project')].at(-1).click()`)
   await until(`Boolean(document.querySelector('.new-thread [aria-label="Folder"]'))`, 'any folder')
   await t.both('new-thread-any-folder')

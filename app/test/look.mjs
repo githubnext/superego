@@ -208,7 +208,7 @@ await openApp({ name: 'look', timeout: 600_000 }, async (t) => {
   await setting('app.layout', {})
   // ⌘N's dialog, with what extensions add to it.
   t.key('n')
-  await until(`[...document.querySelectorAll('.new-thread .worktrees-check')].length > 0`, 'the new thread dialog')
+  await until(`Boolean(document.querySelector('.new-thread__disclosure'))`, 'the new thread dialog')
   await t.both('new-thread')
   // ⌃2: the folder, its list of the folders this machine's threads worked in open under it.
   t.key('2', ['choice'])

@@ -810,6 +810,12 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .model-picker__button { min-width: 180px; max-width: 280px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .model-picker__button-content { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .model-picker__button-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* `fit`: as wide as the longest names it offers, held in its pseudo-elements, unseen, in the name's cell. */
+.model-picker__fit { display: grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
+.model-picker__fit > *, .model-picker__fit::before, .model-picker__fit::after { grid-area: 1 / 1; }
+.model-picker__fit::before { content: attr(data-widest); }
+.model-picker__fit::after { content: attr(data-wide); }
+.model-picker__fit::before, .model-picker__fit::after { visibility: hidden; white-space: nowrap; }
 .model-picker__popover { width: 340px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 /* The list gives way to the room the popover has (on a phone, what's left of the screen), scrolling. */
 .model-picker__list { flex: 0 1 auto; min-height: 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; outline: none; }
@@ -972,7 +978,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__label kbd { font: var(--superego-text-xs) var(--superego-mono); font-weight: 400; color: var(--superego-faint); }
 /* Where, over the prompt: the projects as pills, Any folder… last and dashed; the one picked over the machine it's on
    (a segmented control where it's on several) and its folder, quiet, in a strip under them. Any folder: the machine,
-   then the folder, wider. Under the prompt, how (profile, model, thinking), each a row. */
+   then the folder, wider. Under the prompt, the model at the width of its longest name, what it runs on over how it's
+   signed in beside it; then Advanced, quiet: the profile and thinking side by side, extensions' fields under them. */
 .new-thread__projects { display: flex; flex-wrap: wrap; gap: 6px; }
 .new-thread__project { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--superego-border); border-radius: 8px;
   background: var(--superego-fill); font: inherit; font-size: var(--superego-text-ui); font-weight: 500; color: var(--superego-muted); cursor: default; transition: background-color .12s, border-color .12s, color .12s; }
@@ -996,8 +1003,21 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* Cut short at its start, where it's long: its folder's own name is at its end. */
 .new-thread__path { flex: 1; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__where { display: grid; grid-template-columns: minmax(140px, 1fr) 2.6fr; gap: var(--superego-space-3); }
-.new-thread__how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--superego-space-3); }
+.new-thread__how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--superego-space-3); }
 .new-thread__where .superego-select, .new-thread__how .superego-select { width: 100%; }
+.new-thread__model { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: end; column-gap: var(--superego-space-4); }
+.new-thread__model .model-picker__button { min-width: 0; max-width: 100%; }
+.new-thread__model .new-thread__summary { display: flex; flex-direction: column; justify-content: center; min-height: 30px; margin: 0; }
+.new-thread__advanced { display: flex; flex-direction: column; gap: var(--superego-space-3); }
+.new-thread__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--superego-space-2); height: 24px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: 6px;
+  background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); cursor: default; }
+.new-thread__disclosure:not(:disabled):hover { color: var(--superego-text); background: var(--superego-hover); }
+.new-thread__disclosure:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
+.new-thread__disclosure kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.new-thread__disclosure kbd + kbd { margin-left: -2px; }
+.new-thread__caret { flex: none; transition: transform .15s; }
+.new-thread__advanced[data-open] .new-thread__caret { transform: rotate(90deg); }
+.new-thread__advanced-body { display: flex; flex-direction: column; gap: var(--superego-space-3); padding-left: 19px; }
 /* The model menu's button takes its column, however narrow, as the selects beside it do. */
 .new-thread__how .model-picker__button { min-width: 0; max-width: none; }
 .new-thread__row { display: flex; gap: 6px; }
@@ -1051,8 +1071,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .start-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .start-chip[data-popup-open] { color: var(--superego-text); background: var(--superego-hover); }
 .start-summary { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-muted); line-height: 1.4; }
+.start-summary__line { display: block; }
 .thread-draft__summary { width: min(620px, 100%); padding-inline: 2px; }
-.new-thread__summary { margin-top: calc(var(--superego-space-1) * -1); }
 /* What to run a thread as (profile-pick.tsx's menu): each with what it's for under its name, none apart, last. */
 .profile-menu { width: 280px; }
 .profile-menu .superego-menu__text { display: flex; flex-direction: column; }
@@ -1465,16 +1485,21 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
      edge and its value at the trailing; the prompt a card of its own under a header; no foot (Start is in the bar). */
   .new-thread { background: var(--phone-grouped); }
   .new-thread__body { padding: var(--superego-space-2) var(--superego-space-4) var(--superego-space-6); gap: 22px; font-size: calc(17px * var(--superego-text-size)); }
-  .new-thread__where, .new-thread__how { display: flex; flex-direction: column; gap: 0; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
-  :is(.new-thread__where, .new-thread__how) > .new-thread__field {
+  .new-thread__where, .new-thread__how, .new-thread__model > .new-thread__field { display: flex; flex-direction: column; gap: 0; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
+  :is(.new-thread__where, .new-thread__how) > .new-thread__field, .new-thread__model > .new-thread__field {
     position: relative; flex-direction: row; align-items: center; gap: var(--superego-space-3); min-height: 48px; padding: 0 var(--superego-space-4); }
   :is(.new-thread__where, .new-thread__how) > .new-thread__field + .new-thread__field::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
   .new-thread__field > .new-thread__label { flex: none; font-size: inherit; font-weight: 400; }
   .new-thread__field[data-field="prompt"] > .new-thread__label { margin: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
-  .new-thread__summary { margin: -12px var(--superego-space-4) 0; }
+  /* The model a row of its own, what it runs on and how it's signed in under it; Advanced a header over its groups. */
+  .new-thread__model { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .new-thread__model .new-thread__summary { min-height: 0; margin: 0 var(--superego-space-4); }
+  .new-thread__advanced, .new-thread__advanced-body { gap: 22px; }
+  .new-thread__advanced-body { padding-left: 0; }
+  .new-thread__disclosure { height: 32px; margin: -8px var(--superego-space-4) -14px; padding: 0; font-size: calc(13px * var(--superego-text-size)); }
   .new-thread__field > :not(.new-thread__label) { flex: 1; min-width: 0; }
   /* A value at the row's end, as iOS's menus in a form show theirs: no box, the muted value and its chevrons. */
-  :is(.new-thread__where, .new-thread__how) :is(.superego-select, .model-picker__button) { width: 100%; min-height: 44px; padding-left: 0; text-align: right; text-align-last: right; direction: ltr; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
+  :is(.new-thread__where, .new-thread__how, .new-thread__model) :is(.superego-select, .model-picker__button) { width: 100%; min-height: 44px; padding-left: 0; text-align: right; text-align-last: right; direction: ltr; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
   .new-thread__body .new-thread__folder .superego-field { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: right; }
   .new-thread__body .new-thread__folder .superego-field:focus { outline: none; }
   /* A checkbox there (an extension's: "In a worktree of its own") is iOS's switch, on a row of its own in a group: what
@@ -1587,7 +1612,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 /* Keys a finger has no use for: the hints at New thread's fields, its Start and the composer's Queue and Stop. A
    keyboard brings them back (touch.ts). */
-:root[data-finger] :is(.new-thread__label, .new-thread__seat, .new-thread__foot, .dock__action, .dock__pill) kbd { display: none; }
+:root[data-finger] :is(.new-thread__label, .new-thread__disclosure, .new-thread__seat, .new-thread__foot, .dock__action, .dock__pill) kbd { display: none; }
 
 .thread__tools { display: inline-flex; align-items: center; gap: var(--superego-space-2); flex: 0 1 auto; min-width: 0; }
 .thread__tools > * { flex: none; }

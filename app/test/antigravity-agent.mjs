@@ -65,6 +65,7 @@ await openApp({ name: 'antigravity-agent', timeout: 180_000, size: [1100, 760] }
   await t.leaveSettings()
   t.key('n')
   await until(`!!document.querySelector('.new-thread .model-picker__button:not(:disabled)')`, 'the new thread dialog')
+  await t.run(`document.querySelector('.new-thread__advanced:not([data-open]) .new-thread__disclosure')?.click()`)
   await t.run(`(() => { const select = document.querySelector('.new-thread select[aria-label="Profile"]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   await until(`document.querySelector('.new-thread select[aria-label="Profile"]').value === ''`, 'no profile')
   await t.click('.new-thread .model-picker__button')

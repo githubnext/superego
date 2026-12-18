@@ -107,6 +107,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   await t.leaveSettings()
   t.key('n')
   await until(`!!document.querySelector('.new-thread .model-picker__button:not(:disabled)')`, 'the new thread dialog')
+  await t.run(`document.querySelector('.new-thread__advanced:not([data-open]) .new-thread__disclosure')?.click()`)
   // With no profile picked, so the providers' models are there too.
   await t.run(`(() => { const select = document.querySelector('.new-thread select[aria-label="Profile"]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   await until(`document.querySelector('.new-thread select[aria-label="Profile"]').value === ''`, 'no profile')

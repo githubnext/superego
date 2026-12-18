@@ -406,9 +406,10 @@ export type StartHowState = ReturnType<typeof useStartHow>
 
 /**
  * Quiet summary of what the daemon resolved for the current picks: actual runner (and preserved role when applicable),
- * effective model, and known billing or sign-in source.
+ * effective model, and known billing or sign-in source. `stacked`, beside a model picker that names the model already:
+ * the runner over the source, a line each, without the model.
  */
-export function StartSummary({ start, className = '' }: { start: StartHowState; className?: string }) {
+export function StartSummary({ start, className = '', stacked = false }: { start: StartHowState; className?: string; stacked?: boolean }) {
   const { resolution, effectiveModelLabel, billingSource } = start
   if (!resolution?.available) return null
   const roleName = resolution.profile?.name === 'lead' && resolution.flexibleRole ? 'Lead' : resolution.profile?.name
@@ -419,11 +420,12 @@ export function StartSummary({ start, className = '' }: { start: StartHowState; 
     ),
   )
   const runner = showRole ? `${roleName} on ${resolution.agentTitle}` : resolution.agentTitle
-  const parts = [runner, effectiveModelLabel, billingSource && billingSource !== runner ? billingSource : undefined].filter(Boolean)
+  const source = billingSource && billingSource !== runner ? billingSource : undefined
+  const parts = (stacked ? [runner, source] : [runner, effectiveModelLabel, source]).filter(Boolean)
   if (!parts.length) return null
   return (
-    <p className={`start-summary ${className}`.trim()} data-runner={resolution.agent ?? 'superego'}>
-      {parts.join(' · ')}
+    <p className={`start-summary ${stacked ? 'start-summary--stacked' : ''} ${className}`.trim()} data-runner={resolution.agent ?? 'superego'}>
+      {stacked ? parts.map((part) => <span key={part} className="start-summary__line">{part}</span>) : parts.join(' · ')}
     </p>
   )
 }

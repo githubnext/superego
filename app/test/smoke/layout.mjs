@@ -87,6 +87,8 @@ export default async function layout(t) {
 
   // ⌘N: the New thread dialog (window-dialogs.test.ts), with the worktrees extension's field in it.
   t.key('n')
+  await t.until(`Boolean(document.querySelector('.new-thread__disclosure'))`, 'the new thread dialog')
+  await t.run(`document.querySelector('.new-thread__advanced:not([data-open]) .new-thread__disclosure')?.click()`)
   await t.until(`[...document.querySelectorAll('.new-thread .worktrees-check')].some((l) => l.textContent.includes('worktree'))`, "the worktrees extension's field in the new thread dialog")
   t.key('Escape', [])
   await t.until(`!document.querySelector('.new-thread')`, 'the new thread dialog closed')

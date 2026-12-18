@@ -72,6 +72,8 @@ it("offers Claude Agent's models in the New thread dialog, and starts a thread o
   $$('.model-picker__item').find((row) => row.textContent === 'Sonnet')!.click()
   await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Claude Agent · SonnetLimited', 'Sonnet picked')
   // The implicit claude profile is shown in the UI via thread.resolve without pinning profile in thread.start.
+  // Under Advanced, shut while the profile's the default.
+  $('.new-thread__disclosure')!.click()
   await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile shown')
   $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
   // Modern daemons resolve the implicit claude profile from the model, so thread.start sends the model without profile/noProfile.
@@ -115,7 +117,8 @@ it("makes Claude Code the machine's default when it's used in setup, Claude Agen
   // Start a thread: ⌘N says it runs on Claude Code, and asks for no model or profile of its own (the default is it).
   $$('.setup__foot button').find((b) => b.textContent === 'Start a thread')!.click()
   await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Default · Opus', "⌘N on the default, Claude Code's Opus")
-  expect($<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!.value).toBe('claude')
+  $('.new-thread__disclosure')!.click()
+  await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile shown')
   $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
   await ui!.until(async () => (await daemon!.call<ActionLogEntry[]>('action.log', {})).some((e) => e.id === 'thread.start'), 'started')
   const asked = (await daemon!.call<ActionLogEntry[]>('action.log', {})).find((e) => e.id === 'thread.start')!

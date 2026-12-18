@@ -1,19 +1,25 @@
 // @vitest-environment happy-dom
 // ⌘N's dialog drawn whole over real daemons: where (a project, on one of the machines with a folder of it; or any
 // folder: the machine, then a folder on it from those its threads worked in, archived ones' too), the prompt, the
-// composer it is in a thread, files and all, then the profile, model and thinking; each field a ⌃digit away.
+// composer it is in a thread, files and all, then the model, and under Advanced the profile, thinking and a worktree;
+// each field a ⌃digit away.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FEATURES, MESSAGE_ENTRY, type ModelCatalog } from '@superegotools/protocol'
 import { daemonMachine, fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
+import worktrees from '../../../extensions/worktrees/src/ui.tsx'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const focused = () => document.activeElement?.getAttribute('aria-label')
 const folder = () => $<HTMLInputElement>('.new-thread [aria-label="Folder"]')!.value
 const listed = () => $$('.folder-field__name').map((row) => row.textContent)
+/** What's said beside the model: what it runs on, then how it's signed in. */
+const runs = () => $$('.new-thread__summary .start-summary__line').map((line) => line.textContent).join(' · ')
+const model = () => $('.new-thread [aria-label="Model"]')?.textContent ?? ''
+const keyed = (labels: string[]) => labels.map((l) => navigator.platform.startsWith('Mac') ? l : l.replaceAll('⌃', 'Alt+'))
 
 let dir: string
 let daemons: TestDaemon[] = []
@@ -48,8 +54,9 @@ it('goes field to field by its choice keys (⌃2–⌃7 with no project, Alt off
   expect(focused()).toBe('Machine')
   await ui.until(() => folder() === notes, 'the folder its threads worked in last')
   // Each field's key, shown beside its name.
-  expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
-    ['Machine⌃2', 'Folder⌃3', 'Prompt⌃4', 'Profile⌃5', 'Model⌃6', 'Thinking⌃7'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
+  // The profile and thinking under Advanced, shut, their keys on it.
+  expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(keyed(['Machine⌃2', 'Folder⌃3', 'Prompt⌃4', 'Model⌃6']))
+  expect($('.new-thread__disclosure')!.textContent).toBe(keyed(['Advanced⌃5⌃7'])[0])
 
   // No project: nothing to pick one from.
   expect($('.new-thread__projects')).toBeNull()
@@ -70,11 +77,13 @@ it('goes field to field by its choice keys (⌃2–⌃7 with no project, Alt off
   machine.dispatchEvent(new (machine.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
   await ui.until(() => folder() === garden, "the other machine's last folder")
 
-  for (const [key, field] of [['choice+4', 'Prompt'], ['choice+5', 'Profile']] as const) {
-    await ui.until(() => !$<HTMLSelectElement>(`.new-thread [aria-label="${field}"]`)?.disabled, `${field} ready`)
-    await ui.key(key)
-    expect(focused()).toBe(field)
-  }
+  await ui.key('choice+4')
+  expect(focused()).toBe('Prompt')
+  // ⌃5 opens Advanced, and goes to the profile once the machine's are listed.
+  await ui.key('choice+5')
+  await ui.until(() => $<HTMLSelectElement>('.new-thread [aria-label="Profile"]')?.disabled === false, 'Profile ready')
+  await ui.key('choice+5')
+  expect(focused()).toBe('Profile')
   // Esc with the folder's list open closes only the list.
   await ui.key('choice+3')
   await ui.until(() => listed().length > 0, 'the list open')
@@ -215,8 +224,7 @@ it('picks a project first: on a machine with a folder of it (a switch where ther
   await ui.until(() => path() === ledger, "Ledger's folder here")
   expect(machines()).toEqual(['local*', 'box'])
   expect($('.new-thread [aria-label="Folder"]')).toBeNull()
-  expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
-    ['Project⌃1', 'Prompt⌃4', 'Profile⌃5', 'Model⌃6', 'Thinking⌃7'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
+  expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(keyed(['Project⌃1', 'Prompt⌃4', 'Model⌃6']))
 
   // The box: its folder of it.
   $$('.new-thread__seat .superego-segmented__item')[1]!.click()
@@ -438,8 +446,10 @@ it('shows daemon-resolved runner, model, and billing source in New thread, prese
 
   ui = await mountUi({ window: true, machines: [machine] })
   await ui.key('mod+n')
-  await ui.until(() => $('.new-thread__summary')?.textContent === 'Claude Agent · Opus · claude.ai (Claude Max plan)', 'default Claude Agent resolved')
+  await ui.until(() => runs() === 'Claude Agent · claude.ai (Claude Max plan)' && model() === 'Default · Opus', 'default Claude Agent resolved')
   await ui.type('.new-thread [aria-label="Prompt"]', 'Ship the picker')
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
 
   // Pick native-only profile (no native providers signed in): Start blocked, unavailable shown, prompt preserved.
   const profileSelect = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
@@ -456,17 +466,17 @@ it('shows daemon-resolved runner, model, and billing source in New thread, prese
   // Pick pinned custom profile my-claude: scoped to Claude Agent, keeps custom profile name in summary.
   profileSelect.value = 'my-claude'
   profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
-  await ui.until(() => $('.new-thread__summary')?.textContent === 'my-claude on Claude Agent · Opus · claude.ai (Claude Max plan)', 'pinned custom profile resolved')
+  await ui.until(() => runs() === 'my-claude on Claude Agent · claude.ai (Claude Max plan)', 'pinned custom profile resolved')
   expect(startBtn().disabled).toBe(false)
 
   // Pick bundled Lead and switch to Sonnet: Lead role stays intact and thread.start matches prediction.
   profileSelect.value = 'lead'
   profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
-  await ui.until(() => $('.new-thread__summary')?.textContent === 'Lead on Claude Agent · Opus · claude.ai (Claude Max plan)', 'bundled Lead resolved')
+  await ui.until(() => runs() === 'Lead on Claude Agent · claude.ai (Claude Max plan)', 'bundled Lead resolved')
   $('.new-thread [aria-label="Model"]')!.click()
   await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet listed')
   $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
-  await ui.until(() => $('.new-thread__summary')?.textContent === 'Lead on Claude Agent · Sonnet · claude.ai (Claude Max plan)', 'Lead on Sonnet resolved')
+  await ui.until(() => runs() === 'Lead on Claude Agent · claude.ai (Claude Max plan)' && model() === 'Claude Agent · Sonnet', 'Lead on Sonnet resolved')
   expect(profileSelect.value).toBe('lead')
 
   await ui.key('mod+enter')
@@ -600,20 +610,20 @@ it('keeps all models open on first click and after picking on implicit kind prof
 
   ui = await mountUi({ window: true, machines: [machine] })
   await ui.key('mod+n')
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'implicit Claude default resolved')
+  await ui.until(() => runs().startsWith('Claude Agent') && model().includes('Opus'), 'implicit Claude default resolved')
 
   // First click on implicit kind profile: Favourites, Claude Agent, and Antigravity are all shown.
   await openModelMenu()
   expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
   // Pick another model on the implicit profile (Sonnet): still does NOT lock the picker.
   $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Sonnet') === true, 'Sonnet resolved')
+  await ui.until(() => runs().startsWith('Claude Agent') && model().includes('Sonnet'), 'Sonnet resolved')
   await openModelMenu()
   expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
 
   // Switch to Antigravity from the still-open choices and start: model is sent to thread.start without pinning profile.
   $$('.model-picker__item').find((el) => el.textContent === 'Gemini 2.5 Pro')!.click()
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Antigravity · Gemini 2.5 Pro') === true, 'Antigravity resolved')
+  await ui.until(() => runs().startsWith('Antigravity') && model().includes('Gemini 2.5 Pro'), 'Antigravity resolved')
   await ui.type('.new-thread [aria-label="Prompt"]', 'Use Antigravity')
   await ui.key('mod+enter')
   await ui.until(() => started.length === 1, 'started on Antigravity')
@@ -622,10 +632,10 @@ it('keeps all models open on first click and after picking on implicit kind prof
 
   // Reopen New thread: switch to a native favourite and verify it is sent to thread.start.
   await ui.key('mod+n')
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'reopened with default')
+  await ui.until(() => runs().startsWith('Claude Agent') && model().includes('Opus'), 'reopened with default')
   await openModelMenu()
   $$('.model-picker__item').find((el) => el.textContent?.includes('Claude Sonnet 4'))!.click()
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Superego · Claude Sonnet 4') === true, 'native model resolved')
+  await ui.until(() => runs().startsWith('Superego') && model().includes('Claude Sonnet 4'), 'native model resolved')
   await ui.type('.new-thread [aria-label="Prompt"]', 'Use native')
   await ui.key('mod+enter')
   await ui.until(() => started.length === 2, 'started on native')
@@ -634,19 +644,21 @@ it('keeps all models open on first click and after picking on implicit kind prof
 
   // Explicit pin (my-claude) locks ModelPicker to Claude Agent only; Lead keeps all choices open.
   await ui.key('mod+n')
-  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'reopened for pin checks')
+  await ui.until(() => Boolean($('.new-thread__disclosure')), 'reopened for pin checks')
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
   const profileSelect = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
   const view = profileSelect.ownerDocument.defaultView as unknown as typeof globalThis
   profileSelect.value = 'my-claude'
   profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('my-claude on Claude Agent') === true, 'explicit pin resolved')
+  await ui.until(() => runs().startsWith('my-claude on Claude Agent'), 'explicit pin resolved')
   await openModelMenu()
   expect(headings()).toEqual(['Claude Agent'])
   await ui.key('escape')
 
   profileSelect.value = 'lead'
   profileSelect.dispatchEvent(new view.Event('change', { bubbles: true }))
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Lead on Claude Agent') === true, 'Lead resolved')
+  await ui.until(() => runs().startsWith('Lead on Claude Agent'), 'Lead resolved')
   await openModelMenu()
   expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
   await ui.key('escape')
@@ -656,7 +668,7 @@ it('keeps all models open on first click and after picking on implicit kind prof
   // Folder pin (profileFrom: 'project') locks ModelPicker to that pinned kind.
   folderPinned = true
   await ui.key('mod+n')
-  await ui.until(() => $('.new-thread__summary')?.textContent?.startsWith('Claude Agent · Opus') === true, 'folder pin resolved')
+  await ui.until(() => runs().startsWith('Claude Agent') && model().includes('Opus'), 'folder pin resolved')
   await openModelMenu()
   expect(headings()).toEqual(['Claude Agent'])
   await ui.key('escape')
@@ -693,4 +705,111 @@ it('keeps all models open on first click and after picking on implicit kind prof
   await ui.key('mod+enter')
   await ui.until(() => legacyStarted.length === 1, 'legacy started')
   expect(legacyStarted[0]).toMatchObject({ profile: 'antigravity', model: 'antigravity-agent/gemini-2.5-pro', prompt: 'Legacy start' })
+})
+
+it('keeps the profile, thinking and a worktree under Advanced: shut at their defaults, opened by ⌃5 and ⌃7, open while one isn’t its default, else as it was left', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'openai/astra', label: 'GPT-6.3 Astra', group: 'OpenAI', thinking: ['low', 'medium', 'high'] }],
+    default: { model: 'openai/astra', thinking: 'medium' },
+  }
+  const started: Record<string, unknown>[] = []
+  const machine = fakeMachine({
+    features: [...FEATURES], extensions: ['worktrees'],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [{ name: 'lead', scope: 'app', dir: '/app/lead', allowed: true }, { name: 'scout', scope: 'user', dir: '/u/scout', allowed: true }],
+      'profile.default': () => ({ root: '/tmp/work', profile: 'lead', from: 'user', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; thinking?: string }) => ({
+        profile: { name: params.profile ?? 'lead', scope: 'app', dir: '/app/lead' }, profileFrom: params.profile ? 'explicit' : 'user',
+        agentTitle: "Superego's own agent", model: 'openai/astra', modelFrom: 'machine', thinking: params.thinking ?? 'medium', available: true,
+      }),
+      'thread.start': (params: Record<string, unknown>) => {
+        started.push(params)
+        return testThread({ id: `created-${started.length}`, cwd: '/tmp/work' })
+      },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [worktrees] })
+  const open = () => $('.new-thread__advanced')!.hasAttribute('data-open')
+  const reopen = async () => {
+    await ui!.key('escape')
+    await ui!.until(() => !$('.new-thread'), 'closed')
+    await ui!.key('mod+n')
+    await ui!.until(() => runs() === "Superego's own agent · OpenAI" && model() === 'Default · GPT-6.3 Astra', 'the dialog, resolved')
+  }
+  const pick = (label: string, value: string) => {
+    const select = $<HTMLSelectElement>(`.new-thread select[aria-label="${label}"]`)!
+    select.value = value
+    select.dispatchEvent(new (select.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
+  }
+  await ui.key('mod+n')
+  await ui.until(() => runs() === "Superego's own agent · OpenAI" && model() === 'Default · GPT-6.3 Astra', 'the dialog, resolved')
+
+  // At their defaults it's shut: no profile, thinking or worktree drawn.
+  expect(open()).toBe(false)
+  expect($('.new-thread__disclosure')!.getAttribute('aria-expanded')).toBe('false')
+  expect($('.new-thread [aria-label="Profile"]') ?? $('.new-thread [aria-label="Thinking"]') ?? $('.new-thread .worktrees-check')).toBeNull()
+
+  // ⌃5 opens it on the profile; ⌃7, shut again, on the thinking.
+  await ui.key('choice+5')
+  expect(open()).toBe(true)
+  expect(focused()).toBe('Profile')
+  expect($('.new-thread .worktrees-check')).toBeTruthy()
+  // Shut by a click (which takes the focus, as a button pressed does).
+  $('.new-thread__disclosure')!.focus()
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => !open(), 'shut by a click')
+  await ui.key('choice+7')
+  expect(open()).toBe(true)
+  expect(focused()).toBe('Thinking')
+  // Opened by its key only, it isn't kept open: shut next time.
+  await reopen()
+  expect(open()).toBe(false)
+
+  // A profile other than the default holds it open (Advanced can't be shut), and so it opens with it.
+  await ui.key('choice+5')
+  pick('Profile', 'scout')
+  await ui.until(() => runs() === "Superego's own agent · OpenAI" && $<HTMLButtonElement>('.new-thread__disclosure')!.disabled, 'held open by the profile')
+  pick('Profile', '')
+  await ui.until(() => !$<HTMLButtonElement>('.new-thread__disclosure')!.disabled, 'the profile back at its default')
+  // So does thinking other than the default…
+  await ui.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Thinking"]')?.disabled === false, 'the thinking offered')
+  pick('Thinking', 'high')
+  await ui.until(() => $<HTMLButtonElement>('.new-thread__disclosure')!.disabled, 'held open by the thinking')
+  pick('Thinking', '')
+  await ui.until(() => !$<HTMLButtonElement>('.new-thread__disclosure')!.disabled, 'the thinking back at its default')
+  // …and a worktree ticked, sent as it starts.
+  $<HTMLInputElement>('.new-thread .worktrees-check input')!.click()
+  await ui.until(() => $<HTMLButtonElement>('.new-thread__disclosure')!.disabled, 'held open by the worktree')
+  $<HTMLButtonElement>('.new-thread__disclosure')!.click()
+  expect(open()).toBe(true)
+  await ui.key('mod+enter')
+  await ui.until(() => started.length === 1, 'started')
+  expect(started[0]).toMatchObject({ options: { worktrees: true } })
+
+  // Left open by a click, it's open next time, and shut by one, shut.
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__disclosure')), 'the dialog')
+  expect(open()).toBe(false)
+  $('.new-thread__disclosure')!.click()
+  await ui.until(open, 'opened by a click')
+  expect(localStorage.getItem('superego.newThread.advanced')).toBe('true')
+  await reopen()
+  expect(open()).toBe(true)
+  $('.new-thread__disclosure')!.click()
+  await reopen()
+  expect(open()).toBe(false)
+})
+
+it('opens Advanced by itself beside a thread in a worktree of its own: the new one starts in one too', async () => {
+  localStorage.clear()
+  const treed = testThread({ id: 'treed', cwd: '/tmp/work', facts: { worktrees: { path: '/w/treed', branch: 'superego/treed', root: '/tmp/work' } } })
+  const machine = fakeMachine({ features: [...FEATURES], extensions: ['worktrees'], threads: [treed] })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [worktrees], select: { thread: 'treed' } })
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread .worktrees-check')), 'Advanced open')
+  expect($<HTMLInputElement>('.new-thread .worktrees-check input')!.checked).toBe(true)
+  expect($<HTMLButtonElement>('.new-thread__disclosure')!.disabled).toBe(true)
+  expect(localStorage.getItem('superego.newThread.advanced')).toBeNull()
 })

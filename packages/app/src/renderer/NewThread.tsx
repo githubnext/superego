@@ -3,7 +3,9 @@
 // mentions), then how (the profile, model and thinking; unset, the folder's default profile and that machine's
 // settings), each taken from the thread shown. A thread is named from its prompt, and renamed later.
 // ⌃1–⌃7 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it. Typing over the projects or the
-// machines narrows them (type-filter.tsx).
+// machines narrows them (type-filter.tsx). The model stays in view, what it runs on and how it's signed in beside it;
+// the profile, thinking and extensions' fields are under Advanced, open while any isn't its default, else as it was
+// left (`newThread.advanced`), and opened by their keys.
 // A project's profile that isn't allowed yet (it runs that repo's code) can be allowed here, and started. Extensions
 // add fields of their own (worktrees' checkbox), each sent as `options[<extension>]`. Another kind of agent's model
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
@@ -14,7 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { Attachment, Json, ThreadInfo } from '@superegotools/protocol'
 import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
+import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
 import { CloneProjectDialog } from './CloneProject.tsx'
 import { has, machine as client } from './client.ts'
 import { startMachines } from './machine-pick.tsx'
@@ -43,6 +45,8 @@ type Last = { machine?: string; project?: string | null }
  */
 const KEYS = { project: 1, machine: 2, folder: 3, prompt: 4, profile: 5, model: 6, thinking: 7 } as const
 type FieldName = keyof typeof KEYS
+/** The fields under Advanced: their keys open it. */
+const ADVANCED: readonly FieldName[] = ['profile', 'thinking']
 
 /** A project a thread can start in: as the sidebar lists it, with the machines the window reaches that have a folder of it. */
 type ProjectChoice = { id: string; name: string; icon?: string; seats: { machine: MachineEntry; path: string }[] }
@@ -272,9 +276,27 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const prompt = useRef<HTMLTextAreaElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const folderField = useRef<FolderFieldHandle>(null)
-  /** Go to a field, as its key does: the folder with its list open. */
-  const focus = (name: FieldName) => name === 'folder' ? folderField.current?.open()
-    : body.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input:not([type=file]), select, textarea, [role=combobox], [role=radio][aria-checked=true], [aria-pressed=true]):not(:disabled)`)?.focus()
+  // Advanced: open while what's under it isn't the default (`held`, below), else as it was left, or opened by a key
+  // to one of its fields (`peeked`, for this time).
+  const [leftOpen, setLeftOpen] = useLocalState('newThread.advanced', false, { shared: true })
+  const [peeked, setPeeked] = useState(false)
+  /** A field under Advanced its key went to while it was shut, to focus once it's drawn. */
+  const going = useRef<FieldName | undefined>(undefined)
+  /** Go to a field, as its key does: the folder with its list open; one under Advanced opening it. */
+  const focus = (name: FieldName) => {
+    if (name === 'folder') return folderField.current?.open()
+    if (ADVANCED.includes(name) && !advanced) {
+      going.current = name
+      setPeeked(true)
+      return
+    }
+    body.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input:not([type=file]), select, textarea, [role=combobox], [role=radio][aria-checked=true], [aria-pressed=true]):not(:disabled)`)?.focus()
+  }
+  useLayoutEffect(() => {
+    const name = going.current
+    going.current = undefined
+    if (name) focus(name)
+  })
   // It opens where it's still to be decided: with a folder already (the thread shown's, the project the sidebar's +
   // was for, or a project picked for it), what to work on there; else the machine (where there's a choice), then the
   // folder. Under a finger none takes it (no keyboard over the dialog).
@@ -303,6 +325,9 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     },
   })
   const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, pickedKind, levels, defaultLabel } = how
+  /** Something under Advanced isn't its default (a profile or thinking picked, an extension's field set): it stays open. */
+  const held = picks.profile !== null || picks.thinking !== null || Object.keys(fieldOptions).length > 0
+  const advanced = held || leftOpen || peeked
 
   // Clear an earlier start failure once the user changes machine, folder, or picks.
   useEffect(() => { setError(undefined) }, [machine?.id, cwd, picks.profile, picks.model, picks.thinking])
@@ -440,30 +465,41 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               }} />
           </div>
 
-          <div className="new-thread__how">
-            <Field name="profile" label="Profile">
-              {profileList
-                ? <ProfileSelect profiles={profileList} fallback={fallback} value={shownProfile} onChange={how.pickProfile} />
-                : <Select aria-label="Profile" options={[]} value={null} nullLabel={how.profilesAsked ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
-            </Field>
+          <div className="new-thread__model">
             <Field name="model" label="Model">
-              <ModelPicker label="Model" catalog={models} value={picks.model} nullLabel={defaultLabel}
+              <ModelPicker label="Model" fit catalog={models} value={picks.model} nullLabel={defaultLabel}
                 nullShown={how.unavailable && !picks.model ? 'Unavailable' : undefined}
                 placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
                 agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel}
                 onStar={how.star} />
             </Field>
-            <Field name="thinking" label="Thinking">
-              <Select aria-label="Thinking" options={levels.map((l) => ({ value: l, label: l }))} value={picks.thinking} disabled={!levels.length}
-                nullLabel={how.thinkingLabel} onChange={how.pickThinking} />
-            </Field>
+            <StartSummary start={how} stacked className="new-thread__summary" />
           </div>
-          <StartSummary start={how} className="new-thread__summary" />
 
-          {fields.map(({ name, component: Extra, owner }) => (
-            <Contained key={name} name={name} scope={styleScope(owner)}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
-              onChange={(value) => setOptions(({ [name]: _was, ...rest }) => value === undefined ? rest : { ...rest, [name]: value })} /></Contained>
-          ))}
+          <div className="new-thread__advanced" data-open={advanced ? '' : undefined}>
+            <button type="button" className="new-thread__disclosure" aria-expanded={advanced} disabled={held}
+              onClick={() => { setLeftOpen(!advanced); setPeeked(false) }}>
+              <CaretRightIcon size={11} aria-hidden className="new-thread__caret" />Advanced
+              {!advanced && ADVANCED.map((name) => <kbd key={name}>{keyLabel(choiceKeys(KEYS[name]))}</kbd>)}
+            </button>
+            {advanced && <div className="new-thread__advanced-body">
+              <div className="new-thread__how">
+                <Field name="profile" label="Profile">
+                  {profileList
+                    ? <ProfileSelect profiles={profileList} fallback={fallback} value={shownProfile} onChange={how.pickProfile} />
+                    : <Select aria-label="Profile" options={[]} value={null} nullLabel={how.profilesAsked ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
+                </Field>
+                <Field name="thinking" label="Thinking">
+                  <Select aria-label="Thinking" options={levels.map((l) => ({ value: l, label: l }))} value={picks.thinking} disabled={!levels.length}
+                    nullLabel={how.thinkingLabel} onChange={how.pickThinking} />
+                </Field>
+              </div>
+              {fields.map(({ name, component: Extra, owner }) => (
+                <Contained key={name} name={name} scope={styleScope(owner)}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
+                  onChange={(value) => setOptions(({ [name]: _was, ...rest }) => value === undefined ? rest : { ...rest, [name]: value })} /></Contained>
+              ))}
+            </div>}
+          </div>
           {profilesFailed && <p className="new-thread__problem">Couldn't list the profiles here: {profilesFailed.message}</p>}
           {modelsFailed && <p className="new-thread__problem">Couldn't list {machine.label}'s models: {modelsFailed.message}</p>}
           {how.resolveError && <p className="new-thread__problem">Couldn't check how this thread will start: {how.resolveError.message}</p>}

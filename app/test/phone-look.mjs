@@ -8,7 +8,7 @@
 // in (after checking the swipe: it follows the finger, springs back, closes past 30%, leaves a scrolled body to
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
 // and controls as the window widens and narrows again). In light and dark, into
-// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
+// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-advanced-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { KEYBOARD, openPhone, PHONE } from './phone.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -331,6 +331,11 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.run(`document.querySelector('.app__mobilebar [aria-label="New thread"]').click()`)
   await p.until(`Boolean(document.querySelector('.new-thread .composer textarea'))`, 'the New thread sheet')
   await both('new-thread', `document.activeElement?.blur()`)
+  await p.run(`document.querySelector('.new-thread__disclosure').click()`)
+  await p.until(`Boolean(document.querySelector('.new-thread__advanced[data-open] .worktrees-check'))`, 'Advanced open')
+  await both('new-thread-advanced', `document.activeElement?.blur()`)
+  await p.run(`document.querySelector('.new-thread__disclosure').click()`)
+  await p.until(`!document.querySelector('.new-thread__advanced[data-open]')`, 'Advanced shut')
   await swipes()
   // The Diff pane, from its tab.
   await p.run(`[...document.querySelectorAll('.strip__tab')].find((tab) => tab.dataset.pane)?.click()`)

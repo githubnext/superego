@@ -38,6 +38,8 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   // New thread (⌘N): on yours.
   const profile = `document.querySelector('.new-thread [aria-label="Profile"]')`
   t.key('n')
+  await until(`Boolean(document.querySelector('.new-thread__disclosure'))`, 'New thread')
+  await run(`document.querySelector('.new-thread__advanced:not([data-open]) .new-thread__disclosure')?.click()`)
   await until(`${profile}?.selectedOptions[0]?.textContent === 'Default · lead (yours)'`, 'New thread on your default')
   await t.both('new-thread-yours')
   t.key('Escape', [])
@@ -72,6 +74,8 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   await run(`${balance}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Balance the shop prices'`, "Hamster Farm's thread shown")
   t.key('n')
+  await until(`Boolean(document.querySelector('.new-thread__disclosure'))`, 'New thread')
+  await run(`document.querySelector('.new-thread__advanced:not([data-open]) .new-thread__disclosure')?.click()`)
   await until(`${profile}?.selectedOptions[0]?.textContent === 'Default · scout (yours)'`, 'New thread on the project\'s default')
   await t.both('new-thread-project')
   t.key('Escape', [])

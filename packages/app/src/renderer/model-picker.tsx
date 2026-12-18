@@ -78,9 +78,10 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
  * other kinds of agent's models too (`ModelCatalog.agents`, never starred), each kind's group said to run `where`
  * ("on this Mac"): all of them (`all`), or one kind's alone, without the providers' (a profile of that kind's picked).
  * `starred`: what the favourites' group is called ("Favourites"). `trigger`: its button's own class, in place of a
- * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room).
+ * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room). `fit`: the field
+ * as wide as the longest name it offers, not its column's.
  */
-export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom', showBadge = true }: {
+export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom', showBadge = true, fit = false }: {
   catalog: ModelCatalog | undefined
   value: string | null
   onChange(value: string | null): void
@@ -101,6 +102,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   side?: 'top' | 'bottom'
   /** Show the agent kind's capability badge on the trigger button (false where the title bar already shows it). */
   showBadge?: boolean
+  fit?: boolean
 }) {
   const marked = usePortalAttributes()
   const popup = useRef<HTMLDivElement>(null)
@@ -140,6 +142,9 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   const currentLabel = current && (current.kind ? `${current.group} · ${current.label}` : current.label)
   const shownLabel = (catalog && (value === null && nullShown !== undefined ? nullShown : currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
   const triggerBadge = showBadge && value !== null && current?.capabilityBadge ? current.capabilityBadge : undefined
+  // The two longest names it could show, which the field's sized to (as its pseudo-elements: no text of the button's).
+  const widest = fit ? [...new Set([...groups.flatMap((g) => g.items.map((row) => row.kind ? `${row.group} · ${row.label}` : row.label)), shownLabel])]
+    .sort((a, b) => b.length - a.length).slice(0, 2) : []
   const triggerTitle = current?.capabilityReason ? `${shownLabel} · ${current.capabilityBadge}: ${current.capabilityReason}` : trigger ? label : undefined
   return (
     <Combobox.Root<Row> items={groups} filteredItems={shown} autoHighlight
@@ -161,7 +166,9 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
           </>
         ) : (
           <span className="model-picker__button-content">
-            <span className="model-picker__button-text">{shownLabel}</span>
+            {fit
+              ? <span className="model-picker__fit" data-widest={widest[0]} data-wide={widest[1] ?? ''}><span className="model-picker__button-text">{shownLabel}</span></span>
+              : <span className="model-picker__button-text">{shownLabel}</span>}
             {triggerBadge && <span className={`model-picker__badge model-picker__badge--${current?.capabilityState}`}>{triggerBadge}</span>}
           </span>
         )}
