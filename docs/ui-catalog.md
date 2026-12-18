@@ -34,6 +34,9 @@ Most of the findings below are now fixed. The rest are listed under "Still open"
 - **Focus**: the title field and the thread sheet's field wear a field's ring (2px, outset); the inspect pill's button
   the window's.
 - **Hairlines**: separators (`border-top`/`-bottom`/`-left`) are `--superego-line`; frames stay `--superego-border`.
+- **Consolidated rules**: one rule for a shortcut's keys beside an action, pill or chip (six were two styles); one
+  for the small uppercase heads (five); the title bar's two badges; the dialog's and alert's backdrops; Edit and Delete
+  project's machine lists; the service and profile notices' actions.
 - **Clean-up**: `--superego-space`, `--superego-rail` and `--superego-column-margin` are gone; fallbacks that said
   something else are gone; the text-body comment says 13.5; data-views.tsx no longer imports `Panel`.
 

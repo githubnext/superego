@@ -20,8 +20,8 @@ export function Slider({ value, onChange, onCommit, min, max, step, label, value
 }) {
   // Shown: the value being dragged to, until `value` changes (the change applied, or another from elsewhere).
   const [shown, setShown] = useState({ value, given: value })
-  const at = shown.given === value ? shown.value : value
-  if (shown.given !== value) setShown({ value, given: value })
+  const at = Object.is(shown.given, value) ? shown.value : value
+  if (!Object.is(shown.given, value)) setShown({ value, given: value })
   const stops = step === undefined ? 0 : Math.round((max - min) / step)
   const ticks = stops > 0 && stops <= MOST_TICKS
   return (

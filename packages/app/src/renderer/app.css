@@ -125,10 +125,10 @@
 .titlebar__title .thread__pin.is-on { color: var(--superego-text); }
 .titlebar__field { font: inherit; font-weight: 500; color: inherit; min-width: 0; width: min(480px, 50vw); padding: 2px 6px; margin-left: -7px; border: 1px solid var(--superego-field-edge); border-radius: var(--superego-radius-sm); background: var(--superego-field-bg); outline: none; }
 .titlebar__field:focus { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
-.titlebar__archived { flex: none; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; }
+/* Badges in the title bar (Archived, a snooze's time): the window's badge, on the fill. */
+.titlebar__archived, .titlebar__snoozed { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
 .thread__unarchive { height: 26px; gap: 5px; }
 /* A snoozed thread shown: how long, and Unsnooze. */
-.titlebar__snoozed { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
 .thread__unsnooze { height: 26px; }
 /* Collapsed to its column (sidebar/collapsed.tsx), the side is too narrow to hold them: the sidebar's button right after
    the window's buttons, back and forward after it, then where you are, as with the sidebar hidden. */
@@ -205,7 +205,10 @@
 .home__calm { margin: 0; color: var(--superego-faint); font-size: var(--superego-text-sm); }
 .home__sections:has(.home-section) + .home__calm { display: none; }
 .home-section { display: flex; flex-direction: column; gap: var(--superego-space-1); }
-.home-section__title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 0 8px; color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+/* A small head over a group (Home's sections, Settings' groups, the keymap's, providers', the model picker's): one
+   style, uppercase and tracked. */
+:is(.home-section__title, .settings__group-title, .keymap__group h3, .providers__heading, .model-picker__heading) { font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; }
+.home-section__title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 0 8px; }
 /* A heading that opens the whole of what it shows a part of (All schedules): itself, a little brighter pointed at. */
 .home-section__open { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: default; }
 .home-section__open:hover, .home-section__open:focus-visible { color: var(--superego-text); }
@@ -568,7 +571,8 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .dock__footer-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .dock__action { height: 22px; min-height: 22px; padding: 0 6px; gap: 5px; border-radius: var(--superego-radius-sm); font-size: inherit; color: inherit; }
 .dock__action:hover:not(:disabled) { color: var(--superego-text); }
-.dock__action kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
+/* A shortcut's keys beside what they do (an action, a pill, a chip): small and faint, in the sans, as a menu's hints. */
+:is(.dock__action, .dock__pill, .inspect-pill__done, .navigator__chip, .new-thread__disclosure) kbd, .new-thread__seat > kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 .composer__stop { color: var(--superego-text); }
 .composer__stop kbd { padding: 0 4px; line-height: 15px; border-radius: var(--superego-radius-xs); box-shadow: inset 0 0 0 1px var(--superego-line); opacity: 1; }
 .composer__stop-mark { width: 8px; height: 8px; border-radius: 2px; background: var(--superego-status-error); }
@@ -604,7 +608,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* Searching, the page open is no longer what shows. */
 .settings.is-searching .settings__nav button[data-active]:not(:hover) { background: none; font-weight: inherit; }
 /* A group's name, small and quiet over its pages. */
-.settings__group-title { padding: 0 8px; font-size: var(--superego-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-muted); }
+.settings__group-title { padding: 0 8px; }
 .settings__nav .settings__group-title { margin: 18px 0 5px; }
 .settings__nav .settings__group-title:first-child { margin-top: 6px; }
 /* The Machine group's machine: a card of its own, its dot (or its state, away) inside the menu's left edge. */
@@ -756,7 +760,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .theme-tools__import { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-line); }
 .keymap { padding: 4px 0 8px; }
 .keymap__head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.keymap__group h3 { font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
+.keymap__group h3, .providers__heading { margin: 16px 0 2px; }
 .keymap__row { display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--superego-line); }
 .keymap__label { display: flex; flex-direction: column; min-width: 0; }
 .keymap__clash { font-size: var(--superego-text-sm); color: var(--superego-status-error); }
@@ -786,7 +790,6 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .provider.is-compact .superego-button { min-height: 24px; padding-block: 0; }
 .providers__find { display: flex; gap: 8px; align-items: center; margin: 14px 0 4px; }
 .providers__find .superego-field { flex: 1; }
-.providers__heading { font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
 .provider-form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: baseline; margin: 8px 0 12px; padding: 12px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); }
 .provider-form label { color: var(--superego-muted); }
 .provider-form textarea { min-height: 72px; font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
@@ -812,7 +815,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .model-picker__popover { width: 340px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 /* The list gives way to the room the popover has (on a phone, what's left of the screen), scrolling. */
 .model-picker__list { flex: 0 1 auto; min-height: 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; outline: none; }
-.model-picker__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; }
+.model-picker__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 8px 2px; }
 .model-picker__heading-title { flex: none; }
 .model-picker__badge { flex: none; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; text-transform: none; letter-spacing: 0; line-height: 1.3; white-space: nowrap; }
 button.model-picker__badge { border: none; font-family: inherit; cursor: pointer; }
@@ -904,13 +907,11 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .service-notice__detail { color: var(--superego-status-error); margin-top: 2px; }
 /* In the rail's popover, room for why. */
 .service-notice__note { color: var(--superego-muted); margin-top: 2px; }
-.service-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
-.service-notice__actions .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
 .service-notice.is-deferred { padding: 0; background: none; box-shadow: none; }
 /* A remote profile's UI waiting for this computer's say, over the composer (profile-ui-notice.tsx). */
 .profile-ui-notice { padding: 8px 10px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: var(--superego-text-sm); }
-.profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
-.profile-ui-notice__actions .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
+.service-notice__actions, .profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+:is(.service-notice__actions, .profile-ui-notice__actions) .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
 .profile-ui-notice__actions .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }
 .profile-ui-notice__files { list-style: none; margin: 6px 0 0; padding: 0; color: var(--superego-muted); }
 .profile-ui-notice__file { font: inherit; font-family: var(--superego-mono); color: var(--superego-text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }
@@ -985,7 +986,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__project--any[aria-checked="true"] { border-style: solid; }
 .new-thread__seat { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; margin-top: 4px; padding: 3px 10px 3px 4px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius);
   background: var(--superego-fill); font-size: var(--superego-text-sm); }
-.new-thread__seat > kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__machine { flex: none; padding-left: 6px; font-weight: 500; }
 .new-thread__machine-pick { display: flex; outline: none; }
 /* What's typed over the projects or the machines, narrowing them: a quiet tag beside the row's key; tinted when
@@ -1006,7 +1006,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); cursor: default; }
 .new-thread__disclosure:not(:disabled):hover { color: var(--superego-text); background: var(--superego-hover); }
 .new-thread__disclosure:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
-.new-thread__disclosure kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__disclosure kbd + kbd { margin-left: -2px; }
 .new-thread__caret { flex: none; transition: transform var(--superego-duration-fast); }
 .new-thread__advanced[data-open] .new-thread__caret { transform: rotate(90deg); }
@@ -1110,22 +1109,19 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* A machine's dot, in its colour (as the sidebar's menus have it), and a project's folder there: Edit project's Machines. */
 .machine-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
 .edit-project__machines { display: flex; flex-direction: column; gap: var(--superego-space-1); }
-.edit-project__machines ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
+.edit-project__machines ul, .delete-project__machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
 .edit-project__machine { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; padding: 3px 6px 3px 10px; font-size: var(--superego-text-sm); }
-.edit-project__machine + .edit-project__machine { border-top: 1px solid var(--superego-line); }
+.edit-project__machine + .edit-project__machine, .delete-project__machine + .delete-project__machine { border-top: 1px solid var(--superego-line); }
 .edit-project__machine-name { flex: none; font-weight: 500; }
-.edit-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.edit-project__machine-path, .delete-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .edit-project__machine-missing { flex: 1; color: var(--superego-faint); }
 .edit-project__delete { margin-right: auto; color: var(--superego-status-error); }
 
 .delete-project__body { display: flex; flex-direction: column; gap: var(--superego-space-3); }
 .delete-project__summary { margin: 0; font-size: var(--superego-text-sm); }
-.delete-project__machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
 .delete-project__machine { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 32px; padding: 3px 10px; font-size: var(--superego-text-sm); }
-.delete-project__machine + .delete-project__machine { border-top: 1px solid var(--superego-line); }
 .delete-project__machine.is-offline { opacity: .6; }
 .delete-project__machine-name { flex: none; font-weight: 500; }
-.delete-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .delete-project__offline { flex: none; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .delete-project__note { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .delete-project__folders { display: flex; flex-direction: column; gap: var(--superego-space-2); padding: var(--superego-space-2) var(--superego-space-3); border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
@@ -2112,7 +2108,6 @@ a.pane-header__url:hover { color: var(--superego-link); }
 }
 .navigator__chip:hover { background: var(--superego-hover); color: var(--superego-text); }
 .navigator__chip.is-on { background: var(--superego-selected); color: var(--superego-text); }
-.navigator__chip kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 
 
 /* Attachments: chips, an image's with its thumbnail; waiting above the composer, then under the message they went with. */
@@ -2160,7 +2155,6 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .dock:has(.dock__above > :not(.profile-scope:empty)) .dock__bar { bottom: calc(100% + 8px); }
 .dock__pill { height: 26px; padding: 0 10px 0 8px; gap: 5px; font-weight: 400; color: var(--superego-muted); background: var(--superego-raised); box-shadow: var(--superego-shadow-float); border-radius: 999px; }
 .dock__pill:hover { color: var(--superego-text); }
-.dock__pill kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 
 
 
@@ -2383,7 +2377,6 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .inspect-pill .is-failed { color: var(--superego-status-error-text); }
 .inspect-pill__done { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; cursor: pointer; color: var(--superego-text); background: var(--superego-fill); }
 .inspect-pill__done:hover { background: var(--superego-selected); }
-.inspect-pill__done kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 
 /* A project's icon (project-icon.tsx): an emoji, a named icon or an image, in the box an icon of its size takes. */
 .project-icon { flex: none; }

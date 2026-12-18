@@ -256,7 +256,6 @@ export const LITERALS: readonly Literal[] = (() => {
   }
   return [...groups.values()].sort((a, b) => LITERAL_KINDS.indexOf(a.kind) - LITERAL_KINDS.indexOf(b.kind) || b.occurrences.length - a.occurrences.length)
 })()
-export const LITERAL = new Map(LITERALS.map((l) => [l.key, l]))
 
 /** `literal`'s number, in its kind's unit (ms as s). */
 export function literalNumber(literal: string): number {
@@ -285,11 +284,15 @@ export function rewritten(literals: LiteralValues): Record<CssFile, string> {
 
 // ── Numbers in values ───────────────────────────────────────────────────────────────────────────────────────────────
 
-export const px = (value: string) => { const m = /^\s*(-?\d*\.?\d+)px\s*$/.exec(value); return m ? Number(m[1]) : undefined }
-export const typePx = (value: string) => { const m = /^calc\((\d*\.?\d+)px \* var\(--superego-text-scale\)\)$/.exec(value.trim()); return m ? Number(m[1]) : undefined }
-export const typeValue = (n: number) => `calc(${n}px * var(--superego-text-scale))`
-/** A duration in seconds (ms read as such). */
-export const seconds = (value: string) => { const m = /^\s*(\d*\.?\d+)(m?s)\s*$/.exec(value); return m ? Number(m[1]) / (m[2] === 'ms' ? 1000 : 1) : undefined }
+/** How a kind of token is set on a slider: its number read from a value and written back like the original, the slider's range around the original, its unit. */
+type Scale = { read(value: string): number | undefined; write(n: number, like: string): string; range(base: number): [min: number, max: number, step: number]; unit: string }
+const number = (pattern: RegExp, by = (m: RegExpExecArray) => Number(m[1])) => (value: string) => { const m = pattern.exec(value.trim()); return m ? by(m) : undefined }
+export const SCALES: Partial<Record<Kind, Scale>> = {
+  type: { read: number(/^calc\((\d*\.?\d+)px \* var\(--superego-text-scale\)\)$/), write: (n) => `calc(${n}px * var(--superego-text-scale))`, range: () => [8, 36, 0.5], unit: 'px' },
+  length: { read: number(/^(-?\d*\.?\d+)px$/), write: (n) => `${n}px`, range: (base) => [0, Math.max(32, Math.ceil(base * 2)), 1], unit: 'px' },
+  duration: { read: number(/^\d*\.?\d+m?s$/, (m) => literalNumber(m[0])), write: (n, like) => literalText(n, like, 's'), range: () => [0, 1, 0.01], unit: 's' },
+  number: { read: number(/^(\d*\.?\d+)$/), write: String, range: (base) => [Math.min(0.8, base), Math.max(2, base * 1.6), 0.01], unit: '' },
+}
 
 /** A colour's #rrggbb for a picker, and its alpha (0–1) to keep. */
 export function hexOf(value: string): { hex: string; alpha: number } | undefined {
@@ -331,21 +334,14 @@ function editLine(lines: string[], find: (line: string) => boolean, edit: (line:
 }
 
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places
-/** The `i`th of a bracketed pair (`[a, b]`) after `key:` in `line`, replaced. */
-function setPair(line: string, key: string, i: 0 | 1, value: string): string {
-  return line.replace(new RegExp(`(${key}:\\s*\\[)([^\\]]*)(\\])`), (_, open: string, inner: string, close: string) => {
+/** The `i`th of the bracketed pair after `key:` in `line` (the first pair, without a key), replaced. */
+function setPair(line: string, i: 0 | 1, value: string, key?: string): string {
+  return line.replace(new RegExp(`(${key ? `${key}:\\s*` : ''}\\[)([^\\]]*)(\\])`), (_, open: string, inner: string, close: string) => {
     const parts = splitTop(inner)
     parts[i] = value
     return `${open}${parts.join(', ')}${close}`
   })
 }
-
-/** The `i`th of the first bracketed pair in `line`, replaced. */
-const setBracket = (line: string, i: 0 | 1, value: string) => line.replace(/\[(.*)\]/, (_, inner: string) => {
-  const parts = splitTop(inner)
-  parts[i] = value
-  return `[${parts.join(', ')}]`
-})
 
 export type Export = { patch: string; css: string; notes: string[]; count: number }
 
@@ -399,7 +395,7 @@ function generatorEdit(token: Token, values: TokenValues, derive: string[], supe
     const said = `${token.name} (${side}) → ${value}`
     if (!colour) { notes.push(`${said}: not a colour the generator can take; set by hand`); continue }
     if (token.name === '--superego-bg') {
-      editLine(derive, (l) => l.includes('SUPEREGO_GROUNDS: Pair<Color> ='), (l) => setBracket(l, i, `'${toHex({ ...colour, alpha: 1 })}'`))
+      editLine(derive, (l) => l.includes('SUPEREGO_GROUNDS: Pair<Color> ='), (l) => setPair(l, i, `'${toHex({ ...colour, alpha: 1 })}'`))
       continue
     }
     if (token.name === '--superego-accent') {
@@ -411,7 +407,7 @@ function generatorEdit(token: Token, values: TokenValues, derive: string[], supe
     const text = line >= 0 ? derive[line]! : ''
     const g = ground(side)
     if (text.includes('step:') && g) {
-      derive[line] = setPair(text, 'step', i, String(round(colour.l - g.l, 3)))
+      derive[line] = setPair(text, i, String(round(colour.l - g.l, 3)), 'step')
     } else if (text.includes('anchors:') && text.includes('tone:') && g) {
       const against = /against: '([^']+)'/.exec(text)?.[1]
       const base = against ? parseColour(valueOf(TOKEN.get(against)!, side, values)) ?? g : g
@@ -422,15 +418,15 @@ function generatorEdit(token: Token, values: TokenValues, derive: string[], supe
         return `anchors: [${low}, [${pair.join(', ')}], `
       })
     } else if (text.includes('colour:') && text.includes('anchors:')) {
-      derive[line] = setPair(text, 'colour', i, `'${toHex({ ...colour, alpha: 1 })}'`)
+      derive[line] = setPair(text, i, `'${toHex({ ...colour, alpha: 1 })}'`, 'colour')
     } else if (text.includes('alpha:')) {
-      let next = setPair(text, 'alpha', i, String(round(colour.alpha, 3)))
-      if (next.includes('colour:')) next = setPair(next, 'colour', i, `'${toHex({ ...colour, alpha: 1 })}'`)
+      let next = setPair(text, i, String(round(colour.alpha, 3)), 'alpha')
+      if (next.includes('colour:')) next = setPair(next, i, `'${toHex({ ...colour, alpha: 1 })}'`, 'colour')
       derive[line] = next
     } else if (token.name.startsWith('--superego-syntax-')) {
       const role = token.name.slice('--superego-syntax-'.length)
       const at = derive.findIndex((l) => new RegExp(`^\\s+${role}: \\[`).test(l))
-      if (at >= 0) derive[at] = setBracket(derive[at]!, i, `'${toHex({ ...colour, alpha: 1 })}'`)
+      if (at >= 0) derive[at] = setPair(derive[at]!, i, `'${toHex({ ...colour, alpha: 1 })}'`)
       else notes.push(`${said}: code's ${role} is another token's colour (derive.ts's SYNTAX); change that one`)
     } else {
       notes.push(`${said}: derived from others in derive.ts (generateTheme), no input of its own`)

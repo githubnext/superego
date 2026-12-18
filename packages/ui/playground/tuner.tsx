@@ -9,8 +9,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import tunerCss from './tuner.css?raw'
 import { ArrowCounterClockwiseIcon, Button, ConfirmDialog, Dialog, MagnifyingGlassIcon, PortalAttributesContext, SegmentedControl, Slider, SparkleIcon, Switch, TooltipProvider } from '../src/index.ts'
 import {
-  GROUP_ORDER, LITERALS, LITERAL_KINDS, SIDES, TOKENS, WHOLE, dependents, exportChanges, hexOf, isChanged, literalNumber, literalText, loosen, px, rewritten, rulesOf,
-  seconds, sidesCss, typePx, typeValue, valueOf, withAlpha, type Literal, type LiteralValues, type Rule, type Side, type Token, type TokenValues,
+  GROUP_ORDER, LITERALS, LITERAL_KINDS, SIDES, TOKENS, WHOLE, dependents, exportChanges, hexOf, isChanged, literalNumber, literalText, loosen, rewritten, rulesOf,
+  SCALES, sidesCss, valueOf, withAlpha, type Literal, type LiteralValues, type Rule, type Side, type Token, type TokenValues,
 } from './tuner-model.ts'
 import { SECTIONS } from './tuner-specimens.tsx'
 
@@ -267,18 +267,17 @@ function ValueField({ token, side, value, original, onChange }: { token: Token; 
   const changed = value !== original
   const tag = label && <span className="tn-field__side" title={side}>{label}</span>
   if (token.kind === 'colour') return <ColourField token={token} side={side === 'both' ? 'light' : side} value={value} changed={changed} tag={tag} onChange={onChange} />
-  const read = (v: string) => token.kind === 'type' ? typePx(v) : token.kind === 'length' ? px(v) : token.kind === 'duration' ? seconds(v) : token.kind === 'number' ? Number(v) : undefined
-  const number = read(value)
-  if (number !== undefined && !Number.isNaN(number)) {
-    const base = read(original)
-    const [min, max, step] = token.kind === 'type' ? [8, 36, 0.5] : token.kind === 'duration' ? [0, 1, 0.01] : token.kind === 'number' ? [Math.min(0.8, base ?? 1), Math.max(2, (base ?? 1) * 1.6), 0.01] : [0, Math.max(32, Math.ceil((base ?? 8) * 2)), 1]
-    const write = (n: number) => onChange(token.kind === 'type' ? typeValue(n) : token.kind === 'length' ? `${n}px` : token.kind === 'duration' ? literalText(n, original, 's') : String(n))
+  const scale = SCALES[token.kind]
+  const number = scale?.read(value)
+  if (scale && number !== undefined) {
+    const [min, max, step] = scale.range(scale.read(original) ?? number)
+    const write = (n: number) => onChange(scale.write(n, original))
     return (
       <div className={`tn-field tn-field--number ${changed ? 'is-changed' : ''}`}>
         {tag}
         <Slider label={token.name} min={min} max={max} step={step} value={Math.min(max, Math.max(min, number))} onChange={(n) => write(Number((Math.round(n / step) * step).toFixed(3)))} />
         <NumberInput value={number} onCommit={write} label={`${token.name} ${side}`} />
-        <span className="tn-field__unit">{token.kind === 'number' ? '' : token.kind === 'duration' ? 's' : 'px'}</span>
+        <span className="tn-field__unit">{scale.unit}</span>
       </div>
     )
   }

@@ -88,11 +88,10 @@
 .tn-panel__changed { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .tn-panel__part { margin: 18px 4px 4px; font-size: 11px; font-weight: 600; color: var(--superego-faint); text-transform: uppercase; letter-spacing: .04em; }
 .tn-group { border-bottom: 1px solid var(--superego-line); }
-.tn-group__title { display: flex; justify-content: space-between; padding: 9px 4px; font-weight: 600; list-style: none; cursor: default; }
+.tn-group__title { display: flex; padding: 9px 4px; font-weight: 600; list-style: none; cursor: default; }
 .tn-group__title::-webkit-details-marker { display: none; }
 .tn-group__title::before { content: '▸'; width: 14px; color: var(--superego-faint); }
 .tn-group[open] > .tn-group__title::before { content: '▾'; }
-.tn-group__title { justify-content: flex-start; }
 .tn-group__count { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--superego-faint); }
 .tn-group__count b { color: var(--superego-accent); font-weight: 500; }
 .tn-row { padding: 6px 6px 8px; border-radius: 8px; }

@@ -338,8 +338,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 /* Layers: dialogs, then what opens from anything (menus, popovers, tooltips) above them. */
 .superego-layer { z-index: 100; outline: none; }
-.superego-dialog__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: var(--superego-backdrop); transition: opacity var(--superego-duration-fast); }
-.superego-dialog__backdrop[data-starting-style], .superego-dialog__backdrop[data-ending-style] { opacity: 0; }
+.superego-dialog__backdrop, .superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: var(--superego-backdrop); transition: opacity var(--superego-duration-fast); }
+:is(.superego-dialog__backdrop, .superego-alert__backdrop):is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .superego-dialog {
   position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%);
   border: 0; border-radius: var(--superego-radius-xl); color: var(--superego-text); background: var(--superego-bg);
@@ -370,8 +370,6 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 /* An alert (ConfirmDialog, PromptDialog): one calm surface, the question, what it means, and its buttons at the
    trailing edge. No bar, no ✕: Cancel and Escape say no. */
-.superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: var(--superego-backdrop); transition: opacity var(--superego-duration-fast); }
-.superego-alert__backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .superego-alert {
   position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 360px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; padding: 20px;
