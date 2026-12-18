@@ -44,8 +44,10 @@
   --superego-control: light-dark(#ffffff, #3b3b3d);
   --superego-control-active: light-dark(#ebebee, #424245);
   --superego-control-edge: 0 0 0 .5px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .5)), 0 1px 1.5px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .35));
-  /* A chosen segment's edge: a push button's, softer, as it sits in its track rather than on the page. */
-  --superego-segment-edge: 0 0 0 .5px light-dark(rgb(0 0 0 / .08), rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .1), rgb(0 0 0 / .3));
+  /* A chosen segment: a push button's, as it sits in its track. In the dark the track is barely off the sheet, so the
+     segment steps further toward the text, lit along its top; its edge is softer than a button's. */
+  --superego-segment: light-dark(var(--superego-control), color-mix(in oklab, var(--superego-control), var(--superego-text) 14%));
+  --superego-segment-edge: 0 0 0 .5px light-dark(rgb(0 0 0 / .08), rgb(255 255 255 / .08)), inset 0 .5px 0 light-dark(transparent, rgb(255 255 255 / .12)), 0 1px 2px light-dark(rgb(0 0 0 / .1), rgb(0 0 0 / .3));
   --superego-field-bg: light-dark(#ffffff, #2a2a2c);
   --superego-field-edge: light-dark(#8a8a8c, #757577);
   --superego-track: light-dark(#d8d9db, #48484a);       /* a switch that's off, a slider's track */
@@ -302,7 +304,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-segmented__item { display: grid; place-items: center; min-width: 26px; height: 24px; padding: 0 7px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); cursor: default; }
 .superego-segmented__item[data-disabled]:not([data-pressed]) { color: var(--superego-faint); }
 .superego-segmented__item:hover:not([data-pressed]):not([data-disabled]) { background: var(--superego-hover); color: var(--superego-text); }
-.superego-segmented__item[data-pressed] { background: var(--superego-control); color: var(--superego-text); box-shadow: var(--superego-segment-edge); }
+.superego-segmented__item[data-pressed] { background: var(--superego-segment); color: var(--superego-text); box-shadow: var(--superego-segment-edge); }
 
 /* A slider: a thin track, filled up to a round thumb as the switch's; stepped, its stops as dots on the track. The
    control is taller than the track, so a press near it takes; under a finger, tall enough for one, the thumb bigger. */

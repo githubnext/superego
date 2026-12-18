@@ -2230,7 +2230,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .app__strip .strip__tabs { flex: none; overflow: visible; padding: 2px; border-radius: var(--superego-radius); background: var(--superego-fill); }
 .app__strip .strip__tabs--thread { margin-right: 4px; }
 .app__strip .strip__tab { flex: none; padding: 0 9px; color: var(--superego-muted); }
-.app__strip .strip__tab.is-focused { background: var(--superego-control); color: var(--superego-text); box-shadow: var(--superego-segment-edge); }
+.app__strip .strip__tab.is-focused { background: var(--superego-segment); color: var(--superego-text); box-shadow: var(--superego-segment-edge); }
 .app__strip .strip__tab.is-away { color: var(--superego-faint); }
 .app__strip .strip__tab:not(.is-focused):hover { background: var(--superego-hover); color: var(--superego-text); }
 .strip__layout { margin-left: 2px; }
