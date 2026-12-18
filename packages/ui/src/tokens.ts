@@ -36,6 +36,8 @@ export const colourTokens = {
     '--superego-field-edge': "A field's edge.",
     '--superego-track': "A switch that's off, a slider's track.",
     '--superego-shadow-float': 'The shadow of what floats.',
+    '--superego-shadow-modal': 'The shadow of a dialog or an alert.',
+    '--superego-backdrop': 'What steps the window back behind a dialog, an alert or a sheet.',
     '--superego-glass': 'Glass: what floats over the content and works it (menus, popovers, the composer).',
     '--superego-glass-edge': "Glass's edge, lit along its top.",
   },

@@ -8,7 +8,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { Block, DataIcon, DataViewInfo, Json, ThreadInfo } from '@superegotools/protocol'
 import {
-  ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon, Panel,
+  ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon,
   SparkleIcon, TableIcon, TerminalIcon, WrenchIcon,
 } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'

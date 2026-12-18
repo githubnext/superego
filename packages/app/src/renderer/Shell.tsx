@@ -337,10 +337,10 @@ function BackForward() {
   const go = (id: string) => void dispatch(id, {}, { source: 'titlebar' }).catch((error) => console.error(error))
   return (
     <span className="app__history">
-      <IconButton label="Back" keys={backKeys} className="app__back" disabled={!canBack} onClick={() => go('app.back')}>
+      <IconButton variant="ghost" label="Back" keys={backKeys} className="app__back" disabled={!canBack} onClick={() => go('app.back')}>
         <ArrowLeftIcon size={15} aria-hidden />
       </IconButton>
-      <IconButton label="Forward" keys={forwardKeys} className="app__forward" disabled={!canForward} onClick={() => go('app.forward')}>
+      <IconButton variant="ghost" label="Forward" keys={forwardKeys} className="app__forward" disabled={!canForward} onClick={() => go('app.forward')}>
         <ArrowRightIcon size={15} aria-hidden />
       </IconButton>
     </span>

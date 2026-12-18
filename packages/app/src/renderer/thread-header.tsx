@@ -78,7 +78,7 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
             )}
             <span className="titlebar__actions">
               <OverflowBox id="rename" priority={PRIORITY.rename} row={<OverflowRow icon={PencilSimpleIcon}>Rename</OverflowRow>}>
-                <IconButton label="Rename" className="titlebar__action" onClick={() => startRename(machine.id, thread.id)}>
+                <IconButton variant="ghost" label="Rename" className="titlebar__action" onClick={() => startRename(machine.id, thread.id)}>
                   <PencilSimpleIcon size={13} aria-hidden />
                 </IconButton>
               </OverflowBox>

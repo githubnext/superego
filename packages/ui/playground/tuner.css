@@ -43,7 +43,7 @@
 .tn-cell .inspect-pill.tn-static { position: relative; right: auto; bottom: auto; }
 .tn-cell .completions.tn-flow { position: relative; inset: auto; width: 300px; }
 .tn-cell .tn-focused { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
-.tn-cell .tn-focus-glow { box-shadow: var(--superego-focus); width: 260px; margin-left: 0; }
+.tn-cell .tn-title-field { width: 260px; margin-left: 0; }
 
 .tn-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tn-tight { gap: 4px; }

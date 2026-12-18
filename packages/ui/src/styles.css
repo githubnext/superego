@@ -118,11 +118,21 @@
   --superego-diff-edit-removed-bg: light-dark(#ff3b301c, #ff453a26);
   --superego-diff-fence-added-bg: light-dark(#2ea0431f, #2ea0432e);  /* a diff fence's, in a message */
   --superego-diff-fence-removed-bg: light-dark(#cf222e1a, #f8514929);
+  /* Corners, on one scale: xs for what sits in a line of text or a row (badges, chips, inline code, keycaps), sm for
+     small controls and rows, the base for rows, fields and wells, lg for what floats (menus, popovers, cards, bubbles),
+     xl for dialogs and the composer. Pills are 999px; what's round is 50%. */
+  --superego-radius-xs: 4px;
+  --superego-radius-sm: 6px;
   --superego-radius: 8px;
-  --superego-radius-lg: 16px;
-  --superego-space: 8px;
+  --superego-radius-lg: 14px;
+  --superego-radius-xl: 18px;
+  /* Motion: what fades or follows the pointer (hover, a menu opening), what moves (a dialog's backdrop), and what
+     slides in (a sheet, the drawer). Animations with their own rhythm (a spinner, a card landing) keep theirs. */
+  --superego-duration-fast: .12s;
+  --superego-duration: .2s;
+  --superego-duration-slow: .4s;
 
-  /* Type: UI text at 13, reading text at 15.5, one title size; mono for meta. */
+  /* Type: UI text at 13, reading text at 13.5, one title size; mono for code and meta. */
   /* Every size of text times this: the Text size setting's factor (Settings → Appearance; the app sets
      --superego-text-size) times the device's (--superego-text-device: the app's phone layout reads bigger). */
   --superego-text-size: 1;
@@ -148,14 +158,14 @@
   --superego-space-7: 52px;
   /* The reading column, the sidebar, and what floats over content. */
   --superego-column: 640px;
-  /* Air either side of the reading column where something's beside it: a thread beside its panes is the two together. */
-  --superego-column-margin: 60px;
   --superego-sidebar: 232px;
-  --superego-rail: 48px;
   --superego-titlebar: 48px;
   /* The desktop window's own corners (macOS draws them; no API says how round): measured from a screenshot of the
      app's window on macOS 26, a 16pt circle. What sits inset against a corner takes this less its inset, concentric. */
   --superego-window-radius: 16px;
+  /* What a dialog or an alert casts, over a backdrop that steps the window back. */
+  --superego-shadow-modal: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .12)), 0 24px 64px -12px light-dark(rgb(0 0 0 / .28), rgb(0 0 0 / .6)), 0 2px 8px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .25));
+  --superego-backdrop: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .42));
   --superego-shadow-float: 0 0 0 .5px light-dark(rgb(0 0 0 / .1), rgb(0 0 0 / .6)), 0 16px 40px -10px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .5)), 0 2px 8px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .2));
   /* Glass (macOS's Liquid Glass, as a page can draw it): what floats over the content and works it (menus, popovers,
      the composer) is a translucent sheet that blurs what's under it, lit along its top edge. Its tint is what's raised
@@ -208,9 +218,13 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 :is(.superego-button--primary, .superego-button--danger):focus-visible { outline-offset: 1px; }
 /* No background until hovered; for the rare control that sits inside text. */
 .superego-button--ghost { background: transparent; box-shadow: none; font-weight: 400; }
-.superego-button--ghost:hover:not([aria-disabled="true"]) { background: var(--superego-hover); }
+.superego-button--ghost:hover:not(:disabled, [aria-disabled="true"]) { background: var(--superego-hover); }
 /* Square, and never squeezed narrower by a row short of room: a round one stays round. */
 .superego-icon-button { flex: none; aspect-ratio: 1; padding: 0; width: 24px; min-height: 24px; height: 24px; font-size: calc(14px * var(--superego-text-scale)); line-height: 1; }
+/* A quiet one (ghost), for bars and rows: a glyph in the secondary colour, a square of the hover's fill under the
+   pointer or while its menu is open. */
+.superego-icon-button.superego-button--ghost { border-radius: var(--superego-radius-sm); color: var(--superego-muted); }
+.superego-icon-button.superego-button--ghost:is(:hover:not(:disabled, [aria-disabled="true"]), [data-popup-open]) { background: var(--superego-hover); color: var(--superego-text); }
 
 .superego-textarea {
   font: inherit; color: inherit; width: 100%; resize: none; field-sizing: content; min-height: 1.5em;
@@ -264,7 +278,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 .superego-field {
   font: inherit; color: inherit; background: var(--superego-field-bg); border: 1px solid var(--superego-field-edge);
-  border-radius: 7px; padding: 3px 8px; min-width: 0; min-height: 24px; box-shadow: inset 0 1px 1px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .2));
+  border-radius: var(--superego-radius); padding: 3px 8px; min-width: 0; min-height: 24px; box-shadow: inset 0 1px 1px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .2));
 }
 .superego-field::placeholder { color: var(--superego-muted); }
 .superego-field:focus { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
@@ -275,9 +289,9 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
   background-repeat: no-repeat; background-position: right 9px center;
 }
 
-.superego-switch { width: 34px; height: 20px; border-radius: 10px; border: 0; padding: 2px; background: var(--superego-track); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .12); display: inline-flex; transition: background .15s; }
+.superego-switch { width: 34px; height: 20px; border-radius: 999px; border: 0; padding: 2px; background: var(--superego-track); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .12); display: inline-flex; transition: background var(--superego-duration-fast); }
 .superego-switch.is-on { background: var(--superego-accent); }
-.superego-switch__thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 0 0 .5px rgb(0 0 0 / .08); transition: transform .15s; }
+.superego-switch__thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 0 0 .5px rgb(0 0 0 / .08); transition: transform var(--superego-duration-fast); }
 .superego-switch.is-on .superego-switch__thumb { transform: translateX(14px); }
 .superego-switch:disabled { opacity: .5; }
 
@@ -308,29 +322,29 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 .superego-font-picker__button { min-width: 220px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
 .superego-font-picker__popover { width: 300px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
-.superego-font-picker__all { font-size: calc(12px * var(--superego-text-scale)); color: var(--superego-muted); display: flex; gap: 6px; align-items: center; }
+.superego-font-picker__all { font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; gap: 6px; align-items: center; }
 /* Only the rows in view are drawn: each the same height, placed down the scroller by the virtualizer. */
 .superego-font-picker__list { outline: none; }
 .superego-font-picker__scroller { max-height: 280px; overflow: auto; overscroll-behavior: contain; }
 .superego-font-picker__item {
   position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box; height: calc(26px * var(--superego-text-scale));
-  display: flex; align-items: center; padding: 0 8px; border-radius: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  display: flex; align-items: center; padding: 0 8px; border-radius: var(--superego-radius-xs); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: calc(14px * var(--superego-text-scale)); cursor: default; user-select: none; outline: none;
 }
 .superego-font-picker__item[data-selected]:not([data-highlighted]) { background: var(--superego-selected); }
 .superego-font-picker__item[data-highlighted] { background: var(--superego-accent); color: var(--superego-accent-text); }
-.superego-font-picker__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); padding: 4px 8px; }
+.superego-font-picker__note { color: var(--superego-muted); font-size: var(--superego-text-sm); padding: 4px 8px; }
 .superego-font-picker__note:empty { display: none; }
 
 /* Layers: dialogs, then what opens from anything (menus, popovers, tooltips) above them. */
 .superego-layer { z-index: 100; outline: none; }
-.superego-dialog__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: rgb(0 0 0 / .18); transition: opacity .14s; }
+.superego-dialog__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: var(--superego-backdrop); transition: opacity var(--superego-duration-fast); }
 .superego-dialog__backdrop[data-starting-style], .superego-dialog__backdrop[data-ending-style] { opacity: 0; }
 .superego-dialog {
   position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  border: 0; border-radius: 18px; color: var(--superego-text); background: var(--superego-bg);
-  box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .14)), 0 28px 70px light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .55)); max-width: 92vw; max-height: 86vh; overflow: hidden; outline: none;
-  transition: opacity .14s, transform .14s;
+  border: 0; border-radius: var(--superego-radius-xl); color: var(--superego-text); background: var(--superego-bg);
+  box-shadow: var(--superego-shadow-modal); max-width: 92vw; max-height: 86vh; overflow: hidden; outline: none;
+  transition: opacity var(--superego-duration-fast), transform var(--superego-duration-fast);
 }
 .superego-dialog[data-starting-style], .superego-dialog[data-ending-style] { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.985); }
 .superego-dialog--small { width: 420px; }
@@ -338,7 +352,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-dialog--large { width: 880px; height: 640px; }
 .superego-dialog__frame { display: flex; flex-direction: column; height: 100%; max-height: 86vh; }
 .superego-dialog__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--superego-line); background: var(--superego-sidebar-bg); }
-.superego-dialog__title { font-size: calc(13px * var(--superego-text-scale)); font-weight: 600; margin: 0; }
+.superego-dialog__title { font-size: var(--superego-text-ui); font-weight: 600; margin: 0; }
 .superego-dialog__actions { display: flex; gap: 4px; align-items: center; }
 .superego-dialog__extra { display: contents; }
 .superego-dialog__body { flex: 1; min-height: 0; overflow: auto; padding: var(--superego-space-4); }
@@ -356,14 +370,14 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 /* An alert (ConfirmDialog, PromptDialog): one calm surface, the question, what it means, and its buttons at the
    trailing edge. No bar, no ✕: Cancel and Escape say no. */
-.superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .42)); transition: opacity .14s; }
+.superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 50; background: var(--superego-backdrop); transition: opacity var(--superego-duration-fast); }
 .superego-alert__backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .superego-alert {
   position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 360px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; padding: 20px;
-  border-radius: 18px; color: var(--superego-text); background: light-dark(var(--superego-bg), var(--superego-raised));
-  box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .12)), 0 24px 64px -12px light-dark(rgb(0 0 0 / .28), rgb(0 0 0 / .6)), 0 2px 8px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .25));
-  outline: none; transition: opacity .14s, transform .14s;
+  border-radius: var(--superego-radius-xl); color: var(--superego-text); background: light-dark(var(--superego-bg), var(--superego-raised));
+  box-shadow: var(--superego-shadow-modal);
+  outline: none; transition: opacity var(--superego-duration-fast), transform var(--superego-duration-fast);
 }
 .superego-alert:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.985); }
 .superego-alert__title { margin: 0; font-size: calc(15px * var(--superego-text-scale)); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
@@ -390,11 +404,11 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 /* iOS's action sheet (a phone's ConfirmDialog, and a sheet's "Discard your changes?"): from the foot, inset, the
    question and what it does in one group, Cancel apart. */
-.superego-action-sheet__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 60; background: rgb(0 0 0 / .2); transition: opacity .25s; }
+.superego-action-sheet__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 60; background: var(--superego-backdrop); transition: opacity var(--superego-duration); }
 .superego-action-sheet__backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .superego-action-sheet {
   position: fixed; z-index: 61; left: var(--superego-space-2); right: var(--superego-space-2); bottom: max(var(--superego-space-2), env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; gap: var(--superego-space-2); outline: none; transition: transform .35s cubic-bezier(.32, .72, 0, 1);
+  display: flex; flex-direction: column; gap: var(--superego-space-2); outline: none; transition: transform var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1);
 }
 .superego-action-sheet:is([data-starting-style], [data-ending-style]) { transform: translateY(calc(100% + 40px)); }
 .superego-action-sheet__group { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--superego-raised) 94%, transparent); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur); }
@@ -422,15 +436,14 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 
 .superego-menu, .superego-popover {
   min-width: 200px; background: var(--superego-glass); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
-  border: 1px solid light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .14)); border-radius: 14px;
-  box-shadow: inset 0 .5px 0 light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .12)), var(--superego-shadow-float);
+  border: 0; border-radius: var(--superego-radius-lg); box-shadow: var(--superego-glass-edge), var(--superego-shadow-float);
   padding: 5px; outline: none; font-size: var(--superego-text-ui);
-  transform-origin: var(--transform-origin); transition: opacity .1s, transform .1s;
+  transform-origin: var(--transform-origin); transition: opacity var(--superego-duration-fast), transform var(--superego-duration-fast);
   /* No taller than the room on the side it opens to (Base UI's --available-height): a phone's screen, say. */
   max-height: var(--available-height); overflow-y: auto;
 }
 .superego-menu[data-starting-style], .superego-menu[data-ending-style], .superego-popover[data-starting-style], .superego-popover[data-ending-style] { opacity: 0; transform: scale(.98); }
-.superego-menu__item { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 4px 10px; border-radius: 8px; cursor: default; outline: none; user-select: none; }
+.superego-menu__item { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 4px 10px; border-radius: var(--superego-radius); cursor: default; outline: none; user-select: none; }
 .superego-menu__item[data-highlighted] { background: var(--superego-accent); color: var(--superego-accent-text); }
 /* What an item says gives way to its hint, to be cut short by what it holds (a title, say). */
 .superego-menu__text { min-width: 0; }
@@ -438,9 +451,9 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-menu__item[data-highlighted] :is(.superego-menu__hint, .superego-menu__check, .superego-status) { color: inherit; }
 .superego-menu__item[data-disabled] { opacity: .5; }
 .superego-menu__item[data-popup-open]:not([data-highlighted]) { background: var(--superego-hover); }
-.superego-menu__hint { display: inline-flex; gap: 6px; align-items: center; color: var(--superego-muted); font: var(--superego-text-xs) var(--superego-mono); }
+.superego-menu__hint { display: inline-flex; gap: 6px; align-items: center; color: var(--superego-muted); font: var(--superego-text-xs) var(--superego-font); }
 .superego-menu__check { color: var(--superego-text); }
-.superego-menu__label { margin: 6px 8px 4px; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.superego-menu__label { margin: 6px 8px 4px; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); }
 .superego-menu__separator { border-top: 1px solid var(--superego-line); margin: 5px 10px; }
 .superego-context { display: contents; }
 /* A tooltip (tooltip.tsx): the text's colour made solid over the sheet, the sheet's for its words. A `label` names a
@@ -450,7 +463,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
   --tip: color-mix(in oklab, oklch(from var(--superego-text) l c h / 1) 88%, var(--superego-bg));
   display: flex; align-items: center; gap: 10px; max-width: min(480px, var(--available-width, 480px));
   background: var(--tip); color: var(--superego-bg); font-size: var(--superego-text-sm); line-height: 1.35;
-  border-radius: 6px; padding: 4px 8px; white-space: nowrap; transition: opacity .1s;
+  border-radius: var(--superego-radius-sm); padding: 4px 8px; white-space: nowrap; transition: opacity var(--superego-duration-fast);
 }
 .superego-tooltip--detail { display: block; white-space: pre-line; overflow-wrap: anywhere; }
 .superego-tooltip[data-starting-style], .superego-tooltip[data-ending-style] { opacity: 0; }
@@ -459,14 +472,14 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-keycaps { display: inline-flex; gap: 2px; margin-left: auto; margin-right: -3px; }
 /* Each key a cap a step into the tooltip's ground, its glyph quieter than the words. */
 .superego-keycap {
-  min-width: 17px; height: 17px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 4px;
+  min-width: 17px; height: 17px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: var(--superego-radius-xs);
   font: 500 var(--superego-text-xs)/1 var(--superego-font); color: oklch(from var(--superego-bg) l c h / .72);
   background: oklch(from var(--tip) calc(l + (.5 - l) * .25) c h);
 }
 /* A card of what something is, while it's pointed at: only to look at, so it takes no pointer. */
 .superego-hover-card {
-  width: max-content; max-width: 300px; padding: 8px 10px; border-radius: 12px; background: var(--superego-glass);
-  -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur); box-shadow: var(--superego-glass-edge), var(--superego-shadow-float); font-size: var(--superego-text-sm); pointer-events: none; transition: opacity .1s;
+  width: max-content; max-width: 300px; padding: 8px 10px; border-radius: var(--superego-radius-lg); background: var(--superego-glass);
+  -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur); box-shadow: var(--superego-glass-edge), var(--superego-shadow-float); font-size: var(--superego-text-sm); pointer-events: none; transition: opacity var(--superego-duration-fast);
 }
 .superego-hover-card[data-starting-style], .superego-hover-card[data-ending-style] { opacity: 0; }
 

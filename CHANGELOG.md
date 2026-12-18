@@ -7,6 +7,7 @@
 - On a phone, a project's conversation is titled with the project's name, as it is on desktop.
 - On a phone, a button under the composer, at the right of its footer, counts unread threads elsewhere; tapping it goes to the next, as ⌘. does.
 - Extensions can put small buttons in the composer's footer row, at its right end, with the `composer.footer` slot (extension API 5.89).
+- The window's look is aligned: corners, durations, small headers, badges, shortcut hints and quiet icon buttons each follow one scale; menus and popovers share the glass edge; dialogs and alerts one shadow and backdrop; extensions get `--superego-radius-xs`, `-sm`, `-xl`, `--superego-duration-fast`, `--superego-duration`, `-slow`, `--superego-shadow-modal` and `--superego-backdrop`, and `--superego-radius-lg` is 14px; the unused `--superego-space`, `--superego-rail` and `--superego-column-margin` are gone.
 - New thread keeps Profile, Thinking and "In a worktree of its own" under an Advanced section (⌃5 and ⌃7 still open them); the model stays in view, what runs it and its sign-in beside it.
 - On supported mobile browsers, the page now resizes to fit above the on-screen keyboard.
 - Stacked vs scrolling pane layout is now remembered per thread; the Settings option sets the default for threads without their own.

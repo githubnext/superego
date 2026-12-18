@@ -438,7 +438,8 @@ The theme's variables, each following light and dark and the chosen theme:
 | code and terminal | `--superego-syntax-<role>` and `--superego-terminal-<role>`, the theme's roles ([Themes](#themes)) |
 | machines | `--superego-machine-1` … `-8`, the palette a machine's colour is a slot of |
 | type | `--superego-font`, `--superego-mono`, `--superego-text-xs`, `-sm`, `-ui`, `-body`, `-mono` (sizes, scaled by the user's text size) |
-| shape | `--superego-radius`, `--superego-radius-lg`, `--superego-space-1` … `--superego-space-7` (4px to 52px) |
+| shape | `--superego-radius-xs` (4: badges, chips), `-sm` (6: small controls, rows), `--superego-radius` (8: rows, fields, wells), `-lg` (14: what floats), `-xl` (18: dialogs); `--superego-space-1` … `--superego-space-7` (4px to 52px) |
+| motion and depth | `--superego-duration-fast` (.12s: hovers, fades), `--superego-duration` (.2s), `--superego-duration-slow` (.4s: sheets); `--superego-shadow-float` (menus, popovers), `--superego-shadow-modal` and `--superego-backdrop` (dialogs) |
 
 Name classes after your extension (`board-lane`); get the window's look from its components, not its class names.
 

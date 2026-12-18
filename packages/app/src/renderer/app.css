@@ -37,7 +37,7 @@
 .app:not(.is-narrow):is(:has(.app__sidebar > :not(template)), :has(.settings--pane)) { --side-width: var(--superego-sidebar); }
 .app:not(.is-narrow)::before {
   content: ''; position: absolute; z-index: 0; top: var(--side-top); left: 0; bottom: 0; width: var(--side-width); pointer-events: none;
-  background: var(--superego-ground); box-shadow: var(--side-ring, 0 0 #0000); transition: box-shadow .15s;
+  background: var(--superego-ground); box-shadow: var(--side-ring, 0 0 #0000); transition: box-shadow var(--superego-duration-fast);
 }
 .app__titlebar, .app__body > * { position: relative; z-index: 1; }
 /* The side is quieter than the sheet: its words a notch under the sheet's. Its fills, and the title bar's, are steps of
@@ -69,12 +69,12 @@
    at or dragged, when a line and a grip show on it, as on the panes' handles.
    Dragged short enough to hide it, the sidebar dims. */
 .app__edge { position: relative; z-index: 5; flex: none; width: 0; -webkit-app-region: no-drag; }
-.app__edge::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 9px; cursor: col-resize; background: linear-gradient(90deg, transparent 3px, var(--superego-faint) 3px 5px, transparent 5px); opacity: 0; transition: opacity .12s; }
-.app__edge::after { content: ''; position: absolute; top: 50%; left: -1px; width: 3px; height: 28px; translate: 0 -50%; border-radius: 2px; background: var(--superego-muted); opacity: 0; pointer-events: none; transition: opacity .12s, height .12s; }
-.app__edge:hover::before, .app__edge.is-dragged::before { opacity: 1; transition-delay: .1s; }
-.app__edge:hover::after, .app__edge.is-dragged::after { opacity: 1; height: 40px; transition-delay: .1s; }
+.app__edge::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 9px; cursor: col-resize; background: linear-gradient(90deg, transparent 3px, var(--superego-faint) 3px 5px, transparent 5px); opacity: 0; transition: opacity var(--superego-duration-fast); }
+.app__edge::after { content: ''; position: absolute; top: 50%; left: -1px; width: 3px; height: 28px; translate: 0 -50%; border-radius: 2px; background: var(--superego-muted); opacity: 0; pointer-events: none; transition: opacity var(--superego-duration-fast), height var(--superego-duration-fast); }
+.app__edge:hover::before, .app__edge.is-dragged::before { opacity: 1; transition-delay: var(--superego-duration-fast); }
+.app__edge:hover::after, .app__edge.is-dragged::after { opacity: 1; height: 40px; transition-delay: var(--superego-duration-fast); }
 .app__edge.is-dragged::before, .app__edge.is-dragged::after { transition-delay: 0s; }
-.app__sidebar { transition: opacity .12s; }
+.app__sidebar { transition: opacity var(--superego-duration-fast); }
 .app.is-hiding .app__sidebar { opacity: .4; }
 .app__tools { display: flex; align-items: center; gap: 2px; }
 .app__tools .superego-icon-button { color: var(--superego-muted); }
@@ -89,11 +89,11 @@
 .app.is-web .app__titlebar { height: calc(var(--superego-titlebar) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__titlebar { padding-left: calc(var(--side-width) + var(--superego-space-3)); }
 /* The sidebar's button: right after the window's buttons, shown or hidden; with the sidebar open, over the side. */
-.app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-muted); }
 .app__sidebar-button:hover { background: var(--superego-hover); color: var(--superego-text); }
 /* The app menu's button, where macOS has its traffic lights (window-controls.tsx), as quiet as the sidebar's: over the
    sidebar's icons; collapsed, centred on its column (sidebar/collapsed.css: 11 in, 38 across). */
-.app__menu-button { position: absolute; top: 50%; left: 12px; translate: 0 -50%; width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__menu-button { position: absolute; top: 50%; left: 12px; translate: 0 -50%; width: 26px; height: 26px; min-height: 26px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-muted); }
 .app__menu-button:hover { background: var(--superego-hover); color: var(--superego-text); }
 .app.has-sidebar.is-collapsed:has(.app__sidebar > :not(template)) .app__menu-button { left: 17px; }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
@@ -102,7 +102,7 @@
    at its end; the title takes what's left, truncating. Nothing in it shrinks, wraps or overlaps another, nor makes the
    window wider; nor does anything come and go with the pointer: what fits shows. */
 .titlebar__crumb { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; font-weight: 500; }
-.titlebar__seg { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 6px; white-space: nowrap; min-width: 0; }
+.titlebar__seg { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: var(--superego-radius-sm); white-space: nowrap; min-width: 0; }
 .titlebar__seg > * { flex: none; }
 /* Where you are on one line, centred on the bar's middle, where the window's buttons are (windowButtons in
    app-windows.ts): its words (the project, the title, its status) on one baseline, each in a line as tall as the
@@ -122,15 +122,13 @@
 .titlebar__word { font-size: var(--superego-text-sm); }
 /* Rename, pin and archive: quiet buttons beside the title. */
 .titlebar__actions { display: flex; align-items: center; margin-left: -2px; }
-.titlebar__title .titlebar__action { flex: none; width: 22px; height: 22px; min-height: 22px; border-radius: 5px; box-shadow: none; background: none; color: var(--superego-faint); }
-.titlebar__title .titlebar__action:hover { background: var(--superego-hover); color: var(--superego-text); }
-.titlebar__title .thread__pin.is-on { color: var(--superego-muted); }
-.titlebar__field { font: inherit; font-weight: 500; color: inherit; min-width: 0; width: min(480px, 50vw); padding: 2px 6px; margin-left: -7px; border: 1px solid var(--superego-field-edge); border-radius: 5px; background: var(--superego-field-bg); outline: none; }
-.titlebar__field:focus { box-shadow: var(--superego-focus); }
-.titlebar__archived { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; }
+.titlebar__title .thread__pin.is-on { color: var(--superego-text); }
+.titlebar__field { font: inherit; font-weight: 500; color: inherit; min-width: 0; width: min(480px, 50vw); padding: 2px 6px; margin-left: -7px; border: 1px solid var(--superego-field-edge); border-radius: var(--superego-radius-sm); background: var(--superego-field-bg); outline: none; }
+.titlebar__field:focus { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
+.titlebar__archived { flex: none; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; }
 .thread__unarchive { height: 26px; gap: 5px; }
 /* A snoozed thread shown: how long, and Unsnooze. */
-.titlebar__snoozed { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
+.titlebar__snoozed { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; white-space: nowrap; }
 .thread__unsnooze { height: 26px; }
 /* Collapsed to its column (sidebar/collapsed.tsx), the side is too narrow to hold them: the sidebar's button right after
    the window's buttons, back and forward after it, then where you are, as with the sidebar hidden. */
@@ -141,8 +139,6 @@
 .app__history { flex: none; display: flex; align-items: center; gap: 2px; margin-right: -4px; }
 /* With the sidebar open, the title starts over the sheet; back and forward stay over the list, at its right edge. */
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__history { position: absolute; top: 0; bottom: 0; margin: 0; right: calc(100% - var(--side-width) + 10px); }
-.app__history .superego-icon-button { width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
-.app__history .superego-icon-button:hover:not(:disabled) { background: var(--superego-hover); color: var(--superego-text); }
 .app__titlebar-end { margin-left: auto; display: flex; align-items: center; gap: var(--superego-space-2); flex: none; white-space: nowrap; }
 @container (max-width: 520px) { .titlebar__archived, .titlebar__snoozed { display: none; } }
 /* An item of the bar: its own width, never squeezed. Gone, it's still drawn, at the bar's end under the ···, unseen: it
@@ -160,8 +156,6 @@
 /* A track with all its tabs gone shows nothing (still laid out, so they measure where they are). */
 .app__strip .strip__tabs:not(:has(> :not([data-out]))) { padding: 0; margin: 0; background: none; }
 .titlebar__more { flex: none; display: flex; }
-.titlebar__more-button { width: 28px; height: 28px; min-height: 28px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
-.titlebar__more-button:hover, .titlebar__more-button[data-popup-open] { background: var(--superego-hover); color: var(--superego-text); }
 .overflow-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .overflow-row > svg { flex: none; color: var(--superego-muted); }
 .overflow-row__blank { flex: none; width: 14px; }
@@ -171,7 +165,7 @@
 .pane-open-menu .superego-menu__item[data-highlighted] .superego-menu__text > svg { color: inherit; }
 .header__chip { white-space: nowrap; }
 /* A chip with a menu: pressed like a button, looking like the chip it is. */
-.header__chip--menu { padding: 2px 6px; margin: -2px -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: default; }
+.header__chip--menu { padding: 2px 6px; margin: -2px -6px; border: 0; border-radius: var(--superego-radius-sm); background: none; color: inherit; font: inherit; cursor: default; }
 .header__chip--menu:hover, .header__chip--menu[data-popup-open] { background: var(--superego-hover); color: var(--superego-text); }
 .app__titlebar :is(.thread__tools, .thread__chips) { display: contents; }
 .thread__chips { font-size: var(--superego-text-sm); color: var(--superego-faint); }
@@ -184,7 +178,7 @@
 /* The thread that started it, and on another machine that machine's name, in its colour. */
 .parent-ref { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
 /* The profile's badge, by the title: its name, quiet and cut short when long; pointed at, a card of what it is. */
-.thread__profile { display: inline-flex; align-items: center; gap: 3px; max-width: 160px; height: 20px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--superego-hover); font: inherit; font-size: var(--superego-text-xs); font-weight: 400; color: var(--superego-muted); cursor: default; }
+.thread__profile { display: inline-flex; align-items: center; gap: 3px; max-width: 160px; height: 20px; padding: 0 6px; border: 0; border-radius: var(--superego-radius-sm); background: var(--superego-hover); font: inherit; font-size: var(--superego-text-xs); font-weight: 400; color: var(--superego-muted); cursor: default; }
 .thread__profile > svg { flex: none; }
 .thread__profile > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread__profile:hover, .thread__profile[data-popup-open] { background: var(--superego-selected); color: var(--superego-text); }
@@ -248,7 +242,7 @@
 /* Text scrolls away under soft edges: at the top, and behind the floating composer (from the air above it, clear of the
    transcript's end when scrolled to it, to solid a little way into it). */
 .thread::before, .thread::after { content: ''; position: absolute; left: 0; right: 12px; pointer-events: none; z-index: 1; }
-.thread::before { top: 0; height: 48px; background: linear-gradient(var(--superego-bg), transparent); opacity: 0; transition: opacity .15s; }
+.thread::before { top: 0; height: 48px; background: linear-gradient(var(--superego-bg), transparent); opacity: 0; transition: opacity var(--superego-duration-fast); }
 .thread.is-scrolled::before { opacity: 1; }
 .thread::after { bottom: 0; height: calc(var(--dock, 80px) + var(--superego-space-5)); background: linear-gradient(transparent, var(--superego-bg) calc(var(--superego-space-5) + 36px)); }
 .thread .dock { z-index: 2; }
@@ -259,8 +253,8 @@
    Kept clear of the composer floating over the transcript's end (--dock) when scrolled to. */
 .asks { display: flex; flex-direction: column; gap: var(--superego-space-4); margin-top: calc(14px + var(--superego-space-4)); }
 .ask, .question { display: flex; flex-direction: column; gap: var(--superego-space-2); font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
-.ask { padding: 12px 14px 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--superego-line); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
-.ask__label { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-xs); font-weight: 500; line-height: 18px; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.ask { padding: 12px 14px 10px; border-radius: var(--superego-radius-lg); box-shadow: inset 0 0 0 1px var(--superego-line); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.ask__label { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-xs); font-weight: 500; line-height: 18px; color: var(--superego-status-blocked-text); }
 .ask__place { margin-left: auto; color: var(--superego-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ask__question { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .ask__question .md { line-height: inherit; }
@@ -276,9 +270,9 @@
 
 /* The answers offered: a row each, its key at the left (⌃1–⌃9 for the one the composer answers). */
 .ask-options { display: flex; flex-direction: column; margin: 0 -8px; }
-.ask-option { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.ask-option { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: var(--superego-radius); background: none; color: inherit; font: inherit; text-align: left; cursor: default; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
 .ask-option:not(:disabled):hover, .ask-option:focus-visible, .ask-option.is-active { background: var(--superego-hover); outline: none; }
-.ask-option__key { flex: none; min-width: 22px; padding: 0 4px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.ask-option__key { flex: none; min-width: 22px; padding: 0 4px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: var(--superego-radius-sm); box-shadow: inset 0 0 0 1px var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
 .ask-option__text { display: flex; flex-direction: column; min-width: 0; }
 .ask-option__label { font-size: var(--superego-text-ui); line-height: 20px; overflow-wrap: anywhere; }
 .ask-option__description { font-size: var(--superego-text-sm); line-height: 18px; color: var(--superego-muted); }
@@ -293,7 +287,7 @@
 .answering { display: flex; flex-direction: column; padding: 7px 16px; }
 .answering__row { display: flex; align-items: center; gap: 8px; }
 .answering__line { flex: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; text-align: left; cursor: pointer; }
-.answering__word { flex: none; font-weight: 500; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.answering__word { flex: none; font-weight: 500; color: var(--superego-status-blocked-text); }
 .answering__text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .answering__line:hover .answering__text { text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }
 .answering__count { flex: none; color: var(--superego-muted); font-variant-numeric: tabular-nums; }
@@ -308,7 +302,7 @@
 /* What's read and copied: messages, the agent's thinking and output, a tool call's body, diffs, files, errors. */
 :is(.msg, details.step > :not(summary), .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail, .setting__error) { -webkit-user-select: text; user-select: text; }
 /* Your turns: a bubble on the right, with clear air above; the agent's work reads down the column. */
-.msg--user { white-space: pre-wrap; align-self: flex-end; max-width: 78%; background: var(--superego-bubble); border-radius: 14px; padding: 8px 13px; line-height: 1.5; }
+.msg--user { white-space: pre-wrap; align-self: flex-end; max-width: 78%; background: var(--superego-bubble); border-radius: var(--superego-radius-lg); padding: 8px 13px; line-height: 1.5; }
 /* A turn starts well clear of the last one (56px against 12px inside a turn). */
 .msg--user:not(:first-child) { margin-top: 18px; }
 .turn-end + .msg--user { margin-top: 30px; }
@@ -339,7 +333,7 @@
    over it, both on the right. */
 .msg--user.msg--by { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding: 0; border-radius: 0; background: none; }
 .msg--by > .msg__by { padding-right: 6px; color: var(--superego-faint); }
-.msg--by > .msg__bubble { max-width: 100%; border-radius: 14px; padding: 7px 12px; box-shadow: inset 0 0 0 1px var(--superego-border); }
+.msg--by > .msg__bubble { max-width: 100%; border-radius: var(--superego-radius-lg); padding: 7px 12px; box-shadow: inset 0 0 0 1px var(--superego-border); }
 .msg--by .md .md__tool { background: var(--superego-raised); }
 .msg--by .md a { color: var(--superego-link); }
 /* An extension's notice: a card in the column, not a bubble (nobody said it), its buttons under it. */
@@ -359,17 +353,17 @@
 .steps { display: flex; flex-direction: column; }
 /* A place in the thread shown on asking (reveal.ts): its mark takes no room; the place is lit a moment, then fades. */
 .reveal-mark { display: block; height: 0; }
-.is-revealed { animation: superego-revealed 1.6s ease-out; border-radius: 8px; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.is-revealed { animation: superego-revealed 1.6s ease-out; border-radius: var(--superego-radius); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
 @keyframes superego-revealed { from { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); } to { background: transparent; } }
 .msg__text--narration + .steps { margin-top: -8px; }
 .steps + .msg__text { margin-top: 0; }
 /* A row's words, sans and mono, sit on one baseline: each a line as tall as the row, its glyphs centred as a lone line's
    would be; what isn't words (icons, the chevron, a status) is centred on the row. */
-.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: baseline; height: 26px; line-height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px; margin: 0 -6px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: baseline; height: 26px; line-height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: var(--superego-radius-sm); padding: 0 6px; margin: 0 -6px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
 .row > :is(svg, .superego-status) { align-self: center; }
 .row::-webkit-details-marker { display: none; }
 .row:hover { background: var(--superego-hover); }
-.row__chevron { flex: none; width: 10px; height: 10px; margin-left: -2px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
+.row__chevron { flex: none; width: 10px; height: 10px; margin-left: -2px; color: var(--superego-faint); opacity: 0; transition: transform var(--superego-duration-fast), opacity var(--superego-duration-fast); }
 .row:focus-visible .row__chevron, details[open] > .row .row__chevron { opacity: 1; }
 /* Only where there's a pointer to hover with: under a finger, what a tap reveals takes iOS a second tap to get past.
    Without hover, closed disclosures keep a quiet chevron so tappable rows read as expandable. */
@@ -432,12 +426,12 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .transcript__batch-items .turn-end { flex-wrap: wrap; }
 .transcript__batch-items .turn-end > * { white-space: normal; overflow-wrap: anywhere; }
 .transcript__activity:has(.superego-status) .row__label { color: var(--superego-text); }
-.transcript__batch-items { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 10px 6px; padding-left: 15px; border-left: 1px solid var(--superego-border); }
+.transcript__batch-items { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 10px 6px; padding-left: 15px; border-left: 1px solid var(--superego-line); }
 /* Bodies align under the label: alone, 21px in; inside a run (already 21px in), flush. */
 .steps:not(.steps--run) > .step > :is(.step__output, .step__thinking, .step__context) { margin-left: 21px; }
 /* One container for all code: a fill, no border. Output and answers wrap; diffs scroll; long ones stop at "Show all". */
-.step__output { margin: 2px 0 var(--superego-space-2); background: var(--superego-surface); border-radius: 10px; color: var(--superego-text); overflow: hidden; }
-.step__output pre { margin: 0; padding: 10px var(--superego-space-3); font: calc(12px * var(--superego-text-scale))/1.45 var(--superego-mono); white-space: pre; overflow-x: auto; }
+.step__output { margin: 2px 0 var(--superego-space-2); background: var(--superego-surface); border-radius: var(--superego-radius); color: var(--superego-text); overflow: hidden; }
+.step__output pre { margin: 0; padding: 10px var(--superego-space-3); font: var(--superego-text-mono)/1.45 var(--superego-mono); white-space: pre; overflow-x: auto; }
 .step__output.is-cut pre { mask-image: linear-gradient(to top, transparent, #000 28px); }
 .step__output.is-cut pre.is-overflowing { mask-image: linear-gradient(to top, transparent, #000 28px), linear-gradient(to left, transparent, #000 32px); mask-composite: intersect; }
 .step__output.is-error pre { white-space: pre-wrap; }
@@ -449,13 +443,13 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .step__more:hover { color: var(--superego-text); }
 .step__diff pre { padding: 8px 0; }
 .diff__line { display: flex; width: max-content; min-width: 100%; padding-right: var(--superego-space-3); }
-.diff__num { flex: none; width: 2.6em; text-align: right; font-size: calc(11px * var(--superego-text-scale)); color: var(--superego-faint); user-select: none; }
+.diff__num { flex: none; width: 2.6em; text-align: right; font-size: var(--superego-text-xs); color: var(--superego-faint); user-select: none; }
 .diff__sign { flex: none; width: 2em; text-align: center; color: var(--superego-faint); user-select: none; }
 .diff__line--add { background: var(--superego-diff-edit-added-bg); }
 .diff__line--del { background: var(--superego-diff-edit-removed-bg); }
 .diff__line--gap { color: var(--superego-muted); }
 /* A turn that did work ends on a hairline, with what it did at the right: the boundary between turns. */
-.turn-end { display: flex; gap: 6px; margin-top: -4px; font-size: calc(11.5px * var(--superego-text-scale)); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
+.turn-end { display: flex; gap: 6px; margin-top: -4px; font-size: var(--superego-text-xs); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
 .turn-end > * + *::before { content: '·'; margin-right: 6px; }
 .turn-end > * { white-space: nowrap; }
 
@@ -483,8 +477,8 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .md a { color: var(--superego-link); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
 /* Inline code wraps where it must, chip and all, so it never runs out of its bubble or column; blocks scroll instead. */
-.md code { font: 0.86em var(--superego-mono); letter-spacing: -0.01em; background: var(--superego-code-chip); border-radius: 4px; padding: 1px 3px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.md pre { font: calc(12.5px * var(--superego-text-scale))/1.5 var(--superego-mono); background: var(--superego-surface); border-radius: 10px; padding: 10px var(--superego-space-3); white-space: pre; overflow-x: auto; }
+.md code { font: 0.86em var(--superego-mono); letter-spacing: -0.01em; background: var(--superego-code-chip); border-radius: var(--superego-radius-xs); padding: 1px 3px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.md pre { font: var(--superego-text-mono)/1.5 var(--superego-mono); background: var(--superego-surface); border-radius: var(--superego-radius); padding: 10px var(--superego-space-3); white-space: pre; overflow-x: auto; }
 /* Sideways-scrolling code and diffs: the scrollbar thumb shows on hover, without changing height (no layout shift); code's edge fades only while a line runs past it. */
 :is(.md pre, .step__output pre)::-webkit-scrollbar { height: 8px; }
 :is(.md pre, .step__output pre)::-webkit-scrollbar-thumb { background: transparent; border-width: 2px; }
@@ -506,10 +500,10 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .md picture { display: inline; }
 .md details { margin: 0 0 var(--superego-space-3); }
 .md summary { cursor: default; }
-.md kbd { font: 0.82em var(--superego-mono); padding: 1px 5px; border-radius: 4px; background: var(--superego-code-chip); box-shadow: inset 0 -1px 0 var(--superego-border); }
+.md kbd { font: 0.82em var(--superego-mono); padding: 1px 5px; border-radius: var(--superego-radius-xs); background: var(--superego-code-chip); box-shadow: inset 0 -1px 0 var(--superego-border); }
 
 .md blockquote { padding: 0 0 0 var(--superego-space-3); border-left: 3px solid var(--superego-border); }
-.md hr { border: 0; border-top: 1px solid var(--superego-border); margin: var(--superego-space-5) 0; }
+.md hr { border: 0; border-top: 1px solid var(--superego-line); margin: var(--superego-space-5) 0; }
 .md__table { overflow-x: auto; }
 .md table { border-collapse: collapse; font-size: var(--superego-text-ui); line-height: var(--superego-leading-ui); width: 100%; font-variant-numeric: tabular-nums; }
 /* Columns as wide as their text asks, no word broken to squeeze one: a table wider than the column scrolls in its
@@ -547,12 +541,12 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
   box-shadow: inset 0 .5px 0 light-dark(rgb(255 255 255 / .95), transparent), 0 0 0 .5px light-dark(rgb(0 0 0 / .1), transparent),
     0 0 0 1px light-dark(transparent, rgb(255 255 255 / .14)), 0 8px 28px light-dark(rgb(0 0 0 / .1), transparent);
 }
-.dock__box { border-radius: 20px; padding: 9px 9px 9px 16px; }
+.dock__box { border-radius: var(--superego-radius-xl); padding: 9px 9px 9px 16px; }
 /* Above the box, something can join it (`dock__join`: an agent's question with its options): one card of the same
    glass, a hairline between; each clipped where they meet, so neither's shadow falls on the other. */
 .dock:has(.dock__join) .dock__above { margin-bottom: 0; }
-.dock:has(.dock__join) .dock__box { border-radius: 0 0 20px 20px; clip-path: inset(0 -48px -48px -48px); }
-.dock__join { border-radius: 20px 20px 0 0; border-bottom: 1px solid var(--superego-line); clip-path: inset(-48px -48px 0 -48px); }
+.dock:has(.dock__join) .dock__box { border-radius: 0 0 var(--superego-radius-xl) var(--superego-radius-xl); clip-path: inset(0 -48px -48px -48px); }
+.dock__join { border-radius: var(--superego-radius-xl) var(--superego-radius-xl) 0 0; border-bottom: 1px solid var(--superego-line); clip-path: inset(-48px -48px 0 -48px); }
 /* The words across the whole box, the action (Send, Steer, Unarchive) pinned in its bottom-right corner over them: the
    words keep clear of it by its width (composer-box.tsx measures it), and their scrollbar runs down the box's edge,
    stopping above it. One line is as tall as the action, so it sits level with it. */
@@ -572,11 +566,11 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* Under the box, outside it: a quiet status bar. Attach at the left; Queue and Stop at the right while the agent works. */
 .dock__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; row-gap: 4px; min-height: 26px; margin-top: 6px; padding: 0 4px; font-size: var(--superego-text-xs); color: var(--superego-faint); white-space: nowrap; }
 .dock__footer-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.dock__action { height: 22px; min-height: 22px; padding: 0 6px; gap: 5px; border-radius: 5px; font-size: inherit; color: inherit; }
+.dock__action { height: 22px; min-height: 22px; padding: 0 6px; gap: 5px; border-radius: var(--superego-radius-sm); font-size: inherit; color: inherit; }
 .dock__action:hover:not(:disabled) { color: var(--superego-text); }
-.dock__action kbd { font: inherit; font-size: calc(10.5px * var(--superego-text-scale)); color: var(--superego-faint); opacity: .8; }
+.dock__action kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 .composer__stop { color: var(--superego-text); }
-.composer__stop kbd { padding: 0 4px; line-height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--superego-line); opacity: 1; }
+.composer__stop kbd { padding: 0 4px; line-height: 15px; border-radius: var(--superego-radius-xs); box-shadow: inset 0 0 0 1px var(--superego-line); opacity: 1; }
 .composer__stop-mark { width: 8px; height: 8px; border-radius: 2px; background: var(--superego-status-error); }
 /* Sent while the agent works, not yet in: a slim row each over the box, saying when it goes in, taken back with ×. */
 .dock__queued { display: flex; flex-direction: column; gap: 4px; margin: 0 6px 8px; }
@@ -584,8 +578,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .queued-row > svg { flex: none; color: var(--superego-faint); }
 .queued-row__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-row__when { flex: none; font-size: var(--superego-text-xs); color: var(--superego-faint); }
-.queued-row__action { width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 4px; box-shadow: none; background: none; color: var(--superego-faint); }
-.queued-row__action:hover { color: var(--superego-text); background: var(--superego-hover); }
+.queued-row__action { width: 20px; height: 20px; min-height: 20px; }
 .queued-row__now + .queued-row__remove { margin-left: -6px; }
 .queued-row[data-reached]:focus { box-shadow: var(--superego-region-ring); color: var(--superego-text); }
 .queued-row__keys { -webkit-user-select: none; user-select: none; }
@@ -602,7 +595,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings__body { display: grid; height: 100%; }
 .settings__side { display: flex; flex-direction: column; min-height: 0; }
 .settings__nav { display: flex; gap: 1px; }
-.settings__nav button { display: flex; align-items: center; gap: 8px; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; }
+.settings__nav button { display: flex; align-items: center; gap: 8px; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: var(--superego-radius-sm); }
 .settings__nav-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .settings__nav-icon { flex: none; color: var(--superego-muted); }
 .settings__nav button:hover:not([data-active]) { background: var(--superego-hover); }
@@ -611,7 +604,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* Searching, the page open is no longer what shows. */
 .settings.is-searching .settings__nav button[data-active]:not(:hover) { background: none; font-weight: inherit; }
 /* A group's name, small and quiet over its pages. */
-.settings__group-title { padding: 0 8px; font-size: calc(10.5px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
+.settings__group-title { padding: 0 8px; font-size: var(--superego-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-muted); }
 .settings__nav .settings__group-title { margin: 18px 0 5px; }
 .settings__nav .settings__group-title:first-child { margin-top: 6px; }
 /* The Machine group's machine: a card of its own, its dot (or its state, away) inside the menu's left edge. */
@@ -623,7 +616,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings__machine-state { display: inline-flex; }
 .settings__picker { padding: 0 0 6px; }
 .settings__picker .settings__machine-mark { position: absolute; left: 10px; }
-.settings__picker .superego-select { min-height: 32px; padding: 5px 28px 5px 30px; border-radius: 8px; background-color: var(--superego-raised); box-shadow: var(--superego-card-edge); font-weight: 600; }
+.settings__picker .superego-select { min-height: 32px; padding: 5px 28px 5px 30px; border-radius: var(--superego-radius); background-color: var(--superego-raised); box-shadow: var(--superego-card-edge); font-weight: 600; }
 .settings__picker .superego-select:hover { background-color: color-mix(in srgb, var(--superego-raised), var(--superego-text) 3%); }
 .settings__nav .settings__manage { margin-top: 6px; color: var(--superego-muted); }
 /* The search: a field with its glass inside, and its key at its end, or ✕ to empty it. */
@@ -633,7 +626,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings__search-field::-webkit-search-cancel-button { display: none; }
 .settings__search-clear { position: absolute; right: 5px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--superego-fill); color: var(--superego-muted); }
 .settings__search-clear:hover { color: var(--superego-text); }
-.settings__search-key { position: absolute; right: 6px; padding: 0 5px; border: 1px solid var(--superego-line); border-radius: 4px; background: var(--superego-fill); font: calc(10.5px * var(--superego-text-scale))/16px var(--superego-mono); color: var(--superego-faint); pointer-events: none; }
+.settings__search-key { position: absolute; right: 6px; padding: 0 5px; border: 1px solid var(--superego-line); border-radius: var(--superego-radius-xs); background: var(--superego-fill); font: var(--superego-text-xs)/16px var(--superego-mono); color: var(--superego-faint); pointer-events: none; }
 .settings__content { overflow: auto; outline: none; }
 /* A stop of its own for the keys (Base UI's tab panel), to scroll it by: ringed inside its edge, as a region is. */
 .settings__content:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: -2px; }
@@ -643,7 +636,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* As wide as the sidebar, and wide enough for its pages' names however narrow that is (collapsed). */
 .settings--pane .settings__body { grid-template-columns: minmax(196px, var(--superego-sidebar)) 1fr; }
 .settings--pane .settings__side { gap: 10px; padding: 8px 10px 18px 8px; overflow: auto; }
-.settings--pane .settings__search-field { min-height: 28px; border-color: var(--superego-border); border-radius: 7px; box-shadow: none; }
+.settings--pane .settings__search-field { min-height: 28px; border-color: var(--superego-border); border-radius: var(--superego-radius); box-shadow: none; }
 .settings--pane .settings__nav { flex-direction: column; }
 /* The page on a ground of its own, its cards standing off it (light); dark, the sheet's, where the cards are lighter. */
 .settings--pane .settings__content { padding: 8px 40px 56px; background: light-dark(var(--superego-surface), var(--superego-bg)); box-shadow: inset 1px 0 0 var(--superego-line); }
@@ -651,14 +644,14 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* A page's head: its name, and whose settings these are. */
 .settings__page-head { margin: 20px 0 4px; }
 .settings__page-head h1 { margin: 0; font-size: calc(19px * var(--superego-text-scale)); font-weight: 650; letter-spacing: -.015em; }
-.settings__page-sub { display: flex; align-items: center; gap: 7px; margin: 3px 0 0; color: var(--superego-muted); font-size: calc(12.5px * var(--superego-text-scale)); }
-.settings__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
-.settings-section h2 { font-size: calc(13px * var(--superego-text-scale)); font-weight: 600; margin: 24px 0 4px; }
+.settings__page-sub { display: flex; align-items: center; gap: 7px; margin: 3px 0 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.settings__note { color: var(--superego-muted); font-size: var(--superego-text-sm); margin: 2px 0; }
+.settings-section h2 { font-size: var(--superego-text-ui); font-weight: 600; margin: 24px 0 4px; }
 /* Wide, a section's title quiet over its card, its description under it; its settings (and its own rows) on cards:
    rows a hairline apart, on what stands off the page. */
-.settings--pane .settings-section > h2 { margin: 24px 0 0; font-size: calc(11px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--superego-faint); }
+.settings--pane .settings-section > h2 { margin: 24px 0 0; font-size: var(--superego-text-xs); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--superego-faint); }
 .settings--pane .settings-section > .settings__note { margin: 3px 0 0; }
-.settings--pane .settings-card, .settings--pane .settings-section .extensions__group > ul { margin-top: 8px; padding: 0 15px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+.settings--pane .settings-card, .settings--pane .settings-section .extensions__group > ul { margin-top: 8px; padding: 0 15px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .settings--pane .settings-card:empty { display: none; }
 /* A page's first card with no title over it stands off the page's head. */
 .settings--pane .settings__page-head + .settings-section > .settings-card:first-child { margin-top: 18px; }
@@ -670,7 +663,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings--pane .setting__label > :first-child { font-weight: 500; }
 .settings--pane .setting__label > .settings__note { margin: 2px 0 0; }
 /* Within a section, its own groups' names (Shortcuts', Extensions', MCP servers') as quiet as a section's. */
-.settings--pane :is(.keymap__group h3, .settings-section .extensions h3, .mcp-servers__group, .providers__heading) { margin: 18px 0 0; font-size: calc(10.5px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
+.settings--pane :is(.keymap__group h3, .settings-section .extensions h3, .mcp-servers__group, .providers__heading) { margin: 18px 0 0; font-size: var(--superego-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
 /* Shortcuts' list has its own groups, a card each: no card around them. */
 .settings--pane .settings-card:has(> .keymap) { padding: 0; background: none; box-shadow: none; }
 .settings--pane .keymap { padding: 8px 0 0; }
@@ -688,18 +681,18 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* A machine gone away: its settings as they were, greyed and out of reach (inert), under a word on why. */
 .settings-section.is-stale { opacity: 0.5; }
 .settings__stale { margin: 12px 0 0; padding: 6px 10px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); }
-.settings--pane .settings__stale { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
-.setting, .provider, .profile-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
+.settings--pane .settings__stale { padding: 8px 12px; border: 0; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+.setting, .provider, .profile-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--superego-line); }
 .provider.is-focused { box-shadow: inset 2px 0 0 var(--superego-accent); padding-left: 10px; }
 .setting__label { min-width: 0; }
-.profile-row__scope { margin-left: 4px; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); }
+.profile-row__scope { margin-left: 4px; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); }
 .setting__control { flex: none; }
 .setting__control .superego-select { max-width: 280px; }
 /* A choice spelled out (controls.tsx's Choices): under its setting's name, the full width, each option a radio with its
    name and what it does; drawn ones (choice-previews.tsx) as cards side by side, the drawing over the words. */
 .setting--choices { flex-direction: column; align-items: stretch; gap: 10px; }
 .setting--choices > .setting__control { flex: none; min-width: 0; container-type: inline-size; }
-.choices { display: flex; flex-direction: column; border-radius: 8px; box-shadow: 0 0 0 1px var(--superego-line); overflow: hidden; }
+.choices { display: flex; flex-direction: column; border-radius: var(--superego-radius); box-shadow: 0 0 0 1px var(--superego-line); overflow: hidden; }
 .choice { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 2px 10px; width: 100%; margin: 0; padding: 8px 12px; border: 0; background: none; font: inherit; color: var(--superego-text); text-align: left; cursor: default; -webkit-tap-highlight-color: transparent; }
 .choices:not(.choices--previews) > .choice + .choice { box-shadow: inset 0 1px 0 var(--superego-line); }
 .choice:not(:disabled):hover { background: var(--superego-hover); }
@@ -709,9 +702,9 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .choice[aria-checked="true"] .choice__mark::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #fff; }
 .choice__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .choice__label { font-weight: 500; }
-.choice__description { font-size: calc(12px * var(--superego-text-scale)); color: var(--superego-muted); }
+.choice__description { font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .choices--previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; border-radius: 0; box-shadow: none; overflow: visible; }
-.choices--previews > .choice { grid-template-rows: auto 1fr; padding: 8px 10px 10px; border-radius: 10px; box-shadow: 0 0 0 1px var(--superego-line); }
+.choices--previews > .choice { grid-template-rows: auto 1fr; padding: 8px 10px 10px; border-radius: var(--superego-radius); box-shadow: 0 0 0 1px var(--superego-line); }
 .choices--previews > .choice[aria-checked="true"] { box-shadow: 0 0 0 2px var(--superego-accent); background: color-mix(in srgb, var(--superego-accent) 6%, transparent); }
 .choices--previews .choice-preview { grid-column: 1 / -1; display: block; width: 100%; height: auto; margin-bottom: 8px; }
 /* Too narrow for cards side by side (a phone): one under another, each its drawing beside its words. */
@@ -746,29 +739,29 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* The names sit under the stops: the first and last at the track's ends, the rest spaced evenly between. */
 .step-slider__stops { display: flex; justify-content: space-between; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .step-slider__stops .is-current { color: var(--superego-text); }
-.setting__error { color: var(--superego-status-error); font-size: calc(12px * var(--superego-text-scale)); }
+.setting__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 .theme-tools > .setting__error { margin: 8px 0 0; }
 /* Settings → Appearance's themes (themes.tsx): a picker with the chosen one's swatch, both themes as they look under
    the pickers, and importing. Each sample is drawn in its own colour-scheme, whatever the window's. */
 .theme-picker { display: inline-flex; align-items: center; gap: 8px; }
-.theme-swatch { display: inline-flex; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); }
+.theme-swatch { display: inline-flex; border-radius: var(--superego-radius-sm); overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); }
 .theme-swatch__side { display: inline-flex; gap: 3px; padding: 5px 6px; }
 .theme-swatch__side > span { width: 8px; height: 8px; border-radius: 50%; }
-.theme-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
+.theme-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-line); }
 .theme-sample { min-width: 0; border-radius: var(--superego-radius); overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); color: var(--superego-text); background: var(--superego-bg); }
 .theme-sample pre { margin: 0; padding: 8px 10px; font-family: var(--superego-mono); font-size: var(--superego-text-xs); line-height: 1.55; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .theme-sample__code { background: var(--superego-surface); }
 .theme-sample__code > :first-child { font-style: italic; }
 .theme-sample__terminal { background: var(--superego-terminal-bg); }
-.theme-tools__import { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
+.theme-tools__import { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-line); }
 .keymap { padding: 4px 0 8px; }
 .keymap__head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.keymap__group h3 { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
-.keymap__row { display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--superego-border); }
+.keymap__group h3 { font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
+.keymap__row { display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--superego-line); }
 .keymap__label { display: flex; flex-direction: column; min-width: 0; }
 .keymap__clash { font-size: var(--superego-text-sm); color: var(--superego-status-error); }
 .keymap__clash::before { content: '! '; font-weight: 600; }
-.keymap__keys { font: inherit; color: inherit; background: var(--superego-field-bg); border: 1px solid var(--superego-field-edge); border-radius: 5px; padding: 2px 8px; min-width: 96px; min-height: 24px; text-align: center; cursor: default; }
+.keymap__keys { font: inherit; color: inherit; background: var(--superego-field-bg); border: 1px solid var(--superego-field-edge); border-radius: var(--superego-radius-sm); padding: 2px 8px; min-width: 96px; min-height: 24px; text-align: center; cursor: default; }
 .keymap__keys:focus-visible { outline: none; }
 .keymap__keys.is-recording { outline: 2px solid var(--superego-ring); outline-offset: 2px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 .keymap__keys.is-clash { border-style: dashed; border-color: var(--superego-status-error); }
@@ -793,7 +786,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .provider.is-compact .superego-button { min-height: 24px; padding-block: 0; }
 .providers__find { display: flex; gap: 8px; align-items: center; margin: 14px 0 4px; }
 .providers__find .superego-field { flex: 1; }
-.providers__heading { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
+.providers__heading { font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
 .provider-form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: baseline; margin: 8px 0 12px; padding: 12px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); }
 .provider-form label { color: var(--superego-muted); }
 .provider-form textarea { min-height: 72px; font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
@@ -819,19 +812,19 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .model-picker__popover { width: 340px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 /* The list gives way to the room the popover has (on a phone, what's left of the screen), scrolling. */
 .model-picker__list { flex: 0 1 auto; min-height: 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; outline: none; }
-.model-picker__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; }
+.model-picker__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; }
 .model-picker__heading-title { flex: none; }
-.model-picker__badge { flex: none; padding: 1px 5px; border-radius: 4px; background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; text-transform: none; letter-spacing: 0; line-height: 1.3; white-space: nowrap; }
+.model-picker__badge { flex: none; padding: 1px 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; text-transform: none; letter-spacing: 0; line-height: 1.3; white-space: nowrap; }
 button.model-picker__badge { border: none; font-family: inherit; cursor: pointer; }
 button.model-picker__badge:hover,
 button.model-picker__badge[aria-expanded="true"] { background: var(--superego-hover); color: var(--superego-text); }
 button.model-picker__badge:focus-visible { outline: 2px solid var(--superego-accent); outline-offset: 1px; }
 .model-picker__badge--tools-offline,
-.model-picker__badge--signed-out { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.model-picker__badge--signed-out { color: var(--superego-status-blocked-text); }
 .model-picker__capability-note { display: flex; flex-direction: column; gap: 2px; padding: 2px 8px 6px; font-size: var(--superego-text-xs); color: var(--superego-muted); line-height: 1.4; }
 .model-picker__capability-note[data-capability-state="tools-offline"],
-.model-picker__capability-note[data-capability-state="signed-out"] { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
-.model-picker__item { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 4px; cursor: default; user-select: none; outline: none; min-height: calc(24px * var(--superego-text-scale)); }
+.model-picker__capability-note[data-capability-state="signed-out"] { color: var(--superego-status-blocked-text); }
+.model-picker__item { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: var(--superego-radius-xs); cursor: default; user-select: none; outline: none; min-height: calc(24px * var(--superego-text-scale)); }
 .model-picker__item[data-selected]:not([data-highlighted]) { background: var(--superego-selected); }
 .model-picker__item[data-highlighted] { background: var(--superego-accent); color: var(--superego-accent-text); }
 .model-picker__item.is-unavailable { color: var(--superego-faint); }
@@ -840,19 +833,19 @@ button.model-picker__badge:focus-visible { outline: 2px solid var(--superego-acc
 /* Another kind of agent's group says what it runs, and why its models can't be picked when they can't. */
 .model-picker__about { font-weight: 400; text-transform: none; letter-spacing: 0; }
 .model-picker__item[data-highlighted] .model-picker__why { color: inherit; opacity: .8; }
-.model-picker__star { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0; }
+.model-picker__star { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--superego-radius-xs); background: none; color: inherit; opacity: 0; }
 .model-picker__item:hover .model-picker__star, .model-picker__item[data-highlighted] .model-picker__star, .model-picker__star.is-on { opacity: 1; }
 .model-picker__star.is-on { color: var(--superego-accent); }
 .model-picker__item[data-highlighted] .model-picker__star.is-on { color: inherit; }
-.model-picker__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); padding: 4px 8px; }
+.model-picker__note { color: var(--superego-muted); font-size: var(--superego-text-sm); padding: 4px 8px; }
 .model-picker__note:empty { display: none; }
 /* Settings → Models & Providers → Favourite models, dragged into their order. */
 .favourites { margin: 8px 0 0; }
-.favourite { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--superego-border); }
+.favourite { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--superego-line); }
 .favourite.is-unavailable .favourite__name { color: var(--superego-faint); }
 .favourite.is-dragging { opacity: .4; }
 .favourite.is-over { box-shadow: inset 0 2px 0 var(--superego-accent); }
-.favourite__grip { cursor: grab; color: var(--superego-faint); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; }
+.favourite__grip { cursor: grab; color: var(--superego-faint); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--superego-radius-xs); background: none; }
 .favourite__grip:hover { color: var(--superego-text); background: var(--superego-hover); }
 .favourite__name { flex: 1; min-width: 0; }
 .favourites__add { margin-top: 8px; }
@@ -870,14 +863,14 @@ button.model-picker__badge:focus-visible { outline: 2px solid var(--superego-acc
 .auth-flow__device { margin: 6px 0; }
 .auth-flow__device .auth-flow__row { align-items: center; }
 /* A device sign-in's code: large, in mono, the whole of it selected by a click (or reaching it by the keyboard). */
-.auth-flow__code { padding: 4px 12px; border-radius: 8px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font: 600 calc(20px * var(--superego-text-scale)) var(--superego-mono); letter-spacing: .1em; user-select: all; -webkit-user-select: all; cursor: text; }
+.auth-flow__code { padding: 4px 12px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-control-edge); font: 600 calc(20px * var(--superego-text-scale)) var(--superego-mono); letter-spacing: .1em; user-select: all; -webkit-user-select: all; cursor: text; }
 .auth-flow__code:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 2px; }
 /* A machine: one line (state, name, host, the one thing it needs, its ···), and under it, lined up with the name, what
    else there is to say. */
-.machine-row { padding: 8px 0; border-bottom: 1px solid var(--superego-border); }
+.machine-row { padding: 8px 0; border-bottom: 1px solid var(--superego-line); }
 /* Wrapped on a narrow window, its state and ··· stay with the first line. */
 .machine-row__head { display: flex; align-items: flex-start; gap: 8px; }
-.machine-row__colour { flex: none; height: 26px; display: inline-flex; align-items: center; padding: 0 3px; margin: 0 -3px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; }
+.machine-row__colour { flex: none; height: 26px; display: inline-flex; align-items: center; padding: 0 3px; margin: 0 -3px; border: 0; border-radius: var(--superego-radius-xs); background: none; color: inherit; font: inherit; }
 button.machine-row__colour { cursor: pointer; }
 button.machine-row__colour:hover { background: var(--superego-hover); }
 /* Its state's shape (a dot, a ring, a spinner) in the machine's colour, where it has one. */
@@ -888,17 +881,17 @@ button.machine-row__colour:hover { background: var(--superego-hover); }
 .machine-row__head > .machine-row__menu { flex: none; margin-top: 1px; }
 .machine-row__title { flex: 1; min-width: 0; min-height: 26px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .machine-row__label, .machine-row__name { font: inherit; color: inherit; min-width: 0; }
-.machine-row__label { field-sizing: content; min-width: 4ch; max-width: 100%; background: none; border: 1px solid transparent; border-radius: 4px; padding: 0 4px; margin: 0 -5px; }
+.machine-row__label { field-sizing: content; min-width: 4ch; max-width: 100%; background: none; border: 1px solid transparent; border-radius: var(--superego-radius-xs); padding: 0 4px; margin: 0 -5px; }
 .machine-row__label:hover, .machine-row__label:focus { border-color: var(--superego-border); outline: none; }
-.machine-row__facts { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); min-width: 0; overflow-wrap: anywhere; }
+.machine-row__facts { color: var(--superego-muted); font-size: var(--superego-text-sm); min-width: 0; overflow-wrap: anywhere; }
 .machine-row__notes { padding-left: 22px; }
 .machine-row__notes:empty { display: none; }
 .machine-row__line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.machine-row .superego-button:is(.machine-row__action, .machine-row__small), .machine-row__ui .superego-button, .machine-row__revoked .superego-button { min-height: 20px; padding: 1px 8px; font-size: calc(12px * var(--superego-text-scale)); }
-.machine-row__ui-summary { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0; padding: 0; font: inherit; font-size: calc(12px * var(--superego-text-scale)); color: var(--superego-muted); background: none; border: 0; border-radius: 4px; cursor: default; }
+.machine-row .superego-button:is(.machine-row__action, .machine-row__small), .machine-row__ui .superego-button, .machine-row__revoked .superego-button { min-height: 20px; padding: 1px 8px; font-size: var(--superego-text-sm); }
+.machine-row__ui-summary { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0; padding: 0; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); background: none; border: 0; border-radius: var(--superego-radius-xs); cursor: default; }
 .machine-row__ui-summary:hover { color: var(--superego-text); }
 .machine-row__ui-summary:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 2px; }
-.machine-row__caret { transition: transform .12s; }
+.machine-row__caret { transition: transform var(--superego-duration-fast); }
 .machine-row__ui-summary[aria-expanded="true"] .machine-row__caret { transform: rotate(90deg); }
 .machine-row__uis > .settings__note, .machine-row__ui { padding-left: 14px; }
 .machine-row__revoked { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
@@ -906,18 +899,18 @@ button.machine-row__colour:hover { background: var(--superego-hover); }
 .machine-add { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; max-width: 460px; }
 .machine-add__open { padding: 12px 0; }
 code { font-family: var(--superego-mono); font-size: .92em; }
-.service-notice { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: calc(12px * var(--superego-text-scale)); }
+.service-notice { margin: 0 0 8px; padding: 8px 10px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: var(--superego-text-sm); }
 .service-notice__label { font-weight: 600; cursor: default; overflow-wrap: anywhere; }
 .service-notice__detail { color: var(--superego-status-error); margin-top: 2px; }
 /* In the rail's popover, room for why. */
 .service-notice__note { color: var(--superego-muted); margin-top: 2px; }
 .service-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
-.service-notice__actions .superego-button { padding: 2px 8px; font-size: calc(12px * var(--superego-text-scale)); }
+.service-notice__actions .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
 .service-notice.is-deferred { padding: 0; background: none; box-shadow: none; }
 /* A remote profile's UI waiting for this computer's say, over the composer (profile-ui-notice.tsx). */
-.profile-ui-notice { padding: 8px 10px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: calc(12px * var(--superego-text-scale)); }
+.profile-ui-notice { padding: 8px 10px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: var(--superego-text-sm); }
 .profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
-.profile-ui-notice__actions .superego-button { padding: 2px 8px; font-size: calc(12px * var(--superego-text-scale)); }
+.profile-ui-notice__actions .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
 .profile-ui-notice__actions .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }
 .profile-ui-notice__files { list-style: none; margin: 6px 0 0; padding: 0; color: var(--superego-muted); }
 .profile-ui-notice__file { font: inherit; font-family: var(--superego-mono); color: var(--superego-text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }
@@ -927,7 +920,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .profile-ui-marker:hover { color: var(--superego-text); }
 .profile-source { padding: 12px 16px; overflow: auto; height: 100%; box-sizing: border-box; }
 .profile-source pre { margin-top: 8px; }
-.machine-row__ui { margin-top: 4px; display: flex; align-items: center; gap: 8px; color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); }
+.machine-row__ui { margin-top: 4px; display: flex; align-items: center; gap: 8px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 .machine-row__ui b { color: var(--superego-text); font-weight: 500; }
 .auth-notice__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .auth-notice__dismiss { flex: none; width: 20px; height: 20px; min-height: 20px; margin: -2px -4px 0 0; color: var(--superego-muted); box-shadow: none; background: none; }
@@ -981,8 +974,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
    then the folder, wider. Under the prompt, the model at the width of its longest name, what it runs on over how it's
    signed in beside it; then Advanced, quiet: the profile and thinking side by side, extensions' fields under them. */
 .new-thread__projects { display: flex; flex-wrap: wrap; gap: 6px; }
-.new-thread__project { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--superego-border); border-radius: 8px;
-  background: var(--superego-fill); font: inherit; font-size: var(--superego-text-ui); font-weight: 500; color: var(--superego-muted); cursor: default; transition: background-color .12s, border-color .12s, color .12s; }
+.new-thread__project { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius);
+  background: var(--superego-fill); font: inherit; font-size: var(--superego-text-ui); font-weight: 500; color: var(--superego-muted); cursor: default; transition: background-color var(--superego-duration-fast), border-color var(--superego-duration-fast), color var(--superego-duration-fast); }
 .new-thread__project > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-thread__project > .project-icon { flex: none; }
 .new-thread__project:hover { background: var(--superego-hover); color: var(--superego-text); }
@@ -990,14 +983,14 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__project:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .new-thread__project--any { border-style: dashed; background: none; color: var(--superego-faint); }
 .new-thread__project--any[aria-checked="true"] { border-style: solid; }
-.new-thread__seat { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; margin-top: 4px; padding: 3px 10px 3px 4px; border: 1px solid var(--superego-border); border-radius: 8px;
+.new-thread__seat { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; margin-top: 4px; padding: 3px 10px 3px 4px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius);
   background: var(--superego-fill); font-size: var(--superego-text-sm); }
 .new-thread__seat > kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__machine { flex: none; padding-left: 6px; font-weight: 500; }
 .new-thread__machine-pick { display: flex; outline: none; }
 /* What's typed over the projects or the machines, narrowing them: a quiet tag beside the row's key; tinted when
    nothing matches. */
-.type-filter { display: inline-flex; align-self: center; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--superego-hover);
+.type-filter { display: inline-flex; align-self: center; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: var(--superego-radius); background: var(--superego-hover);
   font: var(--superego-text-xs) var(--superego-mono); font-weight: 400; color: var(--superego-muted); white-space: pre; }
 .type-filter--none { color: var(--superego-status-error-text); }
 /* Cut short at its start, where it's long: its folder's own name is at its end. */
@@ -1009,13 +1002,13 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__model .model-picker__button { min-width: 0; max-width: 100%; }
 .new-thread__model .new-thread__summary { display: flex; flex-direction: column; justify-content: center; min-height: 30px; margin: 0; }
 .new-thread__advanced { display: flex; flex-direction: column; gap: var(--superego-space-3); }
-.new-thread__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--superego-space-2); height: 24px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: 6px;
+.new-thread__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--superego-space-2); height: 24px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: var(--superego-radius-sm);
   background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); cursor: default; }
 .new-thread__disclosure:not(:disabled):hover { color: var(--superego-text); background: var(--superego-hover); }
 .new-thread__disclosure:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .new-thread__disclosure kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__disclosure kbd + kbd { margin-left: -2px; }
-.new-thread__caret { flex: none; transition: transform .15s; }
+.new-thread__caret { flex: none; transition: transform var(--superego-duration-fast); }
 .new-thread__advanced[data-open] .new-thread__caret { transform: rotate(90deg); }
 .new-thread__advanced-body { display: flex; flex-direction: column; gap: var(--superego-space-3); padding-left: 19px; }
 /* The model menu's button takes its column, however narrow, as the selects beside it do. */
@@ -1080,7 +1073,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .superego-menu__item[data-highlighted] .profile-menu__about { color: inherit; opacity: .8; }
 .profile-menu__none { color: var(--superego-muted); }
 .superego-menu__item[data-highlighted] .profile-menu__none { color: inherit; }
-.new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-border); background: var(--superego-sidebar-bg); }
+.new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-line); background: var(--superego-sidebar-bg); }
 .new-thread__foot kbd { font: var(--superego-text-xs) var(--superego-mono); opacity: .75; }
 /* The folder field's list of recent folders, under it: each by its name, the folder it's in beside. */
 /* New project (NewProject.tsx): the folder, then its icon beside its name, then the icon's field. */
@@ -1093,10 +1086,10 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__identity { display: flex; align-items: flex-end; gap: var(--superego-space-3); }
 /* The icon as it'll be, a tile the height of the name's field: a little nod to the choice as it's made. */
 .new-project__tile { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--superego-radius-lg); background: var(--superego-hover); color: var(--superego-muted); }
-.new-project__tile img { border-radius: 4px; object-fit: contain; }
+.new-project__tile img { border-radius: var(--superego-radius-xs); object-fit: contain; }
 /* An image to the tile's edges, its corners as the sidebar's (3px at 16 across: 8px at 44). */
 .new-project__tile--image { background: none; }
-.new-project__tile--image :is(img, .project-icon--image) { width: 44px; height: 44px; border-radius: 8px; }
+.new-project__tile--image :is(img, .project-icon--image) { width: 44px; height: 44px; border-radius: var(--superego-radius); }
 .new-project__image { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; padding: 0 2px 0 10px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-ui); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .new-project__note { color: var(--superego-muted); margin: 0; }
 .new-project__problem { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-sm); }
@@ -1119,7 +1112,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .edit-project__machines { display: flex; flex-direction: column; gap: var(--superego-space-1); }
 .edit-project__machines ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
 .edit-project__machine { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; padding: 3px 6px 3px 10px; font-size: var(--superego-text-sm); }
-.edit-project__machine + .edit-project__machine { border-top: 1px solid var(--superego-border); }
+.edit-project__machine + .edit-project__machine { border-top: 1px solid var(--superego-line); }
 .edit-project__machine-name { flex: none; font-weight: 500; }
 .edit-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .edit-project__machine-missing { flex: 1; color: var(--superego-faint); }
@@ -1129,7 +1122,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .delete-project__summary { margin: 0; font-size: var(--superego-text-sm); }
 .delete-project__machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
 .delete-project__machine { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 32px; padding: 3px 10px; font-size: var(--superego-text-sm); }
-.delete-project__machine + .delete-project__machine { border-top: 1px solid var(--superego-border); }
+.delete-project__machine + .delete-project__machine { border-top: 1px solid var(--superego-line); }
 .delete-project__machine.is-offline { opacity: .6; }
 .delete-project__machine-name { flex: none; font-weight: 500; }
 .delete-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
@@ -1150,7 +1143,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .folder-field .superego-field { width: 100%; }
 /* Above fields below it, including New thread's prompt (z-index: 2). */
 .folder-field__list { position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 4px); max-height: min(300px, 40vh); overflow: auto; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
-.folder-field__item { display: flex; align-items: baseline; gap: var(--superego-space-3); padding: 5px 10px; border-radius: calc(var(--superego-radius-lg) - 4px); cursor: default; }
+.folder-field__item { display: flex; align-items: baseline; gap: var(--superego-space-3); padding: 5px 10px; border-radius: calc(var(--superego-radius-lg) - var(--superego-radius-xs)); cursor: default; }
 .folder-field__item.is-active { background: var(--superego-selected); }
 .folder-field__name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .folder-field__path { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); font: var(--superego-text-xs) var(--superego-mono); }
@@ -1158,7 +1151,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 
 .action-log .superego-dialog__body { padding: 0 var(--superego-space-4) var(--superego-space-4); }
 .action-log__table { width: 100%; border-collapse: collapse; font-size: var(--superego-text-sm); }
-.action-log__table th { position: sticky; top: 0; background: var(--superego-bg); text-align: left; font-weight: 500; color: var(--superego-muted); padding: var(--superego-space-2) 6px; border-bottom: 1px solid var(--superego-border); }
+.action-log__table th { position: sticky; top: 0; background: var(--superego-bg); text-align: left; font-weight: 500; color: var(--superego-muted); padding: var(--superego-space-2) 6px; border-bottom: 1px solid var(--superego-line); }
 .action-log__table td { padding: 5px 6px; border-bottom: 1px solid color-mix(in srgb, var(--superego-border) 50%, transparent); vertical-align: top; font-family: var(--superego-mono); font-size: var(--superego-text-xs); }
 .action-log__table td:nth-child(2) { font-family: var(--superego-font); font-size: var(--superego-text-sm); white-space: nowrap; }
 .action-log__table td code { word-break: break-all; color: var(--superego-muted); }
@@ -1171,24 +1164,24 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .web-access:empty { display: none; }
 .web-access__row { display: flex; align-items: center; gap: var(--superego-space-2); }
 .web-access__url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); }
-.web-pair { display: flex; gap: var(--superego-space-4); align-items: center; padding: var(--superego-space-3); border: 1px solid var(--superego-border); border-radius: 10px; }
+.web-pair { display: flex; gap: var(--superego-space-4); align-items: center; padding: var(--superego-space-3); border: 1px solid var(--superego-border); border-radius: var(--superego-radius); }
 /* Dark on light whatever the theme: what a camera reads best. */
 .settings--pane .web-pair { border: 0; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
-.web-pair__qr { flex: none; width: 148px; height: 148px; border-radius: 6px; overflow: hidden; background: white; }
+.web-pair__qr { flex: none; width: 148px; height: 148px; border-radius: var(--superego-radius-sm); overflow: hidden; background: white; }
 .web-pair__qr svg { display: block; width: 100%; height: 100%; }
 .web-pair__how { display: grid; gap: 6px; min-width: 0; }
 .web-pair__link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); font-size: var(--superego-text-xs); }
 .web-pair__code { font-size: 1.15em; font-weight: 600; letter-spacing: .06em; }
 .web-pair__actions { display: flex; gap: 6px; }
-.web-device { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--superego-border); }
+.web-device { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--superego-line); }
 .web-device__actions { display: flex; gap: 6px; flex: none; }
 /* Settings → Remote & Access → Storage (settings/storage.tsx): when it was measured and Refresh over a card of rows, a
    leftover worktree's under Worktrees, set in; what a cleanup freed under its row. */
 .storage__head { display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; margin-top: 6px; }
 .storage__row--nested { padding-left: 14px; }
 .storage__path { font-family: var(--superego-mono); font-size: var(--superego-text-xs); overflow-wrap: anywhere; }
-.storage__warn { color: var(--superego-status-blocked-text); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
-.storage__done { color: var(--superego-status-success); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
+.storage__warn { color: var(--superego-status-blocked-text); font-size: var(--superego-text-sm); margin: 2px 0; }
+.storage__done { color: var(--superego-status-success); font-size: var(--superego-text-sm); margin: 2px 0; }
 .storage__actions { display: flex; gap: 6px; }
 
 /* Phones and narrow windows: one column, the sidebar a drawer, nothing hovering where a thumb goes. */
@@ -1227,7 +1220,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 :root[data-ios-standalone] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 12px); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
-.app__mobilebar > * { transition: opacity .2s; }
+.app__mobilebar > * { transition: opacity var(--superego-duration); }
 /* In the desktop app's window it's the window's title bar: it drags, and keeps the window's buttons' room: macOS's at
    its start (--lights, the system centring them on it: useWindowControls), or, where the system draws them over its
    end (the overlay), there (--controls), its own ··· (the app menu) just before them. */
@@ -1253,7 +1246,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .app.is-narrow .app__main { padding-top: 0; }
 .app__mobiletitle { flex: 1; min-width: 0; text-align: center; font-size: calc(17px * var(--superego-text-size)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The thread's title opens its sheet: the status, the title, a chevron that says there's more, as iOS's title menus. */
-button.app__mobiletitle { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--superego-text); font-family: inherit; cursor: default; -webkit-tap-highlight-color: transparent; transition: opacity .15s; }
+button.app__mobiletitle { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--superego-text); font-family: inherit; cursor: default; -webkit-tap-highlight-color: transparent; transition: opacity var(--superego-duration-fast); }
 button.app__mobiletitle:active, button.app__mobiletitle[aria-expanded="true"] { opacity: .45; transition: none; }
 .app__mobiletitle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 button.app__mobiletitle > svg { flex: none; color: var(--superego-muted); }
@@ -1263,13 +1256,13 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    work and avoids extra backdrop layers inside the fixed top bar. */
 .app__mobilebar .app__barbutton { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--superego-text);
   background: var(--superego-glass);
-  box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background-color .2s; }
+  box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform var(--superego-duration) cubic-bezier(.3, 1.6, .5, 1), background-color var(--superego-duration); }
 .app__mobilebar .app__barbutton:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
 /* A phone's thread sheet: the title bar's and what's beside the thread, up from the foot over the thread. */
 /* The thread's sheet (Base UI's Drawer, see Shell.tsx): up from the foot over a scrim. Under a finger it follows the
    swipe down (`--drawer-swipe-movement-y`, the scrim `--drawer-swipe-progress`); let go, it slides the rest of the way,
    as the sidebar's drawer does. */
-.app__scrim--sheet { z-index: 30; opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .4s cubic-bezier(.32, .72, 0, 1); }
+.app__scrim--sheet { z-index: 30; opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1); }
 .app__scrim--sheet:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 /* As tall as what's visible (viewport.ts): above the keyboard while the title is edited in it. */
 .app__sheet { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100dvh); z-index: 31; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -1279,9 +1272,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   margin: 0 var(--superego-space-2) var(--superego-space-2); padding: 0 var(--superego-space-4) var(--superego-space-4); border-radius: calc(var(--phone-radius) - var(--superego-space-2));
   background: color-mix(in srgb, var(--phone-grouped) 90%, transparent); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
   box-shadow: var(--superego-glass-edge), 0 18px 60px rgb(0 0 0 / .3); display: flex; flex-direction: column; font-size: calc(17px * var(--superego-text-size));
-  transform: translate3d(0, var(--drawer-swipe-movement-y, 0px), 0); transition: transform .4s cubic-bezier(.32, .72, 0, 1); will-change: transform; }
+  transform: translate3d(0, var(--drawer-swipe-movement-y, 0px), 0); transition: transform var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1); will-change: transform; }
 .thread-sheet:is([data-starting-style], [data-ending-style]) { transform: translate3d(0, calc(100% + 24px), 0); }
-.thread-sheet[data-ending-style], .app__scrim--sheet[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * 400ms); }
+.thread-sheet[data-ending-style], .app__scrim--sheet[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--superego-duration-slow)); }
 .thread-sheet[data-swiping], .app__scrim--sheet[data-swiping] { transition-duration: 0s; }
 @media (prefers-reduced-motion: reduce) { .thread-sheet, .app__scrim--sheet { transition: none; } }
 /* Its grabber (36 by 5, 5 under the top), its title and project in the middle, then its rows in iOS's inset groups: a
@@ -1291,7 +1284,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .thread-sheet__head { padding: 10px 8px 14px; min-width: 0; text-align: center; }
 .thread-sheet__title { font-weight: 600; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .thread-sheet__field { display: block; width: 100%; padding: 6px 12px; font: inherit; font-weight: 600; text-align: center; color: inherit; border: 0; border-radius: 12px; background: var(--phone-cell); outline: none; }
-.thread-sheet__field:focus { box-shadow: var(--superego-focus); }
+.thread-sheet__field:focus { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .thread-sheet__project { margin-top: 2px; font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-sheet__header { margin: 4px 16px 6px; font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
 .thread-sheet__group { flex: none; margin-bottom: 20px; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
@@ -1330,11 +1323,11 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* Base UI's mark for what's pressed, not dragged, in a drawer or sheet (Shell.tsx): no box of its own. */
 .app__drawer-content { display: contents; }
 .app__drawer > .app__sidebar { height: 100%; margin: 0; border-radius: 0; box-shadow: var(--superego-shadow-float); padding-top: env(safe-area-inset-top); outline: none; overscroll-behavior: contain;
-  transform: translate3d(var(--drawer-swipe-movement-x, 0px), 0, 0); transition: transform .4s cubic-bezier(.32, .72, 0, 1); will-change: transform; }
+  transform: translate3d(var(--drawer-swipe-movement-x, 0px), 0, 0); transition: transform var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1); will-change: transform; }
 .app__drawer > .app__sidebar:is([data-starting-style], [data-ending-style]) { transform: translate3d(calc(-100% - 24px), 0, 0); }
-.app__scrim--drawer { opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .4s cubic-bezier(.32, .72, 0, 1); }
+.app__scrim--drawer { opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1); }
 .app__scrim--drawer:is([data-starting-style], [data-ending-style]) { opacity: 0; }
-.app__drawer > .app__sidebar[data-ending-style], .app__scrim--drawer[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * 400ms); }
+.app__drawer > .app__sidebar[data-ending-style], .app__scrim--drawer[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--superego-duration-slow)); }
 .app__drawer > .app__sidebar[data-swiping], .app__scrim--drawer[data-swiping] { transition-duration: 0s; }
 @media (prefers-reduced-motion: reduce) { .app__drawer > .app__sidebar, .app__scrim--drawer { transition: none; } }
 /* In it, the desktop sidebar itself (its head, rows and foot), on the side's ground, a touch bigger (its rows 32
@@ -1380,7 +1373,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .dock__row { display: flex; align-items: flex-end; gap: var(--superego-space-2); }
 .dock__row > .dock__box { flex: 1; min-width: 0; }
 .composer__plus { width: 44px; height: 44px; min-height: 44px; border-radius: 50%; color: var(--superego-text); background: var(--superego-glass); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
-  box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+  box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform var(--superego-duration) cubic-bezier(.3, 1.6, .5, 1); }
 .composer__plus:active:not(:disabled) { transform: scale(1.08); transition-duration: .08s; }
 .app.is-narrow .dock__box { min-height: 44px; border-radius: 22px; padding: 6px 6px 6px 16px; }
 .app.is-narrow .dock__box:has(.composer__files) { padding-top: 10px; }
@@ -1446,7 +1439,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .superego-dialog {
     top: calc(env(safe-area-inset-top) + 10px); height: calc(var(--superego-viewport-height, 100dvh) - env(safe-area-inset-top) - 10px) !important; max-height: none;
     border-radius: calc(var(--phone-radius) - 18px) calc(var(--phone-radius) - 18px) 0 0; box-shadow: 0 -1px 0 light-dark(transparent, rgb(255 255 255 / .1)), 0 0 40px rgb(0 0 0 / .25);
-    transition: transform .45s cubic-bezier(.32, .72, 0, 1), opacity .2s;
+    transition: transform var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1), opacity var(--superego-duration);
   }
   .superego-dialog[data-starting-style], .superego-dialog[data-ending-style] { opacity: 1; transform: translateY(100%); }
   .superego-dialog__frame { max-height: none; }
@@ -1455,14 +1448,14 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
      forward by how far it's gone (`--drawer-swipe-progress`, 0 at rest, 1 gone). Holding changes (`data-unsaved`), it
      only tugs: it moves a fifth as far, and letting go asks (dialog.tsx's Discard). */
   .superego-dialog__viewport { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 51; }
-  .superego-dialog[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * .45s); }
+  .superego-dialog[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--superego-duration-slow)); }
   .superego-dialog[data-unsaved][data-swiping] { transform: translate3d(0, calc(var(--drawer-swipe-movement-y, 0px) / 5), 0) !important; }
-  .superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%); background: rgb(0 0 0 / .32); opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .45s cubic-bezier(.32, .72, 0, 1); }
-  .superego-dialog__backdrop[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * .45s); }
+  .superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%); background: rgb(0 0 0 / .32); opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1); }
+  .superego-dialog__backdrop[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--superego-duration-slow)); }
   .superego-dialog__backdrop[data-swiping] { transition-duration: 0s; }
   :root:has(.superego-dialog--sheet[data-unsaved]) .superego-dialog__backdrop { opacity: calc(1 - var(--drawer-swipe-progress, 0) / 5); }
   :root:has(.superego-dialog--sheet) body { background: #000; }
-  .app__indent { --back: calc(1 - var(--drawer-swipe-progress, 0)); transform-origin: top center; transition: transform .45s cubic-bezier(.32, .72, 0, 1), border-radius .45s; }
+  .app__indent { --back: calc(1 - var(--drawer-swipe-progress, 0)); transform-origin: top center; transition: transform var(--superego-duration-slow) cubic-bezier(.32, .72, 0, 1), border-radius var(--superego-duration-slow); }
   :root:has(.superego-dialog--sheet[data-unsaved]) .app__indent { --back: calc(1 - var(--drawer-swipe-progress, 0) / 5); }
   :root:has(.superego-dialog--sheet:not([data-ending-style])) .app__indent {
     transform: translateY(calc((env(safe-area-inset-top) - 6px) * var(--back))) scale(calc(1 - .08 * var(--back)));
@@ -1506,8 +1499,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
      it says at the leading edge, the switch at the trailing, an aside under it quieter. */
   .new-thread__body label:has(> input[type="checkbox"]) { flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: var(--superego-space-3); min-height: 48px; padding: 10px var(--superego-space-4); border-radius: var(--phone-card-radius); background: var(--phone-cell); font-size: inherit; }
   .new-thread__body label:has(> input[type="checkbox"]) em { display: block; margin-top: 2px; font-size: calc(13px * var(--superego-text-size)); }
-  .new-thread__body input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 16px; background: var(--superego-track); transition: background-color .2s; }
-  .new-thread__body input[type="checkbox"]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgb(0 0 0 / .15), 0 3px 1px rgb(0 0 0 / .06); transition: transform .2s cubic-bezier(.3, 1.3, .5, 1); }
+  .new-thread__body input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 16px; background: var(--superego-track); transition: background-color var(--superego-duration); }
+  .new-thread__body input[type="checkbox"]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgb(0 0 0 / .15), 0 3px 1px rgb(0 0 0 / .06); transition: transform var(--superego-duration) cubic-bezier(.3, 1.3, .5, 1); }
   .new-thread__body input[type="checkbox"]:checked { background: var(--superego-accent); }
   .new-thread__body input[type="checkbox"]:checked::before { transform: translateX(20px); }
   .new-thread__composer .dock__box { border-radius: var(--phone-card-radius); background: var(--phone-cell); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1616,7 +1609,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 
 .thread__tools { display: inline-flex; align-items: center; gap: var(--superego-space-2); flex: 0 1 auto; min-width: 0; }
 .thread__tools > * { flex: none; }
-.app__titlebar .thread__panes { width: 28px; height: 28px; min-height: 28px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__titlebar .thread__panes { width: 28px; height: 28px; min-height: 28px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-muted); }
 .app__titlebar .thread__panes:hover { background: var(--superego-hover); color: var(--superego-text); }
 
 /* Panes: the thread and its panes as a row of columns that scrolls sideways (Dinky's scrolling layout). */
@@ -1636,7 +1629,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes:not(.panes--narrow) { padding: var(--sheet-top) 0 var(--side-inset) var(--side-inset); scroll-padding-inline: var(--side-inset); }
 .panes:not(.panes--narrow) > .panes__column { border-radius: var(--side-radius); }
 .panes__gap { flex: none; width: 8px; cursor: col-resize; position: relative; display: grid; place-items: center; }
-.panes__gap::after { content: ''; width: 3px; height: 28px; border-radius: 2px; background: var(--superego-faint); opacity: .45; transition: opacity .12s, height .12s, background-color .12s; }
+.panes__gap::after { content: ''; width: 3px; height: 28px; border-radius: 2px; background: var(--superego-faint); opacity: .45; transition: opacity var(--superego-duration-fast), height var(--superego-duration-fast), background-color var(--superego-duration-fast); }
 .panes__gap:hover::after, .panes__gap:active::after { opacity: 1; height: 40px; background: var(--superego-muted); }
 /* While a column is dragged: the cursor stays, and nothing under it is selected. */
 .is-resizing-columns, .is-resizing-columns * { cursor: col-resize !important; user-select: none !important; }
@@ -1645,7 +1638,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    (--column-lift): see Focus below, and the thread kept in view. */
 .panes:not(.panes--narrow) > .panes__column {
   box-shadow: var(--column-ring, 0 0 #0000), var(--column-lift, 0 0 #0000), 0 0 0 .5px var(--superego-line);
-  transition: box-shadow .15s;
+  transition: box-shadow var(--superego-duration-fast);
 }
 .panes__column--thread > .thread { flex: 1; min-width: 0; }
 .panes__column--thread .thread__column { max-width: calc(100% - 2 * var(--superego-space-4)); }
@@ -1656,11 +1649,11 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes__tab {
   display: flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 8px 0 14px; position: relative; z-index: 1;
   background: var(--superego-pane-tab); font-size: var(--superego-text-sm); color: var(--superego-muted); white-space: nowrap;
-  transition: box-shadow .15s;
+  transition: box-shadow var(--superego-duration-fast);
 }
 /* A bar a pane kind draws of its own under it is part of the same head: the same tint, no line. (Its `PaneHeader`
    goes in the tab itself.) */
-.panes__body .pane-bar { background: var(--superego-pane-tab); border-bottom: 0; position: relative; z-index: 1; transition: box-shadow .15s; }
+.panes__body .pane-bar { background: var(--superego-pane-tab); border-bottom: 0; position: relative; z-index: 1; transition: box-shadow var(--superego-duration-fast); }
 :is(.panes__tab, .panes__body .pane-bar)[data-scrolled] { box-shadow: 0 1px 4px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .45)); }
 
 .panes__label { flex: 0 1 auto; display: flex; min-width: 0; max-width: max(50%, 140px); text-align: left; font: inherit; font-weight: 500; color: var(--superego-text); background: none; border: 0; padding: 0; cursor: default; white-space: nowrap; }
@@ -1678,10 +1671,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .pane-item { display: inline-flex; align-items: center; flex: none; }
 .panes__more, .pane-toolbar__more { flex: none; display: flex; }
 .pane-toolbar { --overflow-end: var(--superego-space-2); }
-.pane-toolbar__more-button { width: 26px; height: 26px; min-height: 26px; box-shadow: none; background: none; color: var(--superego-muted); }
-.pane-toolbar__more-button:hover, .pane-toolbar__more-button[data-popup-open] { background: var(--superego-hover); color: var(--superego-text); }
 .panes__tools .layout-note { flex: 1 1 0; contain: inline-size; white-space: nowrap; }
-.panes__close, .panes__maximize, .panes__mention { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--superego-faint); background: none; border: 0; border-radius: 5px; padding: 0; cursor: default; }
+.panes__close, .panes__maximize, .panes__mention { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--superego-muted); background: none; border: 0; border-radius: var(--superego-radius-sm); padding: 0; cursor: default; }
 .panes__close:hover, .panes__maximize:hover, .panes__mention:hover:not([aria-disabled]) { color: var(--superego-text); background: var(--superego-hover); }
 .panes__mention[aria-disabled] { opacity: .4; }
 .panes__mention-problem { max-width: 280px; padding: 8px 10px; }
@@ -1754,7 +1745,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .pane-mat__corner { left: 0; top: 0; width: var(--mat-ruler); height: var(--mat-ruler); border-right: .5px solid var(--superego-line); border-bottom: .5px solid var(--superego-line); }
 .pane-mat__hide {
   display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: var(--superego-muted);
-  opacity: 0; transition: opacity .12s, background-color .12s; cursor: default;
+  opacity: 0; transition: opacity var(--superego-duration-fast), background-color var(--superego-duration-fast); cursor: default;
 }
 .pane-mat__corner:hover .pane-mat__hide, .pane-mat__hide:focus-visible { opacity: 1; }
 .pane-mat__hide:hover { background: var(--superego-selected); color: var(--superego-text); }
@@ -1766,18 +1757,18 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 :where(.pane-mat__on button) { font: inherit; border: 0; cursor: default; -webkit-app-region: no-drag; }
 .pane-mat__lead {
   font-size: var(--superego-text-ui); display: flex; align-items: center; gap: 12px; min-width: 250px; max-width: 100%; padding: 10px 14px 10px 12px; text-align: left;
-  border-radius: 10px; background: var(--superego-bg); box-shadow: var(--superego-card-edge); color: var(--superego-text);
-  transition: box-shadow .12s;
+  border-radius: var(--superego-radius); background: var(--superego-bg); box-shadow: var(--superego-card-edge); color: var(--superego-text);
+  transition: box-shadow var(--superego-duration-fast);
 }
 .pane-mat__lead:hover { box-shadow: 0 0 0 .5px var(--superego-border), 0 2px 6px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .4)); }
-.pane-mat__glyph { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--superego-fill); display: grid; place-items: center; color: var(--superego-muted); }
+.pane-mat__glyph { flex: none; width: 30px; height: 30px; border-radius: var(--superego-radius); background: var(--superego-fill); display: grid; place-items: center; color: var(--superego-muted); }
 .pane-mat__text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 .pane-mat__title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-mat__detail { font-size: var(--superego-text-sm); color: var(--superego-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: baseline; }
 .pane-mat__go { flex: none; color: var(--superego-faint); }
 .pane-mat__rest { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 420px; }
 .pane-mat__name, .pane-mat__ask, .pane-mat__pick {
-  display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; white-space: nowrap; color: var(--superego-muted);
+  display: inline-flex; align-items: center; gap: 6px; border-radius: var(--superego-radius); white-space: nowrap; color: var(--superego-muted);
   background: var(--superego-ground); box-shadow: 0 0 0 4px var(--superego-ground);
 }
 .pane-mat__name { height: 24px; padding: 0 9px; font-size: var(--superego-text-sm); }
@@ -1791,7 +1782,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* "Mat hidden · Undo", for a moment over the thread's foot, where the mat was. */
 .pane-mat-notice {
   position: absolute; right: 16px; bottom: 16px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 7px 12px;
-  border-radius: 9px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); font-size: var(--superego-text-sm); color: var(--superego-text);
+  border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-card-edge); font-size: var(--superego-text-sm); color: var(--superego-text);
 }
 .pane-mat-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
 /* The bundle (bundle.tsx): the threads held, on the mat in the thread's place, stacked like an index box. Each card
@@ -1805,7 +1796,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .bundle__stack { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .bundle__slot { position: absolute; left: -170px; top: -86px; width: 340px; transform-origin: 50% 50%; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .25s; }
 .bundle__card {
-  position: relative; height: 172px; box-sizing: border-box; padding: 12px 14px 0; border-radius: 10px; background: var(--superego-bg); overflow: hidden;
+  position: relative; height: 172px; box-sizing: border-box; padding: 12px 14px 0; border-radius: var(--superego-radius); background: var(--superego-bg); overflow: hidden;
   font-size: var(--superego-text-ui); line-height: 1.45; color: var(--superego-text);
   box-shadow: 0 0 0 .5px var(--superego-border), 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .3)), 0 10px 24px -10px light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .6));
 }
@@ -1837,13 +1828,13 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 @keyframes bundle-file { to { transform: translateY(260px) scale(.7); opacity: 0; } }
 .bundle__bar {
   position: absolute; left: 50%; bottom: 28px; translate: -50% 0; z-index: 200; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 14px;
-  border-radius: 12px; background: var(--superego-raised); font-size: var(--superego-text-ui); color: var(--superego-text); white-space: nowrap;
+  border-radius: var(--superego-radius-lg); background: var(--superego-raised); font-size: var(--superego-text-ui); color: var(--superego-text); white-space: nowrap;
   box-shadow: var(--superego-card-edge), 0 12px 28px -12px light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .7));
   animation: bundle-bar .3s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes bundle-bar { from { translate: -50% 80px; opacity: 0; } }
 .bundle__count { margin-right: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bundle__act, .bundle__esc { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font: inherit; color: var(--superego-text); cursor: default; -webkit-app-region: no-drag; }
+.bundle__act, .bundle__esc { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--superego-radius); background: none; font: inherit; color: var(--superego-text); cursor: default; -webkit-app-region: no-drag; }
 .bundle__act svg { color: var(--superego-muted); }
 .bundle__act:is(:hover, [data-popup-open]), .bundle__esc:hover { background: var(--superego-hover); }
 .bundle__rule { width: .5px; height: 16px; margin: 0 4px; background: var(--superego-border); }
@@ -1854,13 +1845,13 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    composer's). */
 .bundle-notice {
   position: absolute; right: 24px; top: 16px; z-index: 30; display: flex; flex-direction: column; gap: 4px; max-width: min(420px, calc(100% - 48px)); padding: 7px 12px;
-  border-radius: 9px; background: var(--superego-raised); box-shadow: var(--superego-card-edge), 0 8px 20px -8px rgb(0 0 0 / .2); font-size: var(--superego-text-sm); color: var(--superego-text);
+  border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-card-edge), 0 8px 20px -8px rgb(0 0 0 / .2); font-size: var(--superego-text-sm); color: var(--superego-text);
 }
 .bundle-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
 .bundle-notice__line { display: flex; align-items: center; gap: 10px; }
 .bundle-notice__failed { color: var(--superego-status-error-text); padding-right: 18px; overflow-wrap: anywhere; }
 .bundle-notice__failed strong { font-weight: 600; }
-.bundle-notice .bundle-notice__close { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--superego-muted); }
+.bundle-notice .bundle-notice__close { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--superego-radius-sm); color: var(--superego-muted); }
 .bundle-notice .bundle-notice__close:hover { background: var(--superego-hover); color: var(--superego-text); }
 .pane-empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); text-align: center; }
 .pane-issue { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--superego-space-2); padding: var(--superego-space-3); overflow: auto; overflow-wrap: anywhere; color: var(--superego-muted); font-size: var(--superego-text-sm); }
@@ -1881,10 +1872,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 code.pane-header__note { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); }
 a.pane-header__url { color: var(--superego-muted); text-decoration: none; }
 a.pane-header__url:hover { color: var(--superego-link); }
-.pane-header__button { flex: none; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--superego-fill); color: var(--superego-text); font: inherit; font-size: calc(11.5px * var(--superego-text-scale)); cursor: default; }
+.pane-header__button { flex: none; height: 22px; padding: 0 8px; border: 0; border-radius: var(--superego-radius-sm); background: var(--superego-fill); color: var(--superego-text); font: inherit; font-size: var(--superego-text-xs); cursor: default; }
 .pane-header__button:hover { background: var(--superego-selected); }
 /* "Wrap lines" (diffs/view.tsx): a quiet checkbox at the end of the bar over a pane's diffs. */
-.diffs-wrap { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-muted); font-size: calc(11.5px * var(--superego-text-scale)); white-space: nowrap; cursor: default; }
+.diffs-wrap { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-muted); font-size: var(--superego-text-xs); white-space: nowrap; cursor: default; }
 .diffs-wrap input { margin: 0; accent-color: var(--superego-accent); }
 /* A PaneAction with its icon: beside its label, or in its place (shrunk, or always). */
 .pane-action.has-icon { display: inline-flex; align-items: center; gap: 5px; }
@@ -1920,25 +1911,25 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .intent-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 /* Cards: one per group, stacked, its number in its colour; opened, its hunks under it, as tall as they are. */
 .intent-cards { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-.intent-card { flex: none; border: 1px solid var(--superego-line); border-radius: 8px; overflow: hidden; background: var(--superego-bg); }
+.intent-card { flex: none; border: 1px solid var(--superego-line); border-radius: var(--superego-radius); overflow: hidden; background: var(--superego-bg); }
 .intent-card__head { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
 .intent-card__head:hover { background: var(--superego-hover); }
-.intent-card__n { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
+.intent-card__n { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--superego-radius-sm); background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
 .intent-card__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .intent-card__title { font-weight: 600; color: var(--superego-text); }
 .intent-card__why { font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .intent-card__files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-.intent-chip { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 4px; background: var(--superego-fill); font: calc(10.5px * var(--superego-text-scale))/18px var(--superego-mono); color: var(--superego-muted); }
+.intent-chip { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); font: var(--superego-text-xs)/18px var(--superego-mono); color: var(--superego-muted); }
 .intent-card__stat { flex: none; font: var(--superego-text-xs) var(--superego-mono); white-space: nowrap; padding-top: 2px; }
 .intent-card__diff { display: flex; flex-direction: column; border-top: 1px solid var(--superego-line); }
 /* Outline: the groups numbered in a narrow column beside the whole diff, which fills the rest (above it in a narrow pane). */
 .intent-outline { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .intent-outline__list { display: flex; flex-direction: column; gap: 1px; padding: 8px 4px 8px 8px; min-height: 0; overflow: auto; }
-.intent-outline__item { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--superego-text); font: var(--superego-text-sm) var(--superego-font); text-align: left; cursor: default; }
+.intent-outline__item { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px; border: 0; border-radius: var(--superego-radius-sm); background: none; color: var(--superego-text); font: var(--superego-text-sm) var(--superego-font); text-align: left; cursor: default; }
 .intent-outline__item:hover { background: var(--superego-hover); }
 .intent-outline__item[aria-pressed="true"] { background: var(--superego-selected); }
 .intent-outline__all { color: var(--superego-muted); }
-.intent-outline__n, .intent-mark__n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
+.intent-outline__n, .intent-mark__n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--superego-radius-sm); background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
 .intent-outline__title { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
 .intent-outline__stat { flex: none; font: var(--superego-text-xs)/18px var(--superego-mono); white-space: nowrap; }
 .intent-outline__why { margin: 6px 6px 0; font-size: var(--superego-text-xs); color: var(--superego-muted); }
@@ -1953,7 +1944,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* An image file: fitted to the pane, centred, on the pane's ground. */
 .image-file { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .image-file__stage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-.image-file__img { position: absolute; inset: var(--superego-space-4); margin: auto; max-width: calc(100% - 2 * var(--superego-space-4)); max-height: calc(100% - 2 * var(--superego-space-4)); border-radius: 4px; box-shadow: 0 0 0 .5px var(--superego-line); }
+.image-file__img { position: absolute; inset: var(--superego-space-4); margin: auto; max-width: calc(100% - 2 * var(--superego-space-4)); max-height: calc(100% - 2 * var(--superego-space-4)); border-radius: var(--superego-radius-xs); box-shadow: 0 0 0 .5px var(--superego-line); }
 /* A file the editor can't show (other-file.tsx): what it is, and Open and Reveal for one on this computer. */
 .other-file { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .other-file__stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--superego-space-2); padding: var(--superego-space-5); text-align: center; }
@@ -1964,7 +1955,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .other-file__problem { color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }
 .file-editor__main { flex: 1; min-height: 0; display: flex; }
 .file-editor__scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.file-editor__host .cm-editor { font-size: calc(13px * var(--superego-text-scale)); }
+.file-editor__host .cm-editor { font-size: var(--superego-text-ui); }
 .file-editor__host .cm-editor.cm-focused { outline: none; }
 .file-editor__host .cm-scroller { font-family: var(--superego-mono); overflow: visible; }
 /* The gutter's own ground sets it apart from the text: no line between. */
@@ -1977,10 +1968,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A task list is its boxes, as live preview shows it. */
 .file-editor__rendered .contains-task-list { list-style: none; padding-left: 0; }
 .file-editor__rendered .task-list-item input { margin: 0 0.45em 0 0; vertical-align: -0.1em; }
-.file-editor__mode { display: inline-flex; border: 1px solid var(--superego-border); border-radius: 6px; overflow: hidden; flex: none; }
-.file-editor__mode button { font: inherit; font-size: calc(12px * var(--superego-text-scale)); border: 0; background: none; color: var(--superego-muted); padding: 2px 8px; cursor: default; }
+.file-editor__mode { display: inline-flex; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-sm); overflow: hidden; flex: none; }
+.file-editor__mode button { font: inherit; font-size: var(--superego-text-sm); border: 0; background: none; color: var(--superego-muted); padding: 2px 8px; cursor: default; }
 .file-editor__mode button.is-on { background: color-mix(in srgb, var(--superego-text) 9%, transparent); color: var(--superego-text); }
-.file-editor__conflict { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); background: color-mix(in srgb, var(--superego-accent) 10%, transparent); border-bottom: 1px solid var(--superego-border); }
+.file-editor__conflict { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); background: color-mix(in srgb, var(--superego-accent) 10%, transparent); border-bottom: 1px solid var(--superego-line); }
 .file-editor__conflict span { flex: 1; }
 .unsaved-files__list { margin: 0; padding-left: 1.2em; font: var(--superego-text-xs) var(--superego-mono); overflow-wrap: anywhere; }
 .pane-bar__note.is-error { color: var(--superego-status-error-text); }
@@ -1999,7 +1990,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .cm-lp-strong { font-weight: 650; }
 .cm-lp-em { font-style: italic; }
 .cm-lp-strike, .cm-lp-done { text-decoration: line-through; color: var(--superego-muted); }
-.cm-lp-code { font-family: var(--superego-mono); font-size: 0.88em; background: color-mix(in srgb, var(--superego-text) 7%, transparent); border-radius: 4px; padding: 0.1em 0.25em; }
+.cm-lp-code { font-family: var(--superego-mono); font-size: 0.88em; background: color-mix(in srgb, var(--superego-text) 7%, transparent); border-radius: var(--superego-radius-xs); padding: 0.1em 0.25em; }
 .cm-lp-link, .cm-lp-wikilink { color: var(--superego-link); cursor: pointer; }
 .cm-lp-link:not(.cm-lp-raw), .cm-lp-wikilink:not(.cm-lp-raw) { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--superego-link) 35%, transparent); text-underline-offset: 2px; }
 .cm-lp-raw { cursor: text; }
@@ -2008,12 +1999,12 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .cm-lp-quote { border-left: 3px solid color-mix(in srgb, var(--superego-accent) 45%, transparent); padding-left: 14px !important; color: var(--superego-muted); }
 .cm-lp-bullet { color: var(--superego-faint); display: inline-block; width: 0.9em; }
 .cm-lp-task { margin: 0 0.45em 0 0; vertical-align: -0.1em; accent-color: var(--superego-accent); cursor: pointer; }
-.cm-lp-hr { display: inline-block; width: 100%; border-top: 1px solid var(--superego-border); vertical-align: middle; }
+.cm-lp-hr { display: inline-block; width: 100%; border-top: 1px solid var(--superego-line); vertical-align: middle; }
 .cm-lp-block { font-family: var(--superego-mono); font-size: 0.86em; background: color-mix(in srgb, var(--superego-text) 5%, transparent); padding: 0 12px !important; }
 .cm-lp-fence { color: var(--superego-faint); }
 .cm-lp-fence--quiet { font-size: 0.7em; line-height: 1.2; }
 .cm-lp-front { font-family: var(--superego-mono); font-size: 0.8em; color: var(--superego-muted); background: color-mix(in srgb, var(--superego-text) 4%, transparent); padding: 0 12px !important; }
-.cm-lp-front--first { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.cm-lp-front--first { border-top-left-radius: var(--superego-radius-sm); border-top-right-radius: var(--superego-radius-sm); }
 .thread-pane > .thread { flex: 1; }
 /* Another thread shown in a pane: read-only, said quietly at its top, with the way to open it in full. */
 .thread-pane__about { display: flex; flex-direction: column; }
@@ -2036,7 +2027,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* Tried, and not there (or past the thread's folder): back to plain text, struck through; the title says why. */
 .md a.md__file--missing { color: var(--superego-muted); text-decoration: line-through; cursor: default; }
 /* Beside a web link: open it in a pane. Faint until the link or it is hovered. */
-.md__pane-link { display: inline-flex; margin-left: 3px; padding: 2px; vertical-align: baseline; border: 0; border-radius: 4px; background: none; color: var(--superego-faint); opacity: .6; cursor: default; }
+.md__pane-link { display: inline-flex; margin-left: 3px; padding: 2px; vertical-align: baseline; border: 0; border-radius: var(--superego-radius-xs); background: none; color: var(--superego-faint); opacity: .6; cursor: default; }
 /* The icon is the button's only item and has no baseline of its own, so its bottom edge sits on the text's baseline;
    cap height tall, like the letters beside it. */
 .md__pane-link svg { display: block; height: .95em; width: auto; margin-bottom: -.1em; }
@@ -2047,7 +2038,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
    moment; if either couldn't, its icon goes red. */
 .md__code { position: relative; }
 .md__tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
-.md__tool { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); color: var(--superego-muted); opacity: 0; transition: opacity .12s, color .12s, background .12s; cursor: default; }
+.md__tool { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--superego-radius-sm); background: var(--superego-raised); box-shadow: var(--superego-control-edge); color: var(--superego-muted); opacity: 0; transition: opacity var(--superego-duration-fast), color var(--superego-duration-fast), background var(--superego-duration-fast); cursor: default; }
 .md__tool svg { width: 14px; height: 14px; }
 .md__code:hover .md__tool, .md__tools:focus-within .md__tool, .md__tool:is(.is-copied, .is-failed) { opacity: 1; }
 .md__tool:hover { color: var(--superego-text); background: var(--superego-control-active); }
@@ -2089,7 +2080,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A snoozed thread: until when, in full, and Unsnooze at the end. */
 .navigator__row.is-snoozed .all-threads__ago { width: auto; white-space: nowrap; }
 .all-threads__unsnooze {
-  flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--superego-border); border-radius: 5px; background: var(--superego-surface);
+  flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-sm); background: var(--superego-surface);
   font: inherit; font-size: var(--superego-text-xs); color: var(--superego-muted); cursor: default;
 }
 .all-threads__unsnooze:hover { color: var(--superego-text); background: var(--superego-hover); }
@@ -2113,11 +2104,11 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .all-threads__ago { grid-area: 1 / 3; }
 .superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .all-threads__unsnooze { grid-area: 2 / 3; }
 /* Its foot: a chip per filter, lit while on, each with its key. */
-.navigator__foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--superego-border); font-size: var(--superego-text-xs); }
+.navigator__foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--superego-line); font-size: var(--superego-text-xs); }
 .navigator__hint { flex: 1; padding: 0 6px; color: var(--superego-faint); text-align: right; }
 .navigator__chip {
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: none;
-  font: inherit; color: var(--superego-muted); cursor: default; transition: background .12s, color .12s;
+  font: inherit; color: var(--superego-muted); cursor: default; transition: background var(--superego-duration-fast), color var(--superego-duration-fast);
 }
 .navigator__chip:hover { background: var(--superego-hover); color: var(--superego-text); }
 .navigator__chip.is-on { background: var(--superego-selected); color: var(--superego-text); }
@@ -2131,8 +2122,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .composer__reading { display: inline-flex; align-items: center; gap: 6px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 /* Under a message: its chips (what extensions drew, its files) on a row, its images on the next. */
 .msg__files { margin-top: 6px; justify-content: flex-end; }
-.attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 3px 6px 3px 3px; border-radius: 7px; background: color-mix(in srgb, var(--superego-text) 6%, transparent); font-size: var(--superego-text-sm); }
-.attachment img { width: 28px; height: 28px; object-fit: cover; border-radius: 5px; }
+.attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 3px 6px 3px 3px; border-radius: var(--superego-radius); background: color-mix(in srgb, var(--superego-text) 6%, transparent); font-size: var(--superego-text-sm); }
+.attachment img { width: 28px; height: 28px; object-fit: cover; border-radius: var(--superego-radius-sm); }
 /* An image sent with a message: up to 220×160, keeping its shape (a very tall one shows its top, fading out). */
 .image-frame--attachment { --image-max-width: 220px; --image-max-height: 160px; flex: none; margin: 0; }
 .attachment__icon { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; color: var(--superego-muted); }
@@ -2146,13 +2137,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .composer-item { max-width: 360px; }
 .composer-item .attachment__name { font-family: var(--superego-mono); font-size: var(--superego-text-xs); }
 .composer-item__card { display: flex; flex-direction: column; gap: 6px; max-width: 320px; }
-.composer-item__card img { max-width: 100%; max-height: 160px; object-fit: contain; align-self: flex-start; border-radius: 5px; }
+.composer-item__card img { max-width: 100%; max-height: 160px; object-fit: contain; align-self: flex-start; border-radius: var(--superego-radius-sm); }
 .composer-item__card code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* What an extension offers for the word being typed (skills, say), floating above the composer. */
 .completions { --completions-direction: up; position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); overflow: auto; overscroll-behavior: contain; scroll-padding-block: 4px; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
 .composer-box:not(:focus-within) .completions { display: none; }
 /* Concentric with the menu: its radius less its padding. */
-.completions__item { display: flex; align-items: baseline; gap: var(--superego-space-3); padding: 6px 10px; border-radius: calc(var(--superego-radius-lg) - 4px); cursor: default; }
+.completions__item { display: flex; align-items: baseline; gap: var(--superego-space-3); padding: 6px 10px; border-radius: calc(var(--superego-radius-lg) - var(--superego-radius-xs)); cursor: default; }
 .completions__item.is-active { background: var(--superego-selected); }
 /* Its icon, when a menu offers things of several kinds: a thread's status, a file. */
 .completions__icon { flex: none; align-self: center; display: inline-flex; color: var(--superego-muted); }
@@ -2169,7 +2160,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .dock:has(.dock__above > :not(.profile-scope:empty)) .dock__bar { bottom: calc(100% + 8px); }
 .dock__pill { height: 26px; padding: 0 10px 0 8px; gap: 5px; font-weight: 400; color: var(--superego-muted); background: var(--superego-raised); box-shadow: var(--superego-shadow-float); border-radius: 999px; }
 .dock__pill:hover { color: var(--superego-text); }
-.dock__pill kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.dock__pill kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 
 
 
@@ -2201,7 +2192,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .sheet { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .strip { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; border-bottom: 1px solid var(--superego-line); }
 .strip__tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
-.strip__tab { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-text); white-space: nowrap; cursor: default; }
+.strip__tab { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: var(--superego-radius-sm); background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-text); white-space: nowrap; cursor: default; }
 .strip__tab svg { flex: none; color: var(--superego-faint); }
 /* A pane's own glyph in place of its kind's (useTabGlyph): a mark, at the icons' size. */
 .strip__tab > .superego-status { font-size: 14px; }
@@ -2218,17 +2209,17 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* The row in small (RowMap in panes.tsx): a bar for each column, the thread's darker while it's kept in view, the
    focused one's a step darker; over them a lens on what's in view, quiet at rest and plain while pointed at or
    scrubbed. Its own, not the window's to drag by. */
-.strip__map { flex: none; display: flex; align-items: center; padding: 6px; border-radius: 6px; touch-action: none; user-select: none; -webkit-app-region: no-drag; }
+.strip__map { flex: none; display: flex; align-items: center; padding: 6px; border-radius: var(--superego-radius-sm); touch-action: none; user-select: none; -webkit-app-region: no-drag; }
 .strip__map:hover, .strip__map.is-scrubbing { background: var(--superego-hover); }
 .strip__map.is-scrollable { cursor: grab; }
 .strip__map-bars { position: relative; display: flex; align-items: center; gap: 2px; }
-.strip__map-bars > i { display: block; height: 10px; border-radius: 2px; background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .14)); transition: background-color .12s; }
+.strip__map-bars > i { display: block; height: 10px; border-radius: 2px; background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .14)); transition: background-color var(--superego-duration-fast); }
 .strip__map-bars > i.is-focused { background: light-dark(rgb(0 0 0 / .34), rgb(255 255 255 / .38)); }
 .strip__map-bars > i.is-pinned { background: light-dark(rgb(0 0 0 / .44), rgb(255 255 255 / .5)); }
 .strip__map-lens {
   position: absolute; top: -2px; bottom: -2px; box-sizing: border-box; border-radius: 3.5px; pointer-events: none;
   border: 1.5px solid light-dark(rgb(0 0 0 / .22), rgb(255 255 255 / .26)); background: light-dark(rgb(255 255 255 / .4), rgb(255 255 255 / .07));
-  transition: border-color .12s, background-color .12s, box-shadow .12s;
+  transition: border-color var(--superego-duration-fast), background-color var(--superego-duration-fast), box-shadow var(--superego-duration-fast);
 }
 .strip__map:is(:hover, .is-scrubbing) .strip__map-lens {
   border-color: light-dark(rgb(0 0 0 / .35), rgb(255 255 255 / .42)); background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .11));
@@ -2242,19 +2233,19 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .app__strip { display: flex; flex: none; }
 .app__strip:empty { display: none; }
 .app__strip .strip { flex: none; height: auto; padding: 0; border-bottom: 0; gap: 4px; }
-.app__strip .strip__tabs { flex: none; overflow: visible; padding: 2px; border-radius: 8px; background: var(--superego-fill); }
+.app__strip .strip__tabs { flex: none; overflow: visible; padding: 2px; border-radius: var(--superego-radius); background: var(--superego-fill); }
 .app__strip .strip__tabs--thread { margin-right: 4px; }
 .app__strip .strip__tab { flex: none; padding: 0 9px; color: var(--superego-muted); }
 .app__strip .strip__tab.is-focused { background: var(--superego-raised); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .08)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .3)); }
 .app__strip .strip__tab.is-away { color: var(--superego-faint); }
 .app__strip .strip__tab:not(.is-focused):hover { background: var(--superego-hover); color: var(--superego-text); }
 .strip__layout { margin-left: 2px; }
-.strip__keep { width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-faint); }
+.strip__keep { width: 26px; height: 26px; min-height: 26px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-faint); }
 .strip__keep:hover { background: var(--superego-hover); color: var(--superego-text); }
 .strip__keep.is-on { color: var(--superego-muted); }
 /* A pane's tab dragged along the strip (dragTab in panes.tsx): it follows the pointer, a little lifted, over the
    others (a flex item, so its z-index counts), which slide aside; let go, it settles into its place. */
-.strip[data-dragging] .strip__tab:not([data-dragged]), .strip__tab[data-settling] { transition: transform .16s cubic-bezier(.2, .8, .3, 1); }
+.strip[data-dragging] .strip__tab:not([data-dragged]), .strip__tab[data-settling] { transition: transform var(--superego-duration-fast) cubic-bezier(.2, .8, .3, 1); }
 .strip .strip__tab[data-dragged] { z-index: 1; background: var(--superego-raised); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .1)), 0 3px 10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
 .strip .strip__tab[data-dragged] svg { color: inherit; }
 .is-dragging-tab, .is-dragging-tab * { cursor: grabbing !important; user-select: none !important; }
@@ -2298,7 +2289,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* Settings: a colour, as a swatch to pick from and the CSS it is. */
 .color-field { display: inline-flex; align-items: center; gap: 6px; }
 .color-field .superego-field { width: 220px; font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
-.color-field__swatch { position: relative; width: 24px; height: 24px; flex: none; border-radius: 6px; box-shadow: var(--superego-control-edge); overflow: hidden; }
+.color-field__swatch { position: relative; width: 24px; height: 24px; flex: none; border-radius: var(--superego-radius-sm); box-shadow: var(--superego-control-edge); overflow: hidden; }
 .color-field__swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: default; }
 .color-field__swatch:has(input:focus-visible) { outline: 2px solid var(--superego-ring); outline-offset: 2px; }
 
@@ -2308,7 +2299,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .machine-drift--updating { background: var(--superego-status-working); animation: machine-drift-pulse 1.2s ease-in-out infinite; }
 .machine-drift--failed { background: var(--superego-status-error); }
 @keyframes machine-drift-pulse { 50% { opacity: .35; } }
-.machine-row__log { margin: 6px 0 0; padding: 6px 8px; max-height: 14em; overflow: auto; font-family: var(--superego-mono); font-size: var(--superego-text-xs); line-height: 1.45; white-space: pre-wrap; color: var(--superego-muted); background: color-mix(in srgb, var(--superego-text) 4%, transparent); border-radius: 6px; }
+.machine-row__log { margin: 6px 0 0; padding: 6px 8px; max-height: 14em; overflow: auto; font-family: var(--superego-mono); font-size: var(--superego-text-xs); line-height: 1.45; white-space: pre-wrap; color: var(--superego-muted); background: color-mix(in srgb, var(--superego-text) 4%, transparent); border-radius: var(--superego-radius-sm); }
 .machine-row__warning { color: var(--superego-status-blocked-text); }
 
 /* Data views: a machine's extensions' content, drawn by the core. Quiet rows like the sidebar's; facts as thread details
@@ -2342,19 +2333,19 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .notify-offer { display: flex; align-items: center; gap: 2px; padding: 0 2px; }
 .notify-offer__ask { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--superego-text-sm); height: 26px; color: var(--superego-muted); background: var(--superego-bg); border: 0; box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .12)); border-radius: 999px; padding: 0 10px; cursor: default; }
 .notify-offer__ask:hover { color: var(--superego-text); background: linear-gradient(var(--superego-hover), var(--superego-hover)) var(--superego-bg); }
-.notify-offer__no { width: 22px; height: 22px; min-height: 22px; color: var(--superego-muted); box-shadow: none; background: none; }
+.notify-offer__no { width: 22px; height: 22px; min-height: 22px; }
 
 .titlebar__action.is-on { color: var(--superego-accent); }
 
 /* Hotkey hints (hotkey-hints.tsx): a keycap at each control's corner while ⌘ (Ctrl) is held. */
 .hotkey-hints { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2000; pointer-events: none; }
 .hotkey-hint {
-  position: fixed; left: 0; top: 0; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px;
+  position: fixed; left: 0; top: 0; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: var(--superego-radius-xs);
   font: 500 var(--superego-text-xs)/1 var(--superego-font); white-space: nowrap; color: var(--superego-text);
   background: var(--superego-raised); box-shadow: var(--superego-control-edge); visibility: hidden; transform-origin: top left;
 }
 .hotkey-hint.is-placed { visibility: visible; }
-@media (prefers-reduced-motion: no-preference) { .hotkey-hint.is-placed { animation: hotkey-hint-in .12s ease-out; } }
+@media (prefers-reduced-motion: no-preference) { .hotkey-hint.is-placed { animation: hotkey-hint-in var(--superego-duration-fast) ease-out; } }
 @keyframes hotkey-hint-in { from { opacity: 0; transform: scale(.85); } }
 
 /* Inspect mode (inspect.tsx): an outline per view, slot and pane in its extension's colour (--ins-hue), the one
@@ -2362,10 +2353,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .inspect-layer { position: fixed; inset: 0; z-index: 2000; -webkit-app-region: no-drag; cursor: default; }
 .inspect-box {
   --ins: light-dark(oklch(.56 .19 var(--ins-hue)), oklch(.77 .15 var(--ins-hue)));
-  position: fixed; box-sizing: border-box; border-radius: 6px; cursor: pointer;
+  position: fixed; box-sizing: border-box; border-radius: var(--superego-radius-sm); cursor: pointer;
   outline: 1.5px solid color-mix(in oklab, var(--ins) 80%, transparent); outline-offset: -1.5px;
   background: color-mix(in oklab, var(--ins) 7%, transparent);
-  transition: opacity .12s, background-color .12s, outline-color .12s;
+  transition: opacity var(--superego-duration-fast), background-color var(--superego-duration-fast), outline-color var(--superego-duration-fast);
 }
 .inspect-layer.has-hover .inspect-box:not(.is-hovered) { opacity: .4; }
 .inspect-box.is-hovered { outline: 2px solid var(--ins); outline-offset: -2px; background: color-mix(in oklab, var(--ins) 16%, transparent); }
@@ -2373,7 +2364,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
   --ins: light-dark(oklch(.56 .19 var(--ins-hue)), oklch(.77 .15 var(--ins-hue)));
   position: fixed; z-index: 1; width: max-content; max-width: 320px; padding: 10px 12px; border-radius: var(--superego-radius);
   background: var(--superego-raised); box-shadow: var(--superego-card-edge), 0 6px 20px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
-  font-size: var(--superego-text-sm); color: var(--superego-text); pointer-events: none; animation: inspect-in .12s ease-out;
+  font-size: var(--superego-text-sm); color: var(--superego-text); pointer-events: none; animation: inspect-in var(--superego-duration-fast) ease-out;
 }
 @keyframes inspect-in { from { opacity: 0 } }
 .inspect-sheet__head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -2390,10 +2381,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
   background: var(--superego-raised); box-shadow: var(--superego-card-edge); font-size: var(--superego-text-sm); color: var(--superego-muted);
 }
 .inspect-pill .is-failed { color: var(--superego-status-error-text); }
-.inspect-pill__done { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; cursor: pointer; color: var(--superego-text); background: var(--superego-fill); }
+.inspect-pill__done { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; cursor: pointer; color: var(--superego-text); background: var(--superego-fill); }
 .inspect-pill__done:hover { background: var(--superego-selected); }
-.inspect-pill__done:focus-visible { box-shadow: var(--superego-focus); }
-.inspect-pill__done kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.inspect-pill__done kbd { font: var(--superego-text-xs) var(--superego-font); color: var(--superego-faint); }
 
 /* A project's icon (project-icon.tsx): an emoji, a named icon or an image, in the box an icon of its size takes. */
 .project-icon { flex: none; }
@@ -2409,5 +2399,5 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* Snooze's choices: when each comes back, in the text's own face (a hint's is the keys'). */
 .snooze-menu__when { font-family: var(--superego-font); font-size: var(--superego-text-xs); }
 /* Snooze's field to pick a time in. */
-.snooze-time__field { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius, 6px); background: var(--superego-surface); color: var(--superego-text); font: inherit; color-scheme: light dark; }
+.snooze-time__field { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); color: var(--superego-text); font: inherit; color-scheme: light dark; }
 .snooze-time__problem { margin: 8px 0 0; color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }

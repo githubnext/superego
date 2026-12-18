@@ -407,7 +407,7 @@ export function OverflowMenu({ className = 'titlebar__more', buttonClassName = '
         pending.current = undefined
         overflow.choose(key)
       }}>
-        <Menu.Trigger render={<IconButton label={label} className={buttonClassName} />}>
+        <Menu.Trigger render={<IconButton variant="ghost" label={label} className={buttonClassName} />}>
           <DotsThreeIcon size={size} weight="bold" aria-hidden />
         </Menu.Trigger>
         <Menu.Popup align="end" className={`overflow-menu ${popupClassName}`}>

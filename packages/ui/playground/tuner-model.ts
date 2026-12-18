@@ -67,7 +67,7 @@ export function forSide(value: string, side: Side): string {
 
 // ── Tokens ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type Kind = 'colour' | 'shadow' | 'length' | 'type' | 'number' | 'font' | 'text'
+export type Kind = 'colour' | 'shadow' | 'length' | 'type' | 'number' | 'duration' | 'font' | 'text'
 export type Token = {
   name: string
   /** As styles.css declares it. */
@@ -87,7 +87,7 @@ export type Token = {
 const ROLES: Record<string, string> = Object.assign({}, ...Object.values(colourTokens))
 const COLOUR_GROUP: Record<string, string> = Object.fromEntries(Object.entries(colourTokens).flatMap(([group, tokens]) => Object.keys(tokens).map((t) => [t, group])))
 const GROUP_TITLES: Record<string, string> = { app: 'Window colours', status: 'Status', machine: 'Machines', diff: 'Diffs', syntax: 'Code', terminal: 'Terminal' }
-export const GROUP_ORDER = ['Window colours', 'Edges, shadows & glass', 'Status', 'Machines', 'Diffs', 'Code', 'Terminal', 'Type', 'Fonts', 'Radii', 'Spacing', 'Layout', 'Other']
+export const GROUP_ORDER = ['Window colours', 'Edges, shadows & glass', 'Status', 'Machines', 'Diffs', 'Code', 'Terminal', 'Type', 'Fonts', 'Radii', 'Spacing', 'Motion', 'Layout', 'Other']
 const GENERATED = new Set<string>(GENERATED_TOKENS)
 
 function classify(name: string): { kind: Kind; group: string } {
@@ -95,10 +95,11 @@ function classify(name: string): { kind: Kind; group: string } {
   if (/^--superego-text-(xs|sm|ui|body|mono|title)$/.test(name)) return { kind: 'type', group: 'Type' }
   if (/^--superego-(text-size|text-device|leading-[a-z]+)$/.test(name)) return { kind: 'number', group: 'Type' }
   if (/^--superego-text-/.test(name)) return { kind: 'text', group: 'Type' }
-  if (/^--superego-(window-)?radius(-lg)?$/.test(name)) return { kind: 'length', group: 'Radii' }
-  if (/^--superego-space(-\d)?$/.test(name)) return { kind: 'length', group: 'Spacing' }
-  if (/^--superego-(column|column-margin|sidebar|rail|titlebar)$/.test(name)) return { kind: 'length', group: 'Layout' }
-  if (/^--superego-(card-edge|control-edge|glass-edge|region-ring|focus|shadow-float)$/.test(name)) return { kind: 'shadow', group: 'Edges, shadows & glass' }
+  if (/^--superego-(window-)?radius(-xs|-sm|-lg|-xl)?$/.test(name)) return { kind: 'length', group: 'Radii' }
+  if (/^--superego-space-\d$/.test(name)) return { kind: 'length', group: 'Spacing' }
+  if (/^--superego-duration(-fast|-slow)?$/.test(name)) return { kind: 'duration', group: 'Motion' }
+  if (/^--superego-(column|sidebar|titlebar)$/.test(name)) return { kind: 'length', group: 'Layout' }
+  if (/^--superego-(card-edge|control-edge|glass-edge|region-ring|focus|shadow-float|shadow-modal)$/.test(name)) return { kind: 'shadow', group: 'Edges, shadows & glass' }
   if (/glass/.test(name)) return { kind: name.endsWith('blur') ? 'text' : 'colour', group: 'Edges, shadows & glass' }
   const colourGroup = COLOUR_GROUP[name]
   if (colourGroup) return { kind: 'colour', group: GROUP_TITLES[colourGroup] ?? colourGroup }
@@ -287,6 +288,8 @@ export function rewritten(literals: LiteralValues): Record<CssFile, string> {
 export const px = (value: string) => { const m = /^\s*(-?\d*\.?\d+)px\s*$/.exec(value); return m ? Number(m[1]) : undefined }
 export const typePx = (value: string) => { const m = /^calc\((\d*\.?\d+)px \* var\(--superego-text-scale\)\)$/.exec(value.trim()); return m ? Number(m[1]) : undefined }
 export const typeValue = (n: number) => `calc(${n}px * var(--superego-text-scale))`
+/** A duration in seconds (ms read as such). */
+export const seconds = (value: string) => { const m = /^\s*(\d*\.?\d+)(m?s)\s*$/.exec(value); return m ? Number(m[1]) / (m[2] === 'ms' ? 1000 : 1) : undefined }
 
 /** A colour's #rrggbb for a picker, and its alpha (0–1) to keep. */
 export function hexOf(value: string): { hex: string; alpha: number } | undefined {

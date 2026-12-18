@@ -15,7 +15,7 @@ export function PinButton({ machine, thread, className = '' }: { machine: Machin
   const pinned = isPinned(useProjects().pins, { machine: machine.id, thread: thread.id })
   if (thread.hidden || thread.archived) return null
   return (
-    <IconButton label={pinned ? 'Unpin' : 'Pin'} aria-pressed={pinned} className={`thread__pin ${pinned ? 'is-on' : ''} ${className}`}
+    <IconButton variant="ghost" label={pinned ? 'Unpin' : 'Pin'} aria-pressed={pinned} className={`thread__pin ${pinned ? 'is-on' : ''} ${className}`}
       onClick={() => void dispatch(pinned ? 'thread.unpin' : 'thread.pin', { machine: machine.id, thread: thread.id }, { source: 'header' }).catch((error) => console.error(error))}>
       <PushPinIcon size={14} weight={pinned ? 'fill' : 'regular'} aria-hidden />
     </IconButton>
@@ -28,7 +28,7 @@ export function ArchiveButton({ machine, thread, className = '' }: { machine: Ma
   const keys = useShortcut('thread.archive', machine.id)
   if (thread.hidden) return null
   return (
-    <IconButton label="Archive" keys={keys} className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
+    <IconButton variant="ghost" label="Archive" keys={keys} className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
       <ArchiveIcon size={14} aria-hidden />
     </IconButton>
   )
@@ -64,7 +64,7 @@ export function CopyRefButton({ machine, thread, className = '' }: { machine: Ma
       .then(() => setState('copied'), (error: unknown) => { console.error('Copying the thread ref failed', error); setState('failed') })
   }
   return (
-    <IconButton label={state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy ref'}
+    <IconButton variant="ghost" label={state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy ref'}
       className={`thread__copy-ref ${state !== 'idle' ? `is-${state}` : ''} ${className}`} onClick={copy}>
       {state === 'copied' ? <CheckIcon size={14} weight="bold" aria-hidden /> : <AtIcon size={14} aria-hidden />}
     </IconButton>

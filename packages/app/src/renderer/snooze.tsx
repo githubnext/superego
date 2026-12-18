@@ -287,7 +287,7 @@ export function SnoozeButton({ machine, thread, className = '' }: { machine: Mac
   if (!snoozable(machine, thread) || thread.snoozed) return null
   return (
     <Menu.Root>
-      <Menu.Trigger render={<IconButton label="Snooze" keys={keys} className={`thread__snooze ${className}`} />}>
+      <Menu.Trigger render={<IconButton variant="ghost" label="Snooze" keys={keys} className={`thread__snooze ${className}`} />}>
         <ClockIcon size={14} aria-hidden />
       </Menu.Trigger>
       <Menu.Popup align="end" className="snooze-menu">

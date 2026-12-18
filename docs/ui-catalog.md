@@ -11,7 +11,38 @@ Counts are from `rg` over `packages/` and `extensions/` (excluding `packages/ui`
 at `03604d2f`. "Uses" counts JSX elements or class names in `.tsx`/`.ts`; "files" the files they're in. Hard-coded
 tallies count declarations in styles.css (outside `:root`) and app.css.
 
-## Findings: what to align first
+## Aligned
+
+Most of the findings below are now fixed. The rest are listed under "Still open".
+
+- **Corners** follow one scale: `--superego-radius-xs` 4 (badges, chips, inline code, keycaps), `-sm` 6 (small
+  controls, rows), `--superego-radius` 8 (rows, fields, wells; the 7, 9 and 10px ones), `-lg` 14 (menus, popovers,
+  the hover card, bubbles, notices; was 16), `-xl` 18 (dialogs, alerts, the composer). Phone-only (iOS) corners and
+  the geometric ones (2–3px tracks, 50%, pills) keep theirs.
+- **Durations** are `--superego-duration-fast` .12s (everything from .1 to .16), `--superego-duration` .2s (.2, .25)
+  and `--superego-duration-slow` .4s (sheets, the drawer, the phone's dialog sheet: .35–.45). Press feedback (.08s),
+  the bundle's choreography, loops and spinners keep their own.
+- **Type**: every `calc(12px …)`, `calc(11px …)`, `calc(13px …)` is its token; the off-scale 10.5 and 11.5px are
+  `--superego-text-xs` (a tool row's mono argument keeps its optical 11.5px); code blocks are `--superego-text-mono`.
+- **Quiet icon buttons** are one variant: `IconButton variant="ghost"` (radius sm, muted glyph, the hover's fill on
+  hover or while its menu is open). The title bar's actions, the ··· buttons, back and forward, the queued row's actions
+  and the notification offer's ✕ all use it; bars 24px, rows 20px.
+- **Badges** take `--superego-fill` and `1px 6px`; **pills** `2px 9px`; **key glyphs** are the sans at xs everywhere
+  (menu hints, the composer's and pills' `kbd`); **small uppercase heads** are xs 600 muted; menu labels 600.
+- **Floating surfaces**: menus and popovers draw `--superego-glass-edge` as the hover card does; dialogs and alerts
+  share `--superego-shadow-modal`; every backdrop is `--superego-backdrop`.
+- **Focus**: the title field and the thread sheet's field wear a field's ring (2px, outset); the inspect pill's button
+  the window's.
+- **Hairlines**: separators (`border-top`/`-bottom`/`-left`) are `--superego-line`; frames stay `--superego-border`.
+- **Clean-up**: `--superego-space`, `--superego-rail` and `--superego-column-margin` are gone; fallbacks that said
+  something else are gone; the text-body comment says 13.5; data-views.tsx no longer imports `Panel`.
+
+Still open: highlighted rows (accent vs selected vs hover), row heights, `#fff` on danger buttons and thumbs, the
+primary button's hand-written edge, `--superego-sidebar-bg`'s name, `--superego-status-working`/`-done` always being the
+accent, and FontPicker vs the model picker. `Panel` has no call site in the repo but is part of the extension API
+(`superego/ui`), so it stays.
+
+## Findings: what to align first (as found at `03604d2f`)
 
 1. **Durations have no token: 21 distinct values in app.css, two more in styles.css.** app.css has `.12s` ×30,
    `.2s` ×8, `.15s` ×6, `.45s` ×6, `.4s` ×4, `.1s` ×2, `.08s` ×2, `400ms` ×2, `.3s` ×2, one each of
@@ -110,9 +141,11 @@ window, status, machine, diff and code colours) come from `themes/derive.ts` via
 | Terminal | `terminal-fg` `-bg` `-cursor` `-selection` + 16 ANSI | hand-picked (superego.ts) | read by extensions/terminal |
 | Type | `text-xs` 11, `-sm` 12, `-ui` 13, `-body` 13.5, `-mono` 12, `-title` 26 (× `text-scale`); `text-field`; `leading-ui` 1.45, `-body` 1.55 | | sm 201, xs 163, ui 52, body 12, mono 4, title 1 |
 | Fonts | `font`, `mono` (and their `-fallback`s) | system UI / SF Mono stacks | mono 113, font 24 |
-| Space | `space-1` … `-7`: 4 8 12 16 24 32 52; `space` 8 | | space-2 139, -3 84, -4 78, -1 35, -5 25, -6 6, -7 1, space 0 |
-| Radii | `radius` 8, `radius-lg` 16, `window-radius` 16 | | 37, 13, 1 |
-| Layout | `column` 640, `column-margin` 60, `sidebar` 232, `rail` 48, `titlebar` 48 | | 2, 0, 3, 0, 3 |
+| Space | `space-1` … `-7`: 4 8 12 16 24 32 52 | | space-2 139, -3 84, -4 78, -1 35, -5 25, -6 6, -7 1 |
+| Radii | `radius-xs` 4, `radius-sm` 6, `radius` 8, `radius-lg` 14, `radius-xl` 18, `window-radius` 16 | | |
+| Motion | `duration-fast` .12s, `duration` .2s, `duration-slow` .4s | | |
+| Modal | `shadow-modal`, `backdrop` | | dialogs, alerts, sheets |
+| Layout | `column` 640, `sidebar` 232, `titlebar` 48 | | 2, 3, 3 |
 
 ## Components: `packages/ui/src`
 

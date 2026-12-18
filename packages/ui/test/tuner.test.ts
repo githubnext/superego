@@ -37,9 +37,9 @@ it('exports hand-written tokens, generated ones and hard-coded values as a patch
     '--superego-card-edge': { dark: '0 0 0 .5px var(--superego-border), 0 1px 3px rgb(0 0 0 / .5)' },
     '--superego-shadow-float': { dark: '0 0 0 1px #000' },
   }
-  const duration = LITERALS.find((l) => l.kind.id === 'duration' && l.literal === '.12s')!
-  const radius = LITERALS.find((l) => l.kind.id === 'radius' && l.literal === '6px')!
-  const result = exportChanges(values, { [duration.key]: '.15s', [radius.key]: '8px' })
+  const duration = LITERALS.find((l) => l.kind.id === 'duration')!
+  const radius = LITERALS.find((l) => l.kind.id === 'radius')!
+  const result = exportChanges(values, { [duration.key]: '.75s', [radius.key]: '13px' })
   expect(() => applies(result.patch)).not.toThrow()
   for (const file of ['ui/src/styles.css', 'app/src/renderer/app.css', 'ui/src/themes/superego.ts', 'ui/src/themes/derive.ts']) expect(result.patch).toContain(`+++ b/packages/${file}`)
   expect(result.patch).toMatch(/\+\s+'--superego-chrome': \{ step: \[-0\.047, -?0\.\d+\] \}/)
@@ -55,11 +55,10 @@ it('exports hand-written tokens, generated ones and hard-coded values as a patch
 })
 
 it('rewrites a hard-coded value only where it was', () => {
-  const duration = LITERALS.find((l) => l.kind.id === 'duration' && l.literal === '.12s')!
-  const files = rewritten({ [duration.key]: '.2s' })
-  const count = (text: string, literal: string) => text.split(literal).length - 1
   const app = 'packages/app/src/renderer/app.css'
+  const duration = LITERALS.find((l) => l.kind.id === 'duration' && l.occurrences.some((o) => o.file === app))!
+  const files = rewritten({ [duration.key]: '.777s' })
+  const count = (text: string, literal: string) => text.split(literal).length - 1
   const here = duration.occurrences.filter((o) => o.file === app).length
-  expect(count(files[app], '.2s') - count(FILES[app], '.2s')).toBe(here)
-  expect(count(FILES[app], '.12s') - count(files[app], '.12s')).toBe(here)
+  expect(count(files[app], '.777s') - count(FILES[app], '.777s')).toBe(here)
 })

@@ -47,11 +47,11 @@ function Buttons() {
       </Spec>
       <Spec name="Quiet icon buttons" from="app" wide>
         <div className="tn-inline tn-labelled">
-          <span className="titlebar__title"><button className="superego-button superego-icon-button titlebar__action" aria-label="Pin"><PushPinIcon aria-hidden /></button><small>titlebar 22</small></span>
-          <span><button className="panes__close" aria-label="Close"><XIcon aria-hidden /></button><small>pane 22</small></span>
-          <span><button className="superego-button superego-icon-button pane-toolbar__more-button" aria-label="More"><DotsThreeIcon aria-hidden /></button><small>toolbar 26</small></span>
-          <span><button className="superego-button superego-icon-button titlebar__more-button" aria-label="More"><DotsThreeIcon aria-hidden /></button><small>titlebar 28</small></span>
-          <span><button className="superego-button superego-icon-button queued-row__action" aria-label="Remove"><XIcon aria-hidden /></button><small>queued 18</small></span>
+          <span className="titlebar__title"><button className="superego-button superego-button--ghost superego-icon-button titlebar__action" aria-label="Pin"><PushPinIcon aria-hidden /></button><small>titlebar</small></span>
+          <span><button className="superego-button superego-button--ghost superego-icon-button pane-toolbar__more-button" aria-label="More"><DotsThreeIcon aria-hidden /></button><small>toolbar ···</small></span>
+          <span><button className="superego-button superego-button--ghost superego-icon-button titlebar__more-button" aria-label="More"><DotsThreeIcon aria-hidden /></button><small>titlebar ···</small></span>
+          <span><button className="panes__close" aria-label="Close"><XIcon aria-hidden /></button><small>pane tab</small></span>
+          <span><button className="superego-button superego-button--ghost superego-icon-button queued-row__action" aria-label="Remove"><XIcon aria-hidden /></button><small>queued row</small></span>
           <span><button className="pane-header__button">Open</button><small>pane-header</small></span>
         </div>
       </Spec>
@@ -83,7 +83,7 @@ function Fields() {
         <div className="tn-well"><TextArea aria-label="Prompt" placeholder="Ask for anything…" maxRows={3} /></div>
       </Spec>
       <Spec name="Title field" from="app">
-        <input className="titlebar__field tn-focus-glow" defaultValue="Parse the bank's dates" aria-label="Title" />
+        <input className="titlebar__field tn-focused tn-title-field" defaultValue="Parse the bank's dates" aria-label="Title" />
       </Spec>
       <Spec name="Dialog search">
         <div className="tn-frame"><input className="superego-dialog__search" placeholder="Go to…" aria-label="Go to" /></div>
@@ -259,7 +259,7 @@ function Rows() {
         </div>
       </Spec>
       <Spec name="Queued row" from="app">
-        <div className="tn-list"><div className="queued-row"><ClockIcon aria-hidden /><span className="queued-row__text">Then run the smoke tests</span><span className="queued-row__when">next</span><button className="superego-button superego-icon-button queued-row__action" aria-label="Remove"><XIcon aria-hidden /></button></div></div>
+        <div className="tn-list"><div className="queued-row"><ClockIcon aria-hidden /><span className="queued-row__text">Then run the smoke tests</span><span className="queued-row__when">next</span><button className="superego-button superego-button--ghost superego-icon-button queued-row__action" aria-label="Remove"><XIcon aria-hidden /></button></div></div>
       </Spec>
       <Spec name="Ask options" from="app" wide>
         <div className="ask-options">

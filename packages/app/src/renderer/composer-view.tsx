@@ -155,11 +155,11 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
           {/* In its place while it's reached (app.css). */}
           <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && `${keyLabel('e')} Edit`, item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, keyLabel('escape')].filter(Boolean).join(' · ')}</span>
           {item.mode === 'followUp' && (
-            <IconButton label="Send now" className="queued-row__action queued-row__now" onClick={() => act('thread.steer')}>
+            <IconButton variant="ghost" label="Send now" className="queued-row__action queued-row__now" onClick={() => act('thread.steer')}>
               <ArrowElbowRightIcon size={12} aria-hidden />
             </IconButton>
           )}
-          <IconButton label="Take back" className="queued-row__action queued-row__remove" onClick={() => act('thread.withdraw')}>
+          <IconButton variant="ghost" label="Take back" className="queued-row__action queued-row__remove" onClick={() => act('thread.withdraw')}>
             <XIcon size={11} aria-hidden />
           </IconButton>
         </div>

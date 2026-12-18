@@ -119,7 +119,7 @@ function Offer({ thread }: SlotProps['composer.above']) {
       <button type="button" className="notify-offer__ask" onClick={() => void Notification.requestPermission().then(answered)}>
         <BellIcon size={13} aria-hidden />Notify me when it's done
       </button>
-      <IconButton label="Not now" className="notify-offer__no" onClick={() => setDeclined(true)}><XIcon size={12} aria-hidden /></IconButton>
+      <IconButton variant="ghost" label="Not now" className="notify-offer__no" onClick={() => setDeclined(true)}><XIcon size={12} aria-hidden /></IconButton>
     </div>
   )
 }
