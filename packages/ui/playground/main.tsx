@@ -83,6 +83,7 @@ function Playground() {
           <div className="pg__brand"><SparkleIcon size={16} weight="fill" aria-hidden /> Superego UI</div>
           <nav className="pg__nav" aria-label="Sections">
             {SECTIONS.map(([id, title]) => <a key={id} href={`#${id}`} className={active === id ? 'is-active' : ''}>{title}</a>)}
+            <a href="tuner.html">Token tuner ↗</a>
           </nav>
           <Controls settings={settings} set={set} />
         </aside>
