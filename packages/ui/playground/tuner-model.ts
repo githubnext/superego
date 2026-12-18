@@ -99,7 +99,7 @@ function classify(name: string): { kind: Kind; group: string } {
   if (/^--superego-space-\d$/.test(name)) return { kind: 'length', group: 'Spacing' }
   if (/^--superego-duration(-fast|-slow)?$/.test(name)) return { kind: 'duration', group: 'Motion' }
   if (/^--superego-(column|sidebar|titlebar)$/.test(name)) return { kind: 'length', group: 'Layout' }
-  if (/^--superego-(card-edge|control-edge|glass-edge|region-ring|focus|shadow-float|shadow-modal)$/.test(name)) return { kind: 'shadow', group: 'Edges, shadows & glass' }
+  if (/^--superego-(card-edge|control-edge|segment-edge|glass-edge|region-ring|focus|shadow-float|shadow-modal)$/.test(name)) return { kind: 'shadow', group: 'Edges, shadows & glass' }
   if (/glass/.test(name)) return { kind: name.endsWith('blur') ? 'text' : 'colour', group: 'Edges, shadows & glass' }
   const colourGroup = COLOUR_GROUP[name]
   if (colourGroup) return { kind: 'colour', group: GROUP_TITLES[colourGroup] ?? colourGroup }

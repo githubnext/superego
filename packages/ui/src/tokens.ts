@@ -32,6 +32,7 @@ export const colourTokens = {
     '--superego-control': 'Push buttons and pop-ups, and a chosen segment.',
     '--superego-control-active': 'A control pressed.',
     '--superego-control-edge': "A control's edge and shadow.",
+    '--superego-segment-edge': "A chosen segment's edge: the control's, softer.",
     '--superego-field-bg': "A field's background.",
     '--superego-field-edge': "A field's edge.",
     '--superego-track': "A switch that's off, a slider's track.",
