@@ -57,7 +57,7 @@ jobs:
       # Node 26's npm is 11.x: trusted publishing needs 11.5.1 or later.
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: '26.15.1'
           cache: pnpm
           registry-url: https://registry.npmjs.org
       # No Electron binary: nothing here runs the app.

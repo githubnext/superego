@@ -47,7 +47,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: '26.15.1'
           cache: pnpm
       # What runs the release script. Its worktree installs again, with Electron: that's what's packaged.
       - run: pnpm install --frozen-lockfile
