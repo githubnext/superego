@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, type BrowserWindowConstructorOptions, type Input, type WebContents } from 'electron'
 import { openOutside } from './outside.ts'
 import type { AppConfig, Channel } from '@superegotools/protocol'
+import { DEFAULTS } from '@superegotools/ui/themes'
 import { CHANNEL, type AppHandlers, type SuperegoEvent, type ThreadRef } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { shortcutOf } from '../shared/shortcuts.ts'
@@ -178,6 +179,13 @@ export function frameOptions(chrome: WindowChrome, dark: boolean): BrowserWindow
     : { titleBarStyle: 'hidden', titleBarOverlay: overlayStyle(dark ? '#e4e4e7' : '#27272a') }
 }
 
+/**
+ * The window's own colour, light or dark as the system is (`nativeTheme`, which the page's prefers-color-scheme
+ * follows): Superego's ground (--superego-ground), what shows before the page draws, and its skeleton (index.html) is
+ * drawn on. The app's light or dark is always the system's: a theme of one appearance only takes Superego's other side.
+ */
+export const windowGround = (dark: boolean) => DEFAULTS['--superego-ground']![dark ? 1 : 0]
+
 /** Its callbacks are never called while it's being made: what they reach may be made after it. */
 export type WindowsOptions = {
   app: AppConfig
@@ -193,12 +201,14 @@ export type WindowsOptions = {
   closed(window: AppWindow): void
   /** Whether these windows may close: what they hold unsaved asked about first (unsaved.ts). */
   leave(windows: AppWindow[]): Promise<boolean>
+  /** The sidebar's width as kept (its setting): a new window's page is told, to draw its first frames at it. */
+  sidebarWidth?(): unknown
 }
 
 export type Windows = ReturnType<typeof createWindows>
 
 /** The app's windows: opened, reopened, brought forward, and asked to show a thread or Settings. */
-export function createWindows({ app: appConfig, dataDir, headless, methods, changed, lookedAtChanged, closed, leave }: WindowsOptions) {
+export function createWindows({ app: appConfig, dataDir, headless, methods, changed, lookedAtChanged, closed, leave, sidebarWidth }: WindowsOptions) {
   // On Linux, the window's own icon, for the taskbar and the window switcher: a desktop names it from the app's .desktop
   // entry only where one is installed, which nothing does for an AppImage. The packaged app carries this one size.
   const linuxIcon = join(import.meta.dirname, '../../resources/linux-icons/256x256.png')
@@ -216,6 +226,10 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
   const focused = () => { const browser = BrowserWindow.getFocusedWindow(); return browser ? all().find((window) => window.browser === browser) : undefined }
   /** The open window last in front. */
   const recent = () => list.recent().map((id) => byId.get(id)).find((window) => window && !window.browser.isDestroyed())
+  // The system turning light or dark: each window's own colour with it (what shows as it's resized, before its page catches up).
+  nativeTheme.on('updated', () => {
+    for (const window of all()) if (!window.browser.isDestroyed()) window.browser.setBackgroundColor(windowGround(nativeTheme.shouldUseDarkColors))
+  })
 
   /**
    * The windows put away (the last one closed, or every one open as the app quit), reopened where they were, the one
@@ -248,7 +262,7 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
       title: appConfig.name,
       ...frameOptions(chrome, nativeTheme.shouldUseDarkColors),
       ...(windowIcon ? { icon: windowIcon } : {}),
-      backgroundColor: '#09090b',
+      backgroundColor: windowGround(nativeTheme.shouldUseDarkColors),
       show: !headless,
       webPreferences: { preload: join(import.meta.dirname, '../preload/preload.cjs'), sandbox: true, contextIsolation: true },
     })
@@ -311,8 +325,13 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     browser.on('focus', () => { list.focused(opened.id); lookedAtChanged() })
     browser.on('blur', () => lookedAtChanged())
     // The page learns which window it is (its storage is kept by that, see local-state.ts) from its address, which
-    // a reload keeps; how its frame is drawn (windowChrome); whether it's the app's first; and once, what it starts with.
-    const query: Record<string, string> = { window: opened.id, ...(chrome === 'overlay' ? { chrome } : {}), ...(opened.first ? { first: '1' } : {}), ...(seed ? { seed: JSON.stringify(seed) } : {}) }
+    // a reload keeps; how its frame is drawn (windowChrome); whether it's the app's first; the sidebar's width, for its
+    // first frames (index.html's skeleton, sidebar-edge.tsx); and once, what it starts with.
+    const width = sidebarWidth?.()
+    const query: Record<string, string> = {
+      window: opened.id, ...(chrome === 'overlay' ? { chrome } : {}), ...(opened.first ? { first: '1' } : {}),
+      ...(typeof width === 'number' && Number.isFinite(width) ? { sidebar: String(Math.round(width)) } : {}), ...(seed ? { seed: JSON.stringify(seed) } : {}),
+    }
     if (process.env.ELECTRON_RENDERER_URL) void browser.loadURL(`${process.env.ELECTRON_RENDERER_URL}?${new URLSearchParams(query)}`)
     else void browser.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query })
     if (!bounds) moved()

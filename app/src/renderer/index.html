@@ -18,9 +18,86 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1d1d1f" media="(prefers-color-scheme: dark)" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; manifest-src 'self'; frame-src 'self' http: https: superego-artifact:" />
+    <!-- The window's first frames, before the app has loaded: a skeleton of its layout on its ground (see #root).
+         skeleton.js places its sidebar as this window last had it, before anything is drawn. -->
+    <script src="/skeleton.js"></script>
+    <style>
+      /* The skeleton's colours: Superego's own (@superegotools/ui's styles.css), light and dark with the system's, as
+         the window's are as it opens (app-windows.ts's backgroundColor is the ground's). Each names its token: a test
+         (packages/app/test/skeleton.test.ts) keeps them the tokens' values. */
+      :root {
+        color-scheme: light dark;
+        --skeleton-ground: light-dark(#ebebee, #141416); /* --superego-ground */
+        --skeleton-sheet: light-dark(#ffffff, #1d1d1f); /* --superego-bg */
+        --skeleton-line: light-dark(#e3e3e6, #343436); /* --superego-line */
+        --skeleton-surface: light-dark(#f3f3f6, #262628); /* --superego-surface */
+        --skeleton-raised: light-dark(#ffffff, #2c2c2e); /* --superego-raised */
+        --skeleton-border: light-dark(#d1d1d4, #444446); /* --superego-border */
+      }
+      /* As app.css lays the window out: the side (the sidebar, --skeleton-side wide, its rows), the title bar's crumb
+         past it, and the sheet beside it, 4 under the 48 tall title bar and 8 in from the window's edges, the composer
+         near its foot. Open, collapsed to its column (its icons) or hidden as skeleton.js says (data-skeleton-side). */
+      .skeleton { position: fixed; inset: 0; overflow: hidden; background: var(--skeleton-ground); --side: var(--skeleton-side, 232px); }
+      .skeleton i { position: absolute; border-radius: 5px; background: var(--skeleton-line); }
+      .skeleton__sheet { position: absolute; top: 52px; right: 8px; bottom: 8px; left: calc(var(--side) + 8px); border-radius: 8px; background: var(--skeleton-sheet); }
+      .skeleton__composer { position: absolute; left: 50%; bottom: 42px; translate: -50% 0; width: min(672px, 100% - 32px); height: 46px; border-radius: 18px; background: var(--skeleton-raised); box-shadow: 0 0 0 .5px var(--skeleton-border), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .3)); }
+      .skeleton__crumb { top: 19px; left: calc(var(--side) + 20px); width: 150px; height: 10px; }
+      .skeleton__side { position: absolute; top: 0; bottom: 0; left: 0; width: var(--side); }
+      .skeleton__side i { left: 41px; height: 8px; border-radius: 4px; }
+      .skeleton__side i.is-head { left: 16px; top: 64px; width: 56px; height: 10px; }
+      .skeleton__side i.is-icon { left: 17px; width: 16px; height: 16px; border-radius: 50%; }
+      .skeleton__side .is-project { top: 101px; width: 96px; height: 10px; }
+      .skeleton__side .is-project.is-icon { top: 98px; }
+      .skeleton__side .is-row:nth-child(4) { top: 147px; width: 130px; }
+      .skeleton__side .is-row:nth-child(5) { top: 173px; width: 104px; }
+      .skeleton__side .is-row:nth-child(6) { top: 199px; width: 118px; }
+      .skeleton__side .is-foot.is-icon { left: 18px; width: 14px; height: 14px; }
+      .skeleton__side .is-foot:nth-child(7) { bottom: 77px; }
+      .skeleton__side .is-foot:nth-child(8) { bottom: 80px; width: 68px; }
+      .skeleton__side .is-foot:nth-child(9) { bottom: 47px; }
+      .skeleton__side .is-foot:nth-child(10) { bottom: 50px; width: 80px; }
+      .skeleton__side .is-foot:nth-child(11) { bottom: 17px; }
+      .skeleton__side .is-foot:nth-child(12) { bottom: 20px; width: 60px; }
+      /* Collapsed, the side is a column of its projects' icons; hidden, there's none, and the crumb follows the window's
+         and the sidebar's buttons. */
+      [data-skeleton-side="collapsed"] .skeleton__side > :not(.is-icon) { display: none; }
+      [data-skeleton-side="collapsed"] .skeleton__side .is-icon { left: 22px; }
+      [data-skeleton-side="collapsed"] .skeleton__side .is-project.is-icon { top: 64px; }
+      [data-skeleton-side="collapsed"] .skeleton__side .is-foot:nth-child(7) { bottom: 96px; }
+      [data-skeleton-side="collapsed"] .skeleton__side .is-foot:nth-child(9) { bottom: 58px; }
+      [data-skeleton-side="hidden"] .skeleton__side { display: none; }
+      :is([data-skeleton-side="collapsed"], [data-skeleton-side="hidden"]) .skeleton__crumb { left: 192px; }
+      /* As narrow as a phone (NARROW, @superegotools/ui): one column on the sheet's ground, under a bar with a button
+         at each end; the composer at the foot, the attach button beside it. */
+      .skeleton__bar { display: none; }
+      @media (max-width: 599px) {
+        .skeleton { background: var(--skeleton-sheet); }
+        .skeleton__side, .skeleton__crumb { display: none; }
+        .skeleton__sheet { inset: 0; border-radius: 0; background: none; }
+        .skeleton .skeleton__bar { display: block; top: calc(env(safe-area-inset-top) + 4px); width: 44px; height: 44px; border-radius: 50%; background: var(--skeleton-surface); }
+        .skeleton .skeleton__bar:first-of-type { left: max(16px, env(safe-area-inset-left)); }
+        .skeleton .skeleton__bar:last-of-type { right: max(16px, env(safe-area-inset-right)); }
+        .skeleton__composer { left: 62px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 38px); width: auto; height: 44px; translate: none; border-radius: 22px; }
+        .skeleton__composer::before { content: ''; position: absolute; left: -52px; top: 0; width: 44px; height: 44px; border-radius: 50%; background: var(--skeleton-surface); }
+      }
+      /* Quiet: it breathes, unless motion is to be kept down. */
+      @media (prefers-reduced-motion: no-preference) {
+        .skeleton i, .skeleton__composer { animation: skeleton-breathe 1.4s ease-in-out infinite alternate; }
+      }
+      @keyframes skeleton-breathe { to { opacity: .55; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The app mounts here, and its first frame takes the skeleton's place (React clears what's in #root as it draws). -->
+    <div id="root"><div class="skeleton" aria-hidden="true">
+      <div class="skeleton__side">
+        <i class="is-head"></i><i class="is-project is-icon"></i><i class="is-project"></i>
+        <i class="is-row"></i><i class="is-row"></i><i class="is-row"></i>
+        <i class="is-foot is-icon"></i><i class="is-foot"></i><i class="is-foot is-icon"></i><i class="is-foot"></i><i class="is-foot is-icon"></i><i class="is-foot"></i>
+      </div>
+      <i class="skeleton__crumb"></i>
+      <div class="skeleton__sheet"><i class="skeleton__bar"></i><i class="skeleton__bar"></i><div class="skeleton__composer"></div></div>
+    </div></div>
     <script type="module" src="./main.tsx"></script>
   </body>
 </html>

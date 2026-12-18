@@ -8,12 +8,18 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as Rea
 import { useAppSetting } from './client.ts'
 import { useSidebar } from './state.tsx'
 import type { SidebarShown } from './sidebar-mode.ts'
-import { COLLAPSED_WIDTH, DEFAULT_WIDTH, dragSidebar, isClick, release, SIDEBAR_WIDTH, sidebarWidth, type Dragged } from './sidebar-width.ts'
+import { COLLAPSED_WIDTH, DEFAULT_WIDTH, dragSidebar, isClick, release, SIDEBAR_WIDTH, sidebarWidth, type Dragged } from '../shared/sidebar-width.ts'
 
 /** How long a click on the edge waits for a second one (a double click puts the width back) before it hides the sidebar. */
 const DOUBLE_CLICK_MS = 250
 
 type Drag = Dragged & { done?: boolean }
+
+/**
+ * The width as the window opened (the setting's, in its address from the main process: the skeleton's in index.html
+ * too), until the setting itself comes: the app's first frames as wide as what they take the place of.
+ */
+const OPENED_WIDTH = typeof location === 'undefined' ? undefined : Number(new URLSearchParams(location.search).get('sidebar')) || undefined
 
 /**
  * For the window: how the sidebar shows (as kept, or as a drag would leave it: `shown`), its width as a style for
@@ -22,7 +28,7 @@ type Drag = Dragged & { done?: boolean }
  */
 export function useSidebarEdge() {
   const [kept, keep] = useAppSetting<number>(SIDEBAR_WIDTH)
-  const stored = sidebarWidth(kept)
+  const stored = sidebarWidth(kept ?? OPENED_WIDTH)
   const windowWidth = useWindowWidth()
   const sidebar = useSidebar()
   // While dragged, and after until the setting comes back with the new width: then it's the setting's again.

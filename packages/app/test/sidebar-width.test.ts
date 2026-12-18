@@ -1,7 +1,7 @@
 // The sidebar's width as kept, and as its edge is dragged: held within its bounds, collapsing when let go short and
 // hiding past the column.
 import { describe, expect, it } from 'vitest'
-import { CLICK_SLOP, COLLAPSE_AT, COLLAPSED_WIDTH, DEFAULT_WIDTH, dragSidebar, HIDE_AT, isClick, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/renderer/sidebar-width.ts'
+import { CLICK_SLOP, COLLAPSE_AT, COLLAPSED_WIDTH, DEFAULT_WIDTH, dragSidebar, HIDE_AT, isClick, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/shared/sidebar-width.ts'
 
 describe('the width kept', () => {
   it('is the default until one is kept', () => {

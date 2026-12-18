@@ -7,6 +7,7 @@
 - On a phone, a project's conversation is titled with the project's name, as it is on desktop.
 - On a phone, a button under the composer, at the right of its footer, counts unread threads elsewhere; tapping it goes to the next, as ⌘. does.
 - Extensions can put small buttons in the composer's footer row, at its right end, with the `composer.footer` slot (extension API 5.89).
+- A new window opens on a quiet skeleton of its layout in light or dark, as the system is, instead of black until the app has loaded.
 - Push buttons and pop-ups sit closer to their ground in dark mode, and press a notch lighter in light mode.
 - Superego's accent is a brighter blue (#0257cf).
 - The window's look is aligned: corners, durations, small headers, badges, shortcut hints and quiet icon buttons each follow one scale; menus and popovers share the glass edge; dialogs and alerts one shadow and backdrop; extensions get `--superego-radius-xs`, `-sm`, `-xl`, `--superego-duration-fast`, `--superego-duration`, `-slow`, `--superego-shadow-modal` and `--superego-backdrop`, and `--superego-radius-lg` is 14px; the unused `--superego-space`, `--superego-rail` and `--superego-column-margin` are gone.

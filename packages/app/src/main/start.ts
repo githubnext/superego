@@ -32,6 +32,7 @@ import { createAppUpdates } from './app-updates.ts'
 import { appMoveIO } from './app-move.ts'
 import { isTranslocated, moveToApplications, offerMove, type MoveWording } from './translocation.ts'
 import { themeFiles } from './theme-files.ts'
+import { SIDEBAR_WIDTH } from '../shared/sidebar-width.ts'
 import { appFor, followWindowsTheme, onWslgProblem, openInApp, startUnderWslg, wslg, wslgInfo, wslgNotifications } from './outside.ts'
 import { WSLG } from '../shared/wslg.ts'
 
@@ -225,6 +226,7 @@ export function startApp(appConfig: AppConfig) {
     changed: () => desktop.refresh(),
     lookedAtChanged: () => notifier.refreshBadge(),
     leave: (of) => unsaved.leave(of),
+    sidebarWidth: () => settings.get(SIDEBAR_WIDTH),
     closed(window) {
       if (window.declaredViews) void layoutFile.setViews(window.id, undefined).catch((error) => console.error('layout.json:', error))
       lifecycle.closed()
