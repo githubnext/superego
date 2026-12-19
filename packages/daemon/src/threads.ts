@@ -8,7 +8,7 @@ import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatu
 import { attachmentsDir, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
-import type { ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadActivity } from './extension.ts'
+import type { DaemonApi, MessageBlock, OutgoingMessage, ThreadActivity } from './extension.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type CatalogEntry, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'

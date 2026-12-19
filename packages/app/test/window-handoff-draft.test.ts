@@ -8,7 +8,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { FEATURES, type ActionLogEntry, type HandoffDraftResult, type ModelCatalog, type Project } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 import threads from '../../../extensions/threads/src/ui.tsx'

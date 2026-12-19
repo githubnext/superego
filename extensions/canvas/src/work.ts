@@ -14,7 +14,6 @@ export type Ours = { prompt(id: string): boolean; image(id: string): boolean }
 
 /** An image kept as being made that none of `ours` is making (a page being captured, or an added picture, isn't a run's). */
 const strayImage = (f: Frame, ours: Ours) => isCapturing(f) && f.kind === 'image' && !f.added && !ours.image(f.id)
-const _unused = (f: Frame, ours: Ours) => Boolean(f.kind === 'image' && !f.added && !ours.image(f.id))
 
 /** A canvas with each prompt kept as running, and image as being made, that isn't `ours` said to be interrupted. */
 export function interrupted(canvas: Canvas, ours: Ours): Canvas {

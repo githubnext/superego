@@ -57,7 +57,7 @@ import {
 import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 import {
   addressOf, BODY_CAP, capBody, ELSEWHERE, foreignIn, frameAddress, frameAllowed, hostOf, masked, network, originOf, refusal, toMachine, URL_FIELDS,
-  type Box, type FrameLike,
+  type FrameLike,
 } from './pages-rules.ts'
 import { APP_WORLD, checkFocus, checkPoint, checkShot, type DomNode, type FrameInfo, type FramedPage } from './pages-geometry.ts'
 export { addressOf, BODY_CAP, foreignIn, frameAddress, frameAllowed, masked, toMachine }

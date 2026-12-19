@@ -2,7 +2,7 @@
 // machines (whose methods, values and threads you give) or to test daemons (`testDaemon`), in a DOM of its own
 // (happy-dom's, laid over Node's globals while it's mounted). Draw a view or a place, click in it, press keys, change a machine (gone,
 // an older Superego) and see what it does.
-import { act, useEffect, useState, type ReactNode } from 'react'
+import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
   Channels, defineApp, RELEASED, type ActionInfo, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,

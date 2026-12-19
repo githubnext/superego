@@ -37,12 +37,12 @@
 // The spacing is the sidebar's custom properties (styles.css).
 import { machineAuthUrl } from '../MachineAuthNotice.tsx'
 import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
-import { statusShape, unread, type Project, type ThreadInfo } from '@superegotools/protocol'
+import { statusShape, unread, type ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
   MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superegotools/ui'
-import { has, useAppSetting, useValue } from '../client.ts'
+import { has, useAppSetting } from '../client.ts'
 import { useNarrow } from '../media.ts'
 import { useShortcut } from '../keys.ts'
 import { isPinned, SHOW_PINNED } from '../pins.ts'
@@ -60,7 +60,7 @@ import {
 } from '../state.tsx'
 import { BackMark, SnoozeMenu, snoozable } from '../snooze.tsx'
 import { conversationOn } from './conversation.ts'
-import { leadDraft, machineName, otherLeads } from './draft.ts'
+import { leadDraft, otherLeads } from './draft.ts'
 import {
   ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
   shownRows, sidebarSteps, threadFold,

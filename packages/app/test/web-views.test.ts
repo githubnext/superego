@@ -439,7 +439,7 @@ describe('web view focus restoration on cross-document navigation', () => {
   })
 
   it('with nothing in a hidden window focused, leaves the focus with the page when it had the keyboard', () => {
-    const { windowContents, openView, sendOp, focusEventsFor, stealFocusTwice } = setup()
+    const { windowContents, openView, sendOp, stealFocusTwice } = setup()
     const view = openView('v1')
     sendOp('v1', 'focus', true)
     focusedContents = undefined

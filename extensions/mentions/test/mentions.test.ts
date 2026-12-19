@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MachineEntry, MentionItem, ThreadInfo } from '@superegotools/app/ui'
 import { mentionHref, mentionMachine, mentionRef, threadRef } from '@superegotools/protocol'
-import { MAX_MENTIONS, mentionAt, offers, placeThreads, rankThreads, scopeOf, threadMatch, threadWords, type Offer, type ThreadPlace } from '../src/complete.ts'
+import { MAX_MENTIONS, mentionAt, offers, placeThreads, rankThreads, scopeOf, threadMatch, threadWords, type Offer } from '../src/complete.ts'
 import { fileRef, mentionLinks, mentionsBlock, mentionsIn, otherLine, sentMentions } from '../src/shared.ts'
 
 /** An offer as a line: what it is, and what taking it writes. */

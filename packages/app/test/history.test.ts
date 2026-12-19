@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { emptyHistory, replace, samePlace, step, visit, type History, type Place } from '../src/renderer/history.ts'
+import { emptyHistory, replace, step, visit, type History, type Place } from '../src/renderer/history.ts'
 
 const t = (thread: string, machine = 'local'): Place => ({ thread: { machine, thread } })
 const settings: Place = { settings: true }

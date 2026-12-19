@@ -1,9 +1,9 @@
 // What a thread sees of what extensions registered (see `seenIn`): who draws a tool call, an entry or a settings
 // section, which handler claims a link, which pane kind opens a file, folder or web page. A thread's profile's own
 // first, else the app's (`preferProfile`).
-import { PROJECT_PROFILE_SETTING, type Pane, type Project } from '@superegotools/protocol'
+import { type Pane } from '@superegotools/protocol'
 import type { LinkHandler, LinkWhere, PaneKind, ToolRow, WorkPart, WorkRun } from './extension-api.ts'
-import { drawsFor, lookUp, preferProfile, sameProject, scopeIsOn, scopeOf, seenIn, type InProject, type On, type Owner, type Registry, type Where } from './registry.tsx'
+import { drawsFor, lookUp, preferProfile, scopeIsOn, scopeOf, seenIn, type On, type Owner, type Registry, type Where } from './registry.tsx'
 
 /** The composer's completion providers for `where`, in the order registered; for no thread yet, the app's on its machine. */
 export const completionsIn = (registry: Registry, where: On | undefined) => seenIn(registry.completions, where)

@@ -314,7 +314,7 @@ export function githubExtension(options: GithubOptions = {}) {
         if (ghProblem || !ghNow) {
           if (!pressed.size && now < recheckAt && ghNow) return
           if (!(await checkGh()).installed || ghProblem) {
-            for (const [key, e] of entries) if (e.forced) { e.forced = false; e.checkedAt = now }
+            for (const e of entries.values()) if (e.forced) { e.forced = false; e.checkedAt = now }
             pressed.clear()
             return
           }

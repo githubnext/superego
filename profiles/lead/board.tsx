@@ -32,7 +32,7 @@ import {
 } from 'superego/ui'
 import {
   about, BOARD, decisionAsk, failedFlag, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, remoteKey, stalledFlag, type Board, type Decision, type HeldNote, type Lane,
-  type Landed, type LeadPaused, type Option, type Proof, type Question,
+  type Landed, type LeadPaused, type Option, type Question,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'

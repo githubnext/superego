@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ThreadInfo } from '@superegotools/protocol'
-import { about, KEPT, LIMIT, limitNote, type Kept, type Limit } from '../src/shared.ts'
+import { KEPT, LIMIT, limitNote, type Kept, type Limit } from '../src/shared.ts'
 import { api, claude, dir, folder, profileOf, spawns, start, useClaudeAgent } from './live.ts'
 
 describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a mock API", () => {

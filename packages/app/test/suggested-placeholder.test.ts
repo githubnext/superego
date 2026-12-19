@@ -2,7 +2,7 @@
 // What an extension suggests sending next shows in the empty composer, with ⏎ to send it; under a finger (a tap last)
 // there's no ⏎ to press, the suggestion's chip is tapped, so it shows without. Back at a mouse, ⏎ again.
 import { useEffect } from 'react'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, it } from 'vitest'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { useComposer } from '../src/renderer/composer-view.tsx'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'

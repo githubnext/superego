@@ -10,7 +10,7 @@ import { githubExtension } from '@superegotools/github/daemon'
 import type { GithubFacts } from '@superegotools/github/shared'
 import type { TestDaemon } from '@superegotools/sdk/testing'
 import { about, ALLOW, CHECK, CLAUDE, SETTINGS, SIGN_IN, SIGNED_OUT, type ProjectFacts } from '../src/shared.ts'
-import { api, claude, dir, envs, folder, live, profileOf, start, useClaudeAgent } from './live.ts'
+import { api, claude, dir, envs, live, profileOf, start, useClaudeAgent } from './live.ts'
 
 describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a mock API", () => {
   useClaudeAgent()

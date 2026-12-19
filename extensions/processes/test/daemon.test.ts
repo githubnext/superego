@@ -1,6 +1,6 @@
 // processes against a real daemon: the agent's tools, a report back when a build ends, archiving stopping a thread's
 // processes, and processes outliving a daemon restart (still running, ended while it was away, or lost).
-import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { connectSocket, defineAction, defineDaemonExtension } from '@superegotools/daemon'

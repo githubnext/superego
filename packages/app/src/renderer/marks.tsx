@@ -1,9 +1,9 @@
 // What an extension draws in the window's own places, in the window's look: a chip among a thread's header chips, a mark
 // on its row in the sidebar, a chip under a sent message. And what extensions say of a thread (its
 // facts), read typed.
-import { createContext, useContext, useLayoutEffect, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconButton, Menu, Tooltip } from '@superegotools/ui'
+import { Menu, Tooltip } from '@superegotools/ui'
 import type { Json, ThreadInfo } from '@superegotools/protocol'
 import { ChipRows, SheetMenu } from './thread-menu.tsx'
 

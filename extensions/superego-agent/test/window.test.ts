@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 // The Superego agent in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
 // from the sidebar's Superego row; gone when the agent is switched off there.
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, it, onTestFinished } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { defineTask } from '@earendil-works/pi-durable'
 import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
 import { mountUi, testDaemon, fakeMachine, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'

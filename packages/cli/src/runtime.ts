@@ -16,7 +16,7 @@ import {
 } from '@superegotools/daemon/client'
 import {
   AUTH_REJECTED, consentRefused, PROTOCOL_VERSION, RpcError, statusWord, threadEnv,
-  type AppConfig, type Hello, type MethodName, type Params, type ProviderRejection, type Result, type ThreadInfo,
+  type AppConfig, type Hello, type ProviderRejection, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { Call, CliCommand, CliContext } from './command.ts'
 import { devApp } from './dev-app.ts'

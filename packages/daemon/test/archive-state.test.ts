@@ -144,7 +144,7 @@ describe('archive state across daemons', () => {
   for (const indexed of [true, false]) {
     it(`reads an older daemon's archived threads${indexed ? '' : ', from before the catalog\'s index,'} without mounting them`, async () => {
         const first = await open()
-      const kept = await first.threads.startThread({ title: 'kept', cwd: dir })
+      await first.threads.startThread({ title: 'kept', cwd: dir })
       const away = await first.threads.startThread({ title: 'away', cwd: dir })
       const ended = await first.threads.startThread({ title: 'ended', cwd: dir })
       const pending = await first.threads.startThread({ title: 'pending', cwd: dir })

@@ -101,7 +101,7 @@ it('pi-durable: a runner places the steers sent mid-turn (placeSteers); follow-u
   const first = await c.submit({ type: 'input', content: 'start' }, ctx)
   await new Promise((r) => setTimeout(r, 100))
   const steer = await c.submit({ type: 'input', content: 'now this', whenBusy: 'steer' }, ctx)
-  const later = await c.submit({ type: 'input', content: 'after', whenBusy: 'followUp' }, ctx)
+  await c.submit({ type: 'input', content: 'after', whenBusy: 'followUp' }, ctx)
   await until(async () => steered.length === 1)
   expect(steered.map((s) => s.content)).toEqual(['now this'])
   // It joined the run: placed in the conversation, the follow-up still queued.

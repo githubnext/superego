@@ -159,7 +159,7 @@ it('shows each question in its thread: where the lead asked it, the lane asking,
   const [ship] = watched.value.decisions
   const asked = (await t.daemon!.toolCalls(lead)).find((c) => c.name === 'board_ask')!
   expect(ship!.call).toBe(asked.id)
-  const save = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
+  await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
 
   await showBoard(lead, { window: true })
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
