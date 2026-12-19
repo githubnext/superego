@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.
+- An MCP server's sign-in notice dismissed on one machine stays dismissed when you dismiss another machine's.
 - A live list or value that can't be watched on a machine says so on that machine's row in Settings → Manage machines until it goes through.
 - Canvas keeps each prompt's and frame's status as one `state` on `canvas.board` (a prompt's `running` and `error`, a frame's `capturing`, are gone; a failed frame still has its `error`), and brings canvases kept before to it as it starts.
 - The iPhone app remembers Web access addresses and opens external links in the system browser.

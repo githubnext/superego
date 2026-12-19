@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ToolRowCall } from '@superegotools/app/ui'
 import { createRouter, defineAction, type ThreadInfo } from '@superegotools/protocol'
 import { mountUi, type TestWindow } from '@superegotools/sdk/testing'
-import mcpServers, { Chip, chipTooltip, MenuItem, NoticeFor } from '../src/ui.tsx'
+import mcpServers, { Chip, chipTooltip, keptDismissed, MenuItem, NoticeFor } from '../src/ui.tsx'
 import { ServerRow } from '../src/settings.tsx'
 import { CATALOG, fromCatalog } from '../src/catalog.ts'
 import { ago, authMenu, checkText, commandLine, configOf, emptyForm, formOf, nameFrom, secretLabel, secretPlaceholder, signInDetails, signInText, splitCommandLine, stateText } from '../src/describe.ts'
@@ -245,6 +245,12 @@ describe('what it draws', () => {
     expect(details).toContain('Left out: no such server here')
     // None for a thread that goes without the extension.
     await expect(ui.render({ slot: 'details.section', thread: { ...where.thread, without: ['mcp-servers'] } })).rejects.toThrow(/Nothing fills details.section/)
+  })
+
+  it("keeps another machine's notices dismissed as one here is, and drops this machine's no longer waiting", () => {
+    const kept = ['local/github/', 'local/gone/Set its key', 'workbox/github/']
+    expect(keptDismissed(kept, 'local', ['local/github/', 'local/linear/'], 'local/linear/'))
+      .toEqual(['local/github/', 'workbox/github/', 'local/linear/'])
   })
 
   it('asks the user to sign in, or to set a key', () => {

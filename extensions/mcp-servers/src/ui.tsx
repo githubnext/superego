@@ -191,6 +191,14 @@ export function Details({ thread }: SlotProps['details.section']) {
 }
 
 /**
+ * The notices dismissed (`<machine>/<server>/<error>`, every machine's) once `dismissed` is: of `machine`'s, only those
+ * still `waiting`, so the list doesn't grow; other machines' are theirs to drop.
+ */
+export function keptDismissed(list: readonly string[], machine: string, waiting: readonly string[], dismissed: string): string[] {
+  return [...list.filter((k) => !k.startsWith(`${machine}/`) || waiting.includes(k)), dismissed]
+}
+
+/**
  * Over the composer: a server of this thread that needs the user (to sign in, or a key set), with the way to do it.
  * Dismissed, it stays away until that server needs it again another time.
  */
@@ -207,8 +215,7 @@ function SignInNotice({ machine, thread }: SlotProps['composer.above']) {
   return (
     <>
       {shown.map((server) => <NoticeFor key={server.id} machine={machine} server={server} onOpen={() => setOpen(server)}
-        // Only those still waiting are kept dismissed: the list doesn't grow.
-        onDismiss={() => setDismissed((list) => [...list.filter((k) => all.some((s) => key(s) === k)), key(server)])} />)}
+        onDismiss={() => setDismissed((list) => keptDismissed(list, machine.id, all.map(key), key(server)))} />)}
       {open && <SignInDialog machine={machine.id} server={open} onClose={() => setOpen(undefined)} />}
     </>
   )
