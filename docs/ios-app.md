@@ -1,10 +1,13 @@
 # Superego on iPhone
 
-The app is an XcodeGen project in `ios/`, not a new web client. Launch to a list of
-saved instances, enter a Web access hostname or HTTPS origin, or tap a saved row.
-Back returns to the picker. Swipe to remove a shortcut; that **does not revoke access**.
-Revoke the device in the daemon's Web access settings. Addresses are saved on Connect,
-not verified as Superego servers. Only enter an address you trust.
+The app is an XcodeGen project in `ios/`, not a new web client. It runs against **one**
+Web access address: the first run asks for a hostname or HTTPS origin, and every launch
+after goes straight into it, the page edge to edge. Other addresses are an advanced option,
+in the **Addresses** sheet: long-press the app icon → Change Address (a Home Screen quick
+action), or Change Address on the screen a failed load shows. There, tap a saved address to
+switch (it becomes the one opened at launch), add one, or swipe to remove it; removing
+**does not revoke access**. Revoke the device in the daemon's Web access settings.
+Addresses are saved on Connect, not verified as Superego servers. Only enter an address you trust.
 
 ## Which fleet?
 
@@ -15,11 +18,11 @@ WKWebView uses its own persistent website data, not Safari's session. Loading th
 origin preserves the HttpOnly cookie, `/pair`, `/rpc` and WebSocket origin checks in
 `packages/daemon/src/web.ts`. No custom headers, TLS exceptions or native secrets.
 
-The native picker selects the server. The **existing web machine picker** already gets
+The native address selects the server. The **existing web machine picker** already gets
 `machines.watch` and `machines.changed` and routes `relay.call` and `relay.event` through
 that server (`packages/app/src/renderer/web-bridge.ts`). Those entries can be SSH-only;
 they aren't necessarily HTTPS addresses. No need to publish every machine. If that
-server is down, pick another saved origin or manually add an independent HTTPS server.
+server is down, switch to another saved origin or add an independent HTTPS server under Addresses.
 
 - The iOS Tailscale VPN gives connectivity, not a supported peer-list API for other apps.
   [List devices](https://tailscale.com/api) (`GET /api/v2/tailnet/{tailnet}/devices`)
@@ -38,9 +41,17 @@ Normal same-origin navigation stays in the window. WebKit delegates hand externa
 link taps and gesture-driven new windows (`window.open` included) to iOS. The system
 browser or a registered universal-link app handles them. Automatic popups are disabled;
 non-web schemes and external top-level redirects aren't opened. Embedded panes do not get
-to launch apps. SwiftUI keeps the device safe area but ignores the keyboard inset:
-`viewport.ts` already tracks WebKit’s visual viewport above the keyboard. The scroll view
-allows interactive keyboard dismissal without adding automatic content insets.
+to launch apps. The web view fills the screen, ignoring every safe area, the keyboard's
+included: the page has `viewport-fit=cover` and pads itself with `env(safe-area-inset-*)`,
+and `viewport.ts` tracks WebKit’s visual viewport above the keyboard. Its scroll view adds
+no automatic content insets (`contentInsetAdjustmentBehavior = .never`), so nothing is inset
+twice, and allows interactive keyboard dismissal. The status bar stays, as in the home-screen
+web app (`black-translucent`), the page running under it; its text is light or dark by the
+page's ground (`underPageBackgroundColor`, the body's `--superego-bg`), so a theme that forces
+a scheme gets a matching bar. A UIKit scene hosts the SwiftUI views for that: SwiftUI's own
+colour scheme would also change the page's `prefers-color-scheme`. The page doesn't get
+`data-ios-standalone` (`navigator.standalone` is unset in WKWebView): its top padding is
+for the standalone web app's status-bar blur, which the app doesn't draw.
 
 `packages/app/src/renderer/index.tsx` still installs `webBridge()` in the absence of
 Electron's preload. The only addition is optional `window.superego.ios`, detected via
@@ -110,8 +121,10 @@ For hardware, `open Superego.xcodeproj`, connect and trust the iPhone, enable De
 Mode, choose it as destination and press ⌘R. Check automatic signing shows the right team.
 Connect Tailscale on the phone, pair, open a relayed machine, type, rotate and dismiss the
 keyboard. Check the composer clears the keyboard and home indicator without a second gap.
-Tap a web link and a new-window link; return and check the thread is intact. Try a failed
-load and Retry, switch servers, relaunch and verify pairing persists. Simulator networking
+Check the page runs under the status bar and home indicator with its own padding, and the
+status bar text reads in light and dark. Tap a web link and a new-window link; return and
+check the thread is intact. Try a failed load and Retry, switch addresses from the icon's
+Change Address, relaunch into the chosen one and verify pairing persists. Simulator networking
 may differ from the phone VPN. Linux checks do not compile Swift or exercise WebKit.
 
 ### TestFlight

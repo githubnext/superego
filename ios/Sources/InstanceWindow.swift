@@ -3,6 +3,7 @@ import WebKit
 
 struct InstanceWindow: View {
     let origin: URL
+    @EnvironmentObject private var shell: Shell
     @State private var failure: String?
     @State private var linkError: String?
 
@@ -11,17 +12,21 @@ struct InstanceWindow: View {
             ContentUnavailableView {
                 Label("Couldn’t open Superego", systemImage: "network.slash")
             } description: {
-                Text(failure)
+                Text(origin.formatted() + "\n" + failure)
             } actions: {
                 Button("Retry") { self.failure = nil }
+                    .buttonStyle(.borderedProminent)
+                Button("Change Address") { shell.addresses = true }
             }
+            .onAppear { shell.dark = nil }
         } else {
-            WindowPage(origin: origin, linkError: $linkError) { message in
+            // Edge to edge: the page pads itself with env(safe-area-inset-*) (viewport-fit=cover), and follows the
+            // visual viewport above the keyboard, so SwiftUI keeps no safe area or keyboard inset of its own.
+            WindowPage(origin: origin, linkError: $linkError, dark: { shell.dark = $0 }) { message in
                 NSLog("Superego: %@", message)
                 failure = message
             }
-            // The page already tracks visualViewport. Keep the device safe area, not a second keyboard inset.
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .ignoresSafeArea()
             .alert("Couldn’t open link", isPresented: Binding(
                 get: { linkError != nil }, set: { if !$0 { linkError = nil } }
             )) { Button("OK", role: .cancel) {} } message: { Text(linkError ?? "") }
@@ -32,6 +37,7 @@ struct InstanceWindow: View {
 private struct WindowPage: UIViewRepresentable {
     let origin: URL
     @Binding var linkError: String?
+    let dark: (Bool?) -> Void
     let fail: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(page: self) }
@@ -41,8 +47,13 @@ private struct WindowPage: UIViewRepresentable {
         configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "superegoIOS")
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let view = WKWebView(frame: .zero, configuration: configuration)
+        // No automatic insets: env(safe-area-inset-*) reports the real ones and the page applies them once.
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.keyboardDismissMode = .interactive
+        // Before the first paint, the system's ground rather than white.
+        view.isOpaque = false
+        view.backgroundColor = .systemBackground
+        context.coordinator.followGround(of: view)
         view.uiDelegate = context.coordinator
         context.coordinator.view = view
         view.navigationDelegate = context.coordinator
@@ -55,7 +66,19 @@ private struct WindowPage: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         weak var view: WKWebView?
         let page: WindowPage
+        private var ground: NSKeyValueObservation?
         init(page: WindowPage) { self.page = page }
+
+        // The page's ground (its body's --superego-bg, whatever scheme its theme picks) sets the status bar's style.
+        func followGround(of view: WKWebView) {
+            ground = view.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] view, _ in
+                var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+                let known = view.underPageBackgroundColor.resolvedColor(with: view.traitCollection)
+                    .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+                let dark: Bool? = known ? 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5 : nil
+                DispatchQueue.main.async { self?.page.dark(dark) }
+            }
+        }
 
         private func matches(_ url: URL?) -> Bool {
             guard let url else { return false }

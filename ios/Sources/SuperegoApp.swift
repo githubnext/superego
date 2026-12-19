@@ -1,80 +1,74 @@
+import Combine
 import SwiftUI
+import UIKit
 
+// A UIKit shell around SwiftUI, so the root controller can set the status bar's style from the page's own ground:
+// the page may force light or dark apart from the system, and SwiftUI's colour scheme would also reach the web view.
 @main
-struct SuperegoApp: App {
-    var body: some Scene {
-        WindowGroup { InstancePicker() }
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Long-press the app icon: the way to the saved addresses, out of the page's way.
+        application.shortcutItems = [UIApplicationShortcutItem(
+            type: Shell.addressesShortcut, localizedTitle: "Change Address", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "server.rack"), userInfo: nil)]
+        return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = SceneDelegate.self
+        return configuration
     }
 }
 
-private struct InstancePicker: View {
-    @AppStorage("instances") private var saved = ""
-    @State private var address = ""
-    @State private var path: [URL] = []
+/// What the native shell shows over the page: the addresses sheet, and whether the page's ground is dark.
+final class Shell: ObservableObject {
+    static let addressesShortcut = "addresses"
+    @Published var addresses = false
+    @Published var dark: Bool?
+}
 
-    private var instances: [URL] {
-        saved.components(separatedBy: "\n").compactMap(origin)
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let shell = Shell()
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = RootController(shell: shell)
+        window.makeKeyAndVisible()
+        self.window = window
+        if options.shortcutItem?.type == Shell.addressesShortcut { shell.addresses = true }
     }
 
-    // Store only HTTPS origins, never a pairing ticket or credentials.
-    private func origin(_ input: String) -> URL? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let full = text.contains("://") ? text : "https://" + text
-        guard var parts = URLComponents(string: full, encodingInvalidCharacters: false),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.path.isEmpty || parts.path == "/", (1...65535).contains(parts.port ?? 443)
-        else { return nil }
-        parts.scheme = "https"
-        parts.host = host.lowercased()
-        if parts.port == 443 { parts.port = nil }
-        parts.path = "/"
-        return parts.url
+    func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        let handled = item.type == Shell.addressesShortcut
+        if handled { shell.addresses = true }
+        completionHandler(handled)
+    }
+}
+
+private final class RootController: UIHostingController<AnyView> {
+    private var watching: AnyCancellable?
+    private var dark: Bool? { didSet { setNeedsStatusBarAppearanceUpdate() } }
+
+    init(shell: Shell) {
+        super.init(rootView: AnyView(Connection().environmentObject(shell)))
+        watching = shell.$dark.removeDuplicates().sink { [weak self] in self?.dark = $0 }
     }
 
-    private func save(_ urls: [URL]) {
-        saved = urls.map(\.absoluteString).joined(separator: "\n")
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            Form {
-                if !instances.isEmpty {
-                    Section {
-                        ForEach(instances, id: \.self) { url in
-                            NavigationLink(value: url) { Text(url.formatted()) }
-                        }
-                        .onDelete { offsets in
-                            var remaining = instances
-                            remaining.remove(atOffsets: offsets)
-                            save(remaining)
-                        }
-                    }
-                }
-                Section {
-                    TextField("Web access address", text: $address)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("Connect") {
-                        guard let url = origin(address) else { return }
-                        save([url] + instances.filter { $0 != url })
-                        address = ""
-                        path.append(url)
-                    }
-                    .disabled(origin(address) == nil)
-                } footer: {
-                    if !address.isEmpty && origin(address) == nil {
-                        Text("Enter an HTTPS address without a path or pairing code.")
-                    }
-                }
-            }
-            .navigationTitle("Instances")
-            .navigationDestination(for: URL.self) { url in
-                InstanceWindow(origin: url)
-                    .navigationTitle(url.formatted())
-                    .navigationBarTitleDisplayMode(.inline)
-            }
+    // Light text on a dark page, dark on a light one; the system's until the page has a ground.
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        switch dark {
+        case true?: .lightContent
+        case false?: .darkContent
+        case nil: .default
         }
     }
 }
