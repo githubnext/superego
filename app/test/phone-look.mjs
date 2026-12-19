@@ -7,8 +7,9 @@
 // the keyboard up; the thread's menu; the New thread sheet, swiped down part way and asking to discard a file attached
 // in (after checking the swipe: it follows the finger, springs back, closes past 30%, leaves a scrolled body to
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
-// and controls as the window widens and narrows again). In light and dark, into
-// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-advanced-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
+// and controls as the window widens and narrows again); the thread as a home-screen web app and in the iPhone app, each
+// with its quirks (phone.mjs's `host`), checked to fill the screen and pad the bar's top once. In light and dark, into
+// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-advanced-, new-thread-swiping-, new-thread-discard-, pane-, settings-, settings-page-, host-standalone- and host-wrapper-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { KEYBOARD, openPhone, PHONE } from './phone.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -48,7 +49,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   step('the phone')
   // The threads' states as the drawer shows them, by title, dressed in every message from the daemon (a scripted model
   // can't hold a thread working or asking while the shots are taken).
-  const { p, phone, cdp, metrics, shot, both } = await openPhone(t, { script: `(() => {
+  const { p, phone, cdp, metrics, shot, both, host } = await openPhone(t, { script: `(() => {
     const m = 60000, now = Date.now()
     const DRESS = {
       'Retry the save sync with backoff': { status: { state: 'working' }, facts: { worktrees: { branch: 'retry-backoff', path: '/home/me/hamster-farm-retry-backoff' } } },
@@ -372,6 +373,48 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   const top = await p.run(`document.querySelector('.settings--list .superego-dialog__body').scrollTop`)
   // Not to the same pixel: the page reflows at each width, and the browser keeps what was in view in view as it does.
   if (top < 30) t.fail(`back on a phone, Settings scrolled to ${top}, back near its top`)
+  // The thread in each iPhone host: the page fills the screen (a home-screen web app's short window too: viewport.ts)
+  // and pads its bar's top once, the home-screen web app's a little more to clear its status-bar blur
+  // (data-status-blur), the iPhone app's not (its web view adds no inset or blur of its own, so none is drawn in).
+  for (const kind of ['standalone', 'wrapper']) {
+    step(`the ${kind} host`)
+    await host(kind)
+    await p.run(`document.querySelector('.app__mobilebar button').click()`)
+    await p.until(`Boolean(${line(title.slice(0, 12))})`, 'the drawer')
+    await p.run(`${line(title.slice(0, 12))}.click()`)
+    await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
+    // The thread's own tab, not the pane it was left on (once the page has put back what it shows).
+    await p.settled()
+    await p.until(`(() => { const tab = document.querySelector('.strip__tab:not([data-pane])'); tab?.click(); return tab?.classList.contains('is-focused') })()`, 'the thread’s tab')
+    await p.run(`document.querySelector('.thread__scroll').scrollTop = 1e6`)
+    await p.settled()
+    if (!(await p.run(`document.querySelector('.strip__tab:not([data-pane])').classList.contains('is-focused')`))) t.fail(`in the ${kind} host, the thread's tab left for a pane`)
+    const pad = PHONE.top + (kind === 'standalone' ? 12 : 0)
+    for (const appearance of ['light', 'dark']) {
+      await t.theme(appearance, [p])
+      await p.settled()
+      const at = await p.run(`(async () => {
+        const app = document.querySelector('.app').getBoundingClientRect()
+        const bar = document.querySelector('.app__mobilebar')
+        const box = bar.getBoundingClientRect()
+        const button = bar.querySelector('button').getBoundingClientRect()
+        return {
+          blur: document.documentElement.hasAttribute('data-status-blur'), ios: await window.superego.ios?.capabilities(),
+          app: [app.top, app.bottom], bar: [box.top, box.bottom], pad: parseFloat(getComputedStyle(bar).paddingTop), button: (button.top + button.bottom) / 2,
+        }
+      })()`)
+      const wrong = [
+        at.blur !== (kind === 'standalone') && `data-status-blur ${at.blur ? 'set' : 'unset'}`,
+        JSON.stringify(at.ios) !== JSON.stringify(kind === 'wrapper' ? ['externalLinks'] : undefined) && `window.superego.ios ${JSON.stringify(at.ios)}`,
+        (at.app[0] !== 0 || at.app[1] !== PHONE.height) && `the page from ${at.app[0]} to ${at.app[1]}, not the screen's 0 to ${PHONE.height}`,
+        (at.bar[0] !== 0 || at.pad !== pad || at.bar[1] !== pad + 52) && `the bar from ${at.bar[0]} to ${at.bar[1]}, padded ${at.pad}, not 0 to ${pad + 52}, padded ${pad}`,
+        Math.abs(at.button - (pad + 26)) > 2 && `the bar's buttons centred at ${at.button}, not ${pad + 26}`,
+      ].filter(Boolean)
+      if (wrong.length) t.fail(`in the ${kind} host (${appearance}): ${wrong.join('; ')}`)
+      await shot(`host-${kind}-${appearance}`)
+    }
+  }
+  await host()
   phone.destroy()
   await run(`window.superego.call('local', 'settings.set', { key: 'web.access', value: 'off' })`)
 })

@@ -49,7 +49,8 @@ export function followViewport() {
   let last = 0
   const follow = () => {
     const standalone = Boolean((window.navigator as { standalone?: boolean } | undefined)?.standalone)
-    root.toggleAttribute('data-ios-standalone', standalone)
+    // The system blurs under the status bar past its inset in a home-screen web app only (app.css), not in the iPhone app.
+    root.toggleAttribute('data-status-blur', standalone)
     // Pinched in (a desktop browser), what's visible is smaller but the window isn't: scale it back up.
     const height = Math.round(viewport.height * viewport.scale)
     if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0 }

@@ -51,7 +51,7 @@ describe('mobile conversation content and secondary surface rules', () => {
   })
 
   it('tightens iOS standalone top bar and drawer clearance to 12px on notched/Dynamic Island phones', () => {
-    expect(appCss).toContain(':root[data-ios-standalone] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 12px); }')
+    expect(appCss).toContain(':root[data-status-blur] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 12px); }')
     expect(appCss).toContain('.app { --phone-top-extra: 0px; --mobilebar: calc(env(safe-area-inset-top) + var(--phone-top-extra) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }')
     expect(appCss).toContain('.app__drawer > .app__sidebar { width: 86%; padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }')
   })

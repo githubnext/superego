@@ -52,16 +52,19 @@ keeps to the theme's `--superego-bg`, light and dark (`underPageBackgroundColor`
 observable as the page changes). A UIKit scene hosts the SwiftUI views for that: SwiftUI's own
 colour scheme would also change the page's `prefers-color-scheme`. iOS restores a scene session with the
 delegate it was made with; one from build 1, a SwiftUI App, names SwiftUI's, which shows nothing and
-asserts on leaving the foreground. The app delegate takes such a scene over as it connects. The page doesn't get
-`data-ios-standalone` (`navigator.standalone` is unset in WKWebView): its top padding is
-for the standalone web app's status-bar blur; in the app the bar already clears the status
-bar (checked in the iOS 27.2 simulator).
+asserts on leaving the foreground. The app delegate takes such a scene over as it connects. The page draws its own
+top: the web view's iOS 26 top edge effect, a blur and darkening of its own under the status
+bar, is hidden (`scrollView.topEdgeEffect`). The page doesn't get `data-status-blur`
+(`navigator.standalone` is unset in WKWebView): its extra top padding is for the home-screen
+web app's status-bar blur; in the app the bar already clears the status bar (checked in the
+iOS 27.2 simulator). `phone-look` screenshots both hosts (`host-standalone-*`, `host-wrapper-*`)
+and fails on the bar padded twice.
 
 `packages/app/src/renderer/index.tsx` still installs `webBridge()` in the absence of
 Electron's preload. The only addition is optional `window.superego.ios`, detected via
-`webkit.messageHandlers.superegoIOS`. `await window.superego.ios?.capabilities()` asks
-for `['externalLinks', 'dismissKeyboard']`; `await window.superego.ios?.dismissKeyboard()`
-returns whether editing ended. Calls use `{v: 1, op}` with `WKScriptMessageHandlerWithReply`.
+`webkit.messageHandlers.superegoIOS`. `await window.superego.ios?.capabilities()` answers
+`['externalLinks']`. The bridge offers only what a page can't do itself: the page closes the
+keyboard with `blur()`, which ends editing in the web view as in Safari. Calls use `{v: 1, op}` with `WKScriptMessageHandlerWithReply`.
 The handler checks the web view, main frame, HTTPS origin including port, root document
 and operation. There is no generic native command or URL opener. An address the user enters
 is not proof of server identity: require independent approval before adding sensitive calls.

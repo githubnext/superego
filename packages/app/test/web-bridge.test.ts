@@ -99,8 +99,7 @@ it.each(['hello', 'machines.watch', 'version_mismatch', 'wrong generation'])('cl
 
 it('keeps web RPC and exposes only the iPhone handler’s versioned operations', async () => {
   vi.useFakeTimers()
-  const postMessage = vi.fn().mockResolvedValueOnce(['externalLinks', 'dismissKeyboard']).mockResolvedValueOnce(true)
-    .mockResolvedValueOnce([1]).mockRejectedValueOnce(new Error('Rejected'))
+  const postMessage = vi.fn().mockResolvedValueOnce(['externalLinks']).mockResolvedValueOnce([1]).mockRejectedValueOnce(new Error('Rejected'))
   vi.stubGlobal('webkit', { messageHandlers: { superegoIOS: { postMessage } } })
   vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box', protocol: 'https:' })
   vi.stubGlobal('localStorage', { getItem: () => null })
@@ -112,10 +111,9 @@ it('keeps web RPC and exposes only the iPhone handler’s versioned operations',
     expect(bridge.web).toBe(true)
     expect((await bridge.machines())[0]?.state).toBe('connected')
     expect(postMessage).not.toHaveBeenCalled()
-    expect(await bridge.ios?.capabilities()).toEqual(['externalLinks', 'dismissKeyboard'])
-    expect(await bridge.ios?.dismissKeyboard()).toBe(true)
-    expect(postMessage.mock.calls).toEqual([[{ v: 1, op: 'capabilities' }], [{ v: 1, op: 'dismissKeyboard' }]])
+    expect(await bridge.ios?.capabilities()).toEqual(['externalLinks'])
+    expect(postMessage.mock.calls).toEqual([[{ v: 1, op: 'capabilities' }]])
     await expect(bridge.ios?.capabilities()).rejects.toThrow('Invalid iOS capabilities')
-    await expect(bridge.ios?.dismissKeyboard()).rejects.toThrow('Rejected')
+    await expect(bridge.ios?.capabilities()).rejects.toThrow('Rejected')
   } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
 })

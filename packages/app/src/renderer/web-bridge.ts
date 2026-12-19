@@ -71,11 +71,6 @@ function iosBridge(): SuperegoBridge['ios'] {
       if (!Array.isArray(reply) || !reply.every((item) => typeof item === 'string')) throw new Error('Invalid iOS capabilities')
       return reply
     },
-    async dismissKeyboard() {
-      const reply = await handler.postMessage({ v: 1, op: 'dismissKeyboard' })
-      if (typeof reply !== 'boolean') throw new Error('Invalid iOS keyboard reply')
-      return reply
-    },
   }
 }
 

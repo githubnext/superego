@@ -51,6 +51,11 @@ private struct Page: UIViewRepresentable {
         // No automatic insets: env(safe-area-inset-*) reports the real ones and the page applies them once.
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.keyboardDismissMode = .interactive
+        // No top edge effect: on iOS 26+ the scroll view would blur and darken the page under the status bar by itself,
+        // which only this host does. The page draws its own top, its bar's ground and padding (app.css), the same here
+        // as in a browser; the home-screen web app's status-bar blur, which a page can't turn off, is the one it pads
+        // for (data-status-blur), and this host doesn't set that.
+        if #available(iOS 26.0, *) { view.scrollView.topEdgeEffect.isHidden = true }
         // Before the first paint, the system's ground rather than white.
         view.isOpaque = false
         view.backgroundColor = .systemBackground
@@ -109,8 +114,8 @@ private struct Page: UIViewRepresentable {
                 return
             }
             switch op {
-            case "capabilities": replyHandler(["externalLinks", "dismissKeyboard"], nil)
-            case "dismissKeyboard": replyHandler(view.endEditing(true), nil)
+            // Only what a page can't do itself: the page closes the keyboard by blur(), as in a browser.
+            case "capabilities": replyHandler(["externalLinks"], nil)
             default:
                 NSLog("Superego: unknown iOS bridge operation")
                 replyHandler(nil, "Unsupported iOS operation")

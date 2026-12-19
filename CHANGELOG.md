@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On an iPhone's home screen, the page's root attribute for the status bar's blur is `data-status-blur`, named for what it does; it was `data-ios-standalone`.
 - The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.
 - In `superego extension test`, a test daemon's `idle` and a watched value's `until` wait on what changes instead of checking on a timer, and the new `daemon.waitFor(thread, check)` waits for a thread to change, saying what it last saw when it times out.
 - Claude Agent starts even when its file of allowed folders or always-allowed rules is broken (set aside, and you're asked again), and keeps every allowance made at once.

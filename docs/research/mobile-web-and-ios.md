@@ -74,6 +74,10 @@ Its rule: it never insets, resizes or decorates the page, and the bridge only of
 
 ## Recommended changes
 
+The first four are done: `dismissKeyboard` removed (`blur()` closes the keyboard in the wrapper, checked in the iOS 27.2
+simulator), the attribute renamed `data-status-blur`, `phone-look` screenshotting and checking both hosts, and the
+wrapper's top edge effect hidden.
+
 | Change | Size | Value |
 | --- | --- | --- |
 | **Drop the unused bridge ops or use them.** Check `blur()` closes the keyboard in the wrapper (it should: it ends editing in WebKit); if so remove `dismissKeyboard` (Swift, `web-bridge.ts`, `bridge.ts`, docs), keeping `window.superego.ios` and `capabilities` for when a real need comes | S | Medium: one code path, a smaller native surface to keep safe |

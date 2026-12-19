@@ -77,7 +77,8 @@
 # - `mac-look`: the window's macOS look, light and dark: the sidebar open, folded (a narrow window too) and full screen,
 #   a menu, and Settings (a narrow window too).
 # - `phone-look`: the web build on an iPhone (402×874 at 3×, a finger, its safe areas), paired by Web access: the drawer (a row swiped open; its foot narrowed, to its ···),
-#   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings.
+#   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings;
+#   the thread as a home-screen web app and in the iPhone app (host-standalone, host-wrapper), its bar padded once in each.
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).
 # - `hotkeys`: the header's scene with the command key held: every control's shortcut at its corner, none overlapping;

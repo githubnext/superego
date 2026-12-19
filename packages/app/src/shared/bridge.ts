@@ -45,10 +45,13 @@ export type SuperegoBridge = {
   onEvent(listener: (event: SuperegoEvent) => void): () => void
   /** Set in a browser (the daemon's Web access), where there is no desktop: no machines to add, no folders to pick. */
   web?: boolean
-  /** Only inside the iPhone window. External links use normal browser navigation. */
+  /**
+   * Only inside the iPhone window: what its native side offers that a page can't do itself. Nothing yet beyond
+   * naming it (`capabilities`); external links use normal browser navigation, and the page closes the keyboard by
+   * `blur()`, as in a browser.
+   */
   ios?: {
     capabilities(): Promise<string[]>
-    dismissKeyboard(): Promise<boolean>
   }
   /** Where an artifact (an HTML file in a thread's folder) is served from, sandboxed, with its relative files beside it. */
   artifactUrl?(machine: MachineId, thread: string, path: string): string
