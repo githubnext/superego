@@ -54,7 +54,6 @@ const SILENT_CATCHES: Record<string, number> = {
   'packages/app/src/main/sign-in-callback.ts': 1,
   'packages/app/src/renderer/Shell.tsx': 1,
   'packages/app/src/renderer/client.ts': 2,
-  'packages/app/src/renderer/file-editor.tsx': 2,
   'packages/app/src/renderer/fonts.ts': 1,
   'packages/app/src/renderer/image-cache.ts': 1,
   'packages/app/src/renderer/layout-text.tsx': 1,

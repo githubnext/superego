@@ -107,7 +107,7 @@ it.each([
     await ui.setMachine(remote.id, { state: 'connected' })
   }
   await ui.until(() => !!$('.schedules-page section:last-child [role=alert]')?.textContent?.includes(failure.message), 'subscription failure')
-  expect(log).toHaveBeenCalledWith('value.watch failed', failure)
+  expect(log).toHaveBeenCalledWith(expect.stringMatching(/^workbox: .* failed$/), failure)
   expect(body()).not.toContain(digest.label)
   expect($('.schedules-page section:last-child button')).toBeNull()
   expect(body()).toContain(ci.label)
