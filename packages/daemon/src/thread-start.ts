@@ -14,6 +14,7 @@ import type { ProfileRef } from './profiles.ts'
 import { predictThreadRuntime, resolveThreadRuntime } from './runtime-resolution.ts'
 import type { ReservePurpose } from './thread-gate.ts'
 import { hookRefusal } from './thread-hooks.ts'
+import { isArchived } from './thread-archive.ts'
 
 /**
  * A new thread as `startThread` takes it: an extension's attachments are inline (it has no connection to upload on).
@@ -67,7 +68,7 @@ export function createThreadStart({
   mount(id: ConversationId): Promise<Mounted>
   updateMeta(id: string, edit: (meta: ThreadMeta) => void): Promise<void>
   invalidateInfo(id: string): void
-  catalogEntryOf(meta: Pick<ThreadMeta, 'archived' | 'hidden' | 'archivedAt'>): CatalogEntry
+  catalogEntryOf(meta: Pick<ThreadMeta, 'archive' | 'hidden'>): CatalogEntry
   note(id: string, text: string): Promise<void>
   tell(hook: 'started', id: string): Promise<ArchiveNotes>
   profileFor(id: string): Promise<ProfileRef | undefined>
@@ -319,7 +320,7 @@ export function createThreadStart({
    */
   const handoff = (thread: string) => reserved(thread, async (id) => {
     const m = await get(id)
-    if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to start a fresh thread from it.' })
+    if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to start a fresh thread from it.' })
     if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be continued in another')
     if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be continued from here`)
     if (m.meta.continuedIn) throw new RpcError('invalid', `It's continued in thread ${m.meta.continuedIn} already`)
@@ -328,7 +329,7 @@ export function createThreadStart({
     const written = await writeHandoff(id, transcript)
     const fresh = await startFrom(id, m, 'continued')
     const transfer = input(async (next: string) => {
-      if ((await metaOf(next)).archived) throw new RpcError('archived', 'The new thread was archived before handoff')
+      if (isArchived(await metaOf(next))) throw new RpcError('archived', 'The new thread was archived before handoff')
       // Move, never copy then delete: a claim or receipt committed between those writes could be lost
       // or leave the successor free to deliver a note the source already claimed.
       const successor = await get(next)

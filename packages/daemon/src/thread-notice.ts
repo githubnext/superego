@@ -4,6 +4,7 @@ import type { UserMessage } from '@earendil-works/pi-ai'
 import { NOTE_ENTRY, RpcError, WAKES_PER_HOUR, type Json, type Note } from '@superegotools/protocol'
 import type { ThreadNotice as NoticeInput, WakeBudget, Woken } from './extension.ts'
 import { clone, context, type Mounted, type ThreadMeta } from './host.ts'
+import { isArchived } from './thread-archive.ts'
 
 const HOUR = 3_600_000
 
@@ -65,7 +66,7 @@ export function createThreadNotices({
   async function notice(id: string, by: { name: string; title: string }, { agent, wake, ...said }: NoticeInput): Promise<Woken> {
     if (!said.text.trim()) throw new RpcError('invalid', 'A notice needs text')
     const m = await get(id)
-    if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to tell it something.' })
+    if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to tell it something.' })
     const told = agent === false ? undefined : (agent ?? said.text).trim()
     const write = async (held?: string) => {
       const data: Note = { ...said, by: by.name, ...(held ? { held } : {}) }

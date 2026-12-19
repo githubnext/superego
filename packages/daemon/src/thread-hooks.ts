@@ -6,6 +6,7 @@ import type { ArchiveNote, ArchiveNotes, ThreadStop } from './extension.ts'
 import { clone, shortPath, type Host, type Mounted } from './host.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
+import { isArchived } from './thread-archive.ts'
 
 /** A refusal from an extension's hook, as clients see it: its own `RpcError`, else `refused`, saying whose. */
 export const hookRefusal = (owner: string, error: unknown) =>
@@ -177,7 +178,7 @@ export function createThreadHooks({
   const needing = new Set<string>()
   function heedStatus() {
     for (const [id, m] of mounted) {
-      const blocked = !m.meta.archived && Boolean(extensions.blockedOf(id, extensions.withoutFor(id, m.meta), m.meta).blocked)
+      const blocked = !isArchived(m.meta) && Boolean(extensions.blockedOf(id, extensions.withoutFor(id, m.meta), m.meta).blocked)
       if (blocked === needing.has(id)) continue
       if (blocked) { needing.add(id); tellLater('blocked', id) } else needing.delete(id)
     }

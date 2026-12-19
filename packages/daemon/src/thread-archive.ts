@@ -1,19 +1,104 @@
-// The archive lifecycle: a thread is active, to be archived once its run ends (`archiveWhenDone`, asked mid-turn), or
+// The archive lifecycle: a thread is active, to be archived once its run ends (`whenDone`, asked mid-turn), or
 // archived (put away, unmounted, a snapshot of how it ended kept in its metadata); and back. Each move asks the
 // extensions first (`archiving`, `unarchiving`) and tells them after (`archived`, `unarchived`).
 import { RpcError, type ThreadInfo } from '@superegotools/protocol'
 import { usingFolder } from './checkout-use.ts'
 import type { ArchiveNotes } from './extension.ts'
-import type { Mounted, ThreadMeta } from './host.ts'
+import type { ArchiveMeta, CatalogEntry, Mounted, ThreadMeta } from './host.ts'
 import { busyError, type createThreadGate } from './thread-gate.ts'
 import type { createThreadHooks } from './thread-hooks.ts'
 import type { ThreadStart } from './thread-start.ts'
 
-/** Where a thread is in its archive lifecycle, as its metadata keeps it. */
-export type ArchiveState = 'active' | 'whenDone' | 'archived'
+/** Where a thread is in its archive lifecycle, as its metadata keeps it (`ThreadMeta.archive`). */
+export type ArchiveState = 'active' | ArchiveMeta['state']
 
-export const archiveStateOf = (meta: Pick<ThreadMeta, 'archived' | 'archiveWhenDone'>): ArchiveState =>
-  meta.archived ? 'archived' : meta.archiveWhenDone ? 'whenDone' : 'active'
+export const archiveStateOf = (meta: Pick<ThreadMeta, 'archive'>): ArchiveState => meta.archive?.state ?? 'active'
+
+/** Put away (not only to be, once done). */
+export const isArchived = (meta: Pick<ThreadMeta, 'archive'>) => meta.archive?.state === 'archived'
+
+/** What an archive kept of a thread, while it's archived. */
+export const archivedOf = (meta: Pick<ThreadMeta, 'archive'>) => meta.archive?.state === 'archived' ? meta.archive : undefined
+
+/** What clients see of it: archived, and when (`ThreadInfo.archived`, `archivedAt`). */
+export const archiveInfoOf = (meta: Pick<ThreadMeta, 'archive'>): Pick<ThreadInfo, 'archived' | 'archivedAt'> => {
+  const archived = archivedOf(meta)
+  return archived ? { archived: true, ...(archived.at ? { archivedAt: archived.at } : {}) } : {}
+}
+
+/** Its entry in the catalog's index, so archived and hidden threads are told apart without reading each. */
+export const catalogEntryOf = (meta: Pick<ThreadMeta, 'archive' | 'hidden'>): CatalogEntry => {
+  const archived = archivedOf(meta)
+  return {
+    ...(archived ? { archived: true } : {}),
+    ...(meta.hidden ? { hidden: true } : {}),
+    ...(archived?.at !== undefined ? { archivedAt: archived.at } : {}),
+  }
+}
+
+/**
+ * The flags older daemons keep a thread's archive state in, before `ThreadMeta.archive`. Still written beside it (see
+ * `setArchive`), so an older build run on these data again reads archived threads as archived.
+ */
+export type LegacyArchive = {
+  archived?: boolean; archivedAt?: number; archivedActiveAt?: number
+  archivedStatus?: { state: 'error' | 'done'; msg?: string }; archiveWhenDone?: boolean
+}
+const LEGACY: readonly (keyof LegacyArchive)[] = ['archived', 'archivedAt', 'archivedActiveAt', 'archivedStatus', 'archiveWhenDone']
+
+/** An archive state as kept, its optional parts only where set: two that say the same are the same JSON. */
+function canonical(archive: ArchiveMeta | undefined): ArchiveMeta | undefined {
+  if (archive?.state === 'whenDone') return { state: 'whenDone' }
+  if (archive?.state !== 'archived') return undefined
+  const { at, activeAt, ended } = archive
+  return {
+    state: 'archived',
+    ...(typeof at === 'number' ? { at } : {}),
+    ...(typeof activeAt === 'number' ? { activeAt } : {}),
+    ...(ended?.state === 'error' || ended?.state === 'done' ? { ended: { state: ended.state, ...(ended.msg ? { msg: ended.msg } : {}) } } : {}),
+  }
+}
+
+/** What the flags say: archived winning over to be archived once done, as older daemons read them. */
+function fromLegacy(meta: LegacyArchive): ArchiveMeta | undefined {
+  if (meta.archived) {
+    return canonical({ state: 'archived', ...(meta.archivedAt !== undefined ? { at: meta.archivedAt } : {}), ...(meta.archivedActiveAt !== undefined ? { activeAt: meta.archivedActiveAt } : {}), ...(meta.archivedStatus ? { ended: meta.archivedStatus } : {}) })
+  }
+  return meta.archiveWhenDone ? { state: 'whenDone' } : undefined
+}
+
+const same = (a: ArchiveMeta | undefined, b: ArchiveMeta | undefined) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
+
+/**
+ * Whether `meta.archive` doesn't say what its flags do: kept by an older daemon (flags only), or changed by one since
+ * (archived, unarchived or archived anew without touching `archive`). This daemon writes the two together, so when they
+ * differ the flags are the newer.
+ */
+export const archiveStale = (meta: ThreadMeta) => !same(meta.archive, fromLegacy(meta as LegacyArchive))
+
+/**
+ * `meta.archive` made to say what its flags do, where it doesn't (`archiveStale`): true when it changed. Idempotent;
+ * the flags stay as they are.
+ */
+export function upgradeArchive(meta: ThreadMeta): boolean {
+  if (!archiveStale(meta)) return false
+  setArchive(meta, fromLegacy(meta as LegacyArchive))
+  return true
+}
+
+/** Keep `archive` (none: in use) as `meta`'s archive state: as `ThreadMeta.archive`, and the older daemons' flags beside it. */
+function setArchive(meta: ThreadMeta, archive: ArchiveMeta | undefined) {
+  const kept = canonical(archive)
+  const old = meta as ThreadMeta & LegacyArchive
+  for (const key of LEGACY) delete old[key]
+  if (!kept) { delete meta.archive; return }
+  meta.archive = kept
+  if (kept.state === 'whenDone') { old.archiveWhenDone = true; return }
+  old.archived = true
+  if (kept.at !== undefined) old.archivedAt = kept.at
+  if (kept.activeAt !== undefined) old.archivedActiveAt = kept.activeAt
+  if (kept.ended) old.archivedStatus = { ...kept.ended }
+}
 
 /**
  * Archived: when, and a snapshot of its last activity and how it ended (`error` / `done`), so it reads the same
@@ -21,24 +106,16 @@ export const archiveStateOf = (meta: Pick<ThreadMeta, 'archived' | 'archiveWhenD
  */
 function archivedMeta(meta: ThreadMeta, snap: ThreadInfo) {
   const { state, msg } = snap.status
-  meta.archived = true
-  meta.archivedAt = Date.now()
-  meta.archivedActiveAt = snap.activeAt
-  if (state === 'error' || state === 'done') meta.archivedStatus = { state, ...(msg ? { msg } : {}) }
-  else delete meta.archivedStatus
-  delete meta.archiveWhenDone
+  setArchive(meta, {
+    state: 'archived', at: Date.now(), activeAt: snap.activeAt,
+    ...(state === 'error' || state === 'done' ? { ended: { state, ...(msg ? { msg } : {}) } } : {}),
+  })
   delete meta.snoozed
   delete meta.unsnoozed
 }
 
 /** Active again: everything an archive kept, gone. */
-function activeMeta(meta: ThreadMeta) {
-  delete meta.archived
-  delete meta.archivedAt
-  delete meta.archivedActiveAt
-  delete meta.archivedStatus
-  delete meta.archiveWhenDone
-}
+const activeMeta = (meta: ThreadMeta) => setArchive(meta, undefined)
 
 type Gate = ReturnType<typeof createThreadGate>
 type Hooks = ReturnType<typeof createThreadHooks>
@@ -117,14 +194,14 @@ export function createThreadArchive({
    * the turn or the turn being cut short. Kept in its metadata, so a restart in between still archives it.
    */
   async function archiveWhenDone(id: string) {
-    await updateMeta(id, (m) => { m.archiveWhenDone = true })
+    await updateMeta(id, (m) => { if (archiveStateOf(m) === 'active') setArchive(m, { state: 'whenDone' }) })
     archiveIfDone(id, await get(id))
   }
   /** As a thread changes (or its gate frees): one to be archived once done is, if its run is over and nothing holds it. */
   function archiveIfDone(id: string, m: Mounted) {
-    if (!m.meta.archiveWhenDone) return
+    if (archiveStateOf(m.meta) !== 'whenDone') return
     markProgress(id)
-    if (archiveStateOf(m.meta) !== 'whenDone' || m.live?.run || isHeld(id)) return
+    if (m.live?.run || isHeld(id)) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
     const admission = busyError()
@@ -133,7 +210,7 @@ export function createThreadArchive({
       if (said.length) await note(id, `Archived. ${said.join(' ')}`)
     }, async (error) => {
       if (error === admission) return
-      await updateMeta(id, (meta) => { delete meta.archiveWhenDone })
+      await updateMeta(id, (meta) => { if (archiveStateOf(meta) === 'whenDone') setArchive(meta, undefined) })
       await note(id, `Couldn't archive this thread: ${error instanceof Error ? error.message : String(error)}`)
     }).catch((error) => console.error(`Couldn't archive thread ${id}:`, error))
   }

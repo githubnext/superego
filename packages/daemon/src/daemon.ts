@@ -50,6 +50,7 @@ import { createThreads } from './threads.ts'
 import { Values } from './values.ts'
 import { openWebAccess } from './web-access.ts'
 import { writeOnce } from './write-atomic.ts'
+import { isArchived } from './thread-archive.ts'
 
 export { OUTSIDE_THREADS } from './actions.ts'
 export type { DaemonContext }
@@ -386,9 +387,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const loadingProfiles = (async () => {
     // Those whose profile moved while the daemon was down are bound to where it is now first (see rebound).
     for (const [id, m] of mounted) {
-      if (!m.meta.archived && m.meta.profile) await threads.rebound(id).catch((error: Error) => console.error(`Thread ${id}: ${error.message}`))
+      if (!isArchived(m.meta) && m.meta.profile) await threads.rebound(id).catch((error: Error) => console.error(`Thread ${id}: ${error.message}`))
     }
-    const refs = new Map([...mounted.values()].filter((m) => !m.meta.archived && m.meta.profile).map((m) => [m.meta.profile!.dir, m.meta.profile!]))
+    const refs = new Map([...mounted.values()].filter((m) => !isArchived(m.meta) && m.meta.profile).map((m) => [m.meta.profile!.dir, m.meta.profile!]))
     for (const ref of refs.values()) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
     // And the settings sections of every profile the user can pick, nothing of it set up.
     await profiles.declareSettings()

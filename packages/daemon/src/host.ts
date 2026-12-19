@@ -38,6 +38,16 @@ export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, Catalog
   kind: 'superego.catalog', version: 1, scope: 'session', initial: () => ({ ids: [] }), checkpointWhen: () => true,
 })
 
+/**
+ * A thread's archive state, as kept: to be archived once its run ends (`whenDone`, asked by the thread itself mid-turn:
+ * thread_archive), or archived: put away, left out of the thread list until unarchived. `at`: when (unset for one archived
+ * before that was kept); `activeAt` and `ended` (`error` / `done`): its last activity and how it ended then, so it reads
+ * the same unmounted.
+ */
+export type ArchiveMeta =
+  | { state: 'whenDone' }
+  | { state: 'archived'; at?: number; activeAt?: number; ended?: { state: 'error' | 'done'; msg?: string } }
+
 /** A thread's own metadata, next to its transcript. */
 export type ThreadMeta = {
   title: string; cwd: string; createdAt: number; seen?: { entryId?: number; failureTaskId?: number }
@@ -51,14 +61,11 @@ export type ThreadMeta = {
   profile?: ProfileRef
   /** Optional extensions it goes without for its life, as it was started (`NewThread.without`), besides its profile's. */
   without?: string[]
-  /** Put away: left out of the thread list (and the sidebar) until unarchived. */
-  archived?: boolean
-  /** When it was archived (unset for one archived before this was kept). */
-  archivedAt?: number
-  /** Snapshot of `activeAt` captured when archived, so unmounted archived threads retain their last activity timestamp. */
-  archivedActiveAt?: number
-  /** Snapshot of final status captured when archived (`error` / `done`), so unmounted archived threads report how they ended. */
-  archivedStatus?: { state: 'error' | 'done'; msg?: string }
+  /**
+   * Where it is in its archive lifecycle (thread-archive.ts, its only reader and writer); unset, in use. Older daemons
+   * kept flags instead (`LegacyArchive`), read into this as the thread is read.
+   */
+  archive?: ArchiveMeta
   /**
    * Snoozed (`ThreadInfo.snoozed`): when, and until when (none: until it's needed). `needs`: what needed the user in it
    * as it was snoozed (`snoozeNeeds`), which doesn't wake it; anything new that does.
@@ -66,8 +73,6 @@ export type ThreadMeta = {
   snoozed?: { at: number; until?: number; needs?: string[] }
   /** How its last snooze ended, until the user looks at it or writes to it (`ThreadInfo.unsnoozed`). */
   unsnoozed?: { at: number; woke: SnoozeWoke }
-  /** To be archived once its run ends: asked by the thread itself (thread_archive), mid-turn. */
-  archiveWhenDone?: boolean
   /** The panes open beside it, and the one in front. */
   panes?: Pane[]
   pane?: string

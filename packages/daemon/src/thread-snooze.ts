@@ -3,6 +3,7 @@
 // moment something needs the user in it that didn't as it was snoozed (`heed`, as threads change).
 import { RpcError, type SnoozeWoke, type ThreadInfo, waitingIn, wantsUser } from '@superegotools/protocol'
 import type { Mounted, ThreadMeta } from './host.ts'
+import { isArchived } from './thread-archive.ts'
 
 /** setTimeout's longest wait: a later `until` is waited for in steps. */
 const LONGEST_TIMER = 2 ** 31 - 1
@@ -73,7 +74,7 @@ export function createThreadSnooze({
     const existing = entries.get(id)
     clearTimer(existing)
     const snoozed = m.meta.snoozed
-    if (!snoozed || m.meta.archived) { entries.delete(id); return }
+    if (!snoozed || isArchived(m.meta)) { entries.delete(id); return }
     // As kept, once mounted; a step of a long wait leaves it as it is now.
     const entry: SnoozeEntry = existing ?? { baseline: snoozed.needs ?? [] }
     entries.set(id, entry)
@@ -104,7 +105,7 @@ export function createThreadSnooze({
   function heed() {
     for (const [id, entry] of entries) {
       const m = mounted.get(id)
-      if (!m?.meta.snoozed || m.meta.archived) { forget(id); continue }
+      if (!m?.meta.snoozed || isArchived(m.meta)) { forget(id); continue }
       const needs = needsOf(id, m)
       if (needs.some((need) => !entry.baseline.includes(need))) { forget(id); endLater(id, 'needed'); continue }
       const kept = entry.baseline.filter((need) => !passes(need) || needs.includes(need))
@@ -125,7 +126,7 @@ export function createThreadSnooze({
    */
   const snooze = input(async (id: string, until?: number): Promise<NonNullable<ThreadInfo['snoozed']>> => {
     const m = await get(id)
-    if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to snooze it.' })
+    if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to snooze it.' })
     if (m.meta.hidden) throw new RpcError('invalid', "An extension's own thread is in no list to snooze it from")
     const now = Date.now()
     if (until !== undefined && !(Number.isFinite(until) && until > now)) throw new RpcError('invalid', 'until is a time to come, in ms since the epoch')

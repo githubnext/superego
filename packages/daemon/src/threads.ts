@@ -20,7 +20,7 @@ import { failureKind } from './request-budget.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
-import { createThreadArchive } from './thread-archive.ts'
+import { archivedOf, archiveInfoOf, catalogEntryOf, createThreadArchive, archiveStale, isArchived, upgradeArchive } from './thread-archive.ts'
 import { createThreadGate } from './thread-gate.ts'
 import { createThreadInbox, inputOrigin, originOf } from './thread-inbox.ts'
 import { createThreadHooks } from './thread-hooks.ts'
@@ -100,7 +100,7 @@ export function commandOf(args: unknown): string | undefined {
 export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources } = host
   const gate = createThreadGate({
-    isArchived: async (id) => Boolean((await metaOf(id)).archived),
+    isArchived: async (id) => isArchived(await metaOf(id)),
     // The mounted watch can lag a submission. Read the run and queued inputs in one durable snapshot.
     isWorking: async (id) => {
       const { conversation } = await get(id)
@@ -142,12 +142,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return undefined
   }
 
-  /** Lightweight catalog entry derived from a thread's metadata, kept in `Catalog.index` to avoid mounting archived threads. */
-  const catalogEntryOf = (meta: Pick<ThreadMeta, 'archived' | 'hidden' | 'archivedAt'>): CatalogEntry => ({
-    ...(meta.archived ? { archived: true } : {}),
-    ...(meta.hidden ? { hidden: true } : {}),
-    ...(meta.archivedAt !== undefined ? { archivedAt: meta.archivedAt } : {}),
-  })
+  /**
+   * A thread's metadata as kept, read without mounting it: its archive state as older daemons' flags say, where they
+   * kept it or changed it since (in memory: it's written so as the thread is mounted or changed).
+   */
+  async function snapshotMeta(id: ConversationId): Promise<ThreadMeta | undefined> {
+    const meta = await harness.snapshot(ThreadDoc, id, context)
+    if (!meta || !archiveStale(meta)) return meta
+    const read = clone(meta)
+    upgradeArchive(read)
+    return read
+  }
 
   /** Cached `ThreadInfo` for mounted threads, invalidated on any `host.changed()`. */
   let infoCacheVersion = 0
@@ -193,7 +198,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const key = String(id)
     const m = mounted.get(key)
     if (m) return info(key, m)
-    const meta = await harness.snapshot(ThreadDoc, id, context)
+    const meta = await snapshotMeta(id)
     if (!meta) return undefined
     const app = relocatedAppProfile(meta.profile)
     const effective = app ? { ...meta, profile: app } : meta
@@ -211,7 +216,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     for (const id of missing) {
       const key = String(id)
       const m = mounted.get(key)
-      const meta = m?.meta ?? await harness.snapshot(ThreadDoc, id as ConversationId, context)
+      const meta = m?.meta ?? await snapshotMeta(id as ConversationId)
       backfilled[key] = meta ? catalogEntryOf(meta) : {}
     }
     const merged = await harness.commit(async (tx) => {
@@ -247,9 +252,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       meta: (await harness.snapshot(ThreadDoc, id, context)) ?? { title: '', cwd: defaultCwd, createdAt: 0 },
       stop: () => watch.stop(),
     }
-    // Kept by an older daemon, read by nothing now, or under a renamed extension's old name: gone from what's kept too,
-    // or moved to the new name.
-    const upgrade = (meta: ThreadMeta) => [dropStale(meta), renameIn(meta)].some(Boolean)
+    // Kept by an older daemon, read by nothing now, its archive state only in its flags (or changed there since), or
+    // under a renamed extension's old name: gone from what's kept too, kept the new way, or moved to the new name.
+    const upgrade = (meta: ThreadMeta) => [dropStale(meta), upgradeArchive(meta), renameIn(meta)].some(Boolean)
     if (upgrade(clone(entry.meta))) {
       entry.meta = await conversation.commit(async (tx) => {
         const meta = await tx.doc(ThreadDoc, conversation.id)
@@ -298,7 +303,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     absorb(watch.value, false)
     // Done when it's mounted (it answered while the daemon was down, or before): what it did, too.
-    if (!entry.meta.archived && !entry.live?.run) await heedNews(key, entry)
+    if (!isArchived(entry.meta) && !entry.live?.run) await heedNews(key, entry)
     lastAbsorbKey = absorbKeyOf(entry)
     watch.start(async (call) => {
       if (call.kind !== 'value') return
@@ -330,7 +335,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const root = meta.root ?? meta.cwd
     return {
       id, title: meta.title || 'New thread', cwd: meta.cwd, createdAt: meta.createdAt,
-      activeAt: Math.max((m ? m.activeAt : meta.archivedActiveAt) ?? 0, meta.createdAt),
+      activeAt: Math.max((m ? m.activeAt : archivedOf(meta)?.activeAt) ?? 0, meta.createdAt),
       ...(m?.model ? { model: m.model, ...(m.provider ? { provider: m.provider } : {}), ...(m.thinking ? { thinking: m.thinking } : {}) } : {}),
       ...(m?.cost ? { cost: m.cost } : {}),
       ...(meta.model || meta.thinking ? { chosen: { ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}) } } : {}),
@@ -342,7 +347,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       project: projectOf(root),
       ...extensions.factsOf(id, meta, without),
       ...extensions.quietOf(id, meta, without),
-      ...(meta.archived ? { archived: true, ...(meta.archivedAt ? { archivedAt: meta.archivedAt } : {}) } : {}),
+      ...archiveInfoOf(meta),
       ...(meta.hidden ? { hidden: true, ...(meta.owner ? { owner: meta.owner } : {}) } : {}),
       ...(m && meta.snoozed ? { snoozed: { at: meta.snoozed.at, ...(meta.snoozed.until !== undefined ? { until: meta.snoozed.until } : {}) } } : {}),
       ...(m && meta.unsnoozed ? { unsnoozed: { ...meta.unsnoozed } } : {}),
@@ -356,7 +361,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...extensions.kindInfoOf(id, meta, without),
       status: m
         ? deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: meta.seen, ...extensions.blockedOf(id, without, meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) })
-        : meta.archivedStatus ?? { state: 'idle' },
+        : archivedOf(meta)?.ended ?? { state: 'idle' },
     }
   }
 
@@ -455,7 +460,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
   /** The providers that rejected this machine's credentials, with the threads in use waiting on them. */
   const rejectedNow = (): ProviderRejection[] => agent.rejections.all().map(({ credential: _, threads, ...rejection }) => ({
-    ...rejection, threads: Object.keys(threads).filter((id) => mounted.has(id) && !mounted.get(id)!.meta.archived),
+    ...rejection, threads: Object.keys(threads).filter((id) => mounted.has(id) && !isArchived(mounted.get(id)!.meta)),
   }))
   /**
    * Retry the threads waiting on `provider` (or every rejected one), once each: their runs continue where they failed,
@@ -468,7 +473,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (!rejection) continue
       for (const thread of Object.keys(rejection.threads)) {
         const m = mounted.get(thread)
-        if (!m || m.meta.archived || host.state.restarting || !waitingOn(thread, m)) continue
+        if (!m || isArchived(m.meta) || host.state.restarting || !waitingOn(thread, m)) continue
         try {
           await resume(thread, m)
           retried++
@@ -497,7 +502,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * the conversation. Failing to is logged and said in the thread.
    */
   async function claimConversation(id: string, m: Mounted, when: 'start' | 'run', asked = false) {
-    if (m.meta.parent || m.meta.parentAt || m.meta.hidden || m.meta.archived) return
+    if (m.meta.parent || m.meta.parentAt || m.meta.hidden || isArchived(m.meta)) return
     const project = host.projects.at(rootOf(m))
     if (!project || project.conversations?.[host.projects.machine] === id || m.meta.profile?.name !== project.conversationProfile) return
     const named = project.settings[CONVERSATION_PROFILE_SETTING]
@@ -508,7 +513,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (error instanceof RpcError && error.kind === 'not_found') return undefined
         throw error
       })
-      return Boolean(meta && !meta.archived)
+      return Boolean(meta && !isArchived(meta))
     }
     try {
       await host.projects.claimConversation(project.id, id, live)
@@ -538,7 +543,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if (built) items.push(built)
       } else {
         const m = await mount(id as ConversationId)
-        if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden && (snoozed === undefined || Boolean(m.meta.snoozed) === snoozed)) items.push(info(key, m))
+        if (isArchived(m.meta) === archived && Boolean(m.meta.hidden) === hidden && (snoozed === undefined || Boolean(m.meta.snoozed) === snoozed)) items.push(info(key, m))
       }
     }
     return items
@@ -564,7 +569,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (item.archivedAt !== undefined) { when.set(item.key, item.archivedAt); continue }
       const m = mounted.get(item.key)
       if (m) when.set(item.key, Math.max(m.activeAt ?? 0, m.meta.createdAt))
-      else when.set(item.key, (await harness.snapshot(ThreadDoc, item.id, context))?.createdAt ?? 0)
+      else when.set(item.key, (await snapshotMeta(item.id))?.createdAt ?? 0)
     }
     away.sort((a, b) => (when.get(b.key) ?? 0) - (when.get(a.key) ?? 0))
     const picked = away.slice(0, limit ?? away.length)
@@ -605,7 +610,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const conversationId = Number(id) as ConversationId
     const catalog = await harness.snapshot(Catalog, context)
     if (!catalog?.ids.includes(conversationId)) throw new RpcError('not_found', `No thread ${id}`)
-    return (await harness.snapshot(ThreadDoc, conversationId, context)) ?? { title: '', cwd: defaultCwd, createdAt: 0 }
+    return (await snapshotMeta(conversationId)) ?? { title: '', cwd: defaultCwd, createdAt: 0 }
   }
 
   async function updateMeta(id: string, edit: (meta: ThreadMeta) => void) {
@@ -614,6 +619,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const before = catalogEntryOf(m.meta)
     m.meta = await m.conversation.commit(async (tx) => {
       const meta = await tx.doc(ThreadDoc, m.conversation.id)
+      // Its archive state as an older daemon may have left it, before it's changed (`before` was read so too).
+      upgradeArchive(meta)
       edit(meta)
       const after = catalogEntryOf(meta)
       if (before.archived !== after.archived || before.hidden !== after.hidden || before.archivedAt !== after.archivedAt) {
@@ -736,7 +743,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    */
   async function ready(id: string, m: Mounted, doing: string) {
     // Put away: it can be read, not written to, until it's brought back.
-    if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: `Unarchive it to ${doing}.` })
+    if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: `Unarchive it to ${doing}.` })
     // The user's installed extensions as their files are now (not loaded again under another thread's run).
     await installed.sync()
     await profileFor(id)
