@@ -445,7 +445,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
           : (
             <SendButton label={claim ? (claim.label ?? 'Answer') : 'Send'} disabled={disabled || reads.pending || !sendable || Boolean(claim?.disabled)} onClick={() => void send()} />
           )}
-      // Under the box, quietly: attach and model/thinking controls at the left; while the agent works, Queue and Stop at the right.
+      // Under the box, quietly: attach and model/thinking controls at the left; while the agent works, Queue and Stop at the
+      // right, then what extensions put there (`composer.footer`).
       footer={!archived && {
         start: !claim && (
           <ThreadModelChips machine={machine} thread={thread} busy={busy} disabled={disabled}
@@ -462,6 +463,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
               <span className="composer__stop-mark" aria-hidden />Stop<kbd>{keyLabel('escape')}</kbd>
             </Button>
           )}
+          <Slot name="composer.footer" props={{ machine, thread }} />
         </>,
       }}>
       {/* Over the box: back to the end, when you've scrolled away from it. */}

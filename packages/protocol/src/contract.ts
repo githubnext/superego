@@ -340,11 +340,13 @@ import type { ExtensionAbout } from './app.ts'
  * `useSelection().project`, `Showable`), the slots `project.section`, `project.facts` and `sidebar.section`
  * (`ProjectSlotProps`, `ProjectSection`, `ProjectSectionRow`, `ProjectFact`), and panes pinned to a project
  * (`Project.pins`, `ProjectRecord.pins`, `ProjectPin`, `project.pin`, `project.unpin`, `project.movePin`).
+ * 5.89: the `composer.footer` slot, in the composer's footer row at its right end (after Queue and Stop): small ghost
+ * buttons.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.88.0'
+export const EXTENSION_API = '5.89.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

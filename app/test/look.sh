@@ -163,8 +163,8 @@
 #   original, each answered compactly in the transcript; light and dark (tuning.mjs).
 # - `tiles`: options as tiles side by side, each a page drawn 300px wide, in a wide window, a narrower one, a phone's
 #   width and a pane: breaking into rows rather than squeezing their pages; light and dark (tiles.mjs).
-# - `unread-pill`: a phone's pill over the composer counting unread threads elsewhere, with the thread's suggestions
-#   and without, then tapped; light and dark (unread-pill.mjs).
+# - `unread-pill`: a phone's count of unread threads elsewhere, at the composer footer's right end, with the thread's suggestions
+#   over the box, without, with the agent working (after Queue and Stop), then tapped; light and dark (unread-pill.mjs).
 # - `fast-mode`: Settings → Models & Providers' Model section with Fast mode on: shown with an OpenAI model, not with an
 #   Anthropic one; light and dark (fast-mode.mjs).
 set -e

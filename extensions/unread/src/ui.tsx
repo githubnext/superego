@@ -4,11 +4,12 @@
 // where something else waits on you, seen or not (`facts.waiting`: a decision put to you, a stalled lane), said
 // "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
 // whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego
-// row's. On a phone, in a thread: a pill over the composer counting what ⌘. goes through, a tap going to the next.
+// row's. On a phone, in a thread: under the composer, at its footer's right end, a count of what ⌘. goes through, a tap
+// going to the next.
 import { useEffect } from 'react'
 import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useMachines, useNarrow, useProjects, useSelection, type SlotProps, type Store } from '@superegotools/app/ui'
 import { unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
-import { ArrowRightIcon, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
+import { ArrowRightIcon, Button, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, unreadInScope, unreadList, type Unread } from './unread.ts'
 import './styles.css'
@@ -24,8 +25,7 @@ export default defineUiExtension({
     shown = superego.store<Shown>('list', 'closed')
     superego.slot('overlay', UnreadOverlay)
     superego.slot('home.section', NeedsYou, { order: 10 })
-    // Over the suggestions (200), so they stay next to the box they fill.
-    superego.slot('composer.above', NextUnread, { order: 190 })
+    superego.slot('composer.footer', NextUnread)
     superego.appSettings({
       id: 'unread', title: 'Unread', order: 61, tab: 'workspace',
       settings: [{ key: SCOPE, title: `Next unread thread (${keyLabel('mod+.')})`, default: 'all', type: 'choice', options: [
@@ -125,9 +125,10 @@ function NeedsYou({ machines }: SlotProps['home.section']) {
 
 /**
  * On a phone, in a thread, where there's no ⌘.: how many threads it would go through (in its scope, the one shown left
- * out), a tap going to the next as it does. Nothing on a wider window, or with nothing to go to.
+ * out), a tap going to the next as it does; a ghost button at the composer footer's right end, as Queue and Stop are.
+ * Nothing on a wider window, or with nothing to go to.
  */
-function NextUnread(_props: SlotProps['composer.above']) {
+function NextUnread(_props: SlotProps['composer.footer']) {
   const narrow = useNarrow()
   const { projects } = useProjects()
   const { selection, select } = useSelection()
@@ -137,10 +138,8 @@ function NextUnread(_props: SlotProps['composer.above']) {
   if (!count) return null
   const go = () => { const next = nextUnread(projects, selection, scope); if (next) select(next) }
   return (
-    <div className="unread-next">
-      <button type="button" className="unread-next__pill" onClick={go}>
-        <span className="unread-next__dot" aria-hidden />{count} unread<ArrowRightIcon size={12} aria-hidden />
-      </button>
-    </div>
+    <Button variant="ghost" className="dock__action unread-next" onClick={go}>
+      <span className="unread-next__dot" aria-hidden />{count} unread<ArrowRightIcon size={13} aria-hidden />
+    </Button>
   )
 }

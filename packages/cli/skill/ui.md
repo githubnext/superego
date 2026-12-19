@@ -169,6 +169,7 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's extensions only, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, an ask instead ([Asks](asks.md)) |
+| `composer.footer` | (API ^5.89) in the composer's footer row, at its right end (after Queue and Stop while the agent works): small ghost buttons, `<Button variant="ghost" className="dock__action">` |
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |

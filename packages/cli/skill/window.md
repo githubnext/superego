@@ -76,8 +76,8 @@ So `default` is only where a view starts:
   threads.
 - `pane(kind, { menu: true })` is a view of the pane menu, of the kind's name, placed there by default.
 
-**Slots** are places behaviour decides, so the layout doesn't move them (a question sits on its composer):
-[Slots](ui.md#slots).
+**Slots** are places behaviour decides, so the layout doesn't move them (a question sits on its composer,
+`composer.footer`'s buttons in the row under it): [Slots](ui.md#slots).
 
 ### Data-only views
 

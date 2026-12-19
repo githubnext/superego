@@ -40,6 +40,11 @@ export type BehaviourSlot =
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
   /**
+   * (API ^5.89) In the composer's footer row, at its right end, after Queue and Stop while the agent works: small ghost
+   * buttons (`Button variant="ghost" className="dock__action"`). Nothing drawn, nothing there.
+   */
+  | 'composer.footer'
+  /**
    * (API ^5.55) Under the composer of a thread not started yet (a draft, `useShell().draftThread`): what it might open
    * with. `useComposer()` there is the draft's: `send` starts the thread with it, `fill` puts it in the box. Its
    * `draft` (API ^5.57): as it's to start, with the profile, model and thinking picked beside Attach.
@@ -94,6 +99,7 @@ export type SlotProps = {
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
+  'composer.footer': { machine: MachineEntry; thread: ThreadInfo }
   'draft.below': { machine: MachineEntry; draft: ThreadDraft }
   'thread.lead': { machine: MachineEntry; thread: ThreadInfo; empty: boolean | undefined }
   'details.section': { machine: MachineEntry; thread: ThreadInfo }
@@ -567,7 +573,7 @@ export type UiApi = {
   /** (API ^5.84) App extensions only. Adds a sidebar footer row and takes the main area while selected. */
   destination(page: Destination): void
   /**
-   * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in
+   * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, `composer.footer`, the editor's, `overlay`), in
    * `order`. A profile's draws in its own threads; (API ^5.72) with `children`, in the threads they started too (their
    * `parent`, or `parentAt` on another machine the window reaches), whatever those run: a lead's offer in its lanes.
    */

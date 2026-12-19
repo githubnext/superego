@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// On a phone, in a thread: a pill over the composer counting what ⌘. goes through (the one shown left out, in its
+// On a phone, in a thread: a ghost button at the composer footer's right end counting what ⌘. goes through (the one shown left out, in its
 // scope), a tap going to the next as ⌘. does; nothing with nothing to go to, nor on a wider window.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
@@ -8,7 +8,7 @@ import unread from '../src/ui.tsx'
 import { SCOPE } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
-const pill = () => $('.dock .unread-next__pill')
+const pill = () => $('.dock__footer-end > .unread-next:last-child')
 const title = () => $('.app.is-narrow .app__mobiletitle-text')?.textContent
 
 let ui: TestWindow | undefined
@@ -43,6 +43,12 @@ it("counts and goes through the project shown only, where ⌘. is set to", async
   await ui.until(() => title() === 'fix' && pill()?.textContent === '1 unread', 'fix shown, here left in /app')
   pill()!.click()
   await ui.until(() => title() === 'here', 'around to here, not out to site')
+})
+
+it('stays at the right end, after Stop, while the agent works', async () => {
+  const working = { 'thread.watch': () => ({ sub: 'w', value: { entries: [], docs: { 'pi.live': { run: { id: 'r1' } } } } }) }
+  ui = await mountUi({ window: true, narrow: true, extensions: [unread], machines: [fakeMachine({ threads, methods: working })], select: { thread: 'here' } })
+  await ui.until(() => Boolean($('.dock__footer-end .composer__stop')) && pill()?.textContent === '2 unread', 'Stop, then the count')
 })
 
 it('shows nothing with nothing unread, nor on a wider window', async () => {

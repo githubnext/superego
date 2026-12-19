@@ -1374,7 +1374,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app.is-narrow .composer__send { width: 32px; height: 32px; min-height: 32px; }
 .app.is-narrow .composer__send:disabled { background: none; color: var(--superego-faint); }
 .app.is-narrow .composer__steer, .app.is-narrow .composer__unarchive { height: 32px; min-height: 32px; }
-.dock__row ~ .dock__footer:has(> .dock__footer-end:empty):not(:has(> .start-chip)) { display: none; }
+/* With nothing at its end (a profile's slot drawing nothing leaves an empty mark) and no chip at its start: no footer. */
+.dock__row ~ .dock__footer:not(:has(> .dock__footer-end > :not(.profile-scope:empty))):not(:has(> .start-chip)) { display: none; }
 /* On a phone: the status bar's actions and the queued rows' buttons get room for a finger. */
 @media (pointer: coarse) {
   .app.is-narrow .dock__footer { margin-top: 2px; }
