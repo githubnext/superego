@@ -4,9 +4,10 @@ import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { applyImmutable, type Op } from '@earendil-works/chord/delta'
 import { machineHub, MachineStore } from '@superegotools/client'
 import { connectSocket, listen, openDaemon, type DaemonExtension, type LoginEnv, type MachineReach } from '@superegotools/daemon'
-import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type ExtensionsReport, type Hello, type Json, type MachineEntry, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type ExtensionsReport, type Hello, type Json, type MachineEntry, type Methods, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { APP_PROFILES_DIR } from '@superegotools/profiles'
 import type { Turn } from './model.ts'
 
@@ -79,8 +80,11 @@ export type TestDaemonOptions = {
 export type Watched<T> = {
   readonly value: T
   readonly seen: T[]
-  /** Wait until `check` holds for the value (tried as each value comes in, and every 25ms): the value then. */
-  until(check: (value: T) => boolean, what?: string): Promise<T>
+  /**
+   * Wait until `check` holds for the value: tried now, then as each value comes in (`check` reads only the value it's
+   * given). The value then; `timeout` (15s unless given) without one fails with `what` and the value last seen.
+   */
+  until(check: (value: T) => boolean, what?: string, timeout?: number): Promise<T>
   stop(): Promise<void>
 }
 
@@ -150,13 +154,24 @@ export type TestDaemon = {
   /** Send a thread a message and wait for its run to end. */
   send(thread: ThreadRef, text: string): Promise<ThreadInfo>
   /**
-   * Wait until a thread's run ended and no message waits its turn (or it's waiting on the user): its info then. A run
+   * Wait until a thread's run ended and no message waits its turn (or it's waiting on the user): its info then. It
+   * follows the thread's own notifications (its run and queue as one), so a message just sent is never missed. A run
    * is given a minute: one that starts an agent's own program (Claude Code) or a few processes takes that long on a busy
    * machine. The test's own timeout (20s unless given) still bounds it.
    */
   idle(thread: ThreadRef): Promise<ThreadInfo>
   /** A thread as the daemon lists it now (snoozed, archived or hidden too). */
   info(thread: ThreadRef): Promise<ThreadInfo>
+  /**
+   * Wait until `check` holds for a thread as the daemon lists it (`info`), tried now and again as the thread changes:
+   * its run, its queue, its transcript, what it's called, snoozed or archived, and what's said of it (blocked, facts).
+   * Its info then. A timeout (15s unless given) fails with `what` and the info last seen. `check` may read more than
+   * the info (its transcript, say): it's tried with each change to the thread.
+   *
+   *   await daemon.waitFor(thread, (info) => info.snoozed?.until === when, 'snoozed till then')
+   *   await daemon.waitFor(lead, async () => (await daemon.transcript(lead)).includes('Noted.'), 'the lead told')
+   */
+  waitFor(thread: ThreadRef, check: (info: ThreadInfo) => boolean | Promise<boolean>, what?: string, timeout?: number): Promise<ThreadInfo>
   /**
    * What extensions say about a thread (`superego.facts`), by extension name: `{}` when none say anything.
    *
@@ -185,7 +200,8 @@ export type TestDaemon = {
   /** Load the profile again now, as the next turn would; resolves once it's set up (or failed: rejects with why). */
   reload(): Promise<void>
   /**
-   * Wait until `check` holds (true, or a promise of true), trying every 25ms; a timeout fails with `what`.
+   * Wait until `check` holds (true, or a promise of true), trying every 25ms; a timeout fails with `what`. For a thread,
+   * `waitFor` (tried as it changes); for a live value, its `watch`'s `until`.
    *
    *   await daemon.until(async () => (await daemon.toolCalls(thread)).length === 2, 'both calls', 5_000)
    */
@@ -382,23 +398,176 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     return undefined
   }
   /**
-   * Whether a thread has a message waiting its turn (`pi.inbox`), as the daemon's own idle check reads it: submitted
-   * (a handoff's first message, another thread's `thread_send`), its run not started yet, its status not working yet.
+   * Follow a thread by its own notifications, as a window does: its transcript watch (its run and queue, `pi.live` and
+   * `pi.inbox`, and its metadata: title, snooze, archive), and the thread lists it can be in (`threads.watch`: what's
+   * said of it, blocked or its facts). `changed` is called once they're up and with each change but a reply streaming
+   * in; they go on across `restart` (`failed`, if they can't). `stop` lets go of them.
    */
-  const queued = async (id: string) => {
-    const { sub, value } = await peer().call<{ sub: string; value: { docs: { 'pi.inbox'?: { items: { mode: string }[] } } } }>('thread.watch', { thread: id })
-    await peer().call('unwatch', { sub })
-    return Boolean(value.docs['pi.inbox']?.items.some((item) => item.mode !== 'write'))
+  const follow = async (id: string, changed: () => void, failed: (error: unknown) => void) => {
+    let view: ConversationView | undefined
+    // It as the list last told of it says, and which list that was: gone from that one (archived, say), it's unknown.
+    let listed: ThreadInfo | undefined
+    let listedIn: string | undefined
+    const heard = (sub: string, value: ThreadInfo[]) => {
+      const found = value.find((t) => t.id === id)
+      if (found) { listed = found; listedIn = sub } else if (listedIn === sub) { listed = undefined; listedIn = undefined }
+    }
+    let watching: string | undefined
+    const lists = new Set<string>()
+    let offs: (() => void)[] = []
+    let stopped = false
+    const watchThread = async (at: RpcPeer) => {
+      const answer = await at.call<{ sub: string; value: ConversationView }>('thread.watch', { thread: id })
+      watching = answer.sub
+      view = answer.value
+    }
+    const subscribe = async () => {
+      const at = peer()
+      watching = undefined
+      lists.clear()
+      listed = undefined
+      listedIn = undefined
+      // Heard from before the watches answer: what changes as they start is told before their subs are known.
+      const early: [keyof Notifications, unknown][] = []
+      let hear = (method: keyof Notifications, params: unknown) => { early.push([method, params]) }
+      offs = (['watch.ops', 'watch.end', 'threads.changed'] as const).map((method) => at.on(method, (params) => hear(method, params)))
+      try {
+        await watchThread(at)
+        for (const filter of THREAD_LISTS) {
+          const { sub, value } = await at.call<{ sub: string; value: ThreadInfo[] }>('threads.watch', filter)
+          lists.add(sub)
+          heard(sub, value)
+        }
+      } catch (error) {
+        for (const off of offs) off()
+        throw error
+      }
+      hear = (method, params) => {
+        if (stopped) return
+        if (method === 'watch.ops') {
+          const { sub, ops } = params as Notifications['watch.ops']
+          if (sub !== watching || !view) return
+          view = applyImmutable(view, ops as Op[])
+          if (!(ops as Op[]).every(streaming)) changed()
+        } else if (method === 'watch.end') {
+          // Its transcript watch ended (the thread cleared): watched again, from where it starts now.
+          if ((params as Notifications['watch.end']).sub !== watching) return
+          watching = undefined
+          void watchThread(at).catch(() => { view = undefined }).then(changed)
+        } else {
+          const { sub, value } = params as Notifications['threads.changed']
+          if (!lists.has(sub)) return
+          heard(sub, value)
+          changed()
+        }
+      }
+      for (const [method, params] of early) hear(method, params)
+      changed()
+    }
+    const restarted = async (phase: 'stopping' | 'started') => {
+      if (phase === 'stopping') { for (const off of offs) off(); return }
+      if (!stopped) await subscribe().catch(failed)
+    }
+    tellRestarted.add(restarted)
+    await subscribe()
+    return {
+      /** Its run and queue as its transcript watch has them now: whether it runs, and whether a message waits its turn. */
+      get busy() {
+        const docs = view?.docs as Docs | undefined
+        return { running: Boolean(docs?.['pi.live']?.run), queued: Boolean(docs?.['pi.inbox']?.items.some((item) => item.mode !== 'write')) }
+      },
+      /** It as the thread lists last told of it (none for an archived one). */
+      get listed() { return listed },
+      async stop() {
+        stopped = true
+        tellRestarted.delete(restarted)
+        for (const off of offs) off()
+        if (!running) return
+        const at = running.peer
+        await Promise.all([...(watching ? [watching] : []), ...lists].map((sub) => at.call('unwatch', { sub }).catch(() => {})))
+      },
+    }
   }
+  /**
+   * Wait on a thread as it changes: `check` is tried once its watches are up and after each change (one at a time, the
+   * changes meanwhile taken together by the next try); it resolves with what it gives that isn't `undefined`. A
+   * timeout fails with `what` and what `seen` says it last saw.
+   */
+  const awaitThread = <T>(id: string, check: (followed: Followed) => Promise<T | undefined>, what: string, timeout: number, seen: () => string) =>
+    new Promise<T>((resolve, reject) => {
+      let followed: Followed | undefined
+      let trying = false
+      let again = false
+      let over = false
+      const end = (settle: () => void) => {
+        if (over) return
+        over = true
+        clearTimeout(timer)
+        void followed?.stop()
+        settle()
+      }
+      const timer = setTimeout(() => end(() => reject(new Error(`Timed out waiting for ${what}: last saw ${seen()}`))), timeout)
+      const tryIt = async () => {
+        if (!followed || over) return
+        if (trying) { again = true; return }
+        trying = true
+        try {
+          do {
+            again = false
+            const found = await check(followed)
+            if (found !== undefined) { end(() => resolve(found)); return }
+          } while (again && !over)
+        } catch (error) {
+          end(() => reject(error))
+        } finally {
+          trying = false
+        }
+      }
+      follow(id, () => void tryIt(), (error) => end(() => reject(error))).then((f) => {
+        followed = f
+        if (over) void f.stop()
+        else void tryIt()
+      }, (error) => end(() => reject(error)))
+    })
+  /** A thread's info in a line, for a wait that timed out. */
+  const described = (id: string, info: ThreadInfo | undefined, followed?: Followed) => {
+    if (!info) return `no thread ${id}`
+    const { running: run, queued: waiting } = followed?.busy ?? {}
+    const status = `${info.status.state}${'msg' in info.status && info.status.msg ? ` (${info.status.msg})` : ''}`
+    return [
+      `status ${status}`, ...(run ? ['a run going'] : []), ...(waiting ? ['a message queued'] : []),
+      ...(info.archived ? ['archived'] : []), ...(info.snoozed ? ['snoozed'] : []), ...(info.hidden ? ['hidden'] : []),
+      JSON.stringify(info).slice(0, 400),
+    ].join(', ')
+  }
+  /**
+   * Wait until a thread's run ended and no message waits its turn, or it waits on the user. Its run and queue are read
+   * together from its transcript watch (one commit takes a message from the queue and starts its run), so a status read
+   * before a run took its message can't pass for idle; then its info, read afresh, to say how it ended (and to wait out
+   * the daemon's own status catching up).
+   */
   const idle = async (thread: ThreadRef) => {
     const id = idOf(thread)
-    let info: ThreadInfo | undefined
-    await until(async () => {
-      info = await find(id)
-      if (!info || info.status.state === 'working') return false
-      return info.status.state === 'blocked' || !(await queued(id))
-    }, `thread ${id} to finish its run`, RUN_LIMIT)
-    return info!
+    let last: ThreadInfo | undefined
+    let watched: Followed | undefined
+    return awaitThread<ThreadInfo>(id, async (followed) => {
+      watched = followed
+      const { running: run, queued: waiting } = followed.busy
+      if (run || waiting) {
+        last = followed.listed
+        return last?.status.state === 'blocked' ? last : undefined
+      }
+      last = await find(id)
+      return last && last.status.state !== 'working' ? last : undefined
+    }, `thread ${id} to finish its run`, RUN_LIMIT, () => described(id, last ?? watched?.listed, watched))
+  }
+  const waitFor = (thread: ThreadRef, check: (info: ThreadInfo) => boolean | Promise<boolean>, what?: string, timeout = 15_000) => {
+    const id = idOf(thread)
+    let last: ThreadInfo | undefined
+    return awaitThread<ThreadInfo>(id, async () => {
+      last = await find(id)
+      return last && await check(last) ? last : undefined
+    }, `${what ?? 'the condition'} on thread ${id}`, timeout, () => described(id, last))
   }
   /** Every entry of a thread's transcript, oldest first: the watch's window, and what's before it. */
   const entries = async (thread: ThreadRef): Promise<Entry[]> => {
@@ -453,10 +622,11 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       const before = (await find(id))?.activeAt ?? 0
       await peer().call('thread.send', { thread: id, text })
       // Its run started (or already ended) before waiting it out.
-      await until(async () => { const info = await find(id); return Boolean(info && (info.status.state === 'working' || (info.activeAt ?? 0) > before)) }, `thread ${id} to take the message`)
+      await waitFor(id, (info) => info.status.state === 'working' || (info.activeAt ?? 0) > before, 'it to take the message')
       return idle(id)
     },
     idle,
+    waitFor,
     async info(thread) {
       const found = await find(idOf(thread))
       if (!found) throw new Error(`No thread ${idOf(thread)} on this test daemon`)
@@ -493,7 +663,9 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       const seen: T[] = []
       let sub: string | undefined
       let off = () => {}
-      const take = (value: T) => { now = value; seen.push(value) }
+      /** The waits on it (`until`), each tried as a value comes in. */
+      const waits = new Set<() => void>()
+      const take = (value: T) => { now = value; seen.push(value); for (const wait of [...waits]) wait() }
       const watch = {
         async subscribe() {
           const at = peer()
@@ -513,9 +685,22 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       return {
         get value() { return now as T },
         seen,
-        async until(check, what = `${key} to change`) { await until(() => check(now as T), what); return now as T },
+        until(check, what = `${key} to change`, timeout = 15_000) {
+          return new Promise<T>((resolve, reject) => {
+            const done = () => { clearTimeout(timer); waits.delete(wait) }
+            const timer = setTimeout(() => { done(); reject(new Error(`Timed out waiting for ${what}: last saw ${JSON.stringify(now)?.slice(0, 400)}`)) }, timeout)
+            const wait = () => {
+              try {
+                if (check(now as T)) { done(); resolve(now as T) }
+              } catch (error) { done(); reject(error) }
+            }
+            waits.add(wait)
+            wait()
+          })
+        },
         async stop() {
           watches.delete(watch)
+          waits.clear()
           off()
           // The daemon closed already (the test closing it first): nothing left to stop watching there.
           if (running && sub) await running.peer.call('unwatch', { sub }).catch(() => {})
@@ -601,6 +786,21 @@ async function linked(peer: RpcPeer, count: number) {
     await new Promise((r) => setTimeout(r, 25))
   }
 }
+
+/** The thread lists a thread can be in (`threads.watch`): an archived one is in none. */
+const THREAD_LISTS = [{}, { snoozed: true }, { hidden: true }, { hidden: true, snoozed: true }]
+
+/** A thread's run and queue, as its transcript watch has them. */
+type Docs = { 'pi.live'?: { run?: unknown }; 'pi.inbox'?: { items: { mode: string }[] } }
+
+/** A thread followed by its notifications, as `follow` gives it. */
+type Followed = { readonly busy: { running: boolean; queued: boolean }; readonly listed: ThreadInfo | undefined; stop(): Promise<void> }
+
+/** An op of a reply streaming in (`pi.live.generation`): nothing a wait on a thread reads changes with it. */
+const streaming = (op: Op) => op[0] !== 'r' && op[1][0] === 'docs' && op[1][1] === 'pi.live' && op[1][2] === 'generation'
+
+/** A thread's transcript as `thread.watch` gives it. */
+type ConversationView = Methods['thread.watch']['result']['value']
 
 /** A transcript entry, as far as `toolCalls` reads it. */
 type Entry = { id: number; kind: string; model?: { role: string; content?: unknown; toolCallId?: string; isError?: boolean }[] }

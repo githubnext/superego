@@ -1411,6 +1411,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@earendil-works/chord':
+        specifier: 1.10.0
+        version: 1.10.0(react@19.3.1)(ws@8.23.0)
       '@superegotools/antigravity-agent':
         specifier: workspace:*
         version: link:../../extensions/antigravity-agent
