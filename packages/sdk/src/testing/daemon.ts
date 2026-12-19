@@ -453,7 +453,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
           // Its transcript watch ended (the thread cleared): watched again, from where it starts now.
           if ((params as Notifications['watch.end']).sub !== watching) return
           watching = undefined
-          void watchThread(at).catch(() => { view = undefined }).then(changed)
+          watchThread(at).then(changed, failed)
         } else {
           const { sub, value } = params as Notifications['threads.changed']
           if (!lists.has(sub)) return
@@ -484,6 +484,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
         for (const off of offs) off()
         if (!running) return
         const at = running.peer
+        // A watch the daemon dropped already (the thread gone, a restart under way): nothing left to stop there.
         await Promise.all([...(watching ? [watching] : []), ...lists].map((sub) => at.call('unwatch', { sub }).catch(() => {})))
       },
     }
