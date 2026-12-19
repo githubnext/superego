@@ -118,3 +118,13 @@ it('renders the narrow destination header as a mobile title button and returns t
   titleBtn.click()
   await ui.until(() => $('.app__mobilebar .app__mobiletitle-text')?.textContent === 'Alpha', 'returned to Alpha')
 })
+
+it("titles a project's conversation with the project's name in the narrow bar, as the title bar wide does", async () => {
+  const threads = [testThread({ id: 'lead', title: 'Refactor sweep', cwd: '/dev/site', project: { root: '/dev/site', name: 'Site', id: 'site' } }), testThread({ id: 'other', title: 'Other' })]
+  const machine = fakeMachine({ extensions: ['sample'], features: [...FEATURES], threads, methods: { 'thread.watch': () => new Promise(() => {}) },
+    values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], conversationProfile: 'lead', createdAt: 1, updatedAt: 1, conversations: { 'local-daemon': 'lead' } }] as never } })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [sample], select: { thread: 'lead' }, narrow: true })
+  await ui.until(() => $('.app.is-narrow .app__mobiletitle-text')?.textContent === 'Site', "the project's name")
+  await ui.select({ thread: 'other' })
+  await ui.until(() => $('.app__mobiletitle-text')?.textContent === 'Other', "another thread's own title")
+})

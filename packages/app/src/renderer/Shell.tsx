@@ -16,6 +16,7 @@ import { shownPanes } from './lookups.ts'
 import { focusPrompt, focusSidebar, promptField } from './focus.ts'
 import { PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
 import { forgetWindows } from './local-state.ts'
+import { conversationOf } from './sidebar/conversation.ts'
 import { LayoutEditor, LayoutViews } from './layout-text.tsx'
 import { withContextMenu, withMenuButton } from './view-menu.tsx'
 import { refreshFontsSoon } from './fonts.ts'
@@ -46,7 +47,7 @@ import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { AppMenuButton, overlay, useWindowControls } from './window-controls.tsx'
 import { bindings, shortcutOf, useActions, useShortcut, type Keymap } from './keys.ts'
-import { useDestinations, useThread, useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
+import { useDestinations, useThread, useAllProjects, useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
 import { markInternal, threadTarget, useDropDestination } from './sidebar/drop.ts'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { CollapsedSidebar } from './sidebar/collapsed.tsx'
@@ -72,6 +73,10 @@ export function Shell() {
   const [log, setLog] = useState(false)
   const machines = useMachines()
   const { selection, machine, thread } = useSelection()
+  // A project's conversation is titled with the project's name, as the title bar wide does.
+  const allProjects = useAllProjects()
+  const conversation = thread && machine ? conversationOf(thread, machine.machine?.id, allProjects[machine.id]) : undefined
+  const threadName = conversation?.name ?? thread?.title
   const { active, previous: { selection: previous }, close } = useDestinations()
   const back = useThread(active && previous?.machine, active && previous?.thread)
   const inspecting = useInspecting()
@@ -228,8 +233,8 @@ export function Shell() {
                 </button>
               ) : thread && machine
                 ? (
-                  <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${thread.title}: the thread's tools`}>
-                    <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{thread.title}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
+                  <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${threadName}: the thread's tools`}>
+                    <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{threadName}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
                   </BaseUI.Drawer.Trigger>
                 )
                 : <span className="app__mobiletitle">{registry.app.name}</span>}

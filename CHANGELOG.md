@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a phone, a project's conversation is titled with the project's name, as it is on desktop.
 - On a phone, a pill above the composer counts unread threads elsewhere; tapping it goes to the next, as ⌘. does.
 - On supported mobile browsers, the page now resizes to fit above the on-screen keyboard.
 - Stacked vs scrolling pane layout is now remembered per thread; the Settings option sets the default for threads without their own.
