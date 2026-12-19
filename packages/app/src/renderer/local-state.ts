@@ -1,3 +1,14 @@
+// Where state lives, from the narrowest:
+// - Ephemeral: a component's state (useState), or a `createStore` without `persist`: gone on reload. A menu open, a
+//   dialog's fields, a failure said until dismissed.
+// - This window's: `useLocalState` / `createStore({ persist })`, kept under the window's id. How this window was left:
+//   the thread it shows, its sidebar, a column maximized (maximized.ts), a scroll position, a canvas's zoom.
+// - This device's windows': the same with `shared`. What any window here should agree on: a draft not yet sent, a notice
+//   dismissed, what each machine was last heard to have.
+// - The thread's: kept with it by its daemon (as `ThreadInfo.paneLayout`, by `pane.setLayout`), so it's the same on
+//   every device and window that opens it. Only what is part of the thread, not of how one screen looks at it.
+// A key naming a thread names its machine too (`<machine>.<thread>`): thread ids are only unique on their machine.
+//
 // The window's own state, kept across reloads: which thread is selected, a draft not yet sent, how a view was left.
 // It lives in the window's storage (the app's, or the browser's for the web app), never on a machine, and is only
 // read when a component first shows it. A value back at its initial one is forgotten, so drafts don't pile up.

@@ -83,7 +83,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `on(event, listener)`, `window` | hear the window, and read it as it is now: [Hearing the window](window.md#hearing-the-window) |
 | `style(css)` | CSS scoped to what this profile draws ([Styling](#styling)); returns a remover |
 | `theme({ id, name, appearance, syntax?, terminal?, ui?, accent? })` | (API ^5.5) a theme ([Themes](#themes)) |
-| `store(key, initial, { persist?, shared? })` | window state: `get()`, `set(next)`, `subscribe`, `use()`. Kept as `<name>.<key>` (`'<name>.<key>'` is the same store). `persist`: across reloads, this window only; `shared`: every window |
+| `store(key, initial, { persist?, shared? })` | window state: `get()`, `set(next)`, `subscribe`, `use()`. Kept as `<name>.<key>` (`'<name>.<key>'` is the same store). `persist`: across reloads, this window only; `shared`: every window of this device. Neither syncs: what must follow a thread to other devices goes to the daemon half. A key naming a thread names its machine too (thread ids are per machine) |
 | `action(defineAction({ id, title, keys?, when?, params?, run }))` | a window action: [Window actions](#window-actions) |
 | `composer.complete`, `.mention`, `.command`, `.sentWith` | the message box: completions, `@` mentions, `/` commands, what a send transform added: [composer](composer.md) |
 | `entry(kind, component)` | transcript entries of a kind it writes, and the daemon half's notices of that `kind` (API ^5.17: `entry.data` is the notice's `data`; [Notices](notices.md#notices)) |
