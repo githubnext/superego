@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.
+- A live list or value that can't be watched on a machine says so on that machine's row in Settings → Manage machines until it goes through.
 - The iPhone app remembers Web access addresses and opens external links in the system browser.
 - On a phone, the thread's sheet has tiles for Rename, Pin, Snooze and Archive at its top, rows that show their value under their name (Profile, Model, a pull request), what the thread has cost, and a chip's actions on a page of their own; destructive actions go apart at the end.
 - Extensions can name a header chip and give it an icon (`HeaderChip`'s `label` and `icon`), and mark a `ThreadMenuItem` as `danger` (extension API 5.90).

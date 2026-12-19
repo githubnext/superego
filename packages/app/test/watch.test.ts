@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
 import { keepSame, keepSameById, resetClient, sharedWatch } from '../src/renderer/client.ts'
+import { machineProblems } from '../src/renderer/machine-problems.ts'
 
 type Call = { method: string; params: any }
 let calls: Call[]
@@ -426,4 +427,27 @@ it('holds one transcript watch for a preload and a mounted view, let go only aft
   off()
   await vi.advanceTimersByTimeAsync(2000)
   expect(unwatches()).toEqual(['s1'])
+})
+
+it("says a failed watch on its machine's row until it goes through, but not a dropped connection", async () => {
+  const { key, watch } = fresh()
+  const w = watch()
+  const off = w.subscribe(() => {})
+  const user = {}
+  fail = 1
+  w.want(user, true)
+  await settle()
+  expect(machineProblems('m')).toEqual([{ machine: 'm', what: `Watching value.watch {"key":"${key}"}`, message: 'nope' }])
+  expect(console.error).toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(w.value).toBe(0)
+  expect(machineProblems('m')).toEqual([])
+  offline()
+  vi.spyOn(window.superego, 'call').mockRejectedValueOnce(Object.assign(new Error('Not connected'), { kind: 'disconnected' }))
+  online()
+  await settle()
+  expect(w.state.error?.message).toBe('Not connected')
+  expect(machineProblems('m')).toEqual([])
+  w.unwant(user)
+  off()
 })

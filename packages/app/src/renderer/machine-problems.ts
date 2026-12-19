@@ -20,6 +20,9 @@ export function clearProblem(machine: string, what: string) {
   if (problems.get().some((p) => same(p, machine, what))) problems.set((list) => list.filter((p) => !same(p, machine, what)))
 }
 
+/** The problems on `machine` now, outside React. */
+export const machineProblems = (machine: string): MachineProblem[] => problems.get().filter((p) => p.machine === machine)
+
 /** The problems on `machine` now. */
 export function useMachineProblems(machine: string): MachineProblem[] {
   return problems.use().filter((p) => p.machine === machine)

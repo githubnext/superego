@@ -8,6 +8,7 @@ import type { Client, ClientInfo, Feature, Json, MethodName, Notifications, Para
 import type { BridgeChannel, MachineEntry, MachineId, SuperegoBridge } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
+import { clearProblem, reportProblem } from './machine-problems.ts'
 
 declare global {
   interface Window { superego: SuperegoBridge }
@@ -48,7 +49,8 @@ export function useMachineList(): MachineEntry[] {
  * show it, held while any of them is mounted. It takes the snapshot, then folds notifications in; notifications that
  * arrive before the snapshot's response are folded in after it. Stale data stays while the machine is disconnected, and
  * it watches again when the machine is back, when the daemon stopped the watch itself (it cleared the thread), and
- * after a failed call: a while later, and sooner if something changes (a subscriber, the connection).
+ * after a failed call: a while later, and sooner if something changes (a subscriber, the connection). A failed call is
+ * said on the console, in its `state.error`, and on its machine's row in Settings until it next goes through.
  */
 /** How long a watch whose call failed waits before trying again: at first, and at most (doubling in between). */
 const RETRY_FIRST = 1_000
@@ -80,6 +82,8 @@ export class SharedWatch<T> {
   #retryIn = RETRY_FIRST
   #release: ReturnType<typeof setTimeout> | undefined
   #ended = false
+  /** Its last failure is on its machine's row (`reportProblem`), to clear once it goes through or ends. */
+  #reported = false
   readonly id: string
   readonly machineId: MachineId
   readonly method: string
@@ -189,6 +193,7 @@ export class SharedWatch<T> {
       }
       run = { phase: 'watching', sub: result.sub }
       this.#retryIn = RETRY_FIRST
+      if (this.#reported) { this.#reported = false; clearProblem(this.machineId, this.#what) }
       let next = result.value
       for (const { method, params } of early) if (params.sub === result.sub) next = this.fold(next, method, params)
       this.#heard(next)
@@ -197,12 +202,21 @@ export class SharedWatch<T> {
       // Not watching: tried again a while later (or at the next change: a subscriber, the connection), however it
       // failed, rather than showing what it had for good. What it had stays meanwhile, with why.
       stop()
-      console.error(`${this.method} failed`, error)
+      // Said on the console, and (unless only the connection dropped: its machine's state says that) on the machine's
+      // row in Settings until it next goes through or ends.
+      if ((error as { kind?: string } | undefined)?.kind === 'disconnected') console.error(`${this.method} failed`, error)
+      else { this.#reported = true; reportProblem(this.machineId, this.#what, error) }
       this.#set({ value: this.value, error: error instanceof Error ? error : new Error(String(error)), ...(this.state.kept ? { kept: true } : {}) })
       if (this.#ended) return
       this.#retry = setTimeout(() => { this.#retry = undefined; this.#run() }, this.#retryIn)
       this.#retryIn = Math.min(this.#retryIn * 2, RETRY_LAST)
     })
+  }
+
+  /** What it watches, as its machine's row says it failed: `Watching value.watch {"key":"x"}`. */
+  get #what() {
+    const params = stableStringify(this.params)
+    return `Watching ${this.method}${params === '{}' ? '' : ` ${params}`}`
   }
 
   /** Ended now if nothing listens (the window it was for is gone), rather than a moment later. */
@@ -218,6 +232,8 @@ export class SharedWatch<T> {
     this.#offMachines = undefined
     this.#offline = false
     this.#ended = true
+    // Not watching any more, so not failing either.
+    if (this.#reported) { this.#reported = false; clearProblem(this.machineId, this.#what) }
     if (this.options.keep && this.value !== undefined) {
       keptValues.delete(this.id)
       keptValues.set(this.id, this.value)
