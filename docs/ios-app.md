@@ -138,7 +138,8 @@ xcodebuild -exportArchive -archivePath "$PWD/.build/Superego.xcarchive" \
   -allowProvisioningUpdates
 ```
 
-3. Wait for processing in App Store Connect → TestFlight. Answer export compliance for the
-   actual build, add the build to an internal group and invite testers. Install via TestFlight.
+3. Wait for processing in App Store Connect → TestFlight. The app declares no non-exempt
+   encryption (`ITSAppUsesNonExemptEncryption`), so there's no export compliance question.
+   Add the build to an internal group and invite testers. Install via TestFlight.
    For external testers supply beta details, contact and working reviewer access to a test
    instance, then submit for Beta App Review. Don't give reviewers personal tailnet access.
