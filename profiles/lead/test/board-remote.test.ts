@@ -87,7 +87,7 @@ it("draws a lane there as a row: its machine's chip, its live line, its question
   asking().querySelector<HTMLElement>('.lead-board__mention')!.click()
   await t.window!.until(() => box()?.value.includes(`@lane-ask:${key}`) ?? false, 'its question mentioned')
   await t.daemon!.send(lead.id, `About @lane-ask:${key}: let's talk`)
-  await t.daemon!.until(async () => (await said(lead.id, `"Dates" (thread ${lane!.id} on box) (id ${lane!.id}) waits on the user`)) > 0, 'the mention read', 10_000)
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `"Dates" (thread ${lane!.id} on box) (id ${lane!.id}) waits on the user`)) > 0, 'the mention read', 10_000)
 
   // Show context: the lane, on box, at its question.
   asking().querySelector<HTMLElement>('.lead-board__context')!.click()
@@ -102,8 +102,8 @@ it("draws a lane there as a row: its machine's chip, its live line, its question
   await t.window!.key('n')
   await t.window!.key('2')
   t.undo.due()
-  await t.box!.until(async () => (await t.box!.toolCalls(lane!.id)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered there')
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user answered "Dates" (thread ${lane!.id} on box): Keep v2 saves loadable?\n→ Wipe`)) > 0, 'the lead told')
+  await t.box!.waitFor(lane!.id, async () => (await t.box!.toolCalls(lane!.id)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered there')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user answered "Dates" (thread ${lane!.id} on box): Keep v2 saves loadable?\n→ Wipe`)) > 0, 'the lead told')
   await t.window!.until(() => !row('Keep v2 saves loadable?'), 'the question gone')
 }, 40_000)
 
@@ -125,7 +125,7 @@ it("keeps a lane there drawn while its machine is away, muted, saying since when
     whileStopped: async () => {
       // The lead's machine tells it's away, and since when; so does the window's.
       const note = 'box is unreachable (since '
-      await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes(note), 'the lead told box is away', 10_000)
+      await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes(note), 'the lead told box is away', 10_000)
       const value = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
       const at = Object.values((await value.until((b) => Boolean(b.unreachable), 'on the board')).unreachable!)[0]!
       await value.stop()
@@ -152,7 +152,7 @@ it("lands a lane there that's done from the board: Land (or l) fast-forwards mai
   ])
   const { here } = await project()
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const [a] = await boxLanes()
   const tip = git((a!.facts!.worktrees as Worktree).path, 'rev-parse', 'HEAD').trim()
   await board(lead)
@@ -165,7 +165,7 @@ it("lands a lane there that's done from the board: Land (or l) fast-forwards mai
   row('ready to land')!.click()
   await t.window!.key('l')
   await t.daemon!.until(async () => git(here, 'rev-parse', 'HEAD').trim() === tip, 'main here at its tip', 10_000)
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user pressed Land: Landed "A" (thread ${a!.id} on box)`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user pressed Land: Landed "A" (thread ${a!.id} on box)`)) > 0, 'the lead told')
   // Landed on the board: its branch is in main, mirrored there.
   await t.window!.until(() => !row('ready to land') && Boolean(row('A')?.querySelector('.lead-board__mark--landed')), 'landed', 10_000)
 }, 40_000)

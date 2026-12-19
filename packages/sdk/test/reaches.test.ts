@@ -62,7 +62,7 @@ it("starts a thread there for one here (parentAt): kept apart from parent, quiet
   expect(lane.parent).toBeUndefined()
   // What it's doing, read from here while it does it; nothing once it's done.
   let doing: { activity: unknown } = { activity: null }
-  await box.until(async () => (doing = await call('thread.activity', { thread: lane.id })).activity !== null, 'its activity')
+  await box.waitFor(lane.id, async () => (doing = await call<{ activity: unknown }>('thread.activity', { thread: lane.id })).activity !== null, 'its activity')
   expect(doing.activity).toEqual({ tool: 'build', subject: 'pnpm build', command: 'pnpm build', since: expect.any(Number) })
   // Working for its parent from the start: quiet there, which no parent of its own hears.
   expect((await box.info(lane.id)).quiet).toBe(true)
@@ -78,7 +78,7 @@ it("starts a thread there for one here (parentAt): kept apart from parent, quiet
   expect(JSON.stringify(value)).toContain('You were started by a thread on another machine')
   // The extension's message from afar keeps it working for its parent; the user's own hands it to them.
   await call('thread.send', { thread: lane.id, text: 'And the docs?' })
-  await box.until(async () => (await box.transcript(lane.id)).includes('zz-more'), 'its answer')
+  await box.waitFor(lane.id, async () => (await box.transcript(lane.id)).includes('zz-more'), 'its answer')
   await box.idle(lane.id)
   expect((await box.info(lane.id)).quiet).toBe(true)
   await box.send(lane.id, 'Mine now')

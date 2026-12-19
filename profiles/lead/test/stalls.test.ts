@@ -43,7 +43,7 @@ it("says a lane in one long call is running, and lets its stall be from the boar
   await watched.until((b) => Boolean(b.stalled[lane.id]), 'stalled')
   await t.daemon!.until(async () => (await waiting(lead.id)) === 1, 'the project needing the user')
   const told = `[Tests](thread:${lane.id}) has been in bash (\`${first.command}\`) for 1 min, with no other progress.`
-  await t.daemon!.until(async () => (await t.said(lead.id, told)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await t.said(lead.id, told)) > 0, 'the lead told')
   await t.daemon!.idle(lead.id)
   const once = await t.said(lead.id, told)
 
@@ -65,7 +65,7 @@ it("says a lane in one long call is running, and lets its stall be from the boar
   await watched.until((b) => !b.stalled[lane.id], 'its stall let be')
   await t.daemon!.until(async () => (await waiting(lead.id)) === undefined, 'nothing waiting')
   await t.window!.until(() => !chip(), 'off its row')
-  await t.daemon!.until(async () => (await t.said(lead.id, `On the board, the user ignored [Tests](thread:${lane.id})'s stall.`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await t.said(lead.id, `On the board, the user ignored [Tests](thread:${lane.id})'s stall.`)) > 0, 'the lead told')
   await ticks(4)
   expect(watched.value.stalled[lane.id]).toBeUndefined()
   expect(await t.said(lead.id, told)).toBe(once)
@@ -74,7 +74,7 @@ it("says a lane in one long call is running, and lets its stall be from the boar
   first.release()
   await watched.until((b) => Boolean(b.stalled[lane.id]) && b.activity[lane.id]?.subject === second.command, 'stalled anew')
   expect(await waiting(lead.id)).toBe(1)
-  await t.daemon!.until(async () => (await t.said(lead.id, second.command)) > 0, 'the lead told of it')
+  await t.daemon!.waitFor(lead.id, async () => (await t.said(lead.id, second.command)) > 0, 'the lead told of it')
   // Ignored with i on its row.
   const board = document.querySelector<HTMLElement>('.lead-board')!
   await t.window!.until(() => Boolean(chip()), 'the stall on its row again')
@@ -98,7 +98,7 @@ it('puts a stall off: flagged again when its time is up if the lane made no prog
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   // Woken by each stall, the lead's turn on it over.
-  const told = (n: number) => t.daemon!.until(async () => (await t.said(lead.id, '"text":"Noted."')) === n, 'the lead told, and its turn over')
+  const told = (n: number) => t.daemon!.waitFor(lead.id, async () => (await t.said(lead.id, '"text":"Noted."')) === n, 'the lead told, and its turn over')
   const a = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Stuck', prompt: 'Go' })
   await watched.until((b) => Boolean(b.stalled[a.id]), 'Stuck stalled')
   await told(1)
@@ -117,7 +117,7 @@ it('puts a stall off: flagged again when its time is up if the lane made no prog
   await t.daemon!.until(async () => (await waiting(lead.id)) === undefined, 'nothing waiting')
   for (const lane of [a, b]) {
     const put = `On the board, the user put off [${lane.title}](thread:${lane.id})'s stall for 1 min: it's flagged again then if it's still stalled.`
-    await t.daemon!.until(async () => (await t.said(lead.id, put)) > 0, `the lead told of ${lane.title}'s`)
+    await t.daemon!.waitFor(lead.id, async () => (await t.said(lead.id, put)) > 0, `the lead told of ${lane.title}'s`)
   }
 
   // Moving moves on (done); Stuck doesn't.
@@ -151,13 +151,13 @@ it('lets the lead dismiss a stall it found fine', async () => {
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await t.daemon!.call('thread.send', { thread: lead.id, text: 'Watch the lanes' })
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead.id)).length === 1, 'the lead in its call')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.toolCalls(lead.id)).length === 1, 'the lead in its call')
   const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Tests', prompt: 'Run them' })
   // Stalled in its call as it runs: on a loaded machine the call may wait to start for longer than the stall, which
   // stalls it from the message that made it first, and anew as it starts. The lead dismisses the one it's in now.
   await watched.until((b) => Boolean(b.stalled[lane.id]) && b.stalled[lane.id]!.since === b.activity[lane.id]?.since, 'stalled in its call')
   busy.release()
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_dismiss_stall').length === 2, 'dismissed')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_dismiss_stall').length === 2, 'dismissed')
   await t.daemon!.idle(lead.id)
   const calls = (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_dismiss_stall')
   expect(calls.map((c) => c.result?.text)).toEqual([

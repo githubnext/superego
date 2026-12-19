@@ -54,7 +54,7 @@ it('still speaks, and is unread, for a lane that failed', async () => {
   const lead = await t.daemon!.thread('Do B', { title: 'Lead' })
   await t.daemon!.call('thread.seen', { thread: lead.id })
   work.release()
-  await t.daemon!.until(async () => (await t.daemon!.info(lead.id)).status.state === 'done', 'the lead unread, for what it said')
+  await t.daemon!.waitFor(lead.id, (info) => info.status.state === 'done', 'the lead unread, for what it said')
   expect((await t.daemon!.info(lead.id)).status.msg).toBe('B failed: its tests time out on the importer.')
 }, 20_000)
 

@@ -60,7 +60,7 @@ it('opens on first lane_start on an empty board, and opens again for new work af
 
   // Archive the finished lane, close the board, and clear the board.
   const [a] = await t.lanesOf(lead.id)
-  await t.daemon!.until(async () => (await t.daemon!.info(a!.id)).status.state !== 'working', 'A finished')
+  await t.daemon!.waitFor(a!.id, (info) => info.status.state !== 'working', 'A finished')
   await t.daemon!.dispatch('thread.archive', { thread: a!.id })
   await t.daemon!.dispatch('pane.close', { thread: lead.id, pane: first[0]!.id })
   expect(await boardPanes(lead.id)).toHaveLength(0)

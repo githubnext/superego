@@ -51,7 +51,7 @@ it("asks a decision once: on the board and at the end of the lead's thread, answ
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered')
   expect(watched.value.decisions[0]!.answer!.on).toBe('board')
   await t.window!.until(() => !ask(), 'the ask gone')
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: `)) === 1, 'the lead told once')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: `)) === 1, 'the lead told once')
   // On ordinary threads the extension isn't the owner. Its relay still carries the human's answer,
   // below the question on a separate line, even when the agent replies to it.
   expect(lead.owner).toBeUndefined()
@@ -87,7 +87,7 @@ it('answers the selected decision in words without sending or losing the thread 
   await watched.until((b) => b.decisions[1]?.answer?.text === 'Release notes', 'answered in words')
   expect(watched.value.decisions[1]!.answer?.on).toBe('thread')
   expect(watched.value.decisions[0]!.answer).toBeFalsy()
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: Where should we announce it?\\n→ Release notes`)) === 1, 'the lead told once')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Where should we announce it?\\n→ Release notes`)) === 1, 'the lead told once')
   await t.window!.until(() => !other() && box().value === 'Message for later', 'draft restored')
 }, 30_000)
 
@@ -114,7 +114,7 @@ it("answers a decision in the lead's thread: the board shows it answered there",
   ;[...ask()!.querySelectorAll<HTMLElement>('.ask-option')].find((b) => b.textContent?.includes('Hold'))!.click()
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Hold', 'answered in the thread')
   expect(watched.value.decisions[0]!.answer).toMatchObject({ by: 'user', on: 'thread' })
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: Ship it?\\n→ Hold`)) === 1, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Ship it?\\n→ Hold`)) === 1, 'the lead told')
   await t.window!.until(() => $('[data-key="lane:Ship"]')?.textContent?.includes('✓ You decided Hold in the thread') ?? false, 'the board shows it decided')
   expect($('[data-key="lane:Ship"] .lead-board__options')).toBeNull()
   await t.window!.until(() => !ask(), 'the ask gone')
@@ -133,7 +133,7 @@ it("answers a lane's question on the board: the lane says it was answered there,
   await t.window!.key('n')
   await t.window!.key('2')
   t.undo.due()
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(save)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
+  await t.daemon!.waitFor(save, async () => (await t.daemon!.toolCalls(save)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
 
   // In the lane: its question answered, where, and a link back to the lead's thread (its board).
   await t.window!.select({ thread: save.id })
@@ -161,7 +161,7 @@ it("draws the lead's own question on the board, answered there as in its thread"
   own()!.querySelector<HTMLElement>('.lead-board__options button')!.click()
   await t.window!.until(() => t.undo.waiting() > 0, 'picked')
   t.undo.due()
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead)).some((c) => c.name === 'ask_user' && c.result?.text === 'The user answered: Fix both'), 'the lead answered')
+  await t.daemon!.waitFor(lead, async () => (await t.daemon!.toolCalls(lead)).some((c) => c.name === 'ask_user' && c.result?.text === 'The user answered: Fix both'), 'the lead answered')
   await t.window!.until(() => $('.thread__scroll .agent-ui-asked__from')?.textContent === 'Answered on the board: Fix both', 'its row says where')
   await t.window!.until(() => !own(), 'gone from the board')
 }, 30_000)
@@ -176,7 +176,7 @@ it("won't board_ask about a lane that's asking the user itself: its question is 
   const save = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
   await t.daemon!.until(async () => (await t.lanesOf(lead.id)).some((l) => l.id === save.id && l.status.state === 'blocked'), 'the lane asking')
   await t.daemon!.send(lead.id, 'Ask about the saves')
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(lead)).some((c) => c.name === 'board_ask' && c.result), 'board_ask answered')
+  await t.daemon!.waitFor(lead, async () => (await t.daemon!.toolCalls(lead)).some((c) => c.name === 'board_ask' && c.result), 'board_ask answered')
   const asked = (await t.daemon!.toolCalls(lead)).find((c) => c.name === 'board_ask')!
   expect(asked.result!.isError).toBe(true)
   expect(asked.result!.text).toContain(`[Save v3](thread:${save.id}) waits on the user's answer to its own question, on the board already`)
@@ -192,7 +192,7 @@ it('tells the lead to ask each question once, and to point to the board rather t
   expect(boardTools).toContain("'your thread, one question answered in either. Don\\'t write the question out again in your message or '")
   await up({ tickMs: 100 }, [callTool('board_ask', { question: 'Ship it?', options: ['Yes', 'No'] }), say('Asked.')])
   const thread = await t.daemon!.thread('Ask', { title: 'Lead' })
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(thread)).some((c) => c.name === 'board_ask' && c.result), 'asked')
+  await t.daemon!.waitFor(thread, async () => (await t.daemon!.toolCalls(thread)).some((c) => c.name === 'board_ask' && c.result), 'asked')
   const asked = (await t.daemon!.toolCalls(thread)).find((c) => c.name === 'board_ask')!
   expect(asked.result!.text).toContain("Don't repeat the question in your reply or ask it again: say it's on the board.")
 }, 20_000)

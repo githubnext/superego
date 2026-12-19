@@ -90,7 +90,7 @@ it('names queued starts in the plan, gives their lane the thread once started, d
 
   // A archived: B starts, and its lane in the plan is its thread's.
   await t.daemon!.dispatch('thread.archive', { thread: a.id })
-  await t.daemon!.until(async () => (await lanesOf(lead.id)).some((c) => c.title === 'B'), 'B started')
+  await t.daemon!.waitFor(lead.id, async () => (await lanesOf(lead.id)).some((c) => c.title === 'B'), 'B started')
   const b = (await lanesOf(lead.id)).find((c) => c.title === 'B')!
   await watched.until((x) => x.plan?.waves[0]?.lanes[1]?.ref === b.id, "B's lane its thread's")
   expect(watched.value.plan!.waves.map((w) => w.lanes.map((l) => l.ref))).toEqual([[a.id, b.id], ['Sound']])
@@ -156,9 +156,9 @@ it("knows what the window can't of the plan's lanes: archived threads' titles, a
     Push: {},
   })
   // The lead hears of the id no thread here has.
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes("Thread 999999 isn't on this machine"), 'told of the missing thread')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes("Thread 999999 isn't on this machine"), 'told of the missing thread')
   // A plan that names a lane it doesn't have is refused, and the last one stays.
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('Planned.'), 'planned')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Planned.'), 'planned')
   expect(await t.daemon!.transcript(lead.id)).toContain(`waits on \\"Nothing\\", which isn't a lane of the plan`)
   expect(board.value.plan!.waves).toHaveLength(2)
 
@@ -249,7 +249,7 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   expect(gate().textContent).not.toContain('approved')
   expect(gate().querySelector('.lead-board__chip')).toBeNull()
   expect(gate().compareDocumentPosition(shown.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('→ Hold'), 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('→ Hold'), 'the lead told')
   expect(await t.daemon!.transcript(lead.id)).not.toContain('approved')
 }, 40_000)
 
@@ -269,7 +269,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await watched.until((b) => b.decisions.length === 2 && Boolean(b.plan) && b.queued.length === 1, 'the work on the board')
   const [open, answered] = watched.value.decisions
   await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: answered!.id, text: 'Yes' })
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('Noted.'), 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Noted.'), 'the lead told')
   await t.daemon!.idle(lead.id)
 
   const done = await t.parent.start({ parent: lead.id, title: 'Done', prompt: 'Do it' })
@@ -281,7 +281,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await watched.until((b) => b.reports.length === 3, 'all three reported')
   await t.daemon!.dispatch('thread.archive', { thread: gone.id })
   const again = t.parent.send(busy.id, 'Again', { from: lead.id })
-  await t.daemon!.until(async () => (await lanesOf(lead.id)).find((c) => c.id === busy.id)?.status.state === 'working', 'Busy at work')
+  await t.daemon!.waitFor(lead.id, async () => (await lanesOf(lead.id)).find((c) => c.id === busy.id)?.status.state === 'working', 'Busy at work')
 
   await showBoard(lead, { window: true })
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
@@ -300,7 +300,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await again
   await watched.until((b) => b.reports[0]?.answer === 'Second pass.', "Busy's new report")
   await t.daemon!.send(lead.id, 'Clear the board')
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('Cleared.'), 'the lead cleared it')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Cleared.'), 'the lead cleared it')
   expect(await t.daemon!.transcript(lead.id)).toContain('Cleared 1 report from the board.')
   await watched.until((b) => b.reports.length === 0, "Busy's report cleared")
   expect(watched.value.decisions.map((d) => d.id)).toEqual([open!.id])
@@ -341,7 +341,7 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   // decision answered about Shipped; the open one, and the one answered about Review, stay.
   expect(watched.value.plan!.waves).toEqual([{ lanes: [{ ref: 'Fix' }] }, { lanes: [{ ref: 'Review', after: ['Fix'] }] }])
   expect(watched.value.decisions.map((d) => d.id)).toEqual([review!.id, open!.id])
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes(`On the board, the user cleared what's landed: \\"Shipped\\", \\"Pushed\\"`), 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes(`On the board, the user cleared what's landed: \\"Shipped\\", \\"Pushed\\"`), 'the lead told')
   await t.window!.until(() => !button(), 'nothing landed left')
   expect(pane.find('[data-key="lane:Shipped"]')).toBeNull()
   expect(pane.find('[data-key="lane:Fix"]')).toBeTruthy()

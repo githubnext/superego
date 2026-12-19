@@ -65,7 +65,7 @@ it("offers Land in a lane's own thread here once it's done with work to land, la
   await t.window!.until(() => drawn.text().includes(`Landed on main (${tip.slice(0, 8)})`), 'landed, said', 10_000)
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
   expect(drawn.find('.lead-land__land')).toBeNull()
-  await t.daemon!.until(async () => (await said(lead.id, `In the lane's own thread, the user pressed Land: Landed [Fix](thread:${fix.id})`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `In the lane's own thread, the user pressed Land: Landed [Fix](thread:${fix.id})`)) > 0, 'the lead told')
   await t.daemon!.idle(lead.id)
   // Once: the message, and the lead's echo of it.
   expect(await said(lead.id, "In the lane's own thread, the user pressed Land: Landed")).toBe(2)
@@ -118,7 +118,7 @@ it("sends a lane here back to rebase when its branch conflicts with main, saying
   expect(drawn.find('.lead-land__land')).toBeNull()
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(moved)
   expect(await said(more.id, 'conflicts in `a.txt`. Rebase it onto `main` yourself')).toBeGreaterThan(0)
-  await t.daemon!.until(async () => (await said(lead.id, "In the lane's own thread, the user pressed Land: Not landed: [More]")) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, "In the lane's own thread, the user pressed Land: Not landed: [More]")) > 0, 'the lead told')
   for (const h of holds) h.release()
   await t.daemon!.idle(more.id)
   // Done again, not rebased: offered again.
@@ -175,7 +175,7 @@ it("offers Land in a lane's own thread on another machine, taken over by the use
   await t.box!.dispatch('project.create', { path: there })
 
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const [a] = (await t.box!.call<ThreadInfo[]>('thread.list', {})).filter((l) => l.parentAt)
   const tree = a!.facts!.worktrees as Worktree
   const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
@@ -183,7 +183,7 @@ it("offers Land in a lane's own thread on another machine, taken over by the use
   // The user takes it over there: no longer reported, but still its lead's to land.
   await t.box!.send(a!.id, 'Thanks')
   await t.box!.idle(a!.id)
-  await t.daemon!.until(async () => (await said(lead.id, "is the user's now")) > 0, 'the lead told it was taken over')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, "is the user's now")) > 0, 'the lead told it was taken over')
 
   await t.showBoard(lead)
   const drawn = await above(a!.id, 'box')
@@ -192,7 +192,7 @@ it("offers Land in a lane's own thread on another machine, taken over by the use
   await t.window!.until(() => drawn.text().includes(`Landed on main (${tip.slice(0, 8)})`), 'landed, said', 10_000)
   expect(git(here, 'rev-parse', 'HEAD').trim()).toBe(tip)
   expect(drawn.find('.lead-land__land')).toBeNull()
-  await t.daemon!.until(async () => (await said(lead.id, `In the lane's own thread, the user pressed Land: Landed "A" (thread ${a!.id} on box)`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `In the lane's own thread, the user pressed Land: Landed "A" (thread ${a!.id} on box)`)) > 0, 'the lead told')
   // Landed as it stands there too: main mirrored again, its branch in it.
   expect(await t.daemon!.call<LaneLanding | null>(LANDING, { id: lead.id, lane: a!.id, there: await daemonId(t.box!) })).toMatchObject({ merged: true })
 }, 40_000)

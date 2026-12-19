@@ -77,8 +77,8 @@ it("starts a lane there for the lead, in a worktree from mac's main, and wakes t
   expect(brief).toContain('Never merge into main and never push')
 
   const report = `"Dates" (thread ${lane!.id} on box) finished.\n\nDates fixed.`
-  await t.daemon!.until(async () => (await told(lead.id, report)) > 0, 'the lead told it finished')
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, report)) > 0, 'the lead told it finished')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
   await t.daemon!.idle(lead.id)
   await ticks(5)
   expect(await told(lead.id, report)).toBe(1)
@@ -96,12 +96,12 @@ it('wakes the lead once when a lane there fails, and once when it asks something
   ])
   const { here } = await project()
   const lead = await t.daemon!.thread('Start one that breaks', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted the failure.')) > 0, 'the lead woken by the failure')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted the failure.')) > 0, 'the lead woken by the failure')
   const [breaks] = await boxLanes()
   expect(await told(lead.id, `"Breaks" (thread ${breaks!.id} on box) errored (`)).toBe(1)
 
   await t.daemon!.send(lead.id, 'Start one that asks')
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted the question.')) > 0, 'the lead woken by the question')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted the question.')) > 0, 'the lead woken by the question')
   const asks = (await boxLanes()).find((l) => l.title === 'Asks')!
   expect(asks.status.state).toBe('blocked')
   const asked = `"Asks" (thread ${asks.id} on box) is waiting on a question`
@@ -119,7 +119,7 @@ it("stops reporting a lane there once the user takes it over there, saying so on
   ], [say('Dates fixed.'), say('zz-mine')])
   const { here } = await project()
   const lead = await t.daemon!.thread('Fix the dates there', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await told(lead.id, 'finished.')) > 0, 'the lead told it finished')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, 'finished.')) > 0, 'the lead told it finished')
   await t.daemon!.idle(lead.id)
   const [lane] = await boxLanes()
   // Claimed by the lead as it reads it: quiet there.
@@ -129,7 +129,7 @@ it("stops reporting a lane there once the user takes it over there, saying so on
   await t.box!.send(lane!.id, 'Mine now')
   await t.box!.idle(lane!.id)
   const taken = `"Dates" (thread ${lane!.id} on box) is the user's now (they wrote to it on box): it isn't reported to you any more.`
-  await t.daemon!.until(async () => (await told(lead.id, taken)) > 0, 'the lead told it was taken over')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, taken)) > 0, 'the lead told it was taken over')
   await t.daemon!.idle(lead.id)
   await ticks(5)
   expect(await told(lead.id, taken)).toBe(1)
@@ -150,8 +150,8 @@ it("hears a lane there change at once, not on the tick's interval", async () => 
   await t.daemon!.idle(lead.id)
   build.release()
   const [lane] = await boxLanes()
-  await t.daemon!.until(async () => (await told(lead.id, `"Build" (thread ${lane!.id} on box) finished.\n\nBuilt.`)) > 0, 'the lead told at once')
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, `"Build" (thread ${lane!.id} on box) finished.\n\nBuilt.`)) > 0, 'the lead told at once')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
 }, 30_000)
 
 it('says a machine went away once it has stayed away, judging none of its lanes meanwhile, and that it is back without waking the lead for that alone', async () => {
@@ -171,7 +171,7 @@ it('says a machine went away once it has stayed away, judging none of its lanes 
   await t.box!.restart({
     model: [say('Built.')],
     whileStopped: async () => {
-      await t.daemon!.until(async () => (await told(lead.id, away)) > 0, 'told box is away')
+      await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, away)) > 0, 'told box is away')
       await ticks(8)
     },
   })
@@ -179,7 +179,7 @@ it('says a machine went away once it has stayed away, judging none of its lanes 
   expect(await told(lead.id, gone)).toBe(1)
   expect(await told(lead.id, 'has made no progress')).toBe(0)
   // Back: said once, and its lane's read again; it woke the lead only with something else to tell (its lane's report).
-  await t.daemon!.until(async () => (await told(lead.id, back)) > 0, 'told box is back')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, back)) > 0, 'told box is back')
   await ticks(5)
   expect(await told(lead.id, back)).toBe(1)
   expect(await told(lead.id, again)).toBe(1)
@@ -224,7 +224,7 @@ it('reaches a lane there to send it a note, read it and list it, by its id alone
   const [lane] = await boxLanes()
   // Its id is one a thread here has too (the lead's own): the lead's lanes are looked at first.
   expect(lane!.id).toBe('2')
-  await t.box!.until(async () => (await t.box!.info(lane!.id)).status.state === 'working', 'the lane working')
+  await t.box!.waitFor(lane!.id, (info) => info.status.state === 'working', 'the lane working')
 
   await t.daemon!.send(lead.id, 'Tell it about the docs')
   const name = `"Build" (thread 2 on box)`
@@ -241,7 +241,7 @@ it('reaches a lane there to send it a note, read it and list it, by its id alone
 
   // Free again: the note goes, signed as the lead's, and the lane works on it.
   build.release()
-  await t.box!.until(async () => (await t.box!.transcript(lane!.id)).includes('Docs too.'), 'the note delivered')
+  await t.box!.waitFor(lane!.id, async () => (await t.box!.transcript(lane!.id)).includes('Docs too.'), 'the note delivered')
   const transcript = await t.box!.transcript(lane!.id)
   expect(transcript).toContain(JSON.stringify(`From the thread that started you, "Lead" (thread ${lead.id} on ${hostname().split('.')[0]}):\n\nAlso the docs`).slice(1, -1))
 }, 30_000)
@@ -256,7 +256,7 @@ it('lands a lane there by fast-forwarding main here, and archiving it cleans up 
   ], [commitIn('a.md'), say('A done.')])
   const { here, there } = await project()
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const [a] = await boxLanes()
   expect(a!.id).toBe('2')
   const tree = a!.facts!.worktrees as Worktree
@@ -291,7 +291,7 @@ it('rebases a lane there whose branch main moved past onto main here and lands i
   ], [commitIn('b.md'), say('B done.')])
   const { here, there } = await project()
   const lead = await t.daemon!.thread('Start B', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted B.')) > 0, 'B reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted B.')) > 0, 'B reported')
   const [b] = await boxLanes()
   const tree = b!.facts!.worktrees as Worktree
   const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
@@ -339,7 +339,7 @@ it('keeps the lane cap for each machine: a full machine queues its lanes, anothe
 
   // One done: Two starts there; the lane here still holds this machine's slot.
   one.release()
-  await t.daemon!.until(async () => (await told(lead.id, 'Started "Two" (thread ')) > 0, 'Two started from the queue')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, 'Started "Two" (thread ')) > 0, 'Two started from the queue')
   expect((await boxLanes()).map((l) => l.title).sort()).toEqual(['One', 'Two'])
   expect((await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((l) => l.parent === lead.id).map((l) => l.title)).toEqual(['Here'])
 }, 30_000)
@@ -404,9 +404,9 @@ it("tells the lead of a lane there's report once though the tick failed after re
   const [lane] = await boxLanes()
   const report = `"Build" (thread ${lane!.id} on box) finished.\n\nBuilt.`
   // Recorded, then telling it failed: said on the board, and told on a later tick, once.
-  await t.daemon!.until(async () => (await told(lead.id, report)) > 0, 'the lead told on a later tick')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, report)) > 0, 'the lead told on a later tick')
   expect(board.seen.some((b) => b.failing?.includes('Telling the lead failed'))).toBe(true)
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
   await board.until((b) => !b.failing, 'the board caught up')
   await board.stop()
   await t.daemon!.idle(lead.id)
@@ -445,7 +445,7 @@ it("tells the lead once of a lane archived there with its work not landed, namin
   ], [commitIn('a.md'), say('A done.'), say('Looked.')])
   const { here } = await project()
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const [a] = await boxLanes()
   const tree = a!.facts!.worktrees as Worktree
   const key = `${await daemonId(t.box!)}/${a!.id}`
@@ -453,7 +453,7 @@ it("tells the lead once of a lane archived there with its work not landed, namin
   // Archived there (by the user there, or the board's Archive): the lead told once, with its branch; kept, drawn by its report.
   await t.box!.call('thread.archive', { thread: a!.id })
   const archived = `"A" (thread 2 on box) was archived on box, but its branch ${tree.branch} isn't landed here (1 commit).`
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted the archive.')) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted the archive.')) > 0, 'the lead told')
   expect(await told(lead.id, archived)).toBe(1)
   expect((await t.daemon!.call<Lane[]>(LANES, { id: lead.id })).find((l) => l.id === key)).toMatchObject({ work: true, merged: false, remote: { archived: true } })
   const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
@@ -472,11 +472,11 @@ it("tells the lead once of a lane archived there with its work not landed, namin
 
   // One with nothing to land, archived there: said, without waking the lead, and let go.
   await t.daemon!.send(lead.id, 'Start B')
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted B.')) > 0, 'B reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted B.')) > 0, 'B reported')
   const b = (await boxLanes()).find((l) => l.title === 'B')!
   await t.box!.call('thread.archive', { thread: b.id })
   const let_ = `"B" (thread ${b.id} on box) was archived on box: it's no longer one of your lanes.`
-  await t.daemon!.until(async () => (await told(lead.id, let_)) > 0, 'told B was archived')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, let_)) > 0, 'told B was archived')
   expect((await notes(lead.id)).find((n) => n.text.includes(let_))!.wake).toBe(false)
   expect((await t.daemon!.call<Lane[]>(LANES, { id: lead.id })).map((l) => l.id)).toEqual([])
 }, 40_000)
@@ -488,7 +488,7 @@ it("lands one lane at a time: the board's Land and lane_land at once don't race"
   ], [commitIn('a.md'), say('A done.')])
   const { here } = await project()
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const [a] = await boxLanes()
   const tip = git((a!.facts!.worktrees as Worktree).path, 'rev-parse', 'HEAD').trim()
   const there = await daemonId(t.box!)
@@ -508,7 +508,7 @@ it("refuses to land a lane there with uncommitted work, or onto a main checkout 
   ], [callTool('bash', { command: 'echo a > a.md && echo b > b.md && git add a.md && git -c user.email=t@t -c user.name=t commit -qm a.md' }), say('A done.')])
   const { here } = await project()
   const lead = await t.daemon!.thread('Start A', { cwd: here, title: 'Lead' })
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted A.')) > 0, 'A reported')
   const before = git(here, 'rev-parse', 'HEAD').trim()
   await t.daemon!.send(lead.id, 'Land A')
   expect(await result(lead.id)).toContain('"A" (thread 2 on box) has 1 uncommitted file in its worktree on box, which landing would leave behind: ask it to commit')
@@ -536,7 +536,7 @@ it('draws a stalled lane there as stalled on the board, told once, and lets it b
   const key = `${await daemonId(t.box!)}/${lane!.id}`
   const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await board.until((b) => Boolean(b.stalled[key]), 'stalled on the board')
-  await t.daemon!.until(async () => (await told(lead.id, 'with no other progress')) > 0, 'told')
+  await t.daemon!.waitFor(lead.id, async () => (await told(lead.id, 'with no other progress')) > 0, 'told')
   expect(board.value.stalled[key]!.activity).toMatchObject({ tool: 'bash', subject: build.command })
   await t.daemon!.idle(lead.id)
   await ticks(4)

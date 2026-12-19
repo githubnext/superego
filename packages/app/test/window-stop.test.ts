@@ -63,7 +63,7 @@ it("gives the messages you'd queued back to the composer, after what's typed, in
 
   // Sent again, as written.
   await ui.key('enter')
-  await daemon.until(async () => (await daemon.transcript(thread)).includes('second queued\\non two lines'), 'sent again')
+  await daemon.waitFor(thread, async () => (await daemon.transcript(thread)).includes('second queued\\non two lines'), 'sent again')
   expect(await daemon.transcript(thread)).toContain('<attachment name=\\"plan.md\\"')
 })
 

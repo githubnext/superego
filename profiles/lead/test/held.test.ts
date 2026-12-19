@@ -115,7 +115,7 @@ async function started(remote: boolean, mode: string) {
   const id = lead.id
   const target = remote ? box : mac
   if (!remote) await mac.call('lead.startTestLane', { id })
-  await target.until(async () => (await target.toolCalls(thread)).length > 0, 'working')
+  await target.waitFor(thread, async () => (await target.toolCalls(thread)).length > 0, 'working')
   const read = () => mac.call<{ state: State; attempts: number; paused: boolean }>('lead.notes', { id })
   const board = await mac.watch<Board>(BOARD, { scope: id })
   await mac.send(id, 'Follow up')
@@ -143,7 +143,7 @@ it.each(['append', 'replaceFree', 'preflight'])('linked preflight: %s', async mo
   if (mode !== 'preflight') await mac.send(id, 'Write while free')
   await mac.call('lead.release', {})
   const expected = mode === 'preflight' ? 'NoteAlpha' : 'NoteBeta'
-  await box.until(async () => (await box.transcript(thread)).includes(expected), 'received')
+  await box.waitFor(thread, async () => (await box.transcript(thread)).includes(expected), 'received')
   await ticks(3)
   expect((await read()).attempts).toBe(1)
   expect((await box.transcript(thread)).includes('NoteAlpha')).toBe(mode !== 'replaceFree')
@@ -153,7 +153,7 @@ it('keeps the lane and note on archive failure, and the note after external arch
   const { mac, box, board, read, key, original, thread, id } = await started(true, 'archive')
   await box.idle(thread)
   await mac.send(id, 'Archive')
-  await mac.until(async () => (await mac.transcript(id)).includes('archive refused'), 'archive failed')
+  await mac.waitFor(id, async () => (await mac.transcript(id)).includes('archive refused'), 'archive failed')
   const after = await read()
   expect(after.state.remote?.[key]).toBeDefined()
   expect(after.state.held?.[key]).toEqual(original)
@@ -199,7 +199,7 @@ for (const remote of [false, true]) {
     expect((await target.info(thread)).without).toContain('thread-reports')
     await target.call('thread.send', { thread, text: 'Mine now' })
     work.release()
-    await target.until(async () => (await target.transcript(thread)).includes('Received'), 'private answer')
+    await target.waitFor(thread, async () => (await target.transcript(thread)).includes('Received'), 'private answer')
     await board.until(b => Boolean(b.problems[key]), 'ownership unknown')
     await ticks(3)
     const saved = await read()
@@ -242,7 +242,7 @@ for (const remote of [false, true]) {
     expect((await read()).state.sending?.[key]).toBeUndefined()
     expect((await read()).state.held?.[key]?.text).toBe('NoteBeta')
     await mac.call('lead.release', {})
-    await target.until(async () => (await target.transcript(thread)).includes('NoteBeta'), 'replacement received')
+    await target.waitFor(thread, async () => (await target.transcript(thread)).includes('NoteBeta'), 'replacement received')
     expect(await target.transcript(thread)).not.toContain('NoteAlpha')
   }, 25_000)
 
@@ -260,7 +260,7 @@ for (const remote of [false, true]) {
     await ticks(3)
     expect((await read()).attempts).toBe(1)
     await resolve()
-    await target.until(async () => (await target.transcript(thread)).includes('NoteGamma'), 'successor delivered')
+    await target.waitFor(thread, async () => (await target.transcript(thread)).includes('NoteGamma'), 'successor delivered')
     const transcript = await target.transcript(thread)
     for (const note of ['NoteAlpha', 'NoteBeta', 'NoteGamma']) expect(transcript.split(note)).toHaveLength(2)
     expect((await read()).attempts).toBe(2)
@@ -310,7 +310,7 @@ it('keeps the note across local archive and delivers once on unarchive', async (
   expect((await read()).state.held?.[key]).toEqual(original)
   expect((await read()).attempts).toBe(0)
   await mac.dispatch('thread.unarchive', { thread })
-  await mac.until(async () => (await mac.transcript(thread)).includes('NoteAlpha'), 'delivered after unarchive')
+  await mac.waitFor(thread, async () => (await mac.transcript(thread)).includes('NoteAlpha'), 'delivered after unarchive')
   expect((await read()).attempts).toBe(1)
 }, 25_000)
 
@@ -319,7 +319,7 @@ it('does not publish a user answer or advance reported while ownership is unknow
   const before = (await read()).state.remote![key]!.reported
   await box.call('thread.send', { thread, text: 'Mine now' })
   work.release()
-  await box.until(async () => (await box.transcript(thread)).includes('Received'), 'user reply')
+  await box.waitFor(thread, async () => (await box.transcript(thread)).includes('Received'), 'user reply')
   await board.until(b => Boolean(b.problems[key]?.includes('ownership')), 'ownership unknown')
   await ticks(4)
   expect((await read()).attempts).toBe(0)
@@ -333,7 +333,7 @@ it('delivers a held linked note after handoff to the continuing lead', async () 
   const board = await mac.watch<Board>(BOARD, { scope: next })
   await board.until(b => Boolean(b.held[key]), 'held note transferred')
   work.release()
-  await box.until(async () => (await box.transcript(thread)).includes('NoteAlpha'), 'continuation delivered')
+  await box.waitFor(thread, async () => (await box.transcript(thread)).includes('NoteAlpha'), 'continuation delivered')
   expect((await box.transcript(thread)).split('NoteAlpha')).toHaveLength(2)
   expect(await box.transcript(thread)).toContain(`thread ${next} on`)
 }, 25_000)
@@ -358,7 +358,7 @@ it.each([true, false])('accepts the Proof reply once even if the lead relay fail
   const { id } = await mac.thread(undefined, { title: 'Lead' })
   const lane = '10'
   await mac.call('lead.startTestLane', { id })
-  await mac.until(async () => (await mac.toolCalls(lane)).length > 0, 'working')
+  await mac.waitFor(lane, async () => (await mac.toolCalls(lane)).length > 0, 'working')
   if (!busy) { work.release(); await mac.idle(lane) }
   await mac.dispatch('lead.sendBack', { id, lane, flag: 'proof', text: 'Add tests first' })
   expect(await mac.transcript(id)).toContain('relay refused')
@@ -367,6 +367,6 @@ it.each([true, false])('accepts the Proof reply once even if the lead relay fail
     expect(state.held![lane]!.count).toBe(1)
     work.release()
   }
-  await mac.until(async () => (await mac.transcript(lane)).includes('Add tests first'), 'reply delivered')
+  await mac.waitFor(lane, async () => (await mac.transcript(lane)).includes('Add tests first'), 'reply delivered')
   expect((await mac.transcript(lane)).split('Add tests first')).toHaveLength(2)
 }, 25_000)

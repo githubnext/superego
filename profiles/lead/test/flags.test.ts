@@ -71,13 +71,13 @@ it("draws a lane's question on the board, an agent's or a window extension's ask
   await t.window!.until(() => picked.length === 1, 'picked')
   expect(picked).toEqual([`1 on [the board](thread:${lead.id})`])
   await t.window!.until(() => !row('Quiz or ask?'), 'gone from the board')
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user answered [Quiz lane](thread:${quizzing.id}): Quiz or ask?\n→ Ask`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user answered [Quiz lane](thread:${quizzing.id}): Quiz or ask?\n→ Ask`)) > 0, 'the lead told')
 
   // Agent UI's question, answered there the same way.
   ;[...row('Keep v2 saves loadable?')!.querySelectorAll<HTMLElement>('.lead-board__options button')].find((b) => b.textContent?.includes('Wipe'))!.click()
   await t.window!.until(() => t.undo.waiting() > 0, 'picked')
   t.undo.due()
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(asking)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
+  await t.daemon!.waitFor(asking, async () => (await t.daemon!.toolCalls(asking)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
 }, 30_000)
 
 it("flags a lane's report as Proof on its row: sent back with their words, then landed from it", async () => {
@@ -110,8 +110,8 @@ it("flags a lane's report as Proof on its row: sent back with their words, then 
 
   // Sent back: the lane gets the words, the lead hears it wasn't landed; the flag stays (a reply ends nothing).
   await reply(proof()!, 'Add a test first.')
-  await t.daemon!.until(async () => (await said(fix.id, 'Add a test first.')) > 0, 'the lane told')
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user sent [Fix](thread:${fix.id}) back instead of landing it (sent it):\n→ Add a test first.`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(fix.id, async () => (await said(fix.id, 'Add a test first.')) > 0, 'the lane told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user sent [Fix](thread:${fix.id}) back instead of landing it (sent it):\n→ Add a test first.`)) > 0, 'the lead told')
   await t.daemon!.idle(fix.id)
   // It reported again: its flag with the new report.
   await watched.until((b) => (b.reports.find((r) => r.id === fix.id)?.at ?? 0) > first, 'reported again')
@@ -129,7 +129,7 @@ it("flags a lane's report as Proof on its row: sent back with their words, then 
   button(proof()!, 'land').click()
   await t.window!.until(() => !proof(), 'the flag gone', 10_000)
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user pressed Land: Landed [Fix](thread:${fix.id})`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user pressed Land: Landed [Fix](thread:${fix.id})`)) > 0, 'the lead told')
   await watched.until((b) => b.reports.find((r) => r.id === fix.id)?.merged === true, 'its report kept as landed')
   // A send-back arrives signed by the lead, but the instruction is the user's, not a lane report.
   await t.window!.select({ thread: fix.id })
@@ -156,13 +156,13 @@ it("flags a stalled lane on its row: a reply held for the lane, It's fine lets i
   // A reply, while it works: held for the lane, the lead told.
   await reply(stalled()!, 'Skip the slow ones.')
   await watched.until((b) => b.held[lane.id]?.text === 'Skip the slow ones.', 'held for the lane')
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user wrote to [Tests](thread:${lane.id}) about its stall (held it for when the lane is free):\n→ Skip the slow ones.`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user wrote to [Tests](thread:${lane.id}) about its stall (held it for when the lane is free):\n→ Skip the slow ones.`)) > 0, 'the lead told')
 
   // It's fine: the stall let be, the flag gone, the lead told without being woken.
   button(stalled()!, 'fine').click()
   await watched.until((b) => !b.stalled[lane.id], 'its stall let be')
   await t.window!.until(() => !stalled(), 'the flag gone')
-  await t.daemon!.until(async () => (await said(lead.id, `On the board, the user ignored [Tests](thread:${lane.id})'s stall.`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user ignored [Tests](thread:${lane.id})'s stall.`)) > 0, 'the lead told')
   hold.release()
   await t.daemon!.idle(lane.id)
 }, 30_000)

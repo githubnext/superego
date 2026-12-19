@@ -74,7 +74,7 @@ it('snoozes from ⌘⇧S until needed; one opened is no longer snoozed; one snoo
   // Opened by its id, idle as it is: attended to, so no longer snoozed, nor marked.
   await ui.select({ thread: second.id })
   await ui.until(() => titled() === 'second', 'shown')
-  await daemon.until(async () => { const info = await daemon.info(second); return !info.snoozed && !info.unsnoozed }, 'unsnoozed by opening it')
+  await daemon.waitFor(second, (info) => !info.snoozed && !info.unsnoozed, 'unsnoozed by opening it')
   await ui.until(() => !$('.titlebar__snoozed') && Boolean($('.thread__snooze')), 'its Snooze back')
 
   // Snoozed from elsewhere while it's shown: it says so, with the palette's Unsnooze and no Snooze….
@@ -114,7 +114,7 @@ it('snoozes till a time picked, refusing one past', async () => {
   await set(localInput(when.getTime()))
   snooze()
   await ui.until(() => !$('.snooze-time'), 'closed')
-  await daemon.until(async () => (await daemon.info(thread)).snoozed?.until === when.getTime(), 'snoozed till then')
+  await daemon.waitFor(thread, (info) => info.snoozed?.until === when.getTime(), 'snoozed till then')
 })
 
 it('marks a thread back by itself until it’s looked at', async () => {
@@ -122,7 +122,7 @@ it('marks a thread back by itself until it’s looked at', async () => {
   const other = await daemon.thread(undefined, { title: 'other' })
   ui = await mountUi({ window: true, machines: [daemon], select: { thread: other.id } })
   await daemon.call('thread.snooze', { thread: back.id, until: Date.now() + 600 })
-  await daemon.until(async () => (await daemon.info(back)).unsnoozed?.woke === 'time', 'back at its time')
+  await daemon.waitFor(back, (info) => info.unsnoozed?.woke === 'time', 'back at its time')
   // Its line, at the sidebar's foot (outside any project), unfolded.
   await ui.until(() => Boolean($('.psb-foot__head')), 'the foot’s threads')
   if ($('.psb-foot__head')!.getAttribute('aria-expanded') !== 'true') $('.psb-foot__head')!.click()
@@ -132,7 +132,7 @@ it('marks a thread back by itself until it’s looked at', async () => {
   // Looked at: the mark goes.
   line()!.click()
   await ui.until(() => titled() === 'back', 'shown')
-  await daemon.until(async () => !(await daemon.info(back)).unsnoozed, 'seen')
+  await daemon.waitFor(back, (info) => !info.unsnoozed, 'seen')
   await ui.until(() => !line()?.querySelector('.snooze-back'), 'no longer marked')
 })
 
@@ -143,7 +143,7 @@ it('marks one seen that comes back by itself while it’s shown', async () => {
   // Snoozed from elsewhere while it's shown: it stays shown, saying so.
   await daemon.call('thread.snooze', { thread: shown.id, until: Date.now() + 600 })
   await ui.until(() => Boolean($('.titlebar__snoozed')), 'saying it’s snoozed')
-  await daemon.until(async () => !(await daemon.info(shown)).snoozed, 'back at its time')
-  await daemon.until(async () => !(await daemon.info(shown)).unsnoozed, 'seen, as it’s shown')
+  await daemon.waitFor(shown, (info) => !info.snoozed, 'back at its time')
+  await daemon.waitFor(shown, (info) => !info.unsnoozed, 'seen, as it’s shown')
   await ui.until(() => !$('.titlebar__snoozed'), 'no longer saying so')
 })

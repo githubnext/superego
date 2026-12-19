@@ -68,7 +68,7 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   await t.window!.key('2')
   expect(pane.text()).toContain('Sending “Keep the pill”')
   t.undo.due()
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${sprite!.id}: Worth a sprite?\\n→ Keep the pill`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${sprite!.id}: Worth a sprite?\\n→ Keep the pill`)) > 0, 'the lead told')
   expect(await said(lead.id, '→ Own sprite')).toBe(0)
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered on the board')
   await t.window!.until(() => pane.text().includes('1 needs you'), 'one left open')
@@ -82,7 +82,7 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   await t.window!.type('.lead-board__reply', 'Not yet')
   await t.window!.key('enter')
   t.undo.due()
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${ship!.id}: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${ship!.id}: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
 
   // Nothing needs you now; Answered unfolds, x dismisses.
   await t.window!.until(() => !pane.find('.lead-board__needs'), 'nothing open')
@@ -122,9 +122,9 @@ it("answers a lane's own question on the board, and tells the lead", async () =>
   pane.find('.lead-board')!.focus()
   await t.window!.key('2')
   t.undo.due()
-  await t.daemon!.until(async () => (await said(lead.id, '→ Wipe')) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, '→ Wipe')) > 0, 'the lead told')
   expect(await t.daemon!.transcript(lead.id)).toContain(`On the board, the user answered [Save v3](thread:${save.id}): Keep v2 saves loadable?`)
-  await t.daemon!.until(async () => (await t.daemon!.toolCalls(save)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
+  await t.daemon!.waitFor(save, async () => (await t.daemon!.toolCalls(save)).some((c) => c.name === 'ask_user' && c.result?.text.includes('Wipe')), 'the lane answered')
   await t.window!.until(() => !pane.text().includes('Keep v2 saves loadable?'), 'the question gone')
 }, 30_000)
 
@@ -248,11 +248,11 @@ it('answers in words through Other…, and mentions a question in the message bo
   await t.window!.type('.lead-board__reply', 'Next week, after the review')
   await t.window!.key('enter')
   t.undo.due()
-  await t.daemon!.until(async () => (await said(lead.id, `Decision ${id}: Ship the lookbook?\\n→ Next week, after the review`)) > 0, 'the lead told', 10_000)
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Ship the lookbook?\\n→ Next week, after the review`)) > 0, 'the lead told', 10_000)
 
   // Sent, the lead is told what each names: the question, its options, and how to settle it.
   await t.daemon!.send(lead.id, `About @decision:${id} and @lane-ask:${save.id}: let's talk`)
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lead.id)).includes('decision on your board'), 'the mentions read', 10_000)
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('decision on your board'), 'the mentions read', 10_000)
   const transcript = await t.daemon!.transcript(lead.id)
   expect(transcript).toContain('Ship the lookbook?')
   expect(transcript).toContain('Options: 1. Yes; 2. No')

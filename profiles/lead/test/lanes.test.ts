@@ -26,9 +26,9 @@ it('shows what a working lane is doing, and tells the lead once when it stalls',
   await watched.until((b) => Boolean(b.stalled[smoke.id]), 'the stall on the board')
   expect(watched.value.stalled[smoke.id]).toMatchObject({ activity: { tool: 'bash', subject: smokeRun.command } })
   const told = `[Smoke](thread:${smoke.id}) has been in bash (\`${smokeRun.command}\`) for 1 min, with no other progress.`
-  await t.daemon!.until(async () => (await said(lead.id, told)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, told)) > 0, 'the lead told')
   // Told as a notice that woke it: it answered.
-  await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
   const once = await said(lead.id, told)
   // Still stalled for a few ticks more (its turn's end one of them), not told again.
   await t.daemon!.idle(lead.id)
@@ -143,25 +143,25 @@ it("starts lanes with the thread tools, and never as a Lead: as the folder defau
   const lead = await t.daemon!.thread('Start A', { cwd, title: 'Lead' })
   expect(lead.profile?.name).toBe('lead')
   expect(await t.daemon!.transcript(lead.id)).toContain('1 of 4 lanes at work.')
-  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'A started')
+  await t.daemon!.waitFor(lead.id, async () => (await lanesOf(lead.id)).length === 1, 'A started')
   const [a] = await lanesOf(lead.id)
   expect(a!.profile).toBeUndefined()
   expect(a!.without ?? []).not.toContain('thread-tools')
 
   await t.daemon!.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'plain' } })
   await t.daemon!.send(lead.id, 'Start B')
-  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 2, 'B started')
+  await t.daemon!.waitFor(lead.id, async () => (await lanesOf(lead.id)).length === 2, 'B started')
   const b = (await lanesOf(lead.id)).find((t) => t.title === 'B')!
   expect(b.profile?.name).toBe('plain')
   expect(b.without ?? []).not.toContain('thread-tools')
 
   // Never as a Lead, named or picked in the setting.
   await t.daemon!.send(lead.id, 'Start C as a Lead')
-  await t.daemon!.until(async () => (await said(lead.id, 'Refused.')) > 0, 'C refused')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Refused.')) > 0, 'C refused')
   expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead is one")
   await t.daemon!.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'lead' } })
   await t.daemon!.send(lead.id, 'Start D')
-  await t.daemon!.until(async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
   expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Project settings → Lanes run as) is one")
   expect((await lanesOf(lead.id)).map((t) => t.title).sort()).toEqual(['A', 'B'])
 }, 20_000)
@@ -190,7 +190,7 @@ it('queues lane_start beyond the cap, and starts the queued as a lane finishes',
   busy.release()
   await t.daemon!.idle(a!.id)
   await t.daemon!.dispatch('thread.archive', { thread: a!.id })
-  await t.daemon!.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'the lead told of B')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'from the queue.')) > 0, 'the lead told of B')
   const [b] = await lanesOf(lead.id)
   expect(b).toMatchObject({ title: 'B', cwd: lead.cwd })
   expect(b!.without ?? []).not.toContain('thread-tools')
@@ -228,7 +228,7 @@ it('holds lane_sends to a working lane as one note, and delivers it once the lan
 
   work.release()
   await watched.until((b) => !b.held[lane.id], 'the note delivered')
-  await t.daemon!.until(async () => (await t.daemon!.transcript(lane.id)).includes('Handled both at once.'), 'the lane answered it', 10_000)
+  await t.daemon!.waitFor(lane.id, async () => (await t.daemon!.transcript(lane.id)).includes('Handled both at once.'), 'the lane answered it', 10_000)
   expect(await said(lane.id, 'From [Lead]')).toBe(1)
   expect(await t.daemon!.transcript(lane.id)).toContain('First note')
   expect(await t.daemon!.transcript(lane.id)).toContain('Second note')
@@ -401,7 +401,7 @@ it("shows a lane it reported before the lead landed it, rebased, as landed: arch
   const root = repo()
   const lead = await t.daemon!.thread('Start more', { cwd: root, title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'More started')
+  await t.daemon!.waitFor(lead.id, async () => (await lanesOf(lead.id)).length === 1, 'More started')
   const [more] = await lanesOf(lead.id) as [ThreadInfo]
   // Main moves past it while it works: landing it rebases it.
   writeFileSync(join(root, 'moved.md'), 'moved\n')
@@ -412,7 +412,7 @@ it("shows a lane it reported before the lead landed it, rebased, as landed: arch
   await watched.until((b) => b.reports[0]?.id === more.id, 'its report')
   expect(watched.value.reports[0]!.merged).toBe(false)
   await t.daemon!.send(lead.id, 'More reported.')
-  await t.daemon!.until(async () => (await said(lead.id, 'Landed More.')) > 0, 'landed by the lead')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Landed More.')) > 0, 'landed by the lead')
   expect(git(root, 'log', '--format=%s', '-2').trim().split('\n')).toEqual(['more', 'moved'])
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
@@ -538,7 +538,7 @@ it('retires a queued start refused before creation and admits its successor', as
   const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
   await daemon.send(lead.id, 'Queue both')
   await daemon.dispatch('thread.archive', { thread: a.id })
-  await daemon.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'successor started')
+  await daemon.waitFor(lead.id, async () => (await said(lead.id, 'from the queue.')) > 0, 'successor started')
   expect(await lanesOf(lead.id)).toMatchObject([{ title: 'Good' }])
   const entries = JSON.parse(await daemon.transcript(lead.id)) as { kind: string; data?: { text?: string } }[]
   expect(entries.filter((e) => e.kind === 'superego.note' && e.data?.text?.includes('No folder'))).toHaveLength(1)
@@ -552,7 +552,7 @@ it('holds an interrupted queued launch across restart without dispatching its su
   const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
   await daemon.send(lead.id, 'Queue B and C')
   await daemon.dispatch('thread.archive', { thread: a.id })
-  await daemon.until(async () => (await said(lead.id, 'Interrupted before dispatch')) > 0, 'interrupted')
+  await daemon.waitFor(lead.id, async () => (await said(lead.id, 'Interrupted before dispatch')) > 0, 'interrupted')
   await daemon.restart({ model: 'echo' })
   await ticks(4)
   expect(await daemon.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [
@@ -564,7 +564,7 @@ it('holds an interrupted queued launch across restart without dispatching its su
   await expect(release(queue[1]!.id)).rejects.toThrow()
   await release(queue[0]!.id)
   await expect(release(queue[0]!.id)).rejects.toThrow()
-  await daemon.until(async () => (await lanesOf(lead.id)).some((l) => l.title === 'C'), 'successor started')
+  await daemon.waitFor(lead.id, async () => (await lanesOf(lead.id)).some((l) => l.title === 'C'), 'successor started')
 }, 20_000)
 
 it('recovers the right local start from its opening message, not its title', async () => {
@@ -575,7 +575,7 @@ it('recovers the right local start from its opening message, not its title', asy
   const a = await daemon.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Same' })
   await daemon.send(lead.id, 'Queue B')
   await daemon.dispatch('thread.archive', { thread: a.id })
-  await daemon.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'accepted start recovered')
+  await daemon.waitFor(lead.id, async () => (await said(lead.id, 'from the queue.')) > 0, 'accepted start recovered')
   const lanes = await lanesOf(lead.id)
   expect(lanes).toHaveLength(1)
   expect(await daemon.transcript(lead.id)).toContain(`Started [Same](thread:${lanes[0]!.id})`)
