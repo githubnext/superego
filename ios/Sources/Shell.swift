@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 import UIKit
 
@@ -20,7 +19,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             NSLog("Superego: taking over a scene restored with %@", String(describing: scene.delegate.map { type(of: $0) }))
             let delegate = SceneDelegate()
             scene.delegate = delegate
-            delegate.connect(scene)
+            delegate.show(in: scene)
         }
         return true
     }
@@ -33,11 +32,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-/// What the native shell shows over the page: the addresses sheet, and whether the page's ground is dark.
+/// A scene's native state around the page: the Addresses sheet, and the page's ground for the status bar.
 final class Shell: ObservableObject {
     static let addressesShortcut = "addresses"
-    @Published var addresses = false
-    @Published var dark: Bool?
+    @Published var showsAddresses = false
+    /// Whether the page's ground is dark; nil until it has one, or with no page. Only the status bar reads it.
+    var dark: Bool? { didSet { if dark != oldValue { darkChanged?() } } }
+    var darkChanged: (() -> Void)?
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -46,11 +47,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        connect(scene)
-        if options.shortcutItem?.type == Shell.addressesShortcut { shell.addresses = true }
+        show(in: scene)
+        if let item = options.shortcutItem { _ = perform(item) }
     }
 
-    func connect(_ scene: UIWindowScene) {
+    // Also called by the app delegate for a scene it takes over, before or after this delegate's willConnectTo.
+    func show(in scene: UIWindowScene) {
         guard window == nil else { return }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = RootController(shell: shell)
@@ -60,19 +62,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        let handled = item.type == Shell.addressesShortcut
-        if handled { shell.addresses = true }
-        completionHandler(handled)
+        completionHandler(perform(item))
+    }
+
+    private func perform(_ item: UIApplicationShortcutItem) -> Bool {
+        guard item.type == Shell.addressesShortcut else { return false }
+        shell.showsAddresses = true
+        return true
     }
 }
 
-private final class RootController: UIHostingController<AnyView> {
-    private var watching: AnyCancellable?
-    private var dark: Bool? { didSet { setNeedsStatusBarAppearanceUpdate() } }
+private final class RootController: UIHostingController<Connection> {
+    private let shell: Shell
 
     init(shell: Shell) {
-        super.init(rootView: AnyView(Connection().environmentObject(shell)))
-        watching = shell.$dark.removeDuplicates().sink { [weak self] in self?.dark = $0 }
+        self.shell = shell
+        super.init(rootView: Connection(shell: shell))
+        shell.darkChanged = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }
     }
 
     @available(*, unavailable)
@@ -80,7 +86,7 @@ private final class RootController: UIHostingController<AnyView> {
 
     // Light text on a dark page, dark on a light one; the system's until the page has a ground.
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        switch dark {
+        switch shell.dark {
         case true?: .lightContent
         case false?: .darkContent
         case nil: .default

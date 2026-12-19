@@ -3,7 +3,7 @@ import SwiftUI
 /// The app's one connection: the first saved address, opened straight away; asked for on first run.
 /// Other saved addresses live in the Addresses sheet (the icon's Change Address action, or a failed load's screen).
 struct Connection: View {
-    @EnvironmentObject private var shell: Shell
+    @ObservedObject var shell: Shell
     @AppStorage("instances") private var saved = ""
 
     private var addresses: [URL] { saved.components(separatedBy: "\n").compactMap(origin) }
@@ -11,13 +11,14 @@ struct Connection: View {
     var body: some View {
         Group {
             if let current = addresses.first {
-                InstanceWindow(origin: current).id(current)
+                // A new address is a new page: its own web view and failure state.
+                Instance(origin: current, shell: shell).id(current)
             } else {
-                FirstRun { use($0) }
+                FirstRun(connect: use)
             }
         }
-        .sheet(isPresented: $shell.addresses) {
-            Addresses(addresses: addresses, use: { use($0); shell.addresses = false }, save: save)
+        .sheet(isPresented: $shell.showsAddresses) {
+            Addresses(addresses: addresses, use: { use($0); shell.showsAddresses = false }, save: save)
         }
     }
 
@@ -51,8 +52,8 @@ extension URL {
 }
 
 private struct AddressField: View {
-    @Binding var address: String
     let connect: (URL) -> Void
+    @State private var address = ""
 
     var body: some View {
         Section {
@@ -81,11 +82,10 @@ private struct AddressField: View {
 
 private struct FirstRun: View {
     let connect: (URL) -> Void
-    @State private var address = ""
 
     var body: some View {
         NavigationStack {
-            Form { AddressField(address: $address, connect: connect) }
+            Form { AddressField(connect: connect) }
                 .navigationTitle("Superego")
         }
     }
@@ -95,7 +95,6 @@ private struct Addresses: View {
     let addresses: [URL]
     let use: (URL) -> Void
     let save: ([URL]) -> Void
-    @State private var address = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -123,7 +122,7 @@ private struct Addresses: View {
                         Text("Removing an address doesn’t revoke this iPhone’s access. Revoke it in Web access on the daemon.")
                     }
                 }
-                AddressField(address: $address, connect: use)
+                AddressField(connect: use)
             }
             .navigationTitle("Addresses")
             .navigationBarTitleDisplayMode(.inline)
