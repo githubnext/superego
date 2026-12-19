@@ -2,22 +2,17 @@
 // data folder, not in the folder's own Claude Code settings where Claude Code would put them: those load only once the
 // user allowed them as they are (project.ts), so a rule written there would go unread until then, and change what was
 // allowed once it is. Each turn passes a folder's rules to Claude Code as allowed tools.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import type { ByFolder, Kept } from './kept.ts'
 import { real } from './project.ts'
 
+/** Whether a kept value is a folder's rules. */
+export const isRules = (value: unknown) => Array.isArray(value) && value.every((rule) => typeof rule === 'string')
+
 export class AlwaysAllowed {
-  #path: string
-  #rules: Record<string, string[]> = {}
-  constructor(path: string) { this.#path = path }
-  async load() {
-    let text: string
-    try { text = await readFile(this.#path, 'utf8') } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-      throw error
-    }
-    this.#rules = JSON.parse(text) as Record<string, string[]>
-  }
+  #file: Kept<string[]>
+  #rules: ByFolder<string[]> = {}
+  constructor(file: Kept<string[]>) { this.#file = file }
+  async load() { this.#rules = await this.#file.read() }
   /** The rules allowed in `cwd`. */
   rules(cwd: string) { return this.#rules[real(cwd)] ?? [] }
   /** Allow `rules` in `cwd` from now on. */
@@ -27,9 +22,7 @@ export class AlwaysAllowed {
     const added = rules.filter((rule) => !had.includes(rule))
     if (!added.length) return
     this.#rules[at] = [...had, ...added]
-    await mkdir(dirname(this.#path), { recursive: true })
-    const temp = `${this.#path}.${process.pid}.tmp`
-    await writeFile(temp, JSON.stringify(this.#rules, null, 2) + '\n', { mode: 0o600 })
-    await rename(temp, this.#path)
+    // As they are when it's written: saves made meanwhile collapse into one.
+    await this.#file.save(() => this.#rules)
   }
 }

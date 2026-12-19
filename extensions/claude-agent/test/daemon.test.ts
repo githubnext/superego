@@ -148,7 +148,7 @@ describe("a folder's own Claude Code configuration", () => {
     const notes = projectConfig(join(root, 'notes', 'repo'))!
     expect(notes).toMatchObject({ files: ['CLAUDE.md'], onlyInstructions: true, unsafe: join(root, 'notes', 'repo', 'CLAUDE.md') })
 
-    const allowances = new ProjectAllowances(join(root, 'allowed.json'))
+    const allowances = new ProjectAllowances({ read: async () => ({}), save: async () => {} })
     await allowances.allow(under)
     expect(allowances.allowed(under)).toBe(false)
     const d = await testDaemon({ extensions: [claudeAgent({ executable: async () => '/bin/false' })] })

@@ -1,16 +1,17 @@
 // Setup's side of Claude Agent: whether Claude Code is installed and signed in (`claude auth status`, run on a fake
 // `claude` here, never touching anyone's sign-in), as setup, Settings and the model menus tell it, and the "claude"
 // profile it makes, left alone once there.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { arr, obj, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon, type TestDaemonOptions } from '@superegotools/sdk/testing'
 import { claudeAgent } from '../src/daemon.ts'
-import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
-import { about, authDetail, CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, signedIn, TERMINAL, type ProjectFacts } from '../src/shared.ts'
+import { scratch } from './live.ts'
+import type { ExtensionsReport, ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
+import { about, ALLOW, authDetail, CHECK, CLAUDE, MAKE_PROFILE, SECTION, SETTINGS, signedIn, TERMINAL, type ProjectConfig, type ProjectFacts } from '../src/shared.ts'
 
 let dir: string | undefined
 const dirs: string[] = []
@@ -228,4 +229,68 @@ it('initializes project config trust checks on profile-free Claude Agent threads
   expect(second.agent?.kind).toBe('claude-agent')
   const secondFacts = (await daemon.info(second)).facts?.[about.name] as ProjectFacts | undefined
   expect(secondFacts).toMatchObject({ cwd: repo, files: ['CLAUDE.md'], onlyInstructions: true, allowed: false, changed: false })
+})
+
+describe("the folders allowed and the rules always allowed (the extension's JSON files)", () => {
+  /** A folder with a CLAUDE.md of its own, as its real path, where only this user can write all the way up. */
+  const folder = () => {
+    const made = realpathSync(scratch('allowed-'))
+    dirs.push(made)
+    writeFileSync(join(made, 'CLAUDE.md'), 'Instructions.\n')
+    return made
+  }
+  const dataDir = () => {
+    const made = mkdtempSync(join(tmpdir(), 'superego-claude-data-'))
+    dirs.push(made)
+    return made
+  }
+  const own = (data: string, name: string) => join(data, 'extensions', 'claude-agent', name)
+  const allow = (cwd: string) => daemon!.call<ProjectConfig>('action.run', { id: ALLOW, params: { cwd } })
+  const problems = async () => (await daemon!.call<ExtensionsReport>('extension.inspect', {})).extensions.find((e) => e.name === about.name)?.problems ?? []
+
+  it('keeps every folder allowed at once', async () => {
+    daemon = await started(async () => undefined)
+    const folders = Array.from({ length: 5 }, folder)
+    const allowed = await Promise.all(folders.map(allow))
+    expect(JSON.parse(readFileSync(own(daemon.dataDir, 'allowed-projects.json'), 'utf8'))).toEqual(Object.fromEntries(allowed.map((a) => [a.cwd, a.hash])))
+    expect(readdirSync(join(daemon.dataDir, 'extensions', 'claude-agent')).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it("starts with a file that doesn't read: set aside, said, and nothing allowed", async () => {
+    const data = dataDir()
+    const kept = folder()
+    mkdirSync(join(data, 'extensions', 'claude-agent'), { recursive: true })
+    writeFileSync(own(data, 'allowed-projects.json'), `{"${kept}": "abc`)
+    writeFileSync(own(data, 'always-allowed.json'), JSON.stringify({ [kept]: 'Bash(npm test:*)' }))
+    daemon = await started(async () => undefined, { dataDir: data })
+    const names = readdirSync(join(data, 'extensions', 'claude-agent'))
+    expect(names.filter((name) => /^allowed-projects\.json\.bad-\d+$/.test(name))).toHaveLength(1)
+    expect(names.filter((name) => /^always-allowed\.json\.bad-\d+$/.test(name))).toHaveLength(1)
+    expect((await problems()).join('\n')).toMatch(/allowed-projects\.json didn't read .* kept as/)
+    expect((await problems()).join('\n')).toMatch(/always-allowed\.json didn't read \(not lists of rules by folder\)/)
+    // Nothing allowed: a folder allowed now is the only one.
+    const other = folder()
+    const { hash } = await allow(other)
+    expect(JSON.parse(readFileSync(own(data, 'allowed-projects.json'), 'utf8'))).toEqual({ [other]: hash })
+  })
+
+  it('moves the files kept before in <dataDir>/claude-agent/ over, once', async () => {
+    const data = dataDir()
+    const kept = folder()
+    const allowed = { [kept]: 'abc123' }
+    const rules = { [kept]: ['Bash(npm test:*)'] }
+    mkdirSync(join(data, 'claude-agent'), { recursive: true })
+    writeFileSync(join(data, 'claude-agent', 'allowed-projects.json'), JSON.stringify(allowed, null, 2))
+    writeFileSync(join(data, 'claude-agent', 'always-allowed.json'), JSON.stringify(rules, null, 2))
+    daemon = await started(async () => undefined, { dataDir: data })
+    expect(JSON.parse(readFileSync(own(data, 'allowed-projects.json'), 'utf8'))).toEqual(allowed)
+    expect(JSON.parse(readFileSync(own(data, 'always-allowed.json'), 'utf8'))).toEqual(rules)
+    expect(existsSync(join(data, 'claude-agent', 'allowed-projects.json'))).toBe(false)
+    expect(existsSync(join(data, 'claude-agent', 'always-allowed.json'))).toBe(false)
+    // Read from there: one allowed now is kept with it.
+    const other = folder()
+    const { hash } = await allow(other)
+    expect(JSON.parse(readFileSync(own(data, 'allowed-projects.json'), 'utf8'))).toEqual({ ...allowed, [other]: hash })
+    expect(await problems()).toEqual([])
+  })
 })

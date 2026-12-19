@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.
+- Claude Agent starts even when its file of allowed folders or always-allowed rules is broken (set aside, and you're asked again), and keeps every allowance made at once.
 - A sign-in notice dismissed for a machine that's offline stays dismissed when you dismiss another machine's.
 - A canvas's view and its Generate more… mode are no longer shared with another machine's thread that has the same id.
 - An MCP server's sign-in notice dismissed on one machine stays dismissed when you dismiss another machine's.

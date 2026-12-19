@@ -24,7 +24,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { envName, lit, obj, opt, RpcError, str, threadEnv, union, type AgentCapability, type Json } from '@superegotools/protocol'
-import { AlwaysAllowed } from './always.ts'
+import { AlwaysAllowed, isRules } from './always.ts'
+import { keptFile } from './kept.ts'
 import { checkClaude, claudeEnv, findClaude, NOT_INSTALLED } from './claude.ts'
 import { createApprovalQueue, createAuthWait, createQuotaTracker, Parallel } from '@superegotools/daemon/agent-runner'
 import { ClaudeProcesses } from './session.ts'
@@ -105,7 +106,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       const kept = superego.state<Kept>({ publish: { key: KEPT, empty: {} } })
 
       // ── A folder's own Claude Code settings, loaded only once allowed ───────────────────────────────────────────
-      const allowances = new ProjectAllowances(join(superego.dataDir, 'claude-agent', 'allowed-projects.json'))
+      const allowances = new ProjectAllowances(await keptFile<string>(superego, 'allowed-projects.json', (hash) => typeof hash === 'string', 'hashes'))
       await allowances.load()
       /** Look at a thread's folder again: what it has now is what its facts say. */
       const look = async (thread: string, cwd: string) => {
@@ -150,7 +151,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // The skills as a plugin of the daemon's own, made again as it starts (the build it runs may be new).
       const plugin = skills.length ? await writePlugin(join(superego.dataDir, 'claude-agent', 'plugin'), skills) : undefined
       // ── What Claude Code waits on the user for ──────────────────────────────────────────────────────────────────
-      const always = new AlwaysAllowed(join(superego.dataDir, 'claude-agent', 'always-allowed.json'))
+      const always = new AlwaysAllowed(await keptFile<string[]>(superego, 'always-allowed.json', isRules, 'lists of rules'))
       await always.load()
       const approvals = createApprovalQueue<Approval & Json, Answer>(superego, { key: WAITING, vendor: 'Claude Code' })
 

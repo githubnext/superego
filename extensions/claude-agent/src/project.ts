@@ -25,10 +25,10 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { trusted } from '@superegotools/daemon'
+import type { ByFolder, Kept } from './kept.ts'
 import type { ProjectConfig } from './shared.ts'
 
 /** A folder as it really is (symlinks resolved), where it exists. */
@@ -208,26 +208,17 @@ export function projectConfig(cwd: string, userConfig = process.env.CLAUDE_CONFI
 
 /** The folders whose Claude Code configuration the user allowed, each at the hash it was allowed at: a file in the data folder. */
 export class ProjectAllowances {
-  #path: string
-  #allowed: Record<string, string> = {}
-  constructor(path: string) { this.#path = path }
-  async load() {
-    let text: string
-    try { text = await readFile(this.#path, 'utf8') } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-      throw error
-    }
-    this.#allowed = JSON.parse(text) as Record<string, string>
-  }
+  #file: Kept<string>
+  #allowed: ByFolder<string> = {}
+  constructor(file: Kept<string>) { this.#file = file }
+  async load() { this.#allowed = await this.#file.read() }
   /** Whether `config` is allowed as it is (never where another user could change it). */
   allowed(config: ProjectConfig) { return !config.unsafe && !config.tooBig && this.#allowed[real(config.cwd)] === config.hash }
   /** Whether its folder was allowed as it was before: it changed since. */
   changed(config: ProjectConfig) { const hash = this.#allowed[real(config.cwd)]; return hash !== undefined && hash !== config.hash }
   async allow(config: ProjectConfig) {
     this.#allowed[real(config.cwd)] = config.hash
-    await mkdir(dirname(this.#path), { recursive: true })
-    const temp = `${this.#path}.${process.pid}.tmp`
-    await writeFile(temp, JSON.stringify(this.#allowed, null, 2) + '\n', { mode: 0o600 })
-    await rename(temp, this.#path)
+    // As they are when it's written: saves made meanwhile collapse into one.
+    await this.#file.save(() => this.#allowed)
   }
 }
