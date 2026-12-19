@@ -119,7 +119,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
    * the user's consent there (a core action that does, by this machine's router), one this machine can't judge (an
    * extension's, `action.run` of one), or one that goes on elsewhere (`relay.call`).
    */
-  const older = (machine: string, method: string, params: unknown): string | undefined => {
+  const older = (method: string, params: unknown): string | undefined => {
     if (method === 'relay.call') return 'passing a call on again'
     const run = params as { id?: unknown; params?: unknown } | null
     const [id, args] = method === 'action.run' ? [typeof run?.id === 'string' ? run.id : '', run?.params] : [method, params]
@@ -130,7 +130,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
   const send = (machine: string, method: string, params: unknown, caller: Caller) => {
     if (!caller.from && !caller.extension) return reach!.call(machine, method, params)
     if (reach!.offers(machine, 'relay-as')) return reach!.call(machine, 'relay.as', { caller, method, params })
-    const what = older(machine, method, params)
+    const what = older(method, params)
     if (what) {
       const label = reach!.list().find((m) => m.id === machine)?.label ?? machine
       throw new RpcError('consent', `${what}: ${label} runs an older Superego, which would take it as the user's`, { hint: `Update it (superego machines update ${label}), or ask the user to do it there themselves.` })

@@ -308,7 +308,7 @@ it('draws the thread\\'s items in its pane, and removes one', async () => {
 })
 `
 
-const RUN = (name: string, ui: boolean) => `Send one of this profile's threads a message: it loads with the turn${ui ? ', and the window loads the UI as it lists the\nthread' : ''}. After an edit, the next turn loads it again (or \`superego extension reload\`). A thread started before
+const RUN = (ui: boolean) => `Send one of this profile's threads a message: it loads with the turn${ui ? ', and the window loads the UI as it lists the\nthread' : ''}. After an edit, the next turn loads it again (or \`superego extension reload\`). A thread started before
 the profile was made doesn't have it: start a new one. The guide: \`superego --skill guide\`.
 `
 
@@ -322,7 +322,7 @@ An agent tool in this profile.
 - \`daemon.ts\`: the tool \`${snake(name)}_count\`, given to the profile's agents (\`superego.agent\`), with its \`version\` and the
   extension \`api\` it needs.
 ${test}
-${RUN(name, false)}`
+${RUN(false)}`
   if (kind === 'ui') return `# ${title(name)}
 
 A pane in this profile, UI half only.
@@ -330,7 +330,7 @@ A pane in this profile, UI half only.
 - \`ui.tsx\`: the pane \`${name}\`, in the thread's pane menu, with its \`version\` and the extension \`api\` it needs.
   \`profile.ts\` describes it to the agent (\`panes\`), so it can open it with \`pane_open\`.
 ${test}
-${RUN(name, true)}`
+${RUN(true)}`
   if (kind === 'badge') return `# ${title(name)}
 
 A mark in the sidebar, after the title of each thread whose last shell command failed.
@@ -339,7 +339,7 @@ A mark in the sidebar, after the title of each thread whose last shell command f
   and tells clients as \`thread.facts['${name}']\` (\`superego.facts\`).
 - \`ui.tsx\`: the \`thread.badge\` slot, drawing a \`<ThreadBadge>\` from \`factsOf(thread, about)\`.
 ${shared}${test}
-${RUN(name, true)}`
+${RUN(true)}`
   return `# ${title(name)}
 
 An agent tool in this profile, and a pane of what it did.
@@ -348,7 +348,7 @@ An agent tool in this profile, and a pane of what it did.
   \`${name}.remove\`.
 - \`ui.tsx\`: the pane \`${name}\`, of the thread's items, in its pane menu; \`about.panes\` describes it to the agent.
 ${shared}${test}
-${RUN(name, true)}`
+${RUN(true)}`
 }
 
 const PROFILE = (name: string) => `import { defineProfile } from 'superego'

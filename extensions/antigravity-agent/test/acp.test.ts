@@ -58,7 +58,7 @@ describe('AcpClient', () => {
     const asked: PermissionRequest[] = []
     client = new AcpClient({
       executable: fake.path,
-      handlers: { request: async (method, params) => { asked.push(params as PermissionRequest); return { outcome: { outcome: 'selected', optionId: 'deny' } } } },
+      handlers: { request: async (_method, params) => { asked.push(params as PermissionRequest); return { outcome: { outcome: 'selected', optionId: 'deny' } } } },
     })
     await client.initialize('0')
     const { sessionId } = await client.newSession('/tmp')

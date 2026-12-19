@@ -1058,7 +1058,7 @@ describe('a still of a page', () => {
   }
   function capturing(page: ReturnType<typeof stillPage>, options: Parameters<typeof setup>[1] = {}) {
     const app = setup(undefined, options)
-    app.pages.capturer((machine, size, mayGo) => {
+    app.pages.capturer((_machine, size, mayGo) => {
       page.size = size
       page.mayGo = mayGo
       return { contents: page as never, close: () => { page.closed = true } }

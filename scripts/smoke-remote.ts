@@ -98,7 +98,7 @@ const ssh = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30',
 let stopped: NodeJS.Signals | undefined
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { stopped = signal; ssh.stdin.end(); ssh.kill(signal) })
 ssh.on('error', (error) => fail(`smoke:remote: ssh: ${error.message}`))
-ssh.on('exit', (code, signal) => {
+ssh.on('exit', (code) => {
   const status = stopped ? 128 + constants.signals[stopped] : code ?? 1
   const outcome = stopped ? 'stopped' : status === 0 ? 'passed' : `FAILED (exit ${status}${status === 255 ? ', ssh' : ''})`
   if (!clean) console.error(`smoke:remote: ${outcome} on ${host} at ${sha.slice(0, 10)} in ${Math.round((Date.now() - started) / 1000)}s`)

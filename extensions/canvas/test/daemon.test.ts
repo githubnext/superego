@@ -1455,7 +1455,7 @@ describe("Replicate's image models, in a daemon", () => {
     vi.stubEnv('OPENAI_API_KEY', '')
     vi.stubEnv('GEMINI_API_KEY', '')
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const made = replicate((body, i) => i === 0 ? { id: 'p1', status: 'succeeded', output: ['https://replicate.delivery/a.png'] }
+    const made = replicate((_body, i) => i === 0 ? { id: 'p1', status: 'succeeded', output: ['https://replicate.delivery/a.png'] }
       : i === 1 ? { id: 'p2', status: 'starting', later: [{ id: 'p2', status: 'processing' }, { id: 'p2', status: 'succeeded', output: 'https://replicate.delivery/b.png' }] }
       : { id: `p${i + 1}`, status: 'starting', later: [{ id: `p${i + 1}`, status: 'failed', error: 'NSFW content detected.' }] })
     daemon = await testDaemon({ extensions: [canvasExtension({ retry: { delays: [] }, poll: { every: 0 } })], loginEnv: async () => ({ env: {} }) })
