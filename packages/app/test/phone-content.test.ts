@@ -46,8 +46,7 @@ describe('mobile conversation content and secondary surface rules', () => {
   it('sizes narrow dialog viewports and backdrops to --superego-viewport-height for iOS standalone PWAs', () => {
     expect(appCss).toContain('.superego-dialog__viewport { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 51; }')
     expect(appCss).toContain('.superego-dialog__backdrop { inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
-    expect(uiCss).toContain('.superego-dialog__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
-    expect(uiCss).toContain('.superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
+    expect(uiCss).toContain('.superego-dialog__backdrop, .superego-alert__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
     expect(uiCss).toContain('.superego-action-sheet__backdrop { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%);')
   })
 
