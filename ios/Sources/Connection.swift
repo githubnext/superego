@@ -45,6 +45,11 @@ func origin(_ input: String) -> URL? {
     return parts.url
 }
 
+extension URL {
+    /// A saved origin as it's typed: its host, and its port if not 443 (`formatted()` drops the port).
+    var address: String { (host ?? "") + (port.map { ":\($0)" } ?? "") }
+}
+
 private struct AddressField: View {
     @Binding var address: String
     let connect: (URL) -> Void
@@ -101,7 +106,7 @@ private struct Addresses: View {
                         ForEach(addresses, id: \.self) { url in
                             Button { use(url) } label: {
                                 HStack {
-                                    Text(url.formatted()).foregroundStyle(Color.primary)
+                                    Text(url.address).foregroundStyle(Color.primary)
                                     Spacer()
                                     if url == addresses.first {
                                         Image(systemName: "checkmark").foregroundStyle(Color.accentColor)

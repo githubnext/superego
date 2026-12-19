@@ -12,7 +12,7 @@ struct InstanceWindow: View {
             ContentUnavailableView {
                 Label("Couldn’t open Superego", systemImage: "network.slash")
             } description: {
-                Text(origin.formatted() + "\n" + failure)
+                Text(origin.address + "\n" + failure)
             } actions: {
                 Button("Retry") { self.failure = nil }
                     .buttonStyle(.borderedProminent)
@@ -69,12 +69,13 @@ private struct WindowPage: UIViewRepresentable {
         private var ground: NSKeyValueObservation?
         init(page: WindowPage) { self.page = page }
 
-        // The page's ground (its body's --superego-bg, whatever scheme its theme picks) sets the status bar's style.
+        // The page's ground sets the status bar's style: its theme-color, which themes.tsx keeps to the theme's
+        // --superego-bg for light and for dark. None yet: the system's style, as the page follows the system.
         func followGround(of view: WKWebView) {
-            ground = view.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] view, _ in
+            ground = view.observe(\.themeColor, options: [.initial, .new]) { [weak self] view, _ in
                 var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-                let known = view.underPageBackgroundColor.resolvedColor(with: view.traitCollection)
-                    .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+                let known = view.themeColor?.resolvedColor(with: view.traitCollection)
+                    .getRed(&red, green: &green, blue: &blue, alpha: &alpha) ?? false
                 let dark: Bool? = known ? 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5 : nil
                 DispatchQueue.main.async { self?.page.dark(dark) }
             }

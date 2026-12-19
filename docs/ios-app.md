@@ -47,11 +47,13 @@ and `viewport.ts` tracks WebKit’s visual viewport above the keyboard. Its scro
 no automatic content insets (`contentInsetAdjustmentBehavior = .never`), so nothing is inset
 twice, and allows interactive keyboard dismissal. The status bar stays, as in the home-screen
 web app (`black-translucent`), the page running under it; its text is light or dark by the
-page's ground (`underPageBackgroundColor`, the body's `--superego-bg`), so a theme that forces
-a scheme gets a matching bar. A UIKit scene hosts the SwiftUI views for that: SwiftUI's own
+page's ground: WKWebView's `themeColor`, the `<meta name="theme-color">` that `themes.tsx`
+keeps to the theme's `--superego-bg`, light and dark (`underPageBackgroundColor` isn't
+observable as the page changes). A UIKit scene hosts the SwiftUI views for that: SwiftUI's own
 colour scheme would also change the page's `prefers-color-scheme`. The page doesn't get
 `data-ios-standalone` (`navigator.standalone` is unset in WKWebView): its top padding is
-for the standalone web app's status-bar blur, which the app doesn't draw.
+for the standalone web app's status-bar blur; in the app the bar already clears the status
+bar (checked in the iOS 27.2 simulator).
 
 `packages/app/src/renderer/index.tsx` still installs `webBridge()` in the absence of
 Electron's preload. The only addition is optional `window.superego.ios`, detected via
@@ -125,7 +127,7 @@ Check the page runs under the status bar and home indicator with its own padding
 status bar text reads in light and dark. Tap a web link and a new-window link; return and
 check the thread is intact. Try a failed load and Retry, switch addresses from the icon's
 Change Address, relaunch into the chosen one and verify pairing persists. Simulator networking
-may differ from the phone VPN. Linux checks do not compile Swift or exercise WebKit.
+may differ from the phone VPN: the simulator may not reach `*.ts.net` addresses at all. Linux checks do not compile Swift or exercise WebKit.
 
 ### TestFlight
 
