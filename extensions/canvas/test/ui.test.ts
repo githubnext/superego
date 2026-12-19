@@ -385,7 +385,7 @@ it('opens "Generate more…" on Images on a canvas of images, and remembers a sw
   const kept = (thread: string) => {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)!
-      if (key.endsWith(`canvas.generate-mode.${thread}`)) return JSON.parse(localStorage.getItem(key)!)
+      if (key.endsWith(`canvas.generate-mode.local.${thread}`)) return JSON.parse(localStorage.getItem(key)!)
     }
     return undefined
   }
@@ -401,4 +401,11 @@ it('opens "Generate more…" on Images on a canvas of images, and remembers a sw
   await window!.unmount()
   await open(fish)
   expect(modeNow()).toBe('Images')
+  // One kept by thread alone, as before modes were kept by machine, is read.
+  localStorage.setItem(`superego.canvas.generate-mode.${fish.id}`, JSON.stringify('pages'))
+  const pane = (await daemon.info(fish)).panes!.find((p) => p.kind === 'canvas')!
+  await daemon.dispatch('pane.close', { thread: fish.id, pane: pane.id })
+  await window!.until(() => !document.querySelector('.sc-gen__modes'), 'the pane closed')
+  await daemon.dispatch('pane.open', { thread: fish.id, kind: 'canvas' })
+  await window!.until(() => modeNow() === 'Pages', 'the mode kept before')
 })

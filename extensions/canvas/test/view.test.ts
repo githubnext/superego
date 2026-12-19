@@ -102,20 +102,23 @@ it('fits a canvas opened on a kept view that shows none of it, and keeps one tha
   await canvas.until((c) => c.rounds[1]?.frames.every((f) => f.snapshot) ?? false)
 
   /** The pane opened again on a kept view (the window's storage is its own from its mount on). */
-  const open = async (view: { x: number; y: number; z: number }) => {
+  const open = async (view: { x: number; y: number; z: number }, key = `superego.canvas.view.v4.local.${thread.id}`) => {
     const pane = (await daemon.info(thread)).panes!.find((p) => p.kind === 'canvas')!
     await daemon.dispatch('pane.close', { thread: thread.id, pane: pane.id })
     await window?.unmount()
     window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
-    localStorage.setItem(`superego.canvas.view.v4.${thread.id}`, JSON.stringify(view))
+    localStorage.setItem(key, JSON.stringify(view))
     await daemon.dispatch('pane.open', { thread: thread.id, kind: 'canvas' })
     await window.until(() => document.querySelectorAll('.sc-frame img').length === 5, 'the pictures')
   }
 
-  // Kept from a fit into a board with no height: everything above it, at the least zoom.
-  await open({ z: 0.02, x: 589, y: -51 })
+  // Kept from a fit into a board with no height: everything above it, at the least zoom. Kept as views were before
+  // they were kept by machine (`canvas.view.v4.<thread>`): read, and once fitted, kept by machine, the old key gone.
+  await open({ z: 0.02, x: 589, y: -51 }, `superego.canvas.view.v4.${thread.id}`)
   await window!.until(allInView, 'fitted into view')
   expect(drawn()[0]!.z).toBeGreaterThan(0.05)
+  await window!.until(() => localStorage.getItem(`superego.canvas.view.v4.${thread.id}`) === null, 'the old key dropped')
+  expect(JSON.parse(localStorage.getItem(`superego.canvas.view.v4.local.${thread.id}`)!).z).toBeGreaterThan(0.05)
 
   // A view of the user's that shows some of it stays as they left it.
   await open({ z: 1, x: -300, y: 0 })

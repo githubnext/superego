@@ -11,6 +11,7 @@ import { ShapesIcon, Switch } from '@superegotools/ui'
 import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
+import { useCanvasState } from './kept.ts'
 import { frameTitle, migrate, type PromptChange } from './model.ts'
 import { Pictures } from './pictures.ts'
 import { sizeFor, WHOLE } from './sizes.ts'
@@ -165,11 +166,11 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   }, [pictureOf, fail])
 
   const { pictures, onSizes } = usePictures(machine, thread.id, canvas)
-  const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
+  const [saved, setSaved] = useCanvasState<View>('view.v4', machine.id, thread.id)
   // Open: the frames selected as Send was pressed.
   const [sending, setSending] = useState<string[] | null>(null)
   // What "Generate more…" makes, as last switched on this canvas; never switched, the board guesses from its frames.
-  const [mode, setMode] = useLocalState<GenerateMode | null>(`canvas.generate-mode.${thread.id}`, null)
+  const [mode, setMode] = useCanvasState<GenerateMode>('generate-mode', machine.id, thread.id)
   // Snap and Show grid are the window's, for every canvas: how the user likes to work, not something of a canvas's.
   const [snap, setSnap] = useLocalState('canvas.snap', true)
   const [grid, setGrid] = useLocalState('canvas.grid', true)
