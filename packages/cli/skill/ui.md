@@ -164,9 +164,9 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 
 | Slot | |
 |---|---|
-| `header.chips` | among the chips saying where a thread works (a branch): a `<HeaderChip title menu?>`. `menu` (API ^5.17): `<ThreadMenuItem>` items, a menu from the chip, and on a phone rows of the thread's sheet under the chip's |
+| `header.chips` | among the chips saying where a thread works (a branch): a `<HeaderChip title menu?>`. `menu` (API ^5.17): `<ThreadMenuItem>` items, a menu from the chip, and on a phone a page of the thread's sheet its row opens. `label` and `icon` (API ^5.90): what the chip is ("Pull request") and its icon, the sheet row's name over what the chip shows |
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
-| `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
+| `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys danger? onClick>` items, which take either shape (`keys`: an action's id, for its shortcut; `danger`, API ^5.90: it destroys something, apart at the end of the sheet in red) |
 | `sidebar.heading` | (API ^5.13; the app's extensions only, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, an ask instead ([Asks](asks.md)) |
 | `composer.footer` | (API ^5.89) in the composer's footer row, at its right end (after Queue and Stop while the agent works): small ghost buttons, `<Button variant="ghost" className="dock__action">` |

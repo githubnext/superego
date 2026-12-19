@@ -342,11 +342,13 @@ import type { ExtensionAbout } from './app.ts'
  * (`Project.pins`, `ProjectRecord.pins`, `ProjectPin`, `project.pin`, `project.unpin`, `project.movePin`).
  * 5.89: the `composer.footer` slot, in the composer's footer row at its right end (after Queue and Stop): small ghost
  * buttons.
+ * 5.90: `HeaderChip`'s `label` and `icon`, its row's name and icon in a phone's thread sheet (where a chip with a
+ * `menu` opens it as a page of the sheet), and `ThreadMenuItem`'s `danger`, apart at the end of the sheet in red.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.89.0'
+export const EXTENSION_API = '5.90.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

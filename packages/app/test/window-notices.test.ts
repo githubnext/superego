@@ -278,18 +278,20 @@ it('opens a header chip with a menu as a menu', async () => {
   await ui.until(() => $$('.notice').some((n) => n.textContent?.includes('Rerun from the chip.')), 'the item chosen')
 })
 
-it("puts a header chip's menu in the phone's sheet: its rows after the chip's", async () => {
+it("puts a header chip's menu on a page of the phone's sheet, which the chip's row opens", async () => {
   const thread = await daemon.thread('hello', { title: 'PR' })
   ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id }, narrow: true })
   await ui.until(() => $('.app.is-narrow .app__mobiletitle-text')?.textContent === 'PR', 'the narrow layout')
   $('.app__mobiletitle')!.click()
   const sheet = () => $('.app__sheet .thread-sheet')
-  await ui.until(() => Boolean(sheet()?.querySelector('[data-item="checks.rerun"]')), "the chip's items in the sheet")
-  const rows = [...sheet()!.querySelectorAll<HTMLElement>('[role="group"][aria-label="Thread"] .thread-sheet__item')].map((r) => r.textContent)
-  const at = rows.indexOf('● 2 failing')
-  expect(at).toBeGreaterThanOrEqual(0)
-  expect(rows.slice(at, at + 3)).toEqual(['● 2 failing', 'Rerun checks', 'Open on GitHub'])
-  sheet()!.querySelector<HTMLElement>('[data-item="checks.rerun"]')!.click()
+  const row = () => [...sheet()?.querySelectorAll<HTMLElement>('[role="group"][aria-label="Thread"] .thread-sheet__item') ?? []].find((r) => r.textContent === '● 2 failing')
+  await ui.until(() => Boolean(row()?.matches(':not(:disabled)')), "the chip's row, opening its page")
+  expect(row()!.querySelector('.thread-sheet__chevron')).not.toBeNull()
+  row()!.click()
+  const page = () => sheet()!.querySelector<HTMLElement>(`.thread-sheet__page[data-page="${row()!.dataset.item}"]`)!
+  await ui.until(() => !page().hidden, 'its page')
+  expect([...page().querySelectorAll('.thread-sheet__item')].map((r) => r.textContent)).toEqual(['Rerun checks', 'Open on GitHub'])
+  page().querySelector<HTMLElement>('[data-item="checks.rerun"]')!.click()
   await ui.until(() => !sheet(), 'the sheet closed')
   await ui.until(() => $$('.notice').some((n) => n.textContent?.includes('Rerun from the chip.')), 'the item chosen')
 })

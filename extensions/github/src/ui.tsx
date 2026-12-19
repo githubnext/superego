@@ -212,7 +212,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
     ))}
   </>
   return (<>
-    <HeaderChip title={tooltip(first, machine)} menu={menu}>
+    <HeaderChip title={tooltip(first, machine)} label="Pull request" icon={GitPullRequestIcon} menu={menu}>
       <span className={`github-chip${first.state === 'closed' ? ' is-closed' : ''}`} aria-label={`Pull request: ${spell(first)}`}>
         <PrGlyph state={first.state} size={13} />
         <span className="github-chip__n">#{first.number}</span>
@@ -265,7 +265,7 @@ function PrActions({ machine, thread, pr, separated }: { machine: MachineEntry; 
       <ThreadMenuItem icon={BellIcon} onClick={() => watchPr(machine.id, thread.id, pr)}>{pr.watch ? `Watching ${watchWord(pr.watch)}…` : 'Watch…'}</ThreadMenuItem>
     )}
     {separated && <Menu.Separator />}
-    <ThreadMenuItem icon={LinkBreakIcon} onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach</ThreadMenuItem>
+    <ThreadMenuItem icon={LinkBreakIcon} danger onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach</ThreadMenuItem>
   </>
 }
 
@@ -292,7 +292,7 @@ function PrMenuItems({ machine, thread }: SlotProps['thread.menu']) {
     {supported(machine) && <ThreadMenuItem icon={GlobeIcon} keys="github.browser" onClick={() => showActivity(machine.id, thread.id)}>Browse GitHub</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={GitPullRequestIcon} keys="github.show" onClick={() => showPr(machine.id, thread.id, pr.url)}>Show pull request #{pr.number}</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={ArrowSquareOutIcon} onClick={() => onGitHub(pr.url)}>Open #{pr.number} on GitHub</ThreadMenuItem>}
-    {pr && <ThreadMenuItem icon={LinkBreakIcon} onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach #{pr.number}</ThreadMenuItem>}
+    {pr && <ThreadMenuItem icon={LinkBreakIcon} danger onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach #{pr.number}</ThreadMenuItem>}
     {unopened(thread) && <ThreadMenuItem icon={GitPullRequestIcon} onClick={() => askToOpen(machine.id, thread.id)}>Open pull request</ThreadMenuItem>}
     <ThreadMenuItem icon={GitPullRequestIcon} keys="github.attach-prompt" onClick={() => void askAttach(machine.id, thread.id)}>Attach pull request…</ThreadMenuItem>
   </>

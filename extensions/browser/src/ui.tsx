@@ -75,7 +75,7 @@ function UnseenChip({ machine, thread }: SlotProps['header.chips']) {
   }
   const title = failed ? `Couldn't show the page: ${failed}` : onThisComputer ? 'No window shows the page the agent is using. Show it to watch, or to take over.' : `The agent is using this thread's page in Superego on ${fact.host}, where no window shows it.`
   return (
-    <HeaderChip title={title} menu={onThisComputer ? <ThreadMenuItem icon={CursorClickIcon} onClick={show}>Show the page</ThreadMenuItem> : undefined}>
+    <HeaderChip title={title} label="Browser" icon={CursorClickIcon} menu={onThisComputer ? <ThreadMenuItem icon={CursorClickIcon} onClick={show}>Show the page</ThreadMenuItem> : undefined}>
       <span className="browser-unseen-chip"><CursorClickIcon size={13} aria-hidden /><span>{failed ? "Couldn't show the page" : onThisComputer ? 'Using a page out of sight' : `Using a page on ${fact.host}`}</span></span>
     </HeaderChip>
   )

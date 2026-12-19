@@ -24,7 +24,7 @@ export default defineUiExtension({
 function Branch({ thread }: SlotProps['header.chips']) {
   const tree = treeOf(thread)
   if (!tree) return null
-  return <HeaderChip title={`${tree.branch}\n${tree.path}`}>{tree.branch}</HeaderChip>
+  return <HeaderChip title={`${tree.branch}\n${tree.path}`} label="Branch" icon={GitBranchIcon}>{tree.branch}</HeaderChip>
 }
 
 /** On its row in the sidebar: that it has a branch of its own, named on hover; nothing once archiving removed it. */

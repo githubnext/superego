@@ -1,7 +1,7 @@
 // What an extension draws in the window's own places, in the window's look: a chip among a thread's header chips, a mark
 // on its row in the sidebar, a chip under a sent message. And what extensions say of a thread (its
 // facts), read typed.
-import { createContext, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton, Menu, Tooltip } from '@superegotools/ui'
 import type { Json, ThreadInfo } from '@superegotools/protocol'
@@ -10,16 +10,22 @@ import { ChipRows, SheetMenu } from './thread-menu.tsx'
 /**
  * In `header.chips`: a chip among those that say where a thread works (its branch, say), cut short to fit; `title` is
  * the whole of it (lines of their own after a \n), shown as soon as it's pointed at. With `menu` (`ThreadMenuItem`s),
- * pressing it opens them as a menu; on a phone, they're rows of the thread's sheet under the chip's.
+ * pressing it opens them as a menu; on a phone, its row in the thread's sheet opens them as a page of the sheet.
+ * `label` and `icon` (API ^5.90): what the chip is ("Pull request"), and its icon, for that row: its name, with what
+ * the chip shows under it.
  */
-export function HeaderChip({ children, title, menu }: { children: ReactNode; title?: string; menu?: ReactNode }) {
+export function HeaderChip({ children, title, label, icon, menu }: {
+  children: ReactNode; title?: string; label?: string; icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>; menu?: ReactNode
+}) {
   const sheet = useContext(ChipRows)
+  const describe = sheet?.describe
+  useLayoutEffect(() => { describe?.({ label, icon }) }, [describe, label, icon])
   const detailed = (chip: ReactElement) => title ? <Tooltip kind="detail" side="bottom" content={title}>{chip}</Tooltip> : chip
   if (!menu || sheet) {
     return (
       <>
         {sheet ? <span className="header__chip">{children}</span> : detailed(<span className="header__chip">{children}</span>)}
-        {menu && sheet?.rows && createPortal(<SheetMenu close={sheet.close}>{menu}</SheetMenu>, sheet.rows)}
+        {menu && sheet?.rows && createPortal(<SheetMenu close={sheet.close} danger={sheet.danger}>{menu}</SheetMenu>, sheet.rows)}
       </>
     )
   }

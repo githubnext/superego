@@ -1273,35 +1273,53 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .thread-sheet[data-ending-style], .app__scrim--sheet[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--superego-duration-slow)); }
 .thread-sheet[data-swiping], .app__scrim--sheet[data-swiping] { transition-duration: 0s; }
 @media (prefers-reduced-motion: reduce) { .thread-sheet, .app__scrim--sheet { transition: none; } }
-/* Its grabber (36 by 5, 5 under the top), its title and project in the middle, then its rows in iOS's inset groups: a
-   card each, rows 48 high in Body size, their icon, what they say and a detail at their end, hairlines between them
-   from past the icon; a group's header over it in Footnote size (thread-sheet.tsx). */
+/* Its grabber (36 by 5, 5 under the top), its title and project in the middle, tiles for what's done most (an icon over
+   a word, a card each, side by side), then its rows in iOS's inset groups: a card each, rows 48 high in Body size,
+   their icon, their name and its value under it in Subheadline (60 high then), a ✓ or a › at their end, hairlines
+   between them from past the icon (each row's at its top, just above it: the group clips the first's); a group's
+   header over it in Footnote size. What destroys something in red; a chip's page in place of the rest, under a Back
+   (thread-sheet.tsx). */
 .thread-sheet__grabber { flex: none; width: 36px; height: 5px; margin: 5px auto 0; border-radius: 3px; background: var(--superego-faint); opacity: .7; }
+.thread-sheet__main, .thread-sheet__page { display: flex; flex-direction: column; }
+.thread-sheet__main[hidden], .thread-sheet__page[hidden] { display: none; }
 .thread-sheet__head { padding: 10px 8px 14px; min-width: 0; text-align: center; }
 .thread-sheet__title { font-weight: 600; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .thread-sheet__field { display: block; width: 100%; padding: 6px 12px; font: inherit; font-weight: 600; text-align: center; color: inherit; border: 0; border-radius: 12px; background: var(--phone-cell); outline: none; }
 .thread-sheet__field:focus { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .thread-sheet__project { margin-top: 2px; font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sheet__tiles { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-bottom: 20px; }
+.thread-sheet__tile { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 2px 10px; border: 0; border-radius: 16px; background: var(--phone-cell);
+  color: inherit; font: inherit; font-size: calc(13px * var(--superego-text-size)); -webkit-tap-highlight-color: transparent; }
+.thread-sheet__tile > svg { flex: none; width: 22px; height: 22px; }
+.thread-sheet__tile > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sheet__tile:active, .thread-sheet__tile:focus-visible { background: color-mix(in srgb, var(--phone-cell), var(--superego-text) 10%); outline: none; }
 .thread-sheet__header { margin: 4px 16px 6px; font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
 .thread-sheet__group { flex: none; margin-bottom: 20px; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
-.thread-sheet__group:last-child { margin-bottom: 0; }
-.thread-sheet__group:not(:has(> :not([hidden], template, .thread-sheet__rows:empty))) { display: none; }
-.thread-sheet__item { position: relative; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
-.thread-sheet__item:active:not(:disabled), .thread-sheet__item:focus-visible { background: var(--phone-pressed); }
-/* A chip's menu's rows, after its own: rows of the group. */
-.thread-sheet__rows { display: contents; }
-.thread-sheet__group > :not([hidden], .thread-sheet__rows:empty) ~ :is(.thread-sheet__item, .thread-sheet__hosted:not([hidden]), .thread-sheet__rows) .thread-sheet__item::before,
-.thread-sheet__group > :not([hidden], .thread-sheet__rows:empty) ~ .thread-sheet__item::before,
-.thread-sheet__rows > .thread-sheet__item ~ .thread-sheet__item::before { content: ''; position: absolute; top: 0; right: 0; left: calc(16px + 22px + 14px); border-top: .5px solid var(--phone-separator); }
-.thread-sheet__label { flex: 1; display: flex; align-items: center; gap: 14px; }
+.thread-sheet__main > .thread-sheet__group:last-child, .thread-sheet__page > .thread-sheet__group:last-child { margin-bottom: 0; }
+.thread-sheet__group:not(:has(.thread-sheet__item:not([hidden] *))) { display: none; }
+/* Over the phone's menus' rows (a finger high, rounded): the sheet's own. */
+.thread-sheet .thread-sheet__item { position: relative; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+.thread-sheet .thread-sheet__item--two { min-height: 60px; padding-block: 8px; }
+.thread-sheet__item:active:not(:disabled, .thread-sheet__info), .thread-sheet__item:focus-visible { background: var(--phone-pressed); }
+.thread-sheet__item::before { content: ''; position: absolute; top: -1px; right: 0; left: calc(16px + 22px + 14px); border-top: .5px solid var(--phone-separator); }
+.thread-sheet__label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
 .thread-sheet__label > svg { flex: none; width: 22px; height: 22px; color: var(--superego-text); }
 .thread-sheet__blank { flex: none; width: 22px; }
-.thread-sheet__words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-sheet__hint { min-width: 0; max-width: 55%; font-family: inherit; font-size: calc(17px * var(--superego-text-size)); color: var(--superego-muted); }
-.thread-sheet__detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sheet__words { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.thread-sheet__name, .thread-sheet__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sheet__value { margin-top: 1px; font-size: calc(15px * var(--superego-text-size)); color: var(--superego-muted); }
+.thread-sheet__end { flex: none; }
+.thread-sheet__chevron { color: var(--superego-faint); transition: transform .2s; }
+.thread-sheet__item[aria-expanded="true"] .thread-sheet__chevron { transform: rotate(90deg); }
+.thread-sheet__item--danger, .thread-sheet__item--danger .thread-sheet__label > svg { color: var(--superego-status-error-text); }
 /* What a row stands for, drawn as the title bar draws it, under the row: hidden, there for its popover to open from. */
 .thread-sheet__hosted { position: relative; }
 .thread-sheet__host { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 16px; overflow: hidden; visibility: hidden; pointer-events: none; }
+/* A chip's page: Back at its left, what the chip is and shows in the middle. */
+.thread-sheet__pagehead { position: relative; min-height: 44px; padding: 10px 72px 14px; text-align: center; }
+.thread-sheet__back { position: absolute; top: 4px; left: -8px; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: none;
+  color: var(--superego-link); font: inherit; -webkit-tap-highlight-color: transparent; }
+.thread-sheet__back:active, .thread-sheet__back:focus-visible { background: var(--phone-pressed); outline: none; }
 .thread-sheet__beside { flex: none; margin-top: 20px; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
 .thread-sheet__beside:not(:has(> .placed-view > :not(.view-menu__button, .profile-scope:empty))) { display: none; }
 /* Sized to `--superego-viewport-height` rather than `inset: 0` alone: on iOS standalone PWAs, WebKit's fixed containing

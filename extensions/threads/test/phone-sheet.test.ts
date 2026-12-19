@@ -40,7 +40,7 @@ it('opens from the title over the thread, and closes on Escape or a tap beside i
   await ui.until(() => !sheet(), 'shut by a tap beside it')
 })
 
-it('is a menu: a row for the model, pinning and archiving', async () => {
+it('is a menu: a row for the model, tiles for pinning and archiving', async () => {
   const first = await daemon.thread('hello', { title: 'first' })
   ui = await mountUi({ window: true, extensions: [threads], machines: [daemon], select: { thread: first.id }, narrow: true })
   await ui.until(() => $('.app.is-narrow .app__mobiletitle-text')?.textContent === 'first', 'the narrow layout')
@@ -49,11 +49,13 @@ it('is a menu: a row for the model, pinning and archiving', async () => {
   await ui.until(() => Boolean(row('archive')), 'the rows')
   expect(row('pin')!.textContent).toBe('Pin')
   expect(row('archive')!.textContent).toBe('Archive')
-  // The model's row says what its menu item does, split at the colon; choosing it shows the details under the rows.
-  await ui.until(() => row('view:threads.model')?.querySelector('.thread-sheet__words')?.textContent === 'Model', "the model's row")
+  expect(row('archive')!.classList.contains('thread-sheet__tile')).toBe(true)
+  // The model's row says what its menu item does, split at the colon: its name, the model under it; choosing it shows
+  // the details under the rows, its › pointing down.
+  await ui.until(() => row('view:threads.model')?.querySelector('.thread-sheet__name')?.textContent === 'Model', "the model's row")
   row('view:threads.model')!.click()
   await ui.until(() => Boolean(sheet()?.querySelector('.threads-details')), 'the details in the sheet')
-  expect(row('view:threads.model')!.getAttribute('aria-pressed')).toBe('true')
+  expect(row('view:threads.model')!.getAttribute('aria-expanded')).toBe('true')
 
   // Archiving from it closes it.
   row('archive')!.click()

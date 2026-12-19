@@ -263,7 +263,7 @@ function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
   )
   const title = list.map((p) => `${shownTitle(p)}: ${stateText(p, Date.now())}`).join('\n')
   return (
-    <HeaderChip title={title} menu={menu}>
+    <HeaderChip title={title} label="Processes" icon={TerminalIcon} menu={menu}>
       <span className={`processes-chip is-${chip.state}`}>
         <Mark p={{ state: chip.state === 'failed' ? 'failed' : chip.state === 'idle' ? 'idle' : chip.state === 'starting' ? 'starting' : 'running' }} size="chip" />
         <span>{chip.label}</span>
