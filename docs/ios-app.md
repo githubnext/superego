@@ -50,7 +50,9 @@ web app (`black-translucent`), the page running under it; its text is light or d
 page's ground: WKWebView's `themeColor`, the `<meta name="theme-color">` that `themes.tsx`
 keeps to the theme's `--superego-bg`, light and dark (`underPageBackgroundColor` isn't
 observable as the page changes). A UIKit scene hosts the SwiftUI views for that: SwiftUI's own
-colour scheme would also change the page's `prefers-color-scheme`. The page doesn't get
+colour scheme would also change the page's `prefers-color-scheme`. iOS restores a scene session with the
+delegate it was made with; one from build 1, a SwiftUI App, names SwiftUI's, which shows nothing and
+asserts on leaving the foreground. The app delegate takes such a scene over as it connects. The page doesn't get
 `data-ios-standalone` (`navigator.standalone` is unset in WKWebView): its top padding is
 for the standalone web app's status-bar blur; in the app the bar already clears the status
 bar (checked in the iOS 27.2 simulator).

@@ -12,6 +12,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         application.shortcutItems = [UIApplicationShortcutItem(
             type: Shell.addressesShortcut, localizedTitle: "Change Address", localizedSubtitle: nil,
             icon: UIApplicationShortcutIcon(systemImageName: "server.rack"), userInfo: nil)]
+        // iOS restores a scene session with the delegate it was created with, without asking for a configuration
+        // below. Sessions from build 1, a SwiftUI App, name SwiftUI's own: with no SwiftUI App it shows nothing,
+        // then asserts saving the scene's state as it leaves the foreground. Take such a scene over.
+        NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { note in
+            guard let scene = note.object as? UIWindowScene, !(scene.delegate is SceneDelegate) else { return }
+            NSLog("Superego: taking over a scene restored with %@", String(describing: scene.delegate.map { type(of: $0) }))
+            let delegate = SceneDelegate()
+            scene.delegate = delegate
+            delegate.connect(scene)
+        }
         return true
     }
 
@@ -36,11 +46,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        connect(scene)
+        if options.shortcutItem?.type == Shell.addressesShortcut { shell.addresses = true }
+    }
+
+    func connect(_ scene: UIWindowScene) {
+        guard window == nil else { return }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = RootController(shell: shell)
         window.makeKeyAndVisible()
         self.window = window
-        if options.shortcutItem?.type == Shell.addressesShortcut { shell.addresses = true }
     }
 
     func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem,
