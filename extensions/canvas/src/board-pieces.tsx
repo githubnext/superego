@@ -7,7 +7,7 @@ import {
   bareName, IMAGE_PROVIDERS, IMAGE_SIZES, modelRef, plural, referencesProblem, RUN_MODES, shapesOf,
   type Card, type Frame, type ImageModelEntry, type Mark, type Quality, type Round, type RunMode, type Shape, type Viewport,
 } from './shared.ts'
-import { BOARD_SCALE, frameTitle, NOTE_H, type Item, type PromptChange, type Rect } from './model.ts'
+import { BOARD_SCALE, failure, frameTitle, isCapturing, isRunning, NOTE_H, type Item, type PromptChange, type Rect } from './model.ts'
 import { smoothPath } from './gestures.ts'
 
 export type PromptOptions = { n: number; size: Viewport; quality: Quality; model?: string; mode?: RunMode }
@@ -278,7 +278,8 @@ export const PromptView = memo(function PromptView({ item, rect, measure, frameB
   const said = draft.trim()
   const changed = said !== p.text
   const runnable = Boolean(said || (p.variants?.length && !changed))
-  const busy = Boolean(p.running) || starting
+  const busy = isRunning(p) || starting
+  const error = failure(p)
   const commit = () => { typing.current = false; if (changed && onEdit) onEdit({ text: said }) }
   const count = p.variants?.length ?? p.n
   const model = p.model ?? defaultModel
@@ -348,9 +349,9 @@ export const PromptView = memo(function PromptView({ item, rect, measure, frameB
             : <NoQuality label={info!.label} />}
         </> : <span className="sc-pnode__hint">{count} × {SHAPES[size]!.label.toLowerCase()}{fit.qualities.length ? `, ${p.quality}` : ''}{info ? `, ${info.label}` : ''}</span>}
       </div>
-      {p.error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{p.error}</p>}
+      {error && !busy && <p className="sc-pnode__error superego-selectable" role="alert">{error}</p>}
       {/* Why it can't run here, unless its last run said so already. */}
-      {stop && !p.error && <p className="sc-pnode__hint">{stop}</p>}
+      {stop && !error && <p className="sc-pnode__hint">{stop}</p>}
       <div className="sc-pnode__foot" data-sc-stop>
         {onRun && (
           <button type="button" className="sc-btn is-primary" disabled={!runnable || busy || Boolean(stop)} onClick={run}
@@ -378,15 +379,17 @@ export const FrameView = memo(function FrameView({ item, rect, src, problem }: {
   const f = item.frame
   const making = f.added ? 'Adding…' : f.kind === 'image' ? 'Generating…' : 'Capturing…'
   // A picture being read (it's read as it nears the view) is a blank page meanwhile.
-  const none = f.capturing ? making
-    : f.error ? <>Couldn't {f.added ? 'add' : f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</>
+  const capturing = isCapturing(f)
+  const error = failure(f)
+  const none = capturing ? making
+    : error ? <>Couldn't {f.added ? 'add' : f.kind === 'image' ? 'make' : 'capture'} it: {error}</>
     : problem ? <>Couldn't load its picture: {problem}</>
     : f.snapshot ? null
     : 'No picture yet'
   return (
-    <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${f.capturing ? ' is-making' : ''}`} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} data-sc-item={item.key}>
-      {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} decoding="sync" />
-        : <div className={`sc-frame__none${f.error || problem ? ' is-error superego-selectable' : ''}`} role={f.error || problem ? 'alert' : undefined}>{none}</div>}
+    <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${capturing ? ' is-making' : ''}`} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} data-sc-item={item.key}>
+      {src && !capturing ? <img src={src} alt={frameTitle(f)} draggable={false} decoding="sync" />
+        : <div className={`sc-frame__none${error || problem ? ' is-error superego-selectable' : ''}`} role={error || problem ? 'alert' : undefined}>{none}</div>}
     </figure>
   )
 })
@@ -476,7 +479,7 @@ export const PromptBar = memo(function PromptBar({ inputs, srcOf, onDrop, onPage
   const [picked, setPicked] = useState<string | undefined>()
   const model = picked ?? defaultModel
   const info = model ? modelInfo(models, model) : undefined
-  const usable = inputs.filter((f) => !f.capturing)
+  const usable = inputs.filter((f) => !isCapturing(f))
   const fit = fitTo(info, { size, quality, references: usable.length })
   const pickModel = (id: string) => {
     const next = fit.picking(modelInfo(models, id))

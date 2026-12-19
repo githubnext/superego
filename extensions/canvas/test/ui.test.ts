@@ -6,6 +6,7 @@ import { png } from '@superegotools/daemon/image-fixtures'
 import { callTool, daemonMachine, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { NO_GOOGLE } from '../src/images.ts'
+import { isRunning } from '../src/model.ts'
 import { CANVAS, KEY_SETTING, MODELS_SETTING, type Canvas } from '../src/shared.ts'
 import ui from '../src/ui.tsx'
 
@@ -266,7 +267,7 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   await canvas.until((c) => c.rounds[0]?.frames.every((f) => f.snapshot) ?? false)
   await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'] })
   const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')!
-  await canvas.until(() => Boolean(round()?.frames[0]?.snapshot) && !round().prompt!.running)
+  await canvas.until(() => Boolean(round()?.frames[0]?.snapshot) && !isRunning(round().prompt!))
 
   window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
   const page = window.window!
@@ -287,7 +288,7 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   // New words, and run again: more after its image, the first as it was.
   await window.type('[data-sc-item="p:r2-p"] textarea', 'Ink')
   button('Run again').click()
-  await canvas.until(() => round().frames.length === 2 && Boolean(round().frames[1]!.snapshot) && !round().prompt!.running)
+  await canvas.until(() => round().frames.length === 2 && Boolean(round().frames[1]!.snapshot) && !isRunning(round().prompt!))
   expect(round().frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([['r2a', 'Sketch', ['r1a']], ['r2b', 'Ink', ['r1a']]])
   expect(round().prompt!.text).toBe('Ink')
 

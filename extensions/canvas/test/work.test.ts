@@ -5,7 +5,7 @@ import { addPromptNode, addRun } from '../src/model.ts'
 import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 import { createWork, interrupted, interruptedIds, INTERRUPTED } from '../src/work.ts'
 
-const page: Frame = { id: 'r1a', letter: 'A', label: 'p', url: 'http://localhost/', viewport: { width: 1280, height: 800 }, scheme: 'light', capturing: true }
+const page: Frame = { id: 'r1a', letter: 'A', label: 'p', url: 'http://localhost/', viewport: { width: 1280, height: 800 }, scheme: 'light', state: { kind: 'capturing' } }
 const added: Frame = { ...page, id: 'r1b', letter: 'B', kind: 'image', added: true }
 const base: Canvas = { ...EMPTY, rounds: [{ id: 'r1', n: 1, kind: 'Pages', at: 0, cards: [], frames: [page, added] }] }
 const node = addPromptNode(base, { text: 'Sketch', inputs: [], n: 2, size: { width: 1024, height: 1024 }, quality: 'low', centre: { x: 0, y: 0 } })
@@ -14,9 +14,8 @@ const { canvas } = addRun(node.canvas, node.round.prompt!.id, 'openai/gpt-image-
 it("says what no run here claims was interrupted, and leaves what one does, a page being captured and an added picture", () => {
   const work = createWork()
   const after = interrupted(canvas, work.ours('t'))
-  expect(after.rounds[1]!.prompt).toMatchObject({ error: INTERRUPTED })
-  expect(after.rounds[1]!.prompt!.running).toBeUndefined()
-  expect(after.rounds[1]!.frames.map((f) => [f.capturing, f.error])).toEqual([[undefined, INTERRUPTED], [undefined, INTERRUPTED]])
+  expect(after.rounds[1]!.prompt!.state).toEqual({ kind: 'failed', error: INTERRUPTED })
+  expect(after.rounds[1]!.frames.map((f) => [f.state, f.error])).toEqual([[{ kind: 'failed', error: INTERRUPTED }, INTERRUPTED], [{ kind: 'failed', error: INTERRUPTED }, INTERRUPTED]])
   expect(after.rounds[0]).toBe(canvas.rounds[0])
   expect(interruptedIds(after)).toEqual(['r2-p', 'r2a', 'r2b'])
 

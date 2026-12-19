@@ -1,4 +1,5 @@
 // The canvas in words, for the agent (canvas_read): each round, its prompt, cards and frames, then the marks.
+import { failure, isCapturing, isRunning } from './model.ts'
 import { describeMark, pending, type Canvas, type Frame, type PromptNode } from './shared.ts'
 
 /** A prompt in words, for the agent: what it says, from what, how, and how its last run went. */
@@ -6,7 +7,8 @@ function describePrompt(p: PromptNode, hasQuality: (model: string) => boolean): 
   const said = p.text ? JSON.stringify(p.text) : '(its words not kept)'
   const how = p.variants?.length ? `${p.variants.length} variants: ${p.variants.map((v) => JSON.stringify(v.label || v.prompt)).join(', ')}`
     : `${p.n} image${p.n === 1 ? '' : 's'}${p.n > 1 ? `, ${p.mode === 'alternatives' ? 'alternatives (as written)' : 'variants (fanned out)'}` : ''}`
-  const state = p.running ? ', making images' : p.error ? `, last run: ${p.error}` : ''
+  const error = failure(p)
+  const state = isRunning(p) ? ', making images' : error ? `, last run: ${error}` : ''
   const by = p.model ? `, ${p.model}` : ''
   const quality = !p.model || hasQuality(p.model) ? `, ${p.quality}` : ''
   return `Prompt ${p.id}: ${said}${p.inputs.length ? ` from ${p.inputs.join(', ')}` : ''}, ${how}, ${p.size.width}x${p.size.height}${quality}${by}${state}`
@@ -20,7 +22,8 @@ function describeFrame(f: Frame): string {
     : f.kind === 'image'
     ? ['making', 'not made', `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${size}`]
     : ['capturing', 'not captured', `${JSON.stringify(f.label)} ${f.url} ${size} ${f.scheme}`]
-  const state = f.capturing ? making : f.error ? `${failed}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
+  const error = failure(f)
+  const state = isCapturing(f) ? making : error ? `${failed}: ${error}` : f.snapshot ? 'picture' : 'no picture'
   return `- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`
 }
 

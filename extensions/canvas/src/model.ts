@@ -2,7 +2,7 @@
 // pure edits the board makes (move, resize, add a prompt's round); edge routing lives in edges.ts. No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
 import {
-  ADDED_KIND, CANVAS_V, DEFAULT_VIEWPORT, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, qualify, type Canvas, type Card, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, type RunMode, type Scheme, type Viewport,
+  ADDED_KIND, CANVAS_V, DEFAULT_VIEWPORT, IMAGE_SIZES, nextRound, PASTED_LABEL, promptId, qualify, type Canvas, type Card, type Frame, type FrameState, type Mark, type Pos, type PromptNode, type PromptState, type Quality, type Round, type RunMode, type Scheme, type Viewport,
 } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -92,7 +92,54 @@ export function migrate(canvas: Canvas): Canvas {
     const of = <T extends { model?: string }>(x: T): T => x.model ? { ...x, model: qualify(x.model) } : x
     next = { ...next, rounds: next.rounds.map((r) => ({ ...r, frames: r.frames.map(of), ...(r.prompt ? { prompt: of(r.prompt) } : {}) })) }
   }
+  if (v < 6) next = withStates(next)
   return next
+}
+
+/** A frame and a prompt as kept before CANVAS_V 6: their status in flags. */
+type FlaggedFrame = Frame & { capturing?: boolean }
+type FlaggedPrompt = PromptNode & { running?: boolean; error?: string }
+
+/**
+ * Before CANVAS_V 6, a frame's status was flags, `capturing` and `error`, and a prompt's `running` and `error`, which
+ * could disagree. Now one `state`: being made wins (as it was drawn: an error under it was the run before's, cleared as
+ * it settled), else failed, else none (ready; idle). A frame's picture (`snapshot`, `captured`) stays as it was, and a
+ * failed frame's `error` too (now derived from its state).
+ */
+function withStates(canvas: Canvas): Canvas {
+  const frame = ({ capturing, error, ...f }: FlaggedFrame): Frame =>
+    capturing ? { ...f, state: { kind: 'capturing' } } : error ? { ...f, state: { kind: 'failed', error }, error } : f
+  const prompt = ({ running, error, ...p }: FlaggedPrompt): PromptNode =>
+    running ? { ...p, state: { kind: 'running' } } : error ? { ...p, state: { kind: 'failed', error } } : p
+  return { ...canvas, rounds: canvas.rounds.map((r) => ({ ...r, frames: r.frames.map(frame), ...(r.prompt ? { prompt: prompt(r.prompt) } : {}) })) }
+}
+
+// ── Statuses ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A frame's status: as kept, else ready. */
+export const frameState = (f: Pick<Frame, 'state'>): FrameState => f.state ?? { kind: 'ready' }
+/** A prompt's status: as kept, else idle. */
+export const promptState = (p: Pick<PromptNode, 'state'>): PromptState => p.state ?? { kind: 'idle' }
+/** Why a frame or a prompt failed, if it did. */
+export const failure = (x: { state?: { kind: string; error?: string } }): string | undefined => x.state?.kind === 'failed' ? x.state.error : undefined
+export const isCapturing = (f: Pick<Frame, 'state'>) => f.state?.kind === 'capturing'
+export const isRunning = (p: Pick<PromptNode, 'state'>) => p.state?.kind === 'running'
+
+/**
+ * Every change of a frame's status: being captured (made, added); ready, with its new picture; failed. Its last picture
+ * stays through capturing again and failing to (the pane draws it, the agent and Gunk have it), until a new one replaces it.
+ */
+export const frameTo = {
+  capturing: ({ state: _, error: __, ...f }: Frame): Frame => ({ ...f, state: { kind: 'capturing' } }),
+  ready: ({ state: _, error: __, ...f }: Frame, picture: { snapshot: string; captured: number; viewport?: Viewport }): Frame => ({ ...f, ...picture }),
+  failed: ({ state: _, ...f }: Frame, error: string): Frame => ({ ...f, state: { kind: 'failed', error }, error }),
+}
+
+/** Every change of a prompt's status: running (its last run's error gone), idle, failed. */
+export const promptTo = {
+  running: ({ state: _, ...p }: PromptNode): PromptNode => ({ ...p, state: { kind: 'running' } }),
+  idle: ({ state: _, ...p }: PromptNode): PromptNode => p,
+  failed: ({ state: _, ...p }: PromptNode, error: string): PromptNode => ({ ...p, state: { kind: 'failed', error } }),
 }
 
 /** The most images a run makes: its count, or its variants. */
@@ -176,9 +223,10 @@ export function noteHeight(text: string, sticky = false) {
  * How tall a prompt is drawn at most (world units): its words' field, its references (four chips a line), its settings
  * and Run, and under them why its last run failed, else a line or two of why it can't run here.
  */
-export function promptHeight(p: Pick<PromptNode, 'inputs' | 'error'>) {
+export function promptHeight(p: Pick<PromptNode, 'inputs' | 'state'>) {
   const refs = Math.max(0, Math.ceil(p.inputs.length / 4) - 1) * 32
-  const said = p.error ? 8 + p.error.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 44)), 0) * 16 : 40
+  const error = failure(p)
+  const said = error ? 8 + error.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 44)), 0) * 16 : 40
   return Math.round((210 + refs + said) * BOARD_SCALE)
 }
 
@@ -496,7 +544,7 @@ export function editPrompt(canvas: Canvas, id: string, change: PromptChange): Ca
 }
 
 /**
- * A run of a prompt: its images waiting to be made (`capturing`), each with what it's made from as the prompt says now,
+ * A run of a prompt: its images waiting to be made (capturing), each with what it's made from as the prompt says now,
  * after those its runs made before (below them; right of the prompt for its first). The prompt's running from now.
  */
 export function addRun(canvas: Canvas, id: string, model: string): { canvas: Canvas; round: Round; frames: Frame[] } {
@@ -519,12 +567,11 @@ export function addRun(canvas: Canvas, id: string, model: string): { canvas: Can
     const letter = letterAt(first + k)
     return {
       id: `${round.id}${letter.toLowerCase()}`, letter, label: alternatives ? `${k + 1}/${variants.length}` : v.label ?? '', url: '', kind: 'image',
-      viewport: p.size, scheme: 'light', prompt: v.prompt, inputs: p.inputs, model, capturing: true,
+      viewport: p.size, scheme: 'light', prompt: v.prompt, inputs: p.inputs, model, state: { kind: 'capturing' },
       pos: { x: Math.round(at.x + k * (w + IMAGE_GAP)), y: Math.round(at.y), w },
     }
   })
-  const { error: _, ...rest } = p
-  const next: Round = { ...round, frames: [...round.frames, ...frames], prompt: { ...rest, model, made: first + frames.length, running: true } }
+  const next: Round = { ...round, frames: [...round.frames, ...frames], prompt: promptTo.running({ ...p, model, made: first + frames.length }) }
   return { canvas: { ...canvas, rounds: canvas.rounds.map((r) => r.id === round.id ? next : r) }, round: next, frames }
 }
 
@@ -536,7 +583,7 @@ export function duplicatePrompt(canvas: Canvas, id: string): { canvas: Canvas; r
   const r = a.byKey.get(keyOf.prompt(id))!.rect
   const at = clearOf(a, { x: r.x, y: r.y + r.h + GAP }, { w: PROMPT_W, h: promptHeight(found) }, 'down')
   const n = nextRound(canvas)
-  const { running: _r, error: _e, made: _m, pos: _p, ...settings } = found
+  const { state: _s, made: _m, pos: _p, ...settings } = found
   return withPromptRound(canvas, n, { ...settings, inputs: [...found.inputs], id: promptId(`r${n}`), pos: { x: Math.round(at.x), y: Math.round(at.y), w: PROMPT_W } })
 }
 
@@ -595,7 +642,7 @@ export type AddedImage = { label: string; viewport: Viewport }
  */
 export type AddedPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } } | { round: string } | Record<string, never>
 
-/** Images the user dropped or pasted: a round of their own (or more of one), each put where `place` says, waiting for its file (`capturing`). */
+/** Images the user dropped or pasted: a round of their own (or more of one), each put where `place` says, waiting for its file (capturing). */
 export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlace): { canvas: Canvas; round: Round; frames: Frame[] } {
   const a = arrange(canvas)
   const sizes = images.map((i) => { const w = Math.min(i.viewport.width, ADDED_W); return { w, h: frameHeight(i.viewport, w) } })
@@ -630,7 +677,7 @@ export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlac
     const { w, h } = sizes[k]!
     const pos = { x: Math.round(x), y: Math.round(middle - h / 2), w }
     x += w + IMAGE_GAP
-    return { id: `${round.id}${letter.toLowerCase()}`, letter, label: image.label, url: '', kind: 'image', added: true, viewport: image.viewport, scheme: 'light', pos, capturing: true }
+    return { id: `${round.id}${letter.toLowerCase()}`, letter, label: image.label, url: '', kind: 'image', added: true, viewport: image.viewport, scheme: 'light', pos, state: { kind: 'capturing' } }
   })
   const next = { ...round, frames: [...round.frames, ...frames] }
   const rounds = round.frames.length ? canvas.rounds.map((r) => r.id === round.id ? next : r) : [...canvas.rounds, next]
@@ -660,14 +707,14 @@ function setBrief(rounds: Round[], { ask, read }: { ask: string; read?: string }
   return [brief, ...rounds.filter((r) => r.n !== 0)]
 }
 
-/** Frames of pages after a round's own, each waiting to be captured (`capturing`). */
+/** Frames of pages after a round's own, each waiting to be captured (capturing). */
 function pageFrames(round: Round, pages: PageSpec[]): Frame[] {
   return pages.map((f, k): Frame => {
     const letter = LETTERS[(round.frames.length + k) % LETTERS.length]!
     return {
       id: `${round.id === 'brief' ? 'b' : round.id}${letter.toLowerCase()}`, letter, label: f.label ?? '', url: f.url,
       viewport: { width: f.width ?? DEFAULT_VIEWPORT.width, height: f.height ?? DEFAULT_VIEWPORT.height },
-      scheme: f.scheme ?? 'light', capturing: true,
+      scheme: f.scheme ?? 'light', state: { kind: 'capturing' },
     }
   })
 }

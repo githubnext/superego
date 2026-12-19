@@ -14,7 +14,7 @@ import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works
 import { defineAction, defineDaemonExtension, sniff, type DaemonApi } from '@superegotools/daemon'
 import { RpcError, type Json } from '@superegotools/protocol'
 import {
-  addImages, addPages, type AddSpec, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, migrate, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
+  addImages, addPages, type AddSpec, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, frameTo, migrate, promptTo, placeItems, removeItems, underAll, type AddedImage, type AddedPlace, type PromptChange,
 } from './model.ts'
 import {
   about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, EMPTY, frameOf,
@@ -27,7 +27,7 @@ import {
 import { imageModels, NONE_SET_UP } from './image-models.ts'
 import { createSnapshots } from './snapshots.ts'
 import { describeCanvas } from './describe.ts'
-import { createWork, interrupted, interruptedIds, settle } from './work.ts'
+import { createWork, interrupted, interruptedIds } from './work.ts'
 import { diversifyPrompt, runWithConcurrency, type Diversifier, type RetryOptions, type Variant } from './variants.ts'
 
 
@@ -111,7 +111,8 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   // Every change keeps what was interrupted so.
   const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(interrupted(migrate(c ?? EMPTY), work.ours(thread))))
 
-  // Started, what the daemon before was making and didn't finish is said to be interrupted, on each thread's canvas.
+  // Started, each thread's canvas kept in its shape now (what's published is what's kept, so watchers read it so too),
+  // and what the daemon before was making and didn't finish said to be interrupted.
   void (async () => {
     const threads = [...await superego.threads.list(), ...await superego.threads.list({ archived: true })]
     for (const { id } of threads) {
@@ -119,8 +120,8 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       if (!kept) continue
       const now = migrate(kept)
       const after = interrupted(now, work.ours(id))
-      if (after === now) continue
-      console.error(`canvas: thread ${id}: interrupted before they were made: ${interruptedIds(after).join(', ')}`)
+      if (after === kept) continue
+      if (after !== now) console.error(`canvas: thread ${id}: interrupted before they were made: ${interruptedIds(after).join(', ')}`)
       await edit(id, (c) => c)
     }
   })().catch((error: Error) => { if (!superego.signal.aborted) console.error(`canvas: looking for images left unmade: ${error.message}`) })
@@ -137,19 +138,19 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
 
   /** Capture a page frame into its snapshot; its error, if it couldn't. */
   async function captureFrame(thread: string, frame: Frame): Promise<string | undefined> {
-    await setFrame(thread, frame.id, (f) => ({ ...f, capturing: true, error: undefined }))
+    await setFrame(thread, frame.id, frameTo.capturing)
     const at = Date.now()
     const name = `${frame.id}-${at}.png`
     try {
       const still = await superego.pages.capture(thread, { url: frame.url, ...frame.viewport, scheme: frame.scheme, scale: 2 })
       await pictures.save(thread, name, Buffer.from(still.data, 'base64'))
       const before = frameOf(await read(thread), frame.id)?.frame.snapshot
-      await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, error: undefined }))
+      await setFrame(thread, frame.id, (f) => frameTo.ready(f, { snapshot: name, captured: at }))
       if (before && before !== name) await pictures.drop(thread, before)
       return undefined
     } catch (error) {
       const message = (error as Error).message
-      if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+      if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => frameTo.failed(f, message))
       return message
     }
   }
@@ -228,7 +229,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     } catch (error) {
       const message = (error as Error).message
       console.error(`canvas: running ${id} in thread ${thread}: ${message}`)
-      if (!superego.signal.aborted) await setPrompt(thread, id, (p) => ({ ...p, error: message }))
+      if (!superego.signal.aborted) await setPrompt(thread, id, (p) => promptTo.failed(p, message))
       throw error
     }
   }
@@ -262,21 +263,21 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       const made = checkMade(images[0])
       if ('problem' in made) {
         console.error(`canvas: generating ${frame.id} in thread ${thread}: ${made.problem}`)
-        if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: made.problem }))
+        if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => frameTo.failed(f, made.problem))
         return `${frame.id}: ${made.problem}`
       }
       const at = Date.now()
       const name = `${frame.id}-${at}.${made.ext}`
       await pictures.save(thread, name, made.data)
       if (!superego.signal.aborted) {
-        await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, viewport: made.viewport, error: undefined }))
+        await setFrame(thread, frame.id, (f) => frameTo.ready(f, { snapshot: name, captured: at, viewport: made.viewport }))
       }
       return undefined
     } catch (error) {
       const message = (error as Error).message
       if (!superego.signal.aborted) {
         console.error(`canvas: generating ${frame.id} in thread ${thread}: ${message}`)
-        await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+        await setFrame(thread, frame.id, (f) => frameTo.failed(f, message))
       }
       return message
     } finally {
@@ -317,7 +318,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
         // Settled before it's let go: until then, it's this daemon's, not interrupted.
         if (!superego.signal.aborted) {
           const failed = problems.length && problems.length >= frames.length ? `None of its images could be made: ${problems[0]}` : undefined
-          await setPrompt(thread, id, ({ running: _, error: __, ...p }) => ({ ...p, ...(failed ? { error: failed } : {}) }))
+          await setPrompt(thread, id, (p) => failed ? promptTo.failed(p, failed) : promptTo.idle(p))
             .catch((error: Error) => console.error(`canvas: settling ${id} in thread ${thread}: ${error.message}`))
         }
         work.releaseImages(thread, frames.map((f) => f.id))
@@ -370,11 +371,11 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
       const message = `Couldn't keep it: ${(error as Error).message}`
       console.error(`canvas: adding images in thread ${thread}: ${message}`)
       const ids = new Set(frames.map((f) => f.id))
-      await editFrames(thread, (f) => ids.has(f.id) ? { ...settle(f), error: message } : undefined)
+      await editFrames(thread, (f) => ids.has(f.id) ? frameTo.failed(f, message) : undefined)
       throw new RpcError('failed', message)
     }
     const kept = new Map(frames.map((f, i) => [f.id, names[i]!]))
-    await editFrames(thread, (f) => { const snapshot = kept.get(f.id); return snapshot ? { ...settle(f), snapshot, captured: at } : undefined })
+    await editFrames(thread, (f) => { const snapshot = kept.get(f.id); return snapshot ? frameTo.ready(f, { snapshot, captured: at }) : undefined })
     return { round, frames }
   }
 

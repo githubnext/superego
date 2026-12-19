@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest'
 import { edgesOf } from '../src/edges.ts'
 import {
-  addImages, addPages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, intersects, keyOf, letterAt, migrate, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
+  addImages, addPages, addPromptNode, addRun, arrange, duplicatePrompt, editPrompt, intersects, keyOf, failure, frameState, frameTo, letterAt, migrate, promptState, promptTo, noteHeight, placeByHand, placeItems, promptHeight, PROMPT_W, removeItems, rowSize, spotFor,
   type Rect,
 } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame, type Pos } from '../src/shared.ts'
@@ -161,8 +161,8 @@ it("puts a prompt and its images beside its references, else under them; joined 
   const at = spotFor(a, ['r1a'], 2, square, { x: 0, y: 0 }, lead)
   expect(at).toEqual({ x: r1a.x, y: r1a.y + r1a.h + 320 + 60 })
   const { canvas: next, round, frames } = prompted(canvas, ['r1a'], 2)
-  expect(round.prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, quality: 'low', model: 'm', made: 2, running: true, pos: { x: at.x, w: PROMPT_W } })
-  expect(frames).toMatchObject([{ id: 'r2a', prompt: 'Sketch', inputs: ['r1a'], capturing: true, pos: { w: 1024 } }, { id: 'r2b' }])
+  expect(round.prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, quality: 'low', model: 'm', made: 2, state: { kind: 'running' }, pos: { x: at.x, w: PROMPT_W } })
+  expect(frames).toMatchObject([{ id: 'r2a', prompt: 'Sketch', inputs: ['r1a'], state: { kind: 'capturing' }, pos: { w: 1024 } }, { id: 'r2b' }])
   const b = arrange(next)
   const node = b.byKey.get('p:r2-p')!
   expect(node).toMatchObject({ kind: 'prompt', rect: { x: at.x, w: PROMPT_W } })
@@ -195,7 +195,7 @@ it('puts a prompt not put by hand in its round\'s row: in the notes\' column, it
 
 it('runs a prompt again after what it made, from its settings as they are then; drops variants as its words or count change', () => {
   const first = prompted(canvas, ['r1a'], 2)
-  const ran = { ...first.canvas, rounds: first.canvas.rounds.map((r) => r.prompt ? { ...r, prompt: { ...r.prompt, running: false } } : r) }
+  const ran = { ...first.canvas, rounds: first.canvas.rounds.map((r) => r.prompt ? { ...r, prompt: promptTo.idle(r.prompt) } : r) }
   // New references and words: for the next run; what was made keeps what it was made from.
   const changed = editPrompt(ran, 'r2-p', { text: 'Ink', inputs: ['r1b'], n: 1, quality: 'high' })
   const again = addRun(changed, 'r2-p', 'm2')
@@ -256,7 +256,7 @@ it("keeps a prompt whose images are all gone, and its images when it's gone; pru
 
   const copy = duplicatePrompt(next, 'r2-p')
   expect(copy.round).toMatchObject({ id: 'r3', kind: 'Prompt', frames: [], prompt: { id: 'r3-p', text: 'Sketch', inputs: ['r1a', 'r1b'], n: 2 } })
-  expect(copy.round.prompt!.running).toBeUndefined()
+  expect(copy.round.prompt!.state?.kind).not.toBe('running')
   expect(copy.round.prompt!.made).toBeUndefined()
   const a = arrange(copy.canvas)
   const r = a.byKey.get('p:r3-p')!.rect
@@ -323,6 +323,60 @@ it("names a prompt's and an image's model with its provider, as models were name
   expect(migrate(now)).toBe(now)
 })
 
+it("brings statuses kept as flags (CANVAS_V 5) to one state each, keeping every frame's picture", () => {
+  // As Canvas 1.4 kept them: flags that could disagree.
+  const pic = (id: string, more: object) => ({ ...page(id), snapshot: `${id}-1.png`, captured: 7, ...more }) as Frame
+  const prompt = (id: string, more: object) => ({ id, text: 'Cat', inputs: [], n: 1, size: square, quality: 'low' as const, ...more })
+  const old = {
+    ...canvas, v: 5,
+    rounds: [
+      { id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [
+        pic('r1a', {}), pic('r1b', { error: 'No.' }), pic('r1c', { capturing: true }), pic('r1d', { capturing: true, error: 'Before.' }),
+        { ...page('r1e'), capturing: false, error: 'Never.' },
+      ] },
+      { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [], frames: [], prompt: prompt('r2-p', { running: true, error: 'Before.' }) },
+      { id: 'r3', n: 3, kind: 'Prompt', at: 0, cards: [], frames: [], prompt: prompt('r3-p', { running: false, error: 'No key.' }) },
+      { id: 'r4', n: 4, kind: 'Prompt', at: 0, cards: [], frames: [], prompt: prompt('r4-p', { running: false }) },
+    ],
+  } as Canvas
+  const now = migrate(old)
+  expect(now.v).toBe(CANVAS_V)
+  expect(now.rounds[0]!.frames).toEqual([
+    pic('r1a', {}),
+    pic('r1b', { state: { kind: 'failed', error: 'No.' }, error: 'No.' }),
+    pic('r1c', { state: { kind: 'capturing' } }),
+    // Being captured again wins, as it was drawn: the error under it was the time before's.
+    pic('r1d', { state: { kind: 'capturing' } }),
+    { ...page('r1e'), state: { kind: 'failed', error: 'Never.' }, error: 'Never.' },
+  ])
+  expect(now.rounds.slice(1).map((r) => r.prompt)).toEqual([
+    prompt('r2-p', { state: { kind: 'running' } }), prompt('r3-p', { state: { kind: 'failed', error: 'No key.' } }), prompt('r4-p', {}),
+  ])
+  expect(now.rounds.map((r) => frameState(r.frames[0] ?? page('x')).kind)).toEqual(['ready', 'ready', 'ready', 'ready'])
+  expect(migrate(now)).toBe(now)
+})
+
+it("changes a status only by its transitions: a frame's picture kept through capturing again and failing to, until a new one", () => {
+  const f: Frame = { ...page('r1a'), snapshot: 'r1a-1.png', captured: 1 }
+  const capturing = frameTo.capturing(f)
+  expect([frameState(capturing), capturing.snapshot]).toEqual([{ kind: 'capturing' }, 'r1a-1.png'])
+  const failed = frameTo.failed(capturing, 'No.')
+  expect(failed).toEqual({ ...f, state: { kind: 'failed', error: 'No.' }, error: 'No.' })
+  expect(failure(failed)).toBe('No.')
+  const again = frameTo.capturing(failed)
+  expect([again.state, again.error, again.snapshot]).toEqual([{ kind: 'capturing' }, undefined, 'r1a-1.png'])
+  expect(frameTo.ready(again, { snapshot: 'r1a-2.png', captured: 2 })).toEqual({ ...page('r1a'), snapshot: 'r1a-2.png', captured: 2 })
+
+  const p = addPromptNode(canvas, { text: 'x', inputs: [], n: 1, size: square, quality: 'low', centre: { x: 0, y: 0 } }).round.prompt!
+  expect(promptState(p)).toEqual({ kind: 'idle' })
+  const broke = promptTo.failed(promptTo.running(p), 'No key.')
+  expect([promptState(broke), failure(broke)]).toEqual([{ kind: 'failed', error: 'No key.' }, 'No key.'])
+  expect(promptTo.running(broke).state).toEqual({ kind: 'running' })
+  expect(promptTo.idle(promptTo.running(broke))).toEqual(p)
+  // A failed prompt says why under it, its room as its words take.
+  expect(promptHeight(promptTo.failed(p, 'No key. '.repeat(20)))).toBeGreaterThan(promptHeight(p))
+})
+
 it('numbers a new round past every round there was, taken off or not', () => {
   const { canvas: one } = prompted(canvas, [], 1)
   const gone = removeItems(one, ['r2-p', 'r2a'])
@@ -341,7 +395,7 @@ it("puts added images where they were dropped, in the view's middle past what's 
   const dropped = addImages(canvas, [photo, icon], { at: { x: 5000, y: 6000 } })
   expect(dropped.round).toMatchObject({ id: 'r2', n: 2, kind: 'Added images' })
   const [a, b] = dropped.frames
-  expect(a).toMatchObject({ id: 'r2a', letter: 'A', label: 'photo', kind: 'image', added: true, url: '', viewport: photo.viewport, capturing: true, pos: { x: 5000 - 768, y: 6000 - 576, w: 1536 } })
+  expect(a).toMatchObject({ id: 'r2a', letter: 'A', label: 'photo', kind: 'image', added: true, url: '', viewport: photo.viewport, state: { kind: 'capturing' }, pos: { x: 5000 - 768, y: 6000 - 576, w: 1536 } })
   expect(b).toMatchObject({ id: 'r2b', pos: { x: 5000 + 768 + 80, y: 6000 - 50, w: 200 } })
   // Added images are drawn from nothing: no lines into them.
   expect(edges(dropped.canvas)).toEqual([])
@@ -366,7 +420,7 @@ it("adds what the agent asks in order, saying what it did: title, brief, round, 
   expect(() => addPages(EMPTY, { card: 'Hi' })).toThrow('Start with a brief or a round.')
   const first = addPages(EMPTY, { title: 'deck', brief: { ask: 'Make it dense', read: 'My read' }, frames: [{ url: 'http://x/a' }] })
   expect(first.done).toEqual(['titled it “deck”', 'added the brief', 'added 1 frame to the brief: ba'])
-  expect(first.frames[0]).toMatchObject({ id: 'ba', letter: 'A', label: '', viewport: { width: 1280, height: 800 }, scheme: 'light', capturing: true })
+  expect(first.frames[0]).toMatchObject({ id: 'ba', letter: 'A', label: '', viewport: { width: 1280, height: 800 }, scheme: 'light', state: { kind: 'capturing' } })
   expect(first.canvas.rounds[0]).toMatchObject({ id: 'brief', n: 0, ask: 'Make it dense', cards: [{ id: 'brief-1', text: 'My read' }] })
 
   const placed = { ...first.canvas, rounds: [{ ...first.canvas.rounds[0]!, askPos: { x: 1, y: 2, w: 3 } }] }

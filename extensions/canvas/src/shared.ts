@@ -8,7 +8,7 @@ export const CANVAS = 'canvas.board'
 export const PANE = 'canvas'
 
 export const about = {
-  name: 'canvas', version: '1.4.0', api: '^5.75', title: 'Canvas', group: 'beside',
+  name: 'canvas', version: '1.5.0', api: '^5.75', title: 'Canvas', group: 'beside',
   description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
   panes: { [PANE]: "the thread's canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
 } satisfies ExtensionAbout
@@ -156,6 +156,15 @@ export type Scheme = 'light' | 'dark'
  */
 export type Pos = { x: number; y: number; w: number; h?: number }
 
+/**
+ * A frame's status, one at a time: being captured (a page), made (a prompt's image) or added (a picture dropped); failed,
+ * and why; or ready, its picture in `snapshot` (a frame never captured has none). Kept without `ready`: a settled frame
+ * has no `state`. Changed only by `frameTo` (model.ts).
+ */
+export type FrameState = { kind: 'capturing' } | { kind: 'ready' } | { kind: 'failed'; error: string }
+/** A prompt's status: idle, running (making images), or failed (its last run couldn't start, or made nothing). Kept without `idle`. Changed only by `promptTo` (model.ts). */
+export type PromptState = { kind: 'idle' } | { kind: 'running' } | { kind: 'failed'; error: string }
+
 export type Frame = {
   /** `r1a`: its round's number and its letter. */
   id: string
@@ -176,13 +185,16 @@ export type Frame = {
   /** Where it was put by hand; without one, the round's row places it. */
   pos?: Pos
   scheme: Scheme
-  /** The snapshot's file (in the extension's folder), once captured. */
+  /** The snapshot's file (in the extension's folder), once captured; kept while it's captured again, and if that fails. */
   snapshot?: string
   /** When it was captured (ms). */
   captured?: number
-  /** Capturing now. */
-  capturing?: boolean
-  /** Why it couldn't be captured. */
+  /** Being captured (or made, or added) now, or why it last couldn't be; none: ready (`frameState`, model.ts, reads it). */
+  state?: Exclude<FrameState, { kind: 'ready' }>
+  /**
+   * The failed state's error again, derived from `state` (written only by `frameTo`), for readers of the published
+   * board that read a frame's `error` as it was before `state` (Gunk's export). Read `state`.
+   */
   error?: string
   /** The round after picked it to go on with, or dropped it. */
   pick?: 'chosen' | 'dropped'
@@ -213,10 +225,8 @@ export type PromptNode = {
   pos?: Pos
   /** How many frames its runs have made: the next one's letter. */
   made?: number
-  /** Making images now. */
-  running?: boolean
-  /** Why its last run couldn't start, or made nothing. */
-  error?: string
+  /** Making images now, or why its last run couldn't start, or made nothing; none: idle (`promptState`, model.ts, reads it). */
+  state?: Exclude<PromptState, { kind: 'idle' }>
 }
 
 /** The agent's card in a round: "My read: …", "Questions", "Done: …", as Markdown. */
@@ -286,12 +296,14 @@ export type Canvas = {
 /**
  * 2: world units are a page's CSS pixels (they were a 1280-wide page drawn 400 wide). 3: a mark is `on` a frame or a note
  * (it was a frame's `frame`). 4: a prompt's round has its prompt (`prompt`), to run again. 5: a prompt's and an image's
- * model is `provider/model` (it was the model's id alone, its provider guessed from it). A new shape is a new minor of
+ * model is `provider/model` (it was the model's id alone, its provider guessed from it). 6: a prompt's and a frame's status
+ * is one `state` (they were flags that could disagree: a prompt's `running` and `error`, a frame's `capturing` and
+ * `error`); a pane reads a 5's flags by migrating it, so SHAPED stays. A new shape is a new minor of
  * `about.version`, and the pane draws only a machine's Canvas at it or later (SHAPED): the pane brings a canvas up to its
  * shape as the daemon would, so a daemon on an older shape keeps what the pane draws from it, and the two disagree.
  */
-export const CANVAS_V = 5
-/** The Canvas a machine runs for the pane to draw its canvases: the version that brought CANVAS_V. */
+export const CANVAS_V = 6
+/** The Canvas a machine runs for the pane to draw its canvases: the version that brought the last shape a pane can't read by migrating (5). */
 export const SHAPED = 'ext:canvas@^1.4'
 export const EMPTY: Canvas = { v: CANVAS_V, title: '', rounds: [], marks: [], seq: 0 }
 

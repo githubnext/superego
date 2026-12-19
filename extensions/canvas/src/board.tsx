@@ -10,7 +10,7 @@ import {
 } from './shared.ts'
 import { edgesOf, type Edge, type Kept } from './edges.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, frameHeight, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, frameHeight, isCapturing, isRunning, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import {
   besidePin, boardScaled, Focus, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
@@ -154,7 +154,7 @@ function menuOf(item: Item, ids: string[], { props, a, references, openNote, fit
       const refs = references.join()
       return [
         [
-          ...when(onRunPrompt && (p.text || p.variants?.length) && !p.running && !props.imagesBlocked?.(p.model), { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
+          ...when(onRunPrompt && (p.text || p.variants?.length) && !isRunning(p) && !props.imagesBlocked?.(p.model), { label: p.made ? 'Run again' : 'Run', run: () => void onRunPrompt!(p.id) }),
           ...when(onEditPrompt && refs && refs !== p.inputs.join(), { label: `Use ${plural(references.length, 'selected image')}`, run: () => onEditPrompt!(p.id, { inputs: references }) }),
           ...when(onDuplicatePrompt, { label: 'Duplicate', run: () => onDuplicatePrompt!(p.id) }),
         ],
@@ -501,7 +501,7 @@ export function Board(props: BoardProps) {
   }, [frames, selectedFrames])
   const selectedPrompts = useMemo(() => a.items.filter((i) => i.kind === 'prompt' && selected.has(i.key)).map((i) => i.id), [a, selected])
   /** The selected frames a prompt can be made from: those with a picture. */
-  const references = useMemo(() => selectedFrames.filter((f) => f.frame.snapshot && !f.frame.capturing).map((f) => f.id), [selectedFrames])
+  const references = useMemo(() => selectedFrames.filter((f) => f.frame.snapshot && !isCapturing(f.frame)).map((f) => f.id), [selectedFrames])
   const frameById = useMemo(() => new Map(frames.map((f) => [f.id, f.frame])), [frames])
   const promptField = (id: string) => box.current?.querySelector<HTMLTextAreaElement>(`[data-sc-item="${keyOf.prompt(id)}"] textarea`)
 

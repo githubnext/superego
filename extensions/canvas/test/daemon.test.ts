@@ -2,16 +2,18 @@
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superegotools/daemon/image-fixtures'
+import type { Json } from '@superegotools/protocol'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { checkAdded, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
+import { failure, isCapturing, isRunning } from '../src/model.ts'
 import { INTERRUPTED } from '../src/work.ts'
 import { describeCanvas } from '../src/describe.ts'
 import { googleProvider, NO_GOOGLE, openaiProvider } from '../src/images.ts'
-import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, MODEL_SETTING, MODELS_SETTING, outbox, payloadBlock, type Canvas, type ImageCatalog, type ImagesState, type Mark, type Payload } from '../src/shared.ts'
+import { askText, CANVAS, CANVAS_V, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, MODEL_SETTING, MODELS_SETTING, outbox, payloadBlock, type Canvas, type ImageCatalog, type ImagesState, type Mark, type Payload } from '../src/shared.ts'
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const PNG = b64(png(64, 40))
@@ -230,7 +232,7 @@ describe('the canvas, in a daemon', () => {
     const [brief, r1] = canvas.value!.rounds
     expect(canvas.value!.title).toBe('deck-proofs')
     expect(brief).toMatchObject({ id: 'brief', n: 0, ask: 'The cards are heavy. I want to see 20 at once.', cards: [{ text: '**My read:** scanning beats reading.' }] })
-    expect(r1!.frames.map((f) => [f.id, f.letter, f.label, f.viewport, f.scheme, f.capturing])).toEqual([
+    expect(r1!.frames.map((f) => [f.id, f.letter, f.label, f.viewport, f.scheme, f.state])).toEqual([
       ['r1a', 'A', 'Dense rows', { width: 1280, height: 800 }, 'light', undefined],
       ['r1b', 'B', 'Picture first', { width: 800, height: 600 }, 'dark', undefined],
     ])
@@ -357,7 +359,7 @@ describe('the canvas, in a daemon', () => {
     await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r2')?.frames[0]?.snapshot))
     const cat = canvas.value!.rounds.find((r) => r.id === 'r2')!
     expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'openai/gpt-image-2' }] })
-    expect(cat.frames[0]!.capturing).toBeUndefined()
+    expect(cat.frames[0]!.state).toBeUndefined()
     expect(cat.frames[0]!.pos).toMatchObject({ w: 1024 })
     expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, auth: { key: 'sk-test' }, model: 'gpt-image-2' })
     expect(gen.inputs[0]).toBe(0)
@@ -574,7 +576,7 @@ describe('the canvas, in a daemon', () => {
       await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Three tries', n: 3 })
       // First frame lands before the third finishes.
       await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
-      await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => !f.capturing)))
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => !isCapturing(f))))
 
       expect(count).toBe(3)
       const [a, b, c] = canvas.value!.rounds[0]!.frames
@@ -600,8 +602,7 @@ describe('the canvas, in a daemon', () => {
     expect(call!.result).toMatchObject({ isError: true, text: expect.stringContaining('Your prompt was rejected.') })
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
-    expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ error: 'Your prompt was rejected.' })
-    expect(canvas.value!.rounds[0]!.frames[0]!.capturing).toBeUndefined()
+    expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ state: { kind: 'failed', error: 'Your prompt was rejected.' }, error: 'Your prompt was rejected.' })
   })
 
   describe('on the ChatGPT plan, signed in with Codex', () => {
@@ -747,6 +748,110 @@ describe('the canvas, in a daemon', () => {
   })
 })
 
+describe("a frame's status", () => {
+  it('keeps the last picture through a recapture that fails, until one that works replaces it; taken off, its picture goes', async () => {
+    let down = false
+    let shot = 0
+    daemon = await testDaemon({
+      extensions: [canvasExtension()],
+      pages: { capture: (_thread, { url, width, height }) => {
+        if (down) throw new Error(`${url} didn't load.`)
+        shot++
+        return { data: b64(png(10 + shot, 10)), mimeType: 'image/png', width, height, url }
+      } },
+      model: [callTool('canvas_add', { round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'A' }] }), say('One.')],
+    })
+    const thread = await daemon.thread('Again')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+    const first = canvas.value!.rounds[0]!.frames[0]!
+    expect(first.state).toBeUndefined()
+    const picture = await daemon.call<{ data: string }>('canvas.snapshot', { thread: thread.id, frame: 'r1a' })
+
+    down = true
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(daemon.dispatch('canvas.recapture', { thread: thread.id, frame: 'r1a' })).rejects.toThrow("didn't load")
+    const failed = canvas.value!.rounds[0]!.frames[0]!
+    expect(failed).toMatchObject({ snapshot: first.snapshot, captured: first.captured, state: { kind: 'failed', error: `${base}/a didn't load.` }, error: `${base}/a didn't load.` })
+    // What Gunk's export reads of it: a picture still there, and why it wasn't captured again.
+    expect(await daemon.call('canvas.snapshot', { thread: thread.id, frame: 'r1a' })).toEqual(picture)
+    expect(describeCanvas(canvas.value!)).toContain(`not captured: ${base}/a didn't load.`)
+
+    down = false
+    await daemon.dispatch('canvas.recapture', { thread: thread.id, frame: 'r1a' })
+    const again = canvas.value!.rounds[0]!.frames[0]!
+    expect(again.snapshot).not.toBe(first.snapshot)
+    expect([again.state, again.error]).toEqual([undefined, undefined])
+    expect(await daemon.call('canvas.snapshot', { thread: thread.id, frame: 'r1a' })).not.toEqual(picture)
+    const kept = join(daemon.dataDir, 'extensions', 'canvas', 'snapshots', thread.id)
+    expect(await readdir(kept)).toEqual([again.snapshot])
+
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1a'] })
+    expect(await readdir(kept)).toEqual([])
+    errors.mockRestore()
+  })
+
+  it("brings a canvas kept before a status was one value to its shape as it starts, published so, each frame's picture kept", async () => {
+    // A canvas as Canvas 1.4 kept it (CANVAS_V 5): statuses as flags, a prompt stopped mid-run, a page stopped mid-recapture.
+    const page = (id: string, more: object) => ({ ...frame(id, id.toUpperCase()), snapshot: `${id}-1.png`, captured: 1, ...more })
+    const old = {
+      v: 5, title: 'old', seq: 0, marks: [],
+      rounds: [
+        { id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [], frames: [
+          page('r1a', {}),
+          page('r1b', { error: "didn't load" }),
+          page('r1c', { capturing: true }),
+          page('r1d', { capturing: true, error: 'the time before' }),
+        ] },
+        { id: 'r2', n: 2, kind: 'Prompt', at: 0, cards: [],
+          frames: [{ id: 'r2a', letter: 'A', label: '', url: '', kind: 'image', viewport: { width: 1024, height: 1024 }, scheme: 'light', prompt: 'Cat', inputs: [], capturing: true }],
+          prompt: { id: 'r2-p', text: 'Cat', inputs: [], n: 1, size: { width: 1024, height: 1024 }, quality: 'low', made: 1, running: true, error: 'the run before' } },
+        { id: 'r3', n: 3, kind: 'Prompt', at: 0, cards: [], frames: [],
+          prompt: { id: 'r3-p', text: 'Dog', inputs: [], n: 1, size: { width: 1024, height: 1024 }, quality: 'low', error: 'No key.' } },
+      ],
+    }
+    // Kept as Canvas 1.4 would have: the same extension, its first start only seeding its state and pictures.
+    const real = canvasExtension()
+    let seeding = true
+    daemon = await testDaemon({ extensions: [{ ...real, setup: (superego) => {
+      if (!seeding) return real.setup!(superego)
+      const state = superego.state<Json>()
+      superego.method('canvas.seed', async (params) => {
+        const thread = String(params.thread)
+        await state.set(thread, old as Json)
+        await mkdir(join(superego.dir, 'snapshots', thread), { recursive: true })
+        for (const id of ['r1a', 'r1b', 'r1c', 'r1d']) await writeFile(join(superego.dir, 'snapshots', thread, `${id}-1.png`), png(8, 8))
+        return null
+      })
+    } }] })
+    const thread = (await daemon.thread('Before')).id
+    await daemon.call('canvas.seed', { thread })
+    seeding = false
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread })
+    await daemon.restart()
+    await canvas.until((c) => c.v === CANVAS_V && c.rounds.length === 3)
+    const [r1, r2, r3] = canvas.value!.rounds
+    expect(r1!.frames.map((f) => [f.id, f.snapshot, f.state, f.error])).toEqual([
+      ['r1a', 'r1a-1.png', undefined, undefined],
+      ['r1b', 'r1b-1.png', { kind: 'failed', error: "didn't load" }, "didn't load"],
+      // A page isn't a run's: left as it was, its picture kept.
+      ['r1c', 'r1c-1.png', { kind: 'capturing' }, undefined],
+      ['r1d', 'r1d-1.png', { kind: 'capturing' }, undefined],
+    ])
+    for (const f of r1!.frames) expect('capturing' in f).toBe(false)
+    expect(r2!.frames[0]).toMatchObject({ state: { kind: 'failed', error: INTERRUPTED }, error: INTERRUPTED })
+    expect(r2!.prompt).toMatchObject({ made: 1, state: { kind: 'failed', error: INTERRUPTED } })
+    expect(r3!.prompt!.state).toEqual({ kind: 'failed', error: 'No key.' })
+    for (const p of [r2!.prompt!, r3!.prompt!]) expect(['running' in p, 'error' in p]).toEqual([false, false])
+    // As Gunk's export reads the board: a frame with a picture has it, and a failed one says why.
+    for (const f of r1!.frames) expect(await daemon.call('canvas.snapshot', { thread, frame: f.id })).toMatchObject({ mimeType: 'image/png' })
+    expect(r1!.frames.flatMap((f) => f.error ? [[f.id, f.error]] : [])).toEqual([['r1b', "didn't load"]])
+    errors.mockRestore()
+  })
+})
+
 describe('prompts on the canvas', () => {
   it('runs a prompt again after what it made, changed for later runs only; one run at a time; edits while it runs kept', async () => {
     const asked: { prompt: string; inputs: number }[] = []
@@ -776,24 +881,24 @@ describe('prompts on the canvas', () => {
     const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')!
 
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'], n: 2 })
-    await canvas.until(() => round().frames.length === 2 && round().frames.every((f) => f.snapshot) && !round().prompt!.running)
+    await canvas.until(() => round().frames.length === 2 && round().frames.every((f) => f.snapshot) && !isRunning(round().prompt!))
     expect(round().prompt).toMatchObject({ id: 'r2-p', text: 'Sketch', inputs: ['r1a'], n: 2, made: 2, model: 'openai/gpt-image-2' })
 
     // References and words changed: the next run's; what was made keeps what it was made from. Run, it goes on after them.
     await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', inputs: ['r1b', 'r1a'], n: 1 })
     const again = await daemon.dispatch<{ frames: string[] }>('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p', text: 'Slow ink' })
     expect(again).toEqual({ frames: ['r2c'] })
-    await canvas.until(() => Boolean(round().prompt!.running) && Boolean(hold))
+    await canvas.until(() => isRunning(round().prompt!) && Boolean(hold))
     // Running: a second run is refused; an edit meanwhile is kept through the run's end.
     await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p' })).rejects.toThrow('r2-p is making images already')
     await daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r2-p', text: 'Next time: watercolour', quality: 'high' })
     hold!()
-    await canvas.until(() => !round().prompt!.running && Boolean(round().frames[2]?.snapshot))
+    await canvas.until(() => !isRunning(round().prompt!) && Boolean(round().frames[2]?.snapshot))
     expect(round().frames.map((f) => [f.id, f.prompt, f.inputs])).toEqual([
       ['r2a', 'Sketch 1', ['r1a']], ['r2b', 'Sketch 2', ['r1a']], ['r2c', 'Slow ink', ['r1b', 'r1a']],
     ])
     expect(round().prompt).toMatchObject({ text: 'Next time: watercolour', quality: 'high', inputs: ['r1b', 'r1a'], n: 1, made: 3 })
-    expect(round().prompt!.error).toBeUndefined()
+    expect(failure(round().prompt!)).toBeUndefined()
     expect(asked.map((a) => [a.prompt, a.inputs])).toEqual([['Sketch 1', 1], ['Sketch 2', 1], ['Slow ink', 2]])
 
     // The agent runs it again, changed first; and reads it.
@@ -818,21 +923,21 @@ describe('prompts on the canvas', () => {
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     // Nothing signed in, so no models set up: it says what to do.
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers/)
-    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
-    expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', error: expect.stringContaining('No image models are set up here') } })
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt && failure(c.rounds[0].prompt)))
+    expect(canvas.value!.rounds[0]).toMatchObject({ frames: [], prompt: { id: 'r1-p', text: 'A cat', state: { kind: 'failed', error: expect.stringContaining('No image models are set up here') } } })
     // Set up, but its provider not signed in: why not, on the prompt.
     await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2'] })
     await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })).rejects.toThrow(/Images need an OpenAI API key/)
-    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error?.startsWith('Images need')))
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt && failure(c.rounds[0].prompt)?.startsWith('Images need')))
 
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
-    await canvas.until((c) => c.rounds[0]!.prompt!.error === 'None of its images could be made: Rejected.')
+    await canvas.until((c) => failure(c.rounds[0]!.prompt!) === 'None of its images could be made: Rejected.')
     expect(canvas.value!.rounds[0]!.frames).toMatchObject([{ id: 'r1a', error: 'Rejected.' }])
     fail = false
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
-    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !c.rounds[0]!.prompt!.running)
-    expect(canvas.value!.rounds[0]!.prompt!.error).toBeUndefined()
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !isRunning(c.rounds[0]!.prompt!))
+    expect(failure(canvas.value!.rounds[0]!.prompt!)).toBeUndefined()
     expect(canvas.value!.rounds[0]!.frames.map((f) => [f.id, Boolean(f.snapshot)])).toEqual([['r1a', false], ['r1b', true]])
     await expect(daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r9-p' })).rejects.toThrow('No prompt r9-p on the canvas.')
     await expect(daemon.dispatch('canvas.editPrompt', { thread: thread.id, prompt: 'r1-p', inputs: ['r9z'] })).rejects.toThrow('No frame r9z on the canvas.')
@@ -853,13 +958,12 @@ describe('prompts on the canvas', () => {
     const thread = await daemon.thread('Stopped')
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
-    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.running && c.rounds[0].frames[0]?.capturing))
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt && isRunning(c.rounds[0].prompt) && isCapturing(c.rounds[0].frames[0]!)))
 
     await daemon.restart({ model: [callTool('canvas_read', {}), say('Read.')] })
-    await canvas.until((c) => c.rounds[0]!.prompt!.error === INTERRUPTED)
-    expect(canvas.value!.rounds[0]!.prompt!.running).toBeUndefined()
-    expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ id: 'r1a', error: INTERRUPTED })
-    expect(canvas.value!.rounds[0]!.frames[0]!.capturing).toBeUndefined()
+    await canvas.until((c) => failure(c.rounds[0]!.prompt!) === INTERRUPTED)
+    expect(canvas.value!.rounds[0]!.prompt!.state).toEqual({ kind: 'failed', error: INTERRUPTED })
+    expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ id: 'r1a', state: { kind: 'failed', error: INTERRUPTED }, error: INTERRUPTED })
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('interrupted before they were made: r1-p, r1a'))
     await daemon.send(thread, 'What is there?')
     await daemon.idle(thread)
@@ -870,8 +974,8 @@ describe('prompts on the canvas', () => {
 
     held = false
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p' })
-    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !c.rounds[0]!.prompt!.running)
-    expect(canvas.value!.rounds[0]!.prompt!.error).toBeUndefined()
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot) && !isRunning(c.rounds[0]!.prompt!))
+    expect(failure(canvas.value!.rounds[0]!.prompt!)).toBeUndefined()
     errors.mockRestore()
   })
 
@@ -890,7 +994,7 @@ describe('prompts on the canvas', () => {
     await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1-p', 'r1a'] })
     await canvas.until((c) => c.rounds.length === 0)
     expect(await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Quick' })).toMatchObject({ round: 'r2', prompt: 'r2-p', frames: ['r2a'] })
-    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot) && !c.rounds[0]!.prompt!.running)
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot) && !isRunning(c.rounds[0]!.prompt!))
     // The old run finishes: nothing of it comes back, and the new prompt is as it was.
     release!()
     await new Promise((r) => setTimeout(r, 50))
@@ -912,7 +1016,7 @@ describe('prompts on the canvas', () => {
     const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
     await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Sketch', from: ['r1a'], quality: 'medium' })
-    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot) && !c.rounds[1]!.prompt!.running)
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot) && !isRunning(c.rounds[1]!.prompt!))
 
     expect(await daemon.dispatch('canvas.duplicatePrompt', { thread: thread.id, prompt: 'r2-p' })).toEqual({ round: 'r3', prompt: 'r3-p' })
     await canvas.until((c) => c.rounds.length === 3)
@@ -953,7 +1057,7 @@ describe('images the user drops or pastes', () => {
     const round = canvas.value!.rounds[0]!
     expect(canvas.value!.title).toBe('images')
     expect(round).toMatchObject({ id: 'r1', n: 1, kind: 'Added images' })
-    expect(round.frames.map((f) => [f.id, f.label, f.kind, f.added, f.url, f.viewport, f.capturing, f.snapshot?.split('.').pop()])).toEqual([
+    expect(round.frames.map((f) => [f.id, f.label, f.kind, f.added, f.url, f.viewport, f.state, f.snapshot?.split('.').pop()])).toEqual([
       ['r1a', 'mood board', 'image', true, '', { width: 64, height: 40 }, undefined, 'png'],
       ['r1b', 'photo', 'image', true, '', { width: 300, height: 200 }, undefined, 'jpg'],
       ['r1c', 'icon', 'image', true, '', { width: 120, height: 90 }, undefined, 'webp'],
@@ -987,9 +1091,9 @@ describe('images the user drops or pastes', () => {
     // A GIF isn't something OpenAI makes images from: said, on its prompt too (kept, to change and run again), and no image begun.
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Like this', from: ['r2a'] })).rejects.toThrow('r2a is a GIF: images are made from PNG, JPEG or WebP pictures.')
-    await canvas.until((c) => Boolean(c.rounds[3]?.prompt?.error))
-    expect(canvas.value!.rounds[3]).toMatchObject({ id: 'r4', frames: [], prompt: { inputs: ['r2a'], error: 'r2a is a GIF: images are made from PNG, JPEG or WebP pictures.' } })
-    expect(canvas.value!.rounds[3]!.prompt!.running).toBeUndefined()
+    await canvas.until((c) => Boolean(c.rounds[3]?.prompt && failure(c.rounds[3].prompt)))
+    expect(canvas.value!.rounds[3]).toMatchObject({ id: 'r4', frames: [], prompt: { inputs: ['r2a'], state: { kind: 'failed', error: 'r2a is a GIF: images are made from PNG, JPEG or WebP pictures.' } } })
+    expect(canvas.value!.rounds[3]!.prompt!.state?.kind).not.toBe('running')
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('r2a is a GIF'))
     errors.mockRestore()
 
@@ -1084,7 +1188,7 @@ describe("Google's Nano Banana, in a daemon", () => {
     await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(png(64, 40)), name: 'cat.png' }] })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'As a sketch', from: ['r1a'], n: 2, width: 1536, height: 1024, quality: 'high' })
     const round = () => canvas.value!.rounds.find((r) => r.id === 'r2')
-    await canvas.until(() => Boolean(round()?.frames.length === 2 && round()!.frames.every((f) => f.snapshot) && !round()!.prompt!.running))
+    await canvas.until(() => Boolean(round()?.frames.length === 2 && round()!.frames.every((f) => f.snapshot) && !isRunning(round()!.prompt!)))
     expect(round()!.prompt).toMatchObject({ model: 'google/gemini-nano-banana-3', quality: 'high' })
     expect(round()!.frames.map((f) => [f.model, f.viewport, /\.jpg$/.test(f.snapshot!)])).toEqual([
       ['google/gemini-nano-banana-3', { width: 40, height: 30 }, true], ['google/gemini-nano-banana-3', { width: 40, height: 30 }, true],
@@ -1127,11 +1231,11 @@ describe("Google's Nano Banana, in a daemon", () => {
 
     // Without a model: OpenAI's. Picked on the prompt (by its id at Google, as before): Google's, from its next run on.
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
-    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot && !c.rounds[0].prompt!.running))
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot && !isRunning(c.rounds[0].prompt!)))
     expect(gen.asked.map((a) => a.model)).toEqual(['gpt-image-2'])
     expect(canvas.value!.rounds[0]!.prompt!.model).toBe('openai/gpt-image-2')
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'gemini-nano-banana-3' })
-    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot && !c.rounds[0]!.prompt!.running))
+    await canvas.until((c) => Boolean(c.rounds[0]!.frames[1]?.snapshot && !isRunning(c.rounds[0]!.prompt!)))
     expect(canvas.value!.rounds[0]!.frames.map((f) => f.model)).toEqual(['openai/gpt-image-2', 'google/gemini-nano-banana-3'])
     expect(heard.map((h) => h.url)).toEqual(['https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'])
 
@@ -1189,8 +1293,8 @@ describe("Google's Nano Banana, in a daemon", () => {
     await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2', 'google/gemini-nano-banana-3'] })
     expect(await daemon.call('canvas.images', {})).toMatchObject({ models: [{ ready: true }, { id: 'google/gemini-nano-banana-3', ready: false, why: NO_GOOGLE }] })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', model: 'google/gemini-nano-banana-3' })).rejects.toThrow(NO_GOOGLE)
-    await canvas.until((c) => Boolean(c.rounds[0]?.prompt?.error))
-    expect(canvas.value!.rounds[0]!.prompt).toMatchObject({ model: 'google/gemini-nano-banana-3', error: NO_GOOGLE })
+    await canvas.until((c) => Boolean(c.rounds[0]?.prompt && failure(c.rounds[0].prompt)))
+    expect(canvas.value!.rounds[0]!.prompt).toMatchObject({ model: 'google/gemini-nano-banana-3', state: { kind: 'failed', error: NO_GOOGLE } })
     expect(gen.asked).toEqual([])
     // Switched to OpenAI's, it runs.
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r1-p', model: 'openai/gpt-image-2' })
@@ -1253,7 +1357,7 @@ describe("OpenRouter's image models, in a daemon", () => {
     // Two from a reference, landscape, with FLUX: its nearest ratio, its quality, the picture as a data URL; an image a request.
     await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: b64(png(64, 40)), name: 'ref.png' }] })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A poster', from: ['r1a'], n: 2, width: 1536, height: 1024, quality: 'high', model: 'openrouter/black-forest-labs/flux-3-image' })
-    await canvas.until((c) => Boolean(c.rounds[1]?.frames.length === 2 && c.rounds[1].frames.every((f) => f.snapshot) && !c.rounds[1].prompt!.running))
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames.length === 2 && c.rounds[1].frames.every((f) => f.snapshot) && !isRunning(c.rounds[1].prompt!)))
     expect(canvas.value!.rounds[1]!.frames.map((f) => f.model)).toEqual(['openrouter/black-forest-labs/flux-3-image', 'openrouter/black-forest-labs/flux-3-image'])
     expect(or.heard.map((h) => [h.url, h.auth, h.body.prompt])).toEqual([
       ['https://openrouter.ai/api/v1/images', 'Bearer or-key', 'Variant 1'], ['https://openrouter.ai/api/v1/images', 'Bearer or-key', 'Variant 2'],
@@ -1338,15 +1442,15 @@ describe("Replicate's image models, in a daemon", () => {
 
     // One it doesn't know: its prompt alone; not done in the wait, looked at again until it is.
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A knight', model: 'replicate/someone/pixel-art' })
-    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot && !c.rounds[1].prompt!.running))
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot && !isRunning(c.rounds[1].prompt!)))
     expect(made[1]!.body).toEqual({ input: { prompt: 'A knight' } })
     expect(canvas.value!.rounds[1]!.frames[0]!.model).toBe('replicate/someone/pixel-art')
 
     // Failed: said on the frame, and the prompt.
     await daemon.dispatch('canvas.runPrompt', { thread: thread.id, prompt: 'r2-p' })
-    await canvas.until((c) => Boolean(c.rounds[1]!.prompt!.error))
+    await canvas.until((c) => Boolean(failure(c.rounds[1]!.prompt!)))
     expect(canvas.value!.rounds[1]!.frames[1]).toMatchObject({ error: "Replicate's prediction failed: NSFW content detected." })
-    expect(canvas.value!.rounds[1]!.prompt!.error).toBe("None of its images could be made: Replicate's prediction failed: NSFW content detected.")
+    expect(failure(canvas.value!.rounds[1]!.prompt!)).toBe("None of its images could be made: Replicate's prediction failed: NSFW content detected.")
   })
 })
 
@@ -1387,7 +1491,7 @@ describe('several images: variants or alternatives', () => {
     const runOf = async (round: string, count: number) => {
       await canvas.until((c) => {
         const r = c.rounds.find((x) => x.id === round)
-        return Boolean(r && r.frames.length === count && r.frames.every((f) => f.snapshot) && !r.prompt!.running)
+        return Boolean(r && r.frames.length === count && r.frames.every((f) => f.snapshot) && !isRunning(r.prompt!))
       })
       return canvas.value!.rounds.find((x) => x.id === round)!
     }
