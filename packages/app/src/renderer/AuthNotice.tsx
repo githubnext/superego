@@ -7,19 +7,29 @@ import { useRegistry } from './registry.tsx'
 import { useLocalState } from './local-state.ts'
 import { useMachines, useRejections, useShell } from './state.tsx'
 
+/**
+ * The notices dismissed (`<machine>/<provider>/<since>`, every machine's) once `dismissed` is: of the `known` machines'
+ * (those whose rejections are heard now), only those still `rejected`, so the list doesn't grow; another's (offline,
+ * say) stays until its rejections are known again.
+ */
+export function keptDismissed(list: readonly string[], known: readonly string[], rejected: readonly string[], dismissed: string): string[] {
+  return [...list.filter((k) => rejected.includes(k) || !known.some((machine) => k.startsWith(`${machine}/`))), dismissed]
+}
+
 export function AuthNotice() {
   const machines = useMachines()
   const rejections = useRejections()
   const { signIn } = useShell()
   const dispatch = useRegistry().router.dispatch
   const [dismissed, setDismissed] = useLocalState<string[]>('auth.dismissed', [], { shared: true })
-  const all = machines.flatMap((machine) => machine.state !== 'connected' ? [] : (rejections[machine.id] ?? []).map((rejection) => ({
+  // The machines whose rejections are known now: connected, and heard.
+  const known = machines.filter((machine) => machine.state === 'connected' && rejections[machine.id])
+  const all = known.flatMap((machine) => rejections[machine.id]!.map((rejection) => ({
     machine, rejection, key: `${machine.id}/${rejection.provider}/${rejection.since}`,
   })))
   const shown = all.filter((notice) => !dismissed.includes(notice.key))
   if (!shown.length) return null
-  // Only those still rejected are kept dismissed: the list doesn't grow.
-  const dismiss = (key: string) => setDismissed((list) => [...list.filter((k) => all.some((n) => n.key === k)), key])
+  const dismiss = (key: string) => setDismissed((list) => keptDismissed(list, known.map((m) => m.id), all.map((n) => n.key), key))
 
   return (
     <>
