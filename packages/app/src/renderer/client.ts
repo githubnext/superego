@@ -160,8 +160,11 @@ export class SharedWatch<T> {
       if (run.phase === 'asking') run.early.push({ method: event, params })
       else if (run.phase === 'watching' && params.sub === run.sub && this.value !== undefined) this.#heard(this.fold(this.value, event, params))
     }))
+    // Ended by the daemon (it cleared the thread): watched again, even if it ends before its answer comes.
     offs.push(client.on('watch.end', (params) => {
-      if (run.phase !== 'watching' || params.sub !== run.sub || params.reason !== 'stopped') return
+      if (params.reason !== 'stopped') return
+      if (run.phase === 'asking') { run.early.push({ method: 'watch.end', params }); return }
+      if (run.phase !== 'watching' || params.sub !== run.sub) return
       stop()
       this.#run()
     }))
@@ -179,6 +182,11 @@ export class SharedWatch<T> {
     ;(client.call as (method: string, params: unknown) => Promise<{ sub: string; value: T }>)(this.method, this.params).then((result) => {
       if (run.phase !== 'asking') { void client.call('unwatch', { sub: result.sub }).catch(() => {}); return }
       const { early } = run
+      if (early.some((heard) => heard.method === 'watch.end' && heard.params.sub === result.sub)) {
+        stop()
+        this.#run()
+        return
+      }
       run = { phase: 'watching', sub: result.sub }
       this.#retryIn = RETRY_FIRST
       let next = result.value
@@ -228,7 +236,7 @@ export type WatchState<T> = { value: T | undefined; error?: Error; kept?: true }
 const NO_WATCH: WatchState<never> = { value: undefined }
 
 const watches = new Map<string, SharedWatch<any>>()
-const watchKey = (machineId: MachineId, method: string, params: unknown) => `${machineId}\u0000${method}\u0000${JSON.stringify(params)}`
+const watchKey = (machineId: MachineId, method: string, params: unknown) => `${machineId}\u0000${method}\u0000${stableStringify(params)}`
 
 export function sharedWatch<T>(machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[], options?: WatchOptions): SharedWatch<T> {
   const id = watchKey(machineId, method, params)

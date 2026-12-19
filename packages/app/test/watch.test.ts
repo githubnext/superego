@@ -313,3 +313,117 @@ it('ignores a late failure from the previous connection while demand stays true'
   off()
   await vi.advanceTimersByTimeAsync(1000)
 })
+
+/** Calls answered when the test says, in order: `answer(i, value)` answers the i-th watch call with sub `s<i+1>`. */
+function heldCalls() {
+  const held: { resolve: (result: unknown) => void; reject: (error: Error) => void }[] = []
+  vi.spyOn(window.superego, 'call').mockImplementation(async (_machine, method, params) => {
+    calls.push({ method, params })
+    if (method === 'unwatch') return null
+    return new Promise((resolve, reject) => { held.push({ resolve, reject }) })
+  })
+  return {
+    answer: async (i: number, value: number) => { held[i]!.resolve({ sub: `s${i + 1}`, value }); await settle() },
+    count: () => held.length,
+  }
+}
+const offline = () => emit('$machines', [{ id: 'm', state: 'disconnected' }])
+const online = () => emit('$machines', [{ id: 'm', state: 'connected' }])
+
+it('shares one watch for the same params whatever order their keys are in', () => {
+  const key = `k${++n}`
+  const a = sharedWatch<number>('m', 'value.watch', { key, scope: 't' }, fold, ['value.changed'])
+  expect(sharedWatch<number>('m', 'value.watch', { scope: 't', key }, fold, ['value.changed'])).toBe(a)
+})
+
+it('watches again when the daemon ends the watch before its answer came', async () => {
+  const held = heldCalls()
+  const w = fresh().watch()
+  const off = w.subscribe(() => {})
+  const user = {}
+  w.want(user, true)
+  await settle()
+  emit('watch.end', { sub: 's1', reason: 'stopped' })
+  await held.answer(0, 1)
+  // The ended subscription's answer is caught up on by another, not watched.
+  expect(watches()).toBe(2)
+  emit('value.changed', { sub: 's1', value: 9 })
+  expect(w.value).not.toBe(9)
+  await held.answer(1, 2)
+  expect(w.value).toBe(2)
+  emit('value.changed', { sub: 's2', value: 3 })
+  expect(w.value).toBe(3)
+  w.unwant(user)
+  off()
+})
+
+it('lets go of an answer that comes after the machine went away, and asks once when it is back', async () => {
+  const held = heldCalls()
+  const w = fresh().watch()
+  const off = w.subscribe(() => {})
+  const user = {}
+  w.want(user, true)
+  await settle()
+  offline()
+  await held.answer(0, 1)
+  expect(unwatches()).toEqual(['s1'])
+  expect(w.value).toBeUndefined()
+  online()
+  await held.answer(1, 2)
+  expect(watches()).toBe(2)
+  expect(w.value).toBe(2)
+  w.unwant(user)
+  off()
+})
+
+it('catches up after a dropped connection with one new subscription, a stale answer from before let go', async () => {
+  const held = heldCalls()
+  const w = fresh().watch()
+  const off = w.subscribe(() => {})
+  const user = {}
+  w.want(user, true)
+  await settle()
+  // Dropped and back before the first answer: that answer is stale when it comes.
+  offline()
+  online()
+  await settle()
+  expect(watches()).toBe(2)
+  await held.answer(1, 5)
+  await held.answer(0, 1)
+  expect(w.value).toBe(5)
+  expect(unwatches()).toEqual(['s1'])
+  emit('value.changed', { sub: 's1', value: 9 })
+  expect(w.value).toBe(5)
+  // Dropped mid-watch: the old subscription let go, one new one catching up on what changed meanwhile.
+  offline()
+  expect(unwatches()).toEqual(['s1', 's2'])
+  expect(w.value).toBe(5)
+  online()
+  await settle()
+  expect(watches()).toBe(3)
+  await held.answer(2, 8)
+  expect(w.value).toBe(8)
+  emit('value.changed', { sub: 's2', value: 9 })
+  expect(w.value).toBe(8)
+  w.unwant(user)
+  off()
+})
+
+it('holds one transcript watch for a preload and a mounted view, let go only after the last', async () => {
+  const { preloadThread } = await import('../src/renderer/client.ts')
+  const thread = `t${++n}`
+  const release = preloadThread('m', thread)
+  const w = sharedWatch('m', 'thread.watch', { thread }, (v) => v, ['watch.ops'])
+  const user = {}
+  const off = w.subscribe(() => {})
+  w.want(user, true)
+  await settle()
+  expect(calls.filter((c) => c.method === 'thread.watch')).toHaveLength(1)
+  release()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(unwatches()).toEqual([])
+  w.unwant(user)
+  off()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(unwatches()).toEqual(['s1'])
+})
