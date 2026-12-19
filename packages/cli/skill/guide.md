@@ -247,10 +247,11 @@ it('queues builds and shows the thread its own', async () => {
 
 | Member | |
 |---|---|
-| `thread(prompt)`, `send`, `idle`, `info` | start a thread with the profile (sent, run waited out), message it, wait, read it. A thread is its id or its info |
+| `thread(prompt)`, `send`, `idle`, `info` | start a thread with the profile (sent, run waited out), message it, wait, read it. A thread is its id or its info. `idle` waits on the thread's own notifications: its run ended and nothing queued, or it waits on the user |
+| `waitFor(thread, check, what?, timeout?)` | wait until `check(info)` holds, tried as the thread changes (its run, transcript, title, snooze, archive, what extensions say of it); `check` may be async and read more (`daemon.transcript`). Times out (15s) with `what` and the info it last saw |
 | `call`, `dispatch` | a method; an `action.run` |
-| `watch(key, { scope })` | a live value: `value`, `seen`, `until(check)` |
-| `until(check)` | wait until a function returns true (or a promise of it) |
+| `watch(key, { scope })` | a live value: `value`, `seen`, `until(check, what?, timeout?)`, tried as each value comes in (`check` reads only the value), failing with the value it last saw |
+| `until(check)` | wait until a function returns true (or a promise of it), tried every 25ms: for what neither a thread nor a value says (a file, a process). Prefer `waitFor` or a watch's `until` |
 | `toolCalls(thread)` | the calls a thread made, in order: `{ name, args, result: { isError, text } }` |
 | `facts(thread)`, `transcript(thread)` | what extensions say of it (`superego.facts`); its entries as JSON text |
 | `setSecret(key, value)` | set a `secret` setting as the user would (`null` clears), kept in the test's data folder, never your keychain |
