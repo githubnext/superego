@@ -2,12 +2,9 @@
 // it (the prompt, each picture inline, the nearest aspect ratio, no quality), an image a call; its answers read (the
 // image part, not its thoughts; why there's none); OpenRouter's Images API, its models listed with what each takes and
 // asked within it; 429s retried; where each provider finds its key, and why it can't. And the catalog keeping lists.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jpeg, png } from '@superegotools/daemon/image-fixtures'
-import { createCatalog, LIST_TTL, RETRY_AFTER } from '../src/catalog.ts'
+import { createCatalog, LIST_TTL, RETRY_AFTER, type KeptLists } from '../src/catalog.ts'
 import {
   aspectRatioOf, checkReplicateModel, GEMINI_API, GOOGLE_MODELS, googleProvider, NO_GOOGLE, NO_OPENROUTER, NO_REPLICATE, OPENAI_MODELS, openaiProvider, OPENROUTER_API, openrouterCaps, openrouterProvider,
   REPLICATE_API, replicateCaps, replicateInputs, replicateProvider, type GenerateRequest,
@@ -267,49 +264,46 @@ describe("OpenRouter's", () => {
 })
 
 describe('the catalog', () => {
-  it("keeps a provider's list, beside the snapshots too, asks again once it's old, and keeps the last when asking fails", async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'canvas-catalog-'))
-    try {
-      const file = join(dir, 'image-models.json')
-      let now = 1_000
-      let answer: () => Response = () => Response.json({ data: [FLUX] })
-      let asked = 0
-      vi.stubGlobal('fetch', async () => { asked++; return answer() })
-      vi.spyOn(console, 'error').mockImplementation(() => {})
-      const providers = new Map([['openrouter' as const, openrouterProvider(keys())], ['google' as const, googleProvider(keys())]])
-      const catalog = createCatalog({ providers, file, now: () => now })
-      const offered = () => catalog.offered(providers.get('openrouter')!, { key: 'or-key' }, never)
-      expect((await offered()).models.map((m) => m.model)).toEqual([FLUX.id])
-      expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })] })
-      expect(asked).toBe(1)
-      // Google's are known, not asked.
-      expect((await catalog.offered(providers.get('google')!, { key: 'gm-key' }, never)).models).toBe(GOOGLE_MODELS)
-      expect(asked).toBe(1)
-      expect(catalog.info(`openrouter/${FLUX.id}`)).toEqual({ id: `openrouter/${FLUX.id}`, label: FLUX.id, caps: openrouterCaps(FLUX) })
-      expect(catalog.info('openrouter/someone/new')).toEqual({ id: 'openrouter/someone/new', label: 'someone/new', caps: providers.get('openrouter')!.caps('someone/new') })
-      expect(catalog.info('google/gemini-2.5-flash-image')!.caps.references.max).toBe(3)
+  it("keeps a provider's list, in its store too, asks again once it's old, and keeps the last when asking fails", async () => {
+    // The store as `superego.jsonFile` is (the daemon test has the real one): what was saved, a copy each read.
+    let saved: KeptLists = {}
+    const store = { read: async () => structuredClone(saved), save: async (data: KeptLists | (() => KeptLists)) => { saved = structuredClone(typeof data === 'function' ? data() : data) } }
+    let now = 1_000
+    let answer: () => Response = () => Response.json({ data: [FLUX] })
+    let asked = 0
+    vi.stubGlobal('fetch', async () => { asked++; return answer() })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const providers = new Map([['openrouter' as const, openrouterProvider(keys())], ['google' as const, googleProvider(keys())]])
+    const catalog = createCatalog({ providers, store, now: () => now })
+    const offered = () => catalog.offered(providers.get('openrouter')!, { key: 'or-key' }, never)
+    expect((await offered()).models.map((m) => m.model)).toEqual([FLUX.id])
+    expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })] })
+    expect(asked).toBe(1)
+    // Google's are known, not asked.
+    expect((await catalog.offered(providers.get('google')!, { key: 'gm-key' }, never)).models).toBe(GOOGLE_MODELS)
+    expect(asked).toBe(1)
+    expect(catalog.info(`openrouter/${FLUX.id}`)).toEqual({ id: `openrouter/${FLUX.id}`, label: FLUX.id, caps: openrouterCaps(FLUX) })
+    expect(catalog.info('openrouter/someone/new')).toEqual({ id: 'openrouter/someone/new', label: 'someone/new', caps: providers.get('openrouter')!.caps('someone/new') })
+    expect(catalog.info('google/gemini-2.5-flash-image')!.caps.references.max).toBe(3)
 
-      // Kept on disk: a daemon started again has it before asking.
-      expect(JSON.parse(await readFile(file, 'utf8')).openrouter.models).toHaveLength(1)
-      const again = createCatalog({ providers, file, now: () => now })
-      await again.loaded
-      expect(again.info(`openrouter/${FLUX.id}`)!.caps.qualities).toEqual(['low', 'high'])
+    // Kept: a daemon started again has it before asking.
+    expect(saved.openrouter!.models).toHaveLength(1)
+    const again = createCatalog({ providers, store, now: () => now })
+    await again.loaded
+    expect(again.info(`openrouter/${FLUX.id}`)!.caps.qualities).toEqual(['low', 'high'])
 
-      // Old, it's asked again; failing, the last list stays, and why's said.
-      now += LIST_TTL + 1
-      answer = () => Response.json({ error: { message: 'Down for maintenance.' } }, { status: 503 })
-      expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })], error: "Couldn't list its models: Down for maintenance." })
-      expect(asked).toBe(2)
-      // Not asked again at once; a minute on, it is, and its new list kept.
-      expect((await offered()).error).toBe("Couldn't list its models: Down for maintenance.")
-      expect(asked).toBe(2)
-      now += RETRY_AFTER
-      answer = () => Response.json({ data: [FLUX, listed('recraft/recraft-v4')] })
-      expect((await offered())).toEqual({ models: [expect.objectContaining({ model: FLUX.id }), expect.objectContaining({ model: 'recraft/recraft-v4' })] })
-      expect(asked).toBe(3)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    // Old, it's asked again; failing, the last list stays, and why's said.
+    now += LIST_TTL + 1
+    answer = () => Response.json({ error: { message: 'Down for maintenance.' } }, { status: 503 })
+    expect(await offered()).toEqual({ models: [expect.objectContaining({ model: FLUX.id })], error: "Couldn't list its models: Down for maintenance." })
+    expect(asked).toBe(2)
+    // Not asked again at once; a minute on, it is, and its new list kept.
+    expect((await offered()).error).toBe("Couldn't list its models: Down for maintenance.")
+    expect(asked).toBe(2)
+    now += RETRY_AFTER
+    answer = () => Response.json({ data: [FLUX, listed('recraft/recraft-v4')] })
+    expect((await offered())).toEqual({ models: [expect.objectContaining({ model: FLUX.id }), expect.objectContaining({ model: 'recraft/recraft-v4' })] })
+    expect(asked).toBe(3)
   })
 })
 

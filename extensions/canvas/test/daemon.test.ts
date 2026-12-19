@@ -2,7 +2,8 @@
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superegotools/daemon/image-fixtures'
@@ -1381,6 +1382,45 @@ describe("OpenRouter's image models, in a daemon", () => {
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A badge', model: 'openrouter/recraft/recraft-v4', quality: 'medium' })
     await daemon.until(() => or.heard.length === before + 1, 'the badge asked for')
     expect(or.heard.at(-1)!.body).toEqual({ model: 'recraft/recraft-v4', prompt: 'A badge', aspect_ratio: '1:1' })
+  })
+  it("has the lists an earlier daemon kept in image-models.json before it asks, and asks again where that file didn't read, said in Settings", async () => {
+    vi.stubEnv('OPENAI_API_KEY', '')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const or = openrouter()
+    const dataDir = await mkdtemp(join(tmpdir(), 'canvas-models-'))
+    try {
+      const dir = join(dataDir, 'extensions', 'canvas')
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dataDir, 'auth.json'), JSON.stringify({ openrouter: { type: 'api_key', key: 'or-key' } }))
+      const start = () => testDaemon({ dataDir, extensions: [canvasExtension({ retry: { delays: [] } })], loginEnv: async () => ({ env: {} }) })
+      // As Canvas wrote it before it was a jsonFile: no newline, and a provider Canvas doesn't have now (passed over).
+      const kept = { at: Date.now(), models: [{ model: 'black-forest-labs/flux-3-image', label: 'FLUX 3', caps: { ratios: ['16:9'], qualities: ['low', 'high'], references: { min: 0, max: 10 } } }] }
+      await writeFile(join(dir, 'image-models.json'), JSON.stringify({ openrouter: kept, midjourney: { at: 1, models: [] } }))
+      daemon = await start()
+      const fromFile = await daemon.call<ImageCatalog>('canvas.imageCatalog', {})
+      expect(fromFile.providers.find((p) => p.id === 'openrouter')).toEqual({
+        id: 'openrouter', name: 'OpenRouter', ready: true, models: [{ id: 'openrouter/black-forest-labs/flux-3-image', label: 'FLUX 3', caps: kept.models[0]!.caps }],
+      })
+      expect(or.listed()).toBe(0)
+      await daemon.close()
+
+      // One that doesn't read is kept aside: the list asked for again, kept anew, and what happened said with it.
+      await writeFile(join(dir, 'image-models.json'), '{"openrouter": ')
+      daemon = await start()
+      const asked = await daemon.call<ImageCatalog>('canvas.imageCatalog', {})
+      const openrouter = asked.providers.find((p) => p.id === 'openrouter')!
+      expect(openrouter.models).toHaveLength(4)
+      expect(openrouter.error).toMatch(/^image-models\.json didn't read \(.+\), so what it held is gone for now: it's kept as .+image-models\.json\.bad-\d+\.$/)
+      expect(or.listed()).toBe(1)
+      const files = await readdir(dir)
+      expect(files.filter((f) => f.startsWith('image-models.json.bad-'))).toHaveLength(1)
+      await daemon.until(async () => JSON.parse(await readFile(join(dir, 'image-models.json'), 'utf8').catch(() => '{}')).openrouter?.models.length === 4, 'the new list kept')
+    } finally {
+      await daemon?.close()
+      daemon = undefined
+      await rm(dataDir, { recursive: true, force: true })
+    }
   })
 })
 

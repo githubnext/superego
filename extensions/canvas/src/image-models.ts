@@ -2,7 +2,6 @@
 // kept here and drawn by the UI half), what each takes (catalog.ts), whether its provider is signed in, the default, and
 // who makes a model's images with what. The pane asks for them (`canvas.images`, `canvas.imageCatalog`,
 // `canvas.replicateModel`); a run, for the model it's made with.
-import { join } from 'node:path'
 import { arr, obj, opt, str } from '@earendil-works/pi-schema'
 import type { DaemonApi } from '@superegotools/daemon'
 import { RpcError, type Json } from '@superegotools/protocol'
@@ -11,14 +10,17 @@ import {
   type ImageCatalog, type ImageModel, type ImageModelEntry, type ImageProviderId, type ImagesState, type Readiness,
 } from './shared.ts'
 import { checkReplicateModel, type ImageAuth, type ImageProvider } from './images.ts'
-import { createCatalog, type Offered } from './catalog.ts'
+import { createCatalog, keptListsProblem, type KeptLists, type Offered } from './catalog.ts'
 
 /** Why images can't be made at all, with none set up: what to do. */
 export const NONE_SET_UP = 'No image models are set up here: add an OpenAI, Google or OpenRouter key in Settings → Models & Providers, then pick models in Settings → Models & Providers → Image models.'
 
 /** The image models' settings registered, the pane's methods for them, and what a run asks of them. */
 export function imageModels(superego: DaemonApi, providers: Map<ImageProviderId, ImageProvider>) {
-  const catalog = createCatalog({ providers, file: join(superego.dir, 'image-models.json') })
+  // What's wrong with image-models.json, if anything: said with a listing provider's models (Settings shows it).
+  let fileTrouble: string | undefined
+  const store = superego.jsonFile<KeptLists>('image-models.json', { empty: {}, check: keptListsProblem, trouble: (message) => { fileTrouble = message } })
+  const catalog = createCatalog({ providers, store, trouble: () => fileTrouble })
   /** The image models' settings as they're kept: the list (null: the recommended), the default (null: automatic). */
   const imageSettings = () => ({ list: superego.settings.get<string[] | null>(MODELS_SETTING), chosen: superego.settings.get<string | null>(MODEL_SETTING) })
 
