@@ -61,6 +61,24 @@ const store: SettingsStore = {
   save: async (values) => localStorage.setItem(SETTINGS, JSON.stringify(values)),
 }
 
+function iosBridge(): SuperegoBridge['ios'] {
+  type Handler = { postMessage(message: { v: number; op: string }): Promise<unknown> }
+  const handler = (globalThis as { webkit?: { messageHandlers?: { superegoIOS?: Handler } } }).webkit?.messageHandlers?.superegoIOS
+  if (typeof handler?.postMessage !== 'function') return
+  return {
+    async capabilities() {
+      const reply = await handler.postMessage({ v: 1, op: 'capabilities' })
+      if (!Array.isArray(reply) || !reply.every((item) => typeof item === 'string')) throw new Error('Invalid iOS capabilities')
+      return reply
+    },
+    async dismissKeyboard() {
+      const reply = await handler.postMessage({ v: 1, op: 'dismissKeyboard' })
+      if (typeof reply !== 'boolean') throw new Error('Invalid iOS keyboard reply')
+      return reply
+    },
+  }
+}
+
 export function webBridge(): SuperegoBridge {
   const listeners = new Set<(event: SuperegoEvent) => void>()
   const emit = (event: SuperegoEvent) => { for (const listener of listeners) listener(event) }
@@ -237,6 +255,7 @@ export function webBridge(): SuperegoBridge {
       `/artifact/${encodeURIComponent(machine === 'local' ? thread : `${thread}@${machine}`)}/${path.split('/').map(encodeURIComponent).join('/')}`,
     onEvent(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     web: true,
+    ios: iosBridge(),
   }
 }
 

@@ -1,6 +1,6 @@
 # Superego on iPhone
 
-Phase 1 is an XcodeGen project in `ios/`, not a new web client. Launch to a list of
+The app is an XcodeGen project in `ios/`, not a new web client. Launch to a list of
 saved instances, enter a Web access hostname or HTTPS origin, or tap a saved row.
 Back returns to the picker. Swipe to remove a shortcut; that **does not revoke access**.
 Revoke the device in the daemon's Web access settings. Addresses are saved on Connect,
@@ -32,48 +32,68 @@ server is down, pick another saved origin or manually add an independent HTTPS s
   login, state and network stack, plus getting WebKit traffic through it. Bonjour
   needs advertisement and local-network permission; LAN multicast isn't tailnet discovery.
 
-## After approval
+## Native boundary
 
-1. **External links.** Keep the selected origin in WebKit. Route user-initiated external
-   HTTP(S) links, including new windows, to the system browser. Reject unsolicited redirects
-   and arbitrary schemes. The scaffold blocks external top-level loads and popups instead.
-2. **Keyboard and safe areas.** Test the composer, rotation, keyboard dismissal and home
-   indicator on hardware first. Let SwiftUI size WebKit and the existing mobile viewport
-   do the rest. Fix only measured gaps; never subtract keyboard height twice.
-3. **Thread needs you.** Start with one personal daemon as the APNs provider, not a
-   separate service. On opt-in, request permission and register with APNs. Bind refreshed
-   tokens to an authenticated paired device and environment via a new daemon call. On
-   transition to needs-input send one generic alert with an opaque routing ID; resolve it
-   after reconnect and authentication. Remove registrations on revoke, opt-out or invalid
-   token. No background socket. Requires push entitlement, signed provisioning and a
-   [provider key on the server](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns).
-   For TestFlight beyond personal use, keep that key on a small authenticated, rate-limited
-   relay, **not on users' daemons**. TestFlight uses production APNs.
+Normal same-origin navigation stays in the window. WebKit delegates hand external HTTP(S)
+link taps and gesture-driven new windows (`window.open` included) to iOS. The system
+browser or a registered universal-link app handles them. Automatic popups are disabled;
+non-web schemes and external top-level redirects aren't opened. Embedded panes do not get
+to launch apps. SwiftUI keeps the device safe area but ignores the keyboard inset:
+`viewport.ts` already tracks WebKit’s visual viewport above the keyboard. The scroll view
+allows interactive keyboard dismissal without adding automatic content insets.
 
-Defer incoming shares (extension, App Group and destination handling), haptics and Face ID
-(no native keys yet). None of these bindings are installed in phase 1.
+`packages/app/src/renderer/index.tsx` still installs `webBridge()` in the absence of
+Electron's preload. The only addition is optional `window.superego.ios`, detected via
+`webkit.messageHandlers.superegoIOS`. `await window.superego.ios?.capabilities()` asks
+for `['externalLinks', 'dismissKeyboard']`; `await window.superego.ios?.dismissKeyboard()`
+returns whether editing ended. Calls use `{v: 1, op}` with `WKScriptMessageHandlerWithReply`.
+The handler checks the web view, main frame, HTTPS origin including port, root document
+and operation. There is no generic native command or URL opener. An address the user enters
+is not proof of server identity: require independent approval before adding sensitive calls.
+Older daemons still get native link handling; the JS API requires serving the updated UI.
 
-### Bridge boundary
+## Push notifications (design only)
 
-`packages/app/src/renderer/index.tsx` installs `webBridge()` when `window.superego` is
-absent. Don't inject an Electron substitute. Later register a `WKScriptMessageHandlerWithReply`
-called `superegoIOS` and feature-detect `window.webkit?.messageHandlers?.superegoIOS`
-in `webBridge()`. Negotiate `{v: 1, op: 'capabilities'}` via `postMessage` and expose
-optional typed capabilities on `SuperegoBridge`, retaining `web: true` and all daemon RPC.
-No handler means ordinary browser behavior. Native checks the sending web view, main frame,
-exact selected HTTPS security origin (including port), allowed document and message schema
-on every call. Never grant privileges to artifact pages, subframes or arbitrary pasted sites;
-require explicit native consent for sensitive operations. Return structured errors, not JS strings.
+Start with one personal daemon as the APNs provider, not a
+separate service. On opt-in, request permission and register with APNs. Bind refreshed
+tokens to an authenticated paired device and environment via a new daemon call. On
+transition to needs-input send one generic alert with an opaque routing ID; resolve it
+after reconnect and authentication. Remove registrations on revoke, opt-out or invalid
+token. No background socket. Requires push entitlement, signed provisioning and a
+[provider key on the server](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns).
+For TestFlight beyond personal use, keep that key on a small authenticated, rate-limited
+relay, **not on users' daemons**. TestFlight uses production APNs.
 
-## Build and run on a Mac
+## Mac setup
 
-Install Xcode 16 or newer, select it in Xcode Settings → Locations, install an iOS simulator
-runtime and create an iPhone simulator. From the repo root in a Mac checkout of this branch:
+Use a current App Store Connect–accepted Xcode (26 or newer), select its Command Line
+Tools in Xcode Settings → Locations, and sign in under Accounts with an Apple Developer
+Program team that can sign and upload. Install the iOS platform and a simulator runtime.
+From a Mac checkout of this branch:
 
 ```sh
 brew install xcodegen
 cd ios
-xcodegen generate
+cp -n Signing.example.xcconfig Signing.xcconfig
+open -e Signing.xcconfig
+```
+
+Fill in these two lines, with no quotes:
+
+- `DEVELOPMENT_TEAM =` the ten-character **Team ID** from developer.apple.com → Account →
+  Membership details (not your Apple ID or App Store Connect issuer ID).
+- `PRODUCT_BUNDLE_IDENTIFIER =` your permanent reverse-DNS identifier. Register it as an
+  explicit App ID under Certificates, Identifiers & Profiles → Identifiers → + → App IDs → App.
+  Use exactly the same identifier in App Store Connect. For Simulator only, a local unique
+  identifier and blank team suffice.
+
+Save the file. Both configurations use it; it and the generated project are ignored.
+Run `xcodegen generate` in `ios/` now and after changing `project.yml` or adding files.
+The AppIcon asset is the repo’s default iOS 1024px export flattened onto white.
+
+### Run before uploading
+
+```sh
 xcrun simctl list devices available
 # Set this to the UUID of an available iPhone running iOS 17 or newer.
 UDID='REPLACE_WITH_SIMULATOR_UUID'
@@ -82,16 +102,43 @@ xcrun simctl bootstatus "$UDID" -b
 xcodebuild -project Superego.xcodeproj -scheme Superego -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath .build build
 xcrun simctl install "$UDID" .build/Build/Products/Debug-iphonesimulator/Superego.app
-xcrun simctl launch "$UDID" example.superego.iphone
+APP=.build/Build/Products/Debug-iphonesimulator/Superego.app
+xcrun simctl launch "$UDID" "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")"
 ```
 
-For hardware, `open Superego.xcodeproj` after generation. Sign in to Xcode, select the
-Superego target → Signing & Capabilities → automatic signing, pick your Team and a unique
-bundle ID. Connect and trust the iPhone, enable Developer Mode, choose it as destination
-and press ⌘R. Generated project edits disappear on regeneration; put permanent signing
-choices in `project.yml`. No developer team is needed for Simulator.
+For hardware, `open Superego.xcodeproj`, connect and trust the iPhone, enable Developer
+Mode, choose it as destination and press ⌘R. Check automatic signing shows the right team.
+Connect Tailscale on the phone, pair, open a relayed machine, type, rotate and dismiss the
+keyboard. Check the composer clears the keyboard and home indicator without a second gap.
+Tap a web link and a new-window link; return and check the thread is intact. Try a failed
+load and Retry, switch servers, relaunch and verify pairing persists. Simulator networking
+may differ from the phone VPN. Linux checks do not compile Swift or exercise WebKit.
 
-Check on device: connect VPN, pair, open a relayed machine, type and dismiss the keyboard,
-return to Instances, switch servers, relaunch and verify pairing persists. Try an unreachable
-host and Retry. Simulator networking may differ from the phone's VPN. Linux checks do not
-compile Swift, validate signing or exercise WebKit.
+### TestFlight
+
+1. App Store Connect → Apps → + → New App. Select iOS, an available name, primary language,
+   the explicit bundle ID above, a unique internal SKU and the appropriate user access.
+   Create the record before uploading. An Account Holder, Admin or App Manager can create it.
+2. For each subsequent upload increment `CURRENT_PROJECT_VERSION` in `project.yml` and
+   regenerate. `MARKETING_VERSION` is the user-facing version. Choose **one** upload path:
+   - Xcode: select Superego and Any iOS Device (arm64), Product → Archive. In Organizer
+     select the archive → Distribute App → App Store Connect → Upload, use automatic signing,
+     review validation and upload. Don't use TestFlight Internal Only if external testing is planned.
+   - CLI: from `ios/`, use the signed-in Xcode account. `ExportOptions.plist` requests
+     automatic signing, App Store Connect **upload** and no build-number changes. The team
+     comes from the archive. No separate IPA uploader or credentials file is needed.
+
+```sh
+mkdir -p .build
+xcodebuild -project Superego.xcodeproj -scheme Superego -configuration Release \
+  -destination 'generic/platform=iOS' -allowProvisioningUpdates \
+  -archivePath "$PWD/.build/Superego.xcarchive" archive &&
+xcodebuild -exportArchive -archivePath "$PWD/.build/Superego.xcarchive" \
+  -exportOptionsPlist ExportOptions.plist -exportPath "$PWD/.build/upload" \
+  -allowProvisioningUpdates
+```
+
+3. Wait for processing in App Store Connect → TestFlight. Answer export compliance for the
+   actual build, add the build to an internal group and invite testers. Install via TestFlight.
+   For external testers supply beta details, contact and working reviewer access to a test
+   instance, then submit for Beta App Review. Don't give reviewers personal tailnet access.

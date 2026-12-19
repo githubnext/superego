@@ -27,6 +27,7 @@ it('follows what the daemon offers as it changes', async () => {
   vi.stubGlobal('WebSocket', FakeSocket)
   const { webBridge } = await import('../src/renderer/web-bridge.ts')
   const bridge = webBridge()
+  expect(bridge.ios).toBeUndefined()
   const entries: MachineEntry[] = []
   bridge.onEvent((event: SuperegoEvent) => { if (event.method === '$machines') entries.push(...(event.params as MachineEntry[])) })
   const settle = async (check: () => boolean) => { for (let i = 0; i < 50 && !check(); i++) await new Promise((r) => setTimeout(r, 0)) }
@@ -93,5 +94,28 @@ it.each(['hello', 'machines.watch', 'version_mismatch', 'wrong generation'])('cl
       expect(entry?.state).toBe('connected')
       expect(entry?.error).toBeUndefined()
     }
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+})
+
+it('keeps web RPC and exposes only the iPhone handler’s versioned operations', async () => {
+  vi.useFakeTimers()
+  const postMessage = vi.fn().mockResolvedValueOnce(['externalLinks', 'dismissKeyboard']).mockResolvedValueOnce(true)
+    .mockResolvedValueOnce([1]).mockRejectedValueOnce(new Error('Rejected'))
+  vi.stubGlobal('webkit', { messageHandlers: { superegoIOS: { postMessage } } })
+  vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box', protocol: 'https:' })
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  vi.stubGlobal('WebSocket', FakeSocket)
+  try {
+    const { webBridge } = await import('../src/renderer/web-bridge.ts')
+    const bridge = webBridge()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(bridge.web).toBe(true)
+    expect((await bridge.machines())[0]?.state).toBe('connected')
+    expect(postMessage).not.toHaveBeenCalled()
+    expect(await bridge.ios?.capabilities()).toEqual(['externalLinks', 'dismissKeyboard'])
+    expect(await bridge.ios?.dismissKeyboard()).toBe(true)
+    expect(postMessage.mock.calls).toEqual([[{ v: 1, op: 'capabilities' }], [{ v: 1, op: 'dismissKeyboard' }]])
+    await expect(bridge.ios?.capabilities()).rejects.toThrow('Invalid iOS capabilities')
+    await expect(bridge.ios?.dismissKeyboard()).rejects.toThrow('Rejected')
   } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
 })

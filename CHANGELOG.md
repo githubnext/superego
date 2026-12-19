@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The iPhone app remembers Web access addresses and opens external links in the system browser.
+
 - On a phone, a project's conversation is titled with the project's name, as it is on desktop.
 - On a phone, a button under the composer, at the right of its footer, counts unread threads elsewhere; tapping it goes to the next, as ⌘. does.
 - Extensions can put small buttons in the composer's footer row, at its right end, with the `composer.footer` slot (extension API 5.89).
