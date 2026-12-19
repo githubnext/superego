@@ -18,3 +18,16 @@
   animation: unread-none 1.5s ease both; pointer-events: none;
 }
 @keyframes unread-none { 0% { opacity: 0; transform: translate(-50%, 4px); } 12%, 75% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; } }
+
+/* On a phone, over the composer (and its suggestions): what ⌘. would go through, a tap going there. At the row's end,
+   quiet as a suggestion's pill, a dot in the accent; it eases in rather than popping. */
+.unread-next { display: flex; justify-content: flex-end; animation: unread-next .18s ease-out both; }
+.unread-next:not(:last-child) { margin-bottom: 6px; }
+.unread-next__pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; cursor: default;
+  font: inherit; font-size: var(--superego-text-sm); font-variant-numeric: tabular-nums; color: var(--superego-text); background: var(--superego-bg);
+  box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .12));
+}
+.unread-next__pill svg { color: var(--superego-muted); }
+.unread-next__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--superego-accent); }
+@keyframes unread-next { from { opacity: 0; transform: translateY(4px); } }

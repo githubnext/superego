@@ -16,14 +16,24 @@ export function unreadList(projects: readonly Project[], selection?: Selection) 
 import type { Scope } from './shared.ts'
 
 /**
+ * What ⌘. walks: the projects it looks in (the one shown only, for `project`, when a thread of one is shown), and the
+ * unread threads in them (`unreadList`); the mobile pill counts these.
+ */
+export function unreadInScope(projects: Project[], selection: Selection | undefined, scope: Scope) {
+  const project = scope === 'project' ? projects.find((s) => s.machine.id === selection?.machine && s.threads.some((t) => t.id === selection?.thread)) : undefined
+  const within = project ? [project] : projects
+  return { within, list: unreadList(within, selection) }
+}
+
+/**
  * The next unread thread after the one shown, in the sidebar's order (in its project only, for `project`), around to
  * the start; never the one shown.
  */
 export function nextUnread(projects: Project[], selection: Selection | undefined, scope: Scope): Selection | undefined {
-  const project = projects.find((s) => s.machine.id === selection?.machine && s.threads.some((t) => t.id === selection?.thread))
   const key = (machine: string, thread: string) => `${machine}/${thread}`
-  const unread = new Set(unreadList(projects, selection).map(({ machine, thread }) => key(machine, thread.id)))
-  const order: Selection[] = (scope === 'project' && project ? [project] : projects).flatMap((s) => s.threads.map((thread) => ({ machine: s.machine.id, thread: thread.id })))
+  const { within, list } = unreadInScope(projects, selection, scope)
+  const unread = new Set(list.map(({ machine, thread }) => key(machine, thread.id)))
+  const order: Selection[] = within.flatMap((s) => s.threads.map((thread) => ({ machine: s.machine.id, thread: thread.id })))
   const at = order.findIndex((o) => o.machine === selection?.machine && o.thread === selection.thread)
   for (let step = 1; step <= order.length; step++) {
     const next = order[(at + step + order.length) % order.length]!
