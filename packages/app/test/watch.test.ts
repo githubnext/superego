@@ -451,3 +451,22 @@ it("says a failed watch on its machine's row until it goes through, but not a dr
   w.unwant(user)
   off()
 })
+
+it('takes its value from an answer of another shape (file.watch’s), folding its notifications in', async () => {
+  vi.spyOn(window.superego, 'call').mockImplementation(async (_machine, method, params) => {
+    calls.push({ method, params })
+    return method === 'unwatch' ? null : { sub: 'f1', content: 'a', editor: true }
+  })
+  const w = sharedWatch<{ content: string; editor?: string }>('m', 'file.watch', { thread: 't', path: `p${++n}` },
+    (value, _method, params) => ({ ...value, content: params.content }), ['file.changed'],
+    { answer: (result: { sub: string; content: string; editor?: boolean }) => ({ content: result.content, ...(result.editor ? { editor: result.sub } : {}) }) })
+  const user = {}
+  const off = w.subscribe(() => {})
+  w.want(user, true)
+  await settle()
+  expect(w.value).toEqual({ content: 'a', editor: 'f1' })
+  emit('file.changed', { sub: 'f1', content: 'b' })
+  expect(w.value).toEqual({ content: 'b', editor: 'f1' })
+  w.unwant(user)
+  off()
+})

@@ -12,7 +12,7 @@ import { Button, Menu } from '@superegotools/ui'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { call, machine as client, useAppSetting } from './client.ts'
+import { call, machine as client, useAppSetting, useFileWatch } from './client.ts'
 import type { EditorSlotProps } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
 import { fileKind } from './lookups.ts'
@@ -228,20 +228,14 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
 
   // The file on disk as it changes, whoever changes it (the agent, another editor, git), watched on its machine.
   const connected = machine.state === 'connected'
+  const watching = useFileWatch(machine.id, connected, thread.id, path)
   useEffect(() => {
-    if (!connected) return
-    const peer = client(machine.id)
-    let sub: string | undefined
-    let stopped = false
-    const off = peer.on('file.changed', (params) => { if (params.sub === sub) applyRef.current(params.content) })
-    peer.call('file.watch', { thread: thread.id, path }).then((result) => {
-      if (stopped) return void peer.call('unwatch', { sub: result.sub }).catch(() => {})
-      sub = result.sub
-      if ('editor' in result && result.editor === true) editor.current = sub
-      applyRef.current(result.content)
-    }, (error: Error) => setNote({ text: `Not following the file: ${error.message}`, error: true }))
-    return () => { stopped = true; editor.current = undefined; off(); if (sub) void peer.call('unwatch', { sub }).catch(() => {}) }
-  }, [machine.id, connected, thread.id, path])
+    editor.current = watching.value?.editor
+    if (watching.value) applyRef.current(watching.value.content)
+  }, [watching.value])
+  useEffect(() => {
+    if (watching.error) setNote({ text: `Not following the file: ${watching.error.message}`, error: true })
+  }, [watching.error])
 
   // With auto-save off, its pane's tab says it has edits to save. (Turned on, the window's UnsavedFiles saves them.)
   useTabUnsaved(!autoSave && dirty)

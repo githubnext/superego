@@ -60,9 +60,10 @@ const RETRY_LAST = 30_000
  * How a watch treats what it hears. `keep`: its last value outlives it (`KEPT` of them, the latest), and a watch of the
  * same thing made later starts from it, stale until its own answer comes: a page drawn again (a Settings tab gone back
  * to) shows what it had at once rather than nothing. `share`: each new value takes over the parts of the last that are
- * the same (`keepSame`), so what's drawn from those parts sees them unchanged.
+ * the same (`keepSame`), so what's drawn from those parts sees them unchanged. `answer`: its value from the watch
+ * method's answer, for a method that answers other than `{ sub, value }` (`file.watch`'s `{ sub, content }`).
  */
-export type WatchOptions = { keep?: boolean; share?: boolean }
+export type WatchOptions = { keep?: boolean; share?: boolean; answer?: (result: any) => unknown }
 /** How many ended watches' last values are kept (`WatchOptions.keep`). */
 const KEPT = 64
 const keptValues = new Map<string, unknown>()
@@ -183,7 +184,7 @@ export class SharedWatch<T> {
       if (this.options.keep && this.value !== undefined && !this.state.kept) this.#set({ ...this.state, kept: true })
     }
     this.#stop = stop
-    ;(client.call as (method: string, params: unknown) => Promise<{ sub: string; value: T }>)(this.method, this.params).then((result) => {
+    ;(client.call as (method: string, params: unknown) => Promise<{ sub: string; value?: T }>)(this.method, this.params).then((result) => {
       if (run.phase !== 'asking') { void client.call('unwatch', { sub: result.sub }).catch(() => {}); return }
       const { early } = run
       if (early.some((heard) => heard.method === 'watch.end' && heard.params.sub === result.sub)) {
@@ -194,7 +195,7 @@ export class SharedWatch<T> {
       run = { phase: 'watching', sub: result.sub }
       this.#retryIn = RETRY_FIRST
       if (this.#reported) { this.#reported = false; clearProblem(this.machineId, this.#what) }
-      let next = result.value
+      let next = (this.options.answer ? this.options.answer(result) : result.value) as T
       for (const { method, params } of early) if (params.sub === result.sub) next = this.fold(next, method, params)
       this.#heard(next)
     }).catch((error: unknown) => {
@@ -743,6 +744,16 @@ export function useHoverPreload(preload: (() => (() => void) | void) | undefined
     },
   }), [])
 }
+
+/**
+ * A file on a machine as it changes on disk (`file.watch`), whoever changes it: its content (null: gone), and `editor`,
+ * the subscription to save through (`file.saveEditor`) when the daemon lets this window edit it as its editor.
+ */
+export type WatchedFile = { content: string | null; editor?: string }
+export const useFileWatch = (machineId: MachineId, connected: boolean, thread: string, path: string) =>
+  useWatchState<WatchedFile>(machineId, connected, 'file.watch', { thread, path }, foldFile, ['file.changed'], FILE)
+const foldFile = (value: WatchedFile, _method: string, params: Notifications['file.changed']) => ({ ...value, content: params.content })
+const FILE: WatchOptions = { answer: (result: { sub: string; content: string | null; editor?: boolean }) => ({ content: result.content, ...(result.editor ? { editor: result.sub } : {}) }) }
 
 /** Who is using a machine now: its daemon's clients, and why asking failed. */
 export const useClients = (machineId: MachineId, connected: boolean) =>
