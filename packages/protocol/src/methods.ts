@@ -963,7 +963,37 @@ export type Methods = {
   'relay.as': { params: { caller: Caller; method: string; params?: unknown }; result: unknown }
   /** Drop a link and connect again, as after a login or a reinstall there. */
   'machine.reconnect': { params: { id: string }; result: null }
+
+  /**
+   * A browser's window (Web access): the other machines' profile and extension UIs it lets run, and those it put off
+   * ("Not now"), kept here for the device it's paired as (the desktop app keeps its own windows'). Then `web.uiChanged`
+   * to that device's connections as they change. Only a web connection's own calls: refused to a thread's shell, an
+   * extension, or a call passed on (`relay.as`).
+   */
+  'web.ui': { params: {}; result: WebUiLists }
+  /** Let these sources of a machine's profile UI run in this device's window, in place of any allowed or declined before. */
+  'web.allowUi': { params: Omit<AllowedUi, 'at'>; result: null }
+  /** Not now: don't ask in this device's window again until its sources change. */
+  'web.declineUi': { params: Omit<AllowedUi, 'at'>; result: null }
+  /** No UI of that machine's profile (without `dir`, none of the machine's) runs in this device's window any more. */
+  'web.revokeUi': { params: { machine: string; dir?: string }; result: null }
 }
+
+/**
+ * A profile's (or installed extension's) UI from another machine allowed to run in a window: from that machine, that
+ * profile, exactly those sources (`hash`, the window's own SHA-256 of what it received, never the machine's word).
+ */
+export type AllowedUi = {
+  /** The machine as the window's computer knows it (its id in machines.json). */
+  machine: string
+  profile: ProfileRef
+  hash: string
+  files: { path: string; size: number }[]
+  /** When it was allowed (ms). */
+  at: number
+}
+/** What a window allows (`web.ui`), and what it put off. */
+export type WebUiLists = { allowed: AllowedUi[]; declined: AllowedUi[] }
 
 /** An extension as `extension.inspect` reports it. */
 export type ExtensionReport = {
@@ -1037,6 +1067,8 @@ export type Notifications = {
   'machines.changed': { sub: string; value: MachineEntry[] }
   /** A notification from a machine reached through this daemon, for a connection that has called it. */
   'relay.event': { machine: string; method: string; params: unknown }
+  /** A web connection's device's allowed and declined UIs changed (`web.allowUi`, from any of its windows). */
+  'web.uiChanged': WebUiLists
 }
 
 export type MethodName = keyof Methods

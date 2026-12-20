@@ -1,7 +1,8 @@
 // Over the composer of a thread on another machine whose profile, or an extension installed there, has UI not allowed in
 // this window: one quiet notice to allow them all or not, and what they are (their files, each to read as it would run,
 // in a pane); and, in a pane whose kind nothing here has, the same to allow (MissingPane). Put off ("Not now"), it's
-// remembered on this computer for those sources, and the thread's header says so instead, a click from asking again.
+// remembered on this computer (a browser's: by the daemon serving it, web-ui-allow.ts) for those sources, and the
+// thread's header says so instead, a click from asking again.
 // See profile-ui.ts.
 import { Fragment, useState, type ReactNode } from 'react'
 import { Button, FileTextIcon } from '@superegotools/ui'
@@ -55,8 +56,7 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
   const dispatch = useRegistry().router.dispatch
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
-  // A browser runs no other machine's profile UI: it has no say of this computer's to ask for (see web-bridge.ts).
-  if (!pending.length || thread.archived || window.superego.web) return null
+  if (!pending.length || thread.archived) return null
   const files = pending.flatMap((p) => p.files.map((file) => ({ ...file, ui: p })))
   const total = files.reduce((sum, file) => sum + file.size, 0)
   // Each said in turn; one that fails is said, the others go ahead.
@@ -147,8 +147,7 @@ export function PaneLoadError({ scope, machine, thread }: Pick<PaneProps, 'machi
  * machine's installed extensions'), the kind may be one of theirs: said, with each to allow right there.
  */
 export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; thread: ThreadInfo; kind: string }) {
-  const waiting = usePendingUis(machine.id, thread)
-  const pending = window.superego.web ? [] : waiting
+  const pending = usePendingUis(machine.id, thread)
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
   const issues = [...useUnloadedUis().values()].filter((issue) => issue.machine === machine.id && (issue.profile.extension || issue.profile.dir === thread.profile?.dir))

@@ -4,7 +4,7 @@
 // than this computer's own decides nothing about whether its profile's UI runs here: the window (or the CLI) hashes
 // what it received and runs it only once this computer allowed that hash (see ui-allowed.ts). No Node imports: the
 // renderer uses this too.
-import { importsOf, UI_SHARED_MODULES, type ProfileRef, type ProfileUiEntry } from '@superegotools/protocol'
+import { importsOf, UI_SHARED_MODULES, type AllowedUi, type ProfileRef, type ProfileUiEntry } from '@superegotools/protocol'
 
 /** A module of a profile's UI as `profile.module` serves it: its path in its folder, and its code. */
 export type ProfileModule = { path: string; code: string }
@@ -129,15 +129,7 @@ export async function hashProfileUi(sources: ProfileUiSources): Promise<string> 
 }
 
 /** A profile's UI allowed to run in this computer's window: from that machine, that profile, those exact sources. */
-export type AllowedUi = {
-  /** The machine as this computer knows it (its id in machines.json). */
-  machine: string
-  profile: ProfileRef
-  hash: string
-  files: { path: string; size: number }[]
-  /** When it was allowed (ms). */
-  at: number
-}
+export type { AllowedUi } from '@superegotools/protocol'
 
 /**
  * Which profile an allowance is of: one of the app's own by its scope and name (its folder moves with every update of

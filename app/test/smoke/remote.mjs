@@ -1,6 +1,8 @@
 // The second machine's profile UI: the thread works without it, and the window asks; it runs once allowed here, stops
-// when its sources change, and is taken out when revoked, with a reload offered. A Browser pane at its localhost, forwarded
-// here, its width kept there. Then Superego on each machine.
+// when its sources change, and is taken out when revoked, with a reload offered. A browser on Web access, a phone's width:
+// it waits there too, said in a pane it would fill and on the machine's row, allowed there for that browser alone. A
+// Browser pane at its localhost, forwarded here, its width kept there. Then Superego on each machine.
+import { BrowserWindow } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { asProject, copyRef, home, notice, openNotice, openRow, pageAt } from './common.mjs'
@@ -80,6 +82,51 @@ export default async function remote(t, s) {
   await t.until(`[...document.querySelectorAll('${notice('revoked-ui')} button')].some((b) => b.textContent === 'Reload')`, 'revoked: a reload offered in the window')
   await t.click(`${notice('revoked-ui')} button`, 'Later')
   await t.until(`!document.querySelector('.revoked-ui-notice')`, 'revoked: the reload put off')
+
+  // A browser on Web access, a phone's width: the same UI waits there, said where it's missed, allowed there for that
+  // browser alone (kept by this machine's daemon for its device; the desktop's list is its own).
+  const port = 20000 + Math.floor(Math.random() * 20000)
+  await t.call('settings.set', { key: 'web.port', value: port })
+  await t.call('settings.set', { key: 'web.access', value: 'local' })
+  const before = (await t.call('web.devices', {})).map((d) => d.id)
+  const { link } = await t.until(`window.superego.call('local', 'web.pair', {}).catch(() => undefined)`, 'a pairing link')
+  // The run's own window, while the phone's is open too.
+  const main = t.win()
+  const desktop = t.on(() => main.webContents, 'desktop')
+  // A session of its own: a device of its own, not one paired before on these cookies (they go to every port).
+  const phone = new BrowserWindow({ show: false, width: 390, height: 844, webPreferences: { partition: 'smoke-remote-phone', sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+  const p = t.on(() => phone.webContents, 'phone')
+  await phone.loadURL(link)
+  await p.until(`window.superego?.web === true && Boolean(document.querySelector('.app__mobilebar'))`, 'the phone’s page')
+  const pane = (await desktop.call('pane.open', { thread: onSecond, kind: 'smoke-board' }, s.second)).id
+  await p.click('.app__mobilebar button')
+  await p.until(`[...document.querySelectorAll('.app__drawer .superego-list-item')].some((li) => li.textContent.includes('over on second'))`, 'the remote thread in the phone’s drawer')
+  await p.run(`[...document.querySelectorAll('.app__drawer .superego-list-item')].find((li) => li.textContent.includes('over on second')).click()`)
+  await p.until(`document.querySelector('.profile-ui-notice')?.textContent.includes('Second’s profile default has UI code')`, 'asked over the composer in the browser')
+  await p.until(`(() => { const tab = document.querySelector('.strip__tab[data-pane="${pane}"]'); tab?.click(); return tab?.classList.contains('is-focused') })()`, 'the pane’s tab')
+  await p.until(`document.querySelector('.missing-pane')?.textContent.includes('No pane of kind “smoke-board” here yet') && [...document.querySelectorAll('.missing-pane__ui')].some((r) => r.textContent.includes('Second’s profile default') && r.querySelector('button')?.textContent === 'Allow')`, 'the pane says what it waits on, with Allow, in the browser')
+  await p.shot('web-ui-pane')
+  await p.click('.app__mobilebar button')
+  await p.until(`Boolean(document.querySelector('.app__drawer .app__settings'))`, 'Settings at the foot of the drawer')
+  await p.click('.app__drawer .app__settings')
+  await p.until(`[...document.querySelectorAll('.settings__row')].some((r) => r.textContent === 'Manage machines…')`, 'Settings on the phone')
+  await p.click('.settings__row', 'Manage machines…')
+  const row = `document.querySelector('.machine-row[data-machine="${s.second}"]')`
+  await p.until(`${row}?.querySelector('.machine-row__ui-summary')?.textContent === 'UI from 1 profile waiting'`, 'waiting on the machine’s row in the browser')
+  await p.run(`${row}.querySelector('.machine-row__ui-summary').click()`)
+  await p.until(`[...${row}.querySelectorAll('.machine-row__ui button')].some((b) => b.textContent === 'Allow')`, 'Allow on the row')
+  await p.run(`[...${row}.querySelectorAll('.machine-row__ui button')].find((b) => b.textContent === 'Allow').click()`)
+  await p.until(`${row}.querySelector('.machine-row__ui-summary')?.textContent === 'UI from 1 profile runs here' && !${row}.querySelector('.setting__error')`, 'allowed from the browser')
+  await p.shot('web-ui-machines')
+  if (!readFileSync(`${home}/web-ui.json`, 'utf8').includes('"default"')) t.fail('allowed in the browser, not kept in web-ui.json')
+  if (readFileSync(`${home}/ui-allowed.json`, 'utf8').includes('"default"')) t.fail("allowed in the browser, allowed in the desktop's windows too")
+  await desktop.check(`!document.querySelector('.remote-badge')`, "the browser's allowing ran the UI in the desktop's window")
+  // Unpaired: what it allowed goes with it.
+  phone.destroy()
+  for (const device of await t.call('web.devices', {})) if (!before.includes(device.id)) await t.call('web.revoke', { id: device.id })
+  await t.until(() => !readFileSync(`${home}/web-ui.json`, 'utf8').includes('"default"'), "an unpaired browser's allowed UI forgotten")
+  await t.call('settings.set', { key: 'web.access', value: 'off' })
+  await t.call('pane.close', { thread: onSecond, pane }, s.second)
 
   // Superego on each machine: its title bar says whose, and switches to another's; the Superego row opens the one last chosen.
   const pickAgent = (machine) => t.run(`(() => {

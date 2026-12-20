@@ -49,6 +49,7 @@ import { registerStorage, WORKTREES, worktreeOf } from './storage.ts'
 import { createThreads } from './threads.ts'
 import { Values } from './values.ts'
 import { openWebAccess } from './web-access.ts'
+import { WebUiAllowed } from './web-ui.ts'
 import { writeOnce } from './write-atomic.ts'
 import { isArchived } from './thread-archive.ts'
 
@@ -395,12 +396,14 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     await profiles.declareSettings()
   })()
 
+  /** What each browser's window lets run of other machines' UI (web-ui.ts): its devices' lists go as they do. */
+  const webUi = new WebUiAllowed(options.dataDir)
   const daemon: Daemon = {
     machine,
     settings,
     profilesLoaded: loadingProfiles,
     serve: (peer, transport = {}) => serveClient(peer, transport, {
-      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart,
+      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart, webUi,
     }),
     async close() {
       host.state.closing = true
@@ -432,7 +435,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     settings: [{ key: ONBOARDED, title: 'Setup done', default: false, type: { type: 'boolean' }, hidden: () => true }],
   })
   const webAccess = await openWebAccess({
-    options, settings, router: host.router, clients, relay, serve: daemon.serve, cwdOf: async (id) => (await threads.get(id)).meta.cwd,
+    options, settings, router: host.router, clients, relay, serve: daemon.serve, webUi, cwdOf: async (id) => (await threads.get(id)).meta.cwd,
   })
   return daemon
 }

@@ -8,7 +8,8 @@ import { connect, createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineApp, PROTOCOL_VERSION, RpcError, type Hello, type SettingsSnapshot } from '@superegotools/protocol'
+import { defineApp, PROTOCOL_VERSION, RpcError, RpcPeer, type Hello, type SettingsSnapshot } from '@superegotools/protocol'
+import type { MachineReach } from '../src/relay.ts'
 import { MemorySettingsStore } from '@superegotools/settings'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 import { GRANT_IDLE, serveWeb, webOrigin, type ServedByTailscale, type WebServer } from '../src/web.ts'
@@ -547,12 +548,12 @@ describe('other tailscaleds', () => {
 
 describe('the daemon’s web access', () => {
   const app = defineApp({ name: 'superego', id: 'superego' })
-  const open = async (values: Record<string, never> = {}) => {
+  const open = async (values: Record<string, never> = {}, { reach }: { reach?: () => MachineReach } = {}) => {
     process.env.SUPEREGO_MODEL = 'faux'
     const root = join(dir, 'root')
     await mkdir(root, { recursive: true })
     await writeFile(join(root, 'index.html'), '<h1>app</h1>')
-    const daemon = await openDaemon({ app, dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), webRoot: root, settingsStore: new MemorySettingsStore(values) })
+    const daemon = await openDaemon({ app, dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), webRoot: root, settingsStore: new MemorySettingsStore(values), ...(reach ? { reach } : {}) })
     const server = await listen(daemon, join(dir, 'superego.sock'))
     const { peer, socket: sock } = await connectSocket(join(dir, 'superego.sock'))
     await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
@@ -641,6 +642,75 @@ describe('the daemon’s web access', () => {
     expect((await http(port, at.replace('page.html', 'secret.txt'))).status).toBe(403)
     expect((await http(port, at.replace('page.html', '..%2Fsecret.txt'))).status).toBe(403)
     await close()
+  })
+
+  it("keeps the UI a browser's window allows, for its device alone, from its own calls alone, until it's unpaired", async () => {
+    const port = 20000 + Math.floor(Math.random() * 20000)
+    // It reaches one other machine, "box".
+    const reach = () => ({
+      list: () => [{ id: 'box', label: 'Box', state: 'connected' }], call: async () => null, offers: () => false,
+      onEvent: () => () => {}, reconnect: () => {}, close: async () => {},
+    }) as unknown as MachineReach
+    const values = { 'web.access': 'local' as never, 'web.port': port as never }
+    let opened = await open(values, { reach })
+    await until(async () => Boolean((await opened.section()).data))
+    /** A paired browser's connection, speaking the protocol over its WebSocket. */
+    const browser = async (cookie: string) => {
+      const { ws } = await socket(port, { cookie }, { keep: true })
+      const peer = new RpcPeer((line) => { ws.send(line.trimEnd()); return true })
+      ws.on('message', (data) => peer.receive(String(data)))
+      await peer.call('hello', { client: 'web', version: PROTOCOL_VERSION })
+      return { peer, close: () => ws.close() }
+    }
+    const pairOne = async () => cookieFrom(await pairWith(port, { code: (await opened.peer.call<{ code: string }>('web.pair', {})).code }))
+    const phone = await pairOne()
+    const laptop = await pairOne()
+    const ui = { machine: 'box', profile: { scope: 'user', name: 'board', dir: '/box/extensions/board', extension: true }, hash: 'h1', files: [{ path: 'ui.ts', size: 32 }] }
+
+    const one = await browser(phone)
+    const two = await browser(phone)
+    const heard: unknown[] = []
+    two.peer.on('web.uiChanged', (lists: unknown) => { heard.push(lists) })
+    expect(await one.peer.call('web.ui', {})).toEqual({ allowed: [], declined: [] })
+    await one.peer.call('web.allowUi', ui)
+    const allowed = { allowed: [{ ...ui, at: expect.any(Number) }], declined: [] }
+    expect(await one.peer.call('web.ui', {})).toEqual(allowed)
+    // Its other window hears it; another device has its own say.
+    await until(async () => heard.length === 1)
+    expect(heard[0]).toEqual(allowed)
+    const other = await browser(laptop)
+    expect(await other.peer.call('web.ui', {})).toEqual({ allowed: [], declined: [] })
+    // Only another machine's UI, one it reaches: this one's profiles keep its own rules.
+    await expect(one.peer.call('web.allowUi', { ...ui, machine: 'local' })).rejects.toMatchObject({ kind: 'not_found' })
+    await expect(one.peer.call('web.allowUi', { ...ui, machine: 'elsewhere' })).rejects.toMatchObject({ kind: 'not_found' })
+    // Only a browser's own call: not passed on, not the desktop's or an agent's shell (no device), not an extension's.
+    await expect(one.peer.call('relay.as', { caller: {}, method: 'web.allowUi', params: ui })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(opened.peer.call('web.allowUi', ui)).rejects.toMatchObject({ kind: 'unsupported' })
+    const agent = await connectSocket(join(dir, 'superego.sock'))
+    await agent.peer.call('hello', { client: 'cli', version: PROTOCOL_VERSION, from: 't1' })
+    await expect(agent.peer.call('web.ui', {})).rejects.toMatchObject({ kind: 'unsupported' })
+    agent.socket.destroy()
+    // Put off instead, then revoked: asked again.
+    await one.peer.call('web.declineUi', ui)
+    expect(await one.peer.call('web.ui', {})).toEqual({ allowed: [], declined: [{ ...ui, at: expect.any(Number) }] })
+    await one.peer.call('web.allowUi', { ...ui, declined: true })
+    expect(await one.peer.call('web.ui', {})).toEqual(allowed)
+    for (const b of [one, two, other]) b.close()
+
+    // Kept across a restart.
+    await opened.close()
+    opened = await open(values, { reach })
+    await until(async () => Boolean((await opened.section()).data))
+    const again = await browser(phone)
+    expect(await again.peer.call('web.ui', {})).toEqual(allowed)
+    again.close()
+    // Unpaired: its list goes with it.
+    const devices = await opened.peer.call<{ id: string; lastSeen: number }[]>('web.devices', {})
+    const phoneId = phone.split('=')[1]!.split('.')[0]!
+    expect(devices.map((d) => d.id)).toContain(phoneId)
+    await opened.peer.call('web.revoke', { id: phoneId })
+    await until(async () => !(await readFile(join(dir, 'web-ui.json'), 'utf8')).includes(phoneId))
+    await opened.close()
   })
 
   it('refuses to pair while web access is off', async () => {

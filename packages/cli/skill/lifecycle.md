@@ -71,7 +71,8 @@ loads unvouched. Files its code reads or starts at run time aren't covered.
 | A **daemon half** (a profile's or the app's) | Node's full access on its machine (a project's once allowed) |
 
 Another machine's profile UI is allowed on this computer (the thread's notice, or
-`superego profile allow-ui <name> -m <machine>`) for a hash of the sources received; any change asks again. **Revoke** (Settings → Manage machines…)
+`superego profile allow-ui <name> -m <machine>`) for a hash of the sources received; any change asks again. A browser's
+window (Web access) allows from its own notice, kept by the machine serving it for that paired device. **Revoke** (Settings → Manage machines…)
 removes what it registered, aborts its `signal` and runs its cleanup. It can't undo what the code already did or stop
 what it left running untied (a timer, a global, a request); the window offers a reload, which does.
 

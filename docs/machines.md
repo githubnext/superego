@@ -169,6 +169,10 @@ the window's full authority over every machine.
 superego profile allow-ui <name> -m <machine>   # or Allow on the notice; Settings → Manage machines… lists them, with Revoke
 ```
 
+In a browser on Web access (and the iPhone app), Allow works the same: the machine serving the page keeps what that
+browser allowed, for its paired device alone; unpairing the device forgets it. The command line allows for the desktop
+app's windows only.
+
 A data view (blocks from a daemon half) runs no code in the window and needs no allowing; its buttons still run that
 machine's actions.
 

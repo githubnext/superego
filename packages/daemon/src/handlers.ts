@@ -3,7 +3,7 @@
 // call is `invalid_params`, as an action's is. What it watches ends with it.
 import { randomUUID } from 'node:crypto'
 import {
-  arr, bool, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
+  arr, bool, consentRefused, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
   type MachineInfo, type Methods, type Notifications, type PageEvent, type RpcPeer,
 } from '@superegotools/protocol'
 import { serveSettings } from '@superegotools/settings'
@@ -17,6 +17,7 @@ import { inProject } from './profile-writes.ts'
 import type { ProfileHost } from './profile-host.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
+import type { WebUiAllowed } from './web-ui.ts'
 import type { WindowImages } from './window-images.ts'
 
 // Only the socket which started the current session can present a local editor watch.
@@ -24,6 +25,12 @@ const editorSessions = new WeakMap<Host, { owner: object; expiresAt: number; dir
 const thread = str()
 const EXPOSURE = union([lit('ui'), lit('cli'), lit('outside')])
 const PROFILE_REF = { scope: union([lit('user'), lit('project'), lit('app')]), name: str(), dir: str(), source: opt(str()) }
+/** A UI a browser's window allows or puts off (`web.allowUi`): its machine, profile, and the hash of its sources. */
+const WEB_UI = {
+  machine: str(), profile: obj({ ...PROFILE_REF, extension: opt(lit(true)) }), hash: str(), files: arr(obj({ path: str(), size: int() })),
+}
+/** A browser's say over the UI its window runs: never passed on (`relay.as`). */
+const WEB_UI_METHODS = new Set(['web.ui', 'web.allowUi', 'web.declineUi', 'web.revokeUi'])
 /** A method's params, open to more: a newer client may send what an older daemon of its generation doesn't know yet. */
 const params = (properties: Parameters<typeof obj>[0]) => obj(properties, { open: true })
 /**
@@ -61,6 +68,10 @@ const PARAMS: Record<string, JsonSchema> = {
   'extension.inspect': params({ thread: opt(str()) }),
   // Anyone's JSON too, taken as far as it reads (see the extension host's uiProblems).
   'extension.uiProblems': params({ extensions: unknown(), profiles: unknown() }),
+  'web.ui': params({}),
+  'web.allowUi': params(WEB_UI),
+  'web.declineUi': params(WEB_UI),
+  'web.revokeUi': params({ machine: str(), dir: opt(str()) }),
 }
 const parsers = new Map(Object.entries(PARAMS).map(([method, schema]) => [method, paramsParser(method, schema)]))
 
@@ -78,11 +89,13 @@ export type Served = {
   files: ReturnType<typeof threadFiles>
   images: WindowImages
   outsideMayStart(): boolean
+  /** What each browser's window lets run of other machines' UI (web-ui.ts). */
+  webUi: WebUiAllowed
 }
 
 /** Serve one connection: its methods registered on `peer`, until the returned cleanup, as it disconnects. */
 export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?: () => void }, served: Served): () => void {
-  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images } = served
+  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images, webUi } = served
   const { options, settings, router, values } = host
   const subs = new Map<string, () => unknown>()
   const connection = serveConnection(peer, { ...(hangUp ? { hangUp } : {}) })
@@ -103,6 +116,23 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   const relayed = relay.connect((machine, method, params) => notify('relay.event', { machine, method, params }))
   /** A new watch's id: it lasts until unwatched, or the connection ends. */
   const sub = () => randomUUID()
+  /**
+   * The browser a `web.ui`, `web.allowUi`… call is from: its window's own say over what UI runs in it, as the device
+   * it's paired as.
+   * Never a thread's shell's or an extension's, nor anything but a web connection's.
+   */
+  const deviceOf = (caller: Caller): string => {
+    const device = via?.device
+    if (!device) throw new RpcError('unsupported', "Only a browser's window keeps the UI it allows here: the desktop app keeps its own")
+    if (caller.from || caller.extension) throw consentRefused("Let a machine's profile UI run in this window")
+    return device
+  }
+  /** One of the other machines this daemon reaches: only their UI is a window's to allow (its own profiles keep its rules). */
+  const reached = (id: string) => {
+    if (id === 'local' || !relay.entries().some((m) => m.id === id)) throw new RpcError('not_found', `No machine ${id}`)
+  }
+  // Its device's lists, as any of its windows changes them.
+  const offWebUi = via?.device ? webUi.onChange((device, lists) => { if (device === via.device) notify('web.uiChanged', lists) }) : () => {}
   // Reads and watches; every intent is an action, served below under its id. Each call is for a caller: the
   // connection's own, or one another machine passes on (`relay.as`).
   const handlers: Record<string, (params: any, caller: Caller) => unknown> = {
@@ -142,7 +172,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'relay.call': ({ machine: target, method, params }: Methods['relay.call']['params'], caller) => relayed.call(target, method, params, caller),
     // A daemon passing its own client's call on: for that client, never more than this connection may.
     'relay.as': ({ caller: given, method, params }: Methods['relay.as']['params']) => {
-      if (method === 'relay.as' || method === 'hello' || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
+      if (method === 'relay.as' || method === 'hello' || WEB_UI_METHODS.has(method) || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
       const run = lookup(method)
       if (!run) throw new RpcError('unknown_method', `Unknown method ${method}`)
       const caller: Caller = { ...own(), ...(given.from && !from ? { from: given.from } : {}), ...(given.extension ? { extension: given.extension } : {}) }
@@ -251,6 +281,10 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     /** The window's extensions, as each declares itself: those without a daemon half become known here (see declare). */
     'extension.declare': async ({ extensions: abouts }: { extensions: ExtensionAbout[] }) => { extensions.declare(abouts); return null },
     'extension.inspect': ({ thread }: Methods['extension.inspect']['params']) => extensions.inspect(thread),
+    'web.ui': async (_params: Methods['web.ui']['params'], caller) => webUi.lists(deviceOf(caller)),
+    async 'web.allowUi'(entry: Methods['web.allowUi']['params'], caller) { const device = deviceOf(caller); reached(entry.machine); await webUi.set(device, entry, 'allowed'); return null },
+    async 'web.declineUi'(entry: Methods['web.declineUi']['params'], caller) { const device = deviceOf(caller); reached(entry.machine); await webUi.set(device, entry, 'declined'); return null },
+    async 'web.revokeUi'({ machine: id, dir }: Methods['web.revokeUi']['params'], caller) { await webUi.revoke(deviceOf(caller), id, dir); return null },
     /** What this window's UI halves say is wrong with the extensions here, for `extension.inspect`, while it's connected. */
     'extension.uiProblems': async (said: Methods['extension.uiProblems']['params']) => { extensions.uiProblems(self, said); return null },
   }
@@ -291,6 +325,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   // What a page this client hosts did, for the session driving it.
   const offPageEvents = peer.on('page.event', (event: PageEvent) => pages.event(self, event))
   return () => {
+    offWebUi()
     disconnect()
     connection.close()
     offPageEvents()

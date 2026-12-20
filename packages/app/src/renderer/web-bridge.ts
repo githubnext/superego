@@ -1,7 +1,8 @@
 // Superego in a browser: the same window as the desktop app, with `window.superego` over a WebSocket to the daemon that served the
 // page (its Web access setting), instead of Electron's preload. That daemon is "local", and every machine it reaches is
 // here too: calls for them go through it (`relay.call`) and their news comes back from it (`relay.event`). What the
-// desktop keeps in its main process (the app's own settings) is kept in this browser.
+// desktop keeps in its main process is kept in this browser (the app's own settings), or by that daemon for the device this
+// browser is paired as (the other machines' UI it lets run: web-ui-allow.ts).
 import { Channels, PROTOCOL_VERSION, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superegotools/protocol'
 import type { SettingsStore } from '@superegotools/settings'
 import { carriesFiles, uploadAttachments } from '@superegotools/client/uploads'
@@ -10,6 +11,7 @@ import { APP } from '../shared/app-settings.ts'
 import { storedThemes } from '../shared/themes.ts'
 import { pageApp } from './page-app.ts'
 import { askPairing, LIMITED, type Pairing } from './pair-gate.ts'
+import { webUiAllow } from './web-ui-allow.ts'
 
 const SETTINGS = 'superego.appSettings'
 /** Imported themes, kept in this browser (a desktop keeps them in <dataDir>/themes). */
@@ -85,6 +87,10 @@ export function webBridge(): SuperegoBridge {
   /** Away, and every machine reached through it with it. */
   const away = (state: MachineEntry['state']) => setEntries(entries.map((m) => m.state === 'disabled' ? m : { ...m, state }))
   let machinesSub: string | undefined
+  /** How many times it connected: once more, it may have missed news. */
+  let connected = 0
+  // The other machines' UI this window lets run: kept by the daemon, for this browser's device.
+  const ui = webUiAllow((method, params) => send(method, params), emit)
 
   // ── The daemon, over a WebSocket that reconnects ───────────────────────────────────────────────────────────────
   let peer: RpcPeer | undefined
@@ -144,6 +150,7 @@ export function webBridge(): SuperegoBridge {
           if (sub === machinesSub) setEntries(value.map((m) => m.id === 'local' ? { ...m, ...entries.find((e) => e.id === 'local'), ...colourOf(m) } : m))
           return
         }
+        if (method === 'web.uiChanged') return ui.heard(method, params)
         // What it offers changed since hello: `has` follows.
         if (method === 'features.changed') {
           const { features, extensions } = params as Notifications['features.changed']
@@ -173,6 +180,8 @@ export function webBridge(): SuperegoBridge {
           peer = next
           retry = 500
           resolve(next)
+          // Allowed or revoked in another window meanwhile: this one hears it now.
+          if (connected++) void ui.reconnected().catch((error: Error) => console.error(`The UI this window allows: ${error.message}`))
         } catch (error) {
           reject(error)
           // A close during the handshake already rejected the call and scheduled another attempt.
@@ -211,7 +220,7 @@ export function webBridge(): SuperegoBridge {
     .then((paired) => paired === 'ok' ? connect() : ask(paired === 'limited' ? LIMITED : 'That link has expired or was used already.'), () => connect())
 
   // ── The app's own endpoint, here in the page ───────────────────────────────────────────────────────────────────
-  const app = pageApp(emit, { store, themes: storedThemes({ get: () => localStorage.getItem(THEMES), set: (value) => localStorage.setItem(THEMES, value) }), actions: {
+  const app = pageApp(emit, { store, answers: ui.answers, themes: storedThemes({ get: () => localStorage.getItem(THEMES), set: (value) => localStorage.setItem(THEMES, value) }), actions: {
     /** This page's own connection, or the serving daemon's link to another machine. */
     'machine.reconnect': {
       info: { id: 'machine.reconnect', title: 'Reconnect a machine', runs: 'app', expose: ['ui'] },
@@ -221,6 +230,7 @@ export function webBridge(): SuperegoBridge {
         return null
       },
     },
+    ...ui.actions,
   } })
 
   /** A call on the daemon, its larger attachments sent ahead as uploads (see @superegotools/client's uploads.ts). */

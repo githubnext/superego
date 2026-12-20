@@ -14,6 +14,7 @@ import type { Relay } from './relay.ts'
 import { describeInstance, otherInstances, startServe, stopServe, whois, type TailnetNode, type TailscaleState } from './tailscale.ts'
 import { serveWeb, webOrigin, type ServedByTailscale, type WebServer } from './web.ts'
 import { WebDevices } from './web-devices.ts'
+import type { WebUiAllowed } from './web-ui.ts'
 
 /** The socket Tailscale serve proxies to, in a folder of its own in the data folder; undefined when the path is too long for one. */
 function serveSocketOf(dataDir: string): string | undefined {
@@ -21,7 +22,7 @@ function serveSocketOf(dataDir: string): string | undefined {
   return Buffer.byteLength(path) < 100 ? path : undefined
 }
 
-export async function openWebAccess({ options, settings, router, clients, relay, serve, cwdOf }: {
+export async function openWebAccess({ options, settings, router, clients, relay, serve, webUi, cwdOf }: {
   options: Pick<DaemonOptions, 'dataDir' | 'webRoot'>
   settings: SettingsRegistry
   router: Router<DaemonContext>
@@ -29,12 +30,15 @@ export async function openWebAccess({ options, settings, router, clients, relay,
   relay: Relay
   /** The daemon's own, for a browser's connection. */
   serve: Daemon['serve']
+  /** What each device's window lets run of other machines' UI: a device gone takes its list with it. */
+  webUi: WebUiAllowed
   /** A thread's folder, for the artifacts it serves. */
   cwdOf(thread: string): Promise<string>
 }) {
   const webDevices = await WebDevices.open(options.dataDir)
   /** What it listens to, let go of as it closes: no change after that serves again. */
   const life = new Lifetime('Web access')
+  life.add(webDevices.onRevoke((id) => void webUi.forget(id).catch((error: Error) => console.error(`Forgetting ${id}'s allowed UI: ${error.message}`))))
   let web: WebServer | undefined
   let webKey = ''
   let webError: string | undefined

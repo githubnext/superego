@@ -40,6 +40,40 @@ it('follows what the daemon offers as it changes', async () => {
   vi.unstubAllGlobals()
 })
 
+it("asks the daemon serving it for the other machines' UI it lets run, and hears its changes", async () => {
+  vi.resetModules()
+  const storage = new Map<string, string>()
+  vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box:1', protocol: 'http:', pathname: '/', search: '' })
+  vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) })
+  const sent: { method: string; params: unknown }[] = []
+  const ui = { machine: 'mac', profile: { scope: 'user', name: 'board', dir: '/x/board', extension: true }, hash: 'h1', files: [] }
+  vi.stubGlobal('WebSocket', class extends FakeSocket {
+    override send(line: string) {
+      const request = JSON.parse(line) as { id: number; method: string; params: unknown }
+      if (!/^web\.(ui|allowUi|declineUi|revokeUi)$/.test(request.method)) return super.send(line)
+      sent.push({ method: request.method, params: request.params })
+      this.receive({ jsonrpc: '2.0', id: request.id, result: request.method === 'web.ui' ? { allowed: [], declined: [] } : null })
+    }
+  })
+  const { webBridge } = await import('../src/renderer/web-bridge.ts')
+  const bridge = webBridge()
+  const told: SuperegoEvent[] = []
+  bridge.onEvent((event) => { if (event.machine === 'app') told.push(event) })
+  expect(await bridge.call('app', 'profileUi.allowed', {})).toEqual([])
+  // Only the source's own fields: not what the window knows of it besides (a pending UI's `declined`).
+  expect(await bridge.call('app', 'profile.allowUi', { ...ui, declined: true })).toBeNull()
+  expect(await bridge.call('app', 'profile.revokeUi', { machine: 'mac', dir: '/x/board' })).toBeNull()
+  expect(sent).toEqual([
+    { method: 'web.ui', params: {} }, { method: 'web.allowUi', params: ui }, { method: 'web.revokeUi', params: { machine: 'mac', dir: '/x/board' } },
+  ])
+  FakeSocket.last.receive({ jsonrpc: '2.0', method: 'web.uiChanged', params: { allowed: [{ ...ui, at: 1 }], declined: [] } })
+  for (let i = 0; i < 50 && told.length < 2; i++) await new Promise((r) => setTimeout(r, 0))
+  expect(told).toEqual([
+    { machine: 'app', method: 'profileUi.allowed', params: [{ ...ui, at: 1 }] }, { machine: 'app', method: 'profileUi.declined', params: [] },
+  ])
+  vi.unstubAllGlobals()
+})
+
 it('pairs with the ticket in the address, after taking it out of the address, then connects by cookie alone', async () => {
   vi.resetModules()
   const storage = new Map<string, string>()

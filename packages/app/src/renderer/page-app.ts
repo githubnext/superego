@@ -12,9 +12,12 @@ export type PageAppAction = { info: ActionInfo; run(params: never): Promise<unkn
 
 /**
  * `store`: where its settings are kept, `themes` its imported themes (both in memory unless given); `actions`: the page's
- * own, beside `app.settings.set` and the themes'.
+ * own, beside `app.settings.set` and the themes'; `answers`, its own answers to what the app is asked (a browser's
+ * allowed UI: web-ui-allow.ts).
  */
-export function pageApp(emit: (event: SuperegoEvent) => void, { store = new MemorySettingsStore(), themes = storedThemes(), actions: more = {} }: { store?: SettingsStore; themes?: ThemeStore; actions?: Record<string, PageAppAction> } = {}) {
+export function pageApp(emit: (event: SuperegoEvent) => void, { store = new MemorySettingsStore(), themes = storedThemes(), actions: more = {}, answers = {} }: {
+  store?: SettingsStore; themes?: ThemeStore; actions?: Record<string, PageAppAction>; answers?: Partial<BrowserAppHandlers>
+} = {}) {
   const settings = new SettingsRegistry(store)
   registerAppSettings(settings, { themes })
   const theme = themeActions(themes, settings)
@@ -44,9 +47,10 @@ export function pageApp(emit: (event: SuperegoEvent) => void, { store = new Memo
     'action.log': async () => [],
     'app.ready': async () => ({}),
     'service.get': async () => ({ phase: 'current', busy: false, deferred: false }),
-    // Another machine's profile UI (reached through this daemon) is allowed only on a desktop: none runs here.
+    // Another machine's profile UI runs only once the page says it may (a browser's: web-ui-allow.ts); a test's, none.
     'profileUi.allowed': async () => [],
     'profileUi.declined': async () => [],
+    ...answers,
   } satisfies BrowserAppHandlers
   return {
     settings,
