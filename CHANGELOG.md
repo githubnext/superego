@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a phone, the Projects drawer draws each project's threads as a tree under its row, with guide lines (a lead's lanes a level deeper, under its title), every thread's line 36 high as Schedules and Settings are, and the selected row a fill instead of a card.
 - In a browser on Web access and in the iPhone app, Allow on another machine's profile or extension UI works (it failed with "profile.allowUi is part of the desktop app"), kept by the serving machine for that paired device; a thread or pane waiting on such UI says so there, with Allow.
 - On an iPhone's home screen, the page's root attribute for the status bar's blur is `data-status-blur`, named for what it does; it was `data-ios-standalone`.
 - The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.

@@ -58,7 +58,9 @@
 .app__sidebar { position: relative; width: var(--superego-sidebar); flex: none; min-height: 0; overflow: hidden; padding: 0 10px; display: flex; flex-direction: column; }
 .app__sidebar:not(:has(> :not(template))) { display: none; }
 :is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item:hover { background: var(--superego-fill); }
-:is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item.is-selected { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+.app:not(.is-narrow) .app__sidebar .superego-list-item.is-selected { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+/* In a phone's drawer, the selected row a fill, no edge: a card there jumped the rows' rhythm. */
+.app__drawer > .app__sidebar .superego-list-item.is-selected, .app__drawer > .app__sidebar .superego-list-item.is-selected:hover { background: var(--superego-selected); box-shadow: none; color: var(--superego-text); }
 /* Threads held together (sidebar/held.ts) look selected, the last one picked (the bundle's top card) ringed in the
    accent; while they're held, the thread shown no longer does, unless it's one of them. */
 :is(.app:not(.is-narrow) .app__sidebar, .app__drawer > .app__sidebar) .superego-list-item.is-held { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }

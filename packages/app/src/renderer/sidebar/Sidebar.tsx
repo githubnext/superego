@@ -63,9 +63,9 @@ import { conversationOn } from './conversation.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
   ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
-  shownRows, sidebarSteps, threadFold,
+  shownRows, sidebarSteps, threadFold, treeLines,
   under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
-  type Source, type Tone, type Word,
+  type Source, type Tone, type TreeLine, type Word,
 } from './model.ts'
 import { draftId } from '../history.ts'
 import { promptDrop, stage, threadDrop, threadTarget, type Drop } from './drop.ts'
@@ -430,23 +430,26 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
   return <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}<span className="psb-word__text">{text}</span></span>
 }
 
+const sameTree = (a: TreeLine | undefined, b: TreeLine | undefined) =>
+  a === b || (Boolean(a && b) && a!.level === b!.level && a!.more === b!.more && a!.through.join() === b!.through.join())
+
 const sameSeat = (a: Seat | undefined, b: Seat | undefined) =>
   a === b || (Boolean(a && b) && a!.id === b!.id && a!.label === b!.label && a!.colour === b!.colour && a!.online === b!.online)
 
 /** A thread's line in a project (or the foot), skipped when its thread, placement, selection and seat haven't changed. */
-export const ThreadRow = memo(function ThreadRow({ line, seat, chip, lane, after, selected, failed, onSelect }: {
-  line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean
+export const ThreadRow = memo(function ThreadRow({ line, tree, seat, chip, lane, after, selected, failed, onSelect }: {
+  line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean
   failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
 }) {
   const onOpen = useCallback(() => onSelect({ machine: line.at.machine, thread: line.at.thread.id }), [onSelect, line.at.machine, line.at.thread.id])
   return (
     <ThreadMenu at={line.at} failed={failed}>
-      <ThreadLine line={line} seat={seat} chip={chip} selected={selected} lane={lane} after={after} onOpen={onOpen} />
+      <ThreadLine line={line} tree={tree} seat={seat} chip={chip} selected={selected} lane={lane} after={after} onOpen={onOpen} />
     </ThreadMenu>
   )
 }, (a, b) =>
   a.line.at.machine === b.line.at.machine && a.line.at.thread === b.line.at.thread
-  && a.line.depth === b.line.depth && a.line.fold === b.line.fold && a.line.folded === b.line.folded
+  && a.line.depth === b.line.depth && a.line.fold === b.line.fold && a.line.folded === b.line.folded && sameTree(a.tree, b.tree)
   && sameSeat(a.seat, b.seat) && a.chip === b.chip && a.lane === b.lane && a.after === b.after
   && a.selected === b.selected && a.failed === b.failed && a.onSelect === b.onSelect)
 
@@ -468,6 +471,8 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   const seat = seatOf(row)
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
   const shown = under(row, folds, keep)
+  // On a phone, its lines a tree under the row, guides drawn to each.
+  const tree = narrow ? treeLines(row, shown) : undefined
   const canFold = foldable(row)
   // On one machine, the row is its conversation: held as a thread's line is.
   const holdKey = !lines && lead ? keyOf(lead) : undefined
@@ -510,7 +515,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
             )}
           </ListItem>
         </RowMenu>
-        {shown.map((line) => {
+        {shown.map((line, i) => {
           // A machine whose projects aren't heard yet has no seat: its thread's line is drawn without one.
           const seat = machineOf(line.at.machine)
           // On one machine the row names it; a lane its lead started on another says where it runs. The project's
@@ -522,11 +527,11 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
               {line.lead && seat
                 ? (
                   <ThreadMenu at={line.at} failed={failed}>
-                    <LeadLine project={row.id} seat={seat} line={line} selected={lit(line.at)}
+                    <LeadLine project={row.id} seat={seat} line={line} tree={tree?.[i]} selected={lit(line.at)}
                       onOpen={() => open(`Opening ${row.name} on ${seat.label}`, seat)} />
                   </ThreadMenu>
                 )
-                : <ThreadRow line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
+                : <ThreadRow line={line} tree={tree?.[i]} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
                     lane={isLane(line.at, row.leads)} after={after} failed={failed} onSelect={select} />}
             </Fragment>
           )
@@ -583,24 +588,41 @@ export function useLit() {
   return settings.open && !narrow ? { selection: undefined, keep: undefined, draft: undefined } : { selection, keep, draft }
 }
 
-/** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */
-const placed = (line: Line) => ({
-  'data-depth': line.depth, ...(line.depth ? { style: { '--depth': line.depth } as CSSProperties } : {}),
+/**
+ * A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. In a project's tree (a
+ * phone's), its level (`--psb-level`) and its guides (`--psb-tree`, styles.css draws them).
+ */
+const placed = (line: Line, tree?: TreeLine) => ({
+  'data-depth': line.depth,
+  ...(line.depth || tree ? { style: { ...(line.depth ? { '--depth': line.depth } : {}), ...(tree ? { '--psb-level': tree.level, '--psb-tree': guides(tree) } : {}) } as CSSProperties } : {}),
   ...(line.fold ? { 'aria-expanded': !line.folded } : {}),
 })
+
+/**
+ * A tree line's guides, as backgrounds: the line down from its parent (on past it to its next sibling, or ending at it)
+ * with its arm across to it, and the lines of the levels above passing by. A level's guide runs under its parent's
+ * glyph: the project's icon (`--psb-tree-x`), a step (`--psb-tree-step`) in for each level.
+ */
+const GUIDE = 'linear-gradient(var(--psb-guide), var(--psb-guide))'
+const guideAt = (level: number) => `calc(var(--psb-tree-x) + ${level - 1} * var(--psb-tree-step))`
+const guides = ({ level, more, through }: TreeLine) => [
+  ...through.map((k) => `${GUIDE} ${guideAt(k)} 0 / 1px 100% no-repeat`),
+  `${GUIDE} ${guideAt(level)} 0 / 1px ${more ? '100%' : '50%'} no-repeat`,
+  `${GUIDE} ${guideAt(level)} 50% / var(--psb-tree-arm) 1px no-repeat`,
+].join(', ')
 
 /**
  * A machine's conversation, a line of its project's on several: named after its machine ("This computer", "workbox"),
  * its chip and its word; offline, muted. Its lanes under it fold by its caret.
  */
-function LeadLine({ project, seat, line, selected, onOpen }: { project: string; seat: Seat; line: Line; selected: boolean; onOpen(): void }) {
+function LeadLine({ project, seat, line, tree, selected, onOpen }: { project: string; seat: Seat; line: Line; tree?: TreeLine | undefined; selected: boolean; onOpen(): void }) {
   const { selection } = useSelection()
   const lead = line.at
   const word = wordOf({ leads: [lead], threads: seat.family }, selection)
   const held = heldClass(useHeldRow(keyOf(lead)))
   return (
     <ListItem {...threadDrop(lead, onOpen)} data-of={project} data-machine={seat.id} data-hold={keyOf(lead)} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''} ${held}`} selected={selected} onClick={onOpen}
-      onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
+      onKeyDown={(event) => lineKeys(event, line)} {...placed(line, tree)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">{seat.signIn ? 'sign in' : 'offline'}</span>}>
       <span className="psb-other__name" title={lead.thread.title}>
         <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{seat.label}</span>
@@ -620,7 +642,7 @@ function LeadLine({ project, seat, line, selected, onOpen }: { project: string; 
  * another machine). Muted on a machine offline.
  * `after`: the first of a project's other threads after its lanes, set apart from them.
  */
-export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
+export function ThreadLine({ line, tree, seat, chip, lane, after, selected, onOpen }: { line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
   const { thread } = line.at
   // Its machine's chip even where the project has no folder there the window has heard of.
   const machine = useMachines().find((m) => m.id === line.at.machine)
@@ -630,7 +652,7 @@ export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: 
   return (
     <Carded at={line.at}>
       <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
-        data-thread={keyOf(line.at)} data-hold={keyOf(line.at)} {...placed(line)}
+        data-thread={keyOf(line.at)} data-hold={keyOf(line.at)} {...placed(line, tree)}
         leading={<Mark thread={thread} />}
         onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
         <span className="psb-other__name">

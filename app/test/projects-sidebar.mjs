@@ -21,7 +21,7 @@
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
-// each thread's line checked to be one line, 32 high, as the desktop's a touch bigger), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it), `threads-heading` (the Superego agent off: a plain Threads heading in its row's place, its threads still there).
+// each thread's line checked to be one line, 36 high, as the desktop's a touch bigger, on a tree under its project), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it), `threads-heading` (the Superego agent off: a plain Threads heading in its row's place, its threads still there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -305,7 +305,9 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   await t.settled()
   await t.shot('pinned-project', sidebar)
-  // Focused on Superego (from its row's right-click): its row, its pinned thread, the bar.
+  // Focused on Superego (from its row's right-click): its row, its pinned thread, the bar. Scrolled to it first: a
+  // real click misses a row out of sight.
+  await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').scrollIntoView({ block: 'center' })`)
   await t.mouse(`.psb [data-project="${projects.superego.id}"]`, { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-row-menu'))`, "the row's menu")
   await run(`[...document.querySelectorAll('.psb-row-menu .superego-menu__item')].find((i) => i.textContent.trim() === 'Focus on project').click()`)
@@ -335,7 +337,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   // On a phone (the web build, paired by Web access; workbox made up in its page too): the drawer on Projects,
   // Superego's lead here open (tapped there, the drawer opened again: a line per machine's lead, each with its lanes
-  // under it), then scrolled to its end. Each thread's line one line, its time at its end after its title, 32 high (the desktop sidebar, a touch bigger).
+  // under it), then scrolled to its end. Each thread's line one line, its time at its end after its title, 36 high (the desktop sidebar, a touch bigger), stepped in on its project's tree.
   // workbox there too, made up in the page as the window makes it up: its entry in the machines this computer's daemon
   // lists, and what's asked of it there (relayed) answered in the page.
   const { p, phone, both } = await openPhone(t, { script: `(() => {
@@ -375,7 +377,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]'))`, 'the drawer')
   await p.run(`document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]').click()`)
-  await p.until(`!document.querySelector('.app__drawer') && document.querySelector('.app__mobiletitle')?.textContent.includes(${JSON.stringify(superego.title)})`, "Superego's lead on the phone")
+  await p.until(`!document.querySelector('.app__drawer') && document.querySelector('.app__mobiletitle')?.textContent.includes('Superego')`, "Superego's lead on the phone")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer .psb :is(.psb-row, .psb-lead).is-selected'))`, 'the drawer again, the lead selected')
   await p.until(`document.querySelectorAll('.app__drawer .psb-other').length >= 8`, "the projects' threads")
@@ -385,8 +387,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     const title = li.querySelector('.psb-other__title').getBoundingClientRect(), end = li.querySelector('.superego-list-item__trailing')?.getBoundingClientRect()
     return { text: li.textContent, height: Math.round(li.getBoundingClientRect().height), oneLine: !end || Math.abs((title.top + title.bottom) - (end.top + end.bottom)) < 4, apart: !end || end.left >= title.right }
   })`)
-  const off = lines.filter((line) => line.height !== 32 || !line.oneLine || !line.apart)
-  if (off.length) t.fail(`the phone's thread lines, not each one line 32 high, its time after its title: ${JSON.stringify(off)}`)
+  const off = lines.filter((line) => line.height !== 36 || !line.oneLine || !line.apart)
+  if (off.length) t.fail(`the phone's thread lines, not each one line 36 high, its time after its title: ${JSON.stringify(off)}`)
   phone.destroy()
   await run(`window.superego.call('local', 'settings.set', { key: 'web.access', value: 'off' })`)
 

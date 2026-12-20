@@ -189,10 +189,22 @@
 .psb-lead-menu [data-disabled] .psb-dot { opacity: .5; }
 .psb-menu-danger { color: var(--superego-status-error); }
 
-/* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 32
-   high, a project's row and the gaps between them roomier, the head's buttons, carets, focus bar and Settings' row
-   taller; its foot over the screen's bottom edge. */
-.app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 32px; }
+/* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 36
+   high, as the foot's Schedules and Settings are; a project's row and the gaps between them roomier, the head's
+   buttons, carets and focus bar taller; its foot over the screen's bottom edge. */
+.app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 36px; }
+/* A project's lines a tree under its row (Sidebar.tsx's `treeLines`): each a step in for its level (`--psb-level`),
+   its glyph under its parent's name, its guides (`--psb-tree`, backgrounds) drawn over the row from its parent's glyph,
+   the project's icon (`--psb-tree-x`) a step in for each level (`--psb-tree-step`), an arm across to its own. The
+   lanes after the row's own line sit under its lead's title; Threads' word over the rest goes, the tree says it. The
+   lines meet, so their guides run on unbroken. */
+.app__drawer .psb { --psb-guide: color-mix(in srgb, var(--superego-faint) 45%, transparent); }
+.app__drawer .psb-project .psb-other { --psb-tree-x: 14px; --psb-tree-step: 18px; --psb-tree-arm: calc(var(--psb-tree-step) - 8px);
+  position: relative; margin-left: 0; padding-left: calc(var(--psb-tree-x) + var(--psb-level, 1) * var(--psb-tree-step) - 6px); }
+.app__drawer .psb-project .psb-other::before { content: ''; position: absolute; inset: 0; background: var(--psb-tree, none); pointer-events: none; }
+.app__drawer .psb-project .psb-label { display: none; }
+.app__drawer .psb-project > .superego-list { gap: 0; }
+.app__drawer .psb-snoozed { margin-left: 44px; }
 .app__drawer .psb__head { height: 44px; padding-top: 0; }
 .app__drawer .psb__actions { gap: 2px; padding: 3px; border-radius: 10px; }
 .app__drawer .psb__actions .superego-icon-button { width: 34px; height: 34px; min-height: 34px; border-radius: 8px; }
@@ -204,7 +216,7 @@
 .app__drawer .psb__problem .psb__problem-dismiss { width: 30px; height: 30px; min-height: 30px; }
 .app__drawer .psb-empty__new { min-height: 36px; }
 .app__drawer .psb-empty .psb-folder { height: var(--psb-line); }
-.app__drawer .psb :is(.psb-settings, .psb-destination) { height: 40px; min-height: 40px; }
+.app__drawer .psb :is(.psb-settings, .psb-destination) { height: var(--psb-line); min-height: var(--psb-line); }
 .app__drawer .psb-settings .psb-commands { width: 34px; height: 34px; min-height: 34px; margin-right: -5px; border-radius: 8px; }
 .app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 :root[data-keyboard] .app__drawer .psb-foot { padding-bottom: 10px; }

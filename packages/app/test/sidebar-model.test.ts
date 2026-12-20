@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '../../sdk/src/testing.ts'
 import type { Project, Status, ThreadInfo } from '@superegotools/protocol'
-import { draftedRow, focusOn, foldable, INACTIVE, inactive, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, shownRows, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
+import { draftedRow, focusOn, foldable, INACTIVE, inactive, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, shownRows, sidebarSteps, threadFold, treeLines, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -571,3 +571,30 @@ it("keeps a project led here on one machine though its lead's lanes run on anoth
 })
 
 const keyOfAt = (at: At) => `${at.machine}/${at.thread.id}`
+
+it("draws a project's lines as a tree on a phone: its lead's lanes under the row's lead, its other threads beside them, guides passing by", () => {
+  const one: Source[] = [{ machine: local, projects: [project('site', 'Site', 1, { 'mac-daemon': 'lead' })], threads: [
+    t('lead', { in: 'site' }), t('lane', { in: 'site', parent: 'lead', activeAt: 3 }), t('sub', { in: 'site', parent: 'lane' }),
+    t('lane2', { in: 'site', parent: 'lead', activeAt: 2 }), t('other', { in: 'site', activeAt: 5 }), t('other2', { in: 'site', activeAt: 4 }),
+  ] }]
+  const row = projectRows(one, undefined, 'created').rows[0]!
+  const lines = under(row, new Set(), undefined)
+  expect(lines.map((l) => l.at.thread.id)).toEqual(['lane', 'sub', 'lane2', 'other', 'other2'])
+  expect(treeLines(row, lines)).toEqual([
+    // The lanes a level under the row's lead, the project's guide passing by them on to its other threads.
+    { level: 2, more: true, through: [1] },
+    { level: 3, more: false, through: [1, 2] },
+    { level: 2, more: false, through: [1] },
+    { level: 1, more: true, through: [] },
+    { level: 1, more: false, through: [] },
+  ])
+  // On several machines, each machine's lead a line of the tree, its lanes under it.
+  const both: Source[] = [
+    { machine: local, projects: [project('app', 'App', 1, { 'box-daemon': 'box-lead' })], threads: [t('near', { in: 'app' })] },
+    { machine: box, projects: [project('app', 'App', 1, { 'box-daemon': 'box-lead' })], threads: [t('box-lead', { in: 'app' }), t('box-lane', { in: 'app', parent: 'box-lead' })] },
+  ]
+  const split = projectRows(both, undefined, 'created').rows[0]!
+  const splitLines = under(split, new Set(), undefined)
+  expect(splitLines.map((l) => l.at.thread.id)).toEqual(['box-lead', 'box-lane', 'near'])
+  expect(treeLines(split, splitLines).map((l) => [l.level, l.more])).toEqual([[1, true], [2, false], [1, false]])
+})

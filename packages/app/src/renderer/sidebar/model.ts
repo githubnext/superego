@@ -371,6 +371,35 @@ export function under(row: ProjectRow, folded: Folded, selection: Picked | undef
   return lines.filter((line) => isAt(selection, line.at)).map(({ at, lead }) => ({ at, depth: 0, lead, folded: false }))
 }
 
+/**
+ * On a phone, a project's lines as a tree under its row (`under`'s, in its order): each line's level (1 for its other
+ * threads and a machine's lead on several; on one machine, its lead's lanes 2, under the row's line that names the
+ * lead; a step further for each thread a line is under), whether a later line is its sibling (`more`: its guide goes
+ * on down past it, else it ends at it, an elbow), and the levels above it whose guides pass by it (`through`), as a
+ * file tree's │ ├ └.
+ */
+export type TreeLine = { level: number; more: boolean; through: number[] }
+export function treeLines(row: ProjectRow, lines: readonly Line[]): TreeLine[] {
+  const one = !several(row)
+  let lane = false
+  const levels = lines.map((line) => {
+    if (line.depth === 0) lane = one && isLane(line.at, row.leads)
+    return line.depth + (lane ? 2 : 1)
+  })
+  // Whether a later line sits at `level` before any line above it ends that level's branch.
+  const goesOn = (from: number, level: number) => {
+    for (let j = from + 1; j < levels.length; j++) {
+      if (levels[j]! < level) return false
+      if (levels[j] === level) return true
+    }
+    return false
+  }
+  return levels.map((level, i) => ({
+    level, more: goesOn(i, level),
+    through: Array.from({ length: level - 1 }, (_, k) => k + 1).filter((k) => goesOn(i, k)),
+  }))
+}
+
 /** Whether a row has anything under it to fold. */
 export const foldable = (row: ProjectRow) => under(row, new Set(), undefined).length > 0
 
