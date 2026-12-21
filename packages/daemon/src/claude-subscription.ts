@@ -1,9 +1,9 @@
 // Superego doesn't use Claude subscription tokens as API keys: pi-ai would send them as Claude Code does. It treats
 // any Anthropic key containing "sk-ant-oat" as one, and sends it with Claude Code's user agent, `x-app: cli` and Claude
-// Code's beta header (docs/research/claude-code-agent.md, §7). pi-ai finds such a token in the environment
-// (ANTHROPIC_OAUTH_TOKEN, or any of its Anthropic variables holding one), in a stored key, or in a stored OAuth
-// sign-in. Here the auth context hides the first, and the Anthropic provider refuses the rest, so no request pi-ai
-// builds ever carries one.
+// Code's beta header (§7 of https://reforge.build/githubnext/superego/documents/90). pi-ai finds such a token in the
+// environment (ANTHROPIC_OAUTH_TOKEN, or any of its Anthropic variables holding one), in a stored key, or in a stored
+// OAuth sign-in. Here the auth context hides the first, and the Anthropic provider refuses the rest, so no request
+// pi-ai builds ever carries one.
 import { defaultProviderAuthContext, type AuthContext, type AuthResult } from '@earendil-works/pi-ai'
 import type { Provider } from '@earendil-works/pi-ai/models'
 

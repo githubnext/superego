@@ -3,11 +3,12 @@
 // back its page (`p`, as the harness's `t.on` makes one), the window, its debugger, `metrics(height)` (the keyboard up:
 // a shorter page), `shot(name)` (the screen into $SUPEREGO_SHOWCASE_OUT, with the status bar and home indicator drawn
 // in) and `both(name, before)` (in light and dark). `script` runs in the page before its own (phone-look dresses the
-// daemon's messages with it). It's Safari's page; `host(kind)` reloads it as another host's, each with its quirks
-// (docs/research/mobile-web-and-ios.md): `standalone`, a home-screen web app (`navigator.standalone`; WebKit's
-// containing block and visual viewport short of the top inset, 812 of the screen's 874; the system's status-bar blur
-// drawn in, fading out past the inset), or `wrapper`, the iPhone app's web view (the whole screen, no
-// `navigator.standalone`, its bridge's handler), or Safari's again. Used by phone-look.mjs and projects-sidebar.mjs.
+// daemon's messages with it). It's Safari's page; `host(kind)` reloads it as another host's, each with its quirks (the
+// report https://reforge.build/githubnext/superego/documents/94): `standalone`, a home-screen web app
+// (`navigator.standalone`; WebKit's containing block and visual viewport short of the top inset, 812 of the screen's
+// 874; the system's status-bar blur drawn in, fading out past the inset), or `wrapper`, the iPhone app's web view (the
+// whole screen, no `navigator.standalone`, its bridge's handler), or Safari's again. Used by phone-look.mjs and
+// projects-sidebar.mjs.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 

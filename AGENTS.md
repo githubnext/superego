@@ -4,6 +4,7 @@
 - Surface every failure, to the console and the UI.
 - User-visible app changes, including extension API changes: one plain line in `CHANGELOG.md`'s `## Unreleased`. Skip website, docs, distribution-only changes, refactors, tests and tooling.
 - Open work (bugs, plans, ideas) is tracked as Issues and Tasks on Reforge, project `githubnext/superego`, with the `reforge` CLI.
+- Research, plans, reviews and war stories are Reforge Documents (Reports, Plans), not files in the repo; their index is https://reforge.build/githubnext/superego/documents/141.
 - `superego-selectable` only where text is read or copied, never on rows, tabs or controls.
 - For lazy extension prompts, test what reaches the model before and after `load_extension` in the daemon transcript.
 - Orient in a turn or two: independent greps and reads as parallel tool calls in one turn, small files read whole, `rg -n -C3` rather than grep then `sed -n`.

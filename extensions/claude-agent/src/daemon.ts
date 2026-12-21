@@ -1,9 +1,9 @@
 // Claude Agent: a kind of agent whose threads run on the user's own Claude Code. A thread whose profile says
 // `agent: 'claude-agent'` has every turn run by the user's installed `claude`, signed in by the user with its own
 // `/login`, through the Agent SDK; Superego never sees, keeps or passes on a Claude credential (see
-// docs/research/claude-code-agent.md). Off unless a thread is started on it: on one of its models in the model menu
-// (offered where `claude` is installed), which starts it with the user's "claude" profile (made then, as first-run
-// setup makes it), or with any profile that picks it.
+// https://reforge.build/githubnext/superego/documents/90). Off unless a thread is started on it: on one of its models
+// in the model menu (offered where `claude` is installed), which starts it with the user's "claude" profile (made then,
+// as first-run setup makes it), or with any profile that picks it.
 //
 // Settings → Agents & Profiles → Claude Agent shows Claude Code on each machine (where it is, its version, whether it's signed in, as
 // `claude auth status` says: never a credential), with a terminal to sign in with Claude Code's own `/login`; the
