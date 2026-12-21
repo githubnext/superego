@@ -14,6 +14,25 @@ export function fileIn(folder: string, path: string) {
   return resolvePath(folder, path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path)
 }
 
+/**
+ * The folders in a folder on this machine (`path`: absolute, or from home, `~`, `~/…`), by name, sorted; those whose
+ * name starts with a dot only with `hidden`. A link to a folder counts as one. `path` is where that is, `~` expanded.
+ */
+export async function listFolders(path: string, hidden = false): Promise<{ path: string; folders: string[] }> {
+  const dir = fileIn(homedir(), path.trim() || '~')
+  const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new RpcError('not_found', `${path} isn't there`)
+      : error.code === 'ENOTDIR' ? new RpcError('invalid', `${path} isn't a folder`)
+        : error.code === 'EACCES' || error.code === 'EPERM' ? new RpcError('forbidden', `No permission to read ${path}`) : error
+  })
+  const folders = await Promise.all(entries.map(async (entry) => {
+    if (!hidden && entry.name.startsWith('.')) return undefined
+    if (entry.isDirectory()) return entry.name
+    return entry.isSymbolicLink() && await stat(join(dir, entry.name)).then((s) => s.isDirectory(), () => false) ? entry.name : undefined
+  }))
+  return { path: dir, folders: folders.filter((f): f is string => f !== undefined).sort((a, b) => a.localeCompare(b)) }
+}
+
 /** Folders a file search never enters: tools' and dependencies' own. */
 const UNSEARCHED = new Set(['node_modules', '.git', '.obsidian', '.trash', '.superego', 'dist', 'out', 'build'])
 

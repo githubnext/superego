@@ -23,7 +23,6 @@ import { startMachines } from './machine-pick.tsx'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
-import { APP } from '../shared/app-settings.ts'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
@@ -385,15 +384,6 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     }
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void create() }
   }
-  const browse = async () => {
-    try {
-      const chosen = await window.superego.call(APP, 'app.pickFolder', { defaultPath: cwd || undefined }) as string | null
-      if (chosen) setCwd(chosen)
-    } catch (e) {
-      console.error('Picking a folder failed', e)
-      setError({ message: `Couldn't pick a folder: ${(e as Error).message}` })
-    }
-  }
 
   return (
     // On a phone, Start at the bar's trailing edge, as iOS puts a sheet's confirming action, and no foot.
@@ -444,10 +434,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                 onChange={(value) => { if (value) pickMachine(value) }} />
             </Field>
             <Field name="folder" label="Folder" className="new-thread__folder">
-              <div className="new-thread__row">
-                <FolderField ref={folderField} value={cwd} onChange={setCwd} folders={folders} problem={archivedProblem?.message} autoFocus={first === 'folder'} />
-                {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
-              </div>
+              <FolderField ref={folderField} value={cwd} onChange={setCwd} folders={folders} problem={archivedProblem?.message} autoFocus={first === 'folder'} machine={machine} browse />
             </Field>
           </div>}
 

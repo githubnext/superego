@@ -1014,8 +1014,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__advanced-body { display: flex; flex-direction: column; gap: var(--superego-space-3); padding-left: 19px; }
 /* The model menu's button takes its column, however narrow, as the selects beside it do. */
 .new-thread__how .model-picker__button { min-width: 0; max-width: none; }
-.new-thread__row { display: flex; gap: 6px; }
-.new-thread__row > .folder-field { flex: 1; min-width: 0; }
 /* The prompt: the composer's box, at rest in the dialog rather than floating over a thread. */
 .new-thread__composer .dock__box { box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .2), rgb(255 255 255 / .14)), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .25)); }
 .new-thread__composer:focus-within .dock__box { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
@@ -1081,8 +1079,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__form { display: flex; flex-direction: column; gap: var(--superego-space-3); }
 .new-project__field { display: flex; flex-direction: column; gap: var(--superego-space-1); min-width: 0; flex: 1; }
 .new-project__label { font-size: var(--superego-text-sm); font-weight: 500; }
-.new-project__row { display: flex; gap: 6px; align-items: center; }
-.new-project__row > :is(.folder-field, .superego-field) { flex: 1; min-width: 0; }
 .new-project__field .superego-select { width: 100%; }
 .new-project__identity { display: flex; align-items: flex-end; gap: var(--superego-space-3); }
 /* The icon as it'll be, a tile the height of the name's field: a little nod to the choice as it's made. */
@@ -1137,7 +1133,11 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .machine-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 7px; }
 .new-thread__clone { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 
+.new-project__row { display: flex; gap: 6px; align-items: center; }
+.new-project__row > :is(.folder-field, .superego-field) { flex: 1; min-width: 0; }
 .folder-field { position: relative; }
+.folder-field__row { display: flex; gap: 6px; align-items: center; }
+.folder-field__row > .folder-field { flex: 1; min-width: 0; }
 .folder-field .superego-field { width: 100%; }
 /* Above fields below it, including New thread's prompt (z-index: 2). */
 .folder-field__list { position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 4px); max-height: min(300px, 40vh); overflow: auto; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
@@ -1513,6 +1513,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   :is(.new-thread__where, .new-thread__how, .new-thread__model) :is(.superego-select, .model-picker__button) { width: 100%; min-height: 44px; padding-left: 0; text-align: right; text-align-last: right; direction: ltr; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
   .new-thread__body .new-thread__folder .superego-field { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: right; }
   .new-thread__body .new-thread__folder .superego-field:focus { outline: none; }
+  /* No room for Browse… on the row: typing a path lists what's there. */
+  .new-thread__body .folder-field__browse { display: none; }
   /* A checkbox there (an extension's: "In a worktree of its own") is iOS's switch, on a row of its own in a group: what
      it says at the leading edge, the switch at the trailing, an aside under it quieter. */
   .new-thread__body label:has(> input[type="checkbox"]) { flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: var(--superego-space-3); min-height: 48px; padding: 10px var(--superego-space-4); border-radius: var(--phone-card-radius); background: var(--phone-cell); font-size: inherit; }

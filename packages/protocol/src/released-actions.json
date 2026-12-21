@@ -135,6 +135,21 @@
     ],
     "additionalProperties": false
   },
+  "file.folders": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "hidden": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
   "machine.reconnect": {
     "type": "object",
     "properties": {

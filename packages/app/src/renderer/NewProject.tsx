@@ -10,7 +10,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superegotools/protocol'
 import { Button, Dialog, Select } from '@superegotools/ui'
-import { APP } from '../shared/app-settings.ts'
 import { onWindowsDrive } from '../shared/wslg.ts'
 import { has, useValue } from './client.ts'
 import { FolderField, recentFolders } from './folder-field.tsx'
@@ -108,15 +107,6 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
     onClose()
   }
 
-  const browse = async () => {
-    try {
-      const chosen = await window.superego.call(APP, 'app.pickFolder', { defaultPath: path || undefined }) as string | null
-      if (chosen) setPath(chosen)
-    } catch (e) {
-      console.error('Picking a folder failed', e)
-      setError(`Couldn't pick a folder: ${(e as Error).message}`)
-    }
-  }
   const create = async (event?: FormEvent) => {
     event?.preventDefault()
     if (!machine || busy || !path.trim() || typed) return
@@ -188,10 +178,7 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
           )}
           <label className="new-project__field">
             <span className="new-project__label">Folder</span>
-            <div className="new-project__row">
-              <FolderField value={path} onChange={(next) => { setPath(next); setError(undefined); setMakeError(undefined) }} folders={folders} autoFocus={!start.path} />
-              {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
-            </div>
+            <FolderField value={path} onChange={(next) => { setPath(next); setError(undefined); setMakeError(undefined) }} folders={folders} autoFocus={!start.path} machine={machine} browse />
             {folderProblem && <span className="new-project__problem superego-selectable" role="alert">{folderProblem}</span>}
             {windowsDrive && <span className="new-project__note" role="status">Folders on Windows drives are slow in WSL, Git most of all. Keep projects in your Linux home folder (~).</span>}
           </label>

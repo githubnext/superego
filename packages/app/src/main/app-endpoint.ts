@@ -67,7 +67,9 @@ export function appMethods(window: AppWindow, { settings, router, service, owner
     'profileUi.allowed': async () => machines.uiAllowed.list(),
     'profileUi.declined': async () => machines.uiAllowed.declinedList(),
     async 'app.pickFolder'({ defaultPath }) {
-      const options = { properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[], ...(defaultPath ? { defaultPath } : {}) }
+      // Opened where the field is: `~` as the home folder it stands for.
+      const from = defaultPath?.replace(/^~(?=\/|$)/, homedir())
+      const options = { properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[], ...(from ? { defaultPath: from } : {}) }
       const { canceled, filePaths } = window.browser.isDestroyed() ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window.browser, options)
       return canceled ? null : filePaths[0] ?? null
     },

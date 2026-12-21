@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
 import { defineAction } from './extension.ts'
-import type { threadFiles } from './files.ts'
+import { listFolders, type threadFiles } from './files.ts'
 import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
 import type { Relay } from './relay.ts'
 import { paneParams, type Threads, type ThreadStart } from './threads.ts'
@@ -275,6 +275,12 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     description: "Create an empty file (a folder, with `folder`) at `path`, as file.write takes it, and the folders on the way. Refused when something's already there: it never overwrites.",
     params: obj({ thread: str(), path: str({ minLength: 1 }), folder: opt(bool()) }),
     async run({ thread: id, path, folder }) { return { path: await files.create(id, path, folder) } },
+  }))
+  router.register(defineAction({
+    id: 'file.folders', title: 'List folders', expose: ['ui', 'cli'],
+    description: "The folders in a folder on this machine (`path`: absolute, or from home, `~/…`), by name: `{ path, folders }`, `path` with `~` expanded. Those whose name starts with a dot only with `hidden`.",
+    params: obj({ path: str(), hidden: opt(bool()) }),
+    run: ({ path, hidden }) => listFolders(path, hidden),
   }))
   router.register(defineAction({
     id: 'thread.rename', title: 'Rename the thread', expose: ['ui', 'cli', 'outside'], ...thread,
