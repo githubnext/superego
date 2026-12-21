@@ -372,7 +372,7 @@ export function under(row: ProjectRow, folded: Folded, selection: Picked | undef
 }
 
 /**
- * On a phone, a project's lines as a tree under its row (`under`'s, in its order): each line's level (1 for its other
+ * A project's lines as a tree under its row (`under`'s, in its order): each line's level (1 for its other
  * threads and a machine's lead on several; on one machine, its lead's lanes 2, under the row's line that names the
  * lead; a step further for each thread a line is under), whether a later line is its sibling (`more`: its guide goes
  * on down past it, else it ends at it, an elbow), and the levels above it whose guides pass by it (`through`), as a

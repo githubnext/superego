@@ -9,7 +9,7 @@
 // a lead of its own at work and a side thread; dinky's folder there, nothing running (so dinky reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
 // sidebar before any project), `open` (the window, Hamster Farm's lead and board), `sidebar` (the sidebar alone: every
-// project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
+// project's threads a tree under it, guides drawn from its icon, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
 // under it, workbox's chip after its titles, and a lane this computer's lead started on workbox under this computer's
 // lead, chipped, one of its lanes working in a folder of no project and one of workbox's lanes with a lane of its own,
 // a step further; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
@@ -186,6 +186,15 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     return at('Lead profile: lanes elsewhere') === '1' && at('Soak the sync daemon') === '1' && at('Trace the slow fsync') === '2'
   })()`
   await until(nested, "Superego's leads' lanes, and a lane's, nested")
+  // On the desktop too, a project's lines a tree under its row: each glyph a step (16) in from the project's icon for
+  // its level, its guides reaching into the gaps between the lines.
+  const tree = await run(`[...document.querySelectorAll('.app__sidebar .psb-project .psb-other')].map((li) => {
+    const icon = li.closest('.psb-project').querySelector('.psb-row .superego-list-item__leading').getBoundingClientRect()
+    const glyph = li.querySelector('.superego-list-item__leading').getBoundingClientRect()
+    return { text: li.textContent, level: Number(li.style.getPropertyValue('--psb-level')), step: Math.round((glyph.left + glyph.width / 2) - (icon.left + icon.width / 2)), guides: Boolean(li.style.getPropertyValue('--psb-tree')), top: getComputedStyle(li, '::before').top }
+  })`)
+  const astray = tree.filter((line) => !line.level || line.step !== line.level * 16 || !line.guides || line.top !== '-1px')
+  if (!tree.length || astray.length) t.fail(`the desktop's project lines, not each on its tree a step in for its level: ${JSON.stringify(astray)}`)
   // Pinned (the app's pins, Threads' the same): Garden planner's lead, a thread outside any project, workbox's side thread.
   const friday = await run(byTitle('Draft the Friday update'))
   const pins = [{ machine: 'local', thread: garden.id }, { machine: 'local', thread: friday.id }, { machine: 'workbox', thread: 'wb-side' }]

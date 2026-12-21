@@ -2,7 +2,8 @@
    its foot. A project is a row of two lines, its threads under it. The head and the foot stay in sight; what's between
    scrolls.
    Its spacing: the room between projects (`--psb-gap`), a project row's padding above and below (`--psb-row-pad`), how
-   far in its threads sit (`--psb-indent`), a step further for each thread they're under (`--psb-nest`), and how tall each is (`--psb-line`); how faint idle projects are (`--psb-idle`, an
+   far in pinned threads sit (`--psb-indent`), a step further for each thread they're under (`--psb-nest`, a project's
+   tree's step too), and how tall each is (`--psb-line`); how faint idle projects are (`--psb-idle`, an
    opacity). */
 .psb {
   --psb-gap: 12px; --psb-row-pad: 4px; --psb-indent: 5px; --psb-nest: 16px; --psb-line: 24px; --psb-idle: .5;
@@ -22,7 +23,7 @@
 
 /* A project: its icon in the status column, by the first line; its name, then what its lead is doing and its word. */
 .psb-list { display: flex; flex-direction: column; }
-.psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
+.psb-project > .superego-list { display: flex; flex-direction: column; gap: var(--psb-tree-gap); }
 .psb-project + .psb-project { margin-top: var(--psb-gap); }
 /* Inactive projects (no threads, as last heard): after the rest under an inline divider ("Inactive", a hairline,
    how many and a caret); then the projects, faint until pointed at, focused or open (its empty lead conversation
@@ -101,6 +102,15 @@
 .psb-other__title { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-other__title.is-unread { font-weight: 600; color: var(--superego-text); }
 .psb-other .superego-list-item__trailing { font-size: var(--superego-text-xs); color: var(--superego-faint); }
+/* A project's lines a tree under its row (Sidebar.tsx's `treeLines`), as a file tree's │ ├ └: each a step in for its
+   level (`--psb-level`), its glyph under its parent's name, its guides (`--psb-tree`, backgrounds) drawn over it from
+   its parent's glyph: the project's icon (`--psb-tree-x`), a step (`--psb-tree-step`, a thread's nesting) in for each
+   level, an arm across to its own. The lanes after the row's own line sit under its lead's title. The guides reach
+   into the gaps between the lines (`--psb-tree-gap`), so they run on unbroken. */
+.psb { --psb-tree-x: 14px; --psb-tree-step: var(--psb-nest); --psb-tree-arm: calc(var(--psb-tree-step) - 8px); --psb-tree-gap: 2px;
+  --psb-guide: color-mix(in srgb, var(--superego-faint) 45%, transparent); }
+.psb-project .psb-other { position: relative; margin-left: 0; padding-left: calc(var(--psb-tree-x) + var(--psb-level, 1) * var(--psb-tree-step) - 6px); }
+.psb-project .psb-other::before { content: ''; position: absolute; inset: calc(var(--psb-tree-gap) / -2) 0; background: var(--psb-tree, none); pointer-events: none; }
 /* A project's line per machine it runs on: its lead, in the text's colour, its word at the end; a machine offline,
    muted, saying so. */
 .psb .psb-lead { color: var(--superego-text); }
@@ -113,7 +123,7 @@
 /* Back from a snooze by itself, until looked at: a clock (its time came) or a bell (it needs you), in the accent. */
 .snooze-back { flex: none; display: inline-flex; color: var(--superego-accent); }
 /* An unfolded project with snoozed threads: how many, at its end, to All threads' Snoozed. */
-.psb-snoozed { list-style: none; margin-left: calc(var(--psb-indent) + 26px); line-height: var(--psb-line); font-size: var(--superego-text-xs); }
+.psb-snoozed { list-style: none; margin-left: calc(var(--psb-tree-x) + var(--psb-tree-step) + 12px); line-height: var(--psb-line); font-size: var(--superego-text-xs); }
 .psb-snoozed__link { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-faint); cursor: default; }
 .psb-snoozed__link:hover { color: var(--superego-link); text-decoration: underline; }
 
@@ -134,8 +144,6 @@
 .psb-focus .psb-focus__leave:hover { background: var(--superego-raised); color: var(--superego-text); }
 /* The projects' end while something narrows them: its footer, or how many it hides. */
 .psb__narrowed { margin: 10px 0 0; padding: 0 5px; font-size: var(--superego-text-xs); color: var(--superego-faint); }
-/* A project's other threads after its lanes: a faint word of their own. */
-.psb-label { list-style: none; margin: 6px 0 0 calc(var(--psb-indent) + 26px); line-height: 18px; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-faint); }
 
 /* Before any project: a line on what one is, New project, and the folders threads ran in. */
 .psb-empty { padding: 6px 5px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
@@ -190,21 +198,10 @@
 .psb-menu-danger { color: var(--superego-status-error); }
 
 /* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 36
-   high, as the foot's Schedules and Settings are; a project's row and the gaps between them roomier, the head's
-   buttons, carets and focus bar taller; its foot over the screen's bottom edge. */
-.app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 36px; }
-/* A project's lines a tree under its row (Sidebar.tsx's `treeLines`): each a step in for its level (`--psb-level`),
-   its glyph under its parent's name, its guides (`--psb-tree`, backgrounds) drawn over the row from its parent's glyph,
-   the project's icon (`--psb-tree-x`) a step in for each level (`--psb-tree-step`), an arm across to its own. The
-   lanes after the row's own line sit under its lead's title; Threads' word over the rest goes, the tree says it. The
-   lines meet, so their guides run on unbroken. */
-.app__drawer .psb { --psb-guide: color-mix(in srgb, var(--superego-faint) 45%, transparent); }
-.app__drawer .psb-project .psb-other { --psb-tree-x: 14px; --psb-tree-step: 18px; --psb-tree-arm: calc(var(--psb-tree-step) - 8px);
-  position: relative; margin-left: 0; padding-left: calc(var(--psb-tree-x) + var(--psb-level, 1) * var(--psb-tree-step) - 6px); }
-.app__drawer .psb-project .psb-other::before { content: ''; position: absolute; inset: 0; background: var(--psb-tree, none); pointer-events: none; }
-.app__drawer .psb-project .psb-label { display: none; }
-.app__drawer .psb-project > .superego-list { gap: 0; }
-.app__drawer .psb-snoozed { margin-left: 44px; }
+   high, as the foot's Schedules and Settings are, a project's tree's lines meeting and its steps wider; a project's
+   row and the gaps between them roomier, the head's buttons, carets and focus bar taller; its foot over the screen's
+   bottom edge. */
+.app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 36px; --psb-tree-step: 18px; --psb-tree-gap: 0px; }
 .app__drawer .psb__head { height: 44px; padding-top: 0; }
 .app__drawer .psb__actions { gap: 2px; padding: 3px; border-radius: 10px; }
 .app__drawer .psb__actions .superego-icon-button { width: 34px; height: 34px; min-height: 34px; border-radius: 8px; }

@@ -4,8 +4,8 @@
 //    Sidebar list-item overrides (.psb-row, .psb-other, .psb-inactive__head, .psb-pinned__head, .psb-foot__head)
 //    must beat .superego-list-item regardless of stylesheet order so project rows never collapse to 28px and overflow
 //    their selected pill, and thread/section rows keep --psb-line (36px in .app__drawer).
-// 2. Drawer touch targets and horizontal swipe actions fit inside the 36px thread row without vertical clipping; a project's
-//    lines sit a step in for each level of its tree.
+// 2. Drawer touch targets and horizontal swipe actions fit inside the 36px thread row without vertical clipping.
+// 3. A project's lines sit a step in for each level of its tree, on the desktop as in the drawer, each by its own step.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -102,21 +102,22 @@ describe('sidebar drawer CSS cascade and touch targets', () => {
     expect(getComputedStyle(document.querySelector('.threads-swipe__action')!).flexDirection).toBe('row')
   })
 
-  it("steps a project's lines in by their tree level, edge to edge, their guides drawn over them", () => {
-    mountStyles('ui-first')
-    document.body.innerHTML = `
-      <div class="app__drawer"><div class="app__sidebar"><div class="psb"><div class="psb__body">
-        <section class="psb-project"><ul class="superego-list">
-          <li class="superego-list-item psb-other" style="--psb-level: 1"></li>
-          <li class="superego-list-item psb-other" style="--psb-level: 2"></li>
-          <li class="psb-label">Threads</li>
-        </ul></section>
-      </div></div></div></div>`
-    const [one, two] = [...document.querySelectorAll('.psb-other')].map((li) => getComputedStyle(li))
-    expect(one!.marginLeft).toBe('0px')
-    expect(one!.position).toBe('relative')
-    // happy-dom leaves calc() unresolved: the project's icon, a step in for each level, back to the glyph's left edge.
-    expect([one!.paddingLeft, two!.paddingLeft]).toEqual(['calc(14px + 1 * 18px - 6px)', 'calc(14px + 2 * 18px - 6px)'])
-    expect(getComputedStyle(document.querySelector('.psb-label')!).display).toBe('none')
-  })
+  for (const [where, drawer, step, gap] of [['the desktop sidebar', false, '16px', '2px'], ["a phone's drawer", true, '18px', '0px']] as const) {
+    it(`steps a project's lines in by their tree level in ${where}, their gaps`, () => {
+      mountStyles('ui-first')
+      const tree = `<div class="psb"><div class="psb__body">
+          <section class="psb-project"><ul class="superego-list">
+            <li class="superego-list-item psb-other" style="--psb-level: 1"></li>
+            <li class="superego-list-item psb-other" style="--psb-level: 2"></li>
+          </ul></section>
+        </div></div>`
+      document.body.innerHTML = drawer ? `<div class="app__drawer"><div class="app__sidebar">${tree}</div></div>` : `<div class="app__sidebar">${tree}</div>`
+      const [one, two] = [...document.querySelectorAll('.psb-other')].map((li) => getComputedStyle(li))
+      expect(one!.marginLeft).toBe('0px')
+      expect(one!.position).toBe('relative')
+      // happy-dom leaves calc() unresolved: the project's icon, a step in for each level, back to the glyph's left edge.
+      expect([one!.paddingLeft, two!.paddingLeft]).toEqual([`calc(14px + 1 * ${step} - 6px)`, `calc(14px + 2 * ${step} - 6px)`])
+      expect(getComputedStyle(document.querySelector('.psb-project > .superego-list')!).gap).toBe(gap)
+    })
+  }
 })

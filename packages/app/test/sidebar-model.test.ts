@@ -572,7 +572,7 @@ it("keeps a project led here on one machine though its lead's lanes run on anoth
 
 const keyOfAt = (at: At) => `${at.machine}/${at.thread.id}`
 
-it("draws a project's lines as a tree on a phone: its lead's lanes under the row's lead, its other threads beside them, guides passing by", () => {
+it("draws a project's lines as a tree: its lead's lanes under the row's lead, its other threads beside them, guides passing by", () => {
   const one: Source[] = [{ machine: local, projects: [project('site', 'Site', 1, { 'mac-daemon': 'lead' })], threads: [
     t('lead', { in: 'site' }), t('lane', { in: 'site', parent: 'lead', activeAt: 3 }), t('sub', { in: 'site', parent: 'lane' }),
     t('lane2', { in: 'site', parent: 'lead', activeAt: 2 }), t('other', { in: 'site', activeAt: 5 }), t('other2', { in: 'site', activeAt: 4 }),

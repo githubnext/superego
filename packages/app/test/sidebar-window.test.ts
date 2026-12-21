@@ -107,12 +107,11 @@ it('lists projects in a stable order, each saying what its conversation does', a
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(line('field')).toBe('Not started')
   expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('unread')
-  // Its lead's lanes under it, newest first, before its other threads (set apart); unread and at work as Threads marks them.
+  // Its lead's lanes under it, newest first, before its other threads (a level out on its tree); unread and at work as Threads marks them.
   expect(others()).toEqual(['lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
   expect($$('.psb-lane').map((el) => el.dataset.thread)).toEqual(['local/lane-a', 'local/lane-b'])
   expect($$('.psb-lane .superego-status')).toHaveLength(2)
-  expect($$('.psb-other.is-after-lanes').map((el) => el.dataset.thread)).toEqual(['local/Earlier 5'])
-  expect($$('.psb-project[data-of="site"] .psb-label').map((el) => el.textContent)).toEqual(['Threads'])
+  expect($$('.psb-project[data-of="site"] .psb-other').map((el) => el.style.getPropertyValue('--psb-level'))).toEqual(['2', '2', '1', '1', '1', '1', '1'])
   // Not this computer's: no chip.
   expect($$('.psb-lane .psb-chip')).toHaveLength(0)
   expect($('.psb-superego .psb-row__line')?.textContent).toBe('1 thread')

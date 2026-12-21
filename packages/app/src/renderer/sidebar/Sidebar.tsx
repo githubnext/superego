@@ -11,10 +11,10 @@
 // machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
 // machines' told apart), its name the tooltip. A project made in this window's New project lands in its empty
 // conversation too. Nothing starts one for you. Its lanes sit under its line, a step further in (on one machine, the
-// row is the conversation: a step in, before its other threads), those started on another machine too (`parentAt`) or
-// in a folder of no project or another's, that machine's chip after their titles; every project's other threads under
-// it, a step in, newest first by when they started (so they don't move); a thread another started under that one, a
-// step further. A thread's line has extensions' marks after its title (`thread.badge`) and its right-click their
+// row is the conversation: a step in, under its title, before its other threads), those started on another machine too
+// (`parentAt`) or in a folder of no project or another's, that machine's chip after their titles; every project's other
+// threads under it, a step in, newest first by when they started (so they don't move); a thread another started under
+// that one, a step further. A project's lines are a tree under its row, ├ └ guides drawn to each from its icon. A thread's line has extensions' marks after its title (`thread.badge`) and its right-click their
 // actions (`thread.menu`), Pin, Snooze ▸ and Archive; one back from a snooze by itself is marked until it's looked at
 // (snooze.tsx), and an unfolded project with snoozed threads ends in "N snoozed", to All threads' Snoozed. A project folds by its caret (or ← and →): the row and its word alone, the
 // thread shown kept in sight; so does a thread with others under it; folds are this window's, kept across reloads.
@@ -36,7 +36,7 @@
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
 import { machineAuthUrl } from '../MachineAuthNotice.tsx'
-import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { statusShape, unread, type ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
@@ -437,20 +437,20 @@ const sameSeat = (a: Seat | undefined, b: Seat | undefined) =>
   a === b || (Boolean(a && b) && a!.id === b!.id && a!.label === b!.label && a!.colour === b!.colour && a!.online === b!.online)
 
 /** A thread's line in a project (or the foot), skipped when its thread, placement, selection and seat haven't changed. */
-export const ThreadRow = memo(function ThreadRow({ line, tree, seat, chip, lane, after, selected, failed, onSelect }: {
-  line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean
+export const ThreadRow = memo(function ThreadRow({ line, tree, seat, chip, lane, selected, failed, onSelect }: {
+  line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; selected: boolean
   failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
 }) {
   const onOpen = useCallback(() => onSelect({ machine: line.at.machine, thread: line.at.thread.id }), [onSelect, line.at.machine, line.at.thread.id])
   return (
     <ThreadMenu at={line.at} failed={failed}>
-      <ThreadLine line={line} tree={tree} seat={seat} chip={chip} selected={selected} lane={lane} after={after} onOpen={onOpen} />
+      <ThreadLine line={line} tree={tree} seat={seat} chip={chip} selected={selected} lane={lane} onOpen={onOpen} />
     </ThreadMenu>
   )
 }, (a, b) =>
   a.line.at.machine === b.line.at.machine && a.line.at.thread === b.line.at.thread
   && a.line.depth === b.line.depth && a.line.fold === b.line.fold && a.line.folded === b.line.folded && sameTree(a.tree, b.tree)
-  && sameSeat(a.seat, b.seat) && a.chip === b.chip && a.lane === b.lane && a.after === b.after
+  && sameSeat(a.seat, b.seat) && a.chip === b.chip && a.lane === b.lane
   && a.selected === b.selected && a.failed === b.failed && a.onSelect === b.onSelect)
 
 /**
@@ -471,8 +471,8 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
   const seat = seatOf(row)
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
   const shown = under(row, folds, keep)
-  // On a phone, its lines a tree under the row, guides drawn to each.
-  const tree = narrow ? treeLines(row, shown) : undefined
+  // Its lines a tree under the row, guides drawn to each.
+  const tree = treeLines(row, shown)
   const canFold = foldable(row)
   // On one machine, the row is its conversation: held as a thread's line is.
   const holdKey = !lines && lead ? keyOf(lead) : undefined
@@ -518,23 +518,16 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
         {shown.map((line, i) => {
           // A machine whose projects aren't heard yet has no seat: its thread's line is drawn without one.
           const seat = machineOf(line.at.machine)
-          // On one machine the row names it; a lane its lead started on another says where it runs. The project's
-          // other threads, after its lanes, under a faint word of their own.
-          const after = line.at === row.others[0] && shown[0]?.at !== line.at
-          return (
-            <Fragment key={keyOf(line.at)}>
-              {after && <li className="psb-label" role="presentation">Threads</li>}
-              {line.lead && seat
-                ? (
-                  <ThreadMenu at={line.at} failed={failed}>
-                    <LeadLine project={row.id} seat={seat} line={line} tree={tree?.[i]} selected={lit(line.at)}
-                      onOpen={() => open(`Opening ${row.name} on ${seat.label}`, seat)} />
-                  </ThreadMenu>
-                )
-                : <ThreadRow line={line} tree={tree?.[i]} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
-                    lane={isLane(line.at, row.leads)} after={after} failed={failed} onSelect={select} />}
-            </Fragment>
-          )
+          // On one machine the row names it; a lane its lead started on another says where it runs.
+          return line.lead && seat
+            ? (
+              <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
+                <LeadLine project={row.id} seat={seat} line={line} tree={tree[i]} selected={lit(line.at)}
+                  onOpen={() => open(`Opening ${row.name} on ${seat.label}`, seat)} />
+              </ThreadMenu>
+            )
+            : <ThreadRow key={keyOf(line.at)} line={line} tree={tree[i]} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
+                lane={isLane(line.at, row.leads)} failed={failed} onSelect={select} />
         })}
         {!folded && <SnoozedLink row={row} failed={failed} />}
       </List>
@@ -589,8 +582,8 @@ export function useLit() {
 }
 
 /**
- * A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. In a project's tree (a
- * phone's), its level (`--psb-level`) and its guides (`--psb-tree`, styles.css draws them).
+ * A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. In a project's tree, its
+ * level (`--psb-level`) and its guides (`--psb-tree`, styles.css draws them).
  */
 const placed = (line: Line, tree?: TreeLine) => ({
   'data-depth': line.depth,
@@ -640,9 +633,8 @@ function LeadLine({ project, seat, line, tree, selected, onOpen }: { project: st
  * Marked before its title (working, or what wants a look), its title semibold while unread, extensions' marks after it
  * (`thread.badge`); its machine's chip on a project on several (on one, the row names it, but for a lane started on
  * another machine). Muted on a machine offline.
- * `after`: the first of a project's other threads after its lanes, set apart from them.
  */
-export function ThreadLine({ line, tree, seat, chip, lane, after, selected, onOpen }: { line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
+export function ThreadLine({ line, tree, seat, chip, lane, selected, onOpen }: { line: Line; tree?: TreeLine | undefined; seat: Seat | undefined; chip: boolean; lane: boolean; selected: boolean; onOpen(): void }) {
   const { thread } = line.at
   // Its machine's chip even where the project has no folder there the window has heard of.
   const machine = useMachines().find((m) => m.id === line.at.machine)
@@ -651,7 +643,7 @@ export function ThreadLine({ line, tree, seat, chip, lane, after, selected, onOp
   const held = heldClass(useHeldRow(keyOf(line.at)))
   return (
     <Carded at={line.at}>
-      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
+      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
         data-thread={keyOf(line.at)} data-hold={keyOf(line.at)} {...placed(line, tree)}
         leading={<Mark thread={thread} />}
         onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>

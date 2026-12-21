@@ -93,7 +93,7 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
         {lines.length > 0 && (
           <List className="psb-foot__threads">
             {lines.map((line) => (
-              <ThreadRow key={keyOf(line.at)} line={line} seat={undefined} chip lane={false} after={false}
+              <ThreadRow key={keyOf(line.at)} line={line} seat={undefined} chip lane={false}
                 selected={lit(line.at)} failed={failed} onSelect={select} />
             ))}
             {more > 0 && (
