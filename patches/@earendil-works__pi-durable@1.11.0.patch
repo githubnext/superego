@@ -1,5 +1,5 @@
 diff --git a/dist/harness/agent.js b/dist/harness/agent.js
-index a7c25db..ccd0b4b 100644
+index 28ac58f..5e61183 100644
 --- a/dist/harness/agent.js
 +++ b/dist/harness/agent.js
 @@ -140,6 +140,10 @@ function applyChange(state, change) {
@@ -22,7 +22,7 @@ index a7c25db..ccd0b4b 100644
      return agent;
  }
 diff --git a/dist/harness/generation.d.ts b/dist/harness/generation.d.ts
-index ed1f22b..ddab421 100644
+index d3f5631..87ec314 100644
 --- a/dist/harness/generation.d.ts
 +++ b/dist/harness/generation.d.ts
 @@ -1,9 +1,10 @@
@@ -75,7 +75,7 @@ index ed1f22b..ddab421 100644
   * Append a committed partial left by an interrupted, aborted, faulted, or orphaned attempt as an aborted assistant
   * entry; the caller replaces or removes `generation`.
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
-index e456da6..82b41e3 100644
+index e00cad4..f6355f4 100644
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
 @@ -6,7 +6,7 @@ import { AssistantEntry, ResetEntry, SystemEntry, UserEntry } from "../entries.j
@@ -84,10 +84,10 @@ index e456da6..82b41e3 100644
  import { CompactionTask, compactionPolicy, createCompaction, estimateContext, selectCut } from "./compaction.js";
 -import { applyBoundary, hasQueuedReset, prepareBoundary, withdrawQueuedInputs } from "./inbox.js";
 +import { applyBoundary, hasQueuedReset, prepareBoundary, withdrawQueuedInputs, } from "./inbox.js";
- import { cutOffCount, cutOffTooOften, endRun, LiveDoc, PROGRESS_COMMIT, salvageable, } from "./live.js";
+ import { answerOf, cutOffCount, cutOffTooOften, endRun, LiveDoc, PROGRESS_COMMIT, salvageable, } from "./live.js";
  import { PartialChanges } from "./partial-changes.js";
  import { planSystemEntry, renderSections, replaySections } from "./prompt.js";
-@@ -18,15 +18,17 @@ import { optionalExtension } from "./util.js";
+@@ -19,15 +19,17 @@ import { optionalExtension } from "./util.js";
  const DEFAULT_POLL_AFTER_MS = 5000;
  /**
   * Built-in generation task: prepares the positional system prompt and tool loadout, requests or polls the model,
@@ -108,7 +108,7 @@ index e456da6..82b41e3 100644
      migrate: (input, checkpoint) => ({
          input: input,
          checkpoint: checkpoint,
-@@ -43,6 +45,8 @@ export const GenerationTask = defineTask({
+@@ -44,6 +46,8 @@ export const GenerationTask = defineTask({
                  return endCutOff(runtime, task, context);
              const { conversationId } = runtime;
              const agent = await runtime.agent(context);
@@ -117,7 +117,7 @@ index e456da6..82b41e3 100644
              const settings = runtime.settings;
              const { model, thinkingLevel } = agent;
              const resolved = model === undefined ? undefined : runtime.models.getModel(model.provider, model.modelId);
-@@ -249,6 +253,16 @@ export const GenerationTask = defineTask({
+@@ -253,6 +257,16 @@ export const GenerationTask = defineTask({
                  return { status: "waiting", checkpoint, on: tasks, policy: "allSettled" };
              }, context);
          },
@@ -131,10 +131,10 @@ index e456da6..82b41e3 100644
 +                return answeredByRunner(runtime, answer, context);
 +            return failRunner(runtime, runnerFailure(outcome), context);
 +        },
-         /** The after-run tasks are terminal, whatever their outcomes: end the run. */
-         drain: async (task, runtime, context) => {
-             const { answer } = task.state.checkpoint;
-@@ -477,6 +491,10 @@ async function cancelDeferred(runtime, checkpoint, context) {
+         /**
+          * The after-run tasks are terminal, whatever their outcomes: end the run. It reports the summary `pi.live` holds;
+          * the checkpoint's answer is the fallback for a run held by an earlier version without one (`answerOf()`).
+@@ -486,6 +500,10 @@ async function cancelDeferred(runtime, checkpoint, context) {
  /** Settle the run's inputs `unanswered` with `no_model` and fail. */
  async function failNoModel(runtime, ref, context) {
      const message = ref === undefined ? "No model is configured" : `Model ${ref.provider}/${ref.modelId} is not available`;
@@ -145,7 +145,7 @@ index e456da6..82b41e3 100644
      await runtime.commit(async (tx) => {
          const failure = await prepareFailure(tx, runtime);
          const live = await tx.doc(LiveDoc, runtime.conversationId);
-@@ -489,6 +507,94 @@ async function failNoModel(runtime, ref, context) {
+@@ -498,6 +516,94 @@ async function failNoModel(runtime, ref, context) {
          return { status: "terminal", outcome: { status: "failed", error: { message, detail: { reason: "no_model" } } } };
      }, context);
  }
@@ -241,10 +241,10 @@ index e456da6..82b41e3 100644
  async function failNothingToAnswer(runtime, context) {
      const message = "The conversation has nothing to answer";
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index 3f8cb4c..fadf41a 100644
+index 7bc6eb0..5457c5e 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -546,6 +546,13 @@ export type AgentState = {
+@@ -585,6 +585,13 @@ export type AgentState = {
       * override. Task-owned children and forks inherit it.
       */
      compaction?: CompactionSettings;
@@ -258,7 +258,7 @@ index 3f8cb4c..fadf41a 100644
  };
  /** A change to `pi.agent`: a given field replaces the stored one, `null` clears it, `undefined` changes nothing. */
  export type AgentChange = {
-@@ -569,6 +576,8 @@ export type AgentChange = {
+@@ -608,6 +615,8 @@ export type AgentChange = {
      readonly maxTurns?: number | null;
      /** Replaces the stored settings as a whole; `configure()` throws a `RangeError` unless every token count is an integer `0` or more. */
      readonly compaction?: CompactionSettings | null;
@@ -267,7 +267,7 @@ index 3f8cb4c..fadf41a 100644
  };
  /** A conversation's agent resolved against a registry snapshot and the settings. */
  export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
-@@ -592,6 +601,8 @@ export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
+@@ -631,6 +640,8 @@ export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
      readonly maxTurns?: number;
      /** This conversation's compaction settings over the harness's (`AgentState.compaction`). */
      readonly compaction?: CompactionSettings;
@@ -277,7 +277,7 @@ index 3f8cb4c..fadf41a 100644
  /**
   * Runs inside the creating commit, after the creation hook and the `agent` change. The conversation creation is already
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index c89a7ae..42855c9 100644
+index 3301cbd..fc198e2 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -5,7 +5,7 @@ export { ConversationBusy, ConversationIdle, ReadAfterWrite, ReadOnlySession, Se
@@ -287,10 +287,10 @@ index c89a7ae..42855c9 100644
 -export { type GenerationCheckpoint, type GenerationInput, type GenerationResult, GenerationTask, } from "./harness/generation.ts";
 +export { type GenerationCheckpoint, type GenerationInput, type GenerationResult, GenerationTask, type PlacedSteer, placeSteers, } from "./harness/generation.ts";
  export { DEFAULT_HARNESS_IDENTITY, Harness } from "./harness/harness.ts";
- export { InboxDoc, type InboxItem, type InboxState } from "./harness/inbox.ts";
+ export { InboxDoc, type InboxItem, type InboxState, type WithdrawnInput } from "./harness/inbox.ts";
  export { type CompactionFailure, type CompactionStatus, LiveDoc, type LiveRun, type LiveState, type NestedToolSlot, type NestedToolSummary, type RunFailure, type RunFailureReason, type ToolSlot, } from "./harness/live.ts";
 diff --git a/dist/index.js b/dist/index.js
-index 44f61db..e8a4eb9 100644
+index b19ae09..da67ccd 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -4,7 +4,7 @@ export { ConversationBusy, ConversationIdle, ReadAfterWrite, ReadOnlySession, Se

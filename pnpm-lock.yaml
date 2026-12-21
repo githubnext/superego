@@ -176,7 +176,7 @@ pnpmfileChecksum: sha256-IGR+5r5dDJ0xOYoO4D+qdoZ3wgkImwUFcoDr5EiGBLY=
 
 patchedDependencies:
   '@base-ui/react@1.9.0': ec1221bddf19669c1cd9088ce3d8f6c82b27911a68f118ba96d0a6d53ae3d568
-  '@earendil-works/pi-durable@1.10.0': 3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae
+  '@earendil-works/pi-durable@1.11.0': e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0
   ghostty-web@0.4.0: f56a5b05d601f38a7a8196dc404debafe6fab09ce8c2055200ef7520242dc523
   happy-dom@21.0.4: 073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907
 
@@ -327,11 +327,11 @@ importers:
   extensions/agent-ui:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -355,14 +355,14 @@ importers:
   extensions/antigravity-agent:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.10.0
-        version: 1.10.0(react@19.3.1)(ws@8.23.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.23.0)
       '@earendil-works/pi-ai':
-        specifier: 1.10.0
-        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -401,11 +401,11 @@ importers:
   extensions/artifacts:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -441,11 +441,11 @@ importers:
   extensions/browser:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -472,11 +472,11 @@ importers:
   extensions/canvas:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -512,17 +512,17 @@ importers:
         specifier: 0.3.347
         version: 0.3.347(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
       '@earendil-works/chord':
-        specifier: 1.10.0
-        version: 1.10.0(react@19.3.1)(ws@8.23.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.23.0)
       '@earendil-works/pi-ai':
-        specifier: 1.10.0
-        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -573,8 +573,8 @@ importers:
   extensions/files:
     dependencies:
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -623,8 +623,8 @@ importers:
   extensions/git:
     dependencies:
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -651,11 +651,11 @@ importers:
   extensions/github:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -688,11 +688,11 @@ importers:
   extensions/images:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -741,11 +741,11 @@ importers:
   extensions/mcp-servers:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -858,11 +858,11 @@ importers:
   extensions/processes:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -889,11 +889,11 @@ importers:
   extensions/schedules:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -948,8 +948,8 @@ importers:
   extensions/skills:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -976,11 +976,11 @@ importers:
   extensions/suggestions:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -1010,11 +1010,11 @@ importers:
   extensions/superego-agent:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -1047,11 +1047,11 @@ importers:
   extensions/tasks:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -1075,11 +1075,11 @@ importers:
   extensions/terminal:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
@@ -1112,11 +1112,11 @@ importers:
   extensions/thread-reports:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
@@ -1134,11 +1134,11 @@ importers:
   extensions/thread-tools:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
@@ -1203,8 +1203,8 @@ importers:
   extensions/worktrees:
     dependencies:
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@superegotools/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -1255,14 +1255,14 @@ importers:
         specifier: ^6.43.15
         version: 6.43.15
       '@earendil-works/chord':
-        specifier: 1.10.0
-        version: 1.10.0(react@19.3.1)(ws@8.23.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.23.0)
       '@earendil-works/pi-ai':
-        specifier: 1.10.0
-        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@lezer/common':
         specifier: 1.5.6
         version: 1.5.6
@@ -1373,14 +1373,14 @@ importers:
   packages/daemon:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.10.0
-        version: 1.10.0(react@19.3.1)(ws@8.23.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.23.0)
       '@earendil-works/pi-ai':
-        specifier: 1.10.0
-        version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@superegotools/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -1397,11 +1397,11 @@ importers:
   packages/protocol:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.10.0
-        version: 1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
+        specifier: 1.11.0
+        version: 1.11.0
       es-module-lexer:
         specifier: 3.0.5
         version: 3.0.5
@@ -1412,8 +1412,8 @@ importers:
   packages/sdk:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.10.0
-        version: 1.10.0(react@19.3.1)(ws@8.23.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.23.0)
       '@superegotools/antigravity-agent':
         specifier: workspace:*
         version: link:../../extensions/antigravity-agent
@@ -1902,8 +1902,8 @@ packages:
   '@codemirror/view@6.43.15':
     resolution: {integrity: sha512-HHsfpqFeHyXLs983pSRe38Xajs0vFWZQ2BuX0m7Ki8w3jZ5iD8cuR3lBz2/5/X53Dhf32SBHKh6rtSTB6tKeGw==}
 
-  '@earendil-works/chord@1.10.0':
-    resolution: {integrity: sha512-RSRSoswPhKkkSTTjQ7l7P0HfG+SDwbvLxWUmvZDu27AAhO4uHt1aZWxgXNSdhPMtuK5zKTMscU/vi/MEw7nWfg==}
+  '@earendil-works/chord@1.11.0':
+    resolution: {integrity: sha512-ImmOl10SKGSQG9m7ohtEGj5u3dG7h6hKjW7Ue0v30mxoxkwN5CxWb5AKKpKmkuppZyTLnZdx+Pc1iB3D7MIBcQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       esbuild: ^0.28.2
@@ -1917,29 +1917,29 @@ packages:
       ws:
         optional: true
 
-  '@earendil-works/pi-ai@1.10.0':
-    resolution: {integrity: sha512-hLqgzg3X5kNHgNAHo38LX/er0U3nDpsoO/bWRpGu79LcHzXv95oN1kuGx3xJBBIOu4TdEWhbZ0os2Bz7DEon8g==}
+  '@earendil-works/pi-ai@1.11.0':
+    resolution: {integrity: sha512-6quCF6jSNXafeD/zgE7rZR8dahTE31w+UQ4WRCzCxqi3Yuzv3dZrtDbmuwV/QfgCWxUJktvwAGWCRYfvbClyjQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-codemode@1.10.0':
-    resolution: {integrity: sha512-IRnv8LrzH/6W7Eb84MZpOMZiMazBX6BrOvOeOGOoFVF09Aan7nAvv4RuFJ68PB33Jpt+GeZsdWKLqdA0ymXXBA==}
+  '@earendil-works/pi-codemode@1.11.0':
+    resolution: {integrity: sha512-Kt34Hc8aobrXYfbzjKFXrZB4BznAsubtfE3/aSFb0jkhALpQ40cNqWtEIpYRhDf4x7ImmRYiyJNpevbmMBglCA==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-durable@1.10.0':
-    resolution: {integrity: sha512-CrKWDomWRsxL+ees2uGbxNr31buKq+Pe1e4+dXMUwuH+MJfWloUQ+hB4Kb4ZmiclHG8UJYWBnwn25bV8mJA3bQ==}
+  '@earendil-works/pi-durable@1.11.0':
+    resolution: {integrity: sha512-QlHKmPuH4u2ck9/aXcYO8uzJK8MSNGPWPzahTT6arBjNqS/HoZAkxiE9OlhRdLz22/AwvuNKwzDI0rQbx8LVKw==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-images@0.1.1':
     resolution: {integrity: sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-schema@1.10.0':
-    resolution: {integrity: sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ==}
+  '@earendil-works/pi-schema@1.11.0':
+    resolution: {integrity: sha512-x2wQrUxVFrieosCDYMOIgZ7OABBbVVTjnpA4nl68yqAiiYE8vY6MwHEzP4kDwBBirbui1EijceexZCqbrit6XA==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-telemetry@1.10.0':
-    resolution: {integrity: sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw==}
+  '@earendil-works/pi-telemetry@1.11.0':
+    resolution: {integrity: sha512-vMX/Y+T+M55ei6l8P5VSteFDLsUHCiAV9CuBob3+H9vTXfDNbABao8qZxTtc+hPMqT+i90A/BuwH5B/DEfqDfg==}
     engines: {node: '>=22.19.0'}
 
   '@electron-internal/extract-zip@1.0.8':
@@ -4724,21 +4724,21 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@earendil-works/chord@1.10.0(react@19.3.1)(ws@8.23.0)':
+  '@earendil-works/chord@1.11.0(react@19.3.1)(ws@8.23.0)':
     dependencies:
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-telemetry': 1.10.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
     optionalDependencies:
       react: 19.3.1
       ws: 8.23.0
 
-  '@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)':
+  '@earendil-works/pi-ai@1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-telemetry': 1.10.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
       '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0
@@ -4758,18 +4758,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-codemode@1.10.0':
+  '@earendil-works/pi-codemode@1.11.0':
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.10.0(patch_hash=3393640012865cc9be6a27aee5c567ea7d979fbdb6170a6d135d638193690cae)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)':
+  '@earendil-works/pi-durable@1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/chord': 1.10.0(react@19.3.1)(ws@8.23.0)
-      '@earendil-works/pi-ai': 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
-      '@earendil-works/pi-codemode': 1.10.0
+      '@earendil-works/chord': 1.11.0(react@19.3.1)(ws@8.23.0)
+      '@earendil-works/pi-ai': 1.11.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-codemode': 1.11.0
       '@earendil-works/pi-images': 0.1.1
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-telemetry': 1.10.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
       '@silvia-odwyer/photon': 0.3.3
       diff: 8.0.4
     transitivePeerDependencies:
@@ -4789,9 +4789,9 @@ snapshots:
 
   '@earendil-works/pi-images@0.1.1': {}
 
-  '@earendil-works/pi-schema@1.10.0': {}
+  '@earendil-works/pi-schema@1.11.0': {}
 
-  '@earendil-works/pi-telemetry@1.10.0': {}
+  '@earendil-works/pi-telemetry@1.11.0': {}
 
   '@electron-internal/extract-zip@1.0.8': {}
 

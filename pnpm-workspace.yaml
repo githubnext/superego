@@ -15,14 +15,15 @@ allowBuilds:
 # Resolve only versions a week old or more: a mirror that lags npm by a few days (docs/development.md#a-registry-mirror)
 # then carries every version the lockfile names, and a compromised release has time to be caught.
 minimumReleaseAge: 10080
-# pi 1.10.0 (GPT-6.3 Astra), taken the day after its release: its packages, these versions only. Drop once a week old.
+# pi 1.11.0 (Claude Opus 5.6 and Sonnet 5.6), taken the day of its release: its packages, these versions only. Drop once
+# a week old (2026-12-28).
 minimumReleaseAgeExclude:
-  - '@earendil-works/chord@1.10.0'
-  - '@earendil-works/pi-ai@1.10.0'
-  - '@earendil-works/pi-codemode@1.10.0'
-  - '@earendil-works/pi-durable@1.10.0'
-  - '@earendil-works/pi-schema@1.10.0'
-  - '@earendil-works/pi-telemetry@1.10.0'
+  - '@earendil-works/chord@1.11.0'
+  - '@earendil-works/pi-ai@1.11.0'
+  - '@earendil-works/pi-codemode@1.11.0'
+  - '@earendil-works/pi-durable@1.11.0'
+  - '@earendil-works/pi-schema@1.11.0'
+  - '@earendil-works/pi-telemetry@1.11.0'
   # For Superego 0.19.0. Drop each exemption once its release is a week old.
   - electron@45.7.0 # 2026-12-16 16:51 UTC
   - '@anthropic-ai/claude-agent-sdk@0.3.347' # 2026-12-21 17:05 UTC
@@ -39,6 +40,6 @@ overrides:
   '@anthropic-ai/claude-agent-sdk-win32-x64': '-'
 patchedDependencies:
   '@base-ui/react@1.9.0': patches/@base-ui__react@1.9.0.patch
-  '@earendil-works/pi-durable@1.10.0': patches/@earendil-works__pi-durable@1.10.0.patch
+  '@earendil-works/pi-durable@1.11.0': patches/@earendil-works__pi-durable@1.11.0.patch
   ghostty-web@0.4.0: patches/ghostty-web@0.4.0.patch
   happy-dom@21.0.4: patches/happy-dom@21.0.4.patch
