@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Link handlers: extensions claim links (a scheme, a pattern, or a test that sees inline code), a profile's ahead of
 // the app's, the app's ahead of the core's; Markdown draws a claimed link its handler's way.
 import { createElement as h } from 'react'
@@ -134,6 +135,31 @@ describe('link handlers', () => {
     expect(theirs).toContain('class="md__file"')
     // Nowhere to open files: [[wikilinks]] stay text.
     expect(draw({}, 'see [[plan]]')).toContain('[[plan]]')
+  })
+
+  it("draws a button beside a file that opens in a kind of its own (an HTML file's page), opening its source in the editor", async () => {
+    const View = () => null
+    const panes = defineUiExtension({ name: 'panes', setup(superego) {
+      superego.pane('editor', { title: 'Editor', component: View, fallback: true })
+      superego.pane('page', { title: 'Page', component: View, opens: (path) => path.endsWith('.html') })
+    } })
+    const registry = createRegistry(app, [panes], registerLinks)
+    const opened: unknown[] = []
+    const where: LinkWhere = { ...inThread(), openFile: async (name, options) => { opened.push([name, options]); return undefined } }
+    const draw = (text: string) => renderToStaticMarkup(h(RegistryProvider, { registry, children: h(LinkPlace.Provider, { value: where }, h(Markdown, { text })) }))
+    expect(draw('see `docs/report.html`')).toContain('aria-label="Open source"')
+    expect(draw('see [the report](docs/report.html)')).toContain('aria-label="Open source"')
+    // A file the editor shows anyway: no button.
+    expect(draw('see `src/a.ts` and [notes](notes.md)')).not.toContain('Open source')
+    // Pressed: the file, in the editor.
+    const { createRoot } = await import('react-dom/client')
+    const { act } = await import('react')
+    const box = document.createElement('div')
+    const root = createRoot(box)
+    await act(async () => root.render(h(RegistryProvider, { registry, children: h(LinkPlace.Provider, { value: where }, h(Markdown, { text: 'see `docs/report.html`' })) })))
+    await act(async () => (box.querySelector('button[aria-label="Open source"]') as HTMLButtonElement).click())
+    expect(opened).toEqual([['docs/report.html', { exact: true, source: true }]])
+    await act(async () => root.unmount())
   })
 
   it("keeps an HTML link's own attributes when a handler draws it", () => {

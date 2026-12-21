@@ -9,13 +9,13 @@
 // A thread's transcript keeps the links it draws, in order, for ⌃O's list (`transcriptLinks`).
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superegotools/protocol'
-import { SquareSplitHorizontalIcon } from '@superegotools/ui'
+import { FileTextIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, has } from './client.ts'
 import { knownFile } from './known-files.ts'
 import type { LinkAttributes, LinkHandler, LinkProps, LinkWhere, UiApi } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry, type Where } from './registry.tsx'
-import { fileKind, folderKind, paneKind, urlKind } from './lookups.ts'
+import { fileKind, folderKind, paneKind, sourceKind, urlKind } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { looksLikePath, resolve } from './markdown-html.ts'
 import { shortPath } from './short-path.ts'
@@ -50,7 +50,7 @@ export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, 
   const locates = has(machine, 'file-locate')
   const latest = useRef({ machineId, thread, near, source, registry })
   latest.current = { machineId, thread, near, source, registry }
-  const openFile = useCallback(async (name: string, { exact = false }: { exact?: boolean } = {}): Promise<string | undefined> => {
+  const openFile = useCallback(async (name: string, { exact = false, source: asSource = false }: { exact?: boolean; source?: boolean } = {}): Promise<string | undefined> => {
     const { machineId: machine, thread, near, source, registry } = latest.current
     try {
       const peer = client(machine)
@@ -72,7 +72,7 @@ export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, 
         if (found.path === null) return elsewhere ? 'not found' : `not in ${shortPath(thread.cwd)}`
       }
       const where = { machine, thread }
-      const kind = found.folder ? folderKind(registry, where) : fileKind(registry, where, found.path!)
+      const kind = found.folder ? folderKind(registry, where) : asSource ? sourceKind(registry, where) : fileKind(registry, where, found.path!)
       if (!kind) return found.folder ? 'a folder, and nothing here shows folders' : 'a file, and nothing here shows files'
       await registry.router.dispatch('pane.open', { thread: thread.id, kind, params: { path: found.path, ...(found.line ? { line: found.line } : {}) } }, { machine, source })
       return undefined
@@ -212,13 +212,32 @@ function PaneLink({ href, children, where, open, attributes }: LinkProps) {
   )
 }
 
-/** A file or folder a message names. One that can't be opened says why, and looks it. */
-function FileLink({ href, code, children, open, attributes }: LinkProps) {
+/**
+ * A file or folder a message names. One that can't be opened says why, and looks it. A file that opens in a kind of
+ * its own (an HTML file, as a page in Browser) has a button beside it to open its source in the editor instead.
+ */
+function FileLink({ href, code, children, where, open, attributes }: LinkProps) {
+  const registry = useRegistry()
   const [problem, setProblem] = useState<string>()
   const name = fileName(href, code ? 'code' : 'link')
-  return (
+  const at = where.machine && where.thread ? { machine: where.machine, thread: where.thread } : undefined
+  const known = code ? where.file?.(href) : undefined
+  const path = withLine(known?.path ?? name).name
+  const editor = at && !known?.folder ? sourceKind(registry, at) : undefined
+  const ownKind = editor && where.openFile && fileKind(registry, at!, path) !== editor
+  const link = (
     <a {...attributes} href="#" className={['md__file', attributes?.className, code && 'md__file--code', problem && 'md__file--missing'].filter(Boolean).join(' ')} title={problem ? `${name}: ${problem}` : name}
       onClick={(e) => { e.preventDefault(); void open(e.metaKey || e.ctrlKey).then(setProblem) }}>{children}</a>
+  )
+  if (!ownKind) return link
+  const source = () => void where.openFile!(code ? href : name, { exact: code, source: true }).then(setProblem)
+  return (
+    <>
+      {link}
+      <button type="button" className="md__pane-link" aria-label="Open source" title="Open source" onClick={source}>
+        <FileTextIcon aria-hidden />
+      </button>
+    </>
   )
 }
 

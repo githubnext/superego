@@ -26,7 +26,12 @@ it('opens web links in Browser, and nowhere for a thread that goes without brows
   expect(file({ id: 'a', kind: BROWSER, params: { url: 'https://example.com/' } })).toBe(false)
   expect((kind.title as (pane: unknown) => string)({ id: 'a', kind: BROWSER, params: { path: 'out/report.html' } })).toBe('report.html')
   expect((kind.title as (pane: unknown) => string)({ id: 'a', kind: BROWSER })).toBe('Browser')
-  // An HTML file is opened in it by the agent, or from its address bar: a file named in a thread still opens in the editor.
+  // An HTML file a thread names opens in it as a page; other files, and HTML where the window can't show a page, in the editor.
+  window.superego.artifactUrl = (_machine, thread, path) => `/artifact/${thread}/${path}`
+  expect(fileKind(ui.registry, where, 'docs/page.html')).toBe(BROWSER)
+  expect(fileKind(ui.registry, where, 'page.HTM')).toBe(BROWSER)
+  expect(fileKind(ui.registry, where, 'page.md')).toBe('editor')
+  window.superego.artifactUrl = undefined
   expect(fileKind(ui.registry, where, 'page.html')).toBe('editor')
   expect(ui.urlKind({ thread: testThread({ without: ['browser'] }) })).toBeUndefined()
   await ui.unmount()

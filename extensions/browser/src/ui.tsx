@@ -99,6 +99,8 @@ export default defineUiExtension({
   setup(superego) {
     superego.pane(BROWSER, {
       title: (pane) => fileName(pane) ?? 'Browser', icon: GlobeIcon, file: (pane) => Boolean(params(pane).path),
+      // An HTML file a thread names opens as a page, where this window can show one (`artifactUrl`).
+      opens: (path) => /\.html?$/i.test(path) && Boolean(window.superego.artifactUrl),
       component: BrowserPane, urls: true, menu: true,
     })
     registerSteps(superego)

@@ -320,6 +320,9 @@ export function fileKind(registry: Registry, where: Where, path: string): string
   return firstPaneKind(registry, where, (p) => !p.fallback && Boolean(p.opens?.(path))) ?? firstPaneKind(registry, where, (p) => Boolean(p.fallback))
 }
 
+/** The pane kind that shows any file (`fallback`: the core's editor): a file's source, where another kind takes it. */
+export const sourceKind = (registry: Registry, where: Where) => firstPaneKind(registry, where, (p) => Boolean(p.fallback))
+
 /** The pane kind a folder opens in, for a thread: its profile's that shows folders, else any other; none, if none does. */
 export const folderKind = (registry: Registry, where: Where) => firstPaneKind(registry, where, (p) => Boolean(p.folders))
 

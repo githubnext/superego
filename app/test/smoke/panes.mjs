@@ -18,6 +18,7 @@ export default async function panes(t, s) {
   const panesOf = async () => (await t.call('thread.list')).find((x) => x.id === paned).panes
   await write('notes.md', 'two\n')
   await write('page.html', `<body><script>document.body.dataset.ok = 'yes'</script>An artifact</body>`)
+  await write('code.js', `const body = document.body\n`)
   await openRow(t, 'panes')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'panes'`, 'pane thread open')
   t.key('d', ['mod', 'shift'])
@@ -155,8 +156,15 @@ export default async function panes(t, s) {
   await t.until(`document.querySelector('.panes__tab.is-active')?.textContent.startsWith('notes.md') && !document.querySelector('.files-tree')`, 'notes.md open, its tree closed')
   t.key('t', ['mod', 'shift'])
   await t.until(`Boolean(document.querySelector('.files-tree__row.is-current'))`, 'tree shown, at notes.md')
+  // An HTML file opens as a page in Browser beside, not in the editor.
   await t.click('.files-tree__row', 'page.html')
-  await t.until(`document.querySelectorAll('.panes__tab').length === 1 && document.querySelector('.panes__tab')?.textContent.startsWith('page.html')`, 'the tree showed page.html in the same editor')
+  await t.until(`document.querySelectorAll('.panes__tab').length === 2 && document.querySelector('.panes__tab.is-active')?.textContent.startsWith('page.html') && Boolean(document.querySelector('.browser-frame'))`, 'the tree opened page.html as a page beside')
+  t.key('w')
+  await t.until(`document.querySelectorAll('.panes__tab').length === 1`, 'the page closed')
+  if (!await t.run(`Boolean(document.querySelector('.files-tree'))`)) t.key('t', ['mod', 'shift'])
+  await t.until(`Boolean(document.querySelector('.files-tree__row'))`, 'tree shown again')
+  await t.click('.files-tree__row', 'code.js')
+  await t.until(`document.querySelectorAll('.panes__tab').length === 1 && document.querySelector('.panes__tab')?.textContent.startsWith('code.js')`, 'the tree showed code.js in the same editor')
   // ⌘⇧↩ maximizes the column with the focus, the thread's too: from its prompt (what's typed there kept, not sent) or
   // its transcript, over its panes, kept as they were under it. Again restores it; so does focusing a pane (⌃Tab).
   const maximized = `document.querySelector('.panes.has-maximized > .is-maximized')?.dataset.column`
@@ -204,7 +212,7 @@ export default async function panes(t, s) {
   }
   await t.shot('pane-restored')
   // Code is coloured by its language, loaded for the file's name.
-  await t.until(`(() => { const base = getComputedStyle(document.querySelector('.cm-content')).color; return [...document.querySelectorAll('.cm-content .cm-line span')].some((s) => s.textContent === 'body' && getComputedStyle(s).color !== base) })()`, 'html in the editor is highlighted')
+  await t.until(`(() => { const base = getComputedStyle(document.querySelector('.cm-content')).color; return [...document.querySelectorAll('.cm-content .cm-line span')].some((s) => s.textContent === 'const' && getComputedStyle(s).color !== base) })()`, 'code in the editor is highlighted')
 
   // The editor keeps its place: when focus comes back to it from the keyboard, and when its thread is shown again.
   await write('long.md', Array.from({ length: 300 }, (_, i) => 'line ' + i).join('\n'))

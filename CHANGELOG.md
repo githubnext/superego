@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An HTML file named in a thread opens as a page in a Browser pane, with a button beside the link to open its source in the editor instead; so does any file that opens in a pane of its own kind. Extensions: `LinkWhere.openFile`'s `source` and `sourceKind`.
 - Quitting the app no longer leaves a `layout.json.<pid>.tmp` file in the data folder; those already there are removed as it starts.
 - New thread and New project's Folder lists the folders on the machine picked as you type a path (Tab or ⏎ goes into one), and Browse… works on another machine too, in that list; the `file.folders` action lists a folder's folders.
 - A thread started by one that isn't a lead (Ego's, a plain thread's) no longer says "Can't tell whether it's landed: No Lead thread …" above its composer.

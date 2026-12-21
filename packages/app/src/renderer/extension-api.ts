@@ -277,8 +277,9 @@ export type LinkWhere = {
   /**
    * Open a file or folder by the name the text gives it (from the thread's folder, or beside the file it's in); resolves
    * to why it couldn't. A link's name is looked up as Obsidian's are, by name too; `exact`, only as the path it is.
+   * (API ^5.91) `source`: in the kind that shows any file (the editor), though another takes it (an HTML file's Browser).
    */
-  openFile?(name: string, options?: { exact?: boolean }): Promise<string | undefined>
+  openFile?(name: string, options?: { exact?: boolean; source?: boolean }): Promise<string | undefined>
   /**
    * What a path names here, exactly as given (beside the file it's in first), as known now: a file or folder, null for
    * nothing, undefined while that's being found out (the place is drawn again once it is).
