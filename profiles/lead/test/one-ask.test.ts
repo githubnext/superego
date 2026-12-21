@@ -185,11 +185,12 @@ it("won't board_ask about a lane that's asking the user itself: its question is 
 
 it('tells the lead to ask each question once, and to point to the board rather than repeat it', async () => {
   // The prompt as profile.ts gives it (a profile's module runs only in a daemon).
-  const prompt = readFileSync(new URL('../profile.ts', import.meta.url), 'utf8')
-  expect(prompt).toContain("Ask each question once, in one place. A board_ask is drawn on the board and at the end of this thread,\n  answered in either: don't also write the question out in your message or ask it again with ask_user.")
-  expect(prompt).toContain("A lane's question is asked already: don't board_ask it again or repeat it in your message.")
+  const prompt = readFileSync(new URL('../profile.ts', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  expect(prompt).toContain("Ask once, in one place: don't repeat it in your message, say it's on the board")
+  expect(prompt).toContain("Lanes' questions, stalls and failures are on the board already (you're told when answered there): don't ask them again.")
   const boardTools = readFileSync(new URL('../board-tools.ts', import.meta.url), 'utf8')
-  expect(boardTools).toContain("'your thread, one question answered in either. Don\\'t write the question out again in your message or '")
+  expect(boardTools).toContain("'Put a decision on the board and at the end of this thread")
+  expect(boardTools).toContain("refused while one waits on its own question.")
   await up({ tickMs: 100 }, [callTool('board_ask', { question: 'Ship it?', options: ['Yes', 'No'] }), say('Asked.')])
   const thread = await t.daemon!.thread('Ask', { title: 'Lead' })
   await t.daemon!.waitFor(thread, async () => (await t.daemon!.toolCalls(thread)).some((c) => c.name === 'board_ask' && c.result), 'asked')

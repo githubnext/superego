@@ -292,17 +292,16 @@ export function landingOf({ superego, laneNow, proof }: Pick<LandDeps, 'superego
 export function landTool({ leadOf, land }: { leadOf(conversationId: number): string; land: ReturnType<typeof lander> }) {
   return defineTool({
     name: 'lane_land',
-    description: "Land a lane's work, here or on another machine: its branch fast-forwarded onto main in this machine's main " +
-      "checkout. A lane on another machine's branch is fetched from there, and main mirrored there again. A branch main " +
-      'has moved past since it left is rebased onto main here and landed so, its branch then counting as merged for ' +
-      'lane_archive; only one whose rebase conflicts is sent back to the lane, the files named, and nothing lands. Nothing lands while the ' +
-      'lane has uncommitted work, or the main checkout is off main or has uncommitted changes to files the branch changes. ' +
-      "Nor while its proof falls short, read off its transcript: a check that failed last, ran before its last edit, or that " +
-      'its report names and it never ran; `anyway: true` lands it regardless, when you know why. Once it has reported, not while it works.',
+    description: "Fast-forward main in this machine's main checkout onto a lane's branch (one on another machine's fetched " +
+      'first, main mirrored there again). If main moved on, the branch is rebased here and landed, then counts as merged ' +
+      'for lane_archive; a conflicting rebase goes back to the lane with the files named, nothing landed. Refused while ' +
+      'the lane works or has uncommitted work, the main checkout is off main or has uncommitted changes to files the ' +
+      'branch changes, or its proof (read off its transcript) falls short: a check that failed last, ran before its last ' +
+      'edit, or that its report names and it never ran.',
     executionMode: 'sequential',
     parameters: obj({
-      thread: str({ minLength: 1 }), machine: opt(str({ description: "The lane's machine, where its id could be another's." })),
-      anyway: opt(bool({ description: 'Land it though its proof falls short.' })),
+      thread: str({ minLength: 1 }), machine: opt(str({ description: "The lane's machine, where its id is ambiguous." })),
+      anyway: opt(bool({ description: 'Land though its proof falls short.' })),
     }),
     async execute({ thread, machine, anyway }, api) {
       return text((await land(leadOf(api.conversationId), thread, machine, { anyway: anyway ?? false })).text)

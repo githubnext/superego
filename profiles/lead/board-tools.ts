@@ -136,22 +136,18 @@ export function createBoardTools<S extends BoardToolsState>({
   return [
     defineTool({
       name: 'board_plan',
-      description: "Lay out the work on the board, the user's overview, drawn as a git graph: what landed on main, the " +
-        'lanes at work branching off it, and the plan below, each lane merging into what waits on it. A title, a line on ' +
-        'where it stands, and the waves in order, each with its lanes. A lane is a thread id, a queued start\'s id (it ' +
-        'becomes the thread\'s as it starts), or a short title for one not started yet (plan again with its id once it ' +
-        'is); as a string, or `{ ref, … }` to say more:\n' +
-        '- `after`: the lanes it waits on (refs or titles). Left out, it waits on every lane of the wave before; `[]`, on ' +
-        'nothing. Name what each waits on rather than putting odds and ends in a catch-all wave.\n' +
-        '- `kind: \'gate\'`: it waits on the user\'s OK (a push, a release). Drawn "not asked yet" until you board_ask ' +
-        'about it (`about: [its ref]`); the question is drawn on it, and once answered it shows decided, the answer under it. ' +
-        "It's passed when you say so: plan it again with `landed: true` once it's through.\n" +
-        '- `kind: \'scheduled\'` with `when`: it waits on the world ("when the mirror has 7.1.2"); its next check comes ' +
-        'from your schedule whose label is its title (or whose id is its ref).\n' +
-        '- `title`: its name, where the thread\'s isn\'t right (or for a title that looks like an id: "2026").\n' +
-        '- `landed: true` (or `{ sha }`): done outside a lane (a step of your own, release notes), or before the plan.\n' +
-        "A lane's thread shows landed by itself once its work is merged; done once it finished with nothing to land. " +
-        'What a lane waits on comes before it in the plan. Replaces the last plan.',
+      description: "Replace the board's plan, drawn as a git graph: what landed on main, lanes at work branching off it, " +
+        'the plan below, each lane merging into what waits on it. `title` (titles this thread too), `summary` (where it ' +
+        'stands), and `waves` in order. A lane is a thread id, a queued id (the thread\'s once it starts), or a title for ' +
+        'one not started (plan again with its id once it is); a string, or `{ ref, … }`:\n' +
+        '- `after`: refs or titles it waits on. Left out: every lane of the wave before; `[]`: nothing.\n' +
+        '- `kind: \'gate\'`: waits on the user\'s OK. Drawn "not asked yet" until board_ask with `about: [its ref]`, then ' +
+        'with the question, then the answer. Passed once you plan it `landed: true`.\n' +
+        '- `kind: \'scheduled\'` with `when`: waits on the world ("when the mirror has 7.1.2"); its next check is your ' +
+        'schedule labelled with its title (or whose id is its ref).\n' +
+        '- `title`: its name, where the thread\'s isn\'t right or the title looks like an id ("2026").\n' +
+        '- `landed: true` or `{ sha }`: done outside a lane, or before the plan.\n' +
+        "A lane's thread shows landed once merged, done once finished with nothing to land. Put what a lane waits on before it.",
       parameters: obj({
         title: opt(str()), summary: opt(str()),
         waves: arr(obj({
@@ -202,31 +198,24 @@ export function createBoardTools<S extends BoardToolsState>({
     }),
     defineTool({
       name: 'board_ask',
-      description: 'Put a decision to the user on the board, with options they pick by number (or answer in words). ' +
-        "It doesn't wait: their answer comes as a message, \"Decision <id>: <question> → <answer>\". `about`: the lanes " +
-        'it concerns (ids or titles). This is the one place it\'s asked: the board draws it, and so does the end of ' +
-        'your thread, one question answered in either. Don\'t write the question out again in your message or ' +
-        'ask it again with ask_user: say it\'s on the board. A lane waiting on its own question is asked on the board ' +
-        'already: don\'t ask it again.\n' +
-        '`question` is Markdown: what changes, what\'s settled, the review, then the question as its last paragraph.\n' +
-        'Every decision shows what it\'s about, so the user needn\'t go looking: `images`, screenshots of the UI before ' +
-        'and after, or a diagram of what changed (a PNG) where there\'s no UI; each option\'s `image`, how that option ' +
-        'looks (A/B/C side by side); `open`, a pane the user ' +
-        'opens from it, as show_ui\'s open block: the mockup page ({ label: "Open the mockups", kind: "browser", params: ' +
-        '{ path } }) or a file (kind "editor"). Paths are files on this machine: relative to your folder, whole, or a ' +
-        'lane\'s (lane_read lists the screenshots a lane showed, whole paths to pass on; a page in a lane\'s worktree is ' +
-        'shown from its folder). Each is checked here: one that isn\'t there is refused.',
+      description: 'Put a decision on the board and at the end of this thread, its options picked by number or answered ' +
+        'in words. Doesn\'t wait: the answer comes as a message, "Decision <id>: <question> → <answer>". `about`: the ' +
+        'lanes it concerns (ids or titles); refused while one waits on its own question. `question`: Markdown, the ' +
+        'question its last paragraph. `images`: screenshots before and after, or a PNG diagram; an option\'s `image`: how ' +
+        'it looks; `open`: a pane opened from it, as show_ui\'s open block (kind "browser" for a mockup page, "editor" ' +
+        'for a file). Paths are files on this machine, relative to your folder or whole (lane_read lists a lane\'s); a ' +
+        'browser page must be in your folder or a lane\'s. A missing file is refused.',
       parameters: obj({
         question: str({ minLength: 1 }),
         options: arr(union([str({ minLength: 1 }), obj({
           label: str({ minLength: 1 }), description: opt(str()),
-          image: opt(str({ minLength: 1, description: 'A screenshot of this option: a path on this machine.' })),
+          image: opt(str({ minLength: 1, description: "This option's screenshot: a path." })),
         })]), { maxItems: OPTIONS }),
         about: opt(arr(str())),
-        images: opt(arr(str({ minLength: 1 }), { maxItems: DECISION_IMAGES, description: 'Screenshots of what the decision is about: paths on this machine.' })),
+        images: opt(arr(str({ minLength: 1 }), { maxItems: DECISION_IMAGES, description: 'Screenshots of what it is about: paths.' })),
         open: opt(obj({
           label: str({ minLength: 1 }), kind: str({ minLength: 1 }),
-          params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for a browser page or an editor)." })),
+          params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for browser or editor)." })),
         })),
       }),
       async execute({ question, options, about: concerns, images, open: opening }, api) {
@@ -256,7 +245,7 @@ export function createBoardTools<S extends BoardToolsState>({
     }),
     defineTool({
       name: 'board_close',
-      description: 'Close a decision on the board that was settled in chat or no longer matters: shown answered, with the note.',
+      description: 'Close a decision settled elsewhere or moot: shown answered, with `note`.',
       parameters: obj({ id: str(), note: opt(str()) }),
       async execute({ id, note }, api) {
         const leadId = leadOf(api.conversationId)
@@ -271,7 +260,7 @@ export function createBoardTools<S extends BoardToolsState>({
     }),
     defineTool({
       name: 'board_clear',
-      description: 'Clear the board once the work is done: settled reports, answered decisions and the plan. Running lanes and open questions stay.',
+      description: 'Clear settled reports, answered decisions and the plan off the board. Running lanes and open questions stay.',
       parameters: obj({}),
       async execute(_, api) {
         const { reports, decisions, plan } = await clear(leadOf(api.conversationId))

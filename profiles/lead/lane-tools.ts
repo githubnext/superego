@@ -24,7 +24,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const wholePath = (folder: string, path: string) =>
   path === '~' ? homedir() : path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : resolve(folder, path)
 /** A lane tool's `machine`: for a lane on another machine whose id a lane here (or on another) has too. */
-const machineParam = () => opt(str({ description: "The lane's machine, for a lane on another machine whose id a lane here has too." }))
+const machineParam = () => opt(str({ description: "The lane's machine, where its id is ambiguous." }))
 
 export type LaneToolsState = {
   queue?: Queued[]
@@ -102,13 +102,11 @@ export function createLaneTools<S extends LaneToolsState>({
   return [
     defineTool({
       name: 'lane_start',
-      description: 'Start a lane: a child thread working on its brief (`prompt`), in a worktree of its own with `worktree: true`. ' +
-        'Beyond the lane cap it queues, and answers a queue id to name it by in board_plan. Lanes have the thread tools; ' +
-        'brief them to start no threads of their own unless the work calls for it. `profile`: what it runs as, if ' +
-        "not the usual. `machine`: another machine this one reaches (its name), to run it there, in the project's " +
-        "checkout there, always in a worktree (`worktree: false` is refused there) that starts from this machine's " +
-        'main, mirrored there; lane_land lands its work here. Without it, the machine the project names for lanes ' +
-        '(Project settings), else this one; "here" for this one. The cap is each machine\'s.',
+      description: 'Start a lane: a child thread on the brief `prompt`, in its own worktree with `worktree: true`. Past ' +
+        'the lane cap (per machine) it queues, answering a queue id to name it by in board_plan. `profile`: what it runs ' +
+        "as, if not the usual. `machine`: a machine this one reaches, by name, to run it in the project's checkout there, " +
+        "always in a worktree (`worktree: false` refused) started from this machine's main, mirrored; lane_land lands it " +
+        'here. Left out: the project\'s lane machine (Project settings), else this one; "here": this one.',
       executionMode: 'sequential',
       parameters: obj({
         prompt: str({ minLength: 1 }),
@@ -176,8 +174,8 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_send',
-      description: 'Send a lane a follow-up. A lane that is free gets it now. One working or waiting on the user gets it as ' +
-        'one held note, delivered when it is free: more sends add to the note, `replace: true` replaces it.',
+      description: "Send a lane a follow-up: now if it's free; if it's working or waiting on the user, as one held note " +
+        "delivered once it's free. More sends add to the note; `replace: true` replaces it.",
       parameters: obj({ thread: str({ minLength: 1 }), text: str({ minLength: 1 }), replace: opt(bool()), machine: machineParam() }),
       async execute({ thread: laneId, text: body, replace, machine }, api) {
         const id = leadOf(api.conversationId)
@@ -212,7 +210,7 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_drop_note',
-      description: "Cancel a working lane's held note before it is delivered.",
+      description: "Cancel a lane's held note before delivery.",
       parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
       async execute({ thread: laneId, machine }, api) {
         const id = leadOf(api.conversationId)
@@ -226,9 +224,8 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_read',
-      description: "Read a lane: its status, folder, the tool call it's in, any held note, the screenshots it showed or looked " +
-        "at (whole paths, to pass on: board_ask's images), and its last answer. Doesn't wait, and needn't: " +
-        "lanes report on their own as they finish, fail or ask, so don't poll them (lane_read again, `sleep`); end your turn.",
+      description: "A lane's status, folder, current tool call, held note, the screenshots it showed or looked at (whole " +
+        "paths, for board_ask's images) and its last answer. Doesn't wait: lanes report on their own, so don't poll.",
       parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
       async execute({ thread: laneId, machine }, api) {
         const id = leadOf(api.conversationId)
@@ -269,9 +266,8 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_dismiss_stall',
-      description: "Clear a stalled lane's flag (off the board, and the project no longer needs the user for it) once you've " +
-        'found it fine: a long test or build, say. Until it stalls anew; with `minutes`, flagged again then if it has ' +
-        "made no progress meanwhile (you aren't told again).",
+      description: "Clear a lane's stall (off the board, no longer waiting on the user) until it stalls anew. With " +
+        "`minutes`, flagged again then if it made no progress meanwhile, without telling you.",
       parameters: obj({ thread: str({ minLength: 1 }), minutes: opt(int({ minimum: 1, maximum: 24 * 60 })), machine: machineParam() }),
       async execute({ thread: laneId, minutes: snooze, machine }, api) {
         const id = leadOf(api.conversationId)
@@ -284,7 +280,7 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_list',
-      description: "List this lead's lanes, running and queued, here and on other machines: status, folder and any held note.",
+      description: "This lead's lanes, running and queued, here and on other machines: status, folder, held notes.",
       parameters: obj({}),
       async execute(_, api) {
         const id = leadOf(api.conversationId)
@@ -321,8 +317,8 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_archive',
-      description: "Archive a finished lane (and its worktree, if nothing in it is uncommitted; its branch too, once it's landed). " +
-        "Not one that's working or waiting.",
+      description: 'Archive a finished lane, its worktree unless it has uncommitted work, and its branch once landed. ' +
+        'Refused while it works or waits.',
       parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
       async execute({ thread: laneId, machine }, api) {
         const id = leadOf(api.conversationId)
