@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Claude Opus 5.6 and Sonnet 5.6 are available with an Anthropic key.
+- New Anthropic sign-ins default to Claude Opus 5.6, with Sonnet 5.6 next.
 - A double-click anywhere on a pane's header maximizes or restores it, not only on its title; its buttons keep their own.
 - An HTML file named in a thread opens as a page in a Browser pane, with a button beside the link to open its source in the editor instead; so does any file that opens in a pane of its own kind. Extensions: `LinkWhere.openFile`'s `source` and `sourceKind`.
 - Quitting the app no longer leaves a `layout.json.<pid>.tmp` file in the data folder; those already there are removed as it starts.

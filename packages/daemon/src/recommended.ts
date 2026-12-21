@@ -5,7 +5,7 @@
 
 /** By provider, the models to start on, best first: the first one a sign-in offers is the default. */
 export const RECOMMENDED: Record<string, readonly string[]> = {
-  anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
   openai: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra'],
   'openai-codex': ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra'],
   'github-copilot': ['claude-sonnet-5.5', 'gpt-6.1-sol', 'claude-opus-5.5', 'gemini-4-carbon'],
