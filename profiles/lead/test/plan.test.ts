@@ -40,7 +40,7 @@ export default { ...shipped, setup(superego) {
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
   await t.daemon!.call('lead.seed', { id: lead.id, state: { plan: { waves: [{ lanes: [{ title: 'no ref' }] }] } } })
   await watched.until((b) => !b.plan, 'no plan on the board')
-  await t.window!.until(() => pane.text().includes('No lanes yet.'), 'the board without it')
+  await t.window!.until(() => Boolean(pane.find('.lead-board__now') && !pane.find('.lead-board__row')), 'the board without it: Now alone')
   expect(warned.mock.calls.some(([m]) => String(m).includes("stored plan can't be read (wave 1 has a lane with no ref)"))).toBe(true)
   warned.mockRestore()
 }, 20_000)

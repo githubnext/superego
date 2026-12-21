@@ -127,6 +127,25 @@ function undoClock(): Undo {
   }
 }
 
+/** When a finished plan folds on the board, as the test runs it: `due()` folds every one waiting. */
+export type Fold = { later: Later; waiting(): number; due(): void }
+
+function foldClock(): Fold {
+  const waiting = new Set<() => void>()
+  return {
+    later(send) {
+      waiting.add(send)
+      return () => waiting.delete(send)
+    },
+    waiting: () => waiting.size,
+    due() {
+      const now = [...waiting]
+      waiting.clear()
+      for (const send of now) send()
+    },
+  }
+}
+
 /**
  * A test file's Lead: the daemon and window of its running test (closed after each), and how to start them. `daemon`
  * and `window` are the running test's.
@@ -146,6 +165,7 @@ export function leadTest() {
     box: undefined as TestDaemon | undefined,
     window: undefined as TestWindow | undefined,
     undo: undoClock(),
+    fold: foldClock(),
     cleanups,
     /** Lead's daemon, its profile on `options`' timers, with the model's script and more extensions. */
     up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
@@ -170,7 +190,7 @@ export function leadTest() {
       // Each named by its own daemon id, as the app's are (a project names its conversation on a machine by it).
       const machines = [await asItself(t.daemon!, 'local'), ...t.box ? [await asItself(t.box, 'box', { colour: 4 })] : []]
       t.window = await mountUi({
-        machines, extensions: [agentUiWindow, ...extensions], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
+        machines, extensions: [agentUiWindow, ...extensions], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later, fold: t.fold.later })] },
         select: { thread: lead.id }, ...options,
       })
       await t.window.waitForThread(lead.id)
@@ -217,6 +237,7 @@ export function leadTest() {
     for (const cleanup of cleanups.splice(0)) await cleanup()
     t.window = t.daemon = t.box = undefined
     t.undo = undoClock()
+    t.fold = foldClock()
   })
   return t
 }

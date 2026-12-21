@@ -6,7 +6,9 @@
 //   lane_land (land.ts; remote.ts has what those share).
 // - The board (`lead.board`, scoped by lead): what each lane is doing, the watchdog's stalls (a working lane whose last
 //   step is older than the setting; let be from the board or by lane_dismiss_stall), held notes, the queue,
-//   each lane's changes (worktrees.status), its reports kept until dismissed, the plan and the decisions (board_*).
+//   each lane's changes (worktrees.status), its reports kept until dismissed, the plan and the decisions (board_*); the
+//   last plan cleared off it, in a line. Its pane opened as it fills (`showBoard`), and the one the lead opened closed
+//   as it's empty again (`settle`), with a receipt in the lead's thread.
 // - A tick (every 30s, and as a turn ends, a thread is archived or asks) keeps it current: it tells the lead of a stall
 //   once and of a queued lane started, delivers held notes, records reports and starts queued lanes as slots free up.
 import { createHash, randomUUID } from 'node:crypto'
@@ -16,10 +18,10 @@ import {
   type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, EMPTY_BOARD, LANES_PROFILE, PANE, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type HeldNote, type Known, type LeadPaused, type Plan, type Proof, type Report,
+  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
+  type Finished, type HeldNote, type Known, type LeadPaused, type Plan, type Proof, type Receipt, type Report,
 } from './shared.ts'
-import { storedPlan } from './graph.ts'
+import { finishedOf, nodesOf, storedPlan, type LiveLane } from './graph.ts'
 import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
 import { isRemoteKey, linkTo, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
@@ -77,6 +79,13 @@ export type State = {
   quotaSeen?: Record<string, number>
   /** Local child lanes whose non-quota report arrived while paused (lane id → activeAt), to drain after restart if thread-reports' memory cleared. */
   pausedReports?: Record<string, number>
+  /** The last plan cleared off the board, in a line: drawn under its Now line while it's empty. */
+  last?: Finished
+  /**
+   * The board's pane the lead opened (`showBoard`), by its id, until the board is empty again and it's closed. One the
+   * user opened isn't: it stays. Closed by the user and opened again, it's another id, so it's theirs. `at`: when.
+   */
+  opened?: { pane: string; at: number }
 }
 
 /** Its lanes whose last run failed, by key, as the board has them. */
@@ -404,6 +413,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
         ...(s?.paused ? { paused: s.paused } : {}),
+        ...(s?.last ? { last: s.last } : {}),
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
         ...reportedOf(s),
         ...remoteReportsOf(s),
@@ -423,7 +433,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (edit) await state.update(leadId, (s) => edit(s ?? {}))
           const next = await state.get(leadId)
           board.update(leadId, (b) => {
-            const { plan: _, paused: _p, ...rest } = b ?? EMPTY_BOARD
+            const { plan: _, paused: _p, last: _l, ...rest } = b ?? EMPTY_BOARD
             const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
             return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
           })
@@ -438,33 +448,93 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        */
       async function clear(leadId: string) {
         const at = Date.now()
-        const live = (await superego.threads.list()).filter((t) => t.parent === leadId && running(t, at)).map((t) => t.id)
+        const lanes = (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
+        const live = lanes.filter((t) => running(t, at)).map((t) => t.id)
+        const { known } = boards.get(leadId)
         let cleared = { reports: 0, decisions: 0, plan: false }
         await keep(leadId, ({ plan, ...s }) => {
+          // The plan as it ends, kept in a line: what the board shows under Now once it's empty.
+          const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), decisions: s.decisions ?? [] }), at)
           const reports = (s.reports ?? []).filter((r) => live.includes(r.id))
           const decisions = (s.decisions ?? []).filter((d) => !d.answer)
           cleared = { reports: (s.reports ?? []).length - reports.length, decisions: (s.decisions ?? []).length - decisions.length, plan: Boolean(plan) }
-          return { ...s, reports, decisions }
+          return { ...s, reports, decisions, ...(last ? { last } : {}) }
         })
+        await settle(leadId)
         return cleared
       }
+      /** Its reports, here and there. */
+      const allReports = (s: State) => [...(s.reports ?? []), ...(remoteReportsOf(s).remoteReports ?? [])]
+      /** A lane here, as the graph takes it for the plan's line (`finishedOf`): at work, or at rest, merged or not. */
+      const liveLane = (t: ThreadInfo, known: Record<string, Known>, s: State, at: number): LiveLane => ({
+        id: t.id, title: t.title, state: running(t, at) ? 'working' : 'ready',
+        merged: known[t.id]?.merged ?? s.reports?.find((r) => r.id === t.id)?.merged ?? null,
+      })
 
-      /** Whether the lead's board currently has no work on it (no plan, paused state, decisions, reports, queued starts, or live lanes). */
-      async function boardEmpty(leadId: string): Promise<boolean> {
+      /**
+       * Whether the lead's board has nothing on it (shared.ts's `isEmpty`, as the pane says it): `lead`, its thread as
+       * just read, and `lanes`, its lanes here not archived, where the caller has them.
+       */
+      async function boardEmpty(leadId: string, lead?: ThreadInfo, lanes?: ThreadInfo[]): Promise<boolean> {
         const s = await state.get(leadId)
-        if (s?.paused || Object.keys(s?.held ?? {}).length || Object.keys(s?.sending ?? {}).length || s?.plan || s?.decisions?.length || s?.reports?.length || s?.queue?.length || Object.keys(s?.remote ?? {}).length) return false
-        return !(await superego.threads.list()).some((t) => t.parent === leadId && !t.archived)
+        const thread = lead ?? await live(leadId)
+        const here = lanes ?? (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
+        return isEmpty({
+          plan: Boolean(s?.plan), decisions: s?.decisions?.length ?? 0, reports: s?.reports?.length ?? 0, queued: s?.queue?.length ?? 0,
+          lanes: here.length + Object.keys(s?.remote ?? {}).length,
+          held: Object.keys(s?.held ?? {}).length + Object.keys(s?.sending ?? {}).length,
+          paused: Boolean(s?.paused), asking: thread?.status.state === 'blocked',
+        })
       }
 
-      /** Open the lead's board beside it, unless it's open already. */
+      /** Open the lead's board beside it, unless it's open already: the one it opens kept (`State.opened`), to close as it's empty. */
       async function showBoard(leadId: string) {
         try {
           const info = await superego.threads.get(leadId)
           if (info.panes?.some((p) => p.kind === PANE)) return
-          await superego.dispatch('pane.open', { thread: leadId, kind: PANE })
+          const pane = await superego.dispatch('pane.open', { thread: leadId, kind: PANE }) as { id: string }
+          await state.update(leadId, (s) => ({ ...s, opened: { pane: pane.id, at: Date.now() } }))
         } catch (error) {
           console.error(`lead: opening ${leadId}'s board failed:`, error)
         }
+      }
+
+      /**
+       * Once a lead's board is empty again (board_clear, Clear everything, its last lane archived), close the pane it
+       * opened, if it's still open, and say so in its thread, with the plan it ended on and a way back (`RECEIPT`). A pane
+       * the user opened stays (it shows only Now, and that line). Closing that fails is said in the thread, and logged.
+       */
+      async function settle(leadId: string, lead?: ThreadInfo, lanes?: ThreadInfo[]) {
+        if (!(await state.get(leadId))?.opened || !(await boardEmpty(leadId, lead, lanes))) return
+        let opened: State['opened']
+        let last: Finished | undefined
+        await state.update(leadId, (s) => {
+          if (!s?.opened) return s
+          const { opened: was, ...rest } = s
+          opened = was
+          // The plan it ended on: one cleared since it opened, not an older one.
+          last = s.last && s.last.at >= was.at ? s.last : undefined
+          return rest
+        })
+        if (!opened) return
+        const { pane } = opened
+        const thread = await live(leadId)
+        if (!thread?.panes?.some((p) => p.id === pane)) return
+        try {
+          await superego.dispatch('pane.close', { thread: leadId, pane })
+        } catch (error) {
+          console.error(`lead: closing ${leadId}'s board failed:`, error)
+          await superego.threads.notice(leadId, { text: `Closing [the board](pane:${PANE}) failed: ${message(error)}`, failed: true, agent: false })
+            .catch((e: unknown) => superego.problem(`Saying closing a board failed failed: ${message(e)}`))
+          return
+        }
+        const words = last ? `**${last.title}**: ${finishedWords(last)}. ` : ''
+        await superego.threads.notice(leadId, {
+          text: `${words}Closed [the board](pane:${PANE}).`, kind: RECEIPT, data: (last ? { last } : {}) satisfies Receipt as Json, quiet: true, agent: false,
+        }).catch((error: unknown) => {
+          console.error(`lead: saying ${leadId}'s board closed failed:`, error)
+          superego.problem(`Saying a board closed failed: ${message(error)}`)
+        })
       }
 
       /** The lead whose tool call this is. */
@@ -716,6 +786,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
           board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now) })
         })
+        await settle(leadThread.id, leadThread, lanes)
       }
 
       // One tick at a time; a failed one is logged and the next tries again. A poke during a tick has one more run

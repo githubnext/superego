@@ -212,6 +212,8 @@ export type Board = {
   failing?: string
   /** Paused on a verified vendor quota/rate-limit rejection until the user explicitly resumes. */
   paused?: LeadPaused
+  /** The last plan cleared off it (board_clear, Clear everything), as one line: drawn under Now while it's empty. */
+  last?: Finished
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 
@@ -266,3 +268,34 @@ export const hasWork = (tree: Pick<WorktreeStatus, 'ahead' | 'changes'>) => tree
 
 /** A tool call as a line: `bash · sleep 3`. */
 export const describe = (activity: LaneActivity) => activity.subject ? `${activity.tool} · ${activity.subject}` : activity.tool
+
+/**
+ * A plan done with, in a line (graph.ts's `finishedOf`): its title, how many of its lanes landed, and `pushed`, a gate
+ * whose title says push passed (nothing tracks origin, so only a passed push gate says it's pushed). `at`: when.
+ */
+export type Finished = { title: string; landed: number; pushed?: true; at: number }
+/** A finished plan's line after its title: "6 landed · pushed". Never "not pushed": that can't be told. */
+export const finishedWords = (f: Finished) => [`${f.landed} landed`, ...(f.pushed ? ['pushed'] : [])].join(' · ')
+
+/** What's on a lead's board, counted: what both the daemon and the pane say is empty by (`isEmpty`). */
+export type Occupancy = {
+  plan: boolean; decisions: number; reports: number; queued: number
+  /** Its lanes not archived, here and on other machines, finished or not (a finished one may have work to land). */
+  lanes: number
+  /** Held notes, and those sent and not yet confirmed. */
+  held: number
+  paused: boolean
+  /** The lead's own thread waits on the user (its own question, drawn on the board). */
+  asking: boolean
+}
+/**
+ * Whether a lead's board has nothing on it: no plan, decision (open or answered), report, queued start, lane, held note,
+ * pause or question of the lead's own. The pane draws only its Now line then (and the last plan's line); the lead opens
+ * the pane as it stops being empty, and closes the one it opened as it's empty again.
+ */
+export const isEmpty = (o: Occupancy) =>
+  !o.plan && !o.decisions && !o.reports && !o.queued && !o.lanes && !o.held && !o.paused && !o.asking
+
+/** A notice in the lead's thread as the lead closes the board it opened: the plan it ends on (`Finished`), if any, and a link back. */
+export const RECEIPT = 'lead.receipt'
+export type Receipt = { last?: Finished }

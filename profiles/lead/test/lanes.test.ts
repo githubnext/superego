@@ -312,7 +312,7 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
   expect(row()!.textContent).toContain('2 files')
   await pane.click('button[aria-label="Dismiss"]')
   await watched.until((b) => b.reports.length === 0, 'dismissed')
-  await t.window!.until(() => pane.text().includes('No lanes yet.'), 'the board empty')
+  await t.window!.until(() => Boolean(pane.find('.lead-board__now') && !pane.find('.lead-board__row')), 'the board empty: Now alone')
   await ticks(3)
   expect(watched.value.reports).toEqual([])
 }, 30_000)

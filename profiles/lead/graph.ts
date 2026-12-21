@@ -8,7 +8,7 @@
 // Five tracks, main's included, unless more lanes are live: a lane working, asking, stalled or failed (or with an open
 // decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
 // or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
-import type { Decision, Known, LaneKind, Plan, PlanLane, Report } from './shared.ts'
+import type { Decision, Finished, Known, LaneKind, Plan, PlanLane, Report } from './shared.ts'
 
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
 export const TRACKS = 5
@@ -412,4 +412,25 @@ export function graphOf(input: GraphInput, { more = false, hidePast = false }: {
   // Every open decision is drawn: on its lane's row, else above the graph.
   const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.decision ? [r.node.decision.id] : []))
   return { hasHistory: past.some((n) => !n.decision), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
+}
+
+/** A gate that, passed, means the work is pushed: its title says push ("Push to origin", "Pushed"). */
+const pushes = (n: Node) => n.kind === 'gate' && /\bpush/i.test(n.title)
+
+/**
+ * A plan as one line (`Finished`), from its nodes (`nodesOf`): its title, how many lanes landed (gates and scheduled
+ * ones aren't lanes), and pushed where a push gate passed.
+ */
+export function finishedOf(plan: Plan, nodes: Node[], at: number): Finished {
+  const landed = nodes.filter((n) => n.kind === 'lane' && n.state === 'landed').length
+  return { title: plan.title?.trim() || 'The plan', landed, ...(nodes.some((n) => pushes(n) && n.state === 'landed') ? { pushed: true } : {}), at }
+}
+
+/**
+ * Whether the plan's final wave has landed: it has lanes, each landed or done, and nothing else is on the go or asks
+ * (no lane at work, queued or failed, no open decision).
+ */
+export function planDone(plan: Plan | undefined, nodes: Node[]): boolean {
+  const planned = nodes.filter((n) => n.wave !== undefined)
+  return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)
 }

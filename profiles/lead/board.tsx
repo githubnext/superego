@@ -16,6 +16,10 @@
 //   is a row as any other, its machine's two letters in its colour after its title, its live line read there; one whose
 //   machine can't be reached stays drawn, muted, saying since when; one done with work to land has Land (l).
 // - Answered (folded): answered and closed decisions, until dismissed.
+// Empty (shared.ts's `isEmpty`, the daemon's rule too), it's the Now line alone, the last plan cleared off it a line
+// under it; the first lane of the next grows out of that line. A plan whose final wave landed shows whole while the
+// window's in view, then folds to that line (its chevron opens it again). The lead closes the pane it opened once the
+// board's empty again, and says so in its thread (`BoardReceipt`, with the board to open again).
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane beside, read-only (⌘⏎ go to it), 1–9 answer (z takes it back for 3s), r answer in words,
 // o show the question in its thread (Show context: the lane asking, the lane a decision is about, else its ask in the
@@ -26,16 +30,16 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, defineUiExtension, GitMergeIcon, Glyph, has, keyLabel,
-  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
+  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type Block, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
+  type AnsweredFrom, type Ask, type Block, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import {
-  about, BOARD, decisionAsk, failedFlag, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, remoteKey, stalledFlag, type Board, type Decision, type HeldNote, type Lane,
-  type Landed, type LeadPaused, type Option, type Question,
+  about, BOARD, decisionAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
+  type Board, type Decision, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type Option, type Question, type Receipt,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
-import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
+import { finishedOf, graphOf, planDone, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { MAIN_X, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
 import {
@@ -53,8 +57,13 @@ const later: Later = (send, ms) => {
   const t = setTimeout(send, ms)
   return () => clearTimeout(t)
 }
-/** The board's own: when a picked answer goes (`later`: a test's, to say when its time is up). */
-export type BoardOptions = { later?: Later }
+/** How long a finished plan shows whole, while the window's in view, before it folds to its line. */
+const FOLD_MS = 6_000
+/**
+ * The board's own: when a picked answer goes (`later`: a test's, to say when its time is up), and when a finished plan
+ * folds (`fold`).
+ */
+export type BoardOptions = { later?: Later; fold?: Later }
 
 /** Format a verified vendor reset timestamp for display on the paused banner. */
 function formatResetTime(resetsAt: number, now: number): string {
@@ -486,7 +495,7 @@ function needWords(node: Node | undefined, project: string, stall: Board['stalle
   return `${node.title} ${stall?.activity ? 'running long' : 'stalled'}`
 }
 
-function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
+function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later; fold: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
   const { local, seen, machines } = useBoardThreads(machine, thread)
@@ -623,8 +632,34 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const moreOpen = folded['more'] === false
   const [hidePast, setHidePast] = useState(false)
   const input = { plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }
-  const graph = graphOf(input, { more: moreOpen, hidePast })
-  const answered = decisions.filter((d) => d.answer)
+  const whole = graphOf(input, { more: moreOpen, hidePast })
+
+  // The plan's final wave landed: shown whole while the window's in view, then folded to its line under Now (its
+  // chevron opens it again). Each plan folds once.
+  const done = planDone(plan, [...whole.nodes.values()]) && !own.length
+  const [foldedPlan, setFoldedPlan] = useState<number>()
+  const [openedPlan, setOpenedPlan] = useState<number>()
+  useEffect(() => {
+    if (!done || !plan || foldedPlan === plan.at) return
+    let cancel: (() => void) | undefined
+    const wait = () => {
+      cancel?.()
+      cancel = document.visibilityState === 'visible' ? fold(() => setFoldedPlan(plan.at), FOLD_MS) : undefined
+    }
+    wait()
+    document.addEventListener('visibilitychange', wait)
+    return () => { cancel?.(); document.removeEventListener('visibilitychange', wait) }
+  }, [done, plan?.at, foldedPlan])
+  const planFolded = Boolean(done && plan && foldedPlan === plan.at && openedPlan !== plan.at)
+  // Empty (shared.ts's `isEmpty`, as the daemon says it): only Now, and the last plan's line under it.
+  const empty = isEmpty({
+    plan: Boolean(plan), decisions: decisions.length, reports: reports.length, queued: queued.length, lanes: children.length,
+    held: Object.keys(held).length + Object.keys(mine?.unconfirmed ?? {}).length, paused: Boolean(mine?.paused), asking: own.length > 0,
+  })
+  const compact = empty || planFolded
+  const strip: Finished | undefined = planFolded && plan ? finishedOf(plan, [...whole.nodes.values()], plan.at) : empty ? mine?.last : undefined
+  const graph = planFolded ? graphOf({ known: {}, live: [], reports: [], queued: [], decisions: [] }) : whole
+  const answered = compact ? [] : decisions.filter((d) => d.answer)
   const answeredOpen = folded['section:answered'] === false
 
   const items: Item[] = [
@@ -1043,8 +1078,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const queuedCount = nodes.filter((n) => n.state === 'queued').length
   const needing = needs.length + stalls.length
   const watches = children.map((c) => c.on && c.info && !c.remote?.away && <Watch key={c.key} machine={c.on} child={c.id} lane={c.key} onChange={onWait} />)
-  const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || own.length || answered.length)
-  if (!drawn) return <>{watches}<PaneMessage>No lanes yet.</PaneMessage></>
 
   /** What needs the user, in a line: each a jump to its row (opening the lanes folded past the last track for one there). */
   const needsLine = [...needs, ...stalls].map(({ key, node }) => {
@@ -1075,7 +1108,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   return (
     <div className="lead-board" ref={root} tabIndex={0} data-focus onKeyDown={onKeyDown}>
       {watches}
-      <PaneHeader>
+      {!compact && <PaneHeader>
         <PaneNote>
           {mine?.paused ? <span className="lead-board__needing">Paused</span> : null}
           {mine?.paused ? ' · ' : ''}
@@ -1090,7 +1123,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
             <Menu.Popup>{clearMenu}</Menu.Popup>
           </Menu.Root>
         </PaneItem>
-      </PaneHeader>
+      </PaneHeader>}
       <div className="lead-board__overview">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
         {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
@@ -1120,7 +1153,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
             />
           ),
         ])}
-        {plan && (plan.title || plan.summary) && (
+        {!planFolded && plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
             {plan.title && <div className="lead-board__programme">{plan.title}</div>}
             {plan.summary && <div className="lead-board__summary superego-selectable">{plan.summary}</div>}
@@ -1135,11 +1168,14 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {graph.rows.map((row) => {
             if (row.type === 'now') {
               return (
-                <div key="now" className="lead-board__now">
-                  {dot('now', nowRow.track, 'now')}
-                  <span className="lead-board__chip is-now">Now</span>
-                  <Doing machine={machine} lane={thread.id} call={mine?.own} className="lead-board__nowline" />
-                </div>
+                <Fragment key="now">
+                  <div className={`lead-board__now${compact && !nowBusy ? ' is-idle' : ''}`}>
+                    {dot('now', nowRow.track, 'now')}
+                    <span className="lead-board__chip is-now">Now</span>
+                    <Doing machine={machine} lane={thread.id} call={mine?.own} className="lead-board__nowline" {...(compact && !nowBusy ? { otherwise: 'idle' } : {})} />
+                  </div>
+                  {strip && <PlanStrip last={strip} {...(planFolded ? { onOpen: () => setOpenedPlan(plan!.at) } : {})} />}
+                </Fragment>
               )
             }
             const item = items.find((i) => i.key === row.key)
@@ -1156,6 +1192,35 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
         </div>
       )}
+    </div>
+  )
+}
+
+/** A plan done with, in a line under Now: its title, how many lanes landed, pushed; `onOpen`, it opens it whole again. */
+function PlanStrip({ last, onOpen }: { last: Finished; onOpen?: () => void }) {
+  const line = <>
+    <NodeMark mark="landed" />
+    <span className="lead-board__striptitle">{last.title}</span>
+    <span className="lead-board__stripwords">{finishedWords(last)}</span>
+    {onOpen && <span className="lead-board__chev" aria-hidden>›</span>}
+  </>
+  return onOpen
+    ? <button type="button" className="lead-board__strip is-open" title="Show the plan" onClick={onOpen}>{line}</button>
+    : <div className="lead-board__strip">{line}</div>
+}
+
+/** The lead closed the board it opened: the plan it ended on, in a line, and the board to open again (C3's receipt). */
+function BoardReceipt({ machine, thread, entry }: EntryProps) {
+  const { last } = (entry.data ?? {}) as Receipt
+  const { show, failed } = useShowBoard(machine, thread)
+  return (
+    <div className="lead-receipt">
+      <TreeStructureIcon size={14} aria-hidden className="lead-receipt__icon" />
+      {last
+        ? <><span className="lead-receipt__title">{last.title}</span><span className="lead-receipt__words">{finishedWords(last)}</span></>
+        : <span className="lead-receipt__words">Board closed</span>}
+      <a href="#board" className="lead-ask__board" onClick={(e) => { e.preventDefault(); void show() }}>Board</a>
+      {failed && <span className="lead-ask__failed superego-selectable">{failed}</span>}
     </div>
   )
 }
@@ -1368,7 +1433,7 @@ function BoardDetails({ machine, thread }: SlotProps['details.section']) {
 }
 
 export function leadBoard(options: BoardOptions = {}) {
-  const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} />
+  const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} fold={options.fold ?? later} />
   return defineUiExtension({
     ...about,
     setup(superego) {
@@ -1378,6 +1443,7 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.asks(useLeadAsks)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.
       superego.slot('composer.above', LandOffer, { children: true })
+      superego.entry(RECEIPT, BoardReceipt)
 
       // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
       // lane's question, which links to the lane.
@@ -1618,6 +1684,14 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__row[data-before-merge] { margin-bottom: 18px; }
         .lead-board__now .lead-board__dot { top: 9px; }
         .lead-board__doing.lead-board__nowline { margin: 0; padding-left: 10px; color: var(--superego-link); }
+        .lead-board__now.is-idle .lead-board__step { font-family: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+        /* The last plan, in a line under Now (E1, C2): the one folded just now raised, and opening it again. */
+        .lead-board__strip { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: calc(100% - var(--gutter, 10px) + 10px); height: 36px; margin: 8px 0 0 calc(var(--gutter, 10px) - 10px); padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--superego-muted); }
+        .lead-board__strip.is-open { background: var(--superego-hover); color: var(--superego-text); cursor: pointer; }
+        .lead-board__strip.is-open:hover { background: var(--superego-selected); }
+        .lead-board__striptitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+        .lead-board__strip:not(.is-open) .lead-board__striptitle { font-weight: 400; }
+        .lead-board__stripwords { flex: none; color: var(--superego-muted); font-size: 12.5px; }
 
         .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
         .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
@@ -1697,6 +1771,11 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-ask__answer { color: var(--superego-muted); margin-top: var(--superego-space-1); }
         .lead-ask__note { color: var(--superego-muted); margin: var(--superego-space-2) 0; }
         .lead-ask__q { color: var(--superego-text); }
+        /* The board closed, in the lead's thread: the plan it ended on, and Board to open it again. */
+        .lead-receipt { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+        .lead-receipt__icon { flex: none; color: var(--superego-status-success); }
+        .lead-receipt__title { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lead-receipt__words { flex: 1; color: var(--superego-muted); font-size: 12.5px; white-space: nowrap; }
       `)
     },
   })
