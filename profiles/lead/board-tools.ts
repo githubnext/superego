@@ -208,8 +208,10 @@ export function createBoardTools<S extends BoardToolsState>({
         'your thread, one question answered in either. Don\'t write the question out again in your message or ' +
         'ask it again with ask_user: say it\'s on the board. A lane waiting on its own question is asked on the board ' +
         'already: don\'t ask it again.\n' +
-        'A decision about something visual shows it, so the user needn\'t go looking: `images`, screenshots of what ' +
-        'it\'s about; each option\'s `image`, how that option looks (A/B/C side by side); `open`, a pane the user ' +
+        '`question` is Markdown: what changes, what\'s settled, the review, then the question as its last paragraph.\n' +
+        'Every decision shows what it\'s about, so the user needn\'t go looking: `images`, screenshots of the UI before ' +
+        'and after, or a diagram of what changed (a PNG) where there\'s no UI; each option\'s `image`, how that option ' +
+        'looks (A/B/C side by side); `open`, a pane the user ' +
         'opens from it, as show_ui\'s open block: the mockup page ({ label: "Open the mockups", kind: "browser", params: ' +
         '{ path } }) or a file (kind "editor"). Paths are files on this machine: relative to your folder, whole, or a ' +
         'lane\'s (lane_read lists the screenshots a lane showed, whole paths to pass on; a page in a lane\'s worktree is ' +
