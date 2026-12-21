@@ -26,12 +26,21 @@ const PUNCTUATION: Record<string, string> = {
   Minus: '-', Equal: '=', Backquote: '`',
 }
 
+/**
+ * A letter or digit by the key pressed, where the character it typed isn't one a shortcut is spelled with: macOS's ⌥
+ * types `π` for P and `¡` for 1, or starts an accent (`Dead`, ⌥E). A layout's own letters (Dvorak, AZERTY) are kept.
+ */
+const physical = (code: string | undefined) => /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code ?? '')?.slice(1).find(Boolean)?.toLowerCase()
+const plain = (key: string) => /^[ -~]$/.test(key)
+
 /** The shortcut a key press is, or undefined for a bare modifier. */
 export function shortcutOf(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { code?: string }): string | undefined {
-  if (['meta', 'control', 'alt', 'shift', 'os', 'capslock', 'fn', 'dead'].includes(event.key.toLowerCase())) return undefined
+  if (['meta', 'control', 'alt', 'shift', 'os', 'capslock', 'fn'].includes(event.key.toLowerCase())) return undefined
   const parts = [event.metaKey && 'meta', event.ctrlKey && 'ctrl', event.altKey && 'alt', event.shiftKey && 'shift'].filter(Boolean)
   const modified = event.metaKey || event.ctrlKey || event.altKey
-  const key = (modified && event.code && PUNCTUATION[event.code]) || event.key
+  const composed = event.key === 'Dead' || (event.key.length === 1 && !plain(event.key))
+  const key = (modified && event.code && PUNCTUATION[event.code]) || (modified && composed && physical(event.code)) || event.key
+  if (key === 'Dead') return undefined
   return normalize([...parts, key].join('+'))
 }
 

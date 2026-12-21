@@ -30,6 +30,20 @@ describe.each([['MacIntel', true], ['Win32', false]])('shortcuts on %s', (platfo
     expect(shortcutOf(press('Shift', { shiftKey: true }))).toBeUndefined()
   })
 
+  it('reads a letter or digit ⌥ turned into another character by the key pressed', () => {
+    stub()
+    const mod = mac ? { metaKey: true } : { ctrlKey: true }
+    expect(shortcutOf({ ...press('π', { ...mod, ctrlKey: true, altKey: true }), code: 'KeyP' })).toBe(mac ? 'mod+ctrl+alt+p' : 'mod+alt+p')
+    expect(shortcutOf({ ...press('∏', { altKey: true, shiftKey: true }), code: 'KeyP' })).toBe('alt+shift+p')
+    expect(shortcutOf({ ...press('¡', { altKey: true }), code: 'Digit1' })).toBe('alt+1')
+    expect(shortcutOf({ ...press('Dead', { altKey: true }), code: 'KeyE' })).toBe('alt+e')
+    expect(shortcutOf({ ...press('Dead'), code: 'KeyE' })).toBeUndefined()
+    // A layout's own letters stay its own: Dvorak's P key types L.
+    expect(shortcutOf({ ...press('l', mod), code: 'KeyP' })).toBe('mod+l')
+    // Plain typing keeps its character.
+    expect(shortcutOf({ ...press('é'), code: 'KeyE' })).toBe('é')
+  })
+
   it('keeps plain typing out of shortcuts', () => {
     stub()
     expect(safe('k')).toBe(false)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A shortcut set with ⌥ on a Mac records the key pressed (⌘⌃⌥P), not the character ⌥ types with it (⌘⌃⌥π), and ⌥ with a letter that starts an accent (⌥E) can be a shortcut.
 - The desktop sidebar draws each project's threads as a tree under its row, with guide lines, as the phone's drawer does (a lead's lanes a level deeper, under its title); the Threads word over a project's other threads is gone.
 - The Lead profile asks you only what's yours to decide (a list in its instructions), and each decision says what changes, what's settled and how it was reviewed, with screenshots of the UI before and after, or a diagram of what changed.
 - On a phone, the Projects drawer draws each project's threads as a tree under its row, with guide lines (a lead's lanes a level deeper, under its title), every thread's line 36 high as Schedules and Settings are, and the selected row a fill instead of a card.
