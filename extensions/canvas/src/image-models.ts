@@ -9,7 +9,7 @@ import {
   IMAGE_PROVIDERS, IMAGE_SETTINGS, KEY_SETTING, MODEL_SETTING, MODELS_SETTING, SECTION, modelRef, qualify,
   type ImageCatalog, type ImageModel, type ImageModelEntry, type ImageProviderId, type ImagesState, type Readiness,
 } from './shared.ts'
-import { checkReplicateModel, type ImageAuth, type ImageProvider } from './images.ts'
+import { RETIRED, checkReplicateModel, current, type ImageAuth, type ImageProvider } from './images.ts'
 import { createCatalog, keptListsProblem, type KeptLists, type Offered } from './catalog.ts'
 
 /** Why images can't be made at all, with none set up: what to do. */
@@ -45,14 +45,27 @@ export function imageModels(superego: DaemonApi, providers: Map<ImageProviderId,
     const now = imageSettings()
     if (JSON.stringify(now) !== JSON.stringify(published.get())) published.set(now)
   })
-  // The default as it was kept before models named their provider (`gpt-image-2`): kept as `provider/model` now, or
-  // let go (the first set up, then) for one no provider is known to have.
+  // The default as it was kept before models named their provider (`gpt-image-2`): kept as `provider/model` now (its
+  // successor, for one shut down), or let go (the first set up, then) for one no provider is known to have.
   const before = superego.settings.get<string | null>(MODEL_SETTING)
   if (before && !modelRef(before)) {
-    const now = catalog.all().includes(qualify(before)) ? qualify(before) : null
+    const moved = current(qualify(before))
+    const now = catalog.all().includes(moved) ? moved : null
     if (!now) console.warn(`canvas: the default image model ${before} isn't one Canvas knows: the first set up is the default now.`)
     void superego.dispatch('settings.set', { key: MODEL_SETTING, value: now })
       .catch((error: Error) => console.error(`canvas: keeping the default image model as ${now ?? 'automatic'}: ${error.message}`))
+  }
+  // Models their providers shut down, in the list and as the default: their successors now.
+  const keptList = superego.settings.get<string[] | null>(MODELS_SETTING)
+  if (keptList?.some((id) => RETIRED[id])) {
+    const now = [...new Set(keptList.map(current))]
+    console.warn(`canvas: image models shut down by their providers moved to their successors: ${keptList.filter((id) => RETIRED[id]).map((id) => `${id} → ${current(id)}`).join(', ')}.`)
+    void superego.dispatch('settings.set', { key: MODELS_SETTING, value: now })
+      .catch((error: Error) => console.error(`canvas: moving the image models to their successors: ${error.message}`))
+  }
+  if (before && RETIRED[before]) {
+    void superego.dispatch('settings.set', { key: MODEL_SETTING, value: current(before) })
+      .catch((error: Error) => console.error(`canvas: moving the default image model to ${current(before)}: ${error.message}`))
   }
 
   /** What each provider's images are made with now, or why they can't be. */
@@ -80,7 +93,8 @@ export function imageModels(superego: DaemonApi, providers: Map<ImageProviderId,
     const set = superego.settings.get<string[] | null>(MODELS_SETTING)
     const list = set ?? [...providers.values()].flatMap((p) => {
       const has = offered.get(p.id)?.models
-      return has ? p.recommended.filter((m) => has.some((o) => o.model === m)).map((m) => `${p.id}/${m}`) : []
+      const got = now.get(p.id)
+      return has && got && 'auth' in got ? p.recommended(got.auth).filter((m) => has.some((o) => o.model === m)).map((m) => `${p.id}/${m}`) : []
     })
     const chosen = superego.settings.get<string | null>(MODEL_SETTING)
     const ready = (id: string) => { const ref = modelRef(id); return Boolean(ref && readinessOf(now, ref.provider).ready) }
@@ -99,7 +113,7 @@ export function imageModels(superego: DaemonApi, providers: Map<ImageProviderId,
    * refused, naming those that are.
    */
   async function modelFor(given: string, keep?: string): Promise<string> {
-    const id = given.trim()
+    const id = RETIRED[qualify(given.trim())] ?? given.trim()
     if (keep && (id === keep || qualify(id) === keep)) return keep
     const { list } = await setUp()
     if (list.includes(id)) return id

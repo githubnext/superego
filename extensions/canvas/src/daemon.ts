@@ -22,7 +22,7 @@ import {
   type Canvas, type Frame, type Mark, type Pos, type PromptNode, type Quality, type Round, RUN_MODES, type RunMode, type Shape,
 } from './shared.ts'
 import {
-  googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
+  current, googleProvider, openaiProvider, openrouterProvider, REPLICATE_KEY, replicateProvider, type Generator, type ImageAuth, type ImageProvider, type InputImage, type PollOptions,
 } from './images.ts'
 import { imageModels, NONE_SET_UP } from './image-models.ts'
 import { createSnapshots } from './snapshots.ts'
@@ -197,7 +197,8 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     const found = promptOf(before, id)
     if (!found) throw new RpcError('not_found', `No prompt ${id} on the canvas.`)
     try {
-      const model = found.prompt.model || (await setUp()).default
+      // One its provider shut down: made with its successor (and the prompt moved to it).
+      const model = (found.prompt.model && current(found.prompt.model)) || (await setUp()).default
       if (!model) throw new RpcError('failed', NONE_SET_UP)
       const { provider, auth } = await authFor(model)
       // Its provider's models listed (kept a while), so what this one takes is known.
@@ -432,7 +433,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
   ])
   const quality = oneOf(['low', 'medium', 'high'] as const, { description: "low (fast), medium or high (slow), for a model that has qualities (OpenAI's do; Nano Banana has none: it's kept, not sent)" })
   const runMode = oneOf(['variants', 'alternatives'] as const, { description: `how several images are made: ${Object.entries(RUN_MODES).map(([k, m]) => `${k}, ${m.about}`).join('; ')} (variants by default)` })
-  const model = str({ minLength: 1, description: "the image model, as provider/model: one of those set up in Settings (canvas_read lists them: openai/gpt-image-2, google/gemini-…, openrouter/<author>/<model>); default the default there" })
+  const model = str({ minLength: 1, description: "the image model, as provider/model: one of those set up in Settings (canvas_read lists them: openai/gpt-image-2.6-sunburst, google/gemini-…, openrouter/<author>/<model>); default the default there" })
 
   // A frame's picture: whole (to save, copy or send it), or at about `size` px along its longest edge (sizes.ts), as the
   // pane draws it; `whole` says when that's the picture as it's kept all the same.

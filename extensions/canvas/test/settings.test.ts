@@ -36,35 +36,35 @@ it('sets up the image models as the favourite models are: in order, added from w
   tab()!.click()
   const section = () => $('[data-section="canvas"]')!
   const rows = () => [...$('[data-section="canvas"]')?.querySelectorAll('.favourite__name') ?? []].map((r) => r.textContent)
-  await window.until(() => rows().length === 3, 'the image models')
+  await window.until(() => rows().length === 4, 'the image models')
   // Beside Favourite models, before Providers.
   expect($$('.settings-section').map((s) => s.dataset.section)).toEqual(expect.arrayContaining(['model.favourites', 'canvas', 'providers']))
   expect(section().querySelector('h2')?.textContent ?? '').toContain('Image models')
-  expect(rows()).toEqual(['GPT Image 2 · OpenAI · the default', 'Nano Banana 3 · Google', 'Nano Banana Pro · Google'])
+  expect(rows()).toEqual(['GPT Image 2.6 Sunburst · OpenAI · the default', 'GPT Image 2.6 Flare · OpenAI', 'Nano Banana 3 · Google', 'Nano Banana Pro · Google'])
   expect(section().textContent).toContain('Recommended for the providers you\'re signed in to')
-  expect(section().querySelector('.model-picker__button')!.textContent).toBe('Automatic: GPT Image 2')
+  expect(section().querySelector('.model-picker__button')!.textContent).toBe('Automatic: GPT Image 2.6 Sunburst')
   expect(section().textContent).toContain(`OpenRouter: ${NO_OPENROUTER}`)
 
-  // GPT Image 2 taken out: the list the user's, Nano Banana 3 the default.
-  section().querySelector<HTMLButtonElement>('[aria-label="Remove GPT Image 2"]')!.click()
-  await window.until(async () => JSON.stringify((await daemon!.call<ImagesState>('canvas.images', {})).models.map((m) => m.id)) === '["google/gemini-nano-banana-3","google/gemini-3-pro-image"]', 'the list kept')
-  await window.until(() => rows()[0] === 'Nano Banana 3 · Google · the default', 'the default after it')
+  // GPT Image 2.6 Sunburst taken out: the list the user's, Flare the default.
+  section().querySelector<HTMLButtonElement>('[aria-label="Remove GPT Image 2.6 Sunburst"]')!.click()
+  await window.until(async () => JSON.stringify((await daemon!.call<ImagesState>('canvas.images', {})).models.map((m) => m.id)) === '["openai/gpt-image-2.6-flare","google/gemini-nano-banana-3","google/gemini-3-pro-image"]', 'the list kept')
+  await window.until(() => rows()[0] === 'GPT Image 2.6 Flare · OpenAI · the default', 'the default after it')
   expect(section().textContent).not.toContain('Recommended for')
 
   // Added back from the menu of what's offered, searched: last.
   section().querySelector<HTMLButtonElement>('.favourites__add .model-picker__button')!.click()
   await window.until(() => $$('.model-picker__item').length > 5, 'the models offered')
   expect($$('.model-picker__heading').map((h) => h.textContent)).toEqual(['Image models', 'OpenAI', 'Google'])
-  await window.type('.model-picker__popover input', 'gpt image 2.6 flare')
+  await window.type('.model-picker__popover input', 'gpt image 2.5 flare')
   await window.until(() => $$('.model-picker__item').length === 1, 'found')
   $$('.model-picker__item')[0]!.click()
-  await window.until(() => rows().at(-1) === 'GPT Image 2.6 Flare · OpenAI', 'added')
+  await window.until(() => rows().at(-1) === 'GPT Image 2.5 Flare · OpenAI', 'added')
 
   // Made the default.
-  await daemon.call('settings.set', { key: MODEL_SETTING, value: 'openai/gpt-image-2.6-flare' })
-  await window.until(() => section().querySelector('.model-picker__button')!.textContent === 'GPT Image 2.6 Flare', 'the default picked')
-  expect(rows().at(-1)).toBe('GPT Image 2.6 Flare · OpenAI · the default')
-  expect((await daemon.call<ImagesState>('canvas.images', {})).default).toBe('openai/gpt-image-2.6-flare')
+  await daemon.call('settings.set', { key: MODEL_SETTING, value: 'openai/gpt-image-2.5-flare' })
+  await window.until(() => section().querySelector('.model-picker__button')!.textContent === 'GPT Image 2.5 Flare', 'the default picked')
+  expect(rows().at(-1)).toBe('GPT Image 2.5 Flare · OpenAI · the default')
+  expect((await daemon.call<ImagesState>('canvas.images', {})).default).toBe('openai/gpt-image-2.5-flare')
 })
 
 it('adds any Replicate model by its owner/name, once Replicate is signed in; says when there is none', async () => {
@@ -84,7 +84,7 @@ it('adds any Replicate model by its owner/name, once Replicate is signed in; say
   tab()!.click()
   const rows = () => [...$('[data-section="canvas"]')?.querySelectorAll('.favourite__name') ?? []].map((r) => r.textContent)
   await window.until(() => rows().length === 2 && Boolean($('.canvas-settings__replicate input')), 'Replicate\'s models, and its field')
-  expect(rows()).toEqual(['FLUX 1.1 Pro · Replicate · the default', 'Ideogram 3 Turbo · Replicate'])
+  expect(rows()).toEqual(['FLUX 3.1 · Replicate · the default', 'Nano Banana 3 · Replicate'])
   // Its token's row in Providers, Canvas's own.
   expect($$('.provider').some((p) => p.textContent?.includes('Replicate') && p.textContent.includes('for Canvas'))).toBe(true)
 
@@ -95,6 +95,6 @@ it('adds any Replicate model by its owner/name, once Replicate is signed in; say
   $('.canvas-settings__replicate button')!.click()
   await window.until(() => rows().at(-1) === 'someone/pixel-art · Replicate', 'added')
   expect((await daemon.call<ImagesState>('canvas.images', {})).models.map((m) => m.id)).toEqual([
-    'replicate/black-forest-labs/flux-1.1-pro', 'replicate/ideogram-ai/ideogram-v3-turbo', 'replicate/someone/pixel-art',
+    'replicate/black-forest-labs/flux-3.1-image', 'replicate/google/nano-banana-3', 'replicate/someone/pixel-art',
   ])
 })

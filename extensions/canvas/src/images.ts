@@ -37,10 +37,29 @@ export type ImageProvider = {
   list?(auth: ImageAuth, signal: AbortSignal): Promise<ProviderModel[]>
   /** What a model of its that isn't listed takes (one named by hand, or before its list came). */
   caps(model: string): ImageCaps
-  /** The models to start on, best first: set up for the user once it's signed in, those it offers. */
-  recommended: string[]
+  /** The models to start on, best first, for what it's asked with: set up for the user once it's signed in, those it offers. */
+  recommended(auth: ImageAuth): string[]
   generate: Generator
 }
+
+/**
+ * Models their providers shut down (`provider/model`), and what each became, as the provider says to move to: a list,
+ * default, prompt or tool call that names one is made with its successor.
+ */
+export const RETIRED: Record<string, string> = {
+  'openai/gpt-image-1': 'openai/gpt-image-2.6-sunburst',
+  'openai/gpt-image-1.5': 'openai/gpt-image-2.6-sunburst',
+  'openai/gpt-image-1-mini': 'openai/gpt-image-2.6-flare',
+  'openai/chatgpt-image-latest': 'openai/gpt-image-2.6-sunburst',
+  'google/gemini-2.0-flash-preview-image-generation': 'google/gemini-nano-banana-3',
+  'google/gemini-2.5-flash-image-preview': 'google/gemini-nano-banana-3',
+  'google/gemini-3.1-flash-image-preview': 'google/gemini-nano-banana-3',
+  'google/gemini-3-pro-image-preview': 'google/gemini-3-pro-image',
+  // Imagen 4 is shut down at Google; Nano Banana 2.1 is Replicate's Google model like it.
+  'replicate/google/imagen-4': 'replicate/google/nano-banana-2.1',
+}
+/** A model (`provider/model`) as it is now: its successor, if it was retired. */
+export const current = (id: string): string => RETIRED[id] ?? id
 
 /** Where providers' keys are found: Settings → Models & Providers, the login shell (and Canvas's own OpenAI key from before). */
 type Keys = Pick<DaemonApi, 'secrets' | 'loginEnv' | 'providerKey' | 'providerSignIn'>
@@ -86,13 +105,16 @@ async function oneByOne(n: number, make: () => Promise<Buffer>): Promise<Buffer[
 
 /** What OpenAI's image models take: the three shapes as sizes, three qualities, up to 16 pictures to edit. */
 const OPENAI_CAPS: ImageCaps = { ratios: ['1:1', '3:2', '2:3'], qualities: QUALITIES, references: { min: 0, max: 16 } }
-/** OpenAI's image models, newest first: its API lists no image models apart, and the ChatGPT plan's route none at all. */
+/**
+ * OpenAI's image models, newest first: its API lists no image models apart, and the ChatGPT plan's route none at all.
+ * Sunburst for detail and edits, Flare for speed; GPT Image 2 is deprecated (shut down February 10, 2027).
+ */
 export const OPENAI_MODELS: ProviderModel[] = [
-  { model: 'gpt-image-2', label: 'GPT Image 2' },
   { model: 'gpt-image-2.6-sunburst', label: 'GPT Image 2.6 Sunburst' },
   { model: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare' },
   { model: 'gpt-image-2.5-sunburst', label: 'GPT Image 2.5 Sunburst' },
   { model: 'gpt-image-2.5-flare', label: 'GPT Image 2.5 Flare' },
+  { model: 'gpt-image-2', label: 'GPT Image 2' },
 ].map((m) => ({ ...m, caps: OPENAI_CAPS }))
 
 /**
@@ -105,7 +127,8 @@ export function openaiProvider(keys: Keys, keySetting: string, retry?: RetryOpti
     id: 'openai',
     known: OPENAI_MODELS,
     caps: () => OPENAI_CAPS,
-    recommended: ['gpt-image-2'],
+    // The ChatGPT plan's route is asked as the Codex CLI asks it, for GPT Image 2 alone.
+    recommended: (auth) => 'key' in auth ? ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'] : ['gpt-image-2'],
     async auth() {
       const set = await keys.secrets.get(keySetting)
       if (set) return { auth: { key: set } }
@@ -175,21 +198,27 @@ function routeWords(out: Record<string, unknown>, text: string): string | undefi
 // ── Google ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta'
-/** The aspect ratios every Nano Banana model makes (Gemini 3's add 1:4, 4:1, 1:8 and 8:1). */
+/** The aspect ratios every Nano Banana model makes. */
 export const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const
+/** And the panoramic ones the Flash and Nano Banana 2.1 and 3 models add. */
+const PANORAMIC = ['1:4', '4:1', '1:8', '8:1']
 
 /** The aspect ratio of Gemini's nearest a size: 1024² is 1:1, 1536×1024 3:2, 1024×1536 2:3. */
 export const aspectRatioOf = (size: { width: number; height: number }): string => nearestRatio(ASPECT_RATIOS, size)!
 
 /** What Nano Banana takes: its aspect ratios, no quality (it has one), up to 14 pictures. */
 const GOOGLE_CAPS: ImageCaps = { ratios: [...ASPECT_RATIOS], qualities: [], references: { min: 0, max: 14 } }
-/** Google's Nano Banana models, newest first (the Gemini API lists every model, with no word of which make images). */
+const PANORAMIC_CAPS: ImageCaps = { ...GOOGLE_CAPS, ratios: [...ASPECT_RATIOS, ...PANORAMIC] }
+/**
+ * Google's Nano Banana models, best first (the Gemini API lists every model, with no word of which make images). Nano
+ * Banana 2 is deprecated for 2.1; Nano Banana shuts down March 15, 2027.
+ */
 export const GOOGLE_MODELS: ProviderModel[] = [
-  { model: 'gemini-nano-banana-3', label: 'Nano Banana 3' },
+  { model: 'gemini-nano-banana-3', label: 'Nano Banana 3', caps: PANORAMIC_CAPS },
   { model: 'gemini-3-pro-image', label: 'Nano Banana Pro' },
-  { model: 'gemini-nano-banana-2.1', label: 'Nano Banana 2.1' },
-  { model: 'gemini-3.1-flash-image', label: 'Nano Banana 2' },
-  { model: 'gemini-3.1-flash-lite-image', label: 'Nano Banana 2 Lite' },
+  { model: 'gemini-nano-banana-2.1', label: 'Nano Banana 2.1', caps: PANORAMIC_CAPS },
+  { model: 'gemini-3.1-flash-image', label: 'Nano Banana 2', caps: PANORAMIC_CAPS },
+  { model: 'gemini-3.1-flash-lite-image', label: 'Nano Banana 2 Lite', caps: PANORAMIC_CAPS },
   { model: 'gemini-2.5-flash-image', label: 'Nano Banana', caps: { ...GOOGLE_CAPS, references: { min: 0, max: 3 } } },
 ].map((m) => ({ caps: GOOGLE_CAPS, ...m }))
 
@@ -202,7 +231,7 @@ export function googleProvider(keys: Keys, retry?: RetryOptions): ImageProvider 
     id: 'google',
     known: GOOGLE_MODELS,
     caps: () => GOOGLE_CAPS,
-    recommended: ['gemini-nano-banana-3', 'gemini-3-pro-image'],
+    recommended: () => ['gemini-nano-banana-3', 'gemini-3-pro-image'],
     auth: () => keyOf(keys, 'google', 'GEMINI_API_KEY', NO_GOOGLE, "Add Google's API key in Settings → Models & Providers"),
     concurrency: () => 4,
     generate: async (request, signal) => {
@@ -296,7 +325,7 @@ export function openrouterProvider(keys: Keys, retry?: RetryOptions): ImageProvi
     id: 'openrouter',
     known: [],
     caps: () => OPENROUTER_CAPS,
-    recommended: ['google/gemini-nano-banana-3', 'openai/gpt-image-2', 'black-forest-labs/flux-3-image'],
+    recommended: () => ['google/gemini-nano-banana-3', 'openai/gpt-image-2.6-sunburst', 'black-forest-labs/flux-3-1-image'],
     auth: () => keyOf(keys, 'openrouter', 'OPENROUTER_API_KEY', NO_OPENROUTER, "Add OpenRouter's key in Settings → Models & Providers"),
     concurrency: () => 4,
     async list(auth, signal) {
@@ -359,7 +388,8 @@ export const NO_REPLICATE = 'Replicate needs an API token: add it in Settings �
 /**
  * How a Replicate model is asked, its inputs being its own: where the prompt goes; the shape, as one of its aspect
  * ratios (`aspect`) or as a width and height (`size`); the pictures it's made from, as one input (`images.many`: a list
- * of them); how many images a prediction makes (`count`, its field); and inputs always sent (`fixed`: a PNG, say).
+ * of them); how many images a prediction makes (`count`, its field); the field that takes Canvas's three qualities
+ * (`quality`); and inputs always sent (`fixed`: a PNG, say).
  */
 export type ReplicateInputs = {
   prompt: string
@@ -367,39 +397,55 @@ export type ReplicateInputs = {
   size?: { width: string; height: string }
   images?: { field: string; many: boolean; max: number; min?: number }
   count?: { field: string; max: number }
+  quality?: string
   fixed?: Record<string, string | number | boolean>
 }
 /** A model of Replicate's Canvas knows how to ask: `owner/name`, its name, its inputs. */
 export type ReplicateModel = { model: string; label: string; inputs: ReplicateInputs }
 
 const FLUX_RATIOS = ['1:1', '16:9', '3:2', '2:3', '4:5', '5:4', '9:16', '3:4', '4:3']
+const FLUX_3_RATIOS = ['21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2', '9:21']
+const GPT_IMAGE_RATIOS = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16']
 const PNG_OUT = { output_format: 'png' }
-/** Popular image models on Replicate, with their inputs as their pages say them. */
+/** GPT Image 2.6 on Replicate: its ratios, up to 16 pictures, 10 images a prediction, Canvas's qualities, a PNG. */
+const GPT_IMAGE_INPUTS: ReplicateInputs = {
+  prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: GPT_IMAGE_RATIOS }, images: { field: 'input_images', many: true, max: 16 },
+  count: { field: 'number_of_images', max: 10 }, quality: 'quality', fixed: PNG_OUT,
+}
+/** Nano Banana on Replicate: its ratios (a model's own, where it has more), up to 14 pictures, a PNG. */
+const nanoBanana = (ratios: string[] = [...ASPECT_RATIOS]): ReplicateInputs =>
+  ({ prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios }, images: { field: 'image_input', many: true, max: 14 }, fixed: PNG_OUT })
+/** Popular image models on Replicate, newest first by maker, with their inputs as their pages say them. */
 export const REPLICATE_MODELS: ReplicateModel[] = [
+  { model: 'black-forest-labs/flux-3.1-image', label: 'FLUX 3.1', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: FLUX_3_RATIOS }, images: { field: 'images', many: true, max: 10 }, fixed: PNG_OUT } },
   { model: 'black-forest-labs/flux-1.1-pro', label: 'FLUX 1.1 Pro', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: FLUX_RATIOS }, images: { field: 'image_prompt', many: false, max: 1 }, fixed: PNG_OUT } },
-  { model: 'black-forest-labs/flux-kontext-pro', label: 'FLUX Kontext Pro', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9', '9:21'] }, images: { field: 'input_image', many: false, max: 1 }, fixed: PNG_OUT } },
-  { model: 'black-forest-labs/flux-schnell', label: 'FLUX Schnell', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: FLUX_RATIOS }, count: { field: 'num_outputs', max: 4 }, fixed: PNG_OUT } },
-  { model: 'google/nano-banana', label: 'Nano Banana', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] }, images: { field: 'image_input', many: true, max: 8 }, fixed: PNG_OUT } },
-  { model: 'google/imagen-4', label: 'Imagen 4', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '9:16', '16:9', '3:4', '4:3'] }, fixed: PNG_OUT } },
-  { model: 'ideogram-ai/ideogram-v3-turbo', label: 'Ideogram 3 Turbo', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '3:2', '2:3', '16:9', '9:16', '4:3', '3:4', '5:4', '4:5'] }, images: { field: 'style_reference_images', many: true, max: 3 } } },
-  { model: 'recraft-ai/recraft-v3', label: 'Recraft V3', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '4:5', '5:4'] } } },
+  { model: 'black-forest-labs/flux-kontext-pro', label: 'FLUX Kontext Pro', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9', '9:21', '2:1', '1:2'] }, images: { field: 'input_image', many: false, max: 1 }, fixed: PNG_OUT } },
+  { model: 'black-forest-labs/flux-schnell', label: 'FLUX Schnell', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '16:9', '21:9', '3:2', '2:3', '4:5', '5:4', '3:4', '4:3', '9:16', '9:21'] }, count: { field: 'num_outputs', max: 4 }, fixed: PNG_OUT } },
+  { model: 'google/nano-banana-3', label: 'Nano Banana 3', inputs: nanoBanana() },
+  { model: 'google/nano-banana-pro', label: 'Nano Banana Pro', inputs: nanoBanana() },
+  { model: 'google/nano-banana-2.1', label: 'Nano Banana 2.1', inputs: nanoBanana([...ASPECT_RATIOS, ...PANORAMIC]) },
+  { model: 'google/nano-banana', label: 'Nano Banana', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: [...ASPECT_RATIOS] }, images: { field: 'image_input', many: true, max: 8 }, fixed: PNG_OUT } },
+  { model: 'openai/gpt-image-2.6-sunburst', label: 'GPT Image 2.6 Sunburst', inputs: GPT_IMAGE_INPUTS },
+  { model: 'openai/gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare', inputs: GPT_IMAGE_INPUTS },
+  { model: 'ideogram-ai/ideogram-v3-turbo', label: 'Ideogram 3 Turbo', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:3', '3:1', '1:2', '2:1', '9:16', '16:9', '10:16', '16:10', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '1:1'] }, images: { field: 'style_reference_images', many: true, max: 3 } } },
+  { model: 'recraft-ai/recraft-v3', label: 'Recraft V3', inputs: { prompt: 'prompt', aspect: { field: 'aspect_ratio', ratios: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '7:5', '5:7', '4:5', '5:4', '3:5', '5:3'] } } },
   { model: 'stability-ai/sdxl', label: 'SDXL', inputs: { prompt: 'prompt', size: { width: 'width', height: 'height' }, images: { field: 'image', many: false, max: 1 }, count: { field: 'num_outputs', max: 4 } } },
 ]
 /** How a model Canvas doesn't know is asked: its prompt alone (its shape its own; no pictures). */
 export const PROMPT_ONLY: ReplicateInputs = { prompt: 'prompt' }
 export const replicateInputs = (model: string) => REPLICATE_MODELS.find((m) => m.model === model)?.inputs ?? PROMPT_ONLY
 
-/** What a Replicate model takes, by its inputs: its ratios (the three shapes for one sized by pixels), no quality, its pictures. */
+/** What a Replicate model takes, by its inputs: its ratios (the three shapes for one sized by pixels), its qualities, its pictures. */
 export function replicateCaps(inputs: ReplicateInputs): ImageCaps {
   return {
     ratios: inputs.aspect?.ratios ?? (inputs.size ? ['1:1', '3:2', '2:3'] : []),
-    qualities: [],
+    qualities: inputs.quality ? QUALITIES : [],
     references: inputs.images ? { min: inputs.images.min ?? 0, max: inputs.images.max } : { min: 0, max: 0 },
   }
 }
 
-/** A prediction's inputs: the prompt, the shape, the pictures as data URLs, how many where it makes several, its fixed ones. */
-export function replicateInput({ prompt, inputs, size, n }: Pick<GenerateRequest, 'prompt' | 'inputs' | 'size' | 'n'>, how: ReplicateInputs): Record<string, unknown> {
+/** A prediction's inputs: the prompt, the shape, the pictures as data URLs, how many where it makes several, the quality, its fixed ones. */
+export function replicateInput({ prompt, inputs, size, n, quality }: Pick<GenerateRequest, 'prompt' | 'inputs' | 'size' | 'n' | 'quality'>, how: ReplicateInputs): Record<string, unknown> {
   const ratio = how.aspect && nearestRatio(how.aspect.ratios, size)
   return {
     ...how.fixed,
@@ -408,6 +454,7 @@ export function replicateInput({ prompt, inputs, size, n }: Pick<GenerateRequest
     ...(how.size ? { [how.size.width]: size.width, [how.size.height]: size.height } : {}),
     ...(how.images && inputs.length ? { [how.images.field]: how.images.many ? inputs.map(dataUrl) : dataUrl(inputs[0]!) } : {}),
     ...(how.count && n > 1 ? { [how.count.field]: n } : {}),
+    ...(how.quality ? { [how.quality]: quality } : {}),
   }
 }
 
@@ -425,7 +472,7 @@ export function replicateProvider(keys: Keys, retry?: RetryOptions, poll: PollOp
     id: 'replicate',
     known: REPLICATE_MODELS.map((m) => ({ model: m.model, label: m.label, caps: replicateCaps(m.inputs) })),
     caps: (model) => replicateCaps(replicateInputs(model)),
-    recommended: ['black-forest-labs/flux-1.1-pro', 'ideogram-ai/ideogram-v3-turbo'],
+    recommended: () => ['black-forest-labs/flux-3.1-image', 'google/nano-banana-3'],
     auth: () => keyOf(keys, REPLICATE_KEY, 'REPLICATE_API_TOKEN', NO_REPLICATE, 'Add a Replicate API token in Settings → Models & Providers'),
     concurrency: () => 4,
     generate: async (request, signal) => {

@@ -285,6 +285,8 @@ describe('the catalog', () => {
     expect(catalog.info(`openrouter/${FLUX.id}`)).toEqual({ id: `openrouter/${FLUX.id}`, label: FLUX.id, caps: openrouterCaps(FLUX) })
     expect(catalog.info('openrouter/someone/new')).toEqual({ id: 'openrouter/someone/new', label: 'someone/new', caps: providers.get('openrouter')!.caps('someone/new') })
     expect(catalog.info('google/gemini-2.5-flash-image')!.caps.references.max).toBe(3)
+    expect(catalog.info('google/gemini-nano-banana-3')!.caps.ratios).toEqual(expect.arrayContaining(['21:9', '1:4', '8:1']))
+    expect(catalog.info('google/gemini-3-pro-image')!.caps.ratios).not.toContain('1:4')
 
     // Kept: a daemon started again has it before asking.
     expect(saved.openrouter!.models).toHaveLength(1)
@@ -343,6 +345,11 @@ describe("Replicate's", () => {
     const nano = replicate(() => done(['https://replicate.delivery/x/a.png']))
     await provider.generate(ask('google/nano-banana', { inputs: [...inputs, ...inputs], size: { width: 1024, height: 1536 } }), never)
     expect(nano[0]!.body.input).toMatchObject({ aspect_ratio: '2:3', image_input: [expect.stringMatching(/^data:image\/png/), expect.stringMatching(/^data:image\/png/)] })
+    // GPT Image 2.6: Canvas's quality, and several in one prediction.
+    const gpt = replicate(() => done(['https://replicate.delivery/x/a.png', 'https://replicate.delivery/x/a.png']))
+    expect(replicateCaps(replicateInputs('openai/gpt-image-2.6-sunburst'))).toMatchObject({ qualities: ['low', 'medium', 'high'], references: { min: 0, max: 16 } })
+    await provider.generate(ask('openai/gpt-image-2.6-sunburst', { n: 2, quality: 'medium', inputs, size: { width: 1024, height: 1536 } }), never)
+    expect(gpt[0]!.body.input).toEqual({ prompt: 'A cat', aspect_ratio: '2:3', input_images: [expect.stringMatching(/^data:image\/png/)], number_of_images: 2, quality: 'medium', output_format: 'png' })
   })
 
   it("looks again at a prediction not done within the wait, until it's done; several from one where the model makes several", async () => {

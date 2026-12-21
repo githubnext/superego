@@ -283,7 +283,7 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   expect(document.querySelectorAll('.sc__edges path').length).toBeGreaterThanOrEqual(2)
   const button = (label: string) => [...node().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!
   // Its model and quality, OpenAI's.
-  expect(pills(node())).toEqual(['How many: ×1', 'Shape: Square', 'Model: GPT Image 2', 'Quality: Draft'])
+  expect(pills(node())).toEqual(['How many: ×1', 'Shape: Square', 'Model: GPT Image 2.6 Sunburst', 'Quality: Draft'])
 
   // New words, and run again: more after its image, the first as it was.
   await window.type('[data-sc-item="p:r2-p"] textarea', 'Ink')
@@ -315,7 +315,7 @@ it("draws a prompt as a card joined from its references to its images: changed, 
   await window.until(() => Boolean(document.querySelector('[data-sc-item="p:r3-p"]')), 'the copy')
 
   // The copy made with Nano Banana, set up though there's no Google key here: picked from the model menu, searched.
-  await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2', 'google/gemini-3-pro-image', 'google/gemini-nano-banana-3'] })
+  await daemon.call('settings.set', { key: MODELS_SETTING, value: ['openai/gpt-image-2.6-sunburst', 'google/gemini-3-pro-image', 'google/gemini-nano-banana-3'] })
   const copy = () => document.querySelector<HTMLElement>('[data-sc-item="p:r3-p"]')!
   // The pane asks again as they're changed: the models set up since.
   const menu = () => copy().querySelector<HTMLElement>('.canvas-model')!
