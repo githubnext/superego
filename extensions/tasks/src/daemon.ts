@@ -25,7 +25,7 @@ const PROMPT = `Report your work as a few human-scale tasks with ${START} and ${
 - Start a task with its first tool calls, titled short by action ("Reading up on billing", "Investigating duplicate charges"). One task is open at a time.
 - A task is an intent, not a tool call, reasoning step, file or command: group the related work under it; name files only where they describe it. A conversational answer needing no work gets no task.
 - An open task folds in your commentary, reasoning and tool calls: don't repeat its title as a progress message.
-- Moving on: finish the open task with an honest status and a short outcome, then start the next. Never claim success without evidence.
+- Moving on: finish the open task with an honest status and a short outcome, then start the next with its first tool calls, all in one turn. Never claim success without evidence.
 - Ending your turn marks the last task done; finish it first only if it failed or was inconclusive. Resuming interrupted work, start a new task rather than claim the old one completed.
 - Tasks need no reply: a routine automatic wake with only progress to report ends silently, with no tool called to say so.
 - Reply leading with the outcome, briefly, without repeating progress or test results the tasks showed: the answer or overall result, failures, important caveats, any decision or action needed.`

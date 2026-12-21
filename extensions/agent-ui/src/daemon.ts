@@ -26,7 +26,7 @@ type Answer = { reply: Reply; from?: From }
 /** The blocks agents draw: their buttons answer, and never run an action. */
 const AGENT: BlocksUse = { by: 'agent' }
 
-const BLOCKS = `Blocks: see ${GUIDE_SECTION}.`
+const BLOCKS = `Blocks: see ${GUIDE_SECTION} in your instructions.`
 
 const GUIDE = `${SHOW}, ${ASK}, ${OPEN} and ${UPDATE} draw the blocks you write, top to bottom.\n${BLOCKS_GUIDE}`
 

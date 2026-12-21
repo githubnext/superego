@@ -38,7 +38,7 @@ export function shrunkNote({ provider, bytes, limit }: ShrunkRequest) {
 export function leftOutPrompt(left: readonly { extension: string; why: string }[]) {
   if (!left.length) return undefined
   return [
-    "Extensions this thread lacks, and why. If the user wants what one brings, tell them how to get it: switch it on in Settings → Extensions & MCP, drop it from the profile's without (a profile extending another sets its own; `without: []` for none), or start a thread with a profile that has it.",
+    "Extensions this thread lacks, and why. If the user wants what one brings, tell them how to get it: switch it on in Settings → Extensions & MCP, drop it from the profile's without (a profile extending another can set its own; `without: []` for none), or start a thread with a profile that has it.",
     ...left.map(({ extension, why }) => `- ${extension}: ${why}`),
   ].join('\n')
 }
@@ -169,7 +169,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
     {
       name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
-      panes: { editor: '{ path }: a file, to read and edit', thread: '{ thread }: another conversation' },
+      panes: { editor: '{ path }: a file, for the user to read and edit', thread: '{ thread }: another conversation' },
       setup: (s) => s.agent(panesPart),
     },
     {
