@@ -329,9 +329,10 @@ export function registerActions<S extends ActionsState>({
     },
   }))
 
-  // How a lane's work stands for landing, for Land in its own thread: none for a thread that isn't one of its lanes.
+  // How a lane's work stands for landing, for Land in its own thread: none for a thread that isn't one of its lanes, nor
+  // for a child of a thread that isn't a lead (Ego's, a plain thread's): Land is asked of every child's parent.
   superego.method(LANDING, async ({ id, lane, there }): Promise<LaneLanding | null> => {
-    await ownLead(id)
+    if (!(await superego.threads.list({ mine: true })).some((t) => t.id === id)) return null
     if (!await ownLane(id, lane, there)) return null
     return landing(id, lane, there)
   }, { params: obj({ id: str(), lane: str(), there: opt(str()) }) })

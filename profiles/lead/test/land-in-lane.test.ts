@@ -143,6 +143,11 @@ it("lands only a lead's own lane, for the user: another lead's thread can't, nor
   await expect(t.daemon!.dispatch('lead.land', { id: fix.id, lane: fix.id, on: 'lane' })).rejects.toMatchObject({ kind: 'not_found' })
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(main)
   expect(await t.daemon!.call<LaneLanding | null>(LANDING, { id: lead.id, lane: fix.id })).toMatchObject({ ahead: 1, merged: false, branch: tree.branch })
+  // A child of a thread that's no lead's (Ego's, a plain thread's): nothing to land, not a failure to say in it.
+  const plain = await t.daemon!.call<ThreadInfo>('thread.start', { cwd: root, title: 'Plain', noProfile: true })
+  const child = await t.daemon!.call<ThreadInfo>('thread.start', { parent: plain.id, cwd: root, title: 'Child' })
+  expect(await t.daemon!.call(LANDING, { id: plain.id, lane: child.id })).toBeNull()
+  expect(await t.daemon!.call(LANDING, { id: 'nope', lane: child.id })).toBeNull()
 }, 20_000)
 
 it("refuses to send a lane nothing from the board, saying so", async () => {
