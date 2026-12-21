@@ -11,7 +11,7 @@ export const PANE = 'pull-request'
 export const about = {
   name: 'github', version: '1.6.0', api: '^5.74', title: 'GitHub', group: 'beside',
   description: "Follow pull requests, issues, runs and deployments on a thread. Uses this machine's gh.",
-  panes: { [ACTIVITY]: 'GitHub issues, workflow runs, deployments and pull request delivery. Params: { url?, job? }', [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
+  panes: { [ACTIVITY]: 'GitHub issues, workflow runs, deployments and pull request delivery. Params: { url?, job? }', [PANE]: 'a GitHub pull request: state, description, checks, reviews, conversation, unresolved review comments, and changed files with diffs. Params: { url }' },
 } satisfies ExtensionAbout
 
 // ── Names ────────────────────────────────────────────────────────────────────────────────────────────────────────

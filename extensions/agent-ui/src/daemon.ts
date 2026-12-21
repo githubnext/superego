@@ -26,25 +26,25 @@ type Answer = { reply: Reply; from?: From }
 /** The blocks agents draw: their buttons answer, and never run an action. */
 const AGENT: BlocksUse = { by: 'agent' }
 
-const BLOCKS = `Blocks are described in your instructions under ${GUIDE_SECTION}.`
+const BLOCKS = `Blocks: see ${GUIDE_SECTION}.`
 
-const GUIDE = `${SHOW}, ${ASK}, ${OPEN} and ${UPDATE} draw UI you write as a list of blocks, top to bottom.\n${BLOCKS_GUIDE}`
+const GUIDE = `${SHOW}, ${ASK}, ${OPEN} and ${UPDATE} draw the blocks you write, top to bottom.\n${BLOCKS_GUIDE}`
 
-const ASK_USER_DESCRIPTION = 'Ask the user a question and wait for their answer. Use it for decisions and facts only they have, not for '
-  + 'permission to do what was asked. The question is Markdown: any context first, then the question itself as its '
-  + 'last paragraph. Offer options when the likely answers are known (a short label each, with a description where '
-  + 'the label needs one); they can still answer freely.'
+const ASK_USER_DESCRIPTION = 'Ask the user a question and wait for the answer: for decisions and facts only they have, not '
+  + 'permission to do what was asked. The question is Markdown: any context first, the question itself as the last '
+  + 'paragraph. Offer options when the likely answers are known (a short label each, a description where it needs '
+  + 'one); they can still answer freely.'
 
-const SHOW_DESCRIPTION = `Show the user UI in your answer, in the transcript, and return at once. When they later press a button or pick a choice, it arrives as their next message (like "→ Option B", with any inputs' values); don't wait for it.
-Use it when something is clearer seen than read: options side by side with previews, a comparison table, a small dashboard or chart, or a few next steps to offer as buttons. Don't use it for ordinary answers, explanations, summaries or code: Markdown text is better for those, and most replies need no UI. To wait for the user's answer before carrying on, use ${ASK}. ${BLOCKS}`
+const SHOW_DESCRIPTION = `Show UI in the transcript and return at once. A button pressed or choice picked later arrives as the user's next message ("→ Option B", with any inputs' values); don't wait for it.
+For what's clearer seen than read: options side by side with previews, a comparison table, a small dashboard or chart, next steps as buttons. Not for ordinary answers, explanations, summaries or code: most replies need no UI. To wait for the answer, use ${ASK}. ${BLOCKS}`
 
-const ASK_DESCRIPTION = `Ask the user something through UI and wait for their answer: options with descriptions or previews, a short form, buttons. Returns JSON { values, button }: values by input id; button is the pressed button's id, or "submit" (the form's submit button, or picking from a lone single choice); where it tunes (lengths, colours, a preview), also changed (the ids moved) and tokens (the labels of stops and swatches the values sit on). If they answer in words instead, it has "text".
-Use it when the decision has several parts or the options need showing: looks side by side (choice style side, with previews), or values to dial in by eye against a live preview. For a plain question, use ${ASK_USER}; don't build a form for one yes/no. "submit" labels the submit button. ${BLOCKS}`
+const ASK_DESCRIPTION = `Ask through UI and wait for the answer: options with descriptions or previews, a short form, buttons. Returns JSON { values, button }: values by input id; button is the pressed button's id, or "submit" (the submit button, or a lone single choice picked); where it tunes (lengths, colours, a preview), also changed (the ids moved) and tokens (the labels of the stops and swatches the values sit on). An answer in words instead: { text }.
+For a decision with several parts or options that need showing: looks side by side (choice style side, with previews), or values to dial in by eye against a live preview. A plain question goes to ${ASK_USER}: no form for one yes/no. "submit" labels the submit button. ${BLOCKS}`
 
-const OPEN_DESCRIPTION = `Open a pane beside the conversation showing UI you write as blocks, or redraw one (same id). Returns at once; what the user presses or picks there arrives as their next message (like "→ Deploy", with any inputs' values). Change it later with ${UPDATE}.
-Use it for something the user keeps looking at or comes back to while you work: a dashboard, a checklist, a control panel, a comparison, a live chart. For a one-off answer, write text; for a question that needs an answer before you go on, ask in the conversation. ${BLOCKS}`
+const OPEN_DESCRIPTION = `Open a pane of UI beside the conversation, or redraw one (same id). Returns at once; what the user presses or picks there arrives as their next message ("→ Deploy", with any inputs' values). Change it later with ${UPDATE}.
+For what the user keeps looking at or returns to while you work: a dashboard, checklist, control panel, comparison, live chart. A one-off answer is text; a question that needs an answer before you go on is asked in the conversation. ${BLOCKS}`
 
-const UPDATE_DESCRIPTION = `Redraw the UI of a pane you opened with ${OPEN}, by its id: new blocks replace the old (and the title, if given). It doesn't reopen a pane the user closed; ${OPEN} with the same id does.`
+const UPDATE_DESCRIPTION = `Redraw a pane from ${OPEN}, by id: new blocks replace the old (and the title, if given). It doesn't reopen a pane the user closed; ${OPEN} with the same id does.`
 
 /** An option as given (a label, or a label and a description), as the UI shows it. */
 const optionOf = (option: string | Option): Option =>

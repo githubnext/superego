@@ -12,12 +12,12 @@ import { leaner } from './request-budget.ts'
 
 /** How the window shows an agent's messages (Markdown.tsx), so it writes for that. */
 const MARKDOWN_PROMPT = [
-  'The thread shows your messages as GitHub-flavoured Markdown: tables, task lists and strikethrough render; raw HTML does not.',
-  'Fenced code blocks are syntax-highlighted by their language tag (```ts, ```bash, ```diff, …), so always tag the language.',
+  'Your messages show as GitHub-flavoured Markdown: tables, task lists and strikethrough render; raw HTML doesn\'t.',
+  'Tag every fenced code block\'s language (```ts, ```bash, ```diff, …) to highlight it.',
 ].join('\n')
 
 /** How the agent names a pane in a message, for the window to draw it as one to open (links.tsx's `pane:` links). */
-export const PANE_LINKS = 'When you mention one of these that takes no params to the user, link it as `[its name](pane:<kind>)` (`[Changes](pane:diff)`): a click opens it beside the thread, or brings it forward.'
+export const PANE_LINKS = 'Naming one that takes no params to the user, link it as `[its name](pane:<kind>)` (`[Changes](pane:diff)`): a click opens it beside the thread, or brings it forward.'
 
 /** What a thread's transcript says of the images left out of what its model was sent (see model-images.ts). */
 export function omittedNote(omitted: readonly OmittedImage[]) {
@@ -38,7 +38,7 @@ export function shrunkNote({ provider, bytes, limit }: ShrunkRequest) {
 export function leftOutPrompt(left: readonly { extension: string; why: string }[]) {
   if (!left.length) return undefined
   return [
-    "Extensions this thread doesn't have, and why. If the user wants what one brings, tell them, and how to get it: switch it on in Settings → Extensions & MCP, drop it from the profile's without (a profile extending another can set its own, `without: []` for none), or start a thread with a profile that has it.",
+    "Extensions this thread lacks, and why. If the user wants what one brings, tell them how to get it: switch it on in Settings → Extensions & MCP, drop it from the profile's without (a profile extending another sets its own; `without: []` for none), or start a thread with a profile that has it.",
     ...left.map(({ extension, why }) => `- ${extension}: ${why}`),
   ].join('\n')
 }
@@ -51,7 +51,7 @@ export function loadablePrompt(extensions: readonly Loadable[]) {
   const left = extensions.filter((e) => !e.loaded)
   if (!left.length) return undefined
   return [
-    'Extensions you can load with load_extension when the work calls for what one does: its tools and instructions are then yours for the rest of this thread.',
+    'Extensions to load with load_extension when the work calls for one:',
     ...left.map((e) => `- ${e.name}${e.title && e.title.toLowerCase() !== e.name ? ` (${e.title})` : ''}: ${e.description ?? `tools ${e.tools.join(', ')}`}`),
   ].join('\n')
 }
@@ -87,7 +87,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
     name: 'panes',
     tools: [defineTool({
       name: 'pane_open',
-      description: 'Open a pane beside this conversation for the user to look at. The kinds there are, and the params each takes, are listed in your instructions under panes.',
+      description: 'Open a pane beside the conversation for the user: a kind listed under panes, with its params.',
       parameters: obj({ kind: str({ minLength: 1 }), title: opt(str()), params: opt(obj({}, { open: true, description: 'What the pane shows, as an object: { "path": "notes/a.md" }, not a string of JSON.' })) }),
       async execute({ kind, title, params }, api) {
         // Only the kinds this thread is told of: another (its extension off, or gone without) would be kept but not drawn.
@@ -100,7 +100,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
     sections: [section('panes', ({ conversationId }) => {
       const kinds = panesOf(String(conversationId))
       return [
-        `Panes you can open beside this conversation with pane_open, by kind:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`,
+        `Pane kinds for pane_open, with their params:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`,
         PANE_LINKS,
       ].join('\n')
     })],
@@ -150,7 +150,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
         name: 'load-extension',
         tools: [defineTool({
           name: 'load_extension',
-          description: 'Load an extension listed under extensions_to_load in your instructions: its tools and instructions are yours from your next step, for the rest of this thread.',
+          description: 'Load an extension listed under extensions_to_load: its tools and instructions are yours from your next step, for the rest of this thread.',
           parameters: obj({ name: str({ minLength: 1, description: 'The extension, by its name in that list: "browser".' }) }),
           async execute({ name }, api) {
             const thread = String(api.conversationId)
@@ -169,7 +169,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
     {
       name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
-      panes: { editor: '{ path }: a file, for the user to read and edit', thread: '{ thread }: another conversation' },
+      panes: { editor: '{ path }: a file, to read and edit', thread: '{ thread }: another conversation' },
       setup: (s) => s.agent(panesPart),
     },
     {

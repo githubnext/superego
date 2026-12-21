@@ -25,7 +25,7 @@ it('tells the agent of Browser and opens it, at a page or a file, window or not,
     return { told, result, panes }
   }
   const on = await run()
-  expect(on.told).toContain('\\"browser\\": { url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder')
+  expect(on.told).toContain('\\"browser\\": { url } (a web page: a dev server here at its localhost address, or any site, loaded once the user says so) or { path } (an HTML file you wrote in the working folder')
   expect(on.result.isError).toBeFalsy()
   expect(on.panes).toMatchObject([{ kind: 'browser', params: { url: 'http://localhost:3000' } }, { kind: 'browser', params: { path: 'report.html' } }])
   await daemon.call('settings.set', { key: 'extensions.browser', value: false })

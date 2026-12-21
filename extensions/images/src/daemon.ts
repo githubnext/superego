@@ -15,7 +15,7 @@ import { about, LAYOUTS, TOOL, layoutFor, type Layout, type ShowDetails, type Sh
 export const MAX_BYTES = 10 * 1024 * 1024
 export const MAX_IMAGES = 24
 
-const PROMPT = `When you have an image for the user to see (a screenshot you took, a chart or diagram you rendered, an image you made or found), show it in the thread with ${TOOL} rather than only naming its path. Several related images go in one call, captioned where it helps.`
+const PROMPT = `Show an image you have for the user (a screenshot you took, a chart or diagram you rendered, one you made or found) with ${TOOL}, not only its path. Related images go in one call, captioned where it helps.`
 
 type Asked = { path?: string; url?: string; caption?: string; alt?: string }
 
@@ -53,10 +53,9 @@ export default defineDaemonExtension({
       name: 'images',
       tools: [defineTool({
         name: TOOL,
-        description: 'Show images to the user, inline in this conversation: screenshots, charts, diagrams, photos. Each is a file on '
-          + 'this machine (path: relative to the working folder, or absolute) or a web address (url), with an optional caption '
-          + `and alt text. PNG, JPEG, GIF, WebP or SVG, up to ${MAX_BYTES / 1024 / 1024} MB each. Layout: "single", "grid", or "carousel" `
-          + '(one at a time); left out, one image shows alone, two to four in a grid, more as a carousel. The user can click one to '
+        description: 'Show images inline in the conversation: screenshots, charts, diagrams, photos. Each a file here (path) or a '
+          + `web address (url). PNG, JPEG, GIF, WebP or SVG, up to ${MAX_BYTES / 1024 / 1024} MB each. Layout: "single", "grid", or `
+          + '"carousel" (one at a time); unset, one shows alone, two to four in a grid, more as a carousel. The user can click to '
           + 'zoom. You get a confirmation back, not the images.',
         parameters: obj({
           images: arr(obj({

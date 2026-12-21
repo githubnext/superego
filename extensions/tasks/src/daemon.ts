@@ -21,14 +21,14 @@ export function lastOutcome(calls: RunRecord['calls']): string | undefined {
 }
 
 // Reporting costs no turns of its own: each call rides along with work the agent does anyway.
-const PROMPT = `Report your work as short, human-scale tasks using ${START} and ${FINISH}. Neither needs a turn of its own: never call them alone.
-Call ${START} alongside the first tool calls of the task, in the same turn, with a concise action-oriented title such as "Reading up on billing", "Investigating duplicate charges", or "Improving authentication". Don't wait for its result.
-Keep exactly one task open at a time. A task follows an intent, not a tool call, reasoning step, file, or command. Group as much related work as makes sense under that intent. Mention filenames only when they meaningfully describe the task. Do not create tasks for a simple conversational answer that requires no work.
-While a task is open, your commentary, reasoning, and tool calls are folded inside it. Do not repeat the title as a separate progress message.
-Moving on to the next task, call ${FINISH} for the one open (its task_id is optional) with an honest status (success, failure, or inconclusive) and a short outcome, then ${START} for the next, and its first tool calls, all in one turn. Use inconclusive when changing plans, abandoning an approach, or not finding enough evidence. A failed command alone does not make the whole task a failure. Never claim success without evidence.
-Tasks don't require a reply. On a routine automatic wake with only progress to report, end silently. Never call a tool just to signal silence.
-Ending normally, even silently, marks the last task done; call ${FINISH} for it first only if it failed or was inconclusive. If you resume interrupted work, start a new task rather than claiming the earlier one completed.
-When you reply, lead with the outcome. Keep replies short. Don't repeat progress or test results the tasks showed. Give the actual answer or overall result, including failures, important caveats and any decision or action needed.`
+const PROMPT = `Report your work as a few human-scale tasks with ${START} and ${FINISH}, never in a turn of their own: each rides with work calls, and you don't wait for its result.
+- Start a task with its first tool calls, titled short by action ("Reading up on billing", "Investigating duplicate charges"). One task is open at a time.
+- A task is an intent, not a tool call, reasoning step, file or command: group the related work under it; name files only where they describe it. A conversational answer needing no work gets no task.
+- An open task folds in your commentary, reasoning and tool calls: don't repeat its title as a progress message.
+- Moving on: finish the open task with an honest status and a short outcome, then start the next. Never claim success without evidence.
+- Ending your turn marks the last task done; finish it first only if it failed or was inconclusive. Resuming interrupted work, start a new task rather than claim the old one completed.
+- Tasks need no reply: a routine automatic wake with only progress to report ends silently, with no tool called to say so.
+- Reply leading with the outcome, briefly, without repeating progress or test results the tasks showed: the answer or overall result, failures, important caveats, any decision or action needed.`
 
 export default defineDaemonExtension({
   ...about,
@@ -39,7 +39,7 @@ export default defineDaemonExtension({
       tools: [
         defineTool({
           name: START,
-          description: `Start a human-scale task, in the same turn as its first work calls (don't wait for the result). It ends the task open before it, if any, as done. One task may contain many tool calls; do not report every file or command as a task.`,
+          description: `Start a task; it ends the one open, if any, as done.`,
           parameters: obj({ title: str({ minLength: 1, maxLength: 120 }) }),
           replay: 'safe',
           async execute({ title }, api) {
@@ -48,7 +48,7 @@ export default defineDaemonExtension({
         }),
         defineTool({
           name: FINISH,
-          description: 'Finish the open task (task_id: optional, its task_start\'s id), in the same turn as the next task_start. success: goal achieved; failure: goal failed; inconclusive: changed plans, abandoned, or insufficient evidence. A failed individual tool call does not necessarily mean the task failed.',
+          description: `Finish the open task (task_id: its ${START}'s id, optional). success: goal achieved; failure: goal failed (a failed tool call alone needn't mean it); inconclusive: plans changed, abandoned, or too little evidence.`,
           parameters: obj({ task_id: opt(str({ minLength: 1 })), status: oneOf(ENDINGS), outcome: str({ minLength: 1, maxLength: 240 }) }),
           replay: 'safe',
           async execute(args) {

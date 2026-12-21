@@ -252,6 +252,9 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
   }
 }
 
+/** Why a reporting thread waits on a job within its turn. */
+const REPORTS_DONE = 'Ending your turn reports you done, so wait on a job within it (process_wait).'
+
 /** The extension, with reports batched as `batching` says. */
 export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_GO) => defineDaemonExtension({
   ...reportsAbout,
@@ -412,14 +415,12 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
         const parent = self.parent ? await info(self.parent) : undefined
         const away = !self.parent && self.parentAt && typeof await working.get(self.id) === 'object' && !loud.has(self.id)
         return [
-          !self.without?.includes('thread-tools') && 'Threads you start usually report back on their own: a message from each when it ' +
-            'finishes, fails or waits on a question. Don\'t wait on them with thread_read or `sleep`: carry on, or end your turn.',
-          hears(parent) && await working.get(self.id) === true && `When a turn of yours ` +
-            `ends, its answer (the first lines) is relayed to ${linkTo(parent)} for you: you needn't thread_send it your result. Put the outcome first. ` +
-            "Don't end it to wait on a job, as that reports you done: wait within it (process_wait).",
-          away && 'You were started by a thread on another machine, which reads you: when a turn of yours ends, its answer ' +
-            '(the first lines) is relayed to it for you. Put the outcome first. Don\'t end it to wait on a job, as that reports ' +
-            'you done: wait within it (process_wait).',
+          !self.without?.includes('thread-tools') && 'Threads you start usually message you when they finish, fail or wait on a ' +
+            'question: don\'t wait on them with thread_read or `sleep`; carry on, or end your turn.',
+          hears(parent) && await working.get(self.id) === true && `Your turn's answer (its first lines) is ` +
+            `relayed to ${linkTo(parent)} when it ends: no need to thread_send it. Put the outcome first. ${REPORTS_DONE}`,
+          away && 'You were started by a thread on another machine, which reads you: your turn\'s answer (its first lines) is ' +
+            `relayed to it when it ends. Put the outcome first. ${REPORTS_DONE}`,
         ].filter(Boolean).join('\n') || undefined
       })],
     }))
