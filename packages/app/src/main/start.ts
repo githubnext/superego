@@ -228,7 +228,7 @@ export function startApp(appConfig: AppConfig) {
     leave: (of) => unsaved.leave(of),
     sidebarWidth: () => settings.get(SIDEBAR_WIDTH),
     closed(window) {
-      if (window.declaredViews) void layoutFile.setViews(window.id, undefined).catch((error) => console.error('layout.json:', error))
+      layoutFile.closed(window.id)
       lifecycle.closed()
     },
   })

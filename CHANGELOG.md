@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Quitting the app no longer leaves a `layout.json.<pid>.tmp` file in the data folder; those already there are removed as it starts.
 - New thread and New project's Folder lists the folders on the machine picked as you type a path (Tab or ⏎ goes into one), and Browse… works on another machine too, in that list; the `file.folders` action lists a folder's folders.
 - A thread started by one that isn't a lead (Ego's, a plain thread's) no longer says "Can't tell whether it's landed: No Lead thread …" above its composer.
 - Canvas's image models are brought up to date: GPT Image 2.6 Sunburst and Flare are recommended for an OpenAI key (GPT Image 2 stays for a ChatGPT plan), OpenRouter's FLUX 3.1 and GPT Image 2.6 Sunburst, Replicate's FLUX 3.1 and Nano Banana 3 (with Nano Banana Pro and 2.1, and GPT Image 2.6 with its quality, added); Replicate's Imagen 4 and models their providers shut down (GPT Image 1, the Nano Banana previews) move to their successors.

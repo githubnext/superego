@@ -1,6 +1,6 @@
 // The layout as text: layout.json read and checked, applied as it's saved, the last good layout kept through a mistake,
 // and changes made in the window written back, with the views listed at its head.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,6 +102,24 @@ describe('the layout file', () => {
     writeFileSync(file.path, '{}')
     await wait(() => layout() === '{}')
     expect(file.problem).toBeUndefined()
+  })
+
+  it("doesn't write as a window closes, and clears what writes cut off by a quit left", async () => {
+    await file.setViews('w1', views)
+    const before = renames.count
+    file.closed('w1')
+    await file.read()
+    expect(renames.count).toBe(before)
+    file.stop()
+    // A quit's write, cut off: a gone app's temporary file, and a running one's (this test's own parent) kept.
+    const gone = `${file.path}.999999.tmp`, running = `${file.path}.${process.ppid}.tmp`
+    writeFileSync(gone, '')
+    writeFileSync(running, '')
+    const again = new LayoutFile(dir, settings)
+    await again.start()
+    again.stop()
+    expect(existsSync(gone)).toBe(false)
+    expect(existsSync(running)).toBe(true)
   })
 
   it('writes changes made in the window back', async () => {

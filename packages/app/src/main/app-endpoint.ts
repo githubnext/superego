@@ -246,7 +246,6 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
     async run({ views }, { window }) {
       if (!window) throw new RpcError('invalid', 'Only a window has views')
       // Each window's, until it closes.
-      window.declaredViews = true
       await layoutFile.setViews(window.id, views as LayoutView[])
       return null
     },

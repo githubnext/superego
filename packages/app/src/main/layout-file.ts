@@ -5,8 +5,8 @@
 // written back to it, keeping the comments typed in it, unless it doesn't read: then it's left as typed. Its head is
 // comments: what goes in it, and the views the windows declare, the places each fits (`superego layout` prints it too).
 // Comments are whole lines starting with `//`.
-import { readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { watchFiles } from '@superegotools/daemon/client'
 import type { Json } from '@superegotools/protocol'
 import type { SettingsRegistry } from '@superegotools/settings'
@@ -128,6 +128,7 @@ export class LayoutFile {
 
   /** Read the file in (written first if there's none), and from then on as it's saved. */
   async start(): Promise<void> {
+    await this.#sweep()
     await this.read()
     this.#watcher = watchFiles(join(this.path, '..'), [LAYOUT_FILE], () => {
       clearTimeout(this.#timer)
@@ -138,16 +139,22 @@ export class LayoutFile {
   stop() { this.#watcher?.close(); clearTimeout(this.#timer) }
 
   /**
-   * The views a window declares (`undefined`: it closed): every window's are listed at the file's head, and what
-   * layouts in it are checked against.
+   * The views a window declares: every window's are listed at the file's head, and what layouts in it are checked
+   * against.
    */
-  setViews(window: string, views: LayoutView[] | undefined): Promise<void> {
+  setViews(window: string, views: LayoutView[]): Promise<void> {
     return this.#serially(() => this.#setViews(window, views))
   }
 
-  async #setViews(window: string, views: LayoutView[] | undefined): Promise<void> {
-    if (views) this.#windows.set(window, views)
-    else this.#windows.delete(window)
+  /**
+   * A window closed: its views no longer count, but the file isn't written for it. Windows close as the app quits, and
+   * a write then was cut off by the exit, leaving its temporary file behind; the head is rewritten as a window next
+   * declares its views.
+   */
+  closed(window: string) { this.#windows.delete(window) }
+
+  async #setViews(window: string, views: LayoutView[]): Promise<void> {
+    this.#windows.set(window, views)
     const all = new Map<string, LayoutView>()
     for (const list of this.#windows.values()) for (const view of list) if (!all.has(view.id)) all.set(view.id, view)
     const union = [...all.values()].sort((a, b) => a.id.localeCompare(b.id))
@@ -211,7 +218,26 @@ export class LayoutFile {
   async #save(content: string): Promise<void> {
     this.#text = content
     const temp = `${this.path}.${process.pid}.tmp`
-    await writeFile(temp, content)
-    await rename(temp, this.path)
+    try {
+      await writeFile(temp, content)
+      await rename(temp, this.path)
+    } catch (error) {
+      await rm(temp, { force: true })
+      throw error
+    }
   }
+
+  /** The temporary files of writes cut off before they were put in place (`layout.json.<pid>.tmp`): another app's that's gone. */
+  async #sweep(): Promise<void> {
+    const name = basename(this.path)
+    const left = (await readdir(dirname(this.path)).catch(() => [] as string[]))
+      .filter((f) => f.startsWith(`${name}.`) && f.endsWith('.tmp'))
+      .filter((f) => { const pid = Number(f.slice(name.length + 1, -4)); return Number.isInteger(pid) && pid !== process.pid && !alive(pid) })
+    await Promise.all(left.map((f) => rm(join(dirname(this.path), f), { force: true }).catch((error) => console.error(`layout.json: removing ${f} failed:`, error))))
+  }
+}
+
+/** Whether a process is running (one of another user's counts: it can't be signalled, but it's there). */
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
 }

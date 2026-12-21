@@ -44,8 +44,6 @@ export class AppWindow {
   /** Whether its page listens for app events (`app.ready`): until then, what to show waits in `pending`. */
   ready = false
   pending: Show | undefined
-  /** Whether it told the layout file its views (`app.layout.views`). */
-  declaredViews = false
   /** Its protocol channels (a terminal's bytes, say), by id. */
   readonly channels = new Map<string, HeldChannel>()
   /** The web views over its panes (main/web-views.ts), by id: each closes itself. */
