@@ -1,0 +1,542 @@
+<!--
+  Lead board: empty and close states · Source: profiles/lead/board.tsx, lead.ts (boardEmpty, showBoard), board-tools.ts · Date: 2026-12-21
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lead board: empty and close states</title>
+<style>
+:root {
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+  --paper: #ffffff; --ground: #ebebee; --ink: #262628; --ink-soft: #58595a; --ink-mute: #6d6d6e; --line: #e3e3e6;
+  --accent: #1453ad; --accent-50: #eef4fd; --risk: #d70015; --pick: #117e32;
+  --edge: 0 0 0 .5px #d1d1d4, 0 1px 3px rgb(0 0 0 / .06), 0 12px 40px -16px rgb(0 0 0 / .18);
+
+  --s-bg: #1d1d1f; --s-tab: #232325; --s-ground: #141416; --s-line: #343436; --s-border: #444446; --s-raised: #2c2c2e;
+  --s-text: #e3e4e5; --s-muted: #b1b1b2; --s-faint: #929394; --s-accent: #2266d4; --s-link: #4e91ff;
+  --s-ok: #30d158; --s-ask: #ff9f0a; --s-ask-wash: #ff923014; --s-chip: #e3e4e514; --s-hover: #e3e4e50d; --s-del: #ff6961;
+  --s-bubble: #252c3b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.45 var(--font); background: var(--ground); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.page { max-width: 2280px; margin: 0 auto; padding: 56px 40px 120px; }
+.doc-title { font-size: 30px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; }
+.doc-subtitle { font-size: 15.5px; color: var(--ink-soft); max-width: 860px; margin: 0 0 16px; line-height: 1.55; }
+.doc-meta { display: flex; gap: 20px; color: var(--ink-mute); font-size: 12px; flex-wrap: wrap; }
+.doc-meta b { color: var(--ink-soft); font-weight: 500; }
+.part { margin-top: 72px; }
+.part > h2 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+.part > p { margin: 0 0 24px; color: var(--ink-soft); font-size: 14px; max-width: 860px; }
+.variants { display: flex; flex-wrap: wrap; gap: 40px 32px; align-items: flex-start; }
+.variant { width: 560px; padding: 20px; margin: -20px; }
+.variant-head { display: flex; gap: 12px; align-items: baseline; margin-bottom: 14px; min-height: 64px; }
+.variant-letter { flex: none; height: 28px; min-width: 28px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 12px; transform: translateY(5px); }
+.variant-head h3 { font-size: 18px; font-weight: 600; margin: 0 0 2px; }
+.variant-tradeoff { margin: 0; color: var(--ink-soft); font-size: 13.5px; }
+.preview-frame { background: var(--s-ground); border-radius: 16px; box-shadow: var(--edge); padding: 0; width: 520px; overflow: hidden; color-scheme: dark; }
+.variant-analysis { display: grid; gap: 10px; margin-top: 16px; padding: 0 4px; }
+.variant-analysis h4 { display: inline; margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+.variant-analysis .is-risk h4 { color: var(--risk); }
+.variant-analysis .is-pick h4 { color: var(--pick); }
+.variant-analysis p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.decision { margin-top: 88px; }
+.decision h3 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.decision-cell b { display: block; font-weight: 600; margin-bottom: 2px; }
+.decision-cell span { color: var(--ink-soft); }
+.note { background: var(--paper); border-radius: 12px; box-shadow: var(--edge); padding: 16px 20px; max-width: 860px; margin-top: 20px; font-size: 13.5px; color: var(--ink-soft); }
+.note b { color: var(--ink); }
+.note code, .tl code { font: 12px var(--mono); background: #2626280e; padding: 1px 4px; border-radius: 4px; }
+
+.p-pane { width: 520px; height: 720px; background: var(--s-bg); color: var(--s-text); font: 14px/1.4 var(--font); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.p-pane.is-short { height: auto; }
+.p-head { flex: none; height: 44px; background: var(--s-tab); display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; font-size: 13px; white-space: nowrap; }
+.p-head .p-title { font-size: 15px; font-weight: 500; }
+.p-head .p-note { color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; }
+.p-head .p-sp { flex: 1; }
+.p-icon { width: 16px; height: 16px; color: var(--s-faint); flex: none; }
+.p-body { flex: 1; min-height: 0; padding: 22px 20px; overflow: hidden; }
+.p-msg { flex: 1; display: grid; place-items: center; color: var(--s-muted); font-size: 14px; }
+.p-programme { font-weight: 600; font-size: 17px; letter-spacing: -.02em; }
+.p-summary { color: var(--s-muted); margin-top: 6px; line-height: 1.5; }
+.p-mono { font-family: var(--mono); font-size: 11px; color: var(--s-faint); }
+.p-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; color: var(--s-muted); background: var(--s-hover); white-space: nowrap; }
+.p-chip.is-ok svg { color: var(--s-ok); }
+.p-chip.is-ask { color: var(--s-ask); background: var(--s-ask-wash); }
+.p-btn { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 5px; font-size: 12px; background: var(--s-raised); box-shadow: inset 0 0 0 1px var(--s-line); color: var(--s-text); white-space: nowrap; }
+.p-btn.is-primary { background: var(--s-accent); box-shadow: none; color: #fff; font-weight: 600; }
+.p-add { color: var(--s-ok); } .p-del { color: var(--s-del); }
+.p-ok { color: var(--s-ok); }
+.p-link { color: var(--s-link); }
+.p-faint { color: var(--s-faint); }
+.p-muted { color: var(--s-muted); }
+
+.g { position: relative; --x: 17px; }
+.g-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px 8px 46px; border-radius: 6px; }
+.g-row::before { content: ''; position: absolute; left: var(--x); top: 0; bottom: 0; width: 1.5px; background: var(--s-faint); opacity: .45; }
+.g-row.is-first::before { top: 20px; }
+.g-row.is-last::before { bottom: calc(100% - 20px); }
+.g-row.is-solo::before { display: none; }
+.g-dot { position: absolute; left: calc(var(--x) - 6px); top: 13px; width: 14px; height: 14px; display: grid; place-items: center; background: var(--s-bg); border-radius: 50%; z-index: 1; }
+.g-dot svg { width: 13px; height: 13px; }
+.g-dot.is-ring::after { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--s-faint); }
+.g-dot.is-now::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--s-accent); }
+.g-row.is-past { font-size: 13.5px; }
+.g-row.is-past .g-t { color: var(--s-muted); }
+.g-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-now { position: relative; display: flex; align-items: center; height: 32px; padding: 0 10px 0 46px; margin-top: 4px; gap: 10px; }
+.g-now::after { content: ''; flex: 1; height: 1px; background: var(--s-accent); opacity: .35; min-width: 24px; }
+.g-now .g-dot { top: 9px; }
+.g-nowchip { color: var(--s-link); font-weight: 600; }
+.g-doing { color: var(--s-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.g-doing.is-idle { color: var(--s-faint); }
+.g-badge { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--s-chip); color: var(--s-muted); line-height: 17px; margin-right: 6px; }
+
+.frames { display: flex; flex-direction: column; gap: 14px; padding: 14px; height: 720px; }
+.frame-label { font: 11px var(--mono); color: #8e8e93; margin: 0 2px -8px; display: flex; gap: 8px; align-items: center; }
+.frame-label::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #8e8e93; }
+.frames .p-pane { width: 100%; border-radius: 12px; box-shadow: 0 0 0 .5px var(--s-border); height: auto; }
+
+.ea-empty { color: var(--s-faint); font-size: 13.5px; padding: 0 10px 0 46px; margin-top: 2px; }
+
+.eb-old { opacity: .62; }
+.eb-old .p-programme { font-size: 15px; }
+.eb-when { color: var(--s-faint); font-size: 12px; margin-top: 2px; }
+
+.ec-feed .g-row { min-height: 30px; padding-block: 5px; }
+.ec-feed .g-row::before { opacity: .25; }
+.ec-feed .g-t { color: var(--s-faint); font-size: 13px; }
+.ec-feed .g-dot::after { width: 5px; height: 5px; background: var(--s-faint); border: none; opacity: .6; }
+.ec-ago { color: var(--s-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ec-next { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--s-line); }
+.ec-next .g-row { min-height: 34px; }
+.ec-next .g-t { color: var(--s-muted); }
+
+.ed-ghost { opacity: .5; }
+.ed-ghost .g-row::before { background: none; border-left: 1.5px dashed var(--s-faint); width: 0; opacity: .5; }
+.ed-bar { height: 9px; border-radius: 5px; background: var(--s-chip); }
+.ed-track { position: absolute; left: 30px; width: 1.5px; border-left: 1.5px dashed var(--s-faint); opacity: .35; }
+.ed-centre { margin-top: 26px; text-align: center; color: var(--s-muted); }
+
+.ca-card { margin-top: 2px; }
+.ca-head { display: flex; align-items: center; gap: 10px; }
+.ca-done { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--s-ok); background: #30d15818; padding: 0 8px; height: 20px; border-radius: 999px; }
+.ca-stats { color: var(--s-muted); font-size: 13px; margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ca-list { margin-top: 16px; border-top: 1px solid var(--s-line); }
+.ca-item { display: flex; align-items: center; gap: 10px; height: 36px; border-bottom: 1px solid var(--s-line); font-size: 13.5px; }
+.ca-item svg { width: 13px; height: 13px; color: var(--s-ok); flex: none; }
+.ca-item .g-t { color: var(--s-text); }
+.ca-push { margin-top: 18px; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; background: var(--s-ask-wash); }
+.ca-push .g-t { color: var(--s-ask); }
+.ca-foot { margin-top: 18px; display: flex; gap: 8px; }
+
+.cb-strip { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; background: var(--s-hover); font-size: 13.5px; }
+.cb-strip svg { width: 13px; height: 13px; flex: none; }
+.cb-strip .g-t { font-weight: 500; }
+.cb-strip.is-old { background: none; height: 30px; }
+.cb-strip.is-old .g-t { font-weight: 400; color: var(--s-faint); }
+.cb-strip.is-old svg { color: var(--s-faint); }
+.cb-strip .cb-chev { color: var(--s-faint); }
+
+.cc-ring { position: relative; width: 22px; height: 22px; display: grid; place-items: center; }
+.cc-ring svg.cc-arc { position: absolute; inset: 0; width: 22px; height: 22px; transform: rotate(-90deg); }
+.cc-thread { background: var(--s-bg); color: var(--s-text); border-radius: 12px; box-shadow: 0 0 0 .5px var(--s-border); padding: 18px 20px; font-size: 14px; line-height: 1.5; }
+.cc-msg { color: var(--s-text); margin: 0 0 12px; }
+.cc-msg code { font: 12.5px var(--mono); background: var(--s-chip); padding: 1px 4px; border-radius: 4px; }
+.cc-receipt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--s-raised); box-shadow: 0 0 0 .5px var(--s-border); font-size: 13.5px; }
+.cc-receipt svg { width: 14px; height: 14px; flex: none; }
+.cc-user { margin-left: auto; width: fit-content; max-width: 80%; background: var(--s-bubble); padding: 8px 12px; border-radius: 12px; margin-bottom: 14px; }
+.cc-box { margin-top: 18px; height: 44px; border-radius: 10px; box-shadow: 0 0 0 .5px var(--s-border); background: var(--s-raised); color: var(--s-faint); display: flex; align-items: center; padding: 0 14px; }
+
+.cd-tag { font: 600 10.5px var(--mono); color: var(--s-ok); padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px #30d15855; line-height: 16px; }
+.cd-tag.is-wait { color: var(--s-ask); box-shadow: inset 0 0 0 1px #ff9f0a55; }
+.cd-wave { font-size: 11px; color: var(--s-faint); padding: 10px 0 2px 46px; }
+
+.tl { background: var(--paper); border-radius: 16px; box-shadow: var(--edge); padding: 22px 26px 24px; width: 1100px; }
+.tl + .tl { margin-top: 20px; }
+.tl-head { display: flex; gap: 12px; align-items: baseline; }
+.tl-head h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.tl-head p { margin: 0; color: var(--ink-soft); }
+.tl-track { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 20px; }
+.tl-track::before { content: ''; position: absolute; left: 8%; right: 8%; top: 61px; height: 2px; background: var(--line); }
+.tl-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 0 8px; }
+.tl-mini { width: 92px; height: 52px; border-radius: 7px; background: var(--s-ground); box-shadow: 0 0 0 .5px #c9c9cc; display: flex; gap: 3px; padding: 4px; }
+.tl-mini i { display: block; border-radius: 3px; }
+.tl-mini .t { flex: 1.15; background: #2c2c2e; }
+.tl-mini .b { flex: 1; background: var(--s-bg); box-shadow: inset 0 0 0 .5px #444446; position: relative; overflow: hidden; }
+.tl-mini .b::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7px; background: var(--s-tab); }
+.tl-mini .b.is-full::after { content: ''; position: absolute; left: 6px; top: 11px; bottom: 5px; width: 2px; background: #4e91ff; box-shadow: 6px 6px 0 -0px #30d158, 12px 12px 0 0 #b1b1b2; }
+.tl-mini .b.is-done::after { content: ''; position: absolute; left: 5px; right: 5px; top: 11px; height: 14px; border-radius: 2px; background: #30d15840; }
+.tl-mini .b.is-strip::after { content: ''; position: absolute; left: 5px; right: 5px; top: 11px; height: 5px; border-radius: 2px; background: #30d15840; }
+.tl-mini .b.is-empty::after { content: ''; position: absolute; left: 30%; right: 30%; top: 55%; height: 2px; background: #929394; opacity: .6; }
+.tl-mini .b.is-gone { flex: 0; display: none; }
+.tl-mini .r { display: none; }
+.tl-mini.has-receipt .t { position: relative; }
+.tl-mini.has-receipt .t::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 5px; height: 6px; border-radius: 2px; background: #30d15855; }
+.tl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-mute); z-index: 1; margin-top: -2px; }
+.tl-dot.is-act { border-color: var(--accent); background: var(--accent); }
+.tl-step b { font-size: 12.5px; font-weight: 600; }
+.tl-step span { font-size: 12px; color: var(--ink-soft); line-height: 1.4; }
+.tl-step span.is-new { color: var(--accent); }
+.tl-trade { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; font-size: 13px; color: var(--ink-soft); border-top: 1px solid var(--line); padding-top: 12px; }
+.tl-trade b { color: var(--pick); font-weight: 600; } .tl-trade .is-risk b { color: var(--risk); }
+
+body.solo .page { padding: 20px; max-width: none; }
+body.solo header, body.solo .part > h2, body.solo .part > p, body.solo .decision, body.solo .note { display: none; }
+body.solo .part { margin: 0; }
+body.solo .variants { display: block; }
+body.solo [data-shot]:not(.is-shot) { display: none; }
+body.solo .part:not(.has-shot) { display: none; }
+body.solo .variant.is-shot { margin: 0; padding: 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-max" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gate" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 16 16"><path d="M4 3v10M4 8h4a3 3 0 0 0 3-3V3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="4" cy="3" r="1.4" fill="currentColor"/><circle cx="11" cy="3" r="1.4" fill="currentColor"/><circle cx="4" cy="13" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<main class="page">
+  <header>
+    <h1 class="doc-title">Lead board: empty and close states</h1>
+    <p class="doc-subtitle">Today an open board with nothing on it is a tall pane with "No lanes yet." in the middle. These are directions for what it shows when empty, what it shows as the work finishes, and when the pane opens and closes by itself. Every preview is the board pane at its usual width, in the dark theme, on the Hamster Farm fixture the site's shots use.</p>
+    <div class="doc-meta"><div><b>Source</b> profiles/lead/board.tsx · lead.ts · board-tools.ts · lane-tools.ts</div><div><b>Date</b> 2026-12-21</div><div><b>Manifest</b> board-states.manifest.md</div></div>
+    <div class="note"><b>What's wired today.</b> <code>boardEmpty</code> and <code>showBoard</code> are called: <code>board_plan</code>, <code>board_ask</code> and <code>lane_start</code> each check <code>boardEmpty</code> first and open the pane only if the board was empty, so the auto-open hook exists and works. Nothing ever closes the pane: no caller of <code>pane.close</code> in the profile, and <code>board_clear</code> doesn't look at the pane. The "No lanes yet." pane is what's left after <code>board_clear</code> once the lanes are archived, or a pane the user opened by hand.</div>
+  </header>
+
+  <section class="part">
+    <h2>1 · Empty state</h2>
+    <p>Nothing on the board: no plan, no lanes, no decisions. The lead may be busy on its own or idle.</p>
+    <div class="variants">
+
+      <div class="variant" data-shot="empty-a">
+        <div class="variant-head"><div class="variant-letter">E1</div><div><h3>Just the Now line</h3><p class="variant-tradeoff">Reads as the same board, waiting; gives up using the space for anything.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body" style="padding-inline:10px">
+              <div class="g">
+                <div class="g-now"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span><span class="g-doing"><span class="g-badge">Test</span>pnpm test profiles/lead</span></div>
+                <div class="ea-empty">No lanes yet.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>The Now line already exists (the lead's own call, from <code>Doing</code>); the empty board becomes the top of a board, so the first lane grows out of it instead of replacing a message.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>Below it is still blank; idle it's a single faint line.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>the fix is "stop centring a sentence" and the real fix is closing the pane.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="empty-b">
+        <div class="variant-head"><div class="variant-letter">E2</div><div><h3>The last plan, kept quiet</h3><p class="variant-tradeoff">A record of what last landed under Now; gives up a clean slate.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body" style="padding-inline:10px">
+              <div class="g">
+                <div class="g-now" style="margin-top:0"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span><span class="g-doing is-idle">idle</span></div>
+              </div>
+              <div class="eb-old" style="margin-top:22px">
+                <div style="padding:0 10px"><div class="p-programme">Hamster Farm 1.0</div><div class="eb-when">Done yesterday 18:40 · pushed</div></div>
+                <div class="g" style="margin-top:8px">
+                  <div class="g-row is-past is-first"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Breeding</span><span class="p-mono">e5d4f118</span></div>
+                  <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Sound effects</span><span class="p-mono">2a6c9d03</span></div>
+                  <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Wheel physics</span><span class="p-mono">7f81bb40</span></div>
+                  <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Seed shop</span><span class="p-mono">c03a5e12</span></div>
+                  <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Publish to itch.io</span><span class="p-mono">9b2d71fe</span></div>
+                  <div class="g-row is-past is-last"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Offline seeds and --fast</span><span class="p-mono">4e1c0a97</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>Answers "what happened last?" without reading the thread; the graph's landed rows are already drawn this way.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p><code>board_clear</code> drops the plan, so this needs a kept copy (aspirational); a stale record can read as current.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>the board should be the lead's logbook, not only its live view.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="empty-c">
+        <div class="variant-head"><div class="variant-letter">E3</div><div><h3>What the lead is doing</h3><p class="variant-tradeoff">The lead's own work as a short trail, and what's due next; gives up quiet.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body" style="padding-inline:10px">
+              <div class="g">
+                <div class="g-now" style="margin-top:0"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span><span class="g-doing">Reading src/shop/cart.ts</span></div>
+              </div>
+              <div class="g ec-feed" style="margin-top:6px">
+                <div class="g-row is-first"><span class="g-dot"></span><span class="g-t">Searched "seed price"</span><span class="ec-ago">1m</span></div>
+                <div class="g-row"><span class="g-dot"></span><span class="g-t">Read docs/economy.md</span><span class="ec-ago">2m</span></div>
+                <div class="g-row"><span class="g-dot"></span><span class="g-t">Ran git log --oneline -20</span><span class="ec-ago">3m</span></div>
+                <div class="g-row is-last"><span class="g-dot"></span><span class="g-t">Read src/shop/prices.ts</span><span class="ec-ago">4m</span></div>
+              </div>
+              <div class="ec-next">
+                <div class="g">
+                  <div class="g-row is-solo"><span class="g-dot is-ring"></span><span class="g-t">Check the mirror has 7.1.2</span><span class="ec-ago">in 12m</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>The pane earns its room while the lead plans, before any lane; the scheduled check is already drawn on the board for a scheduled lane.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>Duplicates the thread's own tool calls beside it; the trail of past calls isn't kept anywhere today (aspirational).</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>leads often spend minutes researching before the first lane.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="empty-d">
+        <div class="variant-head"><div class="variant-letter">E4</div><div><h3>Ghost of the graph</h3><p class="variant-tradeoff">Shows the shape of what goes there; gives up saying anything real.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body" style="padding-inline:10px">
+              <div class="g">
+                <div class="g-now" style="margin-top:0"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span></div>
+              </div>
+              <div class="ed-ghost" style="position:relative;margin-top:14px">
+                <div class="g">
+                  <div class="g-row is-first"><span class="g-dot is-ring"></span><div style="flex:1"><div class="ed-bar" style="width:46%"></div><div class="ed-bar" style="width:70%;margin-top:7px;opacity:.6"></div></div></div>
+                  <div class="g-row"><span class="g-dot is-ring"></span><div style="flex:1"><div class="ed-bar" style="width:38%"></div><div class="ed-bar" style="width:58%;margin-top:7px;opacity:.6"></div></div></div>
+                  <div class="g-row is-last"><span class="g-dot is-ring"></span><div style="flex:1"><div class="ed-bar" style="width:52%"></div><div class="ed-bar" style="width:44%;margin-top:7px;opacity:.6"></div></div></div>
+                </div>
+              </div>
+              <div class="ed-centre">No lanes yet.</div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>No new data; the page reads as "a board goes here" at a glance.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>Skeletons read as loading; it's decoration over the same dead space.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>users open the board by hand before asking for work and need to know what it's for.</p></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="part">
+    <h2>2 · Close states</h2>
+    <p>The final wave has landed (or <code>board_clear</code> ran). Running lanes and open questions would stay on the board as they do today; these show the case where none are left.</p>
+    <div class="variants">
+
+      <div class="variant" data-shot="close-a">
+        <div class="variant-head"><div class="variant-letter">C1</div><div><h3>Done card</h3><p class="variant-tradeoff">Everything a wrap-up needs in one place; gives up the graph's shape.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-note">· 1 needs you</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-dots"/></svg><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body">
+              <div class="ca-card">
+                <div class="ca-head"><div class="p-programme">Hamster Farm 1.0</div><span class="ca-done"><svg width="11" height="11"><use href="#i-check"/></svg>Done</span></div>
+                <div class="ca-stats"><span>6 landed</span><span class="p-faint">·</span><span class="p-add">+412</span><span class="p-del">−38</span><span class="p-faint">·</span><span>23 files</span><span class="p-faint">·</span><span class="p-chip is-ok"><svg width="11" height="11"><use href="#i-check"/></svg>9 checks</span></div>
+                <div class="ca-list">
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Breeding</span><span class="p-mono">e5d4f118</span></div>
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Sound effects</span><span class="p-mono">2a6c9d03</span></div>
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Wheel physics</span><span class="p-mono">7f81bb40</span></div>
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Seed shop</span><span class="p-mono">c03a5e12</span></div>
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Publish to itch.io</span><span class="p-mono">9b2d71fe</span></div>
+                  <div class="ca-item"><svg><use href="#i-check"/></svg><span class="g-t p-link">Offline seeds and --fast</span><span class="p-mono">4e1c0a97</span></div>
+                </div>
+                <div class="ca-push"><svg width="14" height="14" style="color:var(--s-ask)"><use href="#i-gate"/></svg><span class="g-t">Push to origin: your OK</span><span class="p-btn is-primary">Push</span><span class="p-btn">Not yet</span></div>
+                <div class="ca-foot"><span class="p-btn">Clear</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>Title, what landed and the push in one screen, ready to screenshot or paste; the push gate is a normal decision, so it answers from here.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>A second way to draw the same lanes; shas per lane aren't kept for lanes landed by Land (only <code>landed: {sha}</code> in the plan), and "9 checks" sums each lane's proof.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>the end of a plan is a hand-off moment you want to read in one go.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="close-b">
+        <div class="variant-head"><div class="variant-letter">C2</div><div><h3>Folds to a strip</h3><p class="variant-tradeoff">The finished plan shrinks to one line and stacks; gives up detail at a glance.</p></div></div>
+        <div class="preview-frame">
+          <div class="frames">
+            <div class="frame-label">the last lane lands</div>
+            <div class="p-pane">
+              <div class="p-head"><span class="p-title">Board</span><span class="p-note">· 0 running</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+              <div class="p-body" style="padding:16px 10px 12px">
+                <div style="padding:0 10px 8px"><div class="p-programme">Hamster Farm 1.0</div></div>
+                <div class="g">
+                  <div class="g-row is-past is-first"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Breeding</span><span class="p-mono">e5d4f118</span></div>
+                  <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">5 more landed</span><span class="p-add" style="font-size:12.5px">+412</span><span class="p-del" style="font-size:12.5px">−38</span></div>
+                  <div class="g-row is-last"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Pushed to origin</span><span class="p-mono">e5d4f118</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="frame-label">a moment later, or on board_clear</div>
+            <div class="p-pane">
+              <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+              <div class="p-body" style="padding:14px 10px 16px">
+                <div class="g"><div class="g-now" style="margin:0 0 10px"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span><span class="g-doing is-idle">idle</span></div></div>
+                <div class="cb-strip"><svg class="p-ok"><use href="#i-check"/></svg><span class="g-t">Hamster Farm 1.0</span><span class="p-muted" style="font-size:12.5px">6 landed · pushed</span><svg class="cb-chev"><use href="#i-chev"/></svg></div>
+                <div class="cb-strip is-old"><svg><use href="#i-check"/></svg><span class="g-t">Save files and the cloud</span><span class="p-faint" style="font-size:12px">4 landed · Tue</span></div>
+                <div class="cb-strip is-old"><svg><use href="#i-check"/></svg><span class="g-t">Wheel prototype</span><span class="p-faint" style="font-size:12px">3 landed · Mon</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>The board ends as a list of finished plans, each a click from its detail; it doubles as the empty state (E2, compact).</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>Needs plans kept past <code>board_clear</code> (aspirational) and a cap on how many strips stack.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>a lead runs several plans in a row and the pane stays open between them.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="close-c">
+        <div class="variant-head"><div class="variant-letter">C3</div><div><h3>Closes after a beat, leaves a receipt</h3><p class="variant-tradeoff">Gives the room back to the thread; gives up the board as the place to look.</p></div></div>
+        <div class="preview-frame">
+          <div class="frames">
+            <div class="frame-label">the last lane lands</div>
+            <div class="p-pane">
+              <div class="p-head"><span class="p-title">Board</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-max"/></svg>
+                <span class="cc-ring"><svg class="cc-arc" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9.5" fill="none" stroke="#444446" stroke-width="1.5"/><circle cx="11" cy="11" r="9.5" fill="none" stroke="#b1b1b2" stroke-width="1.5" stroke-dasharray="59.7" stroke-dashoffset="22" stroke-linecap="round"/></svg><svg class="p-icon" style="width:12px;height:12px"><use href="#i-x"/></svg></span>
+              </div>
+              <div class="p-body" style="padding:16px 20px 18px">
+                <div class="ca-head"><div class="p-programme">Hamster Farm 1.0</div><span class="ca-done"><svg width="11" height="11"><use href="#i-check"/></svg>Done</span></div>
+                <div class="ca-stats"><span>6 landed</span><span class="p-faint">·</span><span class="p-add">+412</span><span class="p-del">−38</span><span class="p-faint">·</span><span>pushed</span><span class="p-mono">e5d4f118</span></div>
+                <div class="ca-foot"><span class="p-btn">Keep open</span></div>
+              </div>
+            </div>
+            <div class="frame-label">the thread, pane closed</div>
+            <div class="cc-thread">
+              <div class="cc-user">Ship it.</div>
+              <p class="cc-msg">Pushed. Hamster Farm 1.0 is out: breeding, sound, the seed shop and itch.io publishing, all on main at <code>e5d4f118</code>.</p>
+              <div class="cc-receipt"><svg class="p-ok"><use href="#i-tree"/></svg><span class="g-t">Hamster Farm 1.0</span><span class="p-muted" style="font-size:12.5px">6 landed · pushed</span><span class="p-link" style="font-size:12.5px">Board</span></div>
+              <div class="cc-box">Message</div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>No dead pane ever; the receipt is a thread block that reopens the board on the finished plan.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>A pane closing on its own is surprising if you were reading it; the ring and Keep open are there for that, and it has to not fire when the user isn't looking.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>the board is a working view, and the thread is the record.</p></div>
+        </div>
+      </div>
+
+      <div class="variant" data-shot="close-d">
+        <div class="variant-head"><div class="variant-letter">C4</div><div><h3>Everything on main</h3><p class="variant-tradeoff">The graph collapses into its own history, push as a tag; gives up a headline.</p></div></div>
+        <div class="preview-frame">
+          <div class="p-pane">
+            <div class="p-head"><span class="p-title">Board</span><span class="p-note">· 0 running</span><span class="p-sp"></span><svg class="p-icon"><use href="#i-dots"/></svg><svg class="p-icon"><use href="#i-max"/></svg><svg class="p-icon"><use href="#i-x"/></svg></div>
+            <div class="p-body" style="padding-inline:10px">
+              <div style="padding:0 10px"><div class="p-programme">Hamster Farm 1.0</div><div class="p-summary">All three waves landed and main is pushed.</div></div>
+              <div class="g" style="margin-top:14px">
+                <div class="g-now" style="margin:0"><span class="g-dot is-now"></span><span class="g-nowchip">Now</span><span class="g-doing is-idle">idle</span></div>
+                <div class="g-row is-past is-first"><span class="g-dot p-ok"><svg><use href="#i-up"/></svg></span><span class="g-t" style="color:var(--s-text)">Go live</span><span class="cd-tag">origin/main</span><span class="p-mono">e5d4f118</span></div>
+                <div class="cd-wave">Wave 3 · Polish</div>
+                <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Breeding</span><span class="p-mono">e5d4f118</span></div>
+                <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Sound effects</span><span class="p-mono">2a6c9d03</span></div>
+                <div class="cd-wave">Wave 2 · Shop</div>
+                <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Wheel physics</span><span class="p-mono">7f81bb40</span></div>
+                <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Seed shop</span><span class="p-mono">c03a5e12</span></div>
+                <div class="cd-wave">Wave 1 · Groundwork</div>
+                <div class="g-row is-past"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Publish to itch.io</span><span class="p-mono">9b2d71fe</span></div>
+                <div class="g-row is-past is-last"><span class="g-dot p-ok"><svg><use href="#i-check"/></svg></span><span class="g-t">Offline seeds and --fast</span><span class="p-mono">4e1c0a97</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="variant-analysis">
+          <div><h4>Works </h4><p>Closest to today: the board's landed rows, Now moved to the top, the push gate drawn as a passed gate with an origin tag.</p></div>
+          <div class="is-risk"><h4>Risks </h4><p>Doesn't read as "finished" as loudly as a card; the waves folding into one row (as today) would hide the lanes.</p></div>
+          <div class="is-pick"><h4>Pick if </h4><p>you want the least new UI and the graph to stay the one picture.</p></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="part">
+    <h2>3 · Opening and closing by itself</h2>
+    <p>One run of a plan, left to right. Blue steps are new; the rest is what happens today.</p>
+
+    <div class="tl" data-shot="time-a">
+      <div class="tl-head"><h3>T1 · As today</h3><p>Opens when the board fills; never closes.</p></div>
+      <div class="tl-track">
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i></div><span class="tl-dot"></span><b>Lead researches</b><span>No pane.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>First board_plan, board_ask or lane_start</b><span>Opens, if the board was empty.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Waves land</b><span>Graph moves down main.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Final wave lands</b><span>All landed rows.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-empty"></i></div><span class="tl-dot"></span><b>board_clear</b><span>"No lanes yet." until you close it.</span></div>
+      </div>
+      <div class="tl-trade"><div><b>For </b>Nothing moves under the user; already built.</div><div class="is-risk"><b>Against </b>The dead pane in the screenshot, every time a plan ends.</div></div>
+    </div>
+
+    <div class="tl" data-shot="time-b">
+      <div class="tl-head"><h3>T2 · Close what it opened</h3><p>The hook that opened the pane closes it, after the done state is seen.</p></div>
+      <div class="tl-track">
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i></div><span class="tl-dot"></span><b>Lead researches</b><span>No pane.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Board fills</b><span>Opens, marked as opened by Lead.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Waves land</b><span>As today.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-done"></i></div><span class="tl-dot is-act"></span><b>Final wave lands</b><span class="is-new">Done state (C1, C2 or C4) while the user is there to see it.</span></div>
+        <div class="tl-step"><div class="tl-mini has-receipt"><i class="t"></i></div><span class="tl-dot is-act"></span><b>board_clear, or the board empties</b><span class="is-new">Closes if Lead opened it; a receipt in the thread reopens it. Opened by hand: stays, compact.</span></div>
+      </div>
+      <div class="tl-trade"><div><b>For </b>No dead pane, and never closes a pane the user chose to open.</div><div class="is-risk"><b>Against </b>Needs "who opened it" on the pane, and the pane's empty (<code>drawn</code>) and the daemon's (<code>boardEmpty</code>) to agree.</div></div>
+    </div>
+
+    <div class="tl" data-shot="time-c">
+      <div class="tl-head"><h3>T3 · Stay, shrink to a strip</h3><p>Never closes itself; an empty board is small instead of gone.</p></div>
+      <div class="tl-track">
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i></div><span class="tl-dot"></span><b>Lead researches</b><span>No pane.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Board fills</b><span>Opens.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Waves land</b><span>As today.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-done"></i></div><span class="tl-dot is-act"></span><b>Final wave lands</b><span class="is-new">Done state.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-strip"></i></div><span class="tl-dot is-act"></span><b>board_clear</b><span class="is-new">Folds to a strip under Now (C2 / E2) until the next plan.</span></div>
+      </div>
+      <div class="tl-trade"><div><b>For </b>Predictable; the pane is useful between plans.</div><div class="is-risk"><b>Against </b>The pane still takes a column's width for a few lines.</div></div>
+    </div>
+
+    <div class="tl" data-shot="time-d">
+      <div class="tl-head"><h3>T4 · Close on empty, at once</h3><p>The pane exists exactly while the board has work on it.</p></div>
+      <div class="tl-track">
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i></div><span class="tl-dot"></span><b>Lead researches</b><span>No pane.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Board fills</b><span>Opens.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Waves land</b><span>As today.</span></div>
+        <div class="tl-step"><div class="tl-mini"><i class="t"></i><i class="b is-full"></i></div><span class="tl-dot"></span><b>Final wave lands</b><span>All landed rows.</span></div>
+        <div class="tl-step"><div class="tl-mini has-receipt"><i class="t"></i></div><span class="tl-dot is-act"></span><b>board_clear</b><span class="is-new">Closes, opened by hand or not; receipt in the thread (C3).</span></div>
+      </div>
+      <div class="tl-trade"><div><b>For </b>Simplest rule; mirrors the open hook exactly.</div><div class="is-risk"><b>Against </b>Shuts a pane the user opened on purpose; the empty state is never seen, so E1–E4 only matter for a hand-opened board.</div></div>
+    </div>
+  </section>
+
+  <section class="decision">
+    <h3>How to pick</h3>
+    <div class="decision-grid">
+      <div class="decision-cell"><b>E1 Now line</b><span>Smallest change; the empty board looks like the top of a board.</span></div>
+      <div class="decision-cell"><b>E2 Last plan</b><span>The board as a logbook of what landed.</span></div>
+      <div class="decision-cell"><b>E3 Lead's trail</b><span>Long research stretches before the first lane.</span></div>
+      <div class="decision-cell"><b>E4 Ghost</b><span>New users opening the board by hand.</span></div>
+      <div class="decision-cell"><b>C1 Done card</b><span>A loud, complete wrap-up with the push gate.</span></div>
+      <div class="decision-cell"><b>C2 Strip</b><span>Plans in a row; pairs with T3.</span></div>
+      <div class="decision-cell"><b>C3 Receipt</b><span>The thread as the record; pairs with T2 or T4.</span></div>
+      <div class="decision-cell"><b>C4 On main</b><span>Least new UI.</span></div>
+    </div>
+  </section>
+</main>
+<script>
+const shot = new URLSearchParams(location.search).get('shot')
+if (shot) {
+  document.body.classList.add('solo')
+  const el = document.querySelector(`[data-shot="${shot}"]`)
+  el.classList.add('is-shot')
+  el.closest('.part').classList.add('has-shot')
+}
+document.body.dataset.h = Math.ceil(shot ? document.querySelector('.is-shot').getBoundingClientRect().bottom + 20 : document.documentElement.scrollHeight)
+</script>
+</body>
+</html>
