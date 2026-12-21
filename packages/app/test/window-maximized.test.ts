@@ -57,6 +57,12 @@ it('toggles the named column from either title and leaves thread renaming alone'
   await ui.until(() => maximized() === 'm1', 'Mail maximized')
   doubleClick('.panes__label-text')
   await ui.until(() => !maximized(), 'Mail restored')
+  // Anywhere on the pane's header, past its title too; not on its buttons.
+  doubleClick('.panes__fill')
+  await ui.until(() => maximized() === 'm1', 'Mail maximized from its header')
+  doubleClick('.panes__close')
+  doubleClick('.panes__tab')
+  await ui.until(() => !maximized(), 'Mail restored from its header')
   doubleClick('.strip__tab:not([data-pane])')
   await ui.until(() => maximized() === 'thread', 'thread maximized')
   doubleClick('.thread__title')

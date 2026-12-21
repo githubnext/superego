@@ -851,9 +851,11 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
     <OverflowProvider value={overflow}>
     <div ref={column} data-column={pane.id} tabIndex={-1} className={`panes__column ${behind ? 'is-behind' : ''} ${last ? 'is-last' : ''} ${maximized ? 'is-maximized' : covered ? 'is-covered' : ''}`}
       inert={behind || covered} style={maximized ? { order } : { width, order }} onPointerDownCapture={onFocus} onFocusCapture={onFocus} onClick={onClick}>
-      <div ref={overflow.setBar} className={`panes__tab overflow-bar ${focused ? 'is-active' : ''}`}>
+      {/* A double-click anywhere on its header maximizes it, but on what's there to press or type in (its tools, @, ×). */}
+      <div ref={overflow.setBar} className={`panes__tab overflow-bar ${focused ? 'is-active' : ''}`}
+        onDoubleClick={onMaximize && ((event) => { if (!pressable(event.target, event.currentTarget)) onMaximize() })}>
         {/* Its words in a box of their own: a button doesn't say how far they're cut short (its scrollWidth), a box does. */}
-        <button className="panes__label" title={title} onDoubleClick={onMaximize}><span className="panes__label-text" data-keep={PANE_TITLE_KEPT}>{title}</span>{unsaved && <UnsavedDot />}</button>
+        <button className="panes__label" title={title}><span className="panes__label-text" data-keep={PANE_TITLE_KEPT}>{title}</span>{unsaved && <UnsavedDot />}</button>
         <span className="panes__tools" ref={setSlot} />
         <span className="panes__fill" data-keep="0" />
         {view
@@ -951,6 +953,12 @@ const fileName = (pane: Pane) => (pane.params as { path?: string } | undefined)?
 export function registerBuiltInPanes(superego: UiApi) {
   superego.pane('editor', { title: (pane) => fileName(pane) ?? 'Editor', icon: FileTextIcon, file: true, component: EditorPane, fallback: true })
   superego.pane('thread', { title: 'Thread', icon: ChatTextIcon, component: ThreadPane })
+}
+
+/** Whether `target`, inside a pane's header `bar`, is something of its own to press or type in: not its title. */
+function pressable(target: EventTarget, bar: Element): boolean {
+  const hit = target instanceof Element ? target.closest('button, a, input, select, textarea, [role="button"], [contenteditable="true"]') : null
+  return Boolean(hit && bar.contains(hit) && !hit.classList.contains('panes__label'))
 }
 
 const params = <T,>(pane: Pane) => (pane.params ?? {}) as T
