@@ -21,7 +21,7 @@ export function lastOutcome(calls: RunRecord['calls']): string | undefined {
 }
 
 // Reporting costs no turns of its own: each call rides along with work the agent does anyway.
-const PROMPT = `Report your work as a few human-scale tasks with ${START} and ${FINISH}, never in a turn of their own: each rides with work calls, and you don't wait for its result.
+const PROMPT = `Report your work as short, human-scale tasks with ${START} and ${FINISH}, never in a turn of their own: each rides with work calls, and you don't wait for its result.
 - Start a task with its first tool calls, titled short by action ("Reading up on billing", "Investigating duplicate charges"). One task is open at a time.
 - A task is an intent, not a tool call, reasoning step, file or command: group the related work under it; name files only where they describe it. A conversational answer needing no work gets no task.
 - An open task folds in your commentary, reasoning and tool calls: don't repeat its title as a progress message.
