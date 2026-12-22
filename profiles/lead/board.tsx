@@ -1521,12 +1521,13 @@ export function leadBoard(options: BoardOptions = {}) {
 
       const css = `
         .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
-        .lead-board__overview { max-height: 35%; overflow: auto; overflow-wrap: anywhere; padding: 22px 20px 0; font-size: 14px; line-height: 1.4; }
+        .lead-board__overview { max-height: 35%; overflow: auto; overflow-wrap: anywhere; padding: 22px 20px 12px; font-size: 14px; line-height: 1.4; }
         .lead-board__overview:empty { display: none; }
         .lead-board__body { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 10px 22px; font-size: 14px; line-height: 1.4; container-type: inline-size; }
         .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
         .lead-board__needing { color: var(--superego-status-blocked-text); }
         .lead-board__plan { margin-bottom: 2px; }
+        .lead-board__plan:not(:first-child) { margin-top: 20px; }
         .lead-board__programme { font-weight: 600; font-size: 17px; letter-spacing: -.02em; }
         .lead-board__summary { color: var(--superego-muted); margin-top: 6px; line-height: 1.5; }
         .lead-board__needs { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 2px; font-size: var(--superego-text-sm); }
