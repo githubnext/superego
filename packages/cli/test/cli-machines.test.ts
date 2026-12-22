@@ -67,6 +67,16 @@ describe('superego', () => {
     expect(remaining).toHaveLength(1)
   }, starting(2))
 
+  it("adds this computer's project on another machine with project path add -m", async () => {
+    const mine = join(home, 'acme'), theirs = join(home, 'acme-there')
+    mkdirSync(mine)
+    mkdirSync(theirs)
+    const made = await superegoJson(['project', 'add', mine, '--name', 'Acme'])
+    await superego(['machines', 'add', '--via', secondVia(), '--name', 'Second'])
+    onTestFinished(() => superego(['machines', 'rm', 'Second']).then(() => {}, () => {}))
+    expect(await superegoJson(['project', 'path', 'add', 'Acme', theirs, '-m', 'Second'])).toMatchObject({ id: made.id, name: 'Acme', paths: [theirs] })
+  }, starting(1))
+
   it("allows and revokes a remote machine's profile and installed extension UI", async () => {
     const notes = notesDir()
     // Its profile's UI runs in this computer's window only once allowed here, for exactly what it is now.

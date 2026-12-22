@@ -99,7 +99,7 @@ export function registerProjects(host: Host) {
     },
   }))
   router.register(defineAction({
-    id: 'project.records', title: "Projects as machines share them", expose: ['ui'],
+    id: 'project.records', title: "Projects as machines share them", expose: ['ui', 'cli'],
     description: "This machine's projects as another machine takes them in (project.join): what the user said of each, an icon's image with it, not their paths.",
     run: (): Promise<ProjectRecord[]> => projects.records(),
   }))

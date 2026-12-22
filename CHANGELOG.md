@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `superego project path add <dir> -m <machine>` adds this computer's project on another machine again, instead of refusing with "project.records can't be run from cli".
 - Lead's board: the plan's title and summary have room above them (under a held note, say) and below, where the rows scroll.
 - The agent knows which panes are open beside its thread (sent with your messages, and its new `pane_list` tool), from what they are, never what they show; and lines you select in an editor or Changes go with your next message as a chip in the composer, so "why this?" needs no file named: take it off with ×, and it says Stale once its pane closes or the diff changes under it. Extensions: a pane kind described as `{ about, shares, private }`, and `OutgoingMessage.view`.
 - The agent opening a pane you already have open no longer moves it (the line, the process selected): only its pane_act does, refused while you type or over unsaved edits; a thread's shell reads and acts in its own thread's panes alone; a long pane read is cut short, said, rather than lost.
