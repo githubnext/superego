@@ -402,8 +402,8 @@ type NodeView = {
   board: Board | undefined; lanes: Record<string, Lane>; nodes: ReadonlyMap<string, Node>
   held: Record<string, HeldNote>; recovery: ReadonlySet<string>; flags: ReadonlyMap<string, LaneFlag[]>
   cursor: Item | undefined; opened: Record<string, boolean>; pending: Pending | undefined; failed: Record<string, string>; landing: string | undefined
-  /** The rail's layout: each track's x, whether Now is busy, the row before the last merge and the rows main runs through. */
-  col(track: number): number; nowBusy: boolean; beforeMerge: Row | undefined; through: ReadonlySet<string>
+  /** The rail's layout: each track's x, whether Now is busy and the row before the last merge. */
+  col(track: number): number; nowBusy: boolean; beforeMerge: Row | undefined
   childFor(node: Node | undefined): Child | undefined
   askingOf(item: Item): Asking | undefined
   folds(item: Item): boolean
@@ -419,7 +419,7 @@ type NodeView = {
  */
 export function nodeRows({
   machine, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
-  cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge, through,
+  cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
   childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
 }: NodeView) {
   /** A lane's flags on its row: none for a node that isn't a lane's. */
@@ -468,7 +468,7 @@ export function nodeRows({
   }
 
   const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
-    <div key={item.key} data-key={item.key} data-before-merge={row === beforeMerge || undefined} data-main={!row.track && !through.has(row.key) || undefined} data-open={opened[item.key] || undefined}
+    <div key={item.key} data-key={item.key} data-before-merge={row === beforeMerge || undefined} data-open={opened[item.key] || undefined}
       className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
       onClick={(e) => {
         // Not a click in a portal (a lightbox, a menu) drawn from it.

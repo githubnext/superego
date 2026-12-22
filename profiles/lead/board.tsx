@@ -40,7 +40,7 @@ import {
 } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { finishedOf, graphOf, planDone, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
-import { MAIN_X, wiresOf, type Placed } from './metro.ts'
+import { layoutOf, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
 import {
   ago, answeredWhere, Changed, Doing, firstLine, lineOf, listed, NodeMark,
@@ -1036,19 +1036,11 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   }
   const nowBusy = thread.status.state === 'working' || Boolean(mine?.own)
 
-  // Main can use the whole width again once the last branch has merged into it.
-  const lastTrack = graph.rows.findLast((r) => r.track > 0)
-  const tracks = lastTrack?.track ?? 0
-  // Keep the compact pitch for crowded boards. The label and lane titles clear the same outer rail.
-  const pitch = tracks > 4 ? 13 : 16
-  const col = (track: number) => MAIN_X + (track ? 16 + (track - 1) * pitch : 0)
-  const merges = new Set(graph.edges.filter((e) => e.shape === 'merge').map((e) => e.to))
-  const lastMerge = graph.rows.findLastIndex((r) => merges.has(r.key))
-  const through = new Set(graph.rows.slice(graph.rows.findIndex((r) => r.type === 'now'), Math.max(0, lastMerge)).map((r) => r.key))
-  const beforeMerge = tracks > 1 && merges.size ? lastTrack : undefined
+  // Every row's text in one column, clear of the outer track: history's, Now's, the lanes' and the plan's.
+  const { tracks, col, gutter, beforeMerge } = layoutOf(graph.rows, graph.edges)
   const { rowOf, dot, titleOf, renderNode } = nodeRows({
     machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
-    cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge, through,
+    cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
     childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
   })
   const renderItem = (item: Item): ReactNode => (
@@ -1163,7 +1155,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       </div>
       <div className="lead-board__body" ref={body}>
         {items.filter((i) => i.kind === 'own' || i.kind === 'loose').map(renderItem)}
-        <div className="lead-board__metro" data-parallel={tracks > 1 || undefined} ref={setList} style={{ '--gutter': `${col(tracks) + 20}px` } as CSSProperties}>
+        <div className="lead-board__metro" data-parallel={tracks > 1 || undefined} ref={setList} style={{ '--gutter': `${gutter}px` } as CSSProperties}>
           <svg ref={svg} className="lead-board__wires" aria-hidden />
           {graph.rows.map((row) => {
             if (row.type === 'now') {
@@ -1604,11 +1596,9 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__flagbtn:disabled { opacity: .6; cursor: default; }
         .lead-board__flag .lead-board__reply { margin-top: 4px; }
         .lead-board__inlinebtn.lead-board__land:disabled { opacity: .6; cursor: default; }
-        .lead-board__row.is-past { font-size: 13.5px; }
         .lead-board__row.is-past .lead-board__title { color: var(--superego-muted); }
         .lead-board__row.is-past .lead-board__l1 { gap: 12px; }
         .lead-board__row.is-plan { min-height: 42px; }
-        .lead-board__row[data-main] { padding-left: 38px; }
         .lead-board__row:is(.is-plan,.is-past,.is-live) { cursor: pointer; }
         .lead-board__row:is(.is-plan,.is-past):hover { background: var(--superego-hover); }
         .lead-board__title.is-link:hover { text-decoration: underline; }
@@ -1621,7 +1611,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__gate svg { flex: none; }
         .lead-board__row.is-live { padding-block: 12px; min-height: 69px; background: color-mix(in srgb, var(--superego-accent) 8%, transparent); }
         .lead-board__row.is-live .lead-board__dot { top: 16px; }
-        .lead-board__row.is-live .lead-board__title { font-size: 15px; color: var(--superego-link); }
+        .lead-board__row.is-live .lead-board__title { color: var(--superego-link); }
         .lead-board__row.is-live .lead-board__doing { margin-top: 5px; }
         .lead-board__row.is-live:not([data-open]) .lead-board__ago { display: none; }
         .lead-board__row[data-open] :is(.lead-board__l1, .lead-board__l2) { flex-wrap: wrap; }
@@ -1634,7 +1624,7 @@ export function leadBoard(options: BoardOptions = {}) {
           .lead-board__age, .lead-board__totals, .lead-board__row.is-live:not([data-open]) .lead-board__l1 .lead-board__stat { display: none; }
           .lead-board__gate { max-width: 45%; }
         }
-        .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
+        .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
         .lead-board__wavehead { font-size: var(--superego-text-xs); color: var(--superego-faint); padding: 8px 0 2px calc(var(--gutter) + 4px); border-top: 1px solid var(--superego-border); margin-top: 4px; }
         .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
         .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }

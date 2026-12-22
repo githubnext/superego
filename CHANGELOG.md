@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead's board: every row's text starts in one column, history and Now included, and every row's title is the same size.
 - Claude Opus 5.6 and Sonnet 5.6 are available with an Anthropic key.
 - New Anthropic sign-ins default to Claude Opus 5.6, with Sonnet 5.6 next.
 - A double-click anywhere on a pane's header maximizes or restores it, not only on its title; its buttons keep their own.

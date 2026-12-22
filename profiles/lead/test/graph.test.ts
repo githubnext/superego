@@ -3,7 +3,7 @@
 // the mock's own plan, at the mock's own node positions, gives the mock's paths exactly.
 import { describe, expect, it } from 'vitest'
 import { graphOf, nodesOf, planOf, storedPlan, TRACKS, type GraphInput, type LiveLane } from '../graph.ts'
-import { RING, wiresOf, type Placed } from '../metro.ts'
+import { layoutOf, MAIN_X, RING, wiresOf, type Placed } from '../metro.ts'
 import type { Decision, Known, Plan } from '../shared.ts'
 
 const plan = (waves: Parameters<typeof planOf>[0]['waves'], more: Partial<Parameters<typeof planOf>[0]> = {}): Plan => planOf({ waves, ...more }, 1)
@@ -248,6 +248,29 @@ describe('the graph', () => {
     const one = graphOf(input({ live: [...live.slice(0, 4), { id: '79', title: 'At rest', state: 'ready' }] }))
     expect(one.rows.some((r) => r.type === 'more')).toBe(false)
     expect(one.rows.filter((r) => r.type === 'node' && r.track > 0)).toHaveLength(5)
+  })
+})
+
+describe('the layout across', () => {
+  it('puts every row\'s text in one column, clear of the outer track: history, Now, the lanes and the plan alike', () => {
+    const g = graphOf(MOCK)
+    const { tracks, col, gutter, beforeMerge } = layoutOf(g.rows, g.edges)
+    expect(tracks).toBe(4)
+    expect([0, 1, 2, 3, 4].map(col)).toEqual([MAIN_X, MAIN_X + 16, MAIN_X + 32, MAIN_X + 48, MAIN_X + 64])
+    expect(gutter).toBe(col(4) + 20)
+    expect(beforeMerge?.key).toBe('lane:cross-spawn 7.0.6 → 7.1.2')
+  })
+
+  it('packs tracks closer from five, and keeps main\'s gutter with no lane at work', () => {
+    const crowded = graphOf(input({
+      plan: plan([{ lanes: ['50', '51', '52', '53', '54'] }, { lanes: ['Review'] }]),
+      live: ['50', '51', '52', '53', '54'].map((id) => ({ id, title: id, state: 'working' as const })),
+    }))
+    const wide = layoutOf(crowded.rows, crowded.edges)
+    expect(wide.tracks).toBe(5)
+    expect(wide.col(5) - wide.col(4)).toBe(13)
+    const idle = graphOf(input({ plan: plan([{ lanes: ['Review'] }]) }))
+    expect(layoutOf(idle.rows, idle.edges)).toMatchObject({ tracks: 0, gutter: MAIN_X + 20, beforeMerge: undefined })
   })
 })
 
