@@ -182,7 +182,8 @@ it('binds a review the lead names on the plan, from its own facts, and keeps it 
   // The lead opened it itself (its branch isn't the lane's): its own facts have it, and a newer one it follows.
   await github.set(lead.id, [pr(30, { branch: 'lead-made', how: 'created', checks: 'failing', failing: 1 }), pr(31, { branch: 'lead-made', how: 'lane', at: 99 })])
   await t.daemon!.send(lead.id, 'Plan it')
-  const bound = await board.until((b) => Boolean(b.reviews?.[fix.id]), 'bound by name')
+  // Bound by name once the lead's facts are read with the plan (unavailable until then, never another).
+  const bound = await board.until((b) => b.reviews?.[fix.id]?.state === 'open', 'bound by name')
   expect(bound.reviews![fix.id]).toMatchObject({ number: 30, bound: 'lead', checks: 'failing', failing: 1 })
   // Planned again without it, and said landed: kept, and not landed by the plan.
   await t.daemon!.send(lead.id, 'Plan again')
