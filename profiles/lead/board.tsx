@@ -39,6 +39,7 @@ import {
   type Board, type Decision, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type Option, type Question, type Receipt,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
+import { pushWords, reviewName, reviewPane } from './review.ts'
 import { finishedOf, graphOf, planDone, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { layoutOf, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
@@ -631,7 +632,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   }))
   const moreOpen = folded['more'] === false
   const [hidePast, setHidePast] = useState(false)
-  const input = { plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions }
+  const input = { plan, known: mine?.known ?? {}, live, reports: reportsNow, queued, decisions, ...(mine?.reviews ? { reviews: mine.reviews } : {}) }
   const whole = graphOf(input, { more: moreOpen, hidePast })
 
   // The plan's final wave landed: shown whole while the window's in view, then folded to its line under Now (its
@@ -1042,6 +1043,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
     cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
     childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
+    openPane: (kind, params) => act('pane.open', { thread: thread.id, kind, params }),
   })
   const renderItem = (item: Item): ReactNode => (
     <BoardItem
@@ -1151,6 +1153,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
             {plan.summary && <div className="lead-board__summary superego-selectable">{plan.summary}</div>}
           </div>
         )}
+        {mine?.push?.url && <div className="lead-board__push superego-selectable" title={`${pushWords(mine.push, true)} (Project settings → Review branches push to: ${mine.push.url})`}>{pushWords(mine.push)}</div>}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
       </div>
       <div className="lead-board__body" ref={body}>
@@ -1182,6 +1185,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       {help && (
         <div className="lead-board__help" onClick={() => setHelp(false)}>
           <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
+          <p className="lead-board__rule">{pushWords(mine?.push, true)} A lane bound to a pull request or Change lands when that merges into its base; Land is for the others.</p>
         </div>
       )}
     </div>
@@ -1324,9 +1328,16 @@ function useLaneFlags(machine: MachineEntry, thread: ThreadInfo, board: Board | 
       const lane = local(r.id)
       // A lane here: while it's at work again (sent back), or archived, it has nothing to land now.
       if (!r.id.includes('/') && (lane === undefined || lane.archived || (lane.status.state !== 'idle' && lane.status.state !== 'done'))) continue
+      // Bound to a review: its merge lands it, so it opens that instead of Land; landed by it, nothing to flag.
+      const review = board.reviews?.[r.id]
+      if (review?.landed) continue
+      const pane = review && reviewPane(review)
       put(r.id, {
         key: proofFlag(r.id), kind: 'Proof', tone: 'proof', title: r.title,
-        actions: [{
+        actions: review ? pane ? [{
+          id: 'review', label: `Open ${reviewName(review)}`, primary: true,
+          run: () => dispatch('pane.open', { thread: thread.id, ...pane }, { machine: machine.id }),
+        }] : [] : [{
           id: 'land', label: 'Land', primary: true,
           run: async () => {
             const landed = await lead('lead.land', laneParams(r.id)) as Landed
@@ -1638,6 +1649,16 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__l1 .lead-board__stat { flex: none; }
         .lead-board__decided { color: var(--superego-faint); }
         .lead-board__decided b { color: var(--superego-muted); font-weight: 500; }
+        /* A lane's review: its name a link to its pane, how it stands after it; red where it needs work, green once it landed the lane. */
+        .lead-board__review { gap: 6px; }
+        .lead-board__review > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .lead-board__reviewname { color: var(--superego-text); font-weight: 500; text-decoration: none; flex: none; }
+        a.lead-board__reviewname:hover { text-decoration: underline; }
+        .lead-board__review.is-problem > span:last-child { color: var(--superego-status-error-text); }
+        .lead-board__review.is-landed > span:last-child { color: var(--superego-status-success); }
+        .lead-board__review.is-unknown > span:last-child { font-style: italic; }
+        .lead-board__push { font-size: var(--superego-text-sm); color: var(--superego-muted); margin-top: 4px; }
+        .lead-board__rule { max-width: 60ch; margin-top: var(--superego-space-4); color: var(--superego-muted); }
         .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
         .lead-board__chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; cursor: pointer; width: fit-content; }
         .lead-board__row .lead-board__said { cursor: pointer; }

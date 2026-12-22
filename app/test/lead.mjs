@@ -7,7 +7,8 @@
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
-// machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
+// machines.mjs makes up its machines): two on workbox (one at its tests, its Change a draft; one done, its pull request
+// approved, opened from its row and its Proof card rather than landed here), one on mbp, away; and the push rule.
 // Then workbox's lane at its tests stalled, made up the same way: its chip and its menu (`lead-stalled`,
 // `lead-stalled-menu`), its card and Sound effects' report as a Proof card on their rows
 // (`lead-card-stalled`, `lead-card-proof`), and the board once it's ignored (`lead-stalled-ignored`).
@@ -51,9 +52,19 @@ const SOUND_REPORT = {
     '- `src/sound.mjs`: one `AudioContext`, made on the first click\n- 6 tests added in `test/sound.test.mjs`\n\nWorth knowing:\n- The chime is a placeholder: swap in a real one before the release.',
   proof: { checks: [{ command: 'npm test', ok: true, at: 0 }, { command: 'npm run lint', ok: true, at: 0 }], shots: [] },
 }
-/** The board's value with mbp unreachable since `remote.away`, workbox's lane at its tests stalled since `remote.stall`, and Sound effects' report. */
+/**
+ * Their reviews, as the lead's machine reads them off their threads there: Sound effects' pull request approved, its
+ * checks passing; Wheel physics' Change a draft, its checks running. And the push rule: review branches to origin.
+ */
+const REVIEWS = {
+  'workbox-id/wb9': { provider: 'github', key: 'github.com/mikker/hamster-farm#42', repo: 'mikker/hamster-farm', number: 42, url: 'https://github.com/mikker/hamster-farm/pull/42', bound: 'branch', title: 'Sound effects', state: 'open', checks: 'passing', failing: 0, review: 'approved' },
+  'workbox-id/wb7': { provider: 'reforge', key: 'mikker/hamster-farm#7', repo: 'mikker/hamster-farm', number: 7, url: 'https://reforge.build/mikker/hamster-farm/changes/7', bound: 'branch', title: 'Wheel physics', state: 'draft', checks: 'pending', failing: 0, review: 'none' },
+}
+const PUSH = { remote: 'origin', url: 'git@github.com:mikker/hamster-farm.git' }
+/** The board's value with mbp unreachable since `remote.away`, workbox's lane at its tests stalled since `remote.stall`, Sound effects' report and their reviews. */
 const boardOf = (value) => remote.on && value && typeof value === 'object' ? {
   ...value, unreachable: { 'mbp-id': remote.away }, remoteReports: [{ ...SOUND_REPORT, at: remote.away + 30 * 60_000 }],
+  reviews: { ...value.reviews, ...REVIEWS }, push: PUSH,
   ...(remote.stall ? { stalled: { ...value.stalled, 'workbox-id/wb7': { since: remote.stall, title: 'Wheel physics', activity: { ...WHEEL_TESTS, since: remote.stall } } } } : {}),
 } : value
 /** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
@@ -437,8 +448,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // workbox's lane to land, opened where it's folded past the last track.
   await run(`document.querySelector('.lead-board [data-key="more"]')?.click()`)
   const board = `document.querySelector('.lead-board')`
-  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__flag [data-action="land"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
-  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__flag [data-action="land"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
+  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__flag [data-action="land"], .lead-board__flag [data-action="review"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
+  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__flag [data-action="land"], .lead-board__flag [data-action="review"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)

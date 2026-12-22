@@ -9,9 +9,10 @@ import {
   type DaemonApi, type ThreadInfo,
 } from 'superego'
 import {
-  LANE_KINDS, type Decision, type DecisionOpen, type Known, type Plan,
+  LANE_KINDS, type Decision, type DecisionOpen, type Known, type LaneReview, type Plan,
 } from './shared.ts'
-import { planOf, type PlanArgs } from './graph.ts'
+import { planOf, withReviews, type PlanArgs } from './graph.ts'
+import { reviewName } from './review.ts'
 import { linkTo, named, type Remote } from './remote.ts'
 
 /** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
@@ -43,6 +44,7 @@ const inside = (folder: string, path: string) => path.startsWith(folder === sep 
 export type BoardToolsState = {
   plan?: Plan
   decisions?: Decision[]
+  reviews?: Record<string, LaneReview>
 }
 
 export type BoardToolsDeps<S extends BoardToolsState> = {
@@ -146,8 +148,11 @@ export function createBoardTools<S extends BoardToolsState>({
         '- `kind: \'scheduled\'` with `when`: waits on the world ("when the mirror has 7.1.2"); its next check is your ' +
         'schedule labelled with its title (or whose id is its ref).\n' +
         '- `title`: its name, where the thread\'s isn\'t right or the title looks like an id ("2026").\n' +
-        '- `landed: true` or `{ sha }`: done outside a lane, or before the plan.\n' +
-        "A lane's thread shows landed once merged, done once finished with nothing to land. Put what a lane waits on before it.",
+        '- `landed: true` or `{ sha }`: done outside a lane, or before the plan. Not for a lane with a review: that lands it.\n' +
+        '- `review`: the pull request or Change its work lands through, when you opened it yourself or its branch has ' +
+        'more than one (its URL, owner/repo#12 or #12); kept when you plan again without it. `base`: the branch it\'s to ' +
+        'merge into, if not main. A lane whose own branch has one review is bound to it by itself.\n' +
+        "A lane's thread shows landed once merged (a bound lane once its review merges into its base), done once finished with nothing to land. Put what a lane waits on before it.",
       parameters: obj({
         title: opt(str()), summary: opt(str()),
         waves: arr(obj({
@@ -159,6 +164,8 @@ export function createBoardTools<S extends BoardToolsState>({
             kind: opt(union(LANE_KINDS.map((k) => lit(k)))),
             when: opt(str()),
             landed: opt(union([lit(true), obj({ sha: str({ minLength: 1 }) })])),
+            review: opt(str({ minLength: 1, description: "Its pull request's or Change's URL, owner/repo#12 or #12." })),
+            base: opt(str({ minLength: 1, description: 'The branch its review merges into, if not main.' })),
           })])),
         })),
       }),
@@ -183,17 +190,25 @@ export function createBoardTools<S extends BoardToolsState>({
           }
         }
         const wasEmpty = await boardEmpty(leadId)
-        const plan = planOf(args as PlanArgs, Date.now(), titles)
+        const before = await state.get(leadId)
+        const { plan, kept } = withReviews(planOf(args as PlanArgs, Date.now(), titles), before?.plan, titles)
         await keep(leadId, (s) => ({ ...s, plan }), known)
         if (wasEmpty) await showBoard(leadId)
         void poke()
         const retitled = plan.title ? await retitle(leadId, plan.title) : ''
         const lanes = plan.waves.reduce((n, w) => n + w.lanes.length, 0)
+        // A lane landing through its review isn't landed by the plan saying so: only its merge lands it.
+        const reviewed = plan.waves.flatMap((w) => w.lanes).filter((l) => l.landed && (l.review || before?.reviews?.[l.ref]))
+          .map((l) => `${l.title ?? titles[l.ref] ?? l.ref} (${l.review ?? reviewName(before!.reviews![l.ref]!)})`)
+        const ignored = reviewed.length
+          ? ` \`landed\` is ignored for ${listedNames(reviewed)}: ${reviewed.length === 1 ? 'it lands' : 'they land'} when ${reviewed.length === 1 ? 'its review merges' : 'their reviews merge'} into ${reviewed.length === 1 ? 'its' : 'their'} base.`
+          : ''
+        const carried = kept.length ? ` Kept the review${kept.length === 1 ? '' : 's'} planned before for ${listedNames(kept)}.` : ''
         const gone = missed.length
           ? ` ${missed.length === 1 ? `Thread ${missed[0]} isn't` : `Threads ${missed.join(', ')} aren't`} on this machine: drawn as ` +
             `"Thread <id>", muted. If one is a name rather than a thread, give it a \`title\`.`
           : ''
-        return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.${gone}${retitled}`)
+        return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.${gone}${carried}${ignored}${retitled}`)
       },
     }),
     defineTool({

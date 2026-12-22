@@ -38,6 +38,18 @@ export const LANES_PROFILE = 'leadLanesProfile'
 /** The project setting of minutes a lane goes without progress before it counts as stalled. Unset: `STALLED_DEFAULT`. */
 export const STALLED_AFTER = 'leadStalledAfter'
 export const STALLED_DEFAULT = 15
+/**
+ * The project setting naming the remote Lead may publish its lanes' review branches to, and update them on, without
+ * asking first (Project settings → Review branches push to). Unset: it asks before every push.
+ */
+export const PUSH_REMOTE = 'leadReviewRemote'
+
+/**
+ * The effective push rule for a lead's project, as its prompt and the board say it: `remote`, the remote the setting
+ * names, and `url`, where it points now (none when the repository has no such remote: `problem` says why, and Lead
+ * asks as if unset). None set: Lead asks before every push.
+ */
+export type PushRule = { remote?: string; url?: string; problem?: string }
 
 /**
  * Settings, a section "Lanes" on Agents & Profiles (`superego.settings`): lanes at once (on each machine), and the other
@@ -132,7 +144,15 @@ export const LANE_KINDS: readonly LaneKind[] = ['lane', 'gate', 'scheduled']
  * of the wave before; `[]`, none. `when`: a scheduled one's condition, in words. `landed`: done before the plan was
  * drawn, or done by the lead, where nothing else says so (`{ sha }`: its commit).
  */
-export type PlanLane = { ref: string; title?: string; after?: string[]; kind?: LaneKind; when?: string; landed?: true | { sha: string } }
+export type PlanLane = {
+  ref: string; title?: string; after?: string[]; kind?: LaneKind; when?: string; landed?: true | { sha: string }
+  /**
+   * The review its work lands through, where Lead opened it itself (or there's more than one): a pull request's or
+   * Change's URL, `owner/repo#12` or `#12`. Kept across plans that leave it out. `base`: the branch it's to merge into,
+   * where that isn't main.
+   */
+  review?: string; base?: string
+}
 
 /** The work as the lead lays it out (board_plan): a title, a line on where it stands, its waves of lanes in order. */
 export type Plan = { title?: string; summary?: string; waves: { title?: string; lanes: PlanLane[] }[]; at: number }
@@ -148,6 +168,28 @@ export type Known = {
   title?: string; thread?: boolean; archived?: boolean; missing?: boolean
   ended?: 'done' | 'error'; work?: boolean | null; merged?: boolean
   next?: number | null; schedule?: string; schedulesOff?: true
+}
+
+/** A forge a lane's review is on: GitHub (a pull request) or Reforge (a Change). */
+export type ReviewProvider = 'github' | 'reforge'
+
+/**
+ * A lane's review, bound to it (review.ts's `bindReview`): by its own branch's one review (`bound: 'branch'`), or named
+ * by Lead on the plan (`'lead'`). As its thread's facts last had it: its state, checks and review verdict; `unavailable`,
+ * why that isn't known (gh missing, not found, followed by no thread here). `landed`: merged into the base it was meant
+ * for (`base`, main unless the plan names another), confirmed, its head then; kept for good, the lane landed by it.
+ * `elsewhere`: merged into another base, so not landed. `newer`: landed, but the lane has work since its head.
+ */
+export type LaneReview = {
+  provider: ReviewProvider; key: string; repo: string; number: number; url: string; bound: 'branch' | 'lead'
+  title?: string
+  state?: 'draft' | 'open' | 'merged' | 'closed'
+  checks: 'passing' | 'failing' | 'pending' | 'none'; failing: number
+  review: 'approved' | 'changes' | 'required' | 'none'
+  unavailable?: string
+  landed?: { base: string; head?: string; at: number }
+  elsewhere?: string
+  newer?: true
 }
 
 /** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */
@@ -214,6 +256,10 @@ export type Board = {
   paused?: LeadPaused
   /** The last plan cleared off it (board_clear, Clear everything), as one line: drawn under Now while it's empty. */
   last?: Finished
+  /** Lanes bound to a review (a pull request or Change), by key: its line on their rows, and whether it landed them. */
+  reviews?: Record<string, LaneReview>
+  /** Whether Lead may push its review branches without asking, and where (Project settings): said on the board. */
+  push?: PushRule
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 

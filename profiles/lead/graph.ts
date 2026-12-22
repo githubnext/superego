@@ -8,7 +8,8 @@
 // Five tracks, main's included, unless more lanes are live: a lane working, asking, stalled or failed (or with an open
 // decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
 // or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
-import type { Decision, Finished, Known, LaneKind, Plan, PlanLane, Report } from './shared.ts'
+import type { Decision, Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
+import { reviewNameOf } from './review.ts'
 
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
 export const TRACKS = 5
@@ -64,6 +65,8 @@ export type Node = {
   decision?: Decision
   decided?: Decision
   report?: Report
+  /** The review it lands through (a pull request or Change): its line on the row; landed once that's merged. */
+  review?: LaneReview
 }
 
 export type Row =
@@ -99,6 +102,8 @@ export type GraphInput = {
   reports: Report[]
   queued: { id: string; title: string; at: number }[]
   decisions: Decision[]
+  /** Lanes bound to a review, by key (a thread here by its id, one there by `remoteKey`). */
+  reviews?: Record<string, LaneReview>
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -113,8 +118,11 @@ export type PlanArgs = { title?: string; summary?: string; waves: { title?: stri
 export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: Record<string, string> = {}): Plan {
   const lanes = waves.map((w) => w.lanes.map((l): PlanLane => {
     if (typeof l === 'string') return { ref: l.trim() }
-    const { landed, ...rest } = l
-    return { ...rest, ref: l.ref.trim(), ...(landed === true ? { landed } : landed ? { landed: { sha: landed.sha.trim() } } : {}) }
+    const { landed, review, base, ...rest } = l
+    return {
+      ...rest, ref: l.ref.trim(), ...(landed === true ? { landed } : landed ? { landed: { sha: landed.sha.trim() } } : {}),
+      ...(review?.trim() ? { review: review.trim() } : {}), ...(base?.trim() ? { base: base.trim() } : {}),
+    }
   }))
   const all = lanes.flat()
   const problems: string[] = []
@@ -133,6 +141,8 @@ export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: 
   for (const [i, lane] of all.entries()) {
     if (lane.kind === 'scheduled' && !lane.when?.trim()) say(`"${lane.ref}" is scheduled: say when, in words (\`when\`)`)
     if (lane.when && lane.kind !== 'scheduled') say(`"${lane.ref}" has a \`when\` but isn't scheduled (\`kind: 'scheduled'\`)`)
+    if (lane.review && !reviewNameOf(lane.review)) say(`"${lane.ref}"'s review "${lane.review}" names no pull request or Change: give its URL, owner/repo#12 or #12`)
+    if (lane.base && !lane.review) say(`"${lane.ref}" has a \`base\` but no \`review\``)
     for (const name of lane.after ?? []) {
       const on = byName.get(name.trim().toLowerCase())
       if (!on) say(`"${lane.ref}" waits on "${name}", which isn't a lane of the plan`)
@@ -174,10 +184,13 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
       const kind = l.kind === 'gate' || l.kind === 'scheduled' ? l.kind : undefined
       const when = text(l.when)
       const sha = isObject(l.landed) ? text(l.landed.sha) : undefined
+      const review = text(l.review)
+      const base = text(l.base)
       lanes.push({
         ref, ...(title ? { title } : {}), ...(after ? { after } : {}), ...(kind ? { kind } : {}),
         ...(kind === 'scheduled' && when ? { when } : {}),
         ...(sha ? { landed: { sha } } : l.landed ? { landed: true } : {}),
+        ...(review ? { review } : {}), ...(review && base ? { base } : {}),
       })
     }
     waves.push({ ...(text(w.title) ? { title: text(w.title)! } : {}), lanes })
@@ -191,6 +204,8 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
 }
 
 const keyOf = (ref: string) => `lane:${ref}`
+/** A past row kept in view (never folded into its wave, nor hidden): a decision on it, or newer work its review left out. */
+const standsOut = (n: Node) => Boolean(n.decision || n.review?.newer)
 const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
 const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'away', 'queued', 'scheduled'])
 /** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
@@ -218,12 +233,18 @@ function gone(merged: boolean | undefined, work: boolean | null | undefined, end
 }
 
 /**
- * What a lane is, the first that holds: landed (the plan says so), as it stands while it's live (landed once ready and
- * merged), gone (reported, archived, or merged: `gone`), queued, scheduled, else planned.
+ * What a lane is, the first that holds: landed (the plan says so, unless it lands through a review), as it stands while
+ * it's live (landed once ready and merged), gone (reported, archived, or merged: `gone`), queued, scheduled, else
+ * planned. A lane bound to a review is merged only once that's merged into its base (`merged`, worked out so); gone,
+ * with its review still open, it's archived (how it ends is the review's), and dropped once that's closed.
  */
-function stateOf(lane: PlanLane, kind: LaneKind, known: Known, merged: boolean | undefined, child?: LiveLane, report?: Report, queue?: unknown): NodeState {
-  if (lane.landed) return 'landed'
+function stateOf(lane: PlanLane, kind: LaneKind, known: Known, merged: boolean | undefined, child?: LiveLane, report?: Report, queue?: unknown, review?: LaneReview): NodeState {
+  if (lane.landed && !review) return 'landed'
   if (child) return child.state === 'ready' && merged ? 'landed' : child.state
+  if (review && (report || known.archived)) {
+    if (review.landed) return 'landed'
+    return review.state === 'closed' || review.elsewhere ? 'dropped' : 'archived'
+  }
   if (report || known.archived || known.merged) {
     // Whether it has work of its own: as last read, else as its report has it (none without a branch).
     const work = known.work !== undefined ? known.work : report ? (report.branch ? report.work ?? Boolean(report.changes) : null) : undefined
@@ -270,13 +291,15 @@ export function nodesOf(input: GraphInput): Node[] {
     const queue = id ? queued.get(id) : undefined
     const kind = lane.kind ?? 'lane'
     const title = lane.title ?? child?.title ?? known.title ?? report?.title ?? queue?.title ?? (known.missing ? `Thread ${ref}` : lane.ref)
-    const merged = child ? child.merged ?? known.merged : known.merged ?? report?.merged
-    const state = stateOf(lane, kind, known, merged, child, report, queue)
+    const review = input.reviews?.[ref]
+    // Through a review: merged once it's merged into its base, and, while the lane's live, nothing newer left out of it.
+    const merged = review ? Boolean(review.landed) && !(child && review.newer) : child ? child.merged ?? known.merged : known.merged ?? report?.merged
+    const state = stateOf(lane, kind, known, merged, child, report, queue, review)
     const node: Node = {
       key: keyOf(ref), ref, title, kind, state, mark: state, after: [],
       ...(wave !== undefined ? { planned: lane.ref } : {}),
       ...(known.missing && !lane.title ? { missing: true } : {}),
-      ...(state === 'ready' && merged === false && child?.work ? { toLand: true } : {}),
+      ...(state === 'ready' && merged === false && child?.work && !review ? { toLand: true } : {}),
       ...(wave !== undefined ? { wave } : {}),
       ...(id && (child || report || known.thread) ? { thread: id } : {}),
       ...(typeof lane.landed === 'object' ? { sha: lane.landed.sha } : {}),
@@ -285,6 +308,7 @@ export function nodesOf(input: GraphInput): Node[] {
       ...(known.schedule ? { schedule: known.schedule } : {}),
       ...(known.schedulesOff ? { schedulesOff: true } : {}),
       ...(report ? { report } : {}),
+      ...(review ? { review } : {}),
     }
     nodes.push(node)
     waits.set(node, wave === undefined ? [] : lane.after)
@@ -337,11 +361,11 @@ export function graphOf(input: GraphInput, { more = false, hidePast = false }: {
   const folded = new Set<number>()
   for (const wave of (input.plan?.waves ?? []).keys()) {
     const of = nodes.filter((n) => n.wave === wave)
-    if (of.length > 1 && of.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)) folded.add(wave)
+    if (of.length > 1 && of.every((n) => (n.state === 'landed' || n.state === 'done') && !standsOut(n))) folded.add(wave)
   }
-  // A decision still needs its row even after the lane lands.
+  // A decision still needs its row even after the lane lands, as does work the lane has that its merged review hasn't.
   for (const n of past) {
-    if (hidePast && !n.decision) continue
+    if (hidePast && !standsOut(n)) continue
     if (n.wave !== undefined && folded.has(n.wave)) {
       if (!rows.some((r) => r.type === 'wave' && r.wave === n.wave)) {
         rows.push({ key: `wave:${n.wave}`, type: 'wave', wave: n.wave, nodes: past.filter((p) => p.wave === n.wave), track: 0, ...(input.plan?.waves[n.wave]?.title ? { title: input.plan.waves[n.wave]!.title } : {}) })
@@ -411,7 +435,7 @@ export function graphOf(input: GraphInput, { more = false, hidePast = false }: {
 
   // Every open decision is drawn: on its lane's row, else above the graph.
   const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.decision ? [r.node.decision.id] : []))
-  return { hasHistory: past.some((n) => !n.decision), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
+  return { hasHistory: past.some((n) => !standsOut(n)), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
 }
 
 /** A gate that, passed, means the work is pushed: its title says push ("Push to origin", "Pushed"). */
@@ -433,4 +457,26 @@ export function finishedOf(plan: Plan, nodes: Node[], at: number): Finished {
 export function planDone(plan: Plan | undefined, nodes: Node[]): boolean {
   const planned = nodes.filter((n) => n.wave !== undefined)
   return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)
+}
+
+/**
+ * The reviews a plan's lanes land through, kept across plans: a lane planned again without its `review` (and `base`)
+ * keeps the one the plan before gave it, found by its ref, by its thread's title (`titles`: a lane planned by its title,
+ * then by its thread's id), or by its title. The plan as kept, and the refs that kept theirs.
+ */
+export function withReviews(plan: Plan, before: Plan | undefined, titles: Record<string, string> = {}): { plan: Plan; kept: string[] } {
+  const had = (before?.waves ?? []).flatMap((w) => w.lanes).filter((l) => l.review)
+  const kept: string[] = []
+  const waves = plan.waves.map((w) => ({
+    ...w,
+    lanes: w.lanes.map((lane) => {
+      if (lane.review) return lane
+      const names = [lane.ref, lane.title, titles[lane.ref]].filter((n): n is string => Boolean(n))
+      const was = had.find((l) => [l.ref, l.title].some((n) => n && names.some((m) => same(m, n))))
+      if (!was) return lane
+      kept.push(lane.ref)
+      return { ...lane, review: was.review!, ...(was.base ? { base: was.base } : {}) }
+    }),
+  }))
+  return { plan: { ...plan, waves }, kept }
 }

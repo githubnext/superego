@@ -11,20 +11,24 @@
 //   as it's empty again (`settle`), with a receipt in the lead's thread.
 // - A tick (every 30s, and as a turn ends, a thread is archived or asks) keeps it current: it tells the lead of a stall
 //   once and of a queued lane started, delivers held notes, records reports and starts queued lanes as slots free up.
+// - Reviews: each lane's pull request or Change, bound to it and followed to its merge (reviewing.ts), which lands it
+//   in place of lane_land; and the push rule (Project settings → Review branches push to) in the lead's prompt.
 import { createHash, randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import {
-  defineDaemonExtension, defineExtension, RpcError,
+  defineDaemonExtension, defineExtension, RpcError, section,
   type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type Finished, type HeldNote, type Known, type LeadPaused, type Plan, type Proof, type Receipt, type Report,
+  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, PUSH_REMOTE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
+  type Finished, type HeldNote, type Known, type LaneReview, type LeadPaused, type Plan, type Proof, type PushRule, type Receipt, type Report,
 } from './shared.ts'
+import { createReviewing, type SeenLane } from './reviewing.ts'
+import { pushPrompt, reviewName } from './review.ts'
 import { finishedOf, nodesOf, storedPlan, type LiveLane } from './graph.ts'
 import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
-import { isRemoteKey, linkTo, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
+import { git, isRemoteKey, linkTo, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
 import { createSlots, externalAgent, running } from './slots.ts'
 import { createDelivery, marker, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes } from './remote-lanes.ts'
@@ -81,6 +85,8 @@ export type State = {
   pausedReports?: Record<string, number>
   /** The last plan cleared off the board, in a line: drawn under its Now line while it's empty. */
   last?: Finished
+  /** Its lanes' reviews (a pull request or Change each lands through), by the lane's key: reviewing.ts's. */
+  reviews?: Record<string, LaneReview>
   /**
    * The board's pane the lead opened (`showBoard`), by its id, until the board is empty again and it's closed. One the
    * user opened isn't: it stays. Closed by the user and opened again, it's another id, so it's theirs. `at`: when.
@@ -156,6 +162,23 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         key: STALLED_AFTER, title: 'Stalled after', schema: { type: 'integer', minimum: 1, maximum: 240 },
         description: `Minutes a lane goes without progress before the project's conversation is told. Not set: ${STALLED_DEFAULT}.`,
       })
+      superego.projectSetting({
+        key: PUSH_REMOTE, title: 'Review branches push to', schema: { type: 'string', pattern: '^[A-Za-z0-9_][A-Za-z0-9._/-]*$', maxLength: 100 },
+        description: "A remote (origin) the project's conversation may publish its lanes' review branches to, and update them on, " +
+          'without asking each time. Never main, another remote, a force push, a merge or a release; stricter rules in AGENTS.md win. Not set: it asks before every push.',
+      })
+      /**
+       * The push rule for a lead's project (Project settings → Review branches push to): the remote it names and where
+       * that points now, in the lead's repository (its main checkout's remotes); none set, ask every time.
+       */
+      async function pushRuleOf(leadThread: ThreadInfo): Promise<PushRule> {
+        const named = projectOf(leadThread)?.settings[PUSH_REMOTE]
+        const remote = typeof named === 'string' ? named.trim() : ''
+        if (!remote) return {}
+        const url = await git(leadThread.project.root || leadThread.cwd, 'remote', 'get-url', '--push', remote).catch(() => undefined)
+        // Without what's secret in it (`https://user:token@…`): it goes in the prompt and on the board.
+        return url ? { remote, url: url.replace(/^([\w+.-]+:\/\/)[^@/]+@/, '$1') } : { remote, problem: `this repository has no remote ${remote}` }
+      }
       void carryOver().catch((error: unknown) => console.error('lead: carrying "Lanes run as" and "Stalled after" over into each project failed; tried again as it next starts:', error))
 
       /**
@@ -415,6 +438,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         ...(s?.paused ? { paused: s.paused } : {}),
         ...(s?.last ? { last: s.last } : {}),
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
+        ...(s?.reviews && Object.keys(s.reviews).length ? { reviews: s.reviews } : {}),
         ...reportedOf(s),
         ...remoteReportsOf(s),
       })
@@ -454,11 +478,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         let cleared = { reports: 0, decisions: 0, plan: false }
         await keep(leadId, ({ plan, ...s }) => {
           // The plan as it ends, kept in a line: what the board shows under Now once it's empty.
-          const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), decisions: s.decisions ?? [] }), at)
+          const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), decisions: s.decisions ?? [], ...(s.reviews ? { reviews: s.reviews } : {}) }), at)
           const reports = (s.reports ?? []).filter((r) => live.includes(r.id))
           const decisions = (s.decisions ?? []).filter((d) => !d.answer)
+          // The reviews of lanes still here stay theirs; the rest go with the plan.
+          const reviews = Object.fromEntries(Object.entries(s.reviews ?? {}).filter(([key]) => isRemoteKey(key) ? s.remote?.[key] : lanes.some((t) => t.id === key)))
           cleared = { reports: (s.reports ?? []).length - reports.length, decisions: (s.decisions ?? []).length - decisions.length, plan: Boolean(plan) }
-          return { ...s, reports, decisions, ...(last ? { last } : {}) }
+          return { ...s, reports, decisions, reviews, ...(last ? { last } : {}) }
         })
         await settle(leadId)
         return cleared
@@ -470,6 +496,19 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         id: t.id, title: t.title, state: running(t, at) ? 'working' : 'ready',
         merged: known[t.id]?.merged ?? s.reports?.find((r) => r.id === t.id)?.merged ?? null,
       })
+      /** The lanes whose reviews the tick reads: those here not archived, the plan's archived ones, and archived ones bound already. */
+      async function lanesReviewed(leadThread: ThreadInfo, lanes: ThreadInfo[], s: State | undefined): Promise<SeenLane[]> {
+        const ids = new Set([
+          ...(s?.plan?.waves ?? []).flatMap((w) => w.lanes.map((l) => l.ref)),
+          ...Object.keys(s?.reviews ?? {}),
+        ].filter((id) => /^\d+$/.test(id) && !lanes.some((t) => t.id === id)))
+        const archived: ThreadInfo[] = []
+        for (const id of ids) {
+          const t = await live(id, true).catch(() => undefined)
+          if (t?.archived && t.parent === leadThread.id) archived.push(t)
+        }
+        return [...lanes, ...archived].map((info) => ({ key: info.id, info }))
+      }
 
       /**
        * Whether the lead's board has nothing on it (shared.ts's `isEmpty`, as the pane says it): `lead`, its thread as
@@ -613,6 +652,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       })
 
       const knownOf = createKnown({ superego, live, worktreeOf })
+      const reviewsNow = createReviewing<State>({ superego, state })
       const laneTick = createLaneTick<State>({
         superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery,
       })
@@ -748,8 +788,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           .map((l) => [l.id, { since: l.activeAt, title: l.title, ...(l.status.msg ? { msg: l.status.msg } : {}) }]))
         // Its lanes judged this tick: every one here, and those there whose machine was read.
         const judged = new Set(lanes.map((l) => l.id))
-        await remotes.tickRemote(leadThread, at, stalled, problems, failed, judged)
+        const seenThere: SeenLane[] = []
+        await remotes.tickRemote(leadThread, at, stalled, problems, failed, judged, seenThere)
         failedLanes.set(leadThread.id, Object.keys(failed).length)
+
+        // Each lane's review (a pull request or Change it lands through), here and there.
+        await reviewsNow(leadThread, [...await lanesReviewed(leadThread, lanes, await state.get(leadThread.id)), ...seenThere], problems)
+        const push = await pushRuleOf(leadThread)
 
         // A report's branch merged since (landed by lane_land, or by hand): kept so, its Proof flag gone with it.
         if (((await state.get(leadThread.id))?.reports ?? []).some((r) => r.branch && merged[r.id] !== undefined && r.merged !== merged[r.id])) {
@@ -784,7 +829,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             })
           }
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
-          board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now) })
+          board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now) })
         })
         await settle(leadThread.id, leadThread, lanes)
       }
@@ -824,8 +869,28 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       // needs them gone (each prunes what's registered of folders that are gone).
       void clearStaleScratch(scratchIn(superego.dir)).catch((error: unknown) => console.error("lead: clearing an earlier daemon's scratch worktrees failed:", error))
       const lands = lander({ superego, laneNow, mirror: remotes.mirror, poke, proof: proofNow })
-      /** Land a lane (lane_land's, Land's), its report kept as landed at once: its Proof flag goes. */
+      /** The review a lane lands through, if it's bound to one (by its key). */
+      const reviewFor = async (leadId: string, thread: string, machine?: string) => {
+        const found = await laneOf(leadId, thread, machine).catch(() => undefined)
+        const key = found ? found.local ? found.local.id : found.key : thread
+        return (await state.get(leadId))?.reviews?.[key]
+      }
+      /**
+       * Land a lane (lane_land's, Land's), its report kept as landed at once: its Proof flag goes. One bound to a review
+       * isn't landed here: its merge lands it.
+       */
       const land: typeof lands = async (leadId, thread, machine, options) => {
+        // Bound to a review: its merge lands it, not a land here.
+        const review = await reviewFor(leadId, thread, machine)
+        if (review) {
+          return {
+            landed: Boolean(review.landed),
+            text: review.landed
+              ? `Nothing to land: this lane landed through ${reviewName(review)} (${review.url || review.key}), merged into ${review.landed.base}.`
+              : `Not landed: this lane lands through ${reviewName(review)} (${review.url || review.key}), not here: it lands when that merges into its base. ` +
+                (review.state === 'closed' ? 'It was closed without merging: reopen it, or open another and name it in board_plan\'s `review`.' : "Push its fixes to that review's branch."),
+          }
+        }
         const landed = await lands(leadId, thread, machine, options)
         if (landed.landed) {
           await laneOf(leadId, thread, machine).then((found) => keep(leadId, (s) => found.local
@@ -834,7 +899,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
         return landed
       }
-      const landing = landingOf({ superego, laneNow, proof: proofNow })
+      const landingNow = landingOf({ superego, laneNow, proof: proofNow })
+      /** Land in a lane's own thread: none for a lane bound to a review (its merge lands it). */
+      const landing: typeof landingNow = async (leadId, thread, machine) => await reviewFor(leadId, thread, machine) ? null : landingNow(leadId, thread, machine)
       const laneTools = createLaneTools<State>({
         superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
         slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
@@ -844,7 +911,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         superego, leadOf, state, keep, clear, boardEmpty, showBoard, poke, live,
         remoteThreads: (id) => remotes.remoteThreads(id),
       })
-      superego.agent(defineExtension({ name: 'lead', tools: [...laneTools, ...boardTools] }))
+      superego.agent(defineExtension({
+        name: 'lead', tools: [...laneTools, ...boardTools],
+        // The push rule as it stands now (Project settings → Review branches push to): it changes only with the setting or the remote.
+        sections: [section('lead_push', async ({ conversationId }) => {
+          const id = superego.threads.of(conversationId)
+          const thread = id ? await live(id) : undefined
+          return thread ? pushPrompt(await pushRuleOf(thread)) : ''
+        })],
+      }))
 
       /** A lane here or there, as the tools read it now: how it's named, its state, and how to reach it. */
       async function laneNow(leadId: string, thread: string, machine?: string) {

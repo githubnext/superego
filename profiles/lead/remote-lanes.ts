@@ -17,6 +17,7 @@ import {
 import { externalAgent, running } from './slots.ts'
 import { keyedLock } from './lock.ts'
 import type { DeliveryResult, Start } from './delivery.ts'
+import type { SeenLane } from './reviewing.ts'
 import { endedOf, lastStep, onBoard, outcomeOf, quieted, REPORT_ANSWER, STEP_ENTRIES, stalledWords, type Quiet } from './tick.ts'
 
 /** What lane_start's `machine` may say for this one. */
@@ -364,7 +365,7 @@ export function createRemoteLanes<S extends RemoteState>({
    */
   async function tickRemote(
     leadThread: ThreadInfo, at: number, stalled: Board['stalled'], problems: Record<string, string>,
-    failed: NonNullable<Board['failed']>, judged: Set<string>,
+    failed: NonNullable<Board['failed']>, judged: Set<string>, seen: SeenLane[] = [],
   ) {
     const leadId = leadThread.id
     const before = await state.get(leadId)
@@ -434,6 +435,7 @@ export function createRemoteLanes<S extends RemoteState>({
             problems[key] = ownership.owned ? 'Lane ownership unconfirmed.' : `Update Superego on ${label} to confirm lane ownership.`
             continue
           }
+          seen.push({ key, info: lane, link })
           const { state: now } = lane.status
           if (now === 'error') failed[key] = { since: lane.activeAt, title: lane.title, ...(lane.status.msg ? { msg: lane.status.msg } : {}) }
           const current = await state.get(leadId)

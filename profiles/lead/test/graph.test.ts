@@ -2,9 +2,9 @@
 // default, gates, scheduled lanes), where its row goes and on which track, and the wires drawn as Metro b2 draws them:
 // the mock's own plan, at the mock's own node positions, gives the mock's paths exactly.
 import { describe, expect, it } from 'vitest'
-import { graphOf, nodesOf, planOf, storedPlan, TRACKS, type GraphInput, type LiveLane } from '../graph.ts'
+import { graphOf, nodesOf, planOf, storedPlan, TRACKS, withReviews, type GraphInput, type LiveLane } from '../graph.ts'
 import { layoutOf, MAIN_X, RING, wiresOf, type Placed } from '../metro.ts'
-import type { Decision, Known, Plan } from '../shared.ts'
+import type { Decision, Known, LaneReview, Plan } from '../shared.ts'
 
 const plan = (waves: Parameters<typeof planOf>[0]['waves'], more: Partial<Parameters<typeof planOf>[0]> = {}): Plan => planOf({ waves, ...more }, 1)
 const input = (given: Partial<GraphInput>): GraphInput => ({ known: {}, live: [], reports: [], queued: [], decisions: [], ...given })
@@ -409,5 +409,70 @@ describe('the wires', () => {
     const span = 317 - RING.now - RING.planned
     const n = Math.round((span + 4) / 8)
     expect(n * dash! + (n - 1) * gap!).toBeCloseTo(span, 6)
+  })
+})
+
+describe('a lane bound to a review', () => {
+  const review = (more: Partial<LaneReview> = {}): LaneReview => ({
+    provider: 'github', key: 'github.com/acme/app#12', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', bound: 'branch',
+    state: 'open', checks: 'pending', failing: 0, review: 'required', ...more,
+  })
+  const ready: LiveLane = { id: '7', title: 'Fix', state: 'ready', work: true, merged: false }
+  const one = (given: Partial<GraphInput>) => byRef(nodesOf(input({ plan: plan([{ lanes: ['7'] }, { lanes: [{ ref: 'Next', after: ['7'] }] }]), ...given })))
+
+  it('isn\'t landed while open or approved, nor offered Land: its review replaces it', () => {
+    for (const r of [review(), review({ review: 'approved', checks: 'passing' }), review({ state: 'draft' })]) {
+      const nodes = one({ live: [ready], reviews: { 7: r } })
+      expect(nodes['7']).toMatchObject({ state: 'ready', review: r })
+      expect(nodes['7']).not.toHaveProperty('toLand')
+    }
+    // Unbound, the same lane is to land.
+    expect(one({ live: [ready] })['7']).toMatchObject({ toLand: true })
+  })
+
+  it('lands once its merge into its base is confirmed, squash merges too, and stays landed archived', () => {
+    const landed = review({ state: 'merged', landed: { base: 'main', head: 'abc', at: 2 } })
+    expect(one({ live: [ready], reviews: { 7: landed } })['7']).toMatchObject({ state: 'landed' })
+    // Its worktree as git sees it (a squash merge: not merged) doesn't matter: its review's merge does.
+    expect(one({ live: [{ ...ready, merged: false }], reviews: { 7: landed } })['7']!.state).toBe('landed')
+    expect(one({ known: { 7: { thread: true, archived: true, work: true, merged: false } }, reviews: { 7: landed } })['7']!.state).toBe('landed')
+    // Merged but not confirmed yet, or into another base: not landed.
+    expect(one({ live: [ready], reviews: { 7: review({ state: 'merged' }) } })['7']!.state).toBe('ready')
+    expect(one({ live: [ready], reviews: { 7: review({ state: 'merged', elsewhere: 'release' }) } })['7']!.state).toBe('ready')
+  })
+
+  it('is never landed by the plan saying so, nor by its branch merged, nor when closed', () => {
+    const planned = plan([{ lanes: [{ ref: '7', landed: true }] }])
+    expect(byRef(nodesOf(input({ plan: planned, live: [ready], reviews: { 7: review() } })))['7']!.state).toBe('ready')
+    expect(byRef(nodesOf(input({ plan: planned, known: { 7: { thread: true, archived: true, work: true } }, reviews: { 7: review() } })))['7']!.state).toBe('archived')
+    expect(one({ live: [{ ...ready, merged: true }], reviews: { 7: review() } })['7']!.state).toBe('ready')
+    // Closed without merging: dropped once archived, never landed, and what waits on it still waits.
+    const closed = one({ known: { 7: { thread: true, archived: true, work: true, merged: true } }, reviews: { 7: review({ state: 'closed' }) } })
+    expect(closed['7']!.state).toBe('dropped')
+    expect(closed.Next!.state).toBe('planned')
+  })
+
+  it('keeps newer work its merged review left out in view: the lane live, its row never folded or hidden', () => {
+    const newer = review({ state: 'merged', landed: { base: 'main', head: 'abc', at: 2 }, newer: true })
+    expect(one({ live: [{ ...ready, state: 'working' }], reviews: { 7: newer } })['7']!.state).toBe('working')
+    expect(one({ live: [ready], reviews: { 7: newer } })['7']!.state).toBe('ready')
+    // Archived with it: landed, but kept in view when the rest of its wave folds or past rows are hidden.
+    const g = graphOf(input({
+      plan: plan([{ lanes: ['7', '8'] }]),
+      known: { 7: { thread: true, archived: true, work: true }, 8: { thread: true, archived: true, work: true, merged: true } },
+      reviews: { 7: newer },
+    }), { hidePast: true })
+    expect(g.rows.map((r) => r.key)).toEqual(['lane:7', 'now'])
+  })
+
+  it('keeps its review across plans that leave it out, by ref or by its thread\'s title', () => {
+    const before = planOf({ waves: [{ lanes: [{ ref: 'Fix', review: 'acme/app#12', base: 'release' }, 'Docs'] }] }, 1)
+    expect(withReviews(planOf({ waves: [{ lanes: ['Fix', 'Docs'] }] }, 2), before)).toMatchObject({ plan: { waves: [{ lanes: [{ ref: 'Fix', review: 'acme/app#12', base: 'release' }, { ref: 'Docs' }] }] }, kept: ['Fix'] })
+    // Started since: planned by its thread's id, its thread titled as the plan named it.
+    expect(withReviews(planOf({ waves: [{ lanes: ['7'] }] }, 2, { 7: 'Fix' }), before, { 7: 'Fix' }).plan.waves[0]!.lanes[0]).toEqual({ ref: '7', review: 'acme/app#12', base: 'release' })
+    // Given anew: the new one.
+    expect(withReviews(planOf({ waves: [{ lanes: [{ ref: 'Fix', review: '#13' }] }] }, 2), before).plan.waves[0]!.lanes[0]).toEqual({ ref: 'Fix', review: '#13' })
+    expect(() => planOf({ waves: [{ lanes: [{ ref: 'Fix', review: 'the big one' }] }] }, 1)).toThrow('names no pull request or Change')
+    expect(storedPlan({ waves: [{ lanes: [{ ref: 'Fix', review: 'acme/app#12', base: 'release' }] }] }).plan!.waves[0]!.lanes[0]).toEqual({ ref: 'Fix', review: 'acme/app#12', base: 'release' })
   })
 })

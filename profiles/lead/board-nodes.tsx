@@ -8,8 +8,9 @@ import {
   type AnsweredFrom, type ImageItem, type MachineEntry, type ThreadAsk, type ThreadInfo,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
-import { describe, proofFlag, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Proof } from './shared.ts'
+import { describe, proofFlag, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
+import { reviewName, reviewPane, reviewTone, reviewWords } from './review.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import type { LiveState, Mark, Node, Row } from './graph.ts'
 import { RING } from './metro.ts'
@@ -387,6 +388,8 @@ export type LaneFlag = {
 type NodeContext = {
   item: Item; row: Extract<Row, { type: 'node' }>; node: Node; child: Child | undefined
   note: HeldNote | undefined; changes: WorktreeChanges | undefined; cls: string; extra: ReactNode
+  /** Its review's line, where it has one: under its own line on a row at rest, else with what's under it. */
+  review: ReactNode
 }
 
 /** Whether a lane is on another machine, done, with work there to land: Land lands it (lane_land's path). */
@@ -411,6 +414,27 @@ type NodeView = {
   setCursor(key: string): void; toggle(item: Item): void; open(key: string, beside?: boolean): void
   dropNote(lane: string): void; quietStall(key: string, minutes?: number): void; stopLane(child: Child | undefined): void
   archive(child: Child | undefined): void; dismiss(item: Item): void; land(item: Item): void
+  /** Open a pane beside the lead's thread: a lane's review, in its forge's pane. */
+  openPane(kind: string, params: Record<string, string | number>): void
+}
+
+/**
+ * A lane's review in a line on its row: its name (a link opening it in its forge's pane), how it stands, its checks and
+ * verdict; landed, merged elsewhere, closed or unknown said so.
+ */
+function ReviewLine({ review, openPane }: { review: LaneReview; openPane: NodeView['openPane'] }) {
+  const pane = reviewPane(review)
+  const name = reviewName(review)
+  const title = `${review.title ? `${review.title} · ` : ''}${review.repo || review.key}${review.bound === 'lead' ? ' · named in the plan' : ''}`
+  return (
+    <div className={`lead-board__l2 lead-board__review is-${reviewTone(review)}`} data-review={review.key}>
+      {pane
+        ? <a href={review.url || '#'} className="lead-board__reviewname" title={`${title} (open beside)`}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); openPane(pane.kind, pane.params) }}>{name}</a>
+        : <span className="lead-board__reviewname" title={title}>{name}</span>}
+      <span>{reviewWords(review).join(' · ')}</span>
+    </div>
+  )
 }
 
 /**
@@ -420,7 +444,7 @@ type NodeView = {
 export function nodeRows({
   machine, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
   cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
-  childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
+  childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, openPane,
 }: NodeView) {
   /** A lane's flags on its row: none for a node that isn't a lane's. */
   const laneFlags = (node: Node) => {
@@ -482,18 +506,18 @@ export function nodeRows({
     </div>
   )
 
-  const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext, asking: Asking) => {
+  const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext, asking: Asking) => {
     const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
     const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
     return rowOf(item, row, cls, <>
       <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>
       {question(item, asking, aside && `${aside}.`)}
-      {decided(node)}{extra}
+      {review}{decided(node)}{extra}
       {inspectBlock(item.key, note, changes)}
     </>, node.mark)
   }
 
-  const renderWorkingNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
+  const renderWorkingNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext) => {
     const stall = mine?.stalled[node.ref]
     return rowOf(item, row, cls, <>
       <div className="lead-board__l1">
@@ -521,34 +545,35 @@ export function nodeRows({
           <span className="lead-board__ago" title="Since its last step">{ago(now - (stall?.since ?? callOf(child)?.since ?? child.info.activeAt))}</span>
         </Doing>
       )}
+      {review}
       {laneFlags(node)}
       {decided(node)}{extra}
       {inspectBlock(item.key, note, changes)}
     </>, node.mark)
   }
 
-  const renderFailedNode = ({ item, row, node, child, cls, extra }: NodeContext) => rowOf(item, row, cls, <>
+  const renderFailedNode = ({ item, row, node, child, cls, extra, review }: NodeContext) => rowOf(item, row, cls, <>
     <div className="lead-board__l1">
       {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
       <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
     </div>
     {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
     {laneFlags(node)}
-    {decided(node)}{extra}
+    {review}{decided(node)}{extra}
   </>, node.mark)
 
-  const renderAwayNode = ({ item, row, node, child, note, changes, cls, extra }: NodeContext) => {
+  const renderAwayNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext) => {
     const there = child?.remote
     const since = there?.since ? ` since ${clock(there.since, now)}` : ''
     return rowOf(item, row, `${cls} is-away`, <>
       <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
       <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
-      {decided(node)}{extra}
+      {review}{decided(node)}{extra}
       {inspectBlock(item.key, note, changes)}
     </>, node.mark)
   }
 
-  const renderReadyNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
+  const renderReadyNode = ({ item, row, node, child, changes, cls, extra, review }: NodeContext) => {
     const said = child ? node.report?.answer ?? lanes[child.key]?.said ?? lanes[child.key]?.answer ?? undefined : undefined
     const proof = node.report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
     // Its Proof flag has Land: the row's own only without one.
@@ -564,8 +589,9 @@ export function nodeRows({
       </div>
       {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
       <div className="lead-board__l2">
-        <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+        <span>{toLand || node.toLand ? 'ready to land' : node.review ? node.review.landed ? 'merged' : 'in review' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
       </div>
+      {review}
       <ProofChips proof={proof} said={said} onClick={inspect(item)} />
       {sending(item)}
       {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
@@ -575,7 +601,7 @@ export function nodeRows({
     </>, node.mark)
   }
 
-  const renderPastNode = ({ item, row, node, child, changes, cls, extra }: NodeContext) => {
+  const renderPastNode = ({ item, row, node, child, changes, cls, extra, review }: NodeContext) => {
     const report = node.report
     const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
     const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
@@ -588,6 +614,7 @@ export function nodeRows({
         <span className="lead-board__totals">{changes?.files.length ? <DiffStat added={changes.added} removed={changes.removed} /> : null}</span>
         <span className="lead-board__age" title={status}>{report && ago(now - report.at)}</span>
       </div>
+      {review}
       {opened[item.key] && <>
         <div className="lead-board__l2">
           {status}{report && ` · ${ago(now - report.at)}`}
@@ -603,7 +630,7 @@ export function nodeRows({
     </>, node.mark)
   }
 
-  const renderPlannedNode = ({ item, row, node, cls, extra }: NodeContext) => {
+  const renderPlannedNode = ({ item, row, node, cls, extra, review }: NodeContext) => {
     const waiting = waitsOn(node)
     return rowOf(item, row, cls, <>
       <div className="lead-board__l1">
@@ -614,7 +641,7 @@ export function nodeRows({
       {node.state === 'scheduled' ? (
         <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
       ) : waiting && opened[item.key] ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
-      {decided(node)}{extra}
+      {review}{decided(node)}{extra}
     </>, node.mark)
   }
 
@@ -631,6 +658,7 @@ export function nodeRows({
       item, row, node, child, note, changes,
       cls: nodeRowClass(node.state, Boolean(asking), past, quiet),
       extra: problem && <div className="lead-board__failed superego-selectable">{problem}</div>,
+      review: node.review && <ReviewLine review={node.review} openPane={openPane} />,
     }
     if (asking) return renderAskingNode(ctx, asking)
     if (node.state === 'working' || node.state === 'stalled') return renderWorkingNode(ctx)
