@@ -44,7 +44,8 @@ export const about = {
   panes: { order: 'an order, with its lines and status. Params: { id }' },   // the kinds its UI half draws, for pane_open
 } satisfies ExtensionAbout
 // (API ^5.92) A kind as `{ about, shares: ['id'] }`: the params of an open one the agent may be told (it's told its id
-// and kind, else); `private: true` for one whose content is the user's (a terminal's), told by id and kind only.
+// and kind, else); `private: true` for one whose content is the user's (a terminal's), told by id and kind only. One
+// described so needs `api: '^5.92'` (or later): it's refused without, as an older Superego would drop it unsaid.
 // daemon.ts: defineDaemonExtension({ ...about, setup(superego) { … } })
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```

@@ -2,13 +2,15 @@
 // The composer's target, in the window drawn whole over a real daemon: lines selected in an editor beside the thread
 // show as a chip in the composer, go with the message sent (pinned in what the agent is given, the chip under it) and
 // come off the composer; a selection whose pane closed says it's stale; one taken off goes with nothing. Selecting wakes
-// nothing: no call to the machine until the message is sent.
+// nothing: no call to the machine until the message is sent. An editor's selection stays the user's through the agent's
+// edit: stale where it moved, never a new target.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Pane } from '@superegotools/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
-import { reportSelection, resetPaneTargets } from '../src/renderer/pane-target.ts'
+import { EditorView } from '@codemirror/view'
+import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestMachine, type TestWindow } from '../../sdk/src/testing.ts'
+import { composerTarget, dismissTarget, reportSelection, resetPaneTargets } from '../src/renderer/pane-target.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 
@@ -58,3 +60,41 @@ it('sends the lines selected beside the thread with the message, as a chip to ta
   expect((again?.params.params as { view?: { selection?: unknown } }).view?.selection).toBeUndefined()
 })
 
+
+it("keeps what the user selected in an editor through the agent's edit: stale where it moved, not a new target", async () => {
+  let tell: ((method: string, params: unknown) => void) | undefined
+  const base = fakeMachine({
+    threads: [testThread({ id: 't1', title: 'one', cwd: '/work', panes: [{ id: 'e1', kind: 'editor', params: { path: 'a.ts' } }] })],
+    methods: {
+      'file.read': () => ({ content: 'one\ntwo\nthree\n' }),
+      'file.watch': () => ({ sub: 'w1', content: 'one\ntwo\nthree\n' }),
+      'pane.focus': () => null,
+      'thread.watch': () => new Promise(() => {}),
+    },
+  })
+  const machine: TestMachine = { ...base, listen(listener) { tell = listener; return base.listen(listener) } }
+  ui = await mountUi({ window: true, machines: [machine], select: { thread: 't1' } })
+  await ui.until(() => Boolean($('[data-column="e1"] .cm-content')?.textContent?.includes('three')), 'the file in its pane')
+  const here = { machine: ui.machines[0]!.id, thread: 't1' }
+  const panes: Pane[] = [{ id: 'e1', kind: 'editor', params: { path: 'a.ts' } }]
+  const view = EditorView.findFromDOM($('[data-column="e1"] .cm-editor')!)!
+  const select = async (from: number, to: number) => { view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' }); await ui!.settle() }
+
+  // Selected, then edited below it from outside: the same lines, the same target.
+  await select(4, 7)
+  expect(composerTarget(here, panes)).toEqual({ pane: 'e1', path: 'a.ts', lines: [2, 2], text: 'two' })
+  tell!('file.changed', { sub: 'w1', content: 'one\ntwo\nthree\nfour\n' })
+  await ui.until(() => view.state.doc.toString().includes('four'), 'the edit below')
+  expect(composerTarget(here, panes)).toEqual({ pane: 'e1', path: 'a.ts', lines: [2, 2], text: 'two' })
+  // Sent (taken off), then edited above it: still off, not back as a new one.
+  dismissTarget(here, panes)
+  tell!('file.changed', { sub: 'w1', content: 'zero\none\ntwo\nthree\nfour\n' })
+  await ui.until(() => view.state.doc.toString().startsWith('zero'), 'the edit above')
+  expect(composerTarget(here, panes)).toBeUndefined()
+  // Selected again, then edited above: what they selected, stale.
+  await select(9, 12)
+  expect(composerTarget(here, panes)?.lines).toEqual([3, 3])
+  tell!('file.changed', { sub: 'w1', content: 'minus\nzero\none\ntwo\nthree\nfour\n' })
+  await ui.until(() => view.state.doc.toString().startsWith('minus'), 'another edit above')
+  expect(composerTarget(here, panes)).toEqual({ pane: 'e1', path: 'a.ts', lines: [3, 3], text: 'two', stale: 'the file was edited under it' })
+})

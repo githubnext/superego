@@ -471,10 +471,10 @@ export type Pane = {
  * Lines selected in a pane (an editor's, or a diff's) as the window showed them when a message was sent from it: what
  * "this" is in "why this?". `path`: the file, as the pane names it. `lines`: first and last, 1-based; in a diff, of
  * `side` (`old`: the lines as they were, `new`: as they are). `text`: those lines as shown (a diff's with their `+`, `-`
- * or space), cut short past `PANE_SELECTION_MAX` characters. `stale`: why the window saw it no longer hold (its pane
- * closed, the diff changed under it).
+ * or space), cut short past `PANE_SELECTION_MAX` characters (`cut`). `stale`: why the window saw it no longer hold (its
+ * pane closed, the diff changed under it).
  */
-export type PaneSelection = { pane: string; path: string; lines: [number, number]; side?: 'old' | 'new'; text: string; stale?: string }
+export type PaneSelection = { pane: string; path: string; lines: [number, number]; side?: 'old' | 'new'; text: string; cut?: boolean; stale?: string }
 
 /** How much of a selection's text goes with a message. */
 export const PANE_SELECTION_MAX = 4000

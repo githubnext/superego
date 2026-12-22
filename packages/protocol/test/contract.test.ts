@@ -37,6 +37,12 @@ describe("an extension's declaration", () => {
     expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.92.0: update the extension')
     expect(contractProblem({ name: 'x', version: '1.0' })).toMatch(/version "1.0" isn't major.minor.patch/)
     expect(contractProblem({ name: 'x', api: 'latest' })).toMatch(/isn't a version range/)
+    // A pane kind described as an object, which an older host drops unsaid, asks for one that reads it.
+    const kinds = { board: { about: 'a board', shares: ['id'] }, plain: 'words' }
+    expect(contractProblem({ name: 'x', api: '^5.92', panes: kinds })).toBeUndefined()
+    expect(contractProblem({ name: 'x', api: '^5', panes: { plain: 'words' } })).toBeUndefined()
+    expect(contractProblem({ name: 'x', api: '^5.80', panes: kinds })).toBe('Extension x describes pane kind board as an object, which needs extension API ^5.92: ask for it in its api')
+    expect(contractProblem({ name: 'x', panes: kinds })).toMatch(/needs extension API \^5.92/)
   })
 })
 

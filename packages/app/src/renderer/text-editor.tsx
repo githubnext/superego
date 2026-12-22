@@ -62,10 +62,10 @@ export type TextEditorProps = {
   /** Below the text, scrolling with it: a note's backlinks, say. */
   children?: ReactNode
   /**
-   * What's selected, as it changes (and as the text changes under it): its first and last lines (1-based) and its text;
-   * none once nothing is.
+   * What's selected, as the user changes it (selecting, typing): its first and last lines (1-based) and its text; none
+   * once nothing is. `outside`: the text changed under it from outside (the agent's edit, the file again from disk).
    */
-  onSelection?(selection: { from: number; to: number; text: string } | undefined): void
+  onSelection?(selection: { from: number; to: number; text: string } | undefined, outside?: boolean): void
 }
 
 /** Where each text's cursor was left, by `place`, for as long as the window lives. */
@@ -211,10 +211,11 @@ export function TextEditor({
           if (update.transactions.every((t) => t.annotation(fromOutside))) return
           latest.current.onChange?.(now)
         }),
-        // What's selected, told as it changes.
+        // What's selected, told as it changes; and when an edit from outside moved the text under it.
         EditorView.updateListener.of((update) => {
           if (!update.selectionSet && !update.docChanged) return
-          latest.current.onSelection?.(selectionOf(update.state))
+          const outside = update.transactions.every((t) => t.annotation(fromOutside))
+          latest.current.onSelection?.(selectionOf(update.state), outside)
         }),
         // The cursor, kept for when it opens again.
         EditorView.updateListener.of((update) => {

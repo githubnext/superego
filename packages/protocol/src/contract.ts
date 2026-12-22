@@ -429,8 +429,14 @@ export function satisfies(version: string, range: string): boolean {
  * What's wrong with how an extension says its versions, for this host: a version that isn't one, a range that isn't
  * one, or an API range `host` isn't in. Nothing when it can be set up.
  */
-export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' | 'api'>, host = EXTENSION_API): string | undefined {
+export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' | 'api' | 'panes'>, host = EXTENSION_API): string | undefined {
   if (about.version !== undefined && !parseVersion(about.version)) return `Extension ${about.name}'s version "${about.version}" isn't major.minor.patch`
+  // A pane kind described as an object (5.92) is dropped, unsaid, by an older host: an extension that describes one
+  // asks for a host that reads it.
+  const described = Object.entries(about.panes && typeof about.panes === 'object' ? about.panes : {}).find(([, kind]) => typeof kind === 'object' && kind !== null)
+  if (described && (about.api === undefined || (validRange(about.api) && satisfies('5.91.0', about.api)))) {
+    return `Extension ${about.name} describes pane kind ${described[0]} as an object, which needs extension API ^5.92: ask for it in its api`
+  }
   if (about.api === undefined) return undefined
   if (!validRange(about.api)) return `Extension ${about.name}'s api "${about.api}" isn't a version range (^1, ^1.2, >=1 <3)`
   if (!satisfies(host, about.api)) return `Extension ${about.name} needs extension API ${about.api}, and this Superego has ${host}: update ${newerSatisfies(host, about.api) ? 'Superego' : 'the extension'}`

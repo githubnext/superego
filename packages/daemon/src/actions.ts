@@ -78,10 +78,11 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   router.register(defineAction({
     id: 'thread.send', title: 'Send a message', expose: ['ui', 'cli', 'outside'], ...thread,
     description: 'Send a thread a message. While it works, `whenBusy` says how: `steer` (now) or `followUp` (after this turn).',
-    // `view`: what the sending window showed beside the thread (`PaneView`), for the agent to be told.
+    // `view`: what the sending window showed beside the thread (`PaneView`), for the agent to be told: a window's only, so
+    // the command line or an outside agent can't pass lines off as selected there.
     params: obj({ thread: str(), text: str(), attachments: opt(arr(ATTACHMENT)), requestId: opt(str()), whenBusy: opt(union([lit('steer'), lit('followUp')])), view: opt(PANE_VIEW) }),
     run: async ({ thread: id, text, attachments, requestId, whenBusy, view }, { exposure, from, by }) => ({
-      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) }, view ? { view: view as PaneView } : {}),
+      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) }, view && (!exposure || exposure === 'ui') && !from && !by ? { view: view as PaneView } : {}),
     }),
   }))
   router.register(defineAction({

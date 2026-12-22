@@ -1,7 +1,7 @@
 // The composer's target (run by `test/look.sh <dir> pane-target`): lines selected in an editor beside the thread, its
 // chip in the composer as "why this?" is typed, the message sent with it (the chip under it, the selection in what the
 // agent was given, printed); lines selected in Changes by their numbers (a click, then a shift-click); a selection whose
-// pane then closed, marked stale; and one taken off. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks
+// pane then closed, Changes' the target again; that taken off, the closed one's, marked stale; and that taken off. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks
 // what only the app can: the selection reaches the daemon with the message, and nothing of it before.
 import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -93,8 +93,14 @@ await openApp({ name: 'pane-target', timeout: 240_000 }, async (t) => {
   })()`)
   await until(`document.querySelector('.composer-target')?.textContent.includes('wheel.mjs:7–8')`, 'the chip for lines 7–8')
   await t.call('pane.close', { thread: id, pane: editor })
-  await until(`document.querySelector('.composer-target.is-stale')?.textContent.includes('Stale')`, 'the chip stale')
+  // Its pane closed: the lines still selected in Changes are the target again, as Changes shows them.
+  await until(`document.querySelector('.composer-target:not(.is-stale)') && !document.querySelector('.composer-target').textContent.includes('7–8')`, 'the chip back on Changes')
   await t.type('.dock textarea', 'why this?')
+  await both('fallback')
+
+  // Those taken off: the closed editor's, stale, as nothing else holds.
+  await t.click('.composer-target .attachment__remove')
+  await until(`document.querySelector('.composer-target.is-stale')?.textContent.includes('Stale')`, 'the chip stale')
   await both('stale')
 
   // Taken off: gone, and the message would go without it.

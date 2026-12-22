@@ -1,6 +1,6 @@
 // The core's own agent parts, as extensions like any other: each optional (but Markdown), so a machine can turn it off
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
-import { defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
+import { CompactionTask, defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
 import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { int, obj, opt, str, type Json, type Pane } from '@superegotools/protocol'
 import { agentsInstructions } from './agents-md.ts'
@@ -65,6 +65,24 @@ export function codingTools(images?: ImageProcessor, writers?: Writers) {
   return defineExtension({ name: 'coding-tools', tools: [createReadTool(images ? { images } : {}), nativeWriter(createWriteTool(), writers), nativeWriter(createEditTool(), writers), agentBashTool()] })
 }
 
+/**
+ * What `<panes_open>` block each thread was last sent, so the same again isn't: forgotten as its conversation is compacted
+ * (the block may be summarized away) or the thread archived.
+ */
+function panesTold() {
+  const told = new Map<string, string>()
+  return {
+    /** Whether `block` is new to the thread: then it's kept as what it was told. */
+    fresh(thread: string, block: string | undefined) {
+      if (!block) { told.delete(thread); return false }
+      if (told.get(thread) === block) return false
+      told.set(thread, block)
+      return true
+    },
+    forget(thread: string) { told.delete(thread) },
+  }
+}
+
 export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, leftOut, loadable, openPane, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
@@ -113,6 +131,8 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
         return { output: [{ type: 'text', text }] }
       },
     })],
+    // A compaction may summarize away what the agent was told of the panes: the next message says it again.
+    hooks: [hook(CompactionTask, { beforeCompact(_compaction, api) { toldPanes.forget(String(api.conversationId)) } })],
     sections: [section('panes', ({ conversationId }) => {
       const kinds = panesOf(String(conversationId))
       return [
@@ -122,8 +142,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       ].join('\n')
     })],
   })
-  // What the last `<panes_open>` block a thread was sent said: one that says the same again goes only with a window's message.
-  const toldPanes = new Map<string, string>()
+  const toldPanes = panesTold()
   return [
     { name: 'coding-tools', version: '1.0.0', api: '^5', title: 'Coding tools', group: 'agent', core: true, description: 'Read, write and edit files, and run commands.', setup: (s) => s.agent(codingTools(images, writers)) },
     {
@@ -186,7 +205,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       })),
     },
     {
-      name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
+      name: 'panes', version: '1.0.0', api: '^5.92', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
       panes: {
         editor: { about: '{ path }: a file, for the user to read and edit', shares: ['path'] },
@@ -194,24 +213,24 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       },
       setup: (s) => {
         s.agent(panesPart)
-        // A window's message goes with what's open beside its thread as that window showed it, and the lines selected in
-        // a pane there; another's (an extension's, another thread's) with what's open, when that's changed since it was
-        // last said. A window's always: what it showed is its own, and the agent's context may have lost the last one
-        // (cleared, compacted).
+        s.thread({ archived(thread) { toldPanes.forget(thread.id) } })
+        // A message goes with what's open beside its thread (as the window it's from showed it: the pane last worked in,
+        // those on screen) when that's changed since the thread was last told, or its conversation was compacted; and
+        // with the lines selected in a pane there, always.
         s.beforeSend(async ({ thread, content, view }) => {
           const open = panesIn(thread.id) ?? { cwd: thread.cwd, panes: thread.panes ?? [], ...(thread.pane ? { front: thread.pane } : {}) }
           const kinds = panesOf(thread.id)
           const blocks: { type: 'text'; text: string }[] = []
           const said = panesBlock({ ...open, kinds, ...(view ? { view } : {}) })
-          if (said && (view || toldPanes.get(thread.id) !== said)) {
-            toldPanes.set(thread.id, said)
-            blocks.push({ type: 'text', text: said })
-          }
-          if (!said) toldPanes.delete(thread.id)
+          if (toldPanes.fresh(thread.id, said)) blocks.push({ type: 'text', text: said! })
           const selection = view?.selection
           if (selection) {
-            const stale = [selection.stale, await staleOf(selection, open.panes, open.cwd).catch((error: Error) => `couldn't check it against the file: ${error.message}`)]
-              .filter((why): why is string => Boolean(why))
+            const checked = await staleOf(selection, open.panes, open.cwd).catch((error: Error) => {
+              console.error(`Checking thread ${thread.id}'s selection against ${selection.path} failed`, error)
+              return `couldn't check it against the file: ${error.message}`
+            })
+            // The window's reason and the daemon's may be the same (its pane closed): said once.
+            const stale = [...new Set([selection.stale, checked].filter((why): why is string => Boolean(why)))]
             const kind = open.panes.find((p) => p.id === selection.pane)?.kind
             blocks.push({ type: 'text', text: selectionBlock(selection, { ...(kind ? { kind } : {}), cwd: open.cwd, stale, busy: thread.status.state === 'working' }) })
           }

@@ -6,7 +6,7 @@
 // a private one (a terminal's) by its id and kind alone, as is every kind that says nothing of what's safe to tell.
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
-import { arr, int, lit, obj, opt, PANE_SELECTION_MAX, str, union, type Pane, type PaneKindAbout, type PaneSelection, type PaneView } from '@superegotools/protocol'
+import { arr, bool, int, lit, obj, opt, PANE_SELECTION_MAX, str, union, type Pane, type PaneKindAbout, type PaneSelection, type PaneView } from '@superegotools/protocol'
 
 /** A window's view as `thread.send` takes it (`PaneView`). */
 export const PANE_VIEW = obj({
@@ -16,7 +16,7 @@ export const PANE_VIEW = obj({
     pane: str({ minLength: 1, maxLength: 64 }), path: str({ minLength: 1, maxLength: 4096 }),
     lines: arr(int({ minimum: 1 }), { minItems: 2, maxItems: 2 }),
     side: opt(union([lit('old'), lit('new')])),
-    text: str({ maxLength: PANE_SELECTION_MAX }), stale: opt(str({ maxLength: 200 })),
+    text: str({ maxLength: PANE_SELECTION_MAX }), cut: opt(bool()), stale: opt(str({ maxLength: 200 })),
   })),
 })
 
@@ -68,12 +68,16 @@ function ordered(panes: readonly Pane[], view: PaneView | undefined, front: stri
   return [...ids].map((id) => panes.find((p) => p.id === id)!)
 }
 
-/** What a window said it showed, of panes still open: one line, or none. */
+/** How many panes on screen the window's line names: the rest are counted. */
+export const VIEW_IDS = 6
+
+/** What a window said it showed, of panes still open: one line, or none. Those on screen past `VIEW_IDS`, counted. */
 function viewLine(panes: readonly Pane[], view: PaneView | undefined): string | undefined {
   if (!view) return undefined
   const open = (id: string) => panes.some((p) => p.id === id)
-  const visible = (view.visible ?? []).filter(open)
-  const parts = [view.last && open(view.last) && `last worked in: ${view.last}`, visible.length ? `on screen: ${visible.join(', ')}` : 'on screen: none']
+  const visible = [...new Set(view.visible ?? [])].filter(open)
+  const named = visible.slice(0, VIEW_IDS).join(', ') + (visible.length > VIEW_IDS ? ` and ${visible.length - VIEW_IDS} more` : '')
+  const parts = [view.last && open(view.last) && `last worked in: ${view.last}`, visible.length ? `on screen: ${named}` : 'on screen: none']
   return `In the window it was sent from: ${parts.filter(Boolean).join('; ')}.`
 }
 
@@ -91,21 +95,16 @@ export function panesBlock({ panes, front, kinds, cwd, view }: { panes: readonly
     viewLine(panes, view),
   ].filter((line): line is string => Boolean(line))
   const end = '</panes_open>'
-  const rows: string[] = []
   const all = ordered(panes, view, front)
-  let size = bytes([...head, end].join('\n')) + 1
-  for (const [index, pane] of all.entries()) {
+  // As many rows as fit with the count of the rest after them (none left: no count).
+  const block = (rows: string[]) => [...head, ...rows, ...rows.length < all.length ? [`+${all.length - rows.length} more`] : [], end].join('\n')
+  const rows: string[] = []
+  for (const pane of all.slice(0, PANES_ROWS)) {
     const line = paneLine(pane, kinds, cwd, front)
-    const left = all.length - index - 1
-    const more = left ? bytes(`+${left} more`) + 1 : 0
-    if (rows.length >= PANES_ROWS || size + bytes(line) + 1 + more > PANES_BUDGET) {
-      rows.push(`+${all.length - index} more`)
-      break
-    }
+    if (bytes(block([...rows, line])) > PANES_BUDGET) break
     rows.push(line)
-    size += bytes(line) + 1
   }
-  return [...head, ...rows, end].join('\n')
+  return block(rows)
 }
 
 /** A fence for `text`: longer than any run of backticks in it. */
@@ -117,12 +116,16 @@ const fenceFor = (text: string) => '`'.repeat(Math.max(3, ...[...text.matchAll(/
  */
 export async function staleOf(selection: PaneSelection, panes: readonly Pane[], cwd: string): Promise<string | undefined> {
   const pane = panes.find((p) => p.id === selection.pane)
-  if (!pane) return 'its pane is closed now'
+  // As the window says it (pane-target.ts), so one said by both is said once.
+  if (!pane) return 'its pane is closed'
   if (pane.kind !== 'editor') return undefined
   const path = (pane.params as { path?: unknown } | undefined)?.path
   if (path !== selection.path) return 'its pane shows another file now'
   const file = resolve(cwd, selection.path)
-  const size = await stat(file).then((s) => s.size, () => undefined)
+  const size = await stat(file).then((s) => s.size, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
   if (size === undefined) return 'the file is gone from disk'
   if (size > 4 * 1024 * 1024) return undefined
   const lines = (await readFile(file, 'utf8')).split('\n')
@@ -133,17 +136,18 @@ export async function staleOf(selection: PaneSelection, panes: readonly Pane[], 
 
 /**
  * The `<selection>` block: the lines the user had selected as they sent the message, as they saw them, where, and why
- * it may not hold now. `kind`: of the pane it's in. `busy`: the agent was working as it was sent (it waited its turn).
+ * it may not hold now. `kind`: of the pane it's in. `busy`: the agent was working as it was sent (to steer it, or queued).
+ * Cut short where the window says it was (`cut`), or it's longer than goes.
  */
 export function selectionBlock(selection: PaneSelection, { kind, cwd, stale, busy }: { kind?: string; cwd: string; stale: string[]; busy: boolean }): string {
   const [from, to] = selection.lines
   const where = `${told(pathIn(cwd, selection.path))}, ${selection.side ? `${selection.side === 'old' ? 'old' : 'new'} ` : ''}line${from === to ? ` ${from}` : `s ${from}–${to}`}`
-  const cut = selection.text.length >= PANE_SELECTION_MAX
+  const cut = selection.cut === true || selection.text.length > PANE_SELECTION_MAX
   const text = cut ? selection.text.slice(0, PANE_SELECTION_MAX) : selection.text
   const fence = fenceFor(text)
   const notes = [
     ...stale.map((why) => `Stale: ${why}.`),
-    busy ? 'Sent while you were working, so it waited its turn: the file may have changed since. These are the lines as they saw them.' : undefined,
+    busy ? 'Sent while you were working: the file may have changed since. These are the lines as they saw them.' : undefined,
     cut ? `Cut short at ${PANE_SELECTION_MAX} characters.` : undefined,
   ].filter(Boolean)
   return [

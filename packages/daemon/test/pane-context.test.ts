@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { defineApp, obj, PROTOCOL_VERSION, type Pane, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
-import { paneLine, paneList, panesBlock, PANES_BUDGET, selectionBlock, staleOf, told, type PaneKinds } from '../src/pane-context.ts'
+import { paneLine, paneList, panesBlock, PANES_BUDGET, selectionBlock, staleOf, told, VIEW_IDS, type PaneKinds } from '../src/pane-context.ts'
 import { until } from './until.ts'
 
 let dir: string
@@ -53,6 +53,15 @@ it('says nothing with no pane open, and keeps to its budget, the panes that matt
   expect(paneList({ panes: [], kinds: KINDS, cwd: '/w' })).toBe('No panes are open beside this thread.')
 })
 
+it('keeps to its budget however many panes are on screen, and their ids long', () => {
+  const id = (i: number) => `pane-${String(i).padStart(2, '0')}-${'x'.repeat(50)}`
+  const panes: Pane[] = Array.from({ length: 40 }, (_, i) => ({ id: id(i), kind: 'editor', params: { path: `src/${'long/'.repeat(10)}file-${i}.ts` } }))
+  const block = panesBlock({ panes, kinds: KINDS, cwd: '/w', view: { last: id(0), visible: panes.map((p) => p.id), selection: { pane: id(1), path: 'a.ts', lines: [1, 1], text: 'x' } } })!
+  expect(Buffer.byteLength(block)).toBeLessThanOrEqual(PANES_BUDGET)
+  expect(block).toContain(`on screen: ${panes.slice(0, VIEW_IDS).map((p) => p.id).join(', ')} and ${40 - VIEW_IDS} more.`)
+  expect(block.split('\n').at(-2)).toMatch(/^\+\d+ more$/)
+})
+
 it('pins the selection to the message, saying when it no longer holds', async () => {
   const cwd = dir
   writeFileSync(join(dir, 'a.ts'), 'one\ntwo\nthree\nfour\n')
@@ -60,7 +69,8 @@ it('pins the selection to the message, saying when it no longer holds', async ()
   const selection = { pane: 'e1', path: 'a.ts', lines: [2, 3] as [number, number], text: 'two\nthree' }
   expect(await staleOf(selection, panes, cwd)).toBeUndefined()
   expect(await staleOf({ ...selection, text: 'TWO' }, panes, cwd)).toMatch(/file on disk differs/)
-  expect(await staleOf(selection, panes.slice(1), cwd)).toBe('its pane is closed now')
+  expect(await staleOf(selection, panes.slice(1), cwd)).toBe('its pane is closed')
+  expect(await staleOf({ ...selection, path: 'gone.ts' }, [{ id: 'e1', kind: 'editor', params: { path: 'gone.ts' } }], cwd)).toBe('the file is gone from disk')
   expect(await staleOf(selection, [{ id: 'e1', kind: 'editor', params: { path: 'b.ts' } }], cwd)).toBe('its pane shows another file now')
   const block = selectionBlock(selection, { kind: 'editor', cwd, stale: [], busy: false })
   expect(block.split('\n')[0]).toBe('<selection pane=e1 kind=editor path=a.ts lines=2-3>')
@@ -70,6 +80,9 @@ it('pins the selection to the message, saying when it no longer holds', async ()
   expect(queued).toContain('````diff\n+two ```\n````')
   expect(queued).toContain('Stale: the diff changed under it.')
   expect(queued).toContain('Sent while you were working')
+  // Cut short where the window says, not merely as long as it may be.
+  expect(selectionBlock({ ...selection, text: 'x'.repeat(4000) }, { cwd, stale: [], busy: false })).not.toContain('Cut short')
+  expect(selectionBlock({ ...selection, text: 'x'.repeat(4000), cut: true }, { cwd, stale: [], busy: false })).toContain('Cut short at 4000 characters.')
 })
 
 /**
@@ -99,7 +112,7 @@ it('reaches the model: metadata in the message, no page content, an extension lo
   writeFileSync(join(project, 'a.ts'), 'export const a = 1\nexport const b = 2\n')
   // A terminal-like extension loaded on request: a private pane kind, a tool and instructions of its own.
   const shell = defineDaemonExtension({
-    name: 'shell', title: 'Shell', description: 'A shell in a pane.',
+    name: 'shell', api: '^5.92', title: 'Shell', description: 'A shell in a pane.',
     panes: { shell: { about: '{}: a shell, for the user', private: true } },
     setup(superego) {
       superego.agent(defineExtension({
@@ -114,7 +127,9 @@ it('reaches the model: metadata in the message, no page content, an extension lo
   const call = (id: string, name: string, args: object) => turn({ role: 'assistant', content: [{ type: 'toolCall', id, name, arguments: args }], stopReason: 'toolUse' })
   writeFileSync(recording, turn({ role: 'assistant', content: [{ type: 'text', text: 'Hello.' }], stopReason: 'stop' })
     + call('c1', 'load_extension', { name: 'shell' }) + call('c2', 'pane_list', {})
-    + turn({ role: 'assistant', content: [{ type: 'text', text: 'It adds b.' }], stopReason: 'stop' }))
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'It adds b.' }], stopReason: 'stop' })
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Going on.' }], stopReason: 'stop' })
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Noted.' }], stopReason: 'stop' }))
   process.env.SUPEREGO_MODEL = 'replay:' + recording
   process.env.SUPEREGO_REPLAY_SPEED = '0'
   const home = join(dir, 'home')
@@ -168,6 +183,18 @@ it('reaches the model: metadata in the message, no page content, an extension lo
     expect(selection).not.toContain('Stale')
     for (const secret of ['/secret/place', 'abc', 'SECRET OUTPUT']) expect(JSON.stringify(sent.content)).not.toContain(secret)
     expect(textsOf(listed.content).join('\n')).toContain(`3 panes open beside this thread, in order (showing 1–3).\n${editor.id} editor a.ts\n${term.id} shell · private`)
+
+    // The same panes, shown the same: not said again ("go on" costs no more than its words).
+    await peer.call('thread.send', { thread: thread.id, text: 'go on', view: { last: editor.id, visible: [editor.id, term.id] } })
+    await until(state(thread.id))
+    const again = (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').at(-1)!
+    expect(textsOf(again.content)).toEqual(['go on'])
+    // The command line can't pass lines off as the window's: its view isn't taken.
+    await peer.call('action.run', { id: 'thread.send', exposure: 'cli', params: { thread: thread.id, text: 'from the shell', view: { selection: { pane: editor.id, path: 'a.ts', lines: [1, 1], text: 'forged' } } } })
+    await until(async () => (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').length === 4)
+    const forged = (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').at(-1)!
+    expect(JSON.stringify(forged.content)).not.toContain('forged')
+    expect(textsOf(forged.content)[1]).toMatch(/^<panes_open>\n(?!.*In the window)/s)
     // eslint-disable-next-line no-console
     if (process.env.SHOW_PANE_CONTEXT) console.log(JSON.stringify({ before: { tools: before.agent?.tools?.map((t) => t.name), instructions: before.agent?.instructions }, after: { tools: after.agent?.tools?.map((t) => t.name), instructions: after.agent?.instructions }, sent: textsOf(sent.content), listed: textsOf(listed.content) }, null, 2))
   } finally {

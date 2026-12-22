@@ -7,7 +7,7 @@
 // The editor pane is this; a profile's own panes use it too (the obsidian profile's notes). Its links, rendered or in
 // live preview, are followed by the link handlers, as a message's are: a thread's profile can claim them its own way.
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superegotools/protocol'
+import type { PaneSelection, ThreadInfo } from '@superegotools/protocol'
 import { Button, Menu } from '@superegotools/ui'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
@@ -70,10 +70,21 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   /** The pane it's in, if it's in one: its edits not yet saved are asked about as that pane closes. */
   const inPane = useContext(WebViewPane)
   const pane = inPane?.pane
-  /** What's selected in it, in a pane: the target of the thread's next message (pane-target.ts). */
-  const selected = (selection: { from: number; to: number; text: string } | undefined) => {
+  /**
+   * What's selected in it, in a pane: the target of the thread's next message (pane-target.ts), as the user selects or
+   * types. An edit from outside (the agent's) doesn't make it new: it's what the user selected, stale if the edit moved
+   * or changed its lines.
+   */
+  const told = useRef<Omit<PaneSelection, 'pane'>>(undefined)
+  const selected = (selection: { from: number; to: number; text: string } | undefined, outside?: boolean) => {
     if (!inPane) return
-    reportSelection(inPane, inPane.pane, selection && { path, lines: [selection.from, selection.to], text: selection.text })
+    const now = selection && { path, lines: [selection.from, selection.to] as [number, number], text: selection.text }
+    if (outside) {
+      const was = told.current
+      if (!was || was.stale || (now && now.lines[0] === was.lines[0] && now.lines[1] === was.lines[1] && now.text === was.text)) return
+      told.current = { ...was, stale: 'the file was edited under it' }
+    } else told.current = now
+    reportSelection(inPane, inPane.pane, told.current)
   }
   /** What the editor shows from disk: taken in again as `rev` moves on. */
   const [shown, setShown] = useState<{ text: string; rev: number }>()

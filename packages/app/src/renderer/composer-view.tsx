@@ -19,7 +19,8 @@ import { readSent } from './composer.ts'
 import { threadTarget } from './sidebar/drop.ts'
 import { usePromptState } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
-import { dismissTarget, useComposerTarget, viewToSend } from './pane-target.ts'
+import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
+import { givenBackSelection } from './pane-reference.tsx'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
@@ -260,7 +261,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   }, [focusAsked, where])
   // Messages you'd queued, given back as the thread was stopped from this window: after what's typed, each its own
   // paragraph, in order, their files with them. Their words as the transcript shows them: without what extensions
-  // put in (a skill named) or the files' tags.
+  // put in (a skill named) or the files' tags. The lines the last went with, selected beside the thread, the target again.
   useEffect(() => {
     const take = () => {
       const returned = takeBack(machine.id, thread.id)
@@ -272,6 +273,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       })
       setText((typed) => afterTyped(typed, words))
       setFiles((was) => [...was, ...returned.flatMap((message) => message.attachments)])
+      const selection = returned.map(({ content }) => givenBackSelection(content, thread)).findLast(Boolean)
+      if (selection) restoreTarget({ machine: machine.id, thread: thread.id }, selection)
       const gone = returned.flatMap((message) => message.gone ?? [])
       if (gone.length) setError({ message: `Couldn't bring back ${gone.join(', ')}: ${gone.length === 1 ? 'it was' : 'they were'} sent with a message you'd queued.` })
     }
@@ -335,11 +338,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       }
       // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
       const view = withView ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
+      const upTo = selectionsNow()
       await dispatch('thread.send', {
         thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: crypto.randomUUID(), ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
       }, { machine: machine.id, source: 'composer' })
-      // Sent with it: off the composer until another is selected.
-      if (view?.selection) dismissTarget(where)
+      // Sent with it: off the composer until another is selected, as is every other selection then (one made since stays).
+      if (view?.selection) dismissSent(where, upTo)
     } catch (error) {
       if (command) console.error('Clearing the thread failed', error)
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
@@ -450,7 +454,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
     <ComposerBox reads={reads} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
-      {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where) } } : {})}
+      {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where, thread.panes) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
       placeholder={archived ? 'Archived: read only' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
