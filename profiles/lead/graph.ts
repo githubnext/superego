@@ -9,7 +9,7 @@
 // decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
 // or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
 import type { Decision, Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
-import { reviewNameOf } from './review.ts'
+import { reviewNameOf, UNBOUND } from './review.ts'
 
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
 export const TRACKS = 5
@@ -141,8 +141,7 @@ export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: 
   for (const [i, lane] of all.entries()) {
     if (lane.kind === 'scheduled' && !lane.when?.trim()) say(`"${lane.ref}" is scheduled: say when, in words (\`when\`)`)
     if (lane.when && lane.kind !== 'scheduled') say(`"${lane.ref}" has a \`when\` but isn't scheduled (\`kind: 'scheduled'\`)`)
-    if (lane.review && !reviewNameOf(lane.review)) say(`"${lane.ref}"'s review "${lane.review}" names no pull request or Change: give its URL, owner/repo#12 or #12`)
-    if (lane.base && !lane.review) say(`"${lane.ref}" has a \`base\` but no \`review\``)
+    if (lane.review && !same(lane.review, UNBOUND) && !reviewNameOf(lane.review)) say(`"${lane.ref}"'s review "${lane.review}" names no pull request or Change: give its URL, owner/repo#12 or #12, or 'none'`)
     for (const name of lane.after ?? []) {
       const on = byName.get(name.trim().toLowerCase())
       if (!on) say(`"${lane.ref}" waits on "${name}", which isn't a lane of the plan`)
@@ -190,7 +189,7 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
         ref, ...(title ? { title } : {}), ...(after ? { after } : {}), ...(kind ? { kind } : {}),
         ...(kind === 'scheduled' && when ? { when } : {}),
         ...(sha ? { landed: { sha } } : l.landed ? { landed: true } : {}),
-        ...(review ? { review } : {}), ...(review && base ? { base } : {}),
+        ...(review ? { review } : {}), ...(base ? { base } : {}),
       })
     }
     waves.push({ ...(text(w.title) ? { title: text(w.title)! } : {}), lanes })
@@ -243,7 +242,7 @@ function stateOf(lane: PlanLane, kind: LaneKind, known: Known, merged: boolean |
   if (child) return child.state === 'ready' && merged ? 'landed' : child.state
   if (review && (report || known.archived)) {
     if (review.landed) return 'landed'
-    return review.state === 'closed' || review.elsewhere ? 'dropped' : 'archived'
+    return review.state === 'closed' || review.elsewhere || review.unrelated ? 'dropped' : 'archived'
   }
   if (report || known.archived || known.merged) {
     // Whether it has work of its own: as last read, else as its report has it (none without a branch).
@@ -461,21 +460,29 @@ export function planDone(plan: Plan | undefined, nodes: Node[]): boolean {
 
 /**
  * The reviews a plan's lanes land through, kept across plans: a lane planned again without its `review` (and `base`)
- * keeps the one the plan before gave it, found by its ref, by its thread's title (`titles`: a lane planned by its title,
- * then by its thread's id), or by its title. The plan as kept, and the refs that kept theirs.
+ * keeps the one the plan before gave it (`'none'`, unbound, too). Found by its ref; else, for a lane planned before by
+ * a title (before its thread started), by that title, as the lane's own title or its thread's (`titles`), when one lane
+ * alone had it. A lane planned by its thread never takes another's by title. The plan as kept, and the refs that kept theirs.
  */
 export function withReviews(plan: Plan, before: Plan | undefined, titles: Record<string, string> = {}): { plan: Plan; kept: string[] } {
-  const had = (before?.waves ?? []).flatMap((w) => w.lanes).filter((l) => l.review)
+  const had = (before?.waves ?? []).flatMap((w) => w.lanes).filter((l) => l.review || l.base)
   const kept: string[] = []
+  const isThread = (ref: string) => /^\d+$/.test(ref) || ref.includes('/')
+  const namesOf = (lane: PlanLane) => [lane.ref, lane.title, titles[lane.ref]].filter((n): n is string => Boolean(n))
+  const titleMatch = (old: PlanLane, lane: PlanLane) => !isThread(old.ref) && [old.ref, old.title].some((n) => n && namesOf(lane).some((m) => same(m, n)))
+  const all = plan.waves.flatMap((w) => w.lanes)
   const waves = plan.waves.map((w) => ({
     ...w,
     lanes: w.lanes.map((lane) => {
       if (lane.review) return lane
-      const names = [lane.ref, lane.title, titles[lane.ref]].filter((n): n is string => Boolean(n))
-      const was = had.find((l) => [l.ref, l.title].some((n) => n && names.some((m) => same(m, n))))
+      const titled = had.filter((l) => titleMatch(l, lane))
+      // By title only where it's one lane's before and one lane's now: two of a name take neither's.
+      const byTitle = titled.length === 1 && all.filter((l) => titleMatch(titled[0]!, l)).length === 1 ? titled[0] : undefined
+      const was = had.find((l) => l.ref === lane.ref) ?? byTitle
       if (!was) return lane
-      kept.push(lane.ref)
-      return { ...lane, review: was.review!, ...(was.base ? { base: was.base } : {}) }
+      if (was.review) kept.push(lane.ref)
+      const base = lane.base ?? was.base
+      return { ...lane, ...(was.review ? { review: was.review } : {}), ...(base ? { base } : {}) }
     }),
   }))
   return { plan: { ...plan, waves }, kept }

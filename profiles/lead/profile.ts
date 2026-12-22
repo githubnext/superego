@@ -55,9 +55,10 @@ mirrored there and kept current; its brief is told to rebase onto that once befo
 commit and report, never merge or push. The lane_* tools reach it (\`machine\` where ids clash). You're told once if its machine
 stays unreachable (wait), or if it's archived there unlanded, with its branch. The lane cap is per machine.
 
-When a lane reports, read it whole (lane_read). If it went well: lane_land (a lane bound to a review lands by its
-merge instead), lane_archive, plan the board again. Speak only if that completes the final wave, the lane failed, or
-there's a caveat; never retell its summary (the board keeps its report and proof).
+When a lane reports, read it whole (lane_read). If it went well: lane_land and lane_archive, plan the board again. A
+lane bound to an open review lands by its merge instead: don't archive it until that merges (review fixes go to it).
+Speak only if that completes the final wave, the lane failed, or there's a caveat; never retell its summary (the board
+keeps its report and proof).
 
 Landing is yours. Brief lanes here to rebase onto main once before reporting, run the before-merging checks, commit and
 report, never merge. lane_land fast-forwards main in this machine's main checkout (fetching a remote lane first); if
@@ -70,8 +71,9 @@ checks on main once before a push or calling main green, not after every landing
 except as the push rule below allows.
 
 Reviews: a lane whose own branch has one pull request or Reforge Change is bound to it by itself; one you opened
-yourself, name in board_plan (\`review\`: its URL or owner/repo#12; \`base\` if not main). The board shows its state,
-checks and verdict on the lane's row, and the lane lands only when it merges into its base (squash too): not by
+yourself, name in board_plan (\`review\`: its URL or owner/repo#12; \`base\` if not the default branch); a wrong one,
+or one opened only for CI, \`review: 'none'\` unbinds. A review lands one lane. The board shows its state, checks and
+verdict on the lane's row, and the lane lands only when its own work merges into its base (squash too): not by
 lane_land, nor by \`landed: true\`. Closed unmerged, it isn't landed.
 - Feedback: when a review gets new comments, a requested change or failing checks and its lane isn't watching it
   itself, read it (pr_view, reforge_change_view) and lane_send the owning lane once: links, file:line, the feedback

@@ -1,7 +1,7 @@
 // A lane's review, read off threads' facts (review.ts): either forge's in one shape, bound to a lane only by its own
 // branch's one review or by the name Lead gives it, said in a line, opened in its pane; and the push rule in words.
 import { describe, expect, it } from 'vitest'
-import { laneReviewOf, namedIn, ownIn, pushPrompt, pushWords, reviewFactsOf, reviewNameOf, reviewPane, reviewTone, reviewWords, unfollowed } from '../review.ts'
+import { laneReviewOf, namedIn, ownIn, pushPrompt, pushRuleFor, pushWords, reviewFactsOf, reviewNameOf, reviewPane, reviewTone, reviewWords, unfollowed, whereTo, withoutSecrets } from '../review.ts'
 import type { LaneReview } from '../shared.ts'
 import { change, facts, GITHUB, pr, REFORGE } from './review-fixtures.ts'
 
@@ -46,6 +46,7 @@ describe("a thread's reviews", () => {
     expect(line(GITHUB.squashed, { landed: { base: 'main', head: 'abc', at: 1 } })).toBe('PR #6 · merged into main')
     expect(line(REFORGE.merged, { landed: { base: 'main', at: 1 }, newer: true })).toBe('Change #5 · merged into main · newer work not in it')
     expect(line(GITHUB.merged, { elsewhere: 'release' })).toBe("PR #5 · merged into release, not the base it's for")
+    expect(line(GITHUB.merged, { unrelated: 'PR #5 was opened before this lane started' })).toBe("PR #5 · merged, but not this lane's work: PR #5 was opened before this lane started")
     expect(line(GITHUB.merged, { unavailable: 'gh failed' })).toBe('PR #5 · merged, not confirmed: gh failed')
     // A stale state is said stale.
     expect(line(pr(1, { error: { kind: 'rate-limited', message: 'rate-limited' } }))).toBe('PR #1 · open · checks running · review required · stale: rate-limited')
@@ -112,18 +113,36 @@ describe('binding a review to its lane', () => {
 })
 
 describe('the push rule', () => {
-  it('asks every time unless a remote is allowed, and says what the grant never covers', () => {
+  const grant = { remote: 'origin', url: 'git@github.com:acme/app.git', at: 1 }
+  it('asks every time unless the user granted a remote, and says what the grant never covers', () => {
     expect(pushPrompt(undefined)).toContain('no standing permission')
     expect(pushPrompt({})).toContain('Ask the user before every push')
-    const on = pushPrompt({ remote: 'origin', url: 'git@github.com:acme/app.git' })
-    expect(on).toContain("push your lanes' review branches to `origin` (git@github.com:acme/app.git)")
+    expect(pushPrompt({})).toContain("you can't give it yourself")
+    const on = pushPrompt({ remote: 'origin', url: 'git@github.com:acme/app.git' }, 'trunk')
+    expect(on).toContain("push your lanes' review branches to `origin` (git@github.com:acme/app.git, its only push URL)")
     expect(on).toContain('publishing a new review branch')
     expect(on).toContain('fast-forward updates')
-    for (const never of ['main or any branch', 'any other remote', 'force pushes', 'merging', 'tags and releases', 'Stricter rules']) expect(on).toContain(never)
-    expect(pushPrompt({ remote: 'upstream', problem: 'this repository has no remote upstream' })).toContain('but this repository has no remote upstream. Ask the user before every push')
+    expect(on).toContain('git remote get-url --push --all origin')
+    for (const never of ['trunk or any branch', 'any other remote', 'force pushes', 'merging', 'tags and releases', 'Stricter rules']) expect(on).toContain(never)
+    expect(pushPrompt({ remote: 'origin', problem: 'origin points to x now (granted for y)' })).toContain('but origin points to x now (granted for y). Ask the user before every push')
     expect(pushWords(undefined)).toBe('Asks before every push.')
-    expect(pushWords({ remote: 'origin', url: 'git@github.com:acme/app.git' })).toBe('Pushes review branches to origin (github.com/acme/app) without asking.')
-    expect(pushWords({ remote: 'fork', url: 'https://x:token@github.com/me/app.git' }, true)).toBe('Pushes review branches to fork (github.com/me/app) without asking. Never main, another remote, a force push, a merge or a release.')
-    expect(pushWords({ remote: 'origin', problem: 'this repository has no remote origin' })).toBe('Asks before every push: this repository has no remote origin.')
+    expect(pushWords({ remote: 'origin', url: 'git@github.com:acme/app.git' })).toBe('Pushes review branches to origin')
+    expect(pushWords({ remote: 'fork', url: 'https://github.com/me/app.git', base: 'trunk' }, true)).toBe('Pushes review branches to fork (github.com/me/app) without asking. Never trunk, another remote, a force push, a merge or a release.')
+    expect(pushWords({ remote: 'origin', problem: 'this repository has no remote origin now' })).toBe('Asks before every push: this repository has no remote origin now.')
+  })
+
+  it('holds a grant only while its remote pushes to the one URL pinned', () => {
+    expect(pushRuleFor(undefined, ['git@github.com:acme/app.git'])).toEqual({})
+    expect(pushRuleFor(grant, ['git@github.com:acme/app.git'])).toEqual({ remote: 'origin', url: 'git@github.com:acme/app.git' })
+    expect(pushRuleFor(grant, ['git@github.com:evil/app.git'])).toEqual({ remote: 'origin', problem: 'origin points to git@github.com:evil/app.git now (granted for git@github.com:acme/app.git)' })
+    expect(pushRuleFor(grant, ['git@github.com:acme/app.git', 'git@github.com:evil/app.git']).problem).toBe('origin pushes to 2 URLs now (git@github.com:acme/app.git, git@github.com:evil/app.git), granted for git@github.com:acme/app.git alone')
+    expect(pushRuleFor(grant, undefined).problem).toBe('this repository has no remote origin now (granted for git@github.com:acme/app.git)')
+  })
+
+  it('keeps secrets out of a URL it shows', () => {
+    expect(withoutSecrets('https://x:token@github.com/me/app.git')).toBe('https://github.com/me/app.git')
+    expect(withoutSecrets('https://github.com/me/app.git?access_token=abc')).toBe('https://github.com/me/app.git')
+    expect(whereTo('https://x:token@github.com/me/app.git?access_token=abc')).toBe('github.com/me/app')
+    expect(whereTo('git@github.com:acme/app.git')).toBe('github.com/acme/app')
   })
 })

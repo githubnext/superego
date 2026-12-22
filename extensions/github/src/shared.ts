@@ -199,9 +199,9 @@ export type ReviewBy = { who: string; verdict: 'approved' | 'changes' | 'comment
  */
 export type ReviewComment = { path: string; line?: number; side?: 'LEFT' | 'RIGHT'; body: string; who: string; url?: string; outdated: boolean }
 
-/** A pull request, all the pane and `pr_view` show of it, as last fetched (`polledAt`). */
+/** A pull request, all the pane and `pr_view` show of it, as last fetched (`polledAt`); `createdAt`, when it was opened (ms). */
 export type PrDetail = PrSummary & {
-  base?: string; head?: string; author?: string
+  base?: string; head?: string; author?: string; createdAt?: number
   checkList: Check[]; reviews: ReviewBy[]; comments: ReviewComment[]
   polledAt?: number
 }

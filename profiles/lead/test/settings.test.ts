@@ -1,19 +1,18 @@
 // Lead's settings, in a real daemon (./harness.ts): "Lanes at once" and "Lanes may run on" are the machine's (Settings →
-// Agents & Profiles → Lanes); "Lanes run as" (a profile, each machine's own), "Stalled after" and "Review branches push
-// to" each project's (Project settings). The two that were the machine's are carried over once into each project, then
-// gone from its settings.
+// Agents & Profiles → Lanes); "Lanes run as" (a profile, each machine's own) and "Stalled after" each project's (Project
+// settings). The two that were the machine's are carried over once into each project, then gone from its settings.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { Project, ProjectSettingInfo } from 'superego'
 import { say, testDaemon } from 'superego/testing'
-import { LANES_PROFILE, PUSH_REMOTE, RETIRED, SETTINGS, STALLED_AFTER } from '../shared.ts'
+import { LANES_PROFILE, RETIRED, SETTINGS, STALLED_AFTER } from '../shared.ts'
 import { bundled, leadTest, profile } from './harness.ts'
 
 const t = leadTest()
 const machineOf = () => readFileSync(join(t.daemon!.dataDir, 'machine-id'), 'utf8').trim()
 
-it('has the machine\'s settings in a section "Lanes", and offers "Lanes run as", "Stalled after" and "Review branches push to" as project settings', async () => {
+it('has the machine\'s settings in a section "Lanes", and offers "Lanes run as" and "Stalled after" as project settings', async () => {
   await t.up({ tickMs: 60_000 }, [say('Here.')])
   type Sections = { sections: { id: string; title: string; settings: { key: string; title: string }[] }[] }
   const { value: { sections } } = await t.daemon!.call<{ value: Sections }>('settings.watch', {})
@@ -31,9 +30,8 @@ it('has the machine\'s settings in a section "Lanes", and offers "Lanes run as",
   })
   expect(offered.find((s) => s.key === STALLED_AFTER)).toMatchObject({ title: 'Stalled after', schema: { type: 'integer', minimum: 1, maximum: 240 } })
   expect(offered.find((s) => s.key === STALLED_AFTER)!.machine).toBeUndefined()
-  // Review branches push to: the project's, on every machine; unset, Lead asks before every push.
-  expect(offered.find((s) => s.key === PUSH_REMOTE)).toMatchObject({ title: 'Review branches push to', schema: { type: 'string' } })
-  expect(offered.find((s) => s.key === PUSH_REMOTE)!.machine).toBeUndefined()
+  // Pushing without asking is no project setting: the user grants it on the board alone (reviews.test.ts).
+  expect(offered.some((s) => s.key === 'leadReviewRemote')).toBe(false)
   await declared.stop()
 }, 20_000)
 

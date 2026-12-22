@@ -10,7 +10,7 @@ import {
 import type { Worktree, WorktreeChanges } from 'superego'
 import { describe, proofFlag, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
-import { reviewName, reviewPane, reviewTone, reviewWords } from './review.ts'
+import { reviewName, reviewPane, reviewTone, reviewWords, waitsOnReview } from './review.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import type { LiveState, Mark, Node, Row } from './graph.ts'
 import { RING } from './metro.ts'
@@ -552,10 +552,20 @@ export function nodeRows({
     </>, node.mark)
   }
 
+  /** Archive, for a lane at rest: one whose review is still to merge says it still lands as that merges. */
+  const archiveButton = (node: Node, child: Child | undefined) => {
+    const waiting = node.review && waitsOnReview(node.review)
+    return (
+      <IconButton label={waiting ? `Archive: it still lands when ${reviewName(node.review!)} merges` : 'Archive'} onClick={(e) => { e.stopPropagation(); archive(child) }}>
+        <ArchiveIcon />
+      </IconButton>
+    )
+  }
+
   const renderFailedNode = ({ item, row, node, child, cls, extra, review }: NodeContext) => rowOf(item, row, cls, <>
     <div className="lead-board__l1">
       {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
-      <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+      {archiveButton(node, child)}
     </div>
     {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
     {laneFlags(node)}
@@ -585,11 +595,11 @@ export function nodeRows({
           <button type="button" className="lead-board__inlinebtn lead-board__land" disabled={landing === item.key} title="Land its branch on main here (l)"
             onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
         )}
-        <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+        {archiveButton(node, child)}
       </div>
       {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
       <div className="lead-board__l2">
-        <span>{toLand || node.toLand ? 'ready to land' : node.review ? node.review.landed ? 'merged' : 'in review' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+        <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
       </div>
       {review}
       <ProofChips proof={proof} said={said} onClick={inspect(item)} />
@@ -621,7 +631,7 @@ export function nodeRows({
           {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
           {changes?.files.length ? <Changed changes={changes} /> : null}
           {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
-          {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
+          {child?.info && settled(child.info) && archiveButton(node, child)}
         </div>
         <ProofChips proof={proof} said={said} onClick={inspect(item)} />
       </>}

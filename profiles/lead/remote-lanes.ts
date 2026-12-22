@@ -7,8 +7,9 @@ import {
   describeReport, type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, hasWork, LANES_MACHINE, SETTINGS, type Board, type HeldNote, type Lane, type LeadPaused, type Proof, type Report, type RemoteLane,
+  about, hasWork, LANES_MACHINE, SETTINGS, type Board, type HeldNote, type Lane, type LaneReview, type LeadPaused, type Proof, type Report, type RemoteLane,
 } from './shared.ts'
+import { reviewName, waitsOnReview } from './review.ts'
 import type { EntryLike } from './proof.ts'
 import type { Mirrored } from './land.ts'
 import {
@@ -40,6 +41,7 @@ export type RemoteState = {
   unreachable?: Record<string, number>
   awayTold?: string[]
   paused?: LeadPaused
+  reviews?: Record<string, LaneReview>
 }
 
 type PostOptions<S> = { wake?: boolean; quiet?: boolean; failed?: boolean; mark?: (s: S) => S }
@@ -324,13 +326,16 @@ export function createRemoteLanes<S extends RemoteState>({
    * told once, naming its branch, so the work isn't lost from sight. Archived with nothing to land, or gone: let go,
    * the lead told without being woken.
    */
-  async function gone(leadId: string, key: string, r: Remote, link: MachineEntry, label: string, archived: Promise<ThreadInfo[]>) {
+  async function gone(leadId: string, key: string, r: Remote, link: MachineEntry, label: string, archived: Promise<ThreadInfo[]>, seen: SeenLane[]) {
     const name = named(r, label)
     const thread = (await archived).find((t) => t.id === r.thread)
     if (!thread) {
       await post(leadId, `${name} is gone from ${label}: its thread isn't there any more, so it's no longer one of your lanes.`, { wake: false, quiet: true, mark: (s) => withoutRemote(s, key) })
       return
     }
+    // Archived there: its review still read (from its forge, now and then), to land it as it merges.
+    seen.push({ key, info: thread, link })
+    const review = (await state.get(leadId))?.reviews?.[key]
     const tree = thread.facts?.worktrees ? await remoteCall<WorktreeStatus | null>(link.id, 'worktrees.status', { thread: r.thread }) : null
     const toLand = Boolean(tree && hasWork(tree) && !tree.merged)
     // Told already: kept for its work until it's landed (then let go, quietly), unarchived or let go.
@@ -342,13 +347,18 @@ export function createRemoteLanes<S extends RemoteState>({
       await post(leadId, `${name} was archived on ${label}${tree?.merged ? ', its work landed' : ''}: it's no longer one of your lanes.`, { wake: false, quiet: true, mark: (s) => withoutRemote(s, key) })
       return
     }
+    // Bound to a review still to merge: that lands it, not lane_land here.
+    const waiting = review && waitsOnReview(review)
     const report: Report = {
       id: key, title: thread.title, at: Date.now(), outcome: endedOf(thread) === 'error' ? 'error' : 'done',
-      answer: `Archived on ${label}, its branch ${tree.branch} not landed here.`,
+      answer: waiting ? `Archived on ${label}: it lands when ${reviewName(review)} merges.` : `Archived on ${label}, its branch ${tree.branch} not landed here.`,
       branch: tree.branch, work: true, merged: false, ...(tree.changes.files.length ? { changes: tree.changes } : {}),
     }
-    await post(leadId, `${name} was archived on ${label}, but its branch ${tree.branch} isn't landed here (${plural(tree.ahead, 'commit')}). ` +
-      `To land it, unarchive it there and lane_land it; to let its work go, lane_archive it.`, {
+    const words = waiting
+      ? `${name} was archived on ${label} before ${reviewName(review)} merged: it's still followed, and lands when that merges.`
+      : `${name} was archived on ${label}, but its branch ${tree.branch} isn't landed here (${plural(tree.ahead, 'commit')}). ` +
+        `To land it, unarchive it there and lane_land it; to let its work go, lane_archive it.`
+    await post(leadId, words, { ...(waiting ? { wake: false, quiet: true } : {}),
       mark: (s) => ({ ...withRemote(s, key, (x) => ({ ...x, archived: Date.now(), title: thread.title })), reports: [report, ...(s.reports ?? []).filter((x) => x.id !== key)] }),
     })
   }
@@ -416,7 +426,7 @@ export function createRemoteLanes<S extends RemoteState>({
           const name = named(r, label)
           const lane = there.find((t) => t.id === r.thread)
           if (!lane) {
-            await gone(leadId, key, r, link, label, archived ??= remoteCall<ThreadInfo[]>(link.id, 'thread.list', { archived: true }))
+            await gone(leadId, key, r, link, label, archived ??= remoteCall<ThreadInfo[]>(link.id, 'thread.list', { archived: true }), seen)
             continue
           }
           // Unarchived there: one of its lanes again, its kept report of being archived gone.

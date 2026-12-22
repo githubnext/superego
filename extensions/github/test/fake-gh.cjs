@@ -35,7 +35,8 @@ if (args[0] === 'pr' && args[1] === 'list') {
     process.exit(0)
   }
   const branch = args[args.indexOf('--head') + 1]
-  out(JSON.stringify((world.branches?.[branch] ?? []).map((url, i) => ({ url, createdAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }))))
+  // Each a URL, opened now (the later, the newer), or `{ url, createdAt }`.
+  out(JSON.stringify((world.branches?.[branch] ?? []).map((p, i) => typeof p === 'string' ? { url: p, createdAt: new Date(Date.now() + i * 1000).toISOString() } : p)))
   process.exit(0)
 }
 /** A pull request's files changed (`world.files[owner/repo#number]`): `{ head, files }`, or `{ head, made: { count, lines } }`

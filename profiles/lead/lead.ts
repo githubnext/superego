@@ -12,23 +12,23 @@
 // - A tick (every 30s, and as a turn ends, a thread is archived or asks) keeps it current: it tells the lead of a stall
 //   once and of a queued lane started, delivers held notes, records reports and starts queued lanes as slots free up.
 // - Reviews: each lane's pull request or Change, bound to it and followed to its merge (reviewing.ts), which lands it
-//   in place of lane_land; and the push rule (Project settings → Review branches push to) in the lead's prompt.
+//   in place of lane_land; and the push rule (the user's grant, `lead.push`, from the board) in the lead's prompt.
 import { createHash, randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import {
-  defineDaemonExtension, defineExtension, RpcError, section,
+  defineAction, defineDaemonExtension, defineExtension, nullable, obj, RpcError, section, str,
   type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, PUSH_REMOTE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type Finished, type HeldNote, type Known, type LaneReview, type LeadPaused, type Plan, type Proof, type PushRule, type Receipt, type Report,
+  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
+  type Finished, type HeldNote, type Known, type LaneReview, type LeadPaused, type Plan, type Proof, type PushGrant, type PushRule, type Receipt, type Report,
 } from './shared.ts'
 import { createReviewing, type SeenLane } from './reviewing.ts'
-import { pushPrompt, reviewName } from './review.ts'
+import { pushPrompt, pushRuleFor, reviewName, withoutSecrets } from './review.ts'
 import { finishedOf, nodesOf, storedPlan, type LiveLane } from './graph.ts'
 import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
-import { git, isRemoteKey, linkTo, machineError, machineNamed, named, remoteKey, type Remote } from './remote.ts'
+import { git, isRemoteKey, linkTo, machineError, machineNamed, mainCheckout, named, remoteKey, type Remote } from './remote.ts'
 import { createSlots, externalAgent, running } from './slots.ts'
 import { createDelivery, marker, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes } from './remote-lanes.ts'
@@ -42,6 +42,8 @@ import { createKnown } from './known.ts'
 import { createLaneTick, onBoard, quieted, type Quiet } from './tick.ts'
 
 const MINUTE = 60_000
+/** How often the board's push rule (where each remote pushes) is read again. */
+const PUSH_READ_MS = 30_000
 /** How many of a lane's newest transcript entries its proof is read from. */
 const PROOF_ENTRIES = 400
 
@@ -87,6 +89,8 @@ export type State = {
   last?: Finished
   /** Its lanes' reviews (a pull request or Change each lands through), by the lane's key: reviewing.ts's. */
   reviews?: Record<string, LaneReview>
+  /** The user's grant to push its review branches without asking (`lead.push`): the remote, its URL pinned. */
+  push?: PushGrant
   /**
    * The board's pane the lead opened (`showBoard`), by its id, until the board is empty again and it's closed. One the
    * user opened isn't: it stays. Closed by the user and opened again, it's another id, so it's theirs. `at`: when.
@@ -110,6 +114,8 @@ export type LeadOptions = {
   failTells?: number
   /** For tests: how long a minute of a stall put off lasts (Remind me, lane_dismiss_stall's `minutes`). */
   minuteMs?: number
+  /** How often an archived lane's review is read from its forge (reviewing.ts's `ARCHIVED_MS` unless given). */
+  archivedMs?: number
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -120,7 +126,7 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
   return rest
 }
 
-export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE }: LeadOptions = {}) {
+export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0, minuteMs = MINUTE, archivedMs }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
     // Declared, so Settings → Agents & Profiles → Lanes is there before any project's conversation has run.
@@ -162,22 +168,45 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         key: STALLED_AFTER, title: 'Stalled after', schema: { type: 'integer', minimum: 1, maximum: 240 },
         description: `Minutes a lane goes without progress before the project's conversation is told. Not set: ${STALLED_DEFAULT}.`,
       })
-      superego.projectSetting({
-        key: PUSH_REMOTE, title: 'Review branches push to', schema: { type: 'string', pattern: '^[A-Za-z0-9_][A-Za-z0-9._/-]*$', maxLength: 100 },
-        description: "A remote (origin) the project's conversation may publish its lanes' review branches to, and update them on, " +
-          'without asking each time. Never main, another remote, a force push, a merge or a release; stricter rules in AGENTS.md win. Not set: it asks before every push.',
-      })
+      /** A repository's remotes and where each pushes (`git remote get-url --push --all`), without secrets; none outside one. */
+      async function remotesOf(dir: string): Promise<{ name: string; urls: string[] }[] | undefined> {
+        if (!await git(dir, 'rev-parse', '--git-dir').then(() => true, () => false)) return undefined
+        const names = (await git(dir, 'remote')).split('\n').map((n) => n.trim()).filter(Boolean)
+        return Promise.all(names.map(async (name) => ({
+          name, urls: (await git(dir, 'remote', 'get-url', '--push', '--all', name)).split('\n').map(withoutSecrets).filter(Boolean),
+        })))
+      }
       /**
-       * The push rule for a lead's project (Project settings → Review branches push to): the remote it names and where
-       * that points now, in the lead's repository (its main checkout's remotes); none set, ask every time.
+       * The push rule for a lead (its grant, `lead.push`), against where its repository's remotes push now (its main
+       * checkout's): granted while the remote pushes to the one URL pinned, else a problem saying what changed, and
+       * Lead asks. What can't be read is logged and said so. `offer`: with the remotes the board offers a grant of (else,
+       * none granted, git isn't asked: the prompt's section reads it every turn).
        */
-      async function pushRuleOf(leadThread: ThreadInfo): Promise<PushRule> {
-        const named = projectOf(leadThread)?.settings[PUSH_REMOTE]
-        const remote = typeof named === 'string' ? named.trim() : ''
-        if (!remote) return {}
-        const url = await git(leadThread.project.root || leadThread.cwd, 'remote', 'get-url', '--push', remote).catch(() => undefined)
-        // Without what's secret in it (`https://user:token@…`): it goes in the prompt and on the board.
-        return url ? { remote, url: url.replace(/^([\w+.-]+:\/\/)[^@/]+@/, '$1') } : { remote, problem: `this repository has no remote ${remote}` }
+      async function pushRuleOf(leadThread: ThreadInfo, { offer = false } = {}): Promise<PushRule> {
+        const grant = (await state.get(leadThread.id))?.push
+        if (!grant && !offer) return {}
+        const dir = leadThread.project.root || leadThread.cwd
+        try {
+          const remotes = await remotesOf(dir)
+          if (!remotes) return grant ? { remote: grant.remote, problem: `${dir} isn't a git repository` } : {}
+          const base = await mainCheckout(dir).then((m) => m.branch, () => undefined)
+          return { ...pushRuleFor(grant, remotes.find((r) => r.name === grant?.remote)?.urls), remotes, ...(base ? { base } : {}) }
+        } catch (error) {
+          console.error(`lead: reading ${leadThread.id}'s remotes for its push rule failed:`, error)
+          return grant ? { remote: grant.remote, problem: `its remotes couldn't be read: ${message(error)}` } : { problem: `its remotes couldn't be read: ${message(error)}` }
+        }
+      }
+      /**
+       * The push rule as the board shows it, with the remotes it offers: read again at most every `PUSH_READ_MS` (and
+       * at once after a grant), not on every tick. The prompt's is read every turn.
+       */
+      const pushShown = new Map<string, { at: number; rule: PushRule }>()
+      async function boardPush(leadThread: ThreadInfo) {
+        const was = pushShown.get(leadThread.id)
+        if (was && Date.now() - was.at < PUSH_READ_MS) return was.rule
+        const rule = await pushRuleOf(leadThread, { offer: true })
+        pushShown.set(leadThread.id, { at: Date.now(), rule })
+        return rule
       }
       void carryOver().catch((error: unknown) => console.error('lead: carrying "Lanes run as" and "Stalled after" over into each project failed; tried again as it next starts:', error))
 
@@ -496,15 +525,22 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         id: t.id, title: t.title, state: running(t, at) ? 'working' : 'ready',
         merged: known[t.id]?.merged ?? s.reports?.find((r) => r.id === t.id)?.merged ?? null,
       })
-      /** The lanes whose reviews the tick reads: those here not archived, the plan's archived ones, and archived ones bound already. */
-      async function lanesReviewed(leadThread: ThreadInfo, lanes: ThreadInfo[], s: State | undefined): Promise<SeenLane[]> {
+      /**
+       * The lanes whose reviews the tick reads: those here not archived, and archived ones bound already or named on the
+       * plan (`review`). One that can't be read is logged and said on its row.
+       */
+      async function lanesReviewed(leadThread: ThreadInfo, lanes: ThreadInfo[], s: State | undefined, problems: Record<string, string>): Promise<SeenLane[]> {
         const ids = new Set([
-          ...(s?.plan?.waves ?? []).flatMap((w) => w.lanes.map((l) => l.ref)),
+          ...(s?.plan?.waves ?? []).flatMap((w) => w.lanes.filter((l) => l.review).map((l) => l.ref)),
           ...Object.keys(s?.reviews ?? {}),
         ].filter((id) => /^\d+$/.test(id) && !lanes.some((t) => t.id === id)))
         const archived: ThreadInfo[] = []
         for (const id of ids) {
-          const t = await live(id, true).catch(() => undefined)
+          const t = await live(id, true).catch((error: unknown) => {
+            console.error(`lead: reading archived lane ${id} for its review failed:`, error)
+            problems[id] = `Its thread can't be read for its review: ${message(error)}`
+            return undefined
+          })
           if (t?.archived && t.parent === leadThread.id) archived.push(t)
         }
         return [...lanes, ...archived].map((info) => ({ key: info.id, info }))
@@ -652,7 +688,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       })
 
       const knownOf = createKnown({ superego, live, worktreeOf })
-      const reviewsNow = createReviewing<State>({ superego, state })
+      const reviewsNow = createReviewing<State>({ superego, state, ...(archivedMs !== undefined ? { archivedMs: { open: archivedMs, closed: archivedMs } } : {}) })
       const laneTick = createLaneTick<State>({
         superego, state, stallOf, activityOf, answerOf, triedTree, proofFor, claimLanes, delivery,
       })
@@ -793,8 +829,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         failedLanes.set(leadThread.id, Object.keys(failed).length)
 
         // Each lane's review (a pull request or Change it lands through), here and there.
-        await reviewsNow(leadThread, [...await lanesReviewed(leadThread, lanes, await state.get(leadThread.id)), ...seenThere], problems)
-        const push = await pushRuleOf(leadThread)
+        await reviewsNow(leadThread, [...await lanesReviewed(leadThread, lanes, await state.get(leadThread.id), problems), ...seenThere], problems)
+        const push = await boardPush(leadThread)
 
         // A report's branch merged since (landed by lane_land, or by hand): kept so, its Proof flag gone with it.
         if (((await state.get(leadThread.id))?.reports ?? []).some((r) => r.branch && merged[r.id] !== undefined && r.merged !== merged[r.id])) {
@@ -871,9 +907,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const lands = lander({ superego, laneNow, mirror: remotes.mirror, poke, proof: proofNow })
       /** The review a lane lands through, if it's bound to one (by its key). */
       const reviewFor = async (leadId: string, thread: string, machine?: string) => {
-        const found = await laneOf(leadId, thread, machine).catch(() => undefined)
-        const key = found ? found.local ? found.local.id : found.key : thread
-        return (await state.get(leadId))?.reviews?.[key]
+        // Not found, it's refused: never read as "not bound", so nothing lands here that lands through its review.
+        const found = await laneOf(leadId, thread, machine)
+        return (await state.get(leadId))?.reviews?.[found.local ? found.local.id : found.key]
       }
       /**
        * Land a lane (lane_land's, Land's), its report kept as landed at once: its Proof flag goes. One bound to a review
@@ -905,7 +941,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const laneTools = createLaneTools<State>({
         superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
         slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
-        quietStall, forget, land,
+        quietStall, forget, land, reviewFor,
       })
       const boardTools = createBoardTools<State>({
         superego, leadOf, state, keep, clear, boardEmpty, showBoard, poke, live,
@@ -913,11 +949,19 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       })
       superego.agent(defineExtension({
         name: 'lead', tools: [...laneTools, ...boardTools],
-        // The push rule as it stands now (Project settings → Review branches push to): it changes only with the setting or the remote.
+        // The push rule as it stands now (the user's grant, against where its remote pushes): it changes only with those.
         sections: [section('lead_push', async ({ conversationId }) => {
           const id = superego.threads.of(conversationId)
           const thread = id ? await live(id) : undefined
-          return thread ? pushPrompt(await pushRuleOf(thread)) : ''
+          if (!thread) return ''
+          const rule = await pushRuleOf(thread)
+          // Changed since the board last read it (its remote repointed, say): the board says so now, not in a while.
+          const shown = pushShown.get(thread.id)?.rule
+          if (rule.remote && (shown?.remote !== rule.remote || shown.url !== rule.url || shown.problem !== rule.problem)) {
+            pushShown.delete(thread.id)
+            void poke()
+          }
+          return pushPrompt(rule, rule.base)
         })],
       }))
 
@@ -978,6 +1022,34 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         superego, state, keep, clear, post, relay, poke, ownLead, live, linkOf, laneNow, laneName,
         quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
       })
+
+      // The push grant: the user's, from the board, never an agent's (a thread's shell, an extension) nor a project's
+      // files or settings. Pinned to where the remote pushes as it's given: one URL, said on the board as it's granted.
+      superego.action(defineAction({
+        id: 'lead.push', title: "Let Lead push its review branches without asking", expose: ['ui'], consent: true,
+        description: "Let a Lead (`id`) publish and update its lanes' review branches on `remote` without asking, pinned to the one URL it pushes to now; null: it asks before every push again.",
+        params: obj({ id: str(), remote: nullable(str({ minLength: 1 })) }),
+        async run({ id, remote }) {
+          const leadId = await ownLead(id)
+          if (remote === null) {
+            await keep(leadId, ({ push: _, ...s }) => s)
+            pushShown.delete(leadId)
+            void poke()
+            return null
+          }
+          const leadThread = await live(leadId)
+          if (!leadThread) throw new RpcError('not_found', `No Lead thread ${leadId}`)
+          const dir = leadThread.project.root || leadThread.cwd
+          const urls = (await remotesOf(dir))?.find((r) => r.name === remote)?.urls
+          if (!urls?.length) throw new RpcError('not_found', `${dir} has no remote ${remote}`)
+          if (urls.length > 1) throw new RpcError('invalid', `${remote} pushes to ${urls.length} URLs (${urls.join(', ')}): Lead may push to one alone`)
+          const push: PushGrant = { remote, url: urls[0]!, at: Date.now() }
+          await keep(leadId, (s) => ({ ...s, push }))
+          pushShown.delete(leadId)
+          void poke()
+          return push
+        },
+      }))
     },
   })
 }

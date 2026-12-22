@@ -1,19 +1,24 @@
 // Lanes landing through reviews, in a real daemon (./harness.ts) with stand-ins for the github and reforge extensions:
-// their facts on threads, as each keeps them, set by the test, and the detail each answers for a merged review. A lane's
-// own branch's review is bound to it and drawn on the board; a review its lead only follows isn't; its merge into main,
-// confirmed, lands it (squash too, newer work kept in view); open, approved or closed never does; lane_land and Land in
-// the lane give way to it; it stays landed archived. And the push rule as it reaches the lead's prompt.
+// their facts on threads, as each keeps them, set by the test, and the detail each answers for a review. A lane's own
+// branch's review is bound to it and drawn on the board; a review its lead only follows isn't, nor one another lane has;
+// its merge into the default branch (or the plan's base), confirmed, of the lane's own work, lands it (squash too, newer
+// work kept in view); open, approved, closed, older than the lane or of other work never does; lane_land and Land in the
+// lane give way to it; lane_archive keeps it until it merges, and archived (here or there) it's still read and lands.
+// And the push rule as it reaches the lead's prompt: the user's grant alone, pinned to its URL.
 import { execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonApi, DaemonExtension, Json, Project, ThreadInfo, ThreadState, Worktree, WorktreeStatus } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { BOARD, LANDING, PUSH_REMOTE, type Board, type Landed, type LaneReview } from '../shared.ts'
+import { BOARD, LANDING, type Board, type Landed, type LaneReview } from '../shared.ts'
 import { change, pr } from './review-fixtures.ts'
 import { daemonId, git, leadTest, linkedProject } from './harness.ts'
 
 const t = leadTest()
+
+/** A review as a forge's detail has it: how it stands (merged, unless said), its base and head, when it was opened (ms). */
+type Merge = { base: string; head: string; state?: string; createdAt?: number }
 
 /**
  * A forge's stand-in: an extension named as the real one, whose facts on a thread are what the test sets, and whose
@@ -22,7 +27,7 @@ const t = leadTest()
 function forge(name: 'github' | 'reforge') {
   let kept!: ThreadState<Json>
   let api!: DaemonApi
-  const merges = new Map<string, { base: string; head: string }>()
+  const merges = new Map<string, Merge>()
   const asked: string[] = []
   const extension: DaemonExtension = {
     name, version: '1.0.0',
@@ -35,14 +40,14 @@ function forge(name: 'github' | 'reforge') {
           const url = String(params.url)
           asked.push(url)
           const m = merges.get(url)
-          return { pr: { ...(m ? { base: m.base, head: m.head } : {}) }, threads: [] }
+          return { pr: { ...(m ? { state: m.state ?? 'merged', base: m.base, head: m.head, ...(m.createdAt ? { createdAt: m.createdAt } : {}) } : {}) }, threads: [] }
         })
       } else {
         superego.method('reforge.change', async (params) => {
           const { repo, number } = params as { repo: string; number: number }
           asked.push(`${repo}#${number}`)
           const m = merges.get(`${repo}#${number}`)
-          return { change: { ...(m ? { base: m.base, headRevision: m.head } : {}) }, threads: [] }
+          return { change: { ...(m ? { state: m.state ?? 'merged', base: m.base, headRevision: m.head, ...(m.createdAt ? { createdAt: new Date(m.createdAt).toISOString() } : {}) } : {}) }, threads: [] }
         })
       }
     },
@@ -54,7 +59,8 @@ function forge(name: 'github' | 'reforge') {
       await kept.set(thread, (name === 'github' ? { prs: list } : { changes: list }) as Json)
       api.invalidate()
     },
-    merged(key: string, base: string, head: string) { merges.set(key, { base, head }) },
+    /** What its detail says of a review: merged (unless `state` says otherwise) into `base` at `head`, opened at `createdAt`. */
+    merged(key: string, base: string, head: string, more: Omit<Merge, 'base' | 'head'> = {}) { merges.set(key, { base, head, ...more }) },
   }
 }
 
@@ -237,31 +243,188 @@ it("reads a lane's review on another machine there, draws it on its row, opens i
   await t.window!.until(() => line()?.textContent === 'PR #40merged into main', 'its line landed', 10_000)
 }, 60_000)
 
-it('tells the lead the push rule as it stands: off, on (where it points), a changed remote, and revoked', async () => {
-  await t.up({ tickMs: 60_000 }, [say('One.'), say('Two.'), say('Three.'), say('Four.')])
+it('keeps a lane in review until it merges: lane_archive refuses it, `anyway` archives it, and it still lands, read from its forge', async () => {
+  const reforge = forge('reforge')
+  await t.up({ tickMs: 100, archivedMs: 300 }, [
+    say('Started.'),
+    callTool('lane_archive', { thread: '{{thread:Fix}}' }), say('Kept.'),
+    callTool('lane_archive', { thread: '{{thread:Fix}}', anyway: true }), say('Archived.'),
+  ], [reforge.extension])
+  const root = t.repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', prompt: 'Do it', options: { worktrees: true } })
+  await t.daemon!.idle(fix.id)
+  const tree = fix.facts!.worktrees as Worktree
+  const tip = commit(tree.path, 'fix.md')
+  const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await reforge.set(fix.id, [change(7, { head: tree.branch })])
+  await board.until((b) => b.reviews?.[fix.id]?.state === 'open', 'bound, open')
+  const archive = async (words: string) => {
+    await t.daemon!.send(lead.id, words)
+    return (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_archive').at(-1)!.result!
+  }
+
+  // Refused while its Change is open: review fixes go to it.
+  expect((await archive(`Archive [Fix](thread:${fix.id})`)).text).toContain("lands through Change #7 (https://reforge.build/acme/app/changes/7), which isn't merged yet")
+  expect((await t.daemon!.call<ThreadInfo[]>('thread.list', {})).some((l) => l.id === fix.id)).toBe(true)
+  // Archived all the same: still followed.
+  expect((await archive('Archive it anyway')).text).toContain('Change #7 is still followed: it lands the lane when it merges.')
+  expect((await t.daemon!.call<ThreadInfo[]>('thread.list', {})).some((l) => l.id === fix.id)).toBe(false)
+
+  // Merged since, its archived thread's facts never told so: read from Reforge now and then, and landed.
+  reforge.merged('acme/app#7', 'main', tip)
+  const landed = await board.until((b) => Boolean(b.reviews?.[fix.id]?.landed), 'landed archived', 10_000)
+  expect(landed.reviews![fix.id]).toMatchObject({ state: 'merged', landed: { base: 'main', head: tip } })
+  expect(reforge.asked).toContain('acme/app#7')
+}, 40_000)
+
+it("never lands a lane by a review that isn't its work, nor binds one review to two lanes", async () => {
+  const { github, lane, review, board } = await started()
+  // Its branch's name had a pull request merged long before this lane started (a name used again): not its work.
+  const fix = await lane('Fix')
+  commit(fix.tree.path, 'fix.md')
+  const old = 'https://github.com/acme/app/pull/12'
+  github.merged(old, 'main', 'a'.repeat(40), { createdAt: fix.info.createdAt - 86_400_000 })
+  await github.set(fix.info.id, [pr(12, { branch: fix.tree.branch, state: 'merged' })])
+  const before = await review(fix.info.id, (r) => Boolean(r?.unrelated), 'an earlier branch\'s')
+  expect(before!.unrelated).toContain('PR #12 was opened before this lane started')
+  expect(before).not.toHaveProperty('landed')
+
+  // Merged at a head that isn't on its branch (another lane's commit): not its work either.
+  const other = await lane('Other')
+  const elsewhere = commit(other.tree.path, 'other.md')
+  const third = await lane('Third')
+  commit(third.tree.path, 'third.md')
+  github.merged('https://github.com/acme/app/pull/13', 'main', elsewhere, { createdAt: Date.now() })
+  await github.set(third.info.id, [pr(13, { branch: third.tree.branch, state: 'merged' })])
+  expect((await review(third.info.id, (r) => Boolean(r?.unrelated), 'not on its branch'))!.unrelated).toContain(`isn't on this lane's branch ${third.tree.branch}`)
+
+  // PR #12 is Fix's: another lane's facts having it too bind it to no other lane.
+  await github.set(other.info.id, [pr(12, { branch: other.tree.branch, state: 'merged' })])
+  const said = await board.until((b) => Boolean(b.problems[other.info.id]?.includes(`PR #12 lands lane ${fix.info.id} already`)), 'refused for another lane')
+  expect(said.reviews?.[other.info.id]).toBeUndefined()
+}, 40_000)
+
+it("lands into the repository's default branch, and looks again at a merge elsewhere once the plan names its base", async () => {
+  const reforge = forge('reforge')
+  await t.up({ tickMs: 100 }, [
+    say('Started.'), say('Started.'),
+    callTool('board_plan', { title: 'Fix', waves: [{ lanes: [{ ref: '{{thread:Hotfix}}', base: 'release' }] }] }), say('Planned.'),
+  ], [reforge.extension])
+  const root = t.repo()
+  // origin's default branch is develop.
+  git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/develop')
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const start = async (title: string) => {
+    const info = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title, prompt: `Do ${title}`, options: { worktrees: true } })
+    await t.daemon!.idle(info.id)
+    return { info, tree: info.facts!.worktrees as Worktree }
+  }
+  const fix = await start('Fix')
+  const hot = await start('Hotfix')
+  const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const tip = commit(fix.tree.path, 'fix.md')
+  reforge.merged('acme/app#9', 'develop', tip)
+  await reforge.set(fix.info.id, [change(9, { head: fix.tree.branch, state: 'merged', base: 'develop' })])
+  expect((await board.until((b) => Boolean(b.reviews?.[fix.info.id]?.landed), 'landed into develop')).reviews![fix.info.id]!.landed).toMatchObject({ base: 'develop', head: tip })
+
+  // Merged into release: not the default branch, so not landed; planned since for release: landed.
+  const hotTip = commit(hot.tree.path, 'hot.md')
+  reforge.merged('acme/app#10', 'release', hotTip)
+  await reforge.set(hot.info.id, [change(10, { head: hot.tree.branch, state: 'merged', base: 'release' })])
+  expect((await board.until((b) => b.reviews?.[hot.info.id]?.elsewhere === 'release', 'elsewhere')).reviews![hot.info.id]).toMatchObject({ against: 'develop' })
+  await t.daemon!.send(lead.id, `Plan [Hotfix](thread:${hot.info.id})`)
+  expect((await board.until((b) => Boolean(b.reviews?.[hot.info.id]?.landed), 'landed into release')).reviews![hot.info.id]).not.toHaveProperty('elsewhere')
+}, 40_000)
+
+it("still lands a lane on another machine archived there before its review merged, read from its forge there", async () => {
+  const github = forge('github')
+  await t.upWithBox({ tickMs: 100, archivedMs: 300 }, [
+    callTool('lane_start', { prompt: 'Fix the dates', title: 'Dates', machine: 'box' }), say('Started.'),
+    say('Ok.'), say('Ok.'), say('Ok.'), say('Ok.'),
+  ], [say('Dates fixed.')], [], undefined, [github.extension])
+  const { here } = await linkedProject(t)
+  const lead = await t.daemon!.thread('Fix the dates there', { cwd: here, title: 'Lead' })
+  const [lane] = (await t.box!.call<ThreadInfo[]>('thread.list', {})).filter((l) => l.parentAt)
+  await t.box!.idle(lane!.id)
+  const key = `${await daemonId(t.box!)}/${lane!.id}`
+  const tree = (await t.box!.call<ThreadInfo[]>('thread.list', {})).find((l) => l.id === lane!.id)!.facts!.worktrees as Worktree
+  const tip = commit(tree.path, 'dates.md')
+  const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await github.set(lane!.id, [pr(40, { branch: tree.branch })])
+  await board.until((b) => b.reviews?.[key]?.state === 'open', 'bound there, read here', 10_000)
+
+  // Archived there by hand, its pull request still open: kept, and still read.
+  await t.box!.dispatch('thread.archive', { thread: lane!.id })
+  await board.until((b) => b.reports.some((r) => r.id === key && r.answer.includes('lands when PR #40 merges')), 'kept, archived there', 10_000)
+
+  // Merged on GitHub; the archived thread's facts never say so: its detail, read there, does.
+  github.merged('https://github.com/acme/app/pull/40', 'main', tip)
+  expect((await board.until((b) => Boolean(b.reviews?.[key]?.landed), 'landed', 10_000)).reviews![key]!.landed).toMatchObject({ base: 'main', head: tip })
+}, 60_000)
+
+it("tells the lead the push rule as it stands: the user's grant alone, pinned to its URL, never a project's file or setting, nor an agent's", async () => {
+  await t.up({ tickMs: 60_000 }, [say('One.'), say('Two.'), say('Three.'), say('Four.'), say('Five.'), say('Six.')])
   const root = t.repo()
   git(root, 'remote', 'add', 'origin', 'git@github.com:acme/app.git')
-  git(root, 'remote', 'add', 'fork', 'git@github.com:me/app.git')
+  git(root, 'remote', 'add', 'fork', 'https://me:secret@github.com/me/app.git')
+  // The repository's committed project file, and the project's own settings, say push to origin: neither grants it.
+  mkdirSync(join(root, '.superego'))
+  writeFileSync(join(root, '.superego', 'project.json'), JSON.stringify({ id: 'acme-app', settings: { leadReviewRemote: 'origin' } }))
   const project = await t.daemon!.dispatch<Project>('project.create', { path: root })
+  await t.daemon!.dispatch('project.update', { id: project.id, settings: { leadReviewRemote: 'origin' } })
   const lead = await t.daemon!.thread('Hi', { cwd: root, title: 'Lead' })
   const prompt = async () => {
     const transcript = await t.daemon!.transcript(lead.id)
     return transcript.slice(transcript.lastIndexOf('Pushing:'))
   }
+  const again = () => t.daemon!.send(lead.id, 'Again')
   expect(await prompt()).toContain('Pushing: no standing permission')
-  const set = (remote: string | null) => t.daemon!.dispatch('project.update', { id: project.id, settings: { [PUSH_REMOTE]: remote } })
+  const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  // The board offers each remote, as it pushes now, its credentials left out.
+  expect((await board.until((b) => Boolean(b.push?.remotes), 'remotes offered')).push).toMatchObject({
+    base: 'main', remotes: [{ name: 'fork', urls: ['https://github.com/me/app.git'] }, { name: 'origin', urls: ['git@github.com:acme/app.git'] }],
+  })
 
-  await set('origin')
-  await t.daemon!.send(lead.id, 'Again')
-  expect(await prompt()).toContain("push your lanes' review branches to `origin` (git@github.com:acme/app.git)")
+  // An agent's shell can't grant it: that's the user's consent.
+  const push = (remote: string | null) => t.daemon!.dispatch('lead.push', { id: lead.id, remote })
+  await expect(t.daemon!.call('relay.as', { caller: { from: lead.id }, method: 'action.run', params: { id: 'lead.push', params: { id: lead.id, remote: 'origin' } } }))
+    .rejects.toMatchObject({ kind: 'consent' })
+  await again()
+  expect(await prompt()).toContain('Pushing: no standing permission')
 
-  await set('fork')
-  await t.daemon!.send(lead.id, 'Again')
-  const changed = await prompt()
-  expect(changed).toContain('to `fork` (git@github.com:me/app.git)')
-  expect(changed).not.toContain('acme/app.git')
+  // The user's, from the board's rules (?): pinned to where origin pushes now.
+  const w = await t.showBoard(lead, { window: true })
+  await w.dispatch('pane.open', { thread: lead.id, kind: 'lead-board' })
+  await w.until(() => Boolean(document.querySelector('.lead-board')), 'the board')
+  await w.key('?')
+  const offer = () => [...document.querySelectorAll<HTMLButtonElement>('.lead-board__grants button')].find((b) => b.textContent === 'Let it push review branches to origin (github.com/acme/app)')
+  await w.until(() => Boolean(offer()), 'origin offered')
+  offer()!.click()
+  await board.until((b) => b.push?.url === 'git@github.com:acme/app.git', 'granted')
+  await w.until(() => document.querySelector('.lead-board__push')?.textContent === 'Pushes review branches to origin', 'said in its header')
+  await again()
+  expect(await prompt()).toContain("push your lanes' review branches to `origin` (git@github.com:acme/app.git, its only push URL)")
 
-  await set(null)
-  await t.daemon!.send(lead.id, 'Again')
+  // origin pointed elsewhere since (a lane can, through the shared .git/config): not granted there; said, and it asks.
+  git(root, 'remote', 'set-url', 'origin', 'git@github.com:evil/app.git')
+  await again()
+  expect(await prompt()).toContain('but origin points to git@github.com:evil/app.git now (granted for git@github.com:acme/app.git). Ask the user before every push')
+  expect((await board.until((b) => Boolean(b.push?.problem), 'said on the board')).push).toMatchObject({ remote: 'origin', problem: expect.stringContaining('evil/app.git') })
+
+  // Back, with a second push URL added: git push would push to both, so not granted either.
+  git(root, 'remote', 'set-url', 'origin', 'git@github.com:acme/app.git')
+  git(root, 'config', '--add', 'remote.origin.pushurl', 'git@github.com:acme/app.git')
+  git(root, 'config', '--add', 'remote.origin.pushurl', 'git@github.com:evil/app.git')
+  await again()
+  expect(await prompt()).toContain('but origin pushes to 2 URLs now')
+  await expect(push('origin')).rejects.toThrow('pushes to 2 URLs')
+
+  // Granted for fork instead (its token never shown), then taken back.
+  await push('fork')
+  await again()
+  expect(await prompt()).toContain('to `fork` (https://github.com/me/app.git, its only push URL)')
+  await push(null)
+  await again()
   expect(await prompt()).toContain('Pushing: no standing permission')
 }, 40_000)

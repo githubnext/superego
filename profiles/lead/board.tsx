@@ -36,10 +36,10 @@ import {
 } from 'superego/ui'
 import {
   about, BOARD, decisionAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
-  type Board, type Decision, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type Option, type Question, type Receipt,
+  type Board, type Decision, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type Option, type PushRule, type Question, type Receipt,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
-import { pushWords, reviewName, reviewPane } from './review.ts'
+import { pushWords, whereTo } from './review.ts'
 import { finishedOf, graphOf, planDone, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { layoutOf, wiresOf, type Placed } from './metro.ts'
 import { LandOffer } from './landing.tsx'
@@ -1153,7 +1153,9 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
             {plan.summary && <div className="lead-board__summary superego-selectable">{plan.summary}</div>}
           </div>
         )}
-        {mine?.push?.url && <div className="lead-board__push superego-selectable" title={`${pushWords(mine.push, true)} (Project settings → Review branches push to: ${mine.push.url})`}>{pushWords(mine.push)}</div>}
+        {mine?.push?.remote && (
+          <div className={`lead-board__push${mine.push.url ? '' : ' is-problem'}`} title={`${pushWords(mine.push, true)} Press ? to change it.`}>{pushWords(mine.push)}</div>
+        )}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
       </div>
       <div className="lead-board__body" ref={body}>
@@ -1185,9 +1187,33 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       {help && (
         <div className="lead-board__help" onClick={() => setHelp(false)}>
           <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
-          <p className="lead-board__rule">{pushWords(mine?.push, true)} A lane bound to a pull request or Change lands when that merges into its base; Land is for the others.</p>
+          <PushRules rule={mine?.push} grant={(remote) => act('lead.push', { id: thread.id, remote })} />
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The push rule in the board's rules (?): what Lead may push without asking, and the user's grant: to one remote, at the
+ * one URL it pushes to now (pinned), or back to asking every time. Only here, never Lead's to give itself.
+ */
+function PushRules({ rule, grant }: { rule: PushRule | undefined; grant(remote: string | null): void }) {
+  const offers = (rule?.remotes ?? []).filter((r) => r.urls.length === 1 && !(rule?.url && r.name === rule.remote))
+  return (
+    <div className="lead-board__rule" onClick={(e) => e.stopPropagation()}>
+      <p className="superego-selectable">{pushWords(rule, true)}</p>
+      {(rule?.remote || offers.length > 0) && (
+        <div className="lead-board__grants">
+          {offers.map((r) => (
+            <button key={r.name} type="button" className="lead-board__inlinebtn" title={r.urls[0]} onClick={() => grant(r.name)}>
+              Let it push review branches to {r.name} ({whereTo(r.urls[0]!)})
+            </button>
+          ))}
+          {rule?.remote && <button type="button" className="lead-board__inlinebtn" onClick={() => grant(null)}>Ask before every push</button>}
+        </div>
+      )}
+      <p>A lane bound to a pull request or Change lands when that merges into its base; Land is for the others.</p>
     </div>
   )
 }
@@ -1328,16 +1354,11 @@ function useLaneFlags(machine: MachineEntry, thread: ThreadInfo, board: Board | 
       const lane = local(r.id)
       // A lane here: while it's at work again (sent back), or archived, it has nothing to land now.
       if (!r.id.includes('/') && (lane === undefined || lane.archived || (lane.status.state !== 'idle' && lane.status.state !== 'done'))) continue
-      // Bound to a review: its merge lands it, so it opens that instead of Land; landed by it, nothing to flag.
-      const review = board.reviews?.[r.id]
-      if (review?.landed) continue
-      const pane = review && reviewPane(review)
+      // Bound to a review: its merge lands it, and its row says how it stands, so there's nothing here to do.
+      if (board.reviews?.[r.id]) continue
       put(r.id, {
         key: proofFlag(r.id), kind: 'Proof', tone: 'proof', title: r.title,
-        actions: review ? pane ? [{
-          id: 'review', label: `Open ${reviewName(review)}`, primary: true,
-          run: () => dispatch('pane.open', { thread: thread.id, ...pane }, { machine: machine.id }),
-        }] : [] : [{
+        actions: [{
           id: 'land', label: 'Land', primary: true,
           run: async () => {
             const landed = await lead('lead.land', laneParams(r.id)) as Landed
@@ -1653,12 +1674,16 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__review { gap: 6px; }
         .lead-board__review > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
         .lead-board__reviewname { color: var(--superego-text); font-weight: 500; text-decoration: none; flex: none; }
+        a.lead-board__reviewname { color: var(--superego-link); }
         a.lead-board__reviewname:hover { text-decoration: underline; }
         .lead-board__review.is-problem > span:last-child { color: var(--superego-status-error-text); }
         .lead-board__review.is-landed > span:last-child { color: var(--superego-status-success); }
         .lead-board__review.is-unknown > span:last-child { font-style: italic; }
-        .lead-board__push { font-size: var(--superego-text-sm); color: var(--superego-muted); margin-top: 4px; }
-        .lead-board__rule { max-width: 60ch; margin-top: var(--superego-space-4); color: var(--superego-muted); }
+        .lead-board__push { font-size: var(--superego-text-sm); color: var(--superego-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lead-board__push.is-problem { color: var(--superego-status-error-text); white-space: normal; }
+        .lead-board__rule { max-width: 60ch; margin-top: var(--superego-space-4); color: var(--superego-muted); cursor: default; }
+        .lead-board__rule p { margin: 0 0 var(--superego-space-2); }
+        .lead-board__grants { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--superego-space-2); }
         .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
         .lead-board__chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; cursor: pointer; width: fit-content; }
         .lead-board__row .lead-board__said { cursor: pointer; }

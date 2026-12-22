@@ -155,16 +155,24 @@ export async function ghStatus(gh: Gh, now = Date.now()): Promise<GhStatus> {
 }
 
 // ── A branch's pull requests ─────────────────────────────────────────────────────────────────────────────────────
-/** The URLs of the pull requests from `branch` of the repository in `cwd`, any state, newest first. */
-export async function prsOfBranch(gh: Gh, cwd: string, branch: string, signal?: AbortSignal): Promise<string[]> {
+/** How long before a thread started a pull request of its branch may have been opened: clocks disagree a little. */
+export const BRANCH_SKEW = 10 * 60_000
+
+/**
+ * The URLs of the pull requests from `branch` of the repository in `cwd`, any state, newest first. `since`: when the
+ * branch was made (its thread started): one opened well before it is an earlier branch's of that name (a name used
+ * again), never this one's.
+ */
+export async function prsOfBranch(gh: Gh, cwd: string, branch: string, signal?: AbortSignal, since?: number): Promise<string[]> {
   const run = await gh(['pr', 'list', '--head', branch, '--state', 'all', '--json', 'url,createdAt', '--limit', '10'], { cwd, ...(signal ? { signal } : {}) })
   if (run.code !== 0) throw problemOf(run)
   const list = JSON.parse(run.stdout || '[]') as { url: string; createdAt?: string }[]
-  return list.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((p) => p.url)
+  const mine = since === undefined ? list : list.filter((p) => !p.createdAt || !(Date.parse(p.createdAt) < since - BRANCH_SKEW))
+  return mine.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((p) => p.url)
 }
 
 // ── Many pull requests at once ───────────────────────────────────────────────────────────────────────────────────
-const FIELDS = `number title url state isDraft mergeable reviewDecision headRefName baseRefName headRefOid
+const FIELDS = `number title url state isDraft createdAt mergeable reviewDecision headRefName baseRefName headRefOid
   author { login }
   latestReviews(first: 30) { nodes { author { login } state submittedAt url } }
   reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine diffSide comments(first: 1) { nodes { author { login } body url } } } }
@@ -245,6 +253,7 @@ export function detailOf(ref: PrRef, node: Node, now: number): PrDetail {
     mergeable: ({ MERGEABLE: 'mergeable', CONFLICTING: 'conflicting' } as Record<string, Mergeable>)[String(node.mergeable)] ?? 'unknown',
     ...(node.headRefName ? { branch: String(node.headRefName) } : {}), ...(node.baseRefName ? { base: String(node.baseRefName) } : {}),
     ...(node.headRefOid ? { head: String(node.headRefOid) } : {}), ...(node.author?.login ? { author: String(node.author.login) } : {}),
+    ...(time(node.createdAt) ? { createdAt: time(node.createdAt)! } : {}),
     checkList: checks, reviews, comments, polledAt: now,
   }
 }

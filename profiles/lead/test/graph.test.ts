@@ -474,5 +474,19 @@ describe('a lane bound to a review', () => {
     expect(withReviews(planOf({ waves: [{ lanes: [{ ref: 'Fix', review: '#13' }] }] }, 2), before).plan.waves[0]!.lanes[0]).toEqual({ ref: 'Fix', review: '#13' })
     expect(() => planOf({ waves: [{ lanes: [{ ref: 'Fix', review: 'the big one' }] }] }, 1)).toThrow('names no pull request or Change')
     expect(storedPlan({ waves: [{ lanes: [{ ref: 'Fix', review: 'acme/app#12', base: 'release' }] }] }).plan!.waves[0]!.lanes[0]).toEqual({ ref: 'Fix', review: 'acme/app#12', base: 'release' })
+    // Unbound ('none'): valid, and kept so; a base alone too.
+    const unbound = planOf({ waves: [{ lanes: [{ ref: '7', review: 'none' }, { ref: '8', base: 'develop' }] }] }, 3)
+    expect(withReviews(planOf({ waves: [{ lanes: ['7', '8'] }] }, 4), unbound).plan.waves[0]!.lanes).toEqual([{ ref: '7', review: 'none' }, { ref: '8', base: 'develop' }])
+  })
+
+  it("never takes another lane's review by title: planned by its thread, or a title two lanes share", () => {
+    // Planned before by its thread's id: a lane of the same title isn't it.
+    const byThread = planOf({ waves: [{ lanes: [{ ref: '7', review: 'acme/app#12' }] }] }, 1)
+    expect(withReviews(planOf({ waves: [{ lanes: ['8'] }] }, 2, { 8: '7' }), byThread, { 8: '7' }).kept).toEqual([])
+    // Two lanes titled "Fix CI" now (a plan stored so; board_plan refuses one): neither takes the one planned by that title.
+    const titled = planOf({ waves: [{ lanes: [{ ref: 'Fix CI', review: 'acme/app#12' }] }] }, 1)
+    expect(withReviews({ waves: [{ lanes: [{ ref: '7' }, { ref: '8' }] }], at: 2 }, titled, { 7: 'Fix CI', 8: 'Fix CI' }).kept).toEqual([])
+    // One: it does.
+    expect(withReviews(planOf({ waves: [{ lanes: ['7'] }] }, 2, { 7: 'Fix CI' }), titled, { 7: 'Fix CI' }).kept).toEqual(['7'])
   })
 })

@@ -39,17 +39,19 @@ export const LANES_PROFILE = 'leadLanesProfile'
 export const STALLED_AFTER = 'leadStalledAfter'
 export const STALLED_DEFAULT = 15
 /**
- * The project setting naming the remote Lead may publish its lanes' review branches to, and update them on, without
- * asking first (Project settings → Review branches push to). Unset: it asks before every push.
+ * The user's grant to push a lead's review branches without asking (`lead.push`, from the board, never an agent's):
+ * the remote and the one URL it pushed to when they gave it, pinned. Kept with the lead (`State.push`), so neither a
+ * repository's files, a project setting, nor another machine can give it.
  */
-export const PUSH_REMOTE = 'leadReviewRemote'
+export type PushGrant = { remote: string; url: string; at: number }
 
 /**
- * The effective push rule for a lead's project, as its prompt and the board say it: `remote`, the remote the setting
- * names, and `url`, where it points now (none when the repository has no such remote: `problem` says why, and Lead
- * asks as if unset). None set: Lead asks before every push.
+ * The push rule as a lead's prompt and the board say it: `remote`, the remote granted, and `url`, the URL pinned for it
+ * while that's still exactly where it pushes; else `problem` says what changed (or what couldn't be read), and Lead asks
+ * as if none were granted. `remotes`: the repository's remotes and where each pushes now (credentials left out), for the
+ * board to offer a grant; `base`, the repository's main branch, never pushed. None granted: Lead asks before every push.
  */
-export type PushRule = { remote?: string; url?: string; problem?: string }
+export type PushRule = { remote?: string; url?: string; problem?: string; base?: string; remotes?: { name: string; urls: string[] }[] }
 
 /**
  * Settings, a section "Lanes" on Agents & Profiles (`superego.settings`): lanes at once (on each machine), and the other
@@ -177,8 +179,12 @@ export type ReviewProvider = 'github' | 'reforge'
  * A lane's review, bound to it (review.ts's `bindReview`): by its own branch's one review (`bound: 'branch'`), or named
  * by Lead on the plan (`'lead'`). As its thread's facts last had it: its state, checks and review verdict; `unavailable`,
  * why that isn't known (gh missing, not found, followed by no thread here). `landed`: merged into the base it was meant
- * for (`base`, main unless the plan names another), confirmed, its head then; kept for good, the lane landed by it.
- * `elsewhere`: merged into another base, so not landed. `newer`: landed, but the lane has work since its head.
+ * for (`base`, the plan's, else the repository's default branch), confirmed, its head then; kept for good, the lane
+ * landed by it. `elsewhere`: merged into another base than `against`, the one it was meant for then (looked at again
+ * once that changes), so not landed. `unrelated`: merged, but not this lane's work (opened before the lane, or its
+ * head not on the lane's branch), so not landed. `newer`: landed, but the lane has work since its head. `untold`:
+ * landed, but telling its worktree so failed, tried again. `read`: when an archived lane's review was last read from
+ * its forge (on a slow cadence: its thread's facts aren't kept current any more).
  */
 export type LaneReview = {
   provider: ReviewProvider; key: string; repo: string; number: number; url: string; bound: 'branch' | 'lead'
@@ -189,7 +195,11 @@ export type LaneReview = {
   unavailable?: string
   landed?: { base: string; head?: string; at: number }
   elsewhere?: string
+  against?: string
+  unrelated?: string
   newer?: true
+  untold?: true
+  read?: number
 }
 
 /** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */

@@ -2,7 +2,7 @@
 // keep them (`facts.github.prs`, `facts.reforge.changes`), in one shape; which one is a lane's (`bindReview`); how it's
 // said on the board and opened; and the push rule as Lead's prompt and the board say it. Pure, for both halves:
 // reviewing.ts keeps each lane's (State.reviews), the board draws them. Tests in test/review.test.ts.
-import type { LaneReview, PushRule, ReviewProvider } from './shared.ts'
+import type { LaneReview, PushGrant, PushRule, ReviewProvider } from './shared.ts'
 
 /** A review as a thread's facts have it, either forge's. `own`: the thread opened it, or its own branch has it. */
 export type ReviewFact = {
@@ -128,11 +128,13 @@ export const reviewName = (r: Pick<LaneReview, 'provider' | 'number'>) => `${r.p
 
 /**
  * A review on a lane's row, in words after its name: how it stands (draft, open, merged, closed), its checks and its
- * verdict; what's unknown said so, never as green. Landed (`landed`), merged elsewhere, or newer work since, said first.
+ * verdict; what's unknown said so, never as green. Landed (`landed`), merged elsewhere or not of the lane's work, or newer
+ * work since, said first.
  */
 export function reviewWords(r: LaneReview): string[] {
   if (r.landed) return [`merged into ${r.landed.base}`, ...(r.newer ? ['newer work not in it'] : [])]
   if (r.elsewhere) return [`merged into ${r.elsewhere}, not the base it's for`]
+  if (r.unrelated) return [`merged, but not this lane's work: ${r.unrelated}`]
   if (r.state === 'merged') return [r.unavailable ? `merged, not confirmed: ${r.unavailable}` : 'merged, confirming']
   if (r.state === 'closed') return ['closed, not merged']
   if (!r.state) return [r.unavailable ? `unavailable: ${r.unavailable}` : 'not read yet']
@@ -141,10 +143,13 @@ export function reviewWords(r: LaneReview): string[] {
   return [r.state, checks, ...(verdict ? [verdict] : []), ...(r.unavailable ? [`stale: ${r.unavailable}`] : [])]
 }
 
+/** Whether a lane waits on its review to land it: bound, not landed, and neither closed nor merged in a way that doesn't. */
+export const waitsOnReview = (r: LaneReview) => !r.landed && r.state !== 'closed' && !r.elsewhere && !r.unrelated
+
 /** How a review's line is coloured: landed, needing work (failing, changes, closed), waiting, or unknown. */
 export function reviewTone(r: LaneReview): 'landed' | 'problem' | 'waiting' | 'unknown' {
   if (r.landed) return 'landed'
-  if (r.elsewhere || r.state === 'closed' || r.checks === 'failing' || r.review === 'changes') return 'problem'
+  if (r.elsewhere || r.unrelated || r.state === 'closed' || r.checks === 'failing' || r.review === 'changes') return 'problem'
   return !r.state || r.unavailable ? 'unknown' : 'waiting'
 }
 
@@ -155,28 +160,54 @@ export function reviewPane(r: Pick<LaneReview, 'provider' | 'url' | 'repo' | 'nu
 }
 
 /**
- * The push rule, as Lead's prompt has it: ask before every push, or (Project settings) publish and update its lanes'
- * review branches on one remote without asking. Never the base, another remote, a force push, a merge or a release;
- * stricter rules (AGENTS.md, the user) win.
+ * The push rule, as Lead's prompt has it: ask before every push, or (the user's grant, given on the board) publish and
+ * update its lanes' review branches on one remote, at the URL it was granted for, without asking. Never the base
+ * (`base`, the repository's main branch), another remote or URL, a force push, a merge or a release; stricter rules
+ * (AGENTS.md, the user) win. A grant whose remote changed since says so, and Lead asks.
  */
 export function pushPrompt(rule: PushRule | undefined, base = 'main'): string {
   const ask = 'Ask the user before every push, and before publishing anything.'
-  if (!rule?.remote) return `Pushing: no standing permission (Project settings → Review branches push to is unset). ${ask}`
-  if (!rule.url) return `Pushing: Project settings allow review branches on \`${rule.remote}\`, but ${rule.problem ?? 'this repository has no such remote'}. ${ask}`
+  const grant = 'Only the user can let you push without asking, on the board (press ? there); you can\'t give it yourself.'
+  if (!rule?.remote) return `Pushing: no standing permission. ${ask} ${grant}`
+  if (!rule.url) return `Pushing: the user let you push review branches to \`${rule.remote}\`, but ${rule.problem ?? 'that remote can\'t be read'}. ${ask} Tell them, so they can grant it again on the board.`
   return `Pushing: the user allows you, without asking each time, to push your lanes' review branches to \`${rule.remote}\` ` +
-    `(${rule.url}): publishing a new review branch, opening its pull request or Change, and fast-forward updates to it ` +
-    '(review fixes). Not covered, so ask first: pushing ' + `${base} or any branch that isn't a lane's review branch, any ` +
-    'other remote or URL (check `git remote get-url --push` first), force pushes (--force, --force-with-lease, a + refspec), ' +
-    'merging, tags and releases. Stricter rules (AGENTS.md, the user) win: where they conflict, don\'t push; ask.'
+    `(${rule.url}, its only push URL): publishing a new review branch, opening its pull request or Change, and fast-forward ` +
+    `updates to it (review fixes). Not covered, so ask first: pushing ${base} or any branch that isn't a lane's review ` +
+    'branch, any other remote or URL (check `git remote get-url --push --all ' + rule.remote + '` first: one URL, that one), ' +
+    'force pushes (--force, --force-with-lease, a + refspec), merging, tags and releases. Stricter rules (AGENTS.md, the ' +
+    'user) win: where they conflict, don\'t push; ask.'
 }
+
+/** A remote's URL without what's secret in it: `user:token@`, and a query (`?access_token=…`) or fragment. */
+export const withoutSecrets = (url: string) => url.trim().replace(/^([\w+.-]+:\/\/)[^@/]+@/, '$1').replace(/[?#].*$/, '')
 
 /** Where a remote's URL points, short: `github.com/acme/app` for `git@github.com:acme/app.git` or its https URL. */
-export const whereTo = (url: string) => url.replace(/^[\w+.-]+:\/\/(?:[^@/]+@)?/, '').replace(/^[^@/]+@([^:/]+):/, '$1/').replace(/\.git$/, '')
+export const whereTo = (url: string) => withoutSecrets(url).replace(/^[\w+.-]+:\/\//, '').replace(/^[^@/]+@([^:/]+):/, '$1/').replace(/\.git$/, '')
 
-/** The push rule on the board, in a line; `whole`, with what it never covers (the board's keys). */
+/**
+ * The push rule on the board, in a line; `whole`, with what it never covers (the board's rules). A grant whose remote
+ * changed since says what changed.
+ */
 export function pushWords(rule: PushRule | undefined, whole = false): string {
   if (!rule?.remote) return 'Asks before every push.'
-  if (!rule.url) return `Asks before every push: ${rule.problem ?? `no remote ${rule.remote}`}.`
-  const line = `Pushes review branches to ${rule.remote} (${whereTo(rule.url)}) without asking.`
-  return whole ? `${line} Never main, another remote, a force push, a merge or a release.` : line
+  if (!rule.url) return `Asks before every push: ${rule.problem ?? `${rule.remote} can't be read`}.`
+  const line = whole ? `Pushes review branches to ${rule.remote} (${whereTo(rule.url)}) without asking.` : `Pushes review branches to ${rule.remote}`
+  return whole ? `${line} Never ${rule.base ?? 'main'}, another remote, a force push, a merge or a release.` : line
 }
+
+/**
+ * The push rule for a grant, against where its remote pushes now (`urls`, `git remote get-url --push --all`, without
+ * secrets; undefined: no such remote): granted while that's exactly the one URL pinned, else a problem saying what
+ * changed.
+ */
+export function pushRuleFor(grant: PushGrant | undefined, urls: string[] | undefined): PushRule {
+  if (!grant) return {}
+  const { remote, url } = grant
+  if (!urls?.length) return { remote, problem: `this repository has no remote ${remote} now (granted for ${url})` }
+  if (urls.length > 1) return { remote, problem: `${remote} pushes to ${urls.length} URLs now (${urls.join(', ')}), granted for ${url} alone` }
+  if (urls[0] !== url) return { remote, problem: `${remote} points to ${urls[0]} now (granted for ${url})` }
+  return { remote, url }
+}
+
+/** What board_plan's `review` takes to unbind a lane from its review: it lands with lane_land again. */
+export const UNBOUND = 'none'

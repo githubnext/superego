@@ -501,7 +501,7 @@ export function githubExtension(options: GithubOptions = {}) {
         lookedAt.set(id, Date.now())
         let urls: string[]
         try {
-          urls = await prsOfBranch(gh, thread.cwd, tree.branch, signal)
+          urls = await prsOfBranch(gh, thread.cwd, tree.branch, signal, thread.createdAt)
         } catch (error) {
           // gh missing or signed out: Settings says so, and it's looked at again once it's fixed.
           if (error instanceof GhError && (error.problem.kind === 'missing' || error.problem.kind === 'signed-out')) { await checkGh(); return }

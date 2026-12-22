@@ -7,7 +7,8 @@ import {
   bool, defineTool, int, obj, opt, str,
   type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo,
 } from 'superego'
-import { describe, type HeldNote, type LaneActivity, type LeadPaused, type Proof } from './shared.ts'
+import { describe, type HeldNote, type LaneActivity, type LaneReview, type LeadPaused, type Proof } from './shared.ts'
+import { reviewName, waitsOnReview } from './review.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
 import { linkTo, named, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
@@ -92,12 +93,14 @@ export type LaneToolsDeps<S extends LaneToolsState> = {
   quietStall(leadId: string, key: string, snooze?: number): Promise<boolean>
   forget(leadId: string, key: string): Promise<unknown>
   land: ReturnType<typeof lander>
+  /** The review a lane lands through, if it's bound to one; refused for a lane that isn't the lead's. */
+  reviewFor(leadId: string, thread: string, machine?: string): Promise<LaneReview | undefined>
 }
 
 export function createLaneTools<S extends LaneToolsState>({
   superego, leadOf, state, keep, boardEmpty, showBoard, poke, busyOf, prepareLane, withSlots,
   slots, remotes, delivery, laneNow, laneOf, linkOf, remoteCall, claimLanes, answerOf, proofFor,
-  quietStall, forget, land,
+  quietStall, forget, land, reviewFor,
 }: LaneToolsDeps<S>) {
   return [
     defineTool({
@@ -318,13 +321,21 @@ export function createLaneTools<S extends LaneToolsState>({
     defineTool({
       name: 'lane_archive',
       description: 'Archive a finished lane, its worktree unless it has uncommitted work, and its branch once landed. ' +
-        'Refused while it works or waits.',
-      parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
-      async execute({ thread: laneId, machine }, api) {
+        "Refused while it works or waits, and while its review (a pull request or Change it lands through) is open: " +
+        'keep it until that merges, so review fixes have their lane. `anyway: true` archives it all the same; its review ' +
+        'is still followed, and lands it as it merges.',
+      parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam(), anyway: opt(bool()) }),
+      async execute({ thread: laneId, machine, anyway }, api) {
         const id = leadOf(api.conversationId)
         const { key, lane, name, remote } = await laneNow(id, laneId, machine)
         if (lane.status.state === 'working' || lane.status.state === 'blocked') {
           throw new Error(`${name} is ${lane.status.state === 'working' ? 'working' : 'waiting on the user'}: it can't be archived now.`)
+        }
+        const review = await reviewFor(id, laneId, machine)
+        const waiting = review && waitsOnReview(review)
+        if (waiting && !anyway) {
+          throw new Error(`${name} lands through ${reviewName(review)} (${review.url || review.key}), which isn't merged yet: ` +
+            "keep it until it merges, so review fixes have their lane (`anyway: true` archives it now; its review is still followed and lands it).")
         }
         // Archived there already (you were told, its work not landed): let go of, its branch left there.
         if (remote && lane.archived) {
@@ -334,10 +345,12 @@ export function createLaneTools<S extends LaneToolsState>({
         const { notes } = remote
           ? await remoteCall<{ notes: Record<string, string> }>(remote.link.id, 'thread.archive', { thread: lane.id })
           : await superego.threads.archive(lane.id)
-        if (remote) await forget(id, key)
+        // There, a lane whose review is still to merge is kept (archived) and followed, to land when it merges.
+        if (remote && !waiting) await forget(id, key)
         void poke()
         const extra = Object.values(notes ?? {}).filter(Boolean).join('; ')
-        return text(`Archived ${name}.${extra ? ` ${extra}` : ''}`)
+        const followed = waiting ? ` ${reviewName(review)} is still followed: it lands the lane when it merges.` : ''
+        return text(`Archived ${name}.${followed}${extra ? ` ${extra}` : ''}`)
       },
     }),
     landTool({ leadOf, land }),

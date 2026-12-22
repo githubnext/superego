@@ -143,7 +143,7 @@ it('keeps only lane PRs on the immediate parent across archive and restart, resp
   expect((await factsOf(lead))!.prs.map((p) => p.url)).toEqual([second])
 })
 
-it("attaches a worktree thread's branch's pull request once it's pushed, but never one detached there", async () => {
+it("attaches a worktree thread's branch's pull request once it's pushed, but never one detached there, nor an older branch's of that name", async () => {
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
   const repo = join(dir, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
@@ -156,7 +156,8 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   const lead = await daemon.thread()
   const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, parent: lead.id, title: 'Mentions', options: { worktrees: true } })
   const { branch } = thread.facts!.worktrees as { branch: string }
-  await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) }, branches: { [branch]: [URL] } })
+  // Its branch's name had a pull request long before (a name used again): never this thread's.
+  await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) }, branches: { [branch]: [{ url: 'https://github.com/acme/app/pull/3', createdAt: '2020-01-01T00:00:00Z' }, URL] } })
   // Not pushed: not looked for. (A thread's refresh answers once its branch has been looked at.)
   await daemon.dispatch(REFRESH, { thread: thread.id })
   expect(await factsOf(thread)).toBeUndefined()
@@ -166,6 +167,7 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   await daemon.dispatch(REFRESH, { thread: thread.id })
   await until("its branch's", (f) => f?.prs[0]?.how === 'branch', thread)
   expect((await factsOf(lead))?.prs[0]).toMatchObject({ key: KEY, how: 'lane' })
+  expect((await factsOf(thread))?.prs.map((p) => p.number)).toEqual([7])
   expect((await gh.calls()).find((c) => c.args[1] === 'list')?.cwd).toContain(branch.split('/').pop())
 
   await daemon.dispatch(DETACH, { thread: thread.id, pr: KEY })

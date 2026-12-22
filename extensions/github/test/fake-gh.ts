@@ -9,7 +9,8 @@ export type FakeGitHub = {
   /** Hosts it's signed in to besides github.com (GitHub Enterprise's). */
   hosts?: string[]
   prs?: Record<string, Record<string, unknown>>
-  branches?: Record<string, string[]>
+  /** Each branch's pull requests: a URL (opened now), or one opened at `createdAt` (ISO). */
+  branches?: Record<string, (string | { url: string; createdAt: string })[]>
   /** Every API call fails with a rate limit until this time (seconds since the epoch). */
   rateLimitedUntil?: number
   /** Every API call fails with this. */
