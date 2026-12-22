@@ -92,7 +92,8 @@ export type WebViewProps = {
 
 /**
  * The pane a WebView is drawn in (set by the window for each pane): on the desktop its page is kept for that pane, not
- * for the component, so the pane drawn again (its thread shown again, Settings closed) shows it as it was.
+ * for the component, so the pane drawn again (its thread shown again, Settings closed) shows it as it was. What's drawn
+ * in a pane tells what's selected there by it too (pane-target.ts).
  */
 export const WebViewPane = createContext<PaneRef | undefined>(undefined)
 

@@ -136,7 +136,9 @@ it('picks an element in the page, shows it, and sends it with the message as the
   await daemon.until(async () => Boolean(await sentMessage()), 'the sent message')
   await daemon.idle(thread.id)
   const sent = (await sentMessage())!.model![0]!.content
-  expect(sent.map((block) => block.type)).toEqual(['text', 'text', 'text', 'image'])
+  // Then what's open beside the thread, as the window showed it: the Browser pane, by its id and kind alone.
+  expect(sent.map((block) => block.type)).toEqual(['text', 'text', 'text', 'image', 'text'])
+  expect(sent[4]!.text).toMatch(/^<panes_open>\n[\s\S]*\n\w+ browser\n<\/panes_open>$/)
   expect(sent[0]!.text).toBe('Make this bigger')
   const note = sent[1]!.text!
   expect(note).toContain(`type="${ELEMENT_TYPE}"`)

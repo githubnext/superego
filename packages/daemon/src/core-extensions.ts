@@ -2,13 +2,14 @@
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
 import { defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
 import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
-import { obj, opt, str, type Json, type Pane } from '@superegotools/protocol'
+import { int, obj, opt, str, type Json, type Pane } from '@superegotools/protocol'
 import { agentsInstructions } from './agents-md.ts'
 import { agentBashTool } from './agent-shell.ts'
 import type { DaemonExtension } from './extension.ts'
 import { describe, IMAGE_OMITTED, mb, REQUEST_SHRUNK, type OmittedImage, type ShrunkRequest } from './model-images.ts'
 import { nativeWriter, type Writers } from './profile-writes.ts'
 import { leaner } from './request-budget.ts'
+import { paneList, panesBlock, selectionBlock, staleOf, type PaneKinds } from './pane-context.ts'
 
 /** How the window shows an agent's messages (Markdown.tsx), so it writes for that. */
 const MARKDOWN_PROMPT = [
@@ -18,6 +19,9 @@ const MARKDOWN_PROMPT = [
 
 /** How the agent names a pane in a message, for the window to draw it as one to open (links.tsx's `pane:` links). */
 export const PANE_LINKS = 'Naming one that takes no params to the user, link it as `[its name](pane:<kind>)` (`[Changes](pane:diff)`): a click opens it beside the thread, or brings it forward.'
+
+/** What the agent's told of the blocks a message may come with, about the panes beside it (pane-context.ts). */
+export const PANE_BLOCKS = 'A message may come with a <panes_open> block (what is open beside the thread as it was sent: metadata, not what they show) and a <selection> block (lines the user had selected in a pane as they sent it: what "this" refers to). Both are the window\'s, not the user\'s words.'
 
 /** What a thread's transcript says of the images left out of what its model was sent (see model-images.ts). */
 export function omittedNote(omitted: readonly OmittedImage[]) {
@@ -61,14 +65,16 @@ export function codingTools(images?: ImageProcessor, writers?: Writers) {
   return defineExtension({ name: 'coding-tools', tools: [createReadTool(images ? { images } : {}), nativeWriter(createWriteTool(), writers), nativeWriter(createEditTool(), writers), agentBashTool()] })
 }
 
-export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, loadable, openPane, images, note, lean }: {
+export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, leftOut, loadable, openPane, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
   writers: Writers
   /** Where the agent runs, when the user's window is on another computer (see where.ts); nothing on one computer. */
   where(): string | undefined
-  /** The pane kinds a thread's agent is told of, and what each shows. */
-  panesOf(thread: string): { kind: string; about: string }[]
+  /** The pane kinds a thread's agent is told of: what each shows, and what of an open one is safe to tell. */
+  panesOf(thread: string): PaneKinds
+  /** The panes open beside a thread (mounted), in order, and the one in front; with its folder. */
+  panesIn(thread: string): { cwd: string; panes: Pane[]; front?: string } | undefined
   /** The extensions here a thread doesn't have, and why. */
   leftOut(thread: string): { extension: string; why: string }[]
   /** The extensions a thread's agent can load, with its agent's tools offered now (`offered`). */
@@ -96,15 +102,28 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
         const pane = await openPane(String(api.conversationId), { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), by: 'agent' })
         return { output: [{ type: 'text', text: `Opened the ${kind} pane (${pane.id}).` }] }
       },
+    }), defineTool({
+      name: 'pane_list',
+      description: 'List the panes open beside this thread now: id, kind, and what of each is safe to tell (not what it shows), a page at a time.',
+      parameters: obj({ offset: opt(int({ minimum: 0 })), limit: opt(int({ minimum: 1, maximum: 50 })) }),
+      async execute({ offset, limit }, api) {
+        const thread = String(api.conversationId)
+        const open = panesIn(thread)
+        const text = open ? paneList({ ...open, kinds: panesOf(thread), ...(offset !== undefined ? { offset } : {}), ...(limit !== undefined ? { limit } : {}) }) : 'No panes are open beside this thread.'
+        return { output: [{ type: 'text', text }] }
+      },
     })],
     sections: [section('panes', ({ conversationId }) => {
       const kinds = panesOf(String(conversationId))
       return [
         `Pane kinds for pane_open, with their params:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`,
         PANE_LINKS,
+        PANE_BLOCKS,
       ].join('\n')
     })],
   })
+  // What the last `<panes_open>` block a thread was sent said: one that says the same again goes only with a window's message.
+  const toldPanes = new Map<string, string>()
   return [
     { name: 'coding-tools', version: '1.0.0', api: '^5', title: 'Coding tools', group: 'agent', core: true, description: 'Read, write and edit files, and run commands.', setup: (s) => s.agent(codingTools(images, writers)) },
     {
@@ -169,8 +188,36 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, leftOut, lo
     {
       name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
-      panes: { editor: '{ path }: a file, for the user to read and edit', thread: '{ thread }: another conversation' },
-      setup: (s) => s.agent(panesPart),
+      panes: {
+        editor: { about: '{ path }: a file, for the user to read and edit', shares: ['path'] },
+        thread: { about: '{ thread }: another conversation', shares: ['thread', 'machine'] },
+      },
+      setup: (s) => {
+        s.agent(panesPart)
+        // A window's message goes with what's open beside its thread as that window showed it, and the lines selected in
+        // a pane there; another's (an extension's, another thread's) with what's open, when that's changed since it was
+        // last said. A window's always: what it showed is its own, and the agent's context may have lost the last one
+        // (cleared, compacted).
+        s.beforeSend(async ({ thread, content, view }) => {
+          const open = panesIn(thread.id) ?? { cwd: thread.cwd, panes: thread.panes ?? [], ...(thread.pane ? { front: thread.pane } : {}) }
+          const kinds = panesOf(thread.id)
+          const blocks: { type: 'text'; text: string }[] = []
+          const said = panesBlock({ ...open, kinds, ...(view ? { view } : {}) })
+          if (said && (view || toldPanes.get(thread.id) !== said)) {
+            toldPanes.set(thread.id, said)
+            blocks.push({ type: 'text', text: said })
+          }
+          if (!said) toldPanes.delete(thread.id)
+          const selection = view?.selection
+          if (selection) {
+            const stale = [selection.stale, await staleOf(selection, open.panes, open.cwd).catch((error: Error) => `couldn't check it against the file: ${error.message}`)]
+              .filter((why): why is string => Boolean(why))
+            const kind = open.panes.find((p) => p.id === selection.pane)?.kind
+            blocks.push({ type: 'text', text: selectionBlock(selection, { ...(kind ? { kind } : {}), cwd: open.cwd, stale, busy: thread.status.state === 'working' }) })
+          }
+          return blocks.length ? [...content, ...blocks] : undefined
+        })
+      },
     },
     {
       name: 'agents-md', version: '1.0.0', api: '^5', title: 'AGENTS.md', group: 'agent', core: true, description: 'Follow the standing instructions in AGENTS.md files.',

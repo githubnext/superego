@@ -129,9 +129,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * `snoozed` on `thread.list` and `threads.watch`. `thread-model`: the `thread.setModel` action for changing a thread's
  * model and thinking within its agent kind. `thread-handoff-draft`: the `thread.handoffDraft` action for building an
  * editable sibling handoff without inference. `pane-layout`: the `pane.setLayout` action, and the pane layout kept with
- * a thread (`ThreadInfo.paneLayout`). `file-folders`: the `file.folders` action, the folders in a folder.
+ * a thread (`ThreadInfo.paneLayout`). `file-folders`: the `file.folders` action, the folders in a folder. `pane-view`:
+ * `thread.send`'s `view`, what the sending window showed beside the thread (`PaneView`).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -465,6 +466,25 @@ export type Pane = {
    */
   width?: number
 }
+
+/**
+ * Lines selected in a pane (an editor's, or a diff's) as the window showed them when a message was sent from it: what
+ * "this" is in "why this?". `path`: the file, as the pane names it. `lines`: first and last, 1-based; in a diff, of
+ * `side` (`old`: the lines as they were, `new`: as they are). `text`: those lines as shown (a diff's with their `+`, `-`
+ * or space), cut short past `PANE_SELECTION_MAX` characters. `stale`: why the window saw it no longer hold (its pane
+ * closed, the diff changed under it).
+ */
+export type PaneSelection = { pane: string; path: string; lines: [number, number]; side?: 'old' | 'new'; text: string; stale?: string }
+
+/** How much of a selection's text goes with a message. */
+export const PANE_SELECTION_MAX = 4000
+
+/**
+ * What a window showed beside a thread as a message was sent from it (`thread.send`'s `view`): its own, never another
+ * window's. `last`: the pane the user last worked in before writing (the keyboard is in the composer by then). `visible`:
+ * the panes on screen there. `selection`: lines selected in a pane, the message's reference, unless the user took it off.
+ */
+export type PaneView = { last?: string; visible?: string[]; selection?: PaneSelection }
 
 /**
  * A profile: the user's (`~/.superego/profiles/<name>`, or a profile source's `profiles/<name>`), a project's
@@ -820,7 +840,8 @@ export type Methods = {
    * models of another agent kind, or for unsupported models/thinking levels.
    */
   'thread.setModel': { params: { thread: ThreadId; model?: string | null; thinking?: string | null }; result: ThreadInfo }
-  'thread.send': { params: { thread: ThreadId; text: string; attachments?: AttachmentRef[]; requestId?: string; whenBusy?: 'steer' | 'followUp' }; result: { submission: string } }
+  /** `view` (`pane-view`): what the sending window showed beside the thread, and what was selected there (`PaneView`). */
+  'thread.send': { params: { thread: ThreadId; text: string; attachments?: AttachmentRef[]; requestId?: string; whenBusy?: 'steer' | 'followUp'; view?: PaneView }; result: { submission: string } }
   /**
    * Stop a thread: its run, and the messages waiting their turn. Yours (a window's, the command line's: no `by` or
    * `from`) come back, in order, to be written again; others' (another thread's `thread_send`, an extension's) are

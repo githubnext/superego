@@ -346,11 +346,14 @@ import type { ExtensionAbout } from './app.ts'
  * `menu` opens it as a page of the sheet), and `ThreadMenuItem`'s `danger`, apart at the end of the sheet in red.
  * 5.91: `LinkWhere.openFile`'s `source`, a file opened in the kind that shows any file (the editor) though another
  * takes it, and `sourceKind`.
+ * 5.92: a pane kind described as a `PaneKindAbout` (`ExtensionAbout.panes`): what of an open one's params its agent may
+ * be told (`shares`), or that it's `private`; and `OutgoingMessage.view`, what the sending window showed beside the
+ * thread (`PaneView`), for send transforms.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.91.0'
+export const EXTENSION_API = '5.92.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

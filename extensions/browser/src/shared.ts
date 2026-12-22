@@ -88,8 +88,9 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.12.0', api: '^5.87', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.13.0', api: '^5.92', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
-    [BROWSER]: '{ url } (a web page: a dev server here at its localhost address, or any site, loaded once the user says so) or { path } (an HTML file you wrote in the working folder; in another thread\'s folder, a lane\'s worktree: also { thread }, its id, the path relative to that folder); optional viewport: { width, height? } in px',
+    // An address can carry what's secret (a token in its query): only an HTML file's path is told of an open one.
+    [BROWSER]: { shares: ['path'], about: '{ url } (a web page: a dev server here at its localhost address, or any site, loaded once the user says so) or { path } (an HTML file you wrote in the working folder; in another thread\'s folder, a lane\'s worktree: also { thread }, its id, the path relative to that folder); optional viewport: { width, height? } in px' },
   },
 } satisfies ExtensionAbout

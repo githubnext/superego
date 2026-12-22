@@ -8,7 +8,7 @@ import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReport, type Json,
-  type RpcPeer, type ThreadInfo, WAITING_FACT,
+  type RpcPeer, type ThreadInfo, WAITING_FACT, type PaneKindAbout, paneKindAbout,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
 import { aboutOf, isAppExtension, isOptionalApp, isReady, type DaemonRecord, type ExtensionRecord, type Source } from './extension-records.ts'
@@ -286,16 +286,16 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const meta = host.mounted.get(id)?.meta
     const profile = meta && later.profiles().loaded(meta)
     const without = withoutFor(id, meta)
-    const described: Owned<{ kind: string; about: string }>[] = [
+    const described: Owned<{ kind: string } & PaneKindAbout>[] = [
       ...[...records.values()].filter(isReady).flatMap((r) => Object.entries(r.about.panes ?? {})
-        .map(([kind, about]) => ({ value: { kind, about }, owner: r.about.name, ...(r.kind === 'daemon' && r.profiles ? { profiles: r.profiles } : {}) }))),
+        .map(([kind, about]) => ({ value: { kind, ...paneKindAbout(about) }, owner: r.about.name, ...(r.kind === 'daemon' && r.profiles ? { profiles: r.profiles } : {}) }))),
       ...viewPanes,
     ].filter((p) => appliesTo(p, without, meta))
-    const kinds = new Map<string, string>()
-    for (const { value, profiles } of described) if (!profiles) kinds.set(value.kind, value.about)
-    for (const { value, profiles } of described) if (profiles) kinds.set(value.kind, value.about)
-    for (const [kind, about] of Object.entries(profile?.spec.panes ?? {})) kinds.set(kind, about)
-    return [...kinds].map(([kind, about]) => ({ kind, about }))
+    const kinds = new Map<string, { kind: string } & PaneKindAbout>()
+    for (const { value, profiles } of described) if (!profiles) kinds.set(value.kind, value)
+    for (const { value, profiles } of described) if (profiles) kinds.set(value.kind, value)
+    for (const [kind, about] of Object.entries(profile?.spec.panes ?? {})) kinds.set(kind, { kind, about })
+    return [...kinds.values()]
   }
 
   const kinds = createExtensionKinds(host, {

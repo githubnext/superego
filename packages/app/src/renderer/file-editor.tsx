@@ -28,6 +28,7 @@ import { headerPath, PaneAction, PaneHeader, PaneItem, PaneNote, usePaneTitle } 
 import { useTabUnsaved } from './panes.tsx'
 import { dropUnsaved, keepUnsaved, releaseUnsaved, unsavedKey, unsavedOf, type UnsavedOwner } from './unsaved-files.tsx'
 import { WebViewPane } from './web-view.tsx'
+import { reportSelection } from './pane-target.ts'
 import { isMarkdownPath, TEXT_MODES, TextEditor, type TextMode } from './text-editor.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
@@ -67,7 +68,13 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   const autoSaveRef = useRef(autoSave)
   autoSaveRef.current = autoSave
   /** The pane it's in, if it's in one: its edits not yet saved are asked about as that pane closes. */
-  const pane = useContext(WebViewPane)?.pane
+  const inPane = useContext(WebViewPane)
+  const pane = inPane?.pane
+  /** What's selected in it, in a pane: the target of the thread's next message (pane-target.ts). */
+  const selected = (selection: { from: number; to: number; text: string } | undefined) => {
+    if (!inPane) return
+    reportSelection(inPane, inPane.pane, selection && { path, lines: [selection.from, selection.to], text: selection.text })
+  }
   /** What the editor shows from disk: taken in again as `rev` moves on. */
   const [shown, setShown] = useState<{ text: string; rev: number }>()
   /** What's typed, as it is now. */
@@ -311,7 +318,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
       <div className="file-editor__main">
         <Slot name="editor.side" props={slot} />
         {shown
-          ? <TextEditor value={shown.text} revision={shown.rev} onChange={typed} markdown={isMarkdown} mode={mode} path={path} {...(line ? { line } : {})}
+          ? <TextEditor value={shown.text} revision={shown.rev} onChange={typed} markdown={isMarkdown} mode={mode} path={path} {...(line ? { line } : {})} onSelection={selected}
               place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
               onProblem={(problem) => setNote({ text: problem, error: true })}>{children}</TextEditor>
           : <div className="file-editor__scroll" />}

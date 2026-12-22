@@ -61,6 +61,11 @@ export type TextEditorProps = {
   readOnly?: boolean
   /** Below the text, scrolling with it: a note's backlinks, say. */
   children?: ReactNode
+  /**
+   * What's selected, as it changes (and as the text changes under it): its first and last lines (1-based) and its text;
+   * none once nothing is.
+   */
+  onSelection?(selection: { from: number; to: number; text: string } | undefined): void
 }
 
 /** Where each text's cursor was left, by `place`, for as long as the window lives. */
@@ -121,9 +126,19 @@ function goToLine(view: EditorView, line: number, scroller: HTMLElement | null) 
   requestAnimationFrame(() => { center(); requestAnimationFrame(center) })
 }
 
+/** What's selected in `state`: its main range's lines and text; none for a bare cursor. */
+export function selectionOf(state: EditorState): { from: number; to: number; text: string } | undefined {
+  const range = state.selection.main
+  if (range.empty) return undefined
+  const end = state.doc.lineAt(range.to)
+  // Whole lines selected to the start of the next: the next isn't in it.
+  const to = end.from === range.to && range.to > range.from ? end.number - 1 : end.number
+  return { from: state.doc.lineAt(range.from).number, to: Math.max(to, state.doc.lineAt(range.from).number), text: state.sliceDoc(range.from, range.to) }
+}
+
 /** Text to edit (see the top of this file). */
 export function TextEditor({
-  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children,
+  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children, onSelection,
 }: TextEditorProps) {
   const isMarkdown = markdown ?? (path ? isMarkdownPath(path) : true)
   /** The editor in live preview: shown, or kept behind the rendered text. */
@@ -141,8 +156,8 @@ export function TextEditor({
   const readOnlyOf = (on: boolean) => [EditorState.readOnly.of(on), EditorView.editable.of(!on)]
   const registry = useRegistry()
   // What its callbacks are now, for the editor made once.
-  const latest = useRef({ onChange, onSave, onProblem, links, place })
-  latest.current = { onChange, onSave, onProblem, links, place }
+  const latest = useRef({ onChange, onSave, onProblem, links, place, onSelection })
+  latest.current = { onChange, onSave, onProblem, links, place, onSelection }
   // What was last taken in from outside: a `value` (and `revision`) seen already isn't taken in again.
   const taken = useRef({ value, revision })
 
@@ -195,6 +210,11 @@ export function TextEditor({
           setText(now)
           if (update.transactions.every((t) => t.annotation(fromOutside))) return
           latest.current.onChange?.(now)
+        }),
+        // What's selected, told as it changes.
+        EditorView.updateListener.of((update) => {
+          if (!update.selectionSet && !update.docChanged) return
+          latest.current.onSelection?.(selectionOf(update.state))
         }),
         // The cursor, kept for when it opens again.
         EditorView.updateListener.of((update) => {

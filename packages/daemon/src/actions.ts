@@ -1,8 +1,9 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane } from '@superegotools/protocol'
+import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneView } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
+import { PANE_VIEW } from './pane-context.ts'
 import { defineAction } from './extension.ts'
 import { listFolders, type threadFiles } from './files.ts'
 import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
@@ -77,9 +78,10 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   router.register(defineAction({
     id: 'thread.send', title: 'Send a message', expose: ['ui', 'cli', 'outside'], ...thread,
     description: 'Send a thread a message. While it works, `whenBusy` says how: `steer` (now) or `followUp` (after this turn).',
-    params: obj({ thread: str(), text: str(), attachments: opt(arr(ATTACHMENT)), requestId: opt(str()), whenBusy: opt(union([lit('steer'), lit('followUp')])) }),
-    run: async ({ thread: id, text, attachments, requestId, whenBusy }, { exposure, from, by }) => ({
-      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) }),
+    // `view`: what the sending window showed beside the thread (`PaneView`), for the agent to be told.
+    params: obj({ thread: str(), text: str(), attachments: opt(arr(ATTACHMENT)), requestId: opt(str()), whenBusy: opt(union([lit('steer'), lit('followUp')])), view: opt(PANE_VIEW) }),
+    run: async ({ thread: id, text, attachments, requestId, whenBusy, view }, { exposure, from, by }) => ({
+      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) }, view ? { view: view as PaneView } : {}),
     }),
   }))
   router.register(defineAction({

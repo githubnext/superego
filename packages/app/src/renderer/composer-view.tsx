@@ -19,6 +19,7 @@ import { readSent } from './composer.ts'
 import { threadTarget } from './sidebar/drop.ts'
 import { usePromptState } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
+import { dismissTarget, useComposerTarget, viewToSend } from './pane-target.ts'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
@@ -111,9 +112,11 @@ type Waiting = Exclude<InboxState['items'][number], { mode: 'write' }>
 function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
   machine: MachineEntry; thread: ThreadInfo; item: Waiting; when: string; onError(message: string): void; onTaken(): void
 }) {
-  const dispatch = useRegistry().router.dispatch
+  const registry = useRegistry()
+  const dispatch = registry.router.dispatch
   const content = item.content as Message['content']
-  const { text, files } = splitMessage(typeof content === 'string' ? [{ type: 'text', text: content }] : content)
+  // Its words as the transcript will show them: without what extensions put in it (a selection, a skill named).
+  const { text, files } = splitMessage(readSent(sentWithIn(registry, { machine: machine.id, thread }), typeof content === 'string' ? [{ type: 'text', text: content }] : content).rest)
   const words = text.trim().split('\n')[0] || (files.length === 1 ? files[0]!.name : `${files.length} files`)
   const origin = item.entry?.kind === MESSAGE_ENTRY ? ((item.entry as { data?: MessageOrigin }).data ?? {}) : undefined
   // Yours to change: not another thread's or an extension's, and with a daemon that gives it back.
@@ -173,6 +176,20 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
   )
 }
 
+/**
+ * The panes on screen beside the composer's thread, by id: in its row of columns, not behind another (stacked) or under
+ * a maximized one, and at least partly in the window.
+ */
+function visibleColumns(box: HTMLElement | null): string[] {
+  const row = box?.closest('.panes')
+  if (!row) return []
+  const width = box!.ownerDocument.defaultView?.innerWidth ?? 0
+  return [...row.querySelectorAll<HTMLElement>(':scope > .panes__column[data-column]:not(.panes__column--thread):not(.is-behind):not(.is-covered)')].flatMap((column) => {
+    const rect = column.getBoundingClientRect()
+    return rect.width > 0 && rect.right > 0 && rect.left < width ? [column.dataset.column!] : []
+  })
+}
+
 /** A thread's composer, docked under its transcript; `onJump`, offered while scrolled away from the end, goes back down. */
 export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; onJump?: () => void }) {
   const promptKeys = useShortcut('focus.prompt')
@@ -220,6 +237,9 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const where = useMemo(() => ({ machine: machine.id, thread: thread.id }), [machine.id, thread.id])
   const items = useComposerItems(where)
   const focusAsked = useFocusAsked(where)
+  // Lines selected beside the thread in this window, to go with the next message unless taken off (pane-target.ts).
+  const paneTarget = useComposerTarget(where, thread.panes)
+  const withView = has(machine, 'pane-view')
   useEffect(() => {
     if (!focusAsked) return
     const box = input.current
@@ -313,9 +333,13 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         await dispatch('thread.clear', { machine: machine.id, thread: thread.id, ...prompt ? { prompt } : {}, ...attachments.length ? { attachments } : {} }, { source: 'composer' })
         return
       }
+      // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
+      const view = withView ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
       await dispatch('thread.send', {
-        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: crypto.randomUUID(), ...(busy ? { whenBusy } : {}),
+        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: crypto.randomUUID(), ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
       }, { machine: machine.id, source: 'composer' })
+      // Sent with it: off the composer until another is selected.
+      if (view?.selection) dismissTarget(where)
     } catch (error) {
       if (command) console.error('Clearing the thread failed', error)
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
@@ -426,6 +450,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     {/* The box holds the words and one button at their end: Send, Steer or Answer, one key, ⏎ (Unarchive, archived). */}
     <ComposerBox reads={reads} className="dock" shortcut={promptKeys} where={{ machine, cwd: thread.cwd, thread }} text={text} setText={setText} files={files} setFiles={setFiles}
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
+      {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
       placeholder={archived ? 'Archived: read only' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}

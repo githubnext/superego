@@ -38,6 +38,7 @@ import { clearThreadAction } from './clear-thread.ts'
 import { commandCompletions } from './slash-commands.ts'
 import { webBridge } from './web-bridge.ts'
 import { registerBuiltInPanes } from './panes.tsx'
+import { paneReference } from './pane-reference.tsx'
 import { registerToolRows } from './tool-rows.tsx'
 import { registerLinks } from './links.tsx'
 import { registerSeen } from './seen.ts'
@@ -132,6 +133,8 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
       ],
     })
     registerBuiltInPanes(core)
+    // What a message went with about the panes beside its thread: the lines selected, under it; what was open, never.
+    core.composer.sentWith(paneReference)
     registerToolRows(core)
     registerLinks(core)
     registerSeen(core)

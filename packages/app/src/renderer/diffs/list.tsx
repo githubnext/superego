@@ -3,7 +3,7 @@
 // scroll alike. Loaded by view.tsx only as a list is first shown: this module, the library and its highlighter (Shiki,
 // with each language as it's needed) are a chunk of their own. Each file's row is ours: drawn as it scrolls into view,
 // which tells `DiffFiles` to fetch its patch. A diff over `PLAIN` lines is shown as plain text, unhighlighted.
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { processFile, type ChangeTypes, type CodeViewItem, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs'
 import { CodeView, type CodeViewAnnotationArgs, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { CaretDownIcon } from '@superegotools/ui'
@@ -13,6 +13,9 @@ import { useAppSetting } from '../client.ts'
 import { usePaneScroll } from '../pane-scroll.ts'
 import { type DiffChange, type FoldReason, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
 import type { DiffFilesViewProps, DiffNote } from './view.tsx'
+import { diffSelection, type DiffRange } from './selection.ts'
+import { WebViewPane } from '../web-view.tsx'
+import { reportSelection } from '../pane-target.ts'
 import './diffs.css'
 
 /** Over this many lines, a diff is drawn as plain text: highlighting it would take too long. */
@@ -77,6 +80,35 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   usePaneScroll({ ref: box, sub: scrollKey ?? 'diffs' })
   // Each file's item as last made, by its path.
   const made = useRef(new Map<string, Made>())
+  // In a pane, lines are selected by their numbers (a click or a drag there): the target of the thread's next message
+  // (pane-target.ts), its rows as they are now; marked stale once the diff changes under it, or its file leaves it.
+  const inPane = useContext(WebViewPane)
+  const selected = useRef<{ path: string; range: DiffRange; text?: string }>(undefined)
+  const tellSelected = useCallback((stale?: string) => {
+    const at = selected.current
+    if (!inPane || !at) return
+    const index = files.indexOf(at.path)
+    const patch = index < 0 ? undefined : files.state(index).patch?.patch
+    const found = patch ? diffSelection(patch, at.range) : undefined
+    if (found && at.text === undefined) at.text = found.text
+    const why = stale ?? (index < 0 ? 'its file is no longer in the diff' : !found || found.text !== at.text ? 'the diff changed under it' : undefined)
+    if (!found && at.text === undefined) return reportSelection(inPane, inPane.pane, undefined)
+    reportSelection(inPane, inPane.pane, {
+      path: at.path, text: at.text ?? '', lines: found?.lines ?? [at.range.start, at.range.end], side: found?.side ?? (at.range.side === 'deletions' ? 'old' : 'new'),
+      ...(why ? { stale: why } : {}),
+    })
+  }, [inPane, files])
+  const onSelectedLines = useCallback((selection: { id: string; range: DiffRange } | null) => {
+    if (!inPane) return
+    if (!selection) {
+      // Dropped by the list as its file left it: stale, not gone.
+      if (selected.current && files.indexOf(selected.current.path) < 0) return tellSelected('its file is no longer in the diff')
+      selected.current = undefined
+      return reportSelection(inPane, inPane.pane, undefined)
+    }
+    selected.current = { path: selection.id, range: selection.range }
+    tellSelected()
+  }, [inPane, files, tellSelected])
 
   const itemOf = useCallback((index: number, fresh = false): CodeViewItem<A> => {
     const file = files.files[index]!
@@ -127,6 +159,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     }
     if (change.kind === 'file' && change.index < listed.current.length) {
       const path = files.files[change.index]?.path
+      if (path !== undefined && path === selected.current?.path) tellSelected()
       const before = path === undefined ? undefined : made.current.get(path)?.version
       const item = itemOf(change.index)
       if (item.version !== before) handle.updateItem(item)
@@ -153,7 +186,8 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     diffStyle: 'unified', overflow: wrap === true ? 'wrap' : 'scroll', stickyHeaders: true, hunkSeparators: 'line-info-basic',
     tokenizeMaxLength: PLAIN, tokenizeMaxLineLength: 1_000, maxLineDiffLength: 1_000,
     itemMetrics: { diffHeaderHeight: ROW, lineHeight: LINE }, layout: { paddingTop: 0, paddingBottom: 24, gap: 0 },
-  }), [dark, wrap])
+    ...(inPane ? { enableLineSelection: true } : {}),
+  }), [dark, wrap, Boolean(inPane)])
 
   const header = useCallback((item: CodeViewItem<A>) => <FileRow files={files} path={item.id} note={note} extra={extra} />, [files, note, extra])
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])
@@ -161,7 +195,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
 
   return (
     <CodeView<A, undefined> ref={view} className={`diffs${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
-      containerRef={box} onScroll={nearEnd} renderCustomHeader={header} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
+      containerRef={box} onScroll={nearEnd} renderCustomHeader={header} onSelectedLinesChange={onSelectedLines} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
   )
 }
 

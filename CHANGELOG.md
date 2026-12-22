@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Lead's board: the plan's title and summary have room above them (under a held note, say) and below, where the rows scroll.
+- The agent knows which panes are open beside its thread (sent with your messages, and its new `pane_list` tool), from what they are, never what they show; and lines you select in an editor or Changes go with your next message as a chip in the composer, so "why this?" needs no file named: take it off with ×, and it says Stale once its pane closes or the diff changes under it. Extensions: a pane kind described as `{ about, shares, private }`, and `OutgoingMessage.view`.
 - Lead's board follows a lane's pull request or Reforge Change on its row (draft or open, checks, review verdict; its name opens it beside), and a lane bound to one lands only when it merges into main, squash merges too, instead of by Land; Project settings → Review branches push to lets Lead publish and update its review branches on that remote without asking each time.
 - Lead's board: every row's text starts in one column, history and Now included, and every row's title is the same size.
 - Claude Opus 5.6 and Sonnet 5.6 are available with an Anthropic key.

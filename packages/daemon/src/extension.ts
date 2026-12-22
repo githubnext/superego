@@ -12,7 +12,7 @@
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superegotools/protocol'
 import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
-import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
+import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, PaneView, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
 import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -172,6 +172,11 @@ export type OutgoingMessage = {
    * `threads.start`'s prompt, the parent starting it.
    */
   from?: string
+  /**
+   * (API ^5.92) What the window it was sent from showed beside the thread (`thread.send`'s `view`): the pane the user
+   * last worked in, those on screen, and lines selected in one. Absent for anything but a window's message.
+   */
+  view?: PaneView
 }
 
 /**

@@ -2158,6 +2158,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .composer-item__card { display: flex; flex-direction: column; gap: 6px; max-width: 320px; }
 .composer-item__card img { max-width: 100%; max-height: 160px; object-fit: contain; align-self: flex-start; border-radius: var(--superego-radius-sm); }
 .composer-item__card code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Lines selected beside the thread, going with the message (pane-reference.tsx): its place in mono; once it no longer
+   holds, dashed and quiet, saying so. */
+.composer-target .attachment__name { font-family: var(--superego-mono); font-size: var(--superego-text-xs); }
+.composer-target.is-stale { background: none; outline: 1px dashed var(--superego-faint); outline-offset: -1px; color: var(--superego-muted); }
+.composer-target.is-stale .attachment__name { text-decoration: line-through; text-decoration-color: var(--superego-faint); }
+.composer-target__stale { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-status-blocked-text); }
+.composer-target__where { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); overflow-wrap: anywhere; }
 /* What an extension offers for the word being typed (skills, say), floating above the composer. */
 .completions { --completions-direction: up; position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); overflow: auto; overscroll-behavior: contain; scroll-padding-block: 4px; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
 .composer-box:not(:focus-within) .completions { display: none; }

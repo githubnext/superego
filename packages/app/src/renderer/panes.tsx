@@ -38,6 +38,7 @@ import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
+import { noteEngaged } from './pane-target.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -307,7 +308,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     if (autoFocusOnOpen(column)) focusRegion(column, { visible: false })
   }, [])
 
-  const focus = (pane?: string) => { if (pane !== focused) void dispatch('pane.focus', { thread: thread.id, ...(pane ? { pane } : {}) }, { machine: machine.id, source: 'panes' }) }
+  const focus = (pane?: string) => {
+    // The pane the user last worked in, kept in this window for their next message (pane-target.ts).
+    if (pane) noteEngaged({ machine: machine.id, thread: thread.id }, pane)
+    if (pane !== focused) void dispatch('pane.focus', { thread: thread.id, ...(pane ? { pane } : {}) }, { machine: machine.id, source: 'panes' })
+  }
   // A click on a column's own parts that leaves the focus outside it, or on its title (which a click focuses): the
   // focus goes to what's used there, the editor's text or the page, as the keyboard takes it there. Shown as a click's
   // would be, unless the click came from the keyboard (⏎ on the title).

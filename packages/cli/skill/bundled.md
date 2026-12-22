@@ -43,6 +43,8 @@ export const about = {
   name: 'orders', version: '1.0.0', api: '^5.22', title: 'Orders', description: 'Look orders up.', group: 'beside',
   panes: { order: 'an order, with its lines and status. Params: { id }' },   // the kinds its UI half draws, for pane_open
 } satisfies ExtensionAbout
+// (API ^5.92) A kind as `{ about, shares: ['id'] }`: the params of an open one the agent may be told (it's told its id
+// and kind, else); `private: true` for one whose content is the user's (a terminal's), told by id and kind only.
 // daemon.ts: defineDaemonExtension({ ...about, setup(superego) { … } })
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```

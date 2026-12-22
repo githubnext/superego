@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type LiveState } from '@earendil-works/pi-durable'
-import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type ProviderRejection, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
+import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type PaneView, type ProviderRejection, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
 import { attachmentsDir, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
@@ -690,7 +690,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * agent (`DaemonContext.exposure`); `from`, the thread it's from. Kept with it, as a `MESSAGE_ENTRY` (`answering`): every
    * input is one, a window's user's too (`{}`), so nothing else in a transcript passes for an input.
    */
-  const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false, prompt = false }: { context?: string; failed?: boolean; prompt?: boolean } = {}) => {
+  const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false, prompt = false, view }: { context?: string; failed?: boolean; prompt?: boolean; view?: PaneView } = {}) => {
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
     await ready(id, m, 'send to it')
@@ -698,7 +698,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (!origin.by && !origin.from) await snoozes.lookedAt(id)
     if (!m.meta.title) await updateMeta(id, (meta) => { meta.title = titleOf(text.trim() || attachments.map((a) => a.name).join(', ')) })
     const said = originOf(origin)
-    const words = await transformed(id, m, { text, attachments, ...said }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
+    const words = await transformed(id, m, { text, attachments, ...said, ...(view ? { view } : {}) }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
     // What the sending extension tells the agent alone, after what transforms made of the words.
     const told = Boolean(extra?.trim())
     const content = told ? [...typeof words === 'string' ? [{ type: 'text' as const, text: words }] : words, { type: 'text' as const, text: extra! }] : words
@@ -944,7 +944,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * those of extensions the thread goes without skipped, and a profile's for its own threads only. Untouched, it's sent
    * as it came.
    */
-  async function transformed(id: string, m: Mounted, message: Pick<OutgoingMessage, 'text' | 'attachments' | 'by' | 'exposure' | 'from'>, content: string | MessageBlock[]) {
+  async function transformed(id: string, m: Mounted, message: Pick<OutgoingMessage, 'text' | 'attachments' | 'by' | 'exposure' | 'from' | 'view'>, content: string | MessageBlock[]) {
     const without = extensions.withoutFor(id, m.meta)
     const applying = extensions.transformsFor(without, m.meta)
     if (!applying.length) return content

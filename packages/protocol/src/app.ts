@@ -51,6 +51,17 @@ export const agentName = (app: AppConfig) => app.agent ?? app.name
 export const remoteCommand = (app: AppConfig) => `${app.id} connect --start`
 
 /**
+ * (API ^5.92) A pane kind as an extension describes it (`ExtensionAbout.panes`): `about`, what it shows and its params,
+ * told to the agent. An open pane of the kind is told to the agent by its id and kind alone (it's metadata, not leave to
+ * read it), and `shares`: the params of it that are safe to say too (`['base']`: no secrets, nothing the user typed).
+ * `private`: what it shows is the user's (a terminal's output), and the agent is told nothing of an open one but that.
+ */
+export type PaneKindAbout = { about: string; shares?: string[]; private?: boolean }
+
+/** A pane kind's description, whichever way it's given. */
+export const paneKindAbout = (about: string | PaneKindAbout): PaneKindAbout => typeof about === 'string' ? { about } : about
+
+/**
  * What an optional extension is for, as Settings → Extensions & MCP groups it: `beside` a thread (panes and what fills them),
  * `agent` (what the agent can do and is told), `thread` (what the transcript and the composer show), `around` (getting
  * around the app: help, what's unread, focus).
@@ -118,8 +129,9 @@ export type ExtensionAbout = {
    * The kinds of pane its UI half draws (`superego.pane(kind, …)` there), each with what it shows and the params it
    * takes: told to the agent, so pane_open can open them. Declared here, the window tells each machine, so an
    * extension whose work is all in the window needs no daemon half for its panes. A profile's are for its threads.
+   * (API ^5.92) Or a `PaneKindAbout`: with what of an open one's params the agent may be told, or that it's private.
    */
-  panes?: Record<string, string>
+  panes?: Record<string, string | PaneKindAbout>
   /**
    * Files of its own in the data folder that hold keys, or values that may be (`mcp-auth.json`), by name: an agent that
    * reads the data folder (the Superego agent) never reads them.

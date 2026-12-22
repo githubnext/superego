@@ -5,9 +5,10 @@
 // Under it, Attach at the left, then what the caller adds beside it, and at the right. On a phone, as Messages has it: Attach a + at the
 // box's leading edge instead, the box a capsule.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import type { Attachment } from '@superegotools/protocol'
+import type { Attachment, PaneSelection } from '@superegotools/protocol'
 import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, shortcutAttributes, TextArea } from '@superegotools/ui'
 import type { HeldItem } from './composer-items.ts'
+import { TargetChip } from './pane-reference.tsx'
 import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
@@ -114,6 +115,8 @@ export type ComposerBoxProps = {
   /** What panes put in it to go with the message (composer-items.ts), a chip each after the files; and taking one off. */
   items?: readonly HeldItem[]
   onRemoveItem?(id: string): void
+  /** Lines selected beside the thread, to go with the message (pane-target.ts): a chip after the rest, to take off. */
+  target?: { selection: PaneSelection; onRemove(): void }
   /** Whether it takes files and completes words now (not while something above claims what's typed). */
   open?: boolean
   disabled?: boolean
@@ -139,7 +142,7 @@ export type ComposerBoxProps = {
   shortcut?: string | undefined
 }
 
-export function ComposerBox({ reads, where, className, text, setText, files, setFiles, items = [], onRemoveItem, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
+export function ComposerBox({ reads, where, className, text, setText, files, setFiles, items = [], onRemoveItem, target, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
   const registry = useRegistry()
   const input = useRef<HTMLTextAreaElement | null>(null)
   const setInput = (node: HTMLTextAreaElement | null) => {
@@ -279,7 +282,7 @@ export function ComposerBox({ reads, where, className, text, setText, files, set
   // The box: the words, what goes with them, and the one button at their end.
   const box = (
     <div className="dock__box" ref={dockBox}>
-      {(files.length > 0 || items.length > 0 || reads.pending) && open && (
+      {(files.length > 0 || items.length > 0 || target || reads.pending) && open && (
         <div className="composer__files">
           {files.map((file, index) => (
             <span key={`${file.name}-${index}`} className="attachment">
@@ -290,6 +293,7 @@ export function ComposerBox({ reads, where, className, text, setText, files, set
           ))}
           {reads.pending && <span className="composer__reading" role="status"><PaperclipIcon size={14} aria-hidden />Reading files…</span>}
           {items.map((item) => <ItemChip key={item.id} item={item} onRemove={() => onRemoveItem?.(item.id)} />)}
+          {target && <TargetChip selection={target.selection} onRemove={target.onRemove} />}
         </div>
       )}
       {error && <div className="composer__error">{error}</div>}

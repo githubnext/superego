@@ -5,9 +5,9 @@ import type { ExtensionAbout } from '@superegotools/protocol'
 export const PANE = 'processes'
 
 export const about = {
-  name: 'processes', version: '1.7.0', api: '^5.74', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.8.0', api: '^5.92', title: 'Processes', group: 'beside',
   description: 'Background jobs beside the thread, run by the machine: dev servers, watchers, a long build or test run not to block on. Their output, a wait that ends the moment one does (not a sleep), and a word when one ends after your turn. Not for ordinary commands.',
-  panes: { [PANE]: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }" },
+  panes: { [PANE]: { about: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }", shares: ['id'] } },
 } satisfies ExtensionAbout
 
 /** A thread's processes and its folder's, as a live value scoped by the thread's id: `ProcessInfo[]`. */
