@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# What a fresh Debian machine needs to work on Superego: build tools, ripgrep and lsof (Worktrees needs it to archive a
+# lane), mise with the Node mise.toml pins, pnpm at package.json's version, and the dependencies. Run from the
+# repository's root, by Amp's orbs and cloud machines alike; safe to run again. It doesn't install Superego as this
+# machine's daemon: scripts/install-machine.sh does that.
+set -euo pipefail
+started=$SECONDS
+phase() { echo "==> $*"; }
+
+if command -v apt-get > /dev/null; then
+  packages=(build-essential ca-certificates curl git ripgrep lsof unzip)
+  missing=()
+  for package in "${packages[@]}"; do
+    [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2> /dev/null) == installed ]] || missing+=("$package")
+  done
+  if ((${#missing[@]})); then
+    phase "System packages: ${missing[*]}"
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+  fi
+fi
+
+phase "Node, as mise.toml pins it"
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+command -v mise > /dev/null || curl -fsSL https://mise.run | sh
+mise trust --quiet mise.toml
+mise install --quiet
+eval "$(mise env -s bash)"
+
+pnpm_version=$(sed -n 's/.*"packageManager": *"pnpm@\([^"+]*\).*/\1/p' package.json)
+if [[ $(pnpm --version 2> /dev/null || true) != "$pnpm_version" ]]; then
+  phase "pnpm $pnpm_version"
+  mise use -g --quiet "pnpm@$pnpm_version"
+fi
+
+phase "Dependencies"
+# Electron's own binary only for the desktop app and `pnpm smoke`: unset this and run `pnpm install` again for those.
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 CI=1 pnpm install --frozen-lockfile
+echo "==> Done in $((SECONDS - started))s"
