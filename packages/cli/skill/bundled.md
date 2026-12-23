@@ -49,10 +49,13 @@ export const about = {
 // (API ^5.93) `key: ['id']`: the params that name what an open one shows, so pane_open of the same keeps it (its other
 // params taken in) rather than opening another; `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }:
 // show a card, marked', params: obj({ card: str() }) } }`: what pane_read and pane_act may do in an open one, done by
-// its UI half's `usePaneActs` (ui.md, Read and acted in). The daemon refuses the rest (a private kind, an act not here,
+// its UI half's `usePaneActs` (window.md, Read and acted in). The daemon refuses the rest (a private kind, an act not here,
 // args that don't fit), and another thread's pane. These need `api: '^5.93'`. (API ^5.94) `instead: 'board_read reads
 // it'`: where pane_read and pane_act don't reach an open one (no read, or private), what does, or why nothing does: told
 // with the kind and with their refusal. Every kind says one or the other ([by capability](#pane-kinds-by-capability)).
+// (API ^5.95) `resume: { about: 'the card on screen', replaces: ['card'] }`: where an open one comes back to, on any
+// device, kept by its UI half's `usePaneResume` (window.md, Where a pane was left); `replaces`, params that say where it was
+// opened at, dropped once the user's own place is kept. Needs `api: '^5.95'`.
 // daemon.ts: defineDaemonExtension({ ...about, setup(superego) { … } })
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```

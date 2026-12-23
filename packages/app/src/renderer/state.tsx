@@ -155,6 +155,8 @@ const useShellState = (): ShellState => need(useContext(Context))
 
 /** Every machine: this computer and the configured ones, with their connection state. */
 export const useMachines = () => need(useContext(MachinesContext))
+/** Every machine, where the window has them (drawn in a window); none, outside one (a view drawn alone). */
+export const useMachinesIfAny = (): readonly MachineEntry[] => useContext(MachinesContext) ?? []
 /** The machine of the thread selected, if one is: for what follows it without the thread itself (its actions' keys). */
 export const useSelectedMachine = () => need(useContext(SelectionMachineContext)).selection?.machine
 /**

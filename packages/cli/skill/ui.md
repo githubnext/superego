@@ -277,7 +277,8 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 | `useTabNote(note, key)` | a note on its tab (Changes: `<DiffSizeStat size />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
 | `usePaneMention({ kind, id, title? })` | (API ^5.23) what it shows, as a mention: [A pane's mention](#a-panes-mention) |
-| `usePaneActs({ read, reveal, … })` | (API ^5.93) what the agent's `pane_read` and `pane_act` do in it, and your keys through the same handlers: [Read and acted in](#read-and-acted-in) |
+| `usePaneActs({ read, reveal, … })` | (API ^5.93) what the agent's `pane_read` and `pane_act` do in it, and your keys through the same handlers: [Read and acted in](window.md#read-and-acted-in) |
+| `usePaneResume({ version, ready, capture, restore, scroller })` | (API ^5.95) where it was left, come back to on any device: [Where a pane was left](window.md#where-a-pane-was-left) |
 | `data-focus` | on what takes the keys (with `tabIndex`): going to the pane focuses it, and so does drawing it after (once loaded) while the pane holds the focus. Without one, the pane itself |
 
 #### A pane's mention
@@ -298,44 +299,6 @@ function NotePane({ pane }: PaneProps) {
   const slug = (pane.params as { slug?: string }).slug
   usePaneMention(slug ? { kind: 'note', id: slug } : undefined)
   return <article>{slug}</article>
-}
-```
-
-#### Read and acted in
-
-(API ^5.93) The agent reads an open pane with `pane_read` and acts in it with `pane_act`, as far as its kind says
-(`PaneKindAbout`'s `read` and `acts`, in your `about`: [bundled.md](bundled.md)); the window that draws the pane does
-it, with the handlers its component gives `usePaneActs`. Each takes the act's args (as your schema took them) and
-`{ by, rev }` (`by`: `'agent'` or `'user'`; `rev`: the version the agent last read), and answers `{ ok: true, text, rev? }`
-(the words the agent gets) or `refuse(kind, message)`: `stale` (`rev` isn't what it shows), `dirty` (unsaved edits),
-`invalid`, `failed`. While the user's keyboard is in the pane, an agent's act is refused (`busy`) before yours runs.
-Move what it shows and mark it; never take the keyboard, bring the pane forward or open another. Say what the agent
-showed with `<PaneMoved onBack onDone>` under its header, gone at the user's next click or key in the pane. Give your
-own keys the same handler (`by: 'user'`), so what the agent can do is what a key does. A pane not drawn in any window
-isn't read: the agent's told so. The editor and Changes (and any pane drawing `DiffFilesView`) do `read` and `reveal`,
-a folder `read` and `reveal { path }`, Processes `read`, `select` and `follow`. An act that names what it shows (a path, a
-process) rather than a place on screen needs no `rev`. A kind the agent can't read or act in this way says what does
-instead, or why nothing does (`instead`, API ^5.94: a Browser pane's page is the browser tools', a terminal's output the
-user's); [every bundled kind, by capability](bundled.md#pane-kinds-by-capability). Check yours against what it declares
-with `checkPaneKind` ([guide.md](guide.md#a-pane-kind-against-what-it-declares)).
-
-<!-- check: module; declare const cards: { id: string }[]; declare const version: string -->
-```tsx
-import { useState } from 'react'
-import { PaneMoved, refuse, usePaneActs, type PaneProps } from 'superego/ui'
-
-export function BoardPane({ pane }: PaneProps) {
-  const [shown, setShown] = useState<string>()
-  usePaneActs({
-    read: () => ({ ok: true, text: `Board ${pane.id}: ${cards.length} cards, ${shown ?? 'none'} shown`, rev: version }),
-    reveal: ({ card }, { rev }) => {
-      if (rev && rev !== version) return refuse('stale', 'The board changed since you read it.')
-      if (!cards.some((c) => c.id === card)) return refuse('invalid', `No card ${card}.`)
-      setShown(String(card))
-      return { ok: true, text: `Showing card ${card}.` }
-    },
-  })
-  return <>{shown && <PaneMoved onDone={() => setShown(undefined)}>Shown by the agent: card {shown}</PaneMoved>}…</>
 }
 ```
 

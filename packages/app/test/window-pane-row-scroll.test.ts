@@ -72,7 +72,8 @@ it('gives the focus to the column a swipe settles on, on a phone', async () => {
 
   await scrollRowTo(400)
   await ui.until(() => focused().length > 0, 'the swipe settled')
-  expect(focused()).toEqual([{ thread: 'paned', pane: 'p1' }])
+  // The window's own (quiet): kept as where the user last was, not followed by another window showing the thread.
+  expect(focused()).toEqual([{ thread: 'paned', pane: 'p1', quiet: true }])
 })
 
 it('scrolls the row on while a handle is held at its edge, the column growing with it', async () => {

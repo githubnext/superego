@@ -19,11 +19,15 @@ import { RevealCall, useReveal } from './reveal.ts'
 import { scrollBehavior } from './scroll.ts'
 import { heightHold } from './settle-height.ts'
 import { endKeeper, type EndKeeper } from './keep-end.ts'
+import { usePaneResume, type ResumeOutcome } from './pane-resume.tsx'
 
 /** How long a place shown on asking (a call, a question) stays lit. */
 const LIT_MS = 1_600
 /** Far enough up from the end to be offered the way back down. */
 const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 200
+
+/** Where a thread shown in a pane was left: the message at its top (its transcript item's key), or its end. */
+type ThreadAnchor = { item?: string; end?: boolean }
 
 /**
  * Merge sorted or incoming entries into an already-sorted `entries` array in place of copying + re-sorting every
@@ -231,11 +235,48 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     return () => clearTimeout(retry)
   }, [revealing, view, atStart, older.loading])
 
+  // In a pane (another thread beside this one), where it was left, on any device (pane-resume.tsx): the message at its
+  // top, or its end. A message not drawn yet is in earlier ones, loaded until it's found; not there once its start is,
+  // it's gone (cleared, or forked from before it).
+  const [seeking, setSeeking] = useState<{ item: string; done(outcome: ResumeOutcome): void }>()
+  const resume = usePaneResume<ThreadAnchor>({
+    version: 1, ready: drawn && readOnly,
+    scroller: () => scroller.current,
+    capture: () => {
+      const el = scroller.current
+      if (!el || keeper.current?.pinned) return { end: true }
+      const top = el.getBoundingClientRect().top + 8
+      let at: HTMLElement | undefined
+      for (const item of el.querySelectorAll<HTMLElement>('[data-item]')) {
+        const box = item.getBoundingClientRect()
+        if (box.top <= top || !at) at = item
+        if (box.top > top) break
+      }
+      return at?.dataset.item ? { item: at.dataset.item } : { end: true }
+    },
+    restore: (at) => at.item === undefined ? { ok: true } : new Promise<ResumeOutcome>((done) => setSeeking({ item: at.item!, done })),
+  })
+  useEffect(() => {
+    const el = scroller.current
+    if (!seeking || !el || !view) return
+    const found = el.querySelector<HTMLElement>(`[data-item="${CSS.escape(seeking.item)}"]`)
+    if (found) {
+      keeper.current?.release()
+      el.scrollTop += found.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+      setSeeking(undefined)
+      seeking.done({ ok: true })
+    } else if (atStart) {
+      setSeeking(undefined)
+      seeking.done({ gone: "The message you left it at isn't in this thread any more." })
+    } else if (!older.loading) loadOlder()
+  }, [seeking, view, atStart, older.loading])
+
   return (
     <LinkPlace.Provider value={links}>
     <Images.Provider value={images}>
     <WaitingBoardContext.Provider value={waiting}>
     <div className={`thread ${readOnly ? 'thread--read-only' : ''}`}>
+      {resume.note}
       {/* The thread itself can hold the focus, to read and scroll from the keyboard; typing there goes on to the prompt (space pages down). */}
       <div className="thread__scroll" ref={scroller} tabIndex={-1}
         onKeyDown={(e) => {

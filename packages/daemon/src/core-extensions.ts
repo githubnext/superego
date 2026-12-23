@@ -253,15 +253,16 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       })),
     },
     {
-      name: 'panes', version: '1.0.0', api: '^5.93', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
+      name: 'panes', version: '1.1.0', api: '^5.95', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
       panes: {
         editor: {
           about: '{ path }: a file, for the user to read and edit', shares: ['path'], key: ['path'],
           read: "the file it shows, the lines on screen and selected, whether it has unsaved edits, and its rev",
           acts: { reveal: { about: "{ line, to?, path? }: show lines line–to, marked (path: another file, shown in it instead)", params: EDITOR_REVEAL } },
+          resume: { about: 'the line at the top of the file, found again by its text when the file changed', replaces: ['line'] },
         },
-        thread: { about: '{ thread }: another conversation', shares: ['thread', 'machine'], key: ['thread', 'machine'] },
+        thread: { about: '{ thread }: another conversation', shares: ['thread', 'machine'], key: ['thread', 'machine'], resume: { about: 'the message at the top, or its end' } },
       },
       setup: (s) => {
         s.agent(panesPart)

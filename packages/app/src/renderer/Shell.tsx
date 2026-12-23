@@ -10,7 +10,7 @@ import type { SettingsSnapshot } from '@superegotools/protocol'
 import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superegotools/ui'
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
-import { useSettings, watched } from './client.ts'
+import { call, has, useSettings, watched } from './client.ts'
 import { useRegistry, styleScope } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
 import { focusPrompt, focusSidebar, promptField } from './focus.ts'
@@ -37,6 +37,7 @@ import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
 import { HotkeyHints } from './hotkey-hints.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
 import { answerPaneAct } from './pane-acts.tsx'
+import { viewTo } from './window-lease.ts'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
@@ -73,6 +74,11 @@ export function Shell() {
   const { projects } = useProjects()
   const [log, setLog] = useState(false)
   const machines = useMachines()
+  // Each machine that takes it is told what this window shows beside its threads (window-lease.ts), afresh as it connects.
+  const viewing = machines.map((m) => `${m.id}:${m.state === 'connected' && has(m, 'client-view') ? 1 : 0}`).join()
+  useEffect(() => {
+    for (const m of machines) viewTo(m.id, m.state === 'connected' && has(m, 'client-view') ? (view) => call(m.id, 'client.view', view) : undefined)
+  }, [viewing])
   const { selection, machine, thread } = useSelection()
   // A project's conversation is titled with the project's name, as the title bar wide does.
   const allProjects = useAllProjects()

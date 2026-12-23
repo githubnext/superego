@@ -9,6 +9,7 @@ import { attachmentsDir, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
 import type { DaemonApi, MessageBlock, OutgoingMessage, ThreadActivity } from './extension.ts'
+import { dropCheckpoint } from './pane-resume.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type CatalogEntry, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
@@ -341,7 +342,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...(meta.model || meta.thinking ? { chosen: { ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}) } } : {}),
       ...(meta.profile ? { profile: meta.profile } : {}),
       ...extensions.modelFromOf(id, meta),
-      ...(meta.panes?.length ? { panes: meta.panes, ...(meta.pane ? { pane: meta.pane } : {}) } : {}),
+      ...(meta.panes?.length ? { panes: meta.panes, ...(meta.pane ? { pane: meta.pane } : {}), ...(meta.paneAsked ? { paneAsked: meta.paneAsked } : {}) } : {}),
       ...(meta.width !== undefined ? { width: meta.width } : {}), ...(meta.lastWidth !== undefined ? { lastWidth: meta.lastWidth } : {}),
       ...(meta.paneLayout ? { paneLayout: meta.paneLayout } : {}),
       project: projectOf(root),
@@ -994,7 +995,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         // Named by its key, it takes in the rest (a line to show): what it shows is the opener's then.
         const merged = { ...paramsOf(found), ...paramsOf(pane) }
         const changed = key && pane.params !== undefined && JSON.stringify(merged) !== JSON.stringify(paramsOf(found))
-        if (changed) found.params = merged
+        // Shown anew (another line asked for): where it was left is past (pane-resume.ts).
+        if (changed) { found.params = merged; dropCheckpoint(meta, found.id) }
         if (!pane.by) delete found.by
         else if (changed) found.by = pane.by
       }
@@ -1021,6 +1023,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       closed = clone(meta.panes ?? [])
       delete meta.panes
       delete meta.pane
+      dropCheckpoint(meta)
     })
     for (const stop of transcriptWatches.get(id) ?? []) void stop()
     await tellPaneClosed(id, closed)

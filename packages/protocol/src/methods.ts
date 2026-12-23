@@ -8,6 +8,7 @@ import type { AuthEvent, CustomProviderInput, Json, SettingsSnapshot } from './s
 import type { Status } from './status.ts'
 import type { MachineVersion } from './version.ts'
 import type { PaneActRequest } from './pane-acts.ts'
+import type { PaneCheckpoint, PaneCheckpointResult, PaneCheckpointWrite, WindowView } from './pane-resume.ts'
 
 /**
  * The protocol's generation. It changes only for a break no feature flag can bridge; a daemon and client of different
@@ -132,9 +133,11 @@ export function unsigned(text: string, from: ThreadId): string {
  * editable sibling handoff without inference. `pane-layout`: the `pane.setLayout` action, and the pane layout kept with
  * a thread (`ThreadInfo.paneLayout`). `file-folders`: the `file.folders` action, the folders in a folder. `pane-view`:
  * `thread.send`'s `view`, what the sending window showed beside the thread (`PaneView`). `pane-acts`: it asks a window
- * drawing a pane to read or act in it (`pane.act`), answered by the `pane.answer` action (pane-acts.ts).
+ * drawing a pane to read or act in it (`pane.act`), answered by the `pane.answer` action (pane-acts.ts). `pane-resume`:
+ * the `pane.resume` and `pane.checkpoint` methods, where a thread's panes were left (pane-resume.ts). `client-view`: the
+ * `client.view` method, what a window shows beside a thread, by which acts in a pane go to the window the user is in.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -248,8 +251,16 @@ export type ThreadInfo = {
   cost?: number
   /** The panes open beside it, and the one in front (none: the thread itself). */
   panes?: Pane[]
-  /** The id of the pane in front. */
+  /**
+   * The id of the pane in front: where the user last was, in any window. A window takes it as it first shows the thread;
+   * after that it follows only `paneAsked`.
+   */
   pane?: string
+  /**
+   * (`pane-resume`) Counts the times a pane was brought forward on purpose (`pane.focus` from a command or an extension,
+   * not a window's own: `quiet`): a window showing the thread brings it forward as this changes, and not as `pane` does.
+   */
+  paneAsked?: number
   /**
    * How wide its own column is, as the user left it (`pane.resize`): a factor of the window's width (0.42), so it's the
    * same proportion in any window. `width` beside its panes (or the mat), `lastWidth` alone (which, left as it is,
@@ -892,6 +903,15 @@ export type Methods = {
   'thread.activity': { params: { thread: ThreadId }; result: { activity: ThreadActivity | null } }
   /** Snapshot of the conversation view, then `watch.ops` notifications with Chord delta ops against it. Images as `ImageStub`s. */
   'thread.watch': { params: { thread: ThreadId }; result: { sub: string; value: ConversationView } }
+  /** (`pane-resume`) Where a thread's open panes were left: each one's checkpoint, by pane id (pane-resume.ts). */
+  'pane.resume': { params: { thread: ThreadId }; result: Record<string, PaneCheckpoint> }
+  /** (`pane-resume`) Keep where a pane was left, the user's place in it (`PaneCheckpointWrite`). */
+  'pane.checkpoint': { params: PaneCheckpointWrite; result: PaneCheckpointResult }
+  /**
+   * (`client-view`) What this window shows beside a thread of this machine's now (`WindowView`), as it settles: the
+   * last said holds until the next, or the connection ends.
+   */
+  'client.view': { params: WindowView; result: null }
   /**
    * Snapshot of the thread list, then `threads.changed` notifications with the whole list. `hidden`: the threads no list
    * shows instead (extensions' own), for a window showing one; `snoozed`, the snoozed ones instead (`thread-snooze`).

@@ -316,7 +316,7 @@ expect(badge.find('.thread-badge')?.title).toBe('database')
 
 ### A pane kind against what it declares
 
-(API ^5.93) A pane kind that tells the agent what it does in an open one ([Read and acted in](ui.md#read-and-acted-in))
+(API ^5.93) A pane kind that tells the agent what it does in an open one ([Read and acted in](window.md#read-and-acted-in))
 is checked against it with the conformance fixtures, each answering the problems found, saying why (none: it conforms):
 
 | | |

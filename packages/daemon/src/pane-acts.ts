@@ -2,18 +2,39 @@
 // the `pane.act` action for the command line, through one gate. What the daemon knows it checks itself, and refuses
 // saying why: a pane that isn't the thread's (another thread's id, one closed), a kind the thread doesn't show or that's
 // private, an act its owner doesn't offer, args that don't fit its schema. The rest is the window's (protocol's
-// `pane.act`): the user's windows are asked one at a time, the most recently active first, and the first that draws the
-// pane does it with the owner's handler, or refuses (stale, unsaved edits, the user working in it). None answering: no
-// window draws it now, and nothing was done.
+// `pane.act`), asked of the one the user is in: each window says what it shows beside a thread as that settles
+// (`client.view`), and those that draw the pane are asked one at a time, the one with the user's focus showing it first,
+// then one showing it, then one drawing it out of sight; a window that doesn't say (older) after those, and one that
+// says it doesn't draw it not at all. The first that answers does it with the owner's handler, or refuses (stale,
+// unsaved edits, the user working in it); one silent past its wait (gone to sleep), the next is asked. None answering:
+// no window draws it now, and nothing was done.
 import { randomUUID } from 'node:crypto'
-import { PANE_ACT_WAIT, PANE_READ, RpcError, valueChecker, type Json, type Pane, type PaneActAnswer, type PaneActRequest } from '@superegotools/protocol'
+import { PANE_ACT_WAIT, PANE_READ, RpcError, valueChecker, type Json, type Pane, type PaneActAnswer, type PaneActRequest, type WindowView } from '@superegotools/protocol'
 import type { PaneKinds } from './pane-context.ts'
 
 /** A kind with its article: "An editor", "A diff". */
 const a = (kind: string) => `${/^[aeiou]/i.test(kind) ? 'An' : 'A'} ${kind}`
 
-/** A window to ask, as `Clients.windowPeers` gives them. */
-export type PaneWindow = { info: { id: string; label: string }; notify(method: string, params: unknown): void }
+/** A window to ask, as `Clients.windowPeers` gives them: with what it said it shows, if it says. */
+export type PaneWindow = { info: { id: string; label: string }; view?: WindowView; notify(method: string, params: unknown): void }
+
+/**
+ * The windows to ask about `pane` of `thread`, in the order to ask them (`windows` comes most recently active first,
+ * kept so among equals): the one the user is in and showing it, one showing it, one with the user's focus drawing it
+ * out of sight, one drawing it hidden; then those that say nothing of what they show. One that says it doesn't draw it
+ * isn't asked.
+ */
+export function windowsFor(windows: readonly PaneWindow[], thread: string, pane: string): PaneWindow[] {
+  const rank = ({ view }: PaneWindow) => {
+    if (!view) return 4
+    if (view.thread !== thread || !view.drawn?.includes(pane)) return undefined
+    const visible = Boolean(view.visible?.includes(pane))
+    return visible ? (view.focused ? 0 : 1) : view.focused ? 2 : 3
+  }
+  return windows.flatMap((window, at) => { const r = rank(window); return r === undefined ? [] : [{ window, r, at }] })
+    .sort((a, b) => a.r - b.r || a.at - b.at)
+    .map(({ window }) => window)
+}
 
 /** What's asked: the thread and its pane (by id), the act (`read`, or one of its kind's), its args, and whose it is. */
 export type PaneAsk = { thread: string; pane: string; act: string; args?: Json; rev?: string; by: 'agent' | 'user' }
@@ -22,7 +43,7 @@ export type PaneAsk = { thread: string; pane: string; act: string; args?: Json; 
 export type PaneActs = ReturnType<typeof createPaneActs>
 
 export function createPaneActs({ windows, panesIn, kindsOf, wait = PANE_ACT_WAIT }: {
-  /** The user's windows now, the most recently active first. */
+  /** The user's windows now, the most recently active first, with what each says it shows. */
   windows(): PaneWindow[]
   /** A thread's open panes. Throws for a thread there isn't. */
   panesIn(thread: string): Promise<readonly Pane[]>
@@ -89,7 +110,7 @@ export function createPaneActs({ windows, panesIn, kindsOf, wait = PANE_ACT_WAIT
   async function act(ask: PaneAsk): Promise<{ text: string; rev?: string; shown?: boolean }> {
     try {
       const pane = await gate(ask)
-      for (const window of windows()) {
+      for (const window of windowsFor(windows(), ask.thread, pane.id)) {
         const request: PaneActRequest = { request: randomUUID(), thread: ask.thread, pane: pane.id, act: ask.act, by: ask.by, ...(ask.args !== undefined ? { args: ask.args } : {}), ...(ask.rev ? { rev: ask.rev } : {}) }
         const answer = await askOne(window, request)
         if (!answer) continue

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// Scroll position kept per pane: restored across thread switches, remounts, and window reloads (localStorage),
-// for code files, Markdown (live and rendered), and other scrollable panes using usePaneScroll.
+// Scroll position kept per pane: restored across thread switches, remounts, and window reloads (localStorage), for
+// scrollable panes using usePaneScroll. An editor pane keeps its place as a line now (pane-resume.tsx): its old pixel
+// scroll is taken over once, then where the machine kept it is gone back to, by its text when the file changed.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createElement as h } from 'react'
 import { writeFileSync } from 'node:fs'
@@ -10,18 +11,6 @@ import { flushPaneScroll, getPaneScroll, resetPaneScroll, setPaneScroll, usePane
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
-
-/** Make `el` behave like a real scrollable box in happy-dom (clamping scrollTop to scrollHeight - clientHeight). */
-function mockScrollable(el: HTMLElement, height: number, content: number) {
-  let top = el.scrollTop
-  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => height })
-  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => content })
-  Object.defineProperty(el, 'scrollTop', {
-    configurable: true,
-    get: () => top,
-    set(value: number) { top = Math.max(0, Math.min(value, Math.max(0, content - height))) },
-  })
-}
 
 const longLines = (n: number, prefix = 'line') => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join('\n')
 
@@ -76,64 +65,35 @@ describe('pane-scroll store', () => {
 })
 
 describe('pane scroll restoration', () => {
-  it('restores a code editor pane across thread switches and window reloads', async () => {
+  it("brings an editor pane's old pixel scroll over once, then comes back to the line kept by the machine, found by its text", async () => {
     const t1 = await daemon.thread(undefined, { title: 'one' })
     const t2 = await daemon.thread(undefined, { title: 'two' })
-    writeFileSync(join(t1.cwd, 'main.ts'), longLines(120, 'export const line ='))
-    await daemon.dispatch('pane.open', { thread: t1.id, kind: 'editor', params: { path: 'main.ts' } })
+    const file = join(t1.cwd, 'main.ts')
+    writeFileSync(file, longLines(120, 'export const line ='))
+    const pane = await daemon.dispatch<{ id: string }>('pane.open', { thread: t1.id, kind: 'editor', params: { path: 'main.ts' } })
 
-    ui = await mountUi({ window: true, machines: [daemon], select: { thread: t1.id } })
-    await ui.until(() => Boolean($('.file-editor__scroll .cm-editor')), 'code editor mounted')
-    const scroller = $('.file-editor__scroll')!
-    scroller.scrollTop = 340
-    scroller.dispatchEvent(new Event('scroll'))
-
-    // Switch to another thread and back: pane unmounts and remounts.
-    await ui.dispatch('thread.select', { machine: 'local', thread: t2.id })
-    await ui.until(() => !$('.file-editor__scroll'), 'editor unmounted on other thread')
-    await ui.dispatch('thread.select', { machine: 'local', thread: t1.id })
-    await ui.until(() => Boolean($('.file-editor__scroll .cm-editor')), 'code editor remounted')
-    await ui.until(() => $('.file-editor__scroll')!.scrollTop === 340, 'scroll restored after thread switch')
-
-    // Simulate a window reload: unmount UI, keep localStorage snapshot, wipe in-memory cache, mount fresh UI.
-    await ui.unmount()
-    ui = undefined
-    const persisted = localStorage.getItem('superego.pane.scroll')
-    expect(persisted).toContain('340')
+    // Kept by a window before as pixels (pane.scroll): taken once, as it first shows, then gone.
+    const legacy = `local/${t1.id}/${pane.id}/main.ts`
     ui = await mountUi({ window: true, machines: [daemon], select: { thread: t2.id } })
-    localStorage.setItem('superego.pane.scroll', persisted!)
+    localStorage.setItem('superego.pane.scroll', JSON.stringify({ [legacy]: 340 }))
     resetPaneScroll()
     await ui.dispatch('thread.select', { machine: 'local', thread: t1.id })
-    await ui.until(() => Boolean($('.file-editor__scroll .cm-editor')), 'code editor mounted after reload')
-    await ui.until(() => $('.file-editor__scroll')!.scrollTop === 340, 'scroll restored after reload')
-  })
+    await ui.until(() => Boolean($('.file-editor__scroll .cm-editor')), 'code editor mounted')
+    await ui.until(() => $('.file-editor__scroll')!.scrollTop === 340, 'its pixels taken once')
+    flushPaneScroll()
+    expect(getPaneScroll(legacy)).toBeUndefined()
+    await ui.unmount()
+    ui = undefined
 
-  it('restores a Markdown editor in rendered mode without clobbering to 0 on mount', async () => {
-    const t1 = await daemon.thread(undefined, { title: 'md-one' })
-    const t2 = await daemon.thread(undefined, { title: 'md-two' })
-    writeFileSync(join(t1.cwd, 'README.md'), `# Title\n\n${longLines(80, 'Paragraph line')}`)
-    await daemon.dispatch('pane.open', { thread: t1.id, kind: 'editor', params: { path: 'README.md' } })
-
+    // Another device left it at line 60; the file changed since (two lines in above it): back at its text, said so.
+    await daemon.call('pane.checkpoint', { thread: t1.id, pane: pane.id, anchor: { v: 1, path: 'main.ts', line: 60, text: 'export const line = 60' }, view: 'phone', seq: 1 })
+    writeFileSync(file, `// one\n// two\n${longLines(120, 'export const line =')}`)
     ui = await mountUi({ window: true, machines: [daemon], select: { thread: t1.id } })
-    await ui.until(() => Boolean($('.file-editor__mode')), 'markdown editor mounted')
-    // Switch to Rendered mode.
-    const renderedBtn = [...document.querySelectorAll<HTMLButtonElement>('.file-editor__mode button')].find((b) => b.textContent === 'Rendered')!
-    renderedBtn.click()
-    await ui.until(() => Boolean($('.file-editor__rendered')), 'rendered markdown mounted')
-    const scroller = $('.file-editor__scroll')!
-    mockScrollable(scroller, 300, 2000)
-    scroller.scrollTop = 520
-    scroller.dispatchEvent(new Event('scroll'))
-
-    // Switch away and come back.
-    await ui.dispatch('thread.select', { machine: 'local', thread: t2.id })
-    await ui.until(() => !$('.file-editor__rendered'), 'markdown unmounted')
-    await ui.dispatch('thread.select', { machine: 'local', thread: t1.id })
-    await ui.until(() => Boolean($('.file-editor__rendered')), 'markdown remounted')
-    await ui.until(() => $('.file-editor__scroll')!.scrollTop === 520, 'rendered markdown scroll restored')
-    // Wait a couple of animation frames to verify the rendered-mode effect doesn't reset scroll to 0.
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-    expect($('.file-editor__scroll')!.scrollTop).toBe(520)
+    await ui.until(() => Boolean($('.file-editor__scroll .cm-editor')), 'code editor mounted again')
+    await ui.until(() => $('.file-editor .pane-moved')?.textContent?.includes('back at line 62 (it was 60)') === true, 'said where it came back')
+    expect($('.file-editor__scroll')!.scrollTop).toBeGreaterThan(0)
+    // The pixels aren't taken again: they went with the first look.
+    expect($('.file-editor__scroll')!.scrollTop).not.toBe(340)
   })
 
   it('restores a scrollable pane using usePaneScroll across remounts and reloads', async () => {

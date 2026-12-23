@@ -23,6 +23,7 @@ import { markdownFormattingKeymap } from './markdown-commands.ts'
 import { arrivals } from './arrivals.ts'
 import { useAppDark } from './appearance.ts'
 import { usePaneScroll } from './pane-scroll.ts'
+import { holdScroll } from './pane-resume.tsx'
 
 /** How Markdown shows: read, as a message is; in live preview; or as source. */
 export type TextMode = 'rendered' | 'live' | 'source'
@@ -68,6 +69,8 @@ export type TextEditorProps = {
   onSelection?(selection: { from: number; to: number; text: string } | undefined, outside?: boolean): void
   /** Set to what moves it from outside (`TextControl`) while it's drawn: lines shown and marked, what's on screen. */
   control?: RefObject<TextControl | null>
+  /** Its place is kept by its pane, as a line (pane-resume.tsx): not as a scroll in pixels. */
+  resumes?: boolean
 }
 
 /**
@@ -84,6 +87,10 @@ export type TextControl = {
   /** How far it's scrolled, to go back to (`scrollTo`). */
   scrollTop(): number
   scrollTo(top: number): void
+  /** Line `line` (1-based, kept in the text) at the top of its scroll, unmarked: where it was left. Rendered: about. */
+  toLine(line: number): void
+  /** What scrolls. */
+  scroller(): HTMLElement | null
 }
 
 /** Lines marked from outside (`TextControl.reveal`), until they're taken off. */
@@ -190,7 +197,7 @@ export function selectionOf(state: EditorState): { from: number; to: number; tex
 
 /** Text to edit (see the top of this file). */
 export function TextEditor({
-  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children, onSelection, control,
+  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children, onSelection, control, resumes = false,
 }: TextEditorProps) {
   const isMarkdown = markdown ?? (path ? isMarkdownPath(path) : true)
   /** The editor in live preview: shown, or kept behind the rendered text. */
@@ -346,6 +353,22 @@ export function TextEditor({
       },
       scrollTop: () => scroller.current?.scrollTop ?? 0,
       scrollTo(top) { if (scroller.current) scroller.current.scrollTop = top },
+      toLine(line) {
+        const editor = view.current
+        const el = scroller.current
+        if (!editor || !el) return
+        const lines = editor.state.doc.lines
+        const at = Math.min(Math.max(1, line), lines)
+        if (renderedRef.current) { el.scrollTop = Math.max(0, (at - 1) / lines * el.scrollHeight); return }
+        const place = () => {
+          const top = editor.lineBlockAt(editor.state.doc.line(at).from).top
+          el.scrollTop = editor.documentTop - el.getBoundingClientRect().top + el.scrollTop + top
+        }
+        // Again as the lines around are measured (the editor guesses the height of those it hasn't drawn), until it
+        // holds.
+        holdScroll(el, () => { if (view.current) place() })
+      },
+      scroller: () => scroller.current,
     }
     return () => { control.current = null }
   }, [control])
@@ -376,6 +399,7 @@ export function TextEditor({
     ...(path ? { sub: path } : {}),
     ...(place ? { key: place } : {}),
     restore: !line,
+    off: resumes,
     onRestore: (el) => { through.current = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight) },
   })
   useLayoutEffect(() => {

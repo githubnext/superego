@@ -9,7 +9,7 @@ import {
 } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
-  bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
+  bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetLocalFocus, resetPaneResume, resetProfileUi, resetWindowView,
   scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superegotools/app/internals'
@@ -754,6 +754,10 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       // The next window fetches its profiles' UI afresh, and keeps no thread or answer of this one's.
       resetProfileUi()
       resetClient()
+      // A new page next: where it had panes (its focus beside each thread, where each was left) and what it showed.
+      resetLocalFocus()
+      resetPaneResume()
+      resetWindowView()
       // What that let go of (a shown thread's transcript, kept warm) stops a microtask later: while the DOM is still here.
       await Promise.resolve()
       if (profile) mountedProfiles.splice(mountedProfiles.lastIndexOf(profile.ref), 1)

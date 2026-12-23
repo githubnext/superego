@@ -10,6 +10,7 @@ import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts
 import type { Relay } from './relay.ts'
 import { paneParams, type Threads, type ThreadStart } from './threads.ts'
 import { actText, type PaneActs } from './pane-acts.ts'
+import { dropCheckpoint } from './pane-resume.ts'
 
 /** The setting that lets outside agents (`superego mcp`) start threads here. Off unless turned on. */
 export const OUTSIDE_THREADS = 'outside.startThreads'
@@ -178,7 +179,10 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
         found = true
         // What it shows is the user's now (Pane's `by`), unless the agent's act changed it.
         if (params !== undefined) {
-          target.params = paneParams(params)
+          const next = paneParams(params)
+          // What it shows changed (another file, another base): where it was left is of something else (pane-resume.ts).
+          if (JSON.stringify(next) !== JSON.stringify(target.params ?? null)) dropCheckpoint(meta, pane)
+          target.params = next
           if (by) target.by = by
           else delete target.by
         }
@@ -200,6 +204,7 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
         // A plain copy: what the transaction hands over is only valid inside it.
         closed = clone(meta.panes![index])
         meta.panes!.splice(index, 1)
+        dropCheckpoint(meta, pane)
         // The focus moves left: to the pane before it, or (it was the first) the thread.
         if (meta.pane === pane) meta.pane = meta.panes![index - 1]?.id
         if (!meta.pane) delete meta.pane
@@ -265,9 +270,15 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'pane.focus', title: 'Bring a pane to the front', expose: ['ui', 'cli'], ...thread,
-    params: obj({ thread: str(), pane: opt(str()) }),
-    async run({ thread: id, pane }) {
-      await threads.updateMeta(id, (meta) => { if (pane && meta.panes?.some((p) => p.id === pane)) meta.pane = pane; else delete meta.pane })
+    // `quiet`: a window's own focus moving (a click, a key, a swipe): kept as where the user last was, for a window yet to
+    // show the thread, and not followed by those showing it. Else (a command, an extension) every window brings it forward.
+    params: obj({ thread: str(), pane: opt(str()), quiet: opt(bool()) }),
+    async run({ thread: id, pane, quiet }) {
+      await threads.updateMeta(id, (meta) => {
+        if (pane && meta.panes?.some((p) => p.id === pane)) meta.pane = pane
+        else delete meta.pane
+        if (!quiet) meta.paneAsked = (meta.paneAsked ?? 0) + 1
+      })
       return null
     },
   }))

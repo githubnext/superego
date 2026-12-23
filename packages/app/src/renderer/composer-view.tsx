@@ -20,6 +20,7 @@ import { threadTarget } from './sidebar/drop.ts'
 import { usePromptState } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
+import { localFocus } from './pane-focus.ts'
 import { givenBackSelection } from './pane-reference.tsx'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
@@ -227,7 +228,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
   // focused, that pane does (panes.tsx).
   const registry = useRegistry()
-  const paneFocused = shownPanes(registry, { machine: machine.id, thread }).some((pane) => pane.id === thread.pane)
+  const paneFocused = shownPanes(registry, { machine: machine.id, thread }).some((pane) => pane.id === localFocus(machine.id, thread))
   useEffect(() => { if (autoFocusOnOpen(input.current) && !paneFocused) input.current?.focus() }, [thread.id])
   // Files going with the next message: picked, dropped on the composer or pasted into it.
   const target = threadTarget(machine.id, thread.id)

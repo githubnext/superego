@@ -14,6 +14,7 @@ import type { Allowances, ProfileKeys, ProfileRef } from './profiles.ts'
 import type { ProfileSources } from './profile-sources.ts'
 import type { Projects } from './projects.ts'
 import type { Values } from './values.ts'
+import type { KeptCheckpoint } from './pane-resume.ts'
 
 /** The context the daemon's own work runs in: none of it is cancelled from outside. */
 export const context = BACKGROUND_CONTEXT
@@ -76,6 +77,10 @@ export type ThreadMeta = {
   /** The panes open beside it, and the one in front. */
   panes?: Pane[]
   pane?: string
+  /** `pane.focus` not a window's own, counted: what live windows follow (ThreadInfo's `paneAsked`). */
+  paneAsked?: number
+  /** Where each open pane was left, by its id (pane-resume.ts): not told in `ThreadInfo`, read as a window shows it. */
+  checkpoints?: Record<string, KeptCheckpoint>
   /** Its own column's width, a factor of the window's: beside its panes, and with none (see ThreadInfo's). */
   width?: number; lastWidth?: number
   /** How its panes are laid out beside it (`pane.setLayout`): `scroll` or `stack`; unset follows the app default. */

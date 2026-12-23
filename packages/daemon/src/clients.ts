@@ -3,7 +3,7 @@
 // window action (`client.perform`): the daemon passes on only the navigation in PERFORMABLE; the target checks again
 // and dispatches it.
 import { randomBytes } from 'node:crypto'
-import { PERFORMABLE, RpcError, type ClientInfo, type Json, type RpcPeer } from '@superegotools/protocol'
+import { PERFORMABLE, RpcError, type ClientInfo, type Json, type RpcPeer, type WindowView } from '@superegotools/protocol'
 
 /**
  * What the transport knows about a connection before it says hello: a browser's device (or tailnet device), and whether
@@ -23,7 +23,7 @@ export type Via = {
 export type Windows = { here: boolean; elsewhere: string[]; browser: boolean; reached: string[] }
 
 export class Clients {
-  #entries = new Map<string, { info: ClientInfo; peer: RpcPeer; tailnet?: string }>()
+  #entries = new Map<string, { info: ClientInfo; peer: RpcPeer; tailnet?: string; view?: WindowView & { at: number } }>()
   #listeners = new Set<(list: ClientInfo[]) => void>()
   #timer: ReturnType<typeof setTimeout> | undefined
   #hostname: string
@@ -134,13 +134,23 @@ export class Clients {
 
   /**
    * The user's windows connected now (the app's, browsers'; not an agent's command line), the most recently active
-   * first, with a way to tell each something.
+   * first, with a way to tell each something, and what each said it shows (`view`: none from a window that doesn't say).
    */
-  windowPeers(): { info: ClientInfo; notify(method: string, params: unknown): void }[] {
+  windowPeers(): { info: ClientInfo; view?: WindowView & { at: number }; notify(method: string, params: unknown): void }[] {
     return [...this.#entries.values()]
       .filter(({ info }) => !info.from && this.#windowKinds.has(info.kind))
       .sort((a, b) => b.info.activeAt - a.info.activeAt)
-      .map(({ info, peer }) => ({ info: { ...info }, notify: (method: string, params: unknown) => peer.notify(method, params) }))
+      .map(({ info, peer, view }) => ({ info: { ...info }, ...(view ? { view } : {}), notify: (method: string, params: unknown) => peer.notify(method, params) }))
+  }
+
+  /**
+   * What a window shows beside a thread of this machine's now (`client.view`), as it settled: held until it says
+   * otherwise, or goes. Not activity: told as the window settles, not as the user types.
+   */
+  view(id: string, view: WindowView) {
+    const entry = this.#entries.get(id)
+    if (!entry) return
+    entry.view = { ...view, at: Date.now() }
   }
 
   /** Pass a window action to another client. It runs there, if that client has it; this only says it was sent. */

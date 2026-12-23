@@ -9,7 +9,7 @@ const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies
 function paneAboutOf(about: unknown): string | PaneKindAbout | undefined {
   if (typeof about === 'string') return about || undefined
   if (!about || typeof about !== 'object' || Array.isArray(about)) return undefined
-  const { about: words, shares, private: own, key, read, acts, instead } = about as Record<string, unknown>
+  const { about: words, shares, private: own, key, read, acts, instead, resume } = about as Record<string, unknown>
   if (typeof words !== 'string' || !words) return undefined
   const names = (list: unknown) => Array.isArray(list) ? list.filter((key): key is string => typeof key === 'string' && /^[A-Za-z][\w-]*$/.test(key)) : []
   const keys = names(shares)
@@ -23,10 +23,14 @@ function paneAboutOf(about: unknown): string | PaneKindAbout | undefined {
       return [[name, { about: does, ...(params && typeof params === 'object' && !Array.isArray(params) ? { params: params as JsonSchema } : {}) }]]
     })
     : []
+  // Where an open one comes back to: words, and the params a checkpoint replaces.
+  const { about: back, replaces } = resume && typeof resume === 'object' && !Array.isArray(resume) ? resume as Record<string, unknown> : {}
+  const resumed = typeof back === 'string' && back ? { about: back, ...(names(replaces).length ? { replaces: names(replaces) } : {}) } : undefined
   return {
     about: words, ...(keys.length ? { shares: keys } : {}), ...(own === true ? { private: true } : {}),
     ...(Array.isArray(key) ? { key: named } : {}), ...(typeof read === 'string' && read ? { read } : {}), ...(offered.length ? { acts: Object.fromEntries(offered) } : {}),
     ...(typeof instead === 'string' && instead ? { instead } : {}),
+    ...(resumed ? { resume: resumed } : {}),
   }
 }
 

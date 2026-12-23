@@ -81,12 +81,13 @@ export const REVEAL = obj({
 export type RevealArgs = Static<typeof REVEAL>
 
 export const about = {
-  name: 'git', version: '2.4.0', api: '^5.93', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.5.0', api: '^5.95', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: {
     [CHANGES]: {
       about: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }`, shares: ['base'], key: ['base'],
       read: "the files changed, the hunks of those loaded (numbered), what's on screen, and its rev",
       acts: { reveal: { about: "{ path, hunk? | line?, to?, side? }: show a file's hunk, or its lines (new side; side: \"old\" for removed ones), marked", params: REVEAL } },
+      resume: { about: 'the file and line at the top, or its hunk when the lines moved' },
     },
   },
 } satisfies ExtensionAbout

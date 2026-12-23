@@ -29,6 +29,7 @@ import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { toggleHotkeyHints } from './hotkey-hints.tsx'
 import { hasPaneAct, runPaneAct } from './pane-acts.tsx'
+import { localFocus, noteLocalFocus } from './pane-focus.ts'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -144,8 +145,14 @@ export function createWindowRouter() {
     const target = machine ?? (typeof params.machine === 'string' ? params.machine : undefined) ?? context?.selection?.machine ?? 'local'
     const action = remote.get(target)?.find((a) => a.id === id)
     const { machine: _machine, ...rest } = params
-    const filled = action?.thread && rest.thread === undefined && context?.selection?.machine === target ? { ...rest, thread: context.selection.thread } : rest
+    let filled: Record<string, unknown> = action?.thread && rest.thread === undefined && context?.selection?.machine === target ? { ...rest, thread: context.selection.thread } : rest
     // Through action.run: it finds actions registered after this window connected (a profile's, as it loads).
+    // Focus asked for here is this window's (pane-focus.ts): kept by the thread as where the user last was, not followed
+    // by other windows (`quiet`, where the machine takes it).
+    if (id === 'pane.focus' && typeof filled.thread === 'string') {
+      noteLocalFocus({ machine: target, thread: filled.thread }, typeof filled.pane === 'string' ? filled.pane : undefined)
+      if (offers(context?.machines.find((m) => m.id === target), 'pane-resume')) filled = { ...filled, quiet: true }
+    }
     const ran = router.track(id, filled, `${source} → ${target}`, () => window.superego.call(target, 'action.run', { id, params: filled }), { secret: secretOf(target, id, filled) })
     // A pane opened from this window was asked for here: the focus goes into it. (The agent's open beside, unfocused.)
     if (id === 'pane.open') void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focusColumn(opened) }, () => {})
@@ -371,7 +378,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     run: async (_p, c) => {
       const thread = c.selection && c.threadOf(c.selection)
       const panes = thread?.panes ?? []
-      const index = panes.findIndex((p) => p.id === focusedColumn(thread))
+      const index = panes.findIndex((p) => p.id === focusedColumn(c, thread))
       if (!c.selection || index < 0) return
       // Its edits not yet saved asked about first (unsaved-files.tsx).
       if (!await leaveUnsaved(unsavedInPane(c.selection.machine, c.selection.thread, panes[index]!.id))) return
@@ -389,7 +396,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     run: ({ column }, c) => {
       const at = maximizable(c)
       if (!at) return
-      maximizedStore.set((all) => toggleMaximized(all, at.key, at.panes, column, focusedColumn(at.thread) ?? THREAD_COLUMN))
+      maximizedStore.set((all) => toggleMaximized(all, at.key, at.panes, column, focusedColumn(c, at.thread) ?? THREAD_COLUMN))
     },
   }),
   defineWindowAction({
@@ -575,13 +582,13 @@ function stepThread(c: WindowContext, by: number) {
 }
 
 /**
- * The column with the focus: where keyboard focus is, when it's in one (the thread's: undefined); else the pane the
- * thread has in focus. Keyboard focus is current; what the thread reports may still be on its way.
+ * The column with the focus: where keyboard focus is, when it's in one (the thread's: undefined); else the one focused
+ * in this window (pane-focus.ts). Keyboard focus is current; what the thread reports may still be on its way.
  */
-function focusedColumn(thread: ThreadInfo | undefined): string | undefined {
+function focusedColumn(c: WindowContext, thread: ThreadInfo | undefined): string | undefined {
   const column = (document.activeElement?.closest('.app__main [data-column]') as HTMLElement | null)?.dataset.column
   if (column) return column === 'thread' ? undefined : column
-  return thread?.pane
+  return thread && c.selection ? localFocus(c.selection.machine, thread) : undefined
 }
 
 /** The pane the keyboard is in, of the selected thread, if it does `act` (pane-acts.tsx). */
@@ -612,7 +619,7 @@ async function stepPane(c: WindowContext, by: number) {
   const thread = c.selection && c.threadOf(c.selection)
   if (!c.selection || !thread?.panes?.length) return
   const columns = [undefined, ...thread.panes.map((p) => p.id)]
-  const at = Math.max(0, columns.indexOf(focusedColumn(thread)))
+  const at = Math.max(0, columns.indexOf(focusedColumn(c, thread)))
   const next = columns[(at + by + columns.length) % columns.length]
   await c.dispatch('pane.focus', { thread: thread.id, ...(next ? { pane: next } : {}) }, { machine: c.selection.machine, source: 'keys' })
   focusColumn(next)
@@ -623,7 +630,7 @@ function paneMove(c: WindowContext, by: -1 | 1) {
   const thread = c.selection && c.threadOf(c.selection)
   const machine = c.machines.find((m) => m.id === c.selection?.machine)
   const panes = thread?.panes ?? []
-  const index = panes.findIndex((p) => p.id === focusedColumn(thread))
+  const index = panes.findIndex((p) => p.id === focusedColumn(c, thread))
   if (!c.selection || !offers(machine, 'pane-move') || index < 0 || !panes[index + by]) return undefined
   return { machine: c.selection.machine, thread: c.selection.thread, pane: panes[index]!.id, to: index + by }
 }

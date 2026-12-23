@@ -4,11 +4,12 @@
 import { randomUUID } from 'node:crypto'
 import {
   arr, bool, consentRefused, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
-  type MachineInfo, type Methods, type Notifications, type PageEvent, type RpcPeer,
+  type Json, type MachineInfo, type Methods, type Notifications, type PageEvent, type PaneCheckpointResult, type RpcPeer,
 } from '@superegotools/protocol'
 import { serveSettings } from '@superegotools/settings'
 import type { Clients, Via } from './clients.ts'
 import type { Pages } from './pages.ts'
+import { checkAnchor, checkpointsOf, writeCheckpoint } from './pane-resume.ts'
 import { serveConnection, versionMismatch } from './connection.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { threadFiles } from './files.ts'
@@ -58,6 +59,9 @@ const PARAMS: Record<string, JsonSchema> = {
   'thread.read': params({ thread, wait: opt(bool()) }),
   'thread.activity': params({ thread }),
   'thread.watch': params({ thread }),
+  'pane.resume': params({ thread }),
+  'pane.checkpoint': params({ thread, pane: str({ minLength: 1 }), anchor: unknown(), view: str({ minLength: 1, maxLength: 64 }), seq: int({ minimum: 0 }), base: opt(int({ minimum: 0 })) }),
+  'client.view': params({ thread: opt(str()), drawn: opt(arr(str(), { maxItems: 64 })), visible: opt(arr(str(), { maxItems: 64 })), focused: opt(bool()) }),
   'threads.watch': params({ hidden: opt(bool()), snoozed: opt(bool()) }),
   'value.watch': params({ key: str(), scope: opt(str()) }),
   unwatch: params({ sub: str() }),
@@ -198,6 +202,25 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'profile.module': ({ from, path, ...ref }: Methods['profile.module']['params']) => profiles.module(ref, from, path),
     'thread.history': ({ thread: id, before, limit }: Methods['thread.history']['params']) => threads.history(id, before, limit),
     'thread.lastAnswer': async ({ thread: id }: Methods['thread.lastAnswer']['params']) => ({ text: (await threads.lastAnswer(id)) ?? null }),
+    // Where a thread's panes were left (pane-resume.ts): read as a window first shows them, written as the user's place
+    // in one settles. The user's alone: an agent's shell or an extension doesn't move where they come back to.
+    async 'pane.resume'({ thread: id }: Methods['pane.resume']['params']) {
+      return checkpointsOf((await threads.get(id)).meta)
+    },
+    async 'pane.checkpoint'(write: Methods['pane.checkpoint']['params'], caller) {
+      if (caller.from || caller.extension) throw new RpcError('denied', "Where a pane was left is the user's: written by their window, not an agent or an extension")
+      checkAnchor(write.anchor as Json)
+      const kind = (await threads.get(write.thread)).meta.panes?.find((p) => p.id === write.pane)?.kind
+      const replaces = (kind ? extensions.panesOf(write.thread).find((k) => k.kind === kind)?.resume?.replaces : undefined) ?? []
+      let result: PaneCheckpointResult = { taken: false, why: 'closed' }
+      await threads.updateMeta(write.thread, (meta) => { result = writeCheckpoint(meta, { ...write, anchor: write.anchor as Json }, replaces) })
+      return result
+    },
+    // What this window shows beside a thread of this machine's now, as it settles (clients.ts): where acts in panes go.
+    'client.view'(view: Methods['client.view']['params']) {
+      clients.view(self, view)
+      return null
+    },
     'thread.activity': async ({ thread: id }: Methods['thread.activity']['params']) => ({ activity: (await threads.activity(id)) ?? null }),
     // A wait ends with the connection: held as a watch is, so its close stops it.
     async 'thread.read'({ thread: id, wait }: Methods['thread.read']['params']) {

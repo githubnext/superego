@@ -93,6 +93,8 @@ export type PaneScrollOptions<T extends HTMLElement = HTMLElement> = {
   restore?: boolean
   /** Called when scroll is restored to a saved position. */
   onRestore?: (el: T) => void
+  /** Neither kept nor restored: its pane keeps its place itself, as an anchor (pane-resume.tsx). */
+  off?: boolean
 }
 
 /**
@@ -103,7 +105,7 @@ export type PaneScrollOptions<T extends HTMLElement = HTMLElement> = {
 export function usePaneScroll<T extends HTMLElement = HTMLElement>(
   options: PaneScrollOptions<T> = {},
 ): (el: T | null) => void {
-  const { ref, sub, key, restore = true, onRestore } = options
+  const { ref, sub, key, restore = true, onRestore, off = false } = options
   const pane = useContext(WebViewPane)
   const scrollKey = pane
     ? (sub ? `${pane.machine}/${pane.thread}/${pane.pane}/${sub}` : `${pane.machine}/${pane.thread}/${pane.pane}`)
@@ -118,7 +120,7 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
 
   useLayoutEffect(() => {
     const el = node ?? ref?.current ?? null
-    if (!el || !scrollKey) return
+    if (!el || !scrollKey || off) return
 
     const saved = restore ? getPaneScroll(scrollKey) : undefined
     let restoring = saved !== undefined
@@ -191,7 +193,7 @@ export function usePaneScroll<T extends HTMLElement = HTMLElement>(
       el.removeEventListener('touchstart', stopRestoring)
       flushPaneScroll()
     }
-  }, [node, ref, scrollKey, restore])
+  }, [node, ref, scrollKey, restore, off])
 
   return setRef
 }

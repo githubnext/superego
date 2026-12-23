@@ -36,10 +36,12 @@ import { useAllThreads, useMachines } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor, showInPane } from './file-editor.tsx'
-import type { PaneActHow } from './pane-acts.tsx'
+import { paneShown, type PaneActHow } from './pane-acts.tsx'
+import { showsThread } from './window-lease.ts'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
+import { useLocalFocus } from './pane-focus.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -240,8 +242,10 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const tailKind = rowTail(mode, tail, matOn !== false)
   const widthOf = (pane: Pane) => widths[panes.indexOf(pane) + 1]!
 
-  // The focused column: a pane, or (none, or one that closed) the thread.
-  const focused = panes.find((p) => p.id === thread.pane)?.id
+  // The focused column, in this window (pane-focus.ts): a pane, or (none, or one that closed) the thread. Taken from
+  // the thread as it's first shown here; then only this window's own moves it, never another device's.
+  const local = useLocalFocus(machine.id, thread)
+  const focused = panes.find((p) => p.id === local)?.id
 
   // The pane in front of the stack, by thread, kept in this window (in either layout, for when it's stacked).
   const [fronts, setFronts] = useLocalState<Record<string, string>>('pane.front', {})
@@ -266,6 +270,12 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   maximizedRef.current = maximized
   const restore = () => maximizedStore.set((all) => withoutMaximized(all, threadKey))
   useEffect(() => { if (stored[threadKey] && !remembered) restore() }, [stored, threadKey, remembered])
+  // What this window draws beside the thread, told its machine as it settles (window-lease.ts): acts in a pane go to
+  // the window the user is in.
+  useEffect(() => {
+    showsThread(machine.id, { thread: thread.id, drawn: ids, visible: () => ids.filter(paneShown) })
+  }, [threadKey, ids.join(), front, maximized, focused])
+  useEffect(() => () => showsThread(machine.id, undefined), [machine.id])
   // Esc restores it, unless something in the column took it (the prompt's, leaving it for the transcript) (an editor's search, a terminal) or it's pressed in a dialog.
   useEffect(() => {
     if (!maximized) return

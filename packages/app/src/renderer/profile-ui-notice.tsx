@@ -156,7 +156,8 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
     if (problems?.length) issues.push({ machine: machine.id, profile: thread.profile, problems })
   }
   const [error, setError] = useState<string>()
-  if (!pending.length && !issues.length) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
+  // Where it was left is kept by its machine (pane-resume.tsx) for when what draws it is here: nothing of it is lost.
+  if (!pending.length && !issues.length) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}. Where it was left is kept for when it’s back.</div>
   const allow = (p: PendingUi) => {
     setError(undefined)
     void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => {

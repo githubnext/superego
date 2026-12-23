@@ -31,6 +31,7 @@ import { WebViewPane } from './web-view.tsx'
 import { reportSelection } from './pane-target.ts'
 import { isMarkdownPath, TEXT_MODES, TextEditor, type TextControl, type TextMode } from './text-editor.tsx'
 import { PaneMoved, refuse, usePaneActs, type PaneActHow } from './pane-acts.tsx'
+import { holdScroll, usePaneResume, type ResumeOutcome } from './pane-resume.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
 export type FileEditorProps = {
@@ -388,6 +389,28 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
     goToLine: () => { setAsking(true); return { ok: true, text: '' } },
   })
 
+  // Where it was left, on any device (pane-resume.tsx): the line at its top, and that line's text on disk, to find it
+  // again by when the file changed. Not what's typed and not saved: that stays in this window.
+  const resume = usePaneResume<EditorAnchor>({
+    version: 1, ready: shown !== undefined, skip: Boolean(line), legacy: path,
+    scroller: () => control.current?.scroller() ?? null,
+    capture: () => {
+      const seen = control.current?.seen()
+      if (!seen) return undefined
+      const text = !unsavedNow() && disk.current !== undefined ? disk.current.split('\n')[seen.first - 1]?.trim().slice(0, 160) : undefined
+      return { path, line: seen.first, ...(text ? { text } : {}) }
+    },
+    restore: (at, { top }) => {
+      if (at.path !== path || !control.current) return { ok: true }
+      // This window's own place, the file as it was: exactly there.
+      const el = control.current.scroller()
+      if (top !== undefined && el && lineAgain(disk.current ?? '', at).line === at.line) { holdScroll(el, top); return { ok: true } }
+      const found = lineAgain(disk.current ?? '', at)
+      control.current.toLine(found.line)
+      return found.outcome
+    },
+  })
+
   const openIn = (kind: string | undefined, file: string) => kind && dispatch('pane.open', { thread: thread.id, kind, params: { path: file } }, { machine: machine.id, source: 'editor' })
   // Its images, read from beside it on the thread's machine.
   const images = useMemo(() => imagesIn(machine, thread.id, folderOf(path)), [machine, thread.id, path])
@@ -434,6 +457,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
           </PaneItem>
         )}
       </PaneHeader>
+      {resume.note}
       {moved && moved.by === 'agent' && <PaneMoved onDone={leave} {...(moved.back && !moved.error ? { onBack: moved.back } : {})} {...(moved.error ? { error: true } : {})}>{moved.what}</PaneMoved>}
       {asking && <GoToLine lines={control.current?.seen().lines ?? 0} onGo={(from, to) => {
         setAsking(false)
@@ -451,12 +475,36 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
         <Slot name="editor.side" props={slot} />
         {shown
           ? <TextEditor value={shown.text} revision={shown.rev} onChange={typed} markdown={isMarkdown} mode={mode} path={path} {...(line ? { line } : {})} onSelection={selected}
-              control={control} place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
+              control={control} resumes={Boolean(inPane)} place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
               onProblem={(problem) => setNote({ text: problem, error: true })}>{children}</TextEditor>
           : <div className="file-editor__scroll" />}
       </div>
     </div>
   )
+}
+
+/** Where an editor was left: its file, the line at its top, and that line's text (trimmed) when it was saved. */
+export type EditorAnchor = { path: string; line: number; text?: string }
+
+/** How far from its line the text of an anchor is looked for, the file changed since. */
+const NEAR = 2_000
+
+/**
+ * The line to go back to for `at` in `content` now: its own, where it still says what it said (or nothing was said); else
+ * the nearest that does, as moved; else its own (or the last), as gone.
+ */
+export function lineAgain(content: string, at: Pick<EditorAnchor, 'line' | 'text'>): { line: number; outcome: ResumeOutcome } {
+  const lines = content.split('\n')
+  const last = Math.max(1, lines.length - (lines.at(-1) === '' ? 1 : 0))
+  const line = Math.min(Math.max(1, at.line), last)
+  const says = (n: number) => lines[n - 1]?.trim().slice(0, 160) === at.text
+  if (at.text === undefined || says(at.line)) return { line, outcome: { ok: true } }
+  for (let d = 1; d <= NEAR; d++) {
+    for (const n of [at.line - d, at.line + d]) {
+      if (n >= 1 && n <= lines.length && says(n)) return { line: n, outcome: { moved: `The file changed: back at line ${n} (it was ${at.line}).` } }
+    }
+  }
+  return { line, outcome: { gone: `The file changed: line ${at.line}'s text is gone, so this is about where it was.` } }
 }
 
 /**

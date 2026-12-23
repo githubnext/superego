@@ -17,7 +17,8 @@ import { diffSelection, type DiffRange } from './selection.ts'
 import { WebViewPane } from '../web-view.tsx'
 import { reportSelection } from '../pane-target.ts'
 import { PaneMoved, refuse, usePaneActs, type PaneActHow } from '../pane-acts.tsx'
-import { diffRead, diffRev, hunksOf, placeIn, stepFrom, type DiffPlace } from './reveal.ts'
+import { diffRead, diffRev, hunkRange, hunksOf, placeIn, stepFrom, type DiffPlace } from './reveal.ts'
+import { holdScroll, usePaneResume } from '../pane-resume.tsx'
 import type { Json, PaneActAnswer } from '@superegotools/protocol'
 import './diffs.css'
 
@@ -80,12 +81,13 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   const [wrap] = useAppSetting<boolean>(DIFF_WRAP)
   const view = useRef<CodeViewHandle<A, undefined>>(null)
   const box = useRef<HTMLDivElement | null>(null)
-  usePaneScroll({ ref: box, sub: scrollKey ?? 'diffs' })
+  const inPane = useContext(WebViewPane)
+  // In a pane, where it was left is kept as a place in the diff (below), not as pixels.
+  usePaneScroll({ ref: box, sub: scrollKey ?? 'diffs', off: Boolean(inPane) })
   // Each file's item as last made, by its path.
   const made = useRef(new Map<string, Made>())
   // In a pane, lines are selected by their numbers (a click or a drag there): the target of the thread's next message
   // (pane-target.ts), its rows as they are now; marked stale once the diff changes under it, or its file leaves it.
-  const inPane = useContext(WebViewPane)
   const selected = useRef<{ path: string; range: DiffRange; text?: string }>(undefined)
   const tellSelected = useCallback((stale?: string) => {
     const at = selected.current
@@ -139,6 +141,8 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   // The files listed when it's first drawn; then the list as it changes (more of it, or given again), and each file.
   const initialItems = useMemo(() => files.files.map((_, i) => itemOf(i)), [files]) // eslint-disable-line react-hooks/exhaustive-deps
   const listed = useRef(files.files)
+  /** Whether it lists any files yet: where it was left is gone back to once it does. */
+  const [isListed, setListed] = useState(files.files.length > 0)
   useEffect(() => {
     const off = files.subscribe(changed)
     // What changed before it listened (the list given as it mounted).
@@ -148,6 +152,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   function changed(change: DiffChange) {
     const handle = view.current
     if (!handle) return
+    if (change.kind === 'list') setListed(files.files.length > 0)
     if (change.kind === 'list' && files.files !== listed.current) {
       const was = listed.current
       listed.current = files.files
@@ -302,6 +307,52 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     },
   })
 
+  // Where it was left, on any device (pane-resume.tsx): the file and line at its top (and the hunk it's in, and the
+  // line's text, to tell it moved), or the file's row; gone back to once the list has its files.
+  const resume = usePaneResume<DiffAnchor>({
+    version: 1, ready: isListed && Boolean(inPane), legacy: scrollKey ?? 'diffs',
+    scroller: () => box.current,
+    capture: () => {
+      const el = box.current
+      const at = el && el.scrollTop > 0 ? view.current?.getInstance()?.getScrollAnchor(el.scrollTop) : undefined
+      if (!at) return {}
+      if (at.type === 'item') return { path: at.id }
+      const side = at.side === 'deletions' ? 'old' as const : 'new' as const
+      const patch = files.state(files.indexOf(at.id)).patch?.patch
+      const hunk = patch ? hunksOf(patch).findIndex((h) => { const [first, count] = side === 'old' ? h.old : h.new; return at.lineNumber >= first && at.lineNumber < first + Math.max(1, count) }) + 1 : 0
+      const text = patch ? diffSelection(patch, { start: at.lineNumber, end: at.lineNumber, side: at.side ?? 'additions' })?.text.slice(0, 160) : undefined
+      return { path: at.id, line: at.lineNumber, side, ...(hunk > 0 ? { hunk } : {}), ...(text !== undefined ? { text } : {}) }
+    },
+    restore: async (at, { top }) => {
+      // This window's own place, the list as it was: exactly there.
+      if (top !== undefined && box.current && (!at.path || files.indexOf(at.path) >= 0)) { holdScroll(box.current, top); return { ok: true } }
+      if (!at.path) return { ok: true }
+      const index = files.indexOf(at.path)
+      if (index < 0) return { gone: `${at.path} isn't among the changes any more.` }
+      const handle = view.current
+      if (!handle) return { ok: true }
+      const toFile = () => handle.scrollTo({ type: 'item', id: at.path!, align: 'start' })
+      if (at.line === undefined) { await nextFrame(); toFile(); return { ok: true } }
+      const got = await patchOf(index)
+      await nextFrame()
+      if ('problem' in got) { toFile(); return { moved: `Back at ${at.path}: ${got.problem}` } }
+      const side = at.side === 'old' ? 'deletions' as const : 'additions' as const
+      const found = diffSelection(got.patch, { start: at.line, end: at.line, side })
+      if (found && (at.text === undefined || found.text.slice(0, 160) === at.text)) {
+        handle.scrollTo({ type: 'line', id: at.path, lineNumber: at.line, side, align: 'start' })
+        return { ok: true }
+      }
+      const hunk = at.hunk === undefined ? undefined : hunksOf(got.patch)[at.hunk - 1]
+      if (hunk) {
+        const range = hunkRange(hunk)
+        handle.scrollTo({ type: 'line', id: at.path, lineNumber: range.start, ...(range.side ? { side: range.side } : {}), align: 'start' })
+        return { moved: `${at.path} changed: back at its hunk ${at.hunk}.` }
+      }
+      toFile()
+      return { moved: `${at.path} changed: its hunk is gone, so this is its top.` }
+    },
+  })
+
   const header = useCallback((item: CodeViewItem<A>) => <FileRow files={files} path={item.id} note={note} extra={extra} />, [files, note, extra])
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])
   const end = useCallback(() => footer ?? null, [footer])
@@ -314,11 +365,17 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   // Over the list, in what holds it (its layout untouched): what the agent showed.
   return (
     <>
+      {resume.note}
       {moved && moved.by === 'agent' && <PaneMoved onDone={leave} {...(moved.back && !moved.error ? { onBack: moved.back } : {})} {...(moved.error ? { error: true } : {})}>{moved.what}</PaneMoved>}
       {list}
     </>
   )
 }
+
+/** Where a pane of diffs was left: the file at its top, and in it the line (on `side`), its hunk and its text; none, its top. */
+type DiffAnchor = { path?: string; line?: number; side?: 'old' | 'new'; hunk?: number; text?: string }
+
+const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
 
 /**
  * A file's row: how it changed, its path, what the pane adds (`extra`) and +N −N, and what's to be had of its diff

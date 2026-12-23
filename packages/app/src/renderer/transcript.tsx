@@ -189,7 +189,7 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
     case 'error': return <div className="transcript__error">{item.text}</div>
     case 'entry': return <Entry entry={item.entry} opening={item.entry.id === opening} />
     case 'text': return (
-      <div className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`}><Markdown text={item.text} streaming={item.streaming} /></div>
+      <div className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`} data-item={item.key}><Markdown text={item.text} streaming={item.streaming} /></div>
     )
     case 'work': {
       // Extensions may divide a run into parts (an agent's reported tasks); the last part is the one going on, and a
@@ -312,7 +312,7 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
   if (opening || relayed || (!text.trim() && drawn.length > 0)) {
     // Yours, but not typed by you: an outlined bubble, whose it is over it.
     return (
-      <div className={`${className} msg--by`}>
+      <div className={`${className} msg--by`} data-item={entry}>
         <div className="msg__by">{who}</div>
         <div className="msg__bubble">{said}</div>
       </div>
@@ -381,7 +381,7 @@ function YourMessage({ className, entry, text, children }: { className: string; 
   const keys = [forkable && `${keyLabel('e')} Fork & edit`, forkable && `${keyLabel('f')} Fork`, handoffable && `${keyLabel('h')} Hand off`, reusable && `${keyLabel('r')} Reuse`, `${keyLabel('c')} Copy`, keyLabel('escape')].filter(Boolean).join(' · ')
   return (
     // Its keys (or what was just done) in a pill under it while it's reached (app.css): drawn, not part of its words.
-    <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} {...navStop} data-keys={said ?? keys} onKeyDown={onKeyDown}>
+    <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} {...navStop} data-keys={said ?? keys} data-item={entry} onKeyDown={onKeyDown}>
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="msg__menu">

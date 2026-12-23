@@ -354,11 +354,13 @@ import type { ExtensionAbout } from './app.ts'
  * `usePaneActs`, which does them in the window, the user's keys through the same handlers.
  * 5.94: a `PaneKindAbout`'s `instead`: what reads or acts in an open one where `pane_read` and `pane_act` don't, or why
  * nothing does, told to the agent with the kind and with their refusal.
+ * 5.95: a `PaneKindAbout`'s `resume` (`PaneResumeAbout`: where an open one comes back to, on any device, and the params a
+ * checkpoint replaces), and the UI's `usePaneResume`, which keeps and restores it.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.94.0'
+export const EXTENSION_API = '5.95.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
@@ -453,6 +455,12 @@ export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' |
     .find(([, kind]) => typeof kind === 'object' && kind !== null && kind.instead !== undefined)
   if (instead && (about.api === undefined || (validRange(about.api) && satisfies('5.93.0', about.api)))) {
     return `Extension ${about.name} says what pane kind ${instead[0]} has instead, which needs extension API ^5.94: ask for it in its api`
+  }
+  // And its `resume` (5.95).
+  const resuming = Object.entries(about.panes && typeof about.panes === 'object' ? about.panes : {})
+    .find(([, kind]) => typeof kind === 'object' && kind !== null && kind.resume !== undefined)
+  if (resuming && (about.api === undefined || (validRange(about.api) && satisfies('5.94.0', about.api)))) {
+    return `Extension ${about.name} says where pane kind ${resuming[0]} resumes, which needs extension API ^5.95: ask for it in its api`
   }
   if (about.api === undefined) return undefined
   if (!validRange(about.api)) return `Extension ${about.name}'s api "${about.api}" isn't a version range (^1, ^1.2, >=1 <3)`

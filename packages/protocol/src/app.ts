@@ -1,6 +1,7 @@
 // An app built on Superego: its identity. Everything that names the app on disk, on the command line or on screen comes
 // from here, so two apps (and two copies of one, in tests) never share a data dir, socket or lock.
 import type { PaneActAbout } from './pane-acts.ts'
+import type { PaneResumeAbout } from './pane-resume.ts'
 
 export type AppConfig = {
   /** The display name: window titles, menus, notifications. */
@@ -80,6 +81,11 @@ export type PaneKindAbout = {
    * Told with the kind, and with a refusal of either.
    */
   instead?: string
+  /**
+   * (API ^5.95) Where an open one comes back to, on any device (`PaneResumeAbout`): its UI half keeps it
+   * (`usePaneResume`). Unset: it comes back as it opens.
+   */
+  resume?: PaneResumeAbout
 }
 
 /** A pane kind's description, whichever way it's given. */
