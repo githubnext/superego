@@ -118,7 +118,8 @@ no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its 
 thread picks a machine.
 
 `archive` runs for a thread's machine as that's archived, and for a kept one (no `thread`) as the user deletes it. The
-core then checks every commit it names is in a branch or tag of `checkout`, copies the conversations, and takes one last
+core then checks every commit it names, by `checkouts`, is in a branch or tag of that folder here (commits with nowhere to
+go here aren't named: `ask` whether they may be deleted), copies the conversations, and takes one last
 `print` with everything there stopped: not the one `archive` answered, and it starts over. `start` puts back what that
 stopped.
 
@@ -144,7 +145,7 @@ superego.machines.own({
     }
     job.step('Bringing its branches to this computer')
     const { commits, checkout, branch } = await vms.fetchAll(machine)
-    return { print: await vms.print(machine, false), commits, checkout, ended: { title: `${branch} is on this computer` } }
+    return { print: await vms.print(machine, false), checkouts: [{ checkout, commits }], ended: { title: `${branch} is on this computer` } }
   },
 })
 // Last: a start that waited for this one goes on as soon as it's there.

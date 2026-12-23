@@ -20,7 +20,7 @@ it('takes a place and what an extension does with its machines, and refuses what
   })
   const owner: Parameters<DaemonApi['machines']['own']>[0] = {
     look: async () => 'running', start: async () => {}, stop: async () => {}, print: async () => '', delete: async () => {},
-    archive: async () => ({ print: '', commits: [], ended: { title: 'Done' } }),
+    archive: async () => ({ print: '', checkouts: [], ended: { title: 'Done' } }),
   }
   let api!: DaemonApi
   const vms = defineDaemonExtension({

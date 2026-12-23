@@ -33,6 +33,8 @@ async function vm(extensions: Parameters<typeof box>[2] = []) {
     /** Called at each point, to break or change something then. */
     at: {} as Partial<Record<'archive' | 'archived' | 'print' | 'printed' | 'start' | 'stop' | 'delete', () => unknown>>,
     checkout: repo as string | undefined,
+    /** What it says of the other repositories there. */
+    others: [] as { checkout: string; commits: string[] }[],
     /** The machine itself: its Superego may be stopped while it runs. */
     up: true,
     archives: 0,
@@ -69,7 +71,8 @@ async function vm(extensions: Parameters<typeof box>[2] = []) {
       if (v.checkout) git(v.checkout, 'fetch', '-q', there, 'fix:refs/heads/fix')
       const print = v.print()
       await v.at.archived?.()
-      return { print, commits, ...(v.checkout ? { checkout: v.checkout } : {}), ended: { title: 'fix is on this computer', detail: '1 commit.', next: { cwd: repo } } }
+      if (!v.checkout && await job.ask({ id: `nowhere:${print}`, title: 'These branches have nowhere to go here', items: ['fix'], dialog: true, choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them' }] }) !== 'delete') throw new Error('unreachable')
+      return { print, checkouts: [...(v.checkout ? [{ checkout: v.checkout, commits }] : []), ...v.others], ended: { title: 'fix is on this computer', detail: '1 commit.', next: { cwd: repo } } }
     },
   } satisfies Partial<typeof b.owner>)
   return v
@@ -141,7 +144,7 @@ it('keeps the machine and its thread when anything fails, and both go on as they
   const lost = git(v.there, 'rev-parse', 'main')
   await archive(h, id, thread)
   await state(h, 'failed')
-  expect(jobOf(h)).toMatchObject({ title: `Not archived: Commit ${lost.slice(0, 10)} isn't in any branch on this computer`, detail: 'The VM is kept.', choices: [{ id: 'again' }, { id: 'keep', label: 'Keep working', cancel: true }] })
+  expect(jobOf(h)).toMatchObject({ title: `Not archived: Commit ${lost.slice(0, 10)} isn't in any branch in ${repo}`, detail: 'The VM is kept.', choices: [{ id: 'again' }, { id: 'keep', label: 'Keep working', cancel: true }] })
   // One that's only a remote's, or a ref of ours, isn't the user's own.
   git(repo, 'fetch', '-q', v.there, 'main:refs/superego/x', 'main:refs/remotes/vm/main')
   await answer(h, 'again')
@@ -190,7 +193,7 @@ it('starts over when what is there changed since it was brought home, or before 
 it('says so when what is there never settles, and has it back up', async () => {
   const v = await vm()
   let n = 0
-  Object.assign(v.b.owner, { async archive() { return { print: 'as it was', commits: [], ended: { title: 'x' } } }, async print() { await v.b.stop(); return `other ${n++}` } })
+  Object.assign(v.b.owner, { async archive() { return { print: 'as it was', checkouts: [], ended: { title: 'x' } } }, async print() { await v.b.stop(); return `other ${n++}` } })
   const { h, id, thread } = await begin(v)
   await archive(h, id, thread)
   await state(h, 'failed')
@@ -322,13 +325,27 @@ it('deletes a kept machine the same way, asking about commits with nowhere to go
   await h.away.machines.remove(id, null)
   await state(h, 'asking')
   expect(h.away.store.all('SELECT machine, thread FROM jobs')).toEqual([{ machine: id, thread: '' }])
-  expect(jobOf(h)).toMatchObject({ what: 'delete', title: 'These branches have nowhere to go here', choices: [{ id: 'keep', label: 'Cancel', cancel: true }, { id: 'delete' }] })
-  await answer(h, 'keep')
+  expect(jobOf(h)).toMatchObject({ what: 'delete', title: 'These branches have nowhere to go here', choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete' }] })
+  await answer(h, 'cancel')
   await until(() => !jobOf(h))
   expect(h.away.machines.get(id)?.reserved).toBeUndefined()
   await h.away.machines.remove(id, null)
   await state(h, 'asking')
+  // Another project's repository there, too: each commit is looked for in its own checkout here.
+  const shop = join(w.dir, 'shop')
+  execFileSync('git', ['init', '-q', '-b', 'main', shop])
+  git(shop, 'commit', '-q', '--allow-empty', '-m', 'the shop')
+  const prices = git(shop, 'rev-parse', 'HEAD')
+  v.others = [{ checkout: repo, commits: [prices] }]
   await answer(h, 'delete')
+  await state(h, 'failed')
+  expect(jobOf(h)!.title).toBe(`Not deleted: Commit ${prices.slice(0, 10)} isn't in any branch in ${repo}`)
+  // Nor is an answer that leaves out what it brought taken for nothing to check.
+  v.others = [{ checkout: shop } as never]
+  await answer(h, 'again')
+  await until(() => jobOf(h)?.title === "Not deleted: vms didn't say where it brought what")
+  v.others = [{ checkout: repo, commits: [git(repo, 'rev-parse', 'HEAD')] }, { checkout: shop, commits: [prices] }]
+  await answer(h, 'again')
   await over(h, id)
   expect(h.away.copies.threads('').map((t) => t.title).sort()).toEqual(['One', 'Two'])
 })

@@ -87,12 +87,13 @@ export type MachineStands = 'running' | 'stopped' | 'gone'
 export type MachineArchive = { machine: string; thread?: ThreadInfo; threads: ThreadInfo[] }
 
 /**
- * (API ^5.96) What `MachineOwner.archive` brought home. `print`: `MachineOwner.print` as it was after. `commits`: the tip of
- * every branch, tag and worktree there; `checkout`, the folder on this computer that must have each, in a branch or tag of
- * its own: the core checks, and deletes nothing otherwise. `ended`: what the archived thread ends with; that the machine
- * is deleted is the core's to say.
+ * (API ^5.96) What `MachineOwner.archive` brought home. `print`: `MachineOwner.print` as it was after. `checkouts`: for each
+ * repository there, the folder on this computer that must have its `commits` (the tip of every branch, tag and worktree of
+ * it), each in a branch or tag of its own: the core checks, and deletes nothing otherwise. Commits with nowhere to go here
+ * aren't in it: ask the user whether they may be deleted (`job.ask`), and they're in the `print` agreed to. `ended`: what
+ * the archived thread ends with; that the machine is deleted is the core's to say.
  */
-export type Brought = { print: string; commits: string[]; checkout?: string; ended: ThreadEnded }
+export type Brought = { print: string; checkouts: { checkout: string; commits: string[] }[]; ended: ThreadEnded }
 
 /**
  * (API ^5.96) How the machines an extension owns are run (`superego.machines.own`). The core decides when, one thing at a

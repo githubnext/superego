@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { RpcError, type JobChoice, type MachineKind, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
 import { git } from '../git.ts'
-import { requestOf } from '../thread-requests.ts'
+import { shortPath } from '../host.ts'
 import { isBusy, type CopyStore } from './copies.ts'
 import type { Brought, JobHandle } from './extension.ts'
 import type { Failure, JobRun, Jobs } from './jobs.ts'
@@ -132,24 +132,20 @@ export function createArchives({ store, machines, copies, jobs, owners, extensio
     }
   }
 
-  /** Every commit there is in a branch or tag of the user's own here, or they said it may go. */
-  async function checked(row: Row, { commits, checkout }: Brought, run: JobRun) {
-    for (const commit of commits) if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new NotPutAway(`${extensionTitle(row.owner)} named a commit that isn't one`)
-    if (!commits.length) return
-    if (!checkout) {
-      await run.question({
-        id: `nowhere:${requestOf('', commits).asked}`, title: 'These branches have nowhere to go here', dialog: true,
-        detail: `There's no checkout of theirs on this computer, so ${commits.length === 1 ? 'the commit' : `the ${commits.length} commits`} at their tips would be deleted with the ${nounOf(row)}.`,
-        choices: [{ ...keep(row), label: 'Cancel' }, { id: 'delete', label: 'Delete them', style: 'danger' }],
-      })
-      return
-    }
-    for (const commit of commits) {
-      const holds = await git(checkout, ['for-each-ref', '--count=1', '--format=%(refname)', `--contains=${commit}`, 'refs/heads', 'refs/tags']).catch((error: unknown) => {
-        console.error(`Whether ${checkout} has ${commit}:`, error)
-        return ''
-      })
-      if (!holds) throw new NotPutAway(`Commit ${commit.slice(0, 10)} isn't in any branch on this computer`)
+  /** Every commit it says was brought here is in a branch or tag of the user's own there. */
+  async function checked(row: Row, { checkouts }: Brought) {
+    // An extension's answer, whatever its types say: one that names nothing to check says so with none, not by leaving it out.
+    if (!Array.isArray(checkouts)) throw new NotPutAway(`${extensionTitle(row.owner)} didn't say what it brought here`)
+    for (const { checkout, commits } of checkouts) {
+      if (!checkout || !Array.isArray(commits)) throw new NotPutAway(`${extensionTitle(row.owner)} didn't say where it brought what`)
+      for (const commit of commits) {
+        if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new NotPutAway(`${extensionTitle(row.owner)} named a commit that isn't one`)
+        const holds = await git(checkout, ['for-each-ref', '--count=1', '--format=%(refname)', `--contains=${commit}`, 'refs/heads', 'refs/tags']).catch((error: unknown) => {
+          console.error(`Whether ${checkout} has ${commit}:`, error)
+          return ''
+        })
+        if (!holds) throw new NotPutAway(`Commit ${commit.slice(0, 10)} isn't in any branch in ${shortPath(checkout)}`)
+      }
     }
   }
 
@@ -179,7 +175,7 @@ export function createArchives({ store, machines, copies, jobs, owners, extensio
       if (waiting && !row.back) throw new NotPutAway(waiting === 1 ? "A message wasn't sent" : `${waiting} messages weren't sent`, [BACK])
 
       const brought = await bring(row, threads, run)
-      await checked(row, brought, run)
+      await checked(row, brought)
       run.check()
       run.step('Copying its conversations here')
       await at.copyAll(threads)
