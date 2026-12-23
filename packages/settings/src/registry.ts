@@ -287,6 +287,24 @@ export class SettingsRegistry {
     return this.#enqueue(() => this.#setSecret(key, value))
   }
 
+  /**
+   * Move a secret to another key that's registered and not set, so the user isn't asked for it again: false when there's
+   * none at `from`. Set there first: one cut short leaves it in both, and moved again is taken out of the old.
+   */
+  async moveSecret(from: string, to: string): Promise<boolean> {
+    let moved = false
+    await this.#enqueue(async () => {
+      if (!this.#secrets?.has(from)) return
+      const value = await this.#secrets.get(from)
+      if (value === undefined) return
+      if (!this.#secrets.has(to)) await this.#setSecret(to, value)
+      else if (await this.#secrets.get(to) !== value) throw new RpcError('conflict', `${to} is set already, to something else`)
+      await this.#setSecret(from, null)
+      moved = true
+    })
+    return moved
+  }
+
   async #setSecret(key: string, value: string | null): Promise<void> {
     const spec = this.#settings.get(key)
     if (!this.#secrets) throw new RpcError('unknown_setting', `No secret ${key}: there's no secret store here`)

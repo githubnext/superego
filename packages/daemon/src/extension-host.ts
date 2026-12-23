@@ -23,7 +23,7 @@ import type { ProfileHost } from './profile-host.ts'
 import { CORE_KEYS, listProfiles, type LoadedProfile, type ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
 import type { Pages, PageSession } from './pages.ts'
-import { notBuilt, type Away } from './away/index.ts'
+import type { Away } from './away/index.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
@@ -732,7 +732,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           ownSecret(key)
           undo(settings.onSecretChange((changed) => { if (changed === key) listener() }), 'a secret listener')
         },
-        async move(from, to) { ownSecret(from); ownSecret(to); throw notBuilt('Moving a secret') },
+        async move(from, to) { return from !== to && settings.moveSecret(ownSecret(from), ownSecret(to)) },
       },
       agentsDir: host.agentsDir,
       loginEnv: host.loginEnv,

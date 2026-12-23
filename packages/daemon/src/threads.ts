@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type LiveState } from '@earendil-works/pi-durable'
-import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type PaneView, type ProviderRejection, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
+import { consentRefused, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type PaneView, type ProviderRejection, type StartRefused, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
 import { attachmentsDir, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
@@ -29,7 +29,7 @@ import { createThreadListWatch } from './thread-list-watch.ts'
 import { createThreadNotices, noticeForAgent } from './thread-notice.ts'
 import { createThreadSnooze } from './thread-snooze.ts'
 import { createThreadRequests } from './thread-requests.ts'
-import { createThreadStart, type ThreadStart } from './thread-start.ts'
+import { createThreadStart, PromptRefused, type ThreadStart } from './thread-start.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
 export { noticeForAgent }
@@ -1183,6 +1183,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return { value: withoutPixels(from !== undefined && Number(before ?? from) < from ? rest : watch.value), stop }
   }
 
+  /**
+   * `startThread` as `thread.start` answers: a thread made for a `requestId`, its first message refused, with why. It's
+   * there, so it's no failure.
+   */
+  async function startOnce(params: ThreadStart): Promise<ThreadInfo | StartRefused> {
+    try { return await startThread(params) } catch (error) {
+      if (!(error instanceof PromptRefused)) throw error
+      return { thread: await infoOf(error.thread), refused: error.message }
+    }
+  }
+
   /** The threads as an extension reaches them (`superego.threads`), as `owner`. */
   function apiFor(owner: string, title = owner): DaemonApi['threads'] {
     return {
@@ -1193,7 +1204,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       of: (conversationId) => threadOf(conversationId),
       attachments: (id) => attachmentsDir(options.dataDir, id),
       // An extension's attachments are inline: it has no connection to upload on.
-      start: ({ hidden, ...params }) => startThread({ ...params as ThreadStart, ...(hidden ? { hidden: owner } : {}), by: owner }),
+      start: async ({ hidden, ...params }) => {
+        // What its types leave out, given all the same: that may cost, and is the user's alone.
+        if ((params as { place?: unknown }).place !== undefined) throw consentRefused('Start a thread at a place')
+        return startThread({ ...params as ThreadStart, ...(hidden ? { hidden: owner } : {}), by: owner })
+      },
       async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake, attachments = [], failed } = {}) {
         // From a thread: signed with its name for the agent, as every thread's message to another is (a window shows whose instead).
         const words = from ? `${signedBy(info(from, await get(from)))}\n\n${text.trim()}` : text
@@ -1248,7 +1263,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze: snoozes.snooze, unsnooze: snoozes.unsnooze, lookedAt: snoozes.lookedAt, stopSnoozes: snoozes.stopAll,
-    list, archived, get, infoOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, quiesce, startThread, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, infoOf, projectOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, quiesce, startThread, startOnce, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { type Job, type MachineEntry, RpcError, type StartRefused, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import { createWent } from '../src/away/ended.ts'
-import type { JobHandle, MachineOwner, PlaceSpec, PlaceStart } from '../src/away/extension.ts'
+import type { JobHandle, PlaceSpec, PlaceStart } from '../src/away/extension.ts'
 import { createJobs } from '../src/away/jobs.ts'
 import type { AtMachine, Machines, Owned, Store } from '../src/away/parts.ts'
 import { createPlaces } from '../src/away/places.ts'
@@ -102,6 +102,7 @@ function home(w: World, { absent = 40 }: { absent?: number } = {}) {
         },
         models: async () => w.catalog,
         threads: async () => [], copyAll: async () => {},
+        bar: async () => {}, unbar: () => {}, settle: async () => [], erase: async () => {},
         async unlink() { w.calls.push(`unlink ${id}`) },
       }
       const mine = (chains.get(id) ?? Promise.resolve()).then(() => work(at))
@@ -122,9 +123,8 @@ function home(w: World, { absent = 40 }: { absent?: number } = {}) {
   const places = createPlaces({ offerTime: 50 })
   const jobs = createJobs({ store, dir: join(dir, 'away'), publish: (value) => { shown = value }, ending: 50 })
   const went = createWent(store)
-  const owner: Partial<MachineOwner> = { async stop(machine) { w.calls.push(`stop ${machine}`) } }
   const starts = createStarts({
-    store, machines, queue, places, jobs, went, owner: () => owner as MachineOwner,
+    store, machines, queue, places, jobs, went, madeFor: (start) => [...w.machines.values()].find((m) => m.thread === start)?.id, stop: async (_extension, machine) => { w.calls.push(`stop ${machine}`) },
     startHere: (params) => w.startThread('local', params),
     projectOf: async (cwd) => ({ root: cwd, name: 'Farm' }), modelLabel: (model) => model === 'anthropic/opus' ? 'Claude Opus' : undefined,
     extensionTitle: () => 'Cloud machines',
@@ -326,9 +326,9 @@ it('runs here instead, as it was asked for: from a question, a failure, or while
     expect(h.info(id)?.movedTo).toEqual({ machine: 'local', thread: '12' })
     await until(() => store.all('SELECT * FROM discards').length === 0)
     const deleted = w.calls.filter((c) => !c.startsWith('up'))
-    // One it never got to say it made is found by the extension alone.
-    expect(deleted).toEqual(from === 'running' ? [`discard ${id}`] : ['unlink m1', 'stop m1', `discard ${id}`])
-    if (from !== 'running') expect(w.machines.size).toBe(0)
+    // Made while it was running, too, though it never got to say so.
+    expect(deleted).toEqual(['unlink m1', 'stop m1', `discard ${id}`])
+    expect(w.machines.size).toBe(0)
     await h.end()
   }
 })

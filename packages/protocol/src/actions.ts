@@ -52,6 +52,8 @@ export type ActionDef<P = any, R = unknown, C = unknown> = ActionInfo & {
    * records consent): refused as `consent` is, named by what this returns.
    */
   consentIn?(params: P): string | undefined
+  /** It only reads, maybe many times a minute: not logged. */
+  quiet?: true
 }
 
 /** Define an action; with a pi-schema `params`, `run` gets them typed. */
@@ -59,6 +61,7 @@ export function defineAction<S extends JsonSchema | undefined, R, C = any>(
   def: Omit<ActionInfo, 'params' | 'expose'> & {
     params?: S; expose?: Exposure[]; run(params: S extends JsonSchema ? Static<S> : Record<string, never>, context: C): R | Promise<R>
     consentIn?(params: S extends JsonSchema ? Static<S> : Record<string, never>): string | undefined
+    quiet?: true
   },
 ): ActionDef<any, R, C> {
   return { expose: ['ui'], ...def } as ActionDef<any, R, C>
@@ -146,7 +149,7 @@ export function createRouter<C = unknown>({ logSize = 500 }: { logSize?: number 
     get: (id) => actions.get(id) && info(actions.get(id)!.def),
     list: (exposure) => [...actions.values()].map(({ def }) => info(def)).filter((a) => !exposure || a.expose.includes(exposure)),
     dispatch(id, params, context, { source = 'ui', exposure, from, extension, client } = {}) {
-      return router.track(id, params, source, async () => {
+      const run = async () => {
         const action = actions.get(id)
         if (!action) throw new RpcError('unknown_action', `No action ${id}`)
         if (exposure && !action.def.expose.includes(exposure)) throw new RpcError('not_exposed', `${id} can't be run from ${exposure}`)
@@ -156,7 +159,8 @@ export function createRouter<C = unknown>({ logSize = 500 }: { logSize?: number 
           if (consent) throw consentRefused(consent)
         }
         return action.def.run(parsed, context)
-      }, client ? { client } : {})
+      }
+      return actions.get(id)?.def.quiet ? run() : router.track(id, params, source, run, client ? { client } : {})
     },
     consentOf(id, params) {
       const action = actions.get(id)
@@ -229,7 +233,7 @@ function withoutSecrets(params: unknown, secret: string[] | undefined): unknown 
   return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, secret.includes(name) && value != null ? '•••' : value]))
 }
 
-const info = ({ run: _run, secretIn: _secretIn, consentIn: _consentIn, ...rest }: ActionDef<any, unknown, any>): ActionInfo => rest
+const info = ({ run: _run, secretIn: _secretIn, consentIn: _consentIn, quiet: _quiet, ...rest }: ActionDef<any, unknown, any>): ActionInfo => rest
 
 /** Schema builders for action parameters, so extensions need nothing beyond @superegotools/*. */
 export { arr, bool, int, lit, nullable, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'

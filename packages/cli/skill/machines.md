@@ -98,8 +98,8 @@ const landed = await superego.machines.git.fetch(link, { project: 'acme', branch
 
 ## Machines you make
 
-(API ^5.96. Not built yet: `place` and `own` are taken and nothing asks for them, the rest refuses with `not_built`. A
-daemon that has it announces the features `places` and `away`.)
+(API ^5.96. In part: starts, sleep and `secrets.move` work; archiving a thread with its machine refuses with
+`not_built`, and no window shows a start yet. A daemon that has it all announces the features `places` and `away`.)
 
 An extension that makes machines (cloud VMs, say) offers a place to start a thread, and owns the machines it adds. The
 core knows nothing of clouds: it lists the place, keeps the start, shows how it goes and moves the thread over.
@@ -111,7 +111,7 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 | `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each, with a `{ signal }` last and a time to answer in (`MachineOwner`): how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
 | `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
 | `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
-| `secrets.move(from, to)` | a secret of its own under another of its keys |
+| `secrets.move(from, to)` | a secret of its own under another of its keys, declared and not set: `true` once moved, `false` when there was none |
 
 Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that. It's in
 no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its `MachineEntry`'s `state` may be `asleep` or
@@ -127,18 +127,6 @@ output, which may hold a secret.
 <!-- check: daemon; import type { MachineStands, PlaceStart } from 'superego'; declare const vms: { ready(start: PlaceStart, say: (text: string) => void, signal: AbortSignal): Promise<{ target: string; home: string }>; look(link: string): Promise<MachineStands>; start(link: string): Promise<void>; stop(link: string): Promise<void>; delete(of: string): Promise<void>; print(link: string, last: boolean): Promise<string>; dirty(link: string): Promise<{ files: string[]; hash: string }>; commit(link: string): Promise<void>; fetchAll(link: string): Promise<{ commits: string[]; checkout: string; branch: string }> } -->
 ```ts
 const kind = { icon: 'cloud', detail: 'Acme', noun: 'VM' }
-superego.place({
-  id: 'orders.vm', label: 'New cloud VM', kind, starting: 'Starting a cloud VM', failed: 'Couldn’t start a cloud VM',
-  offer: ({ project }) => project ? true : undefined,
-  describe: () => ({ note: 'main as it is on this computer' }),
-  async prepare(start, job) {
-    const { target, home } = await vms.ready(start, job.step, job.signal)
-    const made = superego.machines.list().find((m) => m.thread === start.id)
-      ?? await superego.machines.add({ target, label: start.title, kind, thread: start.id })
-    return { machine: made.id, cwd: `${home}/app` }
-  },
-  discard: (id) => vms.delete(id),
-})
 superego.machines.own({
   look: (machine) => vms.look(machine), start: (machine) => vms.start(machine), stop: (machine) => vms.stop(machine), delete: (machine) => vms.delete(machine),
   print: (machine, { last }) => vms.print(machine, last),
@@ -154,6 +142,19 @@ superego.machines.own({
     const { commits, checkout, branch } = await vms.fetchAll(machine)
     return { print: await vms.print(machine, false), commits, checkout, ended: { title: `${branch} is on this computer` } }
   },
+})
+// Last: a start that waited for this one goes on as soon as it's there.
+superego.place({
+  id: 'orders.vm', label: 'New cloud VM', kind, starting: 'Starting a cloud VM', failed: 'Couldn’t start a cloud VM',
+  offer: ({ project }) => project ? true : undefined,
+  describe: () => ({ note: 'main as it is on this computer' }),
+  async prepare(start, job) {
+    const { target, home } = await vms.ready(start, job.step, job.signal)
+    const made = superego.machines.list().find((m) => m.thread === start.id)
+      ?? await superego.machines.add({ target, label: start.title, kind, thread: start.id })
+    return { machine: made.id, cwd: `${home}/app` }
+  },
+  discard: (id) => vms.delete(id),
 })
 ```
 

@@ -23,6 +23,7 @@ import { openDatabase } from './database.ts'
 import { readCommit } from './build.ts'
 import { Clients, type Via } from './clients.ts'
 import { createPaneActs } from './pane-acts.ts'
+import { awayHere } from './away-here.ts'
 import { createAway } from './away/index.ts'
 import { Pages } from './pages.ts'
 import { coreExtensions } from './core-extensions.ts'
@@ -298,7 +299,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const daemonLife = new Lifetime('The daemon')
   daemonLife.add(async () => threads.stopSnoozes())
   /** Threads not at hand, and the machines extensions own: those are taken before the relay links to anything. */
-  const away = createAway({ dataDir: options.dataDir, reach: options.reach?.(machine) })
+  const away = createAway({ dataDir: options.dataDir, reach: options.reach?.(machine), here: awayHere(host, { threads, extensions }) })
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
   const relay = createRelay(away.reach, () => ({
     id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
@@ -320,7 +321,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     panesIn: async (thread) => (await threads.get(thread)).meta.panes ?? [],
     kindsOf: (thread) => extensions.panesOf(thread),
   })
-  const { outsideMayStart } = registerCoreActions(host, { machine, threads, files, relay, paneActs })
+  const { outsideMayStart } = registerCoreActions(host, { machine, threads, files, relay, paneActs, startAt: away.local.starts.start })
   daemonLife.add(registerProjects(host))
   registerStorage(host.router, settings, {
     dataDir: options.dataDir,
@@ -378,6 +379,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     if (ref) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
   }
   harness.resume()
+  away.local.resume()
   // Waiting on threads gone since (deleted, say) no longer; a provider whose credentials changed while the daemon was
   // down is retried. Then the value says which are rejected (ProviderRejection[]), as it keeps saying.
   for (const rejection of agent.rejections.all()) for (const id of Object.keys(rejection.threads)) if (!mounted.has(id)) agent.rejections.release(id)

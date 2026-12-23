@@ -106,6 +106,27 @@ describe('upsert', () => {
     await expect(settings.set('pins', [null])).rejects.toMatchObject({ kind: 'invalid_setting' })
   })
 
+  it('moves a secret to another key once, set there before it is taken out of the old', async () => {
+    const secrets = new MemorySecretStore()
+    const settings = new SettingsRegistry(new MemorySettingsStore(), secrets)
+    settings.register({ id: 'vms', title: 'VMs', settings: ['vms.key', 'vms.acme.key'].map((key) => ({ key, title: key, type: { type: 'secret' } })) })
+    expect(await settings.moveSecret('vms.key', 'vms.acme.key')).toBe(false)
+    await settings.setSecret('vms.key', 'abc')
+    await expect(settings.moveSecret('vms.key', 'vms.nope')).rejects.toMatchObject({ kind: 'unknown_setting' })
+    expect(secrets.values.get('vms.key')).toBe('abc')
+    const heard: string[] = []
+    settings.onSecretChange((key) => heard.push(key))
+    expect(await settings.moveSecret('vms.key', 'vms.acme.key')).toBe(true)
+    expect([...secrets.values]).toEqual([['vms.acme.key', 'abc']])
+    expect(heard).toEqual(['vms.acme.key', 'vms.key'])
+    // Cut short with it in both: finished. Another value there is never written over.
+    await settings.setSecret('vms.key', 'abc')
+    expect(await settings.moveSecret('vms.key', 'vms.acme.key')).toBe(true)
+    await settings.setSecret('vms.key', 'other')
+    await expect(settings.moveSecret('vms.key', 'vms.acme.key')).rejects.toMatchObject({ kind: 'conflict' })
+    expect([...secrets.values]).toEqual([['vms.acme.key', 'abc'], ['vms.key', 'other']])
+  })
+
   it('keeps a secret in its store: everyone else sees only whether it is set, and only setSecret changes it', async () => {
     const store = new MemorySettingsStore()
     const secrets = new MemorySecretStore()

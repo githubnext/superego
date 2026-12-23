@@ -11,9 +11,9 @@ import { checkoutOf, git } from '../git.ts'
 import { slugOf, titleOf } from '../names.ts'
 import { oneAtATime, requestOf } from '../thread-requests.ts'
 import type { Went } from './ended.ts'
-import type { JobHandle, MachineOwner, PlaceStart } from './extension.ts'
+import type { JobHandle, PlaceStart } from './extension.ts'
 import type { Failure, JobRun, Jobs } from './jobs.ts'
-import type { AtMachine, Machines, Store, Synthetic } from './parts.ts'
+import type { AtMachine, Machines, Owned, Store, Synthetic } from './parts.ts'
 import type { Places } from './places.ts'
 
 /** How long a start waits for the extension that offers its place, before it says it isn't on. */
@@ -24,8 +24,6 @@ const ASK_AGAIN = [5_000, 30_000, 120_000]
 const DISCARD_AGAIN = 60 * 60_000
 /** How long a start that became a thread is still listed, for windows to go over to it. */
 const HANDOVER = 10 * 60_000
-/** How long a machine is given to stop, before it's deleted all the same. */
-const STOPPING = 5 * 60_000
 
 /**
  * `place`: a place's id, or (`owned` 0) a kept machine's that sleeps. `params`: as it was asked for, its attachments inline.
@@ -85,17 +83,24 @@ const UNTITLED = 'New thread'
 /** Refused before anything looked at it: no thread was made. */
 const REFUSED = new Set(['invalid_params', 'unknown_method', 'unknown_action', 'consent', 'not_exposed', 'not_allowed'])
 
+/** Whether a folder has something to start from: not a repository with no commit yet. */
+export async function canStart(cwd: string): Promise<boolean> {
+  return !await checkoutOf(cwd) || git(cwd, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']).then(() => true, () => false)
+}
+
 export type Starts = ReturnType<typeof createStarts>
 
-export function createStarts({ store, machines, queue, places, jobs, went, owner, startHere, projectOf, modelLabel, extensionTitle, times = {} }: {
+export function createStarts({ store, machines, queue, places, jobs, went, madeFor, stop, startHere, projectOf, modelLabel, extensionTitle, times = {} }: {
   store: Store
   machines: Pick<Machines, 'get' | 'entry' | 'exclusive' | 'change'>
   queue: StartQueue
   places: Places
   jobs: Jobs
   went: Went
-  /** How an extension's machines are run, while it's set up. */
-  owner(extension: string): MachineOwner | undefined
+  /** The machine added for a start, whether or not its extension got to say so. */
+  madeFor(start: ThreadId): string | undefined
+  /** Have an extension stop a machine of its own. */
+  stop(extension: string, machine: string): Promise<void>
   /** Start a thread of this daemon's own, as `thread.start` with a `requestId` answers. */
   startHere(params: StartParams): Promise<ThreadInfo | StartRefused>
   projectOf(cwd: string): Promise<ThreadInfo['project']>
@@ -408,7 +413,10 @@ export function createStarts({ store, machines, queue, places, jobs, went, owner
         } catch (error) {
           run.check()
           const now = rowOf(id)!
-          if (error instanceof RpcError && error.kind === 'gone' && !now.here) {
+          const kind = error instanceof RpcError ? error.kind : undefined
+          // Nobody to run its machine now: it goes on once there is.
+          if (kind === 'unowned' && now.phase === 'making') throw new NotStarted(reason(error), { absent: true, cause: error })
+          if (!now.here && (kind === 'gone' || (now.machine && !machines.get(now.machine)))) {
             const asked = now.phase === 'issued'
             // Another is made, if it's tried again: a kept one can't be.
             store.run("UPDATE starts SET phase = 'making', sent = NULL, machine = CASE owned WHEN 1 THEN NULL ELSE machine END WHERE id = ?", id)
@@ -492,12 +500,13 @@ export function createStarts({ store, machines, queue, places, jobs, went, owner
       // Not on now: once it is.
       if (!place) return
       const remove = async () => place.spec.discard(id)
-      const { machine } = row
-      if (machine && machines.get(machine)) {
+      // One added, and what made it cut short or failed before it said so: that one.
+      const machine = row.machine && machines.get(row.machine) ? row.machine : madeFor(id)
+      if (machine) {
         await machines.exclusive(machine, async (at) => {
           await at.unlink()
           // Stopped first, so one that can't be deleted yet doesn't cost meanwhile.
-          await inTime(owner(row.extension)?.stop(machine), STOPPING).catch((error: unknown) => console.error(`Start ${id}: stopping what was made for it:`, error))
+          await stop(row.extension, machine).catch((error: unknown) => console.error(`Start ${id}: stopping what was made for it:`, error))
           await remove()
           store.transaction(() => { machines.change(machine, 'removed'); store.run('DELETE FROM discards WHERE start = ?', id) })
         })
@@ -512,12 +521,6 @@ export function createStarts({ store, machines, queue, places, jobs, went, owner
     } finally {
       discarding.delete(id)
     }
-  }
-  async function inTime<T>(work: Promise<T> | undefined, ms: number): Promise<T | undefined> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      return await Promise.race([work, new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error("It didn't stop in time")), ms); timer.unref?.() })])
-    } finally { clearTimeout(timer) }
   }
   const discardAll = () => { for (const { start: id } of store.all<Discard>('SELECT * FROM discards')) void discard(id) }
 
@@ -584,6 +587,11 @@ export function createStarts({ store, machines, queue, places, jobs, went, owner
         id, at: row.at, text: prompt, prompt: true, ...(row.phase === 'issued' ? { sending: true as const } : {}),
         ...(attachments.length ? { attachments: attachments.map(({ name, mimeType, data }) => ({ name, mimeType, bytes: Buffer.byteLength(data, 'base64') })) } : {}),
       }
+    },
+    /** Whether a machine is wanted up now: its thread's being started, and isn't waiting on the user. */
+    using(machine: Owned) {
+      const rows = store.all<Row>("SELECT * FROM starts WHERE (id = ? OR machine = ?) AND phase IN ('making', 'issued')", machine.thread ?? '', machine.id)
+      return rows.some((row) => jobs.get(row.id)?.state === 'running')
     },
     /** What couldn't be deleted yet, and why. */
     leftOver: () => store.all<Discard>('SELECT * FROM discards WHERE problem IS NOT NULL'),

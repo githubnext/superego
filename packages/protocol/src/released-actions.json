@@ -1540,5 +1540,108 @@
       }
     },
     "additionalProperties": false
+  },
+  "place.list": {
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "project": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "cwd"
+    ],
+    "additionalProperties": false
+  },
+  "place.describe": {
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "project": {
+        "type": "string"
+      },
+      "place": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "cwd",
+      "place"
+    ],
+    "additionalProperties": false
+  },
+  "job.answer": {
+    "type": "object",
+    "properties": {
+      "job": {
+        "type": "string"
+      },
+      "token": {
+        "type": "string"
+      },
+      "choice": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "job",
+      "token",
+      "choice"
+    ],
+    "additionalProperties": false
+  },
+  "job.log": {
+    "type": "object",
+    "properties": {
+      "job": {
+        "type": "string"
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "job"
+    ],
+    "additionalProperties": false
+  },
+  "thread.where": {
+    "type": "object",
+    "properties": {
+      "machine": {
+        "type": "string"
+      },
+      "thread": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "machine",
+      "thread"
+    ],
+    "additionalProperties": false
+  },
+  "thread.forget": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
   }
 }

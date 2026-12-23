@@ -1,5 +1,5 @@
 // Places and owned machines, as far as they're built: registered, seen by the inspector, one of each, gone with their
-// extension; and what would act refuses, saying so.
+// extension. What they do: away-starts.test.ts, and packages/client/test/starts.test.ts over real links.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,8 +42,7 @@ it('takes a place and what an extension does with its machines, and refuses what
   expect(extensions.find((e) => e.name === 'other')).toMatchObject({ state: 'failed', error: expect.stringContaining('"other.<place>"') })
   expect(() => api.place(place('vms.small'))).toThrow(/already offered/)
   expect(() => api.machines.own(owner)).toThrow(/already says/)
-  await expect(api.secrets.move('vms.a', 'vms.b')).rejects.toMatchObject({ kind: 'not_built' })
-  // This daemon was given no way to reach other machines.
+  // This daemon reaches no other machine: none can be made.
   await expect(api.machines.add({ target: 'x', kind })).rejects.toMatchObject({ kind: 'invalid' })
   // Only its own machines, and it has none (how they're run: packages/client/test/owned-machines.test.ts).
   for (const act of [() => api.machines.sleep('x'), () => api.machines.refresh('x')]) await expect(act()).rejects.toMatchObject({ kind: 'not_found' })
@@ -52,7 +51,5 @@ it('takes a place and what an extension does with its machines, and refuses what
     await expect(api.dispatch(id, params)).rejects.toMatchObject({ kind: 'consent' })
     await expect(peer.call(id, params)).rejects.toMatchObject({ kind: 'not_found' })
   }
-  // Nor is it taken for a start here.
-  await expect(peer.call('thread.start', { cwd: dir, place: 'vms.small' })).rejects.toMatchObject({ kind: 'invalid_params' })
   socket.destroy(); server.close(); await daemon.close()
 })
