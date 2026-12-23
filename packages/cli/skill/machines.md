@@ -98,7 +98,7 @@ const landed = await superego.machines.git.fetch(link, { project: 'acme', branch
 
 ## Machines you make
 
-(API ^5.96. No window shows a start yet. A daemon that has it all announces the features `places` and `away`.)
+(API ^5.96. A daemon that has it announces the features `places`, starts and jobs, and `away`, machines that sleep.)
 
 An extension that makes machines (cloud VMs, say) offers a place to start a thread, and owns the machines it adds. The
 core knows nothing of clouds: it lists the place, keeps the start, shows how it goes and moves the thread over.

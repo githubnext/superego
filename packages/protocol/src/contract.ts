@@ -361,8 +361,8 @@ import type { ExtensionAbout } from './app.ts'
  * goes), and the machines it owns (`machines.own`, `MachineOwner`: how one is started, stopped, looked at and deleted,
  * and what must come home before that; `machines.sleep` and `refresh`; `machines.add`'s `kind` and `thread`), with
  * `JobHandle` for what the user follows and answers; `secrets.move`. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
- * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. Until
- * it's built, what acts refuses (`not_built`): a daemon that has it announces the features `away` and `places`.
+ * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. A daemon
+ * that has them announces the features `places` and `away`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

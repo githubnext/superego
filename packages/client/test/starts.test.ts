@@ -75,6 +75,12 @@ it('starts a thread on a machine made for it, which then belongs to it, across a
   await until(async () => (await h.jobs(window))[`local/${made.id}`]?.log)
   expect(await window.call('job.log', { job: made.id })).toEqual({ text: 'cloning\n', next: 8 })
   expect(await h.where(window, made.id)).toBeNull()
+  // A thread like any: listed, its message shown, and more written to it held until it can take it.
+  expect((await window.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === made.id)).toMatchObject({ title: 'Count the seeds', status: { state: 'working' } })
+  await window.call('thread.send', { thread: made.id, text: 'And the shells', requestId: 'm1' })
+  const waiting = async () => (await window.call<{ value: Record<string, { text: string; prompt?: true }[]> }>('value.watch', { key: HELD })).value[`local/${made.id}`]
+  await until(async () => (await waiting())?.length === 2)
+  expect(await waiting()).toMatchObject([{ text: 'Count the seeds', prompt: true }, { text: 'And the shells' }])
   // Reading its output, again and again, isn't in the log of what was done.
   expect((await window.call<{ id: string }[]>('action.log')).map((e) => e.id)).not.toContain('job.log')
   // It stays up while it's being made.
@@ -93,6 +99,9 @@ it('starts a thread on a machine made for it, which then belongs to it, across a
   expect(await next.where(again, made.id, next.daemon.machine.id)).toEqual(there)
   const threads = await again.call<ThreadInfo[]>('relay.call', { machine: there.machine, method: 'thread.list', params: {} })
   expect(threads).toMatchObject([{ id: there.thread, title: 'Count the seeds' }])
+  const texts = async () => JSON.stringify(await again.call('relay.call', { machine: there.machine, method: 'thread.watch', params: { thread: there.thread } }))
+  await until(async () => (await texts()).includes('And the shells'), 'what was written meanwhile')
+  expect((await texts()).indexOf('Count the seeds')).toBeLessThan((await texts()).indexOf('And the shells'))
   const entry = () => next.api.machines.list().find((m) => m.id === machine.id) as MachineEntry
   expect(entry()).toMatchObject({ thread: there.thread, owner: 'vms' })
   expect(await next.jobs(again)).toEqual({})

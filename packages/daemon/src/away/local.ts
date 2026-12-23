@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Exposure, type HeldMessage, type Job, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { CopyStore } from './copies.ts'
 import { createArchives } from './archive.ts'
-import { createWent, draftOfKept } from './ended.ts'
+import { createWent } from './ended.ts'
 import { createJobs } from './jobs.ts'
 import type { MachineUse, OwnedMachines, Owners } from './machines.ts'
 import type { Store } from './parts.ts'
@@ -87,8 +87,6 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
 
   return {
     places, jobs, starts, archives, went, where, forget,
-    /** `thread.handoffDraft` of a thread kept here for good. */
-    draft: (thread: ThreadId, at?: number) => draftOfKept(copies, thread, at),
     register(router: Pick<Router<never>, 'register'>): () => void {
       const at = { cwd: str({ minLength: 1 }), project: opt(str()) }
       const both = ['ui', 'cli'] as const

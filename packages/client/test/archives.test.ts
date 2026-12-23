@@ -129,7 +129,7 @@ it('is archived with its thread: files asked about, branches and every conversat
   expect(threads.map((t) => t.title).sort()).toEqual(['A lane', 'An old one', 'Fix the seeds'])
   expect(threads.find((t) => t.id === kept)).toMatchObject({ archived: true, copy: { ended: { title: 'fix is on this computer', detail: '1 commit. The VM is deleted.', next: { cwd: repo } } } })
   expect(threads.find((t) => t.title === 'A lane')).toMatchObject({ id: `kept.${daemon}.${lane}`, parent: kept })
-  const draft = h.away.local.draft(kept)
+  const draft = await h.away.synthetic.answer('thread.handoffDraft', { thread: kept }, {})!.answer() as { prompt: string }
   expect(draft).toMatchObject({ title: 'Fix the seeds (handoff)', cwd: repo })
   expect(draft.prompt).toContain('Fix the seeds')
   await h.away.local.forget(kept)
@@ -388,6 +388,10 @@ it('follows its thread to the one that takes its place, over a lost answer and a
   const { thread: next } = await h.call<{ thread: string }>(id, 'action.run', { id: 'thread.handoff', params: { thread: created.id }, exposure: 'cli' })
   expect(h.away.machines.get(id)!.thread).toBe(next)
   await until(async () => (await h.call<ThreadInfo[]>(id, 'thread.list')).every((t) => t.status.state === 'done'))
+  // One it wouldn't take would stay behind, unseen: taken back first.
+  h.away.store.run('INSERT INTO held (machine, thread, id, at, params, failed) VALUES (?, ?, ?, ?, ?, ?)', id, next, 'm1', 1, JSON.stringify({ text: 'Too long' }), 'Refused')
+  await expect(h.call(id, 'thread.replace', { thread: next })).rejects.toMatchObject({ kind: 'busy', message: "A message to this thread wasn't sent" })
+  await h.call(id, 'thread.withdraw', { thread: next, submission: 'm1' })
   // One refused leaves it as it is.
   await expect(h.call(id, 'thread.replace', { thread: next, profile: 'nope' })).rejects.toThrow()
   expect(h.away.machines.get(id)!.thread).toBe(next)
